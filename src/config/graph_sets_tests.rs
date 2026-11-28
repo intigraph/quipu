@@ -91,6 +91,7 @@ fn pilot(root: &Path, enabled: bool, graph: &str) -> IngestPilotConfig {
         catalog_file: root.join("pilot.json"),
         memory_mib: 512,
         reads: None,
+        writer_grant: None,
     }
 }
 

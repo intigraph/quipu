@@ -173,6 +173,7 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("fluent_config_receipts", Disposition::Excluded),
     // Local owner authority and registry-instance pins are never imported.
     ("writer_grants", Disposition::Excluded),
+    ("writer_grant_initializations", Disposition::Excluded),
     ("writer_graph_instances", Disposition::Excluded),
     // Owner-issued changeset authority never travels in a share. Receipts bind
     // acceptance to this master lineage; importing one cannot admit a retry.

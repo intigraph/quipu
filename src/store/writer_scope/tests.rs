@@ -349,7 +349,11 @@ fn scoped_authority_and_its_triggers_do_not_travel_in_a_reconstruction() {
         crate::pack_full_text::rebuild(out.to_str().unwrap(), rebuilt.to_str().unwrap()).unwrap();
     assert_eq!(hash, manifest.content_hash);
     let conn = Connection::open(&rebuilt).unwrap();
-    for table in ["writer_grants", "writer_graph_instances"] {
+    for table in [
+        "writer_grants",
+        "writer_graph_instances",
+        "writer_grant_initializations",
+    ] {
         let rows: i64 = conn
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap();
