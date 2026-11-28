@@ -1,4 +1,4 @@
-#[path = "route_sources.rs"]
+#[path = "route_sources_tests.rs"]
 mod route_sources;
 
 use super::*;
