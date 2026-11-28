@@ -542,7 +542,9 @@ impl AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> axum::response::Response {
         let usage = self.1;
+        let reason = super::knot_refusal::Reason::from_error(&self.0);
         let mut response = self.plain_response();
+        response.extensions_mut().insert(reason);
         if let Some(usage) = usage {
             response.extensions_mut().insert(usage);
         }
