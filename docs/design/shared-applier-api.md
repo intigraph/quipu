@@ -325,3 +325,44 @@ Plus the controls these contracts add:
 - **Proof rejection.** A delayed heartbeat (no nonce) leaves freshness
   UNKNOWN; a replayed nonce, a nonce from another session, an unsolicited
   answer and any proof after `open` or `clock_discontinuity` are rejected.
+
+## Locally retained WASM replica snapshots
+
+The existing `Database` can retain its own replica as the engine's SQLite image.
+`replicaExportSnapshot(expectedJson, maxBytes)` returns a `ReplicaSnapshot` with
+`bytes()` and `receipt()`; retain those two values in **one atomic record**.
+`Database.replicaOpenSnapshot(bytes, receiptJson, expectedJson, maxBytes)` opens
+that record on the same shared Rust applier. IndexedDB/OPFS storage remains the
+consumer's responsibility. A failed storage write keeps the previous complete
+record; never pair previous bytes with a later receipt.
+
+`expectedJson` is strict JSON containing `store_id`, `log_epoch` and `scope`.
+The consumer supplies this expected identity independently of the retained
+receipt. `scope` is a local retention label, persisted in the SQLite image on
+first export and checked on later export/reopen. It does **not** authenticate the
+scope of previously accepted frames or restore a stream trust pin. This API is
+for locally retained engine output, not for importing an untrusted upstream
+snapshot or granting bootstrap authority. Source admission remains the ordinary
+applier's responsibility.
+
+The explicit positive `maxBytes` may be at most 64 MiB; there is no default.
+Export checks SQLite page size/count before serializing. The WASM reopen adapter
+checks the `Uint8Array` length before copying it into Rust. The receipt is
+lossless JSON text carrying source, applied cursor, coverage, engine version,
+SQLite schema identity, byte length and SHA-256. Do not parse native integer
+watermarks into JavaScript Numbers. This initial format accepts the same engine
+version, SQLite schema format 4 and user version 0; incompatible receipts refuse.
+
+Export requires an established read-only replica, a complete transaction
+boundary and no buffered chunk, streamed share, stopped/logical applier or
+SQLite savepoint. Reopen verifies both persisted source anchors and the retained
+scope against the receipt and expected identity, then restores the normal
+read-only engine and shared applier. A coverage-only empty replica is supported.
+
+**Reload never establishes current freshness.** Sessions, trust pins, challenges,
+proofs and last-frame timestamps are not restored. The initial freshness is
+unknown/unbounded even when coverage is retained. Catch up through the normal
+applier, with its normal independently admitted stream/bootstrap trust, before
+claiming current data. Retained facts may be displayed only as explicitly
+stale/offline data. Snapshot persistence does not add another applier or a JS
+fact/cursor cache, and does not change production serving or enablement.
