@@ -19,6 +19,8 @@ impl Store {
                  g INTEGER PRIMARY KEY, generation TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS writer_grants (
                  id TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS writer_grant_initializations (
+                 id TEXT PRIMARY KEY, route_binding TEXT NOT NULL);
              INSERT OR IGNORE INTO writer_graph_instances(g,generation)
                  SELECT g,lower(hex(randomblob(32))) FROM graphs
                  WHERE g NOT IN (SELECT g FROM writer_graph_instances);
@@ -77,6 +79,25 @@ impl Store {
     /// The same BEGIN IMMEDIATE barrier is held by scoped data commits: once
     /// this call returns, an older capability cannot commit afterward.
     pub fn writer_grant_apply(&self, grant: &WriteGrant) -> Result<()> {
+        self.writer_grant_install(grant, None).map(|_| ())
+    }
+
+    /// Trusted startup enrollment on the already admitted owner handle. An
+    /// identical persisted revision is restart-safe; changed payloads still
+    /// require a strictly newer revision. Returns true only for a new commit.
+    /// Deliberately absent from HTTP/RDF/MCP and unavailable to scoped callers.
+    pub fn writer_grant_initialize(&self, grant: &WriteGrant, route_binding: &str) -> Result<bool> {
+        if route_binding.is_empty() || route_binding.len() > 4096 {
+            return Err(denied());
+        }
+        self.writer_grant_install(grant, Some(route_binding))
+    }
+
+    fn writer_grant_install(
+        &self,
+        grant: &WriteGrant,
+        route_binding: Option<&str>,
+    ) -> Result<bool> {
         self.ensure_ownership_writable()?;
         if crate::writer_scope::is_scoped_request() {
             return Err(denied());
@@ -93,16 +114,37 @@ impl Store {
             {
                 return Err(denied());
             }
-            let previous: Option<i64> = self
+            let previous: Option<(i64, String)> = self
                 .conn
                 .query_row(
-                    "SELECT revision FROM writer_grants WHERE id=?1",
+                    "SELECT revision,payload FROM writer_grants WHERE id=?1",
+                    [&grant.id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let old_binding: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT route_binding FROM writer_grant_initializations WHERE id=?1",
                     [&grant.id],
                     |r| r.get(0),
                 )
                 .optional()?;
+            if route_binding.is_some()
+                && let Some((revision, payload)) = &previous
+            {
+                let stored: serde_json::Value =
+                    serde_json::from_str(payload).map_err(|_| denied())?;
+                let offered = serde_json::to_value(grant).map_err(|_| denied())?;
+                if *revision == grant.revision as i64
+                    && stored == offered
+                    && old_binding.as_deref() == route_binding
+                {
+                    return Ok(false);
+                }
+            }
             let previous = previous
-                .map(u64::try_from)
+                .map(|(revision, _)| u64::try_from(revision))
                 .transpose()
                 .map_err(|_| denied())?;
             if previous.is_some_and(|r| grant.revision <= r) {
@@ -112,16 +154,25 @@ impl Store {
                 "INSERT INTO writer_grants VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload",
                 params![grant.id, grant.revision as i64, serde_json::to_string(grant).map_err(|_| denied())?],
             )?;
-            Ok(())
+            if let Some(binding) = route_binding {
+                self.conn.execute("INSERT INTO writer_grant_initializations VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET route_binding=excluded.route_binding", params![grant.id,binding])?;
+            } else {
+                // A separate trusted update invalidates initializer replay evidence.
+                self.conn.execute(
+                    "DELETE FROM writer_grant_initializations WHERE id=?1",
+                    [&grant.id],
+                )?;
+            }
+            Ok(true)
         })();
         match result {
-            Ok(()) => {
+            Ok(applied) => {
                 let committed =
                     crate::store::release::settle(&self.conn, self.conn.execute_batch("COMMIT"));
                 if committed.is_err() {
                     let _ = self.conn.execute_batch("ROLLBACK");
                 }
-                committed.map_err(Error::from)
+                committed.map(|()| applied).map_err(Error::from)
             }
             Err(e) => {
                 let _ = self.conn.execute_batch("ROLLBACK");

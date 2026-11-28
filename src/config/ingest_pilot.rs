@@ -48,6 +48,9 @@ pub struct IngestPilotConfig {
     /// composed reads at `POST /owner/query`. Absent mounts only `/owner/knot*`.
     #[serde(default)]
     pub reads: Option<PilotReadsConfig>,
+    /// Optional trusted owner-local Knot grant initializer. Absent reads nothing.
+    #[serde(default)]
+    pub writer_grant: Option<crate::pilot_writer_grant::Config>,
 }
 
 /// Owner-selected read authority for `POST /owner/query`. Every key is
