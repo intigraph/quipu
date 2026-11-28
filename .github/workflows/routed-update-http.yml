@@ -6,6 +6,8 @@ on:
     paths:
       - 'src/server/update*'
       - 'src/store/graph_owner_set.rs'
+      - 'src/store/writer_scope*'
+      - 'src/store/writer_scope/**'
       - '.github/workflows/routed-update-http.yml'
   workflow_dispatch:
 
@@ -39,6 +41,12 @@ jobs:
         uses: ./.github/actions/pinned-ci-onnx
         with:
           mirror-base: ${{ vars.CI_ARTIFACT_MIRROR_URL }}
+      - name: Exercise complete scoped-writer grant coverage
+        run: >-
+          cargo test --locked --no-default-features
+          --features shacl,onnx,server,ownership-witness-s3
+          --lib store::writer_scope::tests
+          -- --test-threads=2 --nocapture
       - name: Exercise native HTTP authorization and UNKNOWN boundaries
         run: >-
           cargo test --locked --no-default-features

@@ -282,7 +282,11 @@ impl Store {
         for row in statement.query_map([], |r| r.get::<_, String>(0))? {
             let grant: WriteGrant = serde_json::from_str(&row?).map_err(|_| denied())?;
             grant.validate()?;
-            if grant.permits(&identity.principal, graphs, now)
+            // A stored grant covers one graph. Validate that grant on its own;
+            // the final loop below still requires coverage of EVERY target.
+            let granted = BTreeSet::from([grant.instance.graph.clone()]);
+            if graphs.contains(&grant.instance.graph)
+                && grant.permits(&identity.principal, &granted, now)
                 && grant.credential_id == credential_id
                 && grant.operations.contains(&op)
                 && grant.instance.store_id == self.store_id()?

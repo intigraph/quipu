@@ -456,3 +456,41 @@ fn owner_knot_routes_are_knot_writes_and_other_writes_stay_unmapped() {
         "POST"
     ));
 }
+
+#[test]
+fn multiple_targets_require_each_matching_owner_local_grant() {
+    let mut store = ready();
+    let targets = BTreeSet::from(["urn:g:a".into(), "urn:g:b".into()]);
+    // Bob's B grant cannot complete Alice's target set.
+    assert!(
+        with_identity(Some(identity("alice")), || {
+            store.with_writer_scope(Update, &targets, |_| Ok::<_, Error>(()))
+        })
+        .is_err()
+    );
+    let mut second = grant(&store, "alice", "urn:g:b");
+    second.id = "alice-b".into();
+    store.writer_grant_apply(&second).unwrap();
+    with_identity(Some(identity("alice")), || {
+        store.with_writer_scope(Update, &targets, |store| {
+            transact(store, "urn:g:a")?;
+            transact(store, "urn:g:b")?;
+            Ok::<_, Error>(())
+        })
+    })
+    .unwrap();
+    second.revision += 1;
+    second.revoked = true;
+    store.writer_grant_apply(&second).unwrap();
+    let mut ran = false;
+    assert!(
+        with_identity(Some(identity("alice")), || {
+            store.with_writer_scope(Update, &targets, |_| {
+                ran = true;
+                Ok::<_, Error>(())
+            })
+        })
+        .is_err()
+    );
+    assert!(!ran, "one withdrawn grant refuses before any work");
+}
