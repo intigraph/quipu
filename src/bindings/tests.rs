@@ -210,7 +210,7 @@ fn binding_and_direct_native_operations_return_the_same_results() {
 }
 
 /// The source's feed, one transaction per page, as frame text.
-fn feed_of(source: &Store) -> Vec<String> {
+pub(super) fn feed_of(source: &Store) -> Vec<String> {
     let mut pages = Vec::new();
     let mut cursor = 0;
     loop {
@@ -230,7 +230,7 @@ fn feed_of(source: &Store) -> Vec<String> {
     }
 }
 
-fn record_source() -> Store {
+pub(super) fn record_source() -> Store {
     let mut source = Store::open_in_memory().unwrap();
     let typ = source
         .intern("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")

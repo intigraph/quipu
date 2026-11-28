@@ -230,6 +230,10 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // of its own: carrying it would let the copy splice a feed it never
     // bootstrapped from. Excluded, like the epoch it is bound to.
     ("replica_progress", Disposition::Excluded),
+    // Consumer-local retention scope for the binding's exact SQLite snapshot.
+    // Portable shares reconstruct content, not a replica image/cursor; carrying
+    // this label would import a different consumer's retention binding.
+    ("binding_replica_scope", Disposition::Excluded),
     // A receiver's pinned bootstrap descriptor admits exactly its own source,
     // key and manifest. Copying it would admit a different reconstruction as
     // that receiver without independently establishing its trust contract.
