@@ -11,12 +11,13 @@ are generated from the versioned release records.
 
 ### Added
 
-- *(release)* Ship the ownership witness in the full bundle, dormant (.9 A4) (#1387)([1036542](https://github.com/scbrown/quipu/commit/1036542574cbc5f9cba29acc7bc9a68d4fae8264))
 - *(owner)* Admit scoped writers on durable owner knots (#1392)([fc47c02](https://github.com/scbrown/quipu/commit/fc47c02dea1b0b19fcc796c67f993e22122ef2f3))
 - *(store)* Retire mini-Quipu with writer fencing and receipt verification (#1382)([bb92777](https://github.com/scbrown/quipu/commit/bb92777f73e5f5eccdc27f21d3925377218a4d3e))
 - *(server)* Routed /update records store time and logs its observation (.5 H2a) (#1373)([2f256a0](https://github.com/scbrown/quipu/commit/2f256a060324a3d35f9d750b35cb6b0e7ff13d3f))
 - *(owner)* Owner-enrolled pilot writer grant for the scoped producer (#1396)([6487941](https://github.com/scbrown/quipu/commit/648794182d574077d996571ceb75335bea793505))
 - *(server)* Routed /update receipt carries a composition cut (.5 H2b) (#1374)([6c3c45d](https://github.com/scbrown/quipu/commit/6c3c45d06bc07cb8e3bf7e6d044d12dd2163ec08))
+
+
 
 ### Documentation
 
@@ -26,6 +27,8 @@ are generated from the versioned release records.
 
 - *(shacl)* Bound post-state focus context to the predicates the shapes read (#1385)([f36f4ae](https://github.com/scbrown/quipu/commit/f36f4aea3f9e2cd5ff0f4a9cfc546ea988f723fe))
 - *(replicate)* Answer freshness challenges while a hinted commit holds the writer (#1369)([ae31e91](https://github.com/scbrown/quipu/commit/ae31e916da0f52a697d679525c9ea176f90ee4df))
+
+
 
 ### Testing
 
