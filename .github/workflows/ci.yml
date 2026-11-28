@@ -47,6 +47,10 @@ jobs:
   classify:
     name: Classify change
     runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-classify-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
     timeout-minutes: 5
     outputs:
       classes: ${{ steps.class.outputs.classes }}
@@ -1272,6 +1276,10 @@ jobs:
     needs: classify
     if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_fmt == 'false' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-2', github.event.pull_request.number) || format('quipu-fmt-bypass-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
     timeout-minutes: 5
     steps:
       - name: Bypassed by the declared change class
@@ -1284,6 +1292,10 @@ jobs:
     needs: classify
     if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_clippy == 'false' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-3', github.event.pull_request.number) || format('quipu-clippy-bypass-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
     timeout-minutes: 5
     strategy:
       matrix:
@@ -1301,6 +1313,10 @@ jobs:
     needs: classify
     if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_test == 'false' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-4', github.event.pull_request.number) || format('quipu-test-bypass-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
     timeout-minutes: 5
     strategy:
       matrix:
@@ -1318,6 +1334,10 @@ jobs:
     needs: classify
     if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_build == 'false' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-build-bypass-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
     timeout-minutes: 5
     steps:
       - name: Bypassed by the declared change class
