@@ -27,6 +27,7 @@ pub mod census_observer;
 mod expect;
 #[cfg(test)]
 mod gate_tests;
+mod gateway;
 mod operator;
 #[cfg(test)]
 mod tests;
@@ -86,7 +87,12 @@ pub struct SignerStatus {
 /// A value in an attested datum or expectation, typed so that a string never
 /// matches an IRI.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", content = "value", rename_all = "lowercase")]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "lowercase",
+    deny_unknown_fields
+)]
 pub enum TypedValue {
     /// An integer literal.
     Int(i64),

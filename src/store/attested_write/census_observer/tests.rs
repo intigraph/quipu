@@ -140,6 +140,7 @@ fn traced_write(armed: bool, mutant: bool) -> (Vec<String>, usize, Option<Observ
                         op: Op::Assert,
                     }],
                 )),
+                None,
             ))
         })
         .unwrap();
@@ -257,7 +258,7 @@ fn private_no_data_settlement_is_not_a_graph_commit() {
     let before = footprint(&store);
     let observer = Arc::new(Observer::default());
     let _armed = Armed::new(observer.clone());
-    store.attest_atomic(|_, _| Ok(((), None))).unwrap();
+    store.attest_atomic(|_, _| Ok(((), None, None))).unwrap();
     assert_eq!(footprint(&store), before);
     assert_eq!(next(&observer).completion, Completion::NoData);
     Stage::capture(Some(observer.clone()), 1).finish(Completion::NativeRelease(0));

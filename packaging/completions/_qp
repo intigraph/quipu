@@ -1733,6 +1733,22 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(gateway-grant)
+_arguments "${_arguments_options[@]}" : \
+'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+':arg-packet-json:_default' \
+&& ret=0
+;;
+(gateway-status)
+_arguments "${_arguments_options[@]}" : \
+'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+':arg-grant-id:_default' \
+&& ret=0
+;;
 (status)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
@@ -3290,6 +3306,8 @@ _qp__subcmd__share__subcmd__diff_commands() {
 _qp__subcmd__signer_commands() {
     local commands; commands=(
 'enroll:Enroll a hardware signer credential' \
+'gateway-grant:Apply an exact-proposal transport grant or revocation' \
+'gateway-status:Read retained gateway policy without resending' \
 'status:Show signer enrollment and enforcement state' \
 'enable:Enable signer enforcement' \
 'disable:Disable signer enforcement' \
@@ -3312,6 +3330,16 @@ _qp__subcmd__signer__subcmd__enable_commands() {
 _qp__subcmd__signer__subcmd__enroll_commands() {
     local commands; commands=()
     _describe -t commands 'qp signer enroll commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__signer__subcmd__gateway-grant_commands] )) ||
+_qp__subcmd__signer__subcmd__gateway-grant_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp signer gateway-grant commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__signer__subcmd__gateway-status_commands] )) ||
+_qp__subcmd__signer__subcmd__gateway-status_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp signer gateway-status commands' commands "$@"
 }
 (( $+functions[_qp__subcmd__signer__subcmd__protect-graph_commands] )) ||
 _qp__subcmd__signer__subcmd__protect-graph_commands() {

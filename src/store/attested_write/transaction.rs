@@ -22,7 +22,14 @@ use super::*;
 impl Store {
     pub(super) fn attest_atomic<T>(
         &mut self,
-        body: impl FnOnce(&mut Self, &str) -> Result<(T, Option<(String, String, Vec<Datum>)>)>,
+        body: impl FnOnce(
+            &mut Self,
+            &str,
+        ) -> Result<(
+            T,
+            Option<(String, String, Vec<Datum>)>,
+            Option<crate::attest_gateway::Grant>,
+        )>,
     ) -> Result<T> {
         // Refuse nesting: observers must not witness a tentative write inside
         // speculate() or an unrelated caller transaction.
@@ -42,7 +49,7 @@ impl Store {
             // Acquire SQLite writer ownership BEFORE any state is read.
             self.conn
                 .execute("UPDATE attest_switch SET enabled=enabled WHERE id=1", [])?;
-            let (value, write) = body(self, &ts)?;
+            let (value, write, gateway) = body(self, &ts)?;
             #[cfg(test)]
             census_observer::tests::maybe_select(self);
             observation = Some(Stage::capture(
@@ -52,6 +59,7 @@ impl Store {
             #[cfg(test)]
             super::census_fixture::capture(self, write.is_some(), &ts)?;
             let Some((graph_iri, actor, datums)) = write else {
+                self.attest_gateway_recheck(gateway.as_ref())?;
                 return Ok((value, None));
             };
             let graph = self.graph_create(&graph_iri)?;
@@ -72,6 +80,7 @@ impl Store {
             crate::promotion_control::claim_commit(Some(SOURCE))?;
             self.conn
                 .execute("UPDATE attest_receipts SET tx=?1 WHERE tx IS NULL", [tx])?;
+            self.attest_gateway_recheck(gateway.as_ref())?;
             Ok((value, Some((datums, staged, graph, actor))))
         })();
         match result {

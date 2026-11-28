@@ -17,7 +17,10 @@ struct Lab {
 }
 impl Lab {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let root = dir.path().canonicalize().unwrap();
         let store = Store::open(root.join("owner.db").to_str().unwrap()).unwrap();
         store.graph_create(GRAPH).unwrap();
@@ -229,6 +232,16 @@ fn receipt_is_private_and_binds_both_generation_kinds() {
     publish(config, &again).unwrap();
     fs::set_permissions(&config.receipt_file, fs::Permissions::from_mode(0o640)).unwrap();
     assert!(publish(config, &again).is_err());
+}
+
+#[test]
+fn publish_refuses_group_writable_parent_before_creating_a_receipt() {
+    let lab = Lab::new();
+    let receipt = lab.initialize().unwrap().unwrap();
+    let config = lab.pilot.writer_grant.as_ref().unwrap();
+    fs::set_permissions(lab.dir.path(), fs::Permissions::from_mode(0o770)).unwrap();
+    assert!(publish(config, &receipt).is_err());
+    assert!(!config.receipt_file.exists());
 }
 
 #[test]
