@@ -392,12 +392,14 @@ fn scoped_writer_authority_is_local_not_snapshot_or_journal_content() {
         .execute_batch(
             "INSERT INTO client_changeset_grants VALUES('local-client',1,'{}');
          INSERT INTO client_changeset_receipts VALUES('local-operation','{}');
-         INSERT INTO attest_gateway_grants VALUES('local-gateway',1,'urn:local:gateway','local-credential','local-digest',0,1,0,'{}');",
+         INSERT INTO attest_gateway_grants VALUES('local-gateway',1,'urn:local:gateway','local-credential','local-digest',0,1,0,'{}');
+         INSERT INTO attest_gateway_uses VALUES('local-gateway',1,'local-nonce',0);",
         )
         .unwrap();
     for table in [
         "writer_grants",
         "attest_gateway_grants",
+        "attest_gateway_uses",
         "writer_graph_instances",
         "client_changeset_grants",
         "client_changeset_receipts",
@@ -416,6 +418,7 @@ fn scoped_writer_authority_is_local_not_snapshot_or_journal_content() {
         table.name.as_str(),
         "writer_grants"
             | "attest_gateway_grants"
+            | "attest_gateway_uses"
             | "writer_graph_instances"
             | "client_changeset_grants"
             | "client_changeset_receipts"
@@ -426,7 +429,8 @@ fn scoped_writer_authority_is_local_not_snapshot_or_journal_content() {
         .execute_batch(
             "UPDATE client_changeset_grants SET revision=2;
          UPDATE client_changeset_receipts SET receipt='{\"changed\":true}';
-         UPDATE attest_gateway_grants SET revision=2;",
+         UPDATE attest_gateway_grants SET revision=2;
+         UPDATE attest_gateway_uses SET consumed=1;",
         )
         .unwrap();
     store

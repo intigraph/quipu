@@ -2,6 +2,24 @@
 use super::BearerPolicy;
 use crate::crew_credentials::{CredentialRegistry, CrewPrincipal};
 
+/// Portable exact-route classification; native grants remain separate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttestGatewayOperation {
+    AttestChallenge,
+    AttestCommit,
+}
+impl AttestGatewayOperation {
+    #[must_use]
+    pub fn for_route(method: &str, path: &str) -> Option<Self> {
+        match (method, path) {
+            ("POST", "/attest/challenge") => Some(Self::AttestChallenge),
+            ("POST", "/attest/commit") => Some(Self::AttestCommit),
+            _ => None,
+        }
+    }
+}
+
 impl BearerPolicy {
     /// Install LAST, after all other credential registries. Authentication
     /// grants transport only; native owner enrollment still gates the proposal.

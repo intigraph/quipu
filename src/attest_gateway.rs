@@ -10,22 +10,7 @@ pub(crate) mod carrier;
 pub mod pattern;
 pub use carrier::Context;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Operation {
-    AttestChallenge,
-    AttestCommit,
-}
-impl Operation {
-    #[must_use]
-    pub fn for_route(method: &str, path: &str) -> Option<Self> {
-        match (method, path) {
-            ("POST", "/attest/challenge") => Some(Self::AttestChallenge),
-            ("POST", "/attest/commit") => Some(Self::AttestCommit),
-            _ => None,
-        }
-    }
-}
+pub use crate::http_auth::AttestGatewayOperation as Operation;
 
 /// Full proposal fingerprint for private intent binding, NOT receipt evidence.
 pub fn proposal_digest(proposal: &Proposal) -> crate::Result<String> {

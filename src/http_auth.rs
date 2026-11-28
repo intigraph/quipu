@@ -6,6 +6,7 @@
 //! pure and lives here so it can be unit-tested without standing up a server.
 
 mod attest_gateway;
+pub use attest_gateway::AttestGatewayOperation;
 #[cfg(test)]
 mod attest_gateway_tests;
 mod render_auth;

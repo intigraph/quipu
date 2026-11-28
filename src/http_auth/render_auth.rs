@@ -15,7 +15,7 @@ pub fn authorize_http_bearers(
     now_epoch_secs: u64,
 ) -> Authorization {
     if policy.attest_gateway_principal(auth_header).is_some() {
-        let allowed = crate::attest_gateway::Operation::for_route(method, path).is_some();
+        let allowed = super::AttestGatewayOperation::for_route(method, path).is_some();
         return Authorization {
             decision: if !allowed {
                 AccessDecision::Unauthorized
