@@ -339,7 +339,9 @@ record; never pair previous bytes with a later receipt.
 `expectedJson` is strict JSON containing `store_id`, `log_epoch` and `scope`.
 The consumer supplies this expected identity independently of the retained
 receipt. `scope` is a local retention label, persisted in the SQLite image on
-first export and checked on later export/reopen. It does **not** authenticate the
+first successful export and checked on later export/reopen. A failed export
+rolls back its initial scope binding, so a retry may choose another scope.
+It does **not** authenticate the
 scope of previously accepted frames or restore a stream trust pin. This API is
 for locally retained engine output, not for importing an untrusted upstream
 snapshot or granting bootstrap authority. Source admission remains the ordinary

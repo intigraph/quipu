@@ -42,6 +42,18 @@ test('actual WASM roundtrip preserves facts and cursor, remains read-only and st
   old.free(); reopened.free();
 });
 
+test('actual WASM failed first export leaves scope available for a successful retry', () => {
+  const db = seeded(), before = read(db), progress = db.replicaProgress();
+  assert.throws(() => db.replicaExportSnapshot(expected, 1), /byte limit/);
+  const other = JSON.stringify({...JSON.parse(expected), scope: 'different-retention-scope'});
+  const snap = db.replicaExportSnapshot(other, max);
+  const reopened = Database.replicaOpenSnapshot(snap.bytes(), snap.receipt(), other, max);
+  assert.equal(read(reopened), before);
+  assert.equal(reopened.replicaProgress(), progress);
+  assert.throws(() => db.replicaExportSnapshot(expected, max), /relabelled/);
+  reopened.free(); snap.free(); db.free();
+});
+
 test('actual WASM rejects corrupted, truncated, oversized and wrong-identity snapshots', () => {
   const db = seeded(), snap = db.replicaExportSnapshot(expected, max);
   const bytes = snap.bytes(), receipt = snap.receipt();

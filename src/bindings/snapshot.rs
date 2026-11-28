@@ -131,6 +131,10 @@ impl Engine {
             return Err(refused("not at a committed replica boundary"));
         }
         let (source_tx, coverage) = anchors(&self.store, &id)?;
+        // Roll back the initial retention binding on every export failure,
+        // including image allocation, limits and receipt encoding. The image
+        // includes this transaction's scope; publish it only after commit.
+        let transaction = self.store.conn.unchecked_transaction()?;
         self.store.conn.execute_batch(SCOPE_DDL)?;
         let scope: Option<String> = self
             .store
@@ -177,11 +181,13 @@ impl Engine {
             byte_length: bytes.len(),
             sha256: format!("{:x}", Sha256::digest(&bytes)),
         };
-        Ok(ReplicaSnapshot {
+        let snapshot = ReplicaSnapshot {
             bytes,
             receipt: serde_json::to_string(&receipt)
                 .map_err(|_| refused("cannot encode receipt"))?,
-        })
+        };
+        transaction.commit()?;
+        Ok(snapshot)
     }
 
     /// Reopen locally retained engine output. This does not authenticate bytes

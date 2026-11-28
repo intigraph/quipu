@@ -52,6 +52,33 @@ fn snapshot_roundtrip_retains_facts_cursor_and_read_only_but_not_freshness() {
 }
 
 #[test]
+fn failed_first_export_does_not_bind_scope() {
+    let (mut engine, expected, _) = replica();
+    let progress = engine.replica_progress();
+    assert!(engine.replica_export_snapshot(&expected, 1).is_err());
+    assert!(engine.store.conn.is_autocommit());
+    assert_eq!(engine.replica_progress(), progress);
+
+    let other = expected.replace("consumer-retained/all", "different-scope");
+    let snapshot = engine
+        .replica_export_snapshot(&other, MAX_SNAPSHOT_BYTES)
+        .unwrap();
+    let reopened = Engine::replica_open_snapshot(
+        &snapshot.bytes,
+        &snapshot.receipt,
+        &other,
+        MAX_SNAPSHOT_BYTES,
+    )
+    .unwrap();
+    assert_eq!(reopened.replica_progress(), progress);
+    assert!(
+        engine
+            .replica_export_snapshot(&expected, MAX_SNAPSHOT_BYTES)
+            .is_err()
+    );
+}
+
+#[test]
 fn snapshots_refuse_wrong_source_scope_receipt_and_bytes() {
     let (mut engine, expected, _) = replica();
     let snapshot = engine
