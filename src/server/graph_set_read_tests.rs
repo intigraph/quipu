@@ -816,3 +816,78 @@ async fn w1_the_mounted_reads_sit_behind_the_real_auth_layer() {
     let (status, _) = send(protected(None), request("/graph-sets/query", &ask_title())).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "absent reads mount nothing");
 }
+
+/// 4pj: scope is a policy decision before physical capture, not UNKNOWN.
+#[tokio::test]
+async fn scope_denied_query_is_uniform_403_without_cut_or_selection() {
+    let f = fx();
+    let app = f.app();
+    let allowed = json!({"graphs":[P], "query":format!("ASK {{ GRAPH <{P}> {{ ?s ?p ?o }} }}")});
+    let (code, headers, _) = read(&app, allowed.clone()).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(headers.contains_key(CUT_HEADER));
+    // Q is granted, but it is not in THIS request's selected view.
+    for query in [
+        format!("ASK {{ GRAPH <{Q}> {{ ?s ?p ?o }} }}"),
+        format!("ASK FROM <{Q}> {{ ?s ?p ?o }}"),
+        format!("ASK {{ SERVICE <{Q}> {{ ?s ?p ?o }} }}"),
+    ] {
+        let (code, headers, body) = read(&app, json!({"graphs":[P], "query":query})).await;
+        assert_eq!(code, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body, json!({"error":"composed read denied"}));
+        assert!(!headers.contains_key(CUT_HEADER));
+    }
+    assert_eq!(read(&app, allowed).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn scope_check_does_not_turn_owner_fences_or_capacity_into_403() {
+    let f = fx();
+    let app = f.app();
+    let input = json!({"graphs":[P], "query":"ASK {}"});
+    assert_eq!(read(&app, input.clone()).await.0, StatusCode::OK);
+    // Occupy the only composed-view slot: no answer can be verified.
+    let permit = f.admission.try_reserve().unwrap();
+    let (code, headers, body) = read(&app, input.clone()).await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        body,
+        json!({"error":"composed read unavailable", "outcome":"UNKNOWN"})
+    );
+    assert!(!headers.contains_key(CUT_HEADER));
+    drop(permit);
+    // Same bytes at a different inode violate the actual owner's placement
+    // fence. Restore the original physical file before testing the response.
+    let path = f.root.join("tracker.db");
+    let held = f.root.join("tracker.saved");
+    fs::rename(&path, &held).unwrap();
+    fs::copy(&held, &path).unwrap();
+    let response = read(&app, input.clone()).await;
+    fs::remove_file(&path).unwrap();
+    fs::rename(&held, &path).unwrap();
+    let (code, headers, body) = response;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(
+        body,
+        json!({"error":"composed read unavailable", "outcome":"UNKNOWN"})
+    );
+    assert!(!headers.contains_key(CUT_HEADER));
+    assert_eq!(read(&app, input).await.0, StatusCode::OK);
+}
+
+#[test]
+fn owner_io_fence_and_unverifiable_errors_remain_unknown() {
+    for error in [
+        quipu::Error::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR),
+            None,
+        )),
+        quipu::Error::PolicyDenied("graph owner: native file placement changed".into()),
+        quipu::Error::CannotVerify("reader unavailable".into()),
+    ] {
+        assert!(matches!(
+            owner_read_unknown(error),
+            quipu::Error::CannotVerify(_)
+        ));
+    }
+}

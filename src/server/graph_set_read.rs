@@ -219,6 +219,12 @@ fn unavailable() -> Response {
     )
 }
 
+// Errors after entering physical owner capture are availability/verification
+// failures, even when the owner fence reports them as PolicyDenied.
+fn owner_read_unknown(_: quipu::Error) -> quipu::Error {
+    quipu::Error::CannotVerify("composed read unavailable".into())
+}
+
 async fn query(
     State(serving): State<Serving>,
     OriginalUri(uri): OriginalUri,
@@ -267,6 +273,9 @@ async fn query(
         separate_policy_files(&serving.files, config)?;
         let policy = config.policy.open_policy()?.snapshot()?;
         let authorized = policy.authorize(&who, ReadOperation::Query, Some(&selected), now)?;
+        // Scope denials are policy decisions, before owner capture can turn
+        // failures into UNKNOWN. Capture, budget and evaluation keep 503.
+        authorized.check_query_scope(&input.query)?;
         // Every outcome that is not an answer is rechecked like an answer
         // (#1375 security review): a caller revoked mid-request must not
         // learn a head, a cut kind or a selection's placement.
@@ -325,7 +334,7 @@ async fn query(
             })
             // Fences, readers and I/O stay UNKNOWN. Policy decisions made in
             // the closure are already Outcomes, so none is collapsed here.
-            .map_err(|_| quipu::Error::CannotVerify("composed read unavailable".into()))
+            .map_err(owner_read_unknown)
     })
     .await;
     match result {
