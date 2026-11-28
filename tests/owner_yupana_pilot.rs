@@ -111,7 +111,7 @@ impl Lab {
             .call()
         {
             Err(ureq::Error::Status(403, _)) => {
-                eprintln!("witness verified-TLS preflight reached unsigned-request refusal")
+                eprintln!("witness verified-TLS preflight reached unsigned-request refusal");
             }
             result => panic!("witness verified-TLS preflight expected unsigned403: {result:?}"),
         }
