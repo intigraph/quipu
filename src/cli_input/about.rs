@@ -147,6 +147,8 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("attest allow-v1", "Allow write-v1 signatures for a session again"),
     ("attest revoke", "Revoke a session binding"),
     ("signer enroll", "Enroll a hardware signer credential"),
+    ("signer gateway-grant", "Apply an exact-proposal transport grant or revocation"),
+    ("signer gateway-status", "Read retained gateway policy without resending"),
     ("signer status", "Show signer enrollment and enforcement state"),
     ("signer enable", "Enable signer enforcement"),
     ("signer disable", "Disable signer enforcement"),

@@ -10,6 +10,8 @@ pub mod asof_rdf;
 /// As-of scoped share: a replica bootstrap cut at one transaction.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod asof_share;
+/// Default-inert transport contract for one exact native signed proposal.
+pub mod attest_gateway;
 pub mod bindings;
 pub mod changeset;
 /// Change-sets against a live store: `/diff` and the `/patch` state check.

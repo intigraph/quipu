@@ -1135,6 +1135,67 @@ The signed message is the canonical JSON of the stored challenge under the
 domain `quipu-attested-write-v1`; a frozen test vector pins its bytes.
 Unknown fields are refused on all three.
 
+#### Dedicated attestation gateway credentials
+
+`[quipu.server] attest_gateway_credentials_file` selects a separate,
+verifier-only credential registry. It is unset by default. A selected profile
+requires operator authentication and native `attest_http`; incompatible
+read-only, replica, relay, scoped-read and required-session-key profiles refuse
+startup. Credential IDs and verifiers must be distinct from operator, crew,
+replication and ordinary scoped-writer identities.
+
+The credential permits only exact `POST /attest/challenge` and
+`POST /attest/commit`. It cannot update graphs, enroll signers, manage grants,
+protect graphs or change switches. Read-only receipt recovery uses an
+uncredentialed read route, not this credential. A credential is transport
+authority, never a substitute for the enrolled passkey signature.
+
+An operator separately enrolls a one-shot native proposal grant with
+`quipu signer gateway-grant packet.json --db store.db`. The packet contains
+`grant` and, for an active grant, its full `proposal`. The grant binds the
+principal and credential ID, enrolled signer, canonical proposal SHA-256,
+answer graph instance, optional closed `pattern`, sorted unique instances for every other precondition
+graph, and a validity interval of at most 900 seconds. Term types and datum
+and precondition order remain significant. Changing the request revision,
+destination or proposal requires fresh admission. Graph pins are native owner
+observations; never derive them from graph names or numeric graph IDs.
+
+With `pattern: null` the SHA-256 binds one exact proposal. A pattern instead
+uses a domain-separated policy digest in that field. It declares the exact
+operation-ID and reference positions, a pinned literal request manifest and
+its authoritative revision, and the finite action/choice alternatives. Only
+a 64-character lowercase hex ID and plain string comments (4096 UTF-8 bytes
+maximum) vary. Choose and Later permit an optional comment; Comment requires
+nonblank text. Predicates, datum order, request/item preconditions, destination,
+signer and graph instances remain fixed. All displayed alternatives must be
+present; a grant must not preselect the human's answer. No generic templates
+or arbitrary term masking are supported. The full native challenge, passkey
+signature and receipt always retain the original proposal, never the policy
+digest or normalized terms. The literal manifest is read again under the same
+writer barrier, including before release; changing content at the same numeric
+revision invalidates the old grant.
+
+One identity may have one active grant. Its revision reserves exactly one
+challenge across all admitted alternatives. Concurrent or duplicate challenges
+refuse without inserting another nonce. A failed or expired commit retains the
+reservation; it does not release authority for a second send. An operator must
+explicitly replace the grant revision to admit a new attempt. Lost responses
+recover through the exact nonce receipt, without resending. Successful commit
+consumes the grant reservation atomically with the nonce and receipt.
+
+The native transaction checks scope before challenge insertion and again
+against the stored proposal before consuming its nonce. Validity, revocation
+and graph instances are rechecked before transaction release. A refusal rolls
+back the nonce, counter, answer and receipt together. Ambiguous active grants
+refuse. Grant lookup is indexed and bounded to two matches.
+
+Grant revisions strictly increase. To withdraw, apply a higher revision with
+`revoked: true`; withdrawal still works after expiry or graph replacement.
+Enrollment does not enable signing or protect any graph. A gateway deployment
+must separately enforce exact origin, methods and paths, verified upstream
+TLS, body and time limits, challenge rate limits, private server-side secret
+custody and no commit retries. No bearer belongs in browser assets or storage.
+
 ### `POST /retract`
 
 Retract facts for an entity.
