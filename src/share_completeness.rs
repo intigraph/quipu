@@ -190,6 +190,10 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // replay the origin had already spent is accepted on the copy. Excluding it
     // visibly is the only honest option.
     ("attestation_nonces", Disposition::Excluded),
+    // Gateway proposal authority and its one-shot reservation belong only to
+    // this native store, alongside the signed challenge's replay state.
+    ("attest_gateway_grants", Disposition::Excluded),
+    ("attest_gateway_uses", Disposition::Excluded),
     // The change log's epoch names ONE copy's history. A reconstruction is a
     // different copy, so it must not inherit the epoch: excluded, the restored
     // store mints its own on first open, and a follower holding a cursor into
@@ -226,6 +230,10 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // of its own: carrying it would let the copy splice a feed it never
     // bootstrapped from. Excluded, like the epoch it is bound to.
     ("replica_progress", Disposition::Excluded),
+    // Consumer-local retention scope for the binding's exact SQLite snapshot.
+    // Portable shares reconstruct content, not a replica image/cursor; carrying
+    // this label would import a different consumer's retention binding.
+    ("binding_replica_scope", Disposition::Excluded),
     // A receiver's pinned bootstrap descriptor admits exactly its own source,
     // key and manifest. Copying it would admit a different reconstruction as
     // that receiver without independently establishing its trust contract.

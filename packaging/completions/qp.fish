@@ -752,14 +752,16 @@ complete -c qp -n "__fish_qp_using_subcommand attest; and __fish_seen_subcommand
 complete -c qp -n "__fish_qp_using_subcommand attest; and __fish_seen_subcommand_from allow-v1" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand attest; and __fish_seen_subcommand_from revoke" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand attest; and __fish_seen_subcommand_from revoke" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "enroll" -d 'Enroll a hardware signer credential'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "status" -d 'Show signer enrollment and enforcement state'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "enable" -d 'Enable signer enforcement'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "disable" -d 'Disable signer enforcement'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "revoke" -d 'Revoke a signer credential'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "protect-graph" -d 'Permanently require attested writes for a graph'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "enroll" -d 'Enroll a hardware signer credential'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "gateway-grant" -d 'Apply an exact-proposal transport grant or revocation'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "gateway-status" -d 'Read retained gateway policy without resending'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "status" -d 'Show signer enrollment and enforcement state'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "enable" -d 'Enable signer enforcement'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "disable" -d 'Disable signer enforcement'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "revoke" -d 'Revoke a signer credential'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "protect-graph" -d 'Permanently require attested writes for a graph'
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l credential-id -d 'Base64url-encoded WebAuthn credential ID' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l cose-key -d 'Base64url-encoded COSE public key' -r
@@ -770,6 +772,10 @@ complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l graph -d 'Explicit graph IRI for this operation' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l expires-at -d 'Expiration time as Unix seconds' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from gateway-grant" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from gateway-grant" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from gateway-status" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from gateway-status" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from status" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enable" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r

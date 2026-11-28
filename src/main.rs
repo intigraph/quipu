@@ -495,6 +495,8 @@ COMMANDS:
     qp attest list [--db <path>]
     qp signer enroll --credential-id B64URL --cose-key B64URL --scheme SCHEME --origin https://HOST --rp-id HOST --actor WHO --graph IRI --expires-at EPOCH [--db <path>]
     qp signer status|enable|disable [--db <path>]
+    qp signer gateway-grant <packet.json> [--db <path>]   Exact-proposal gateway transport policy
+    qp signer gateway-status <grant-id> [--db <path>]   Read policy without retrying an apply
     qp signer revoke <credential-id> [--db <path>]
     qp signer protect-graph <IRI> [--db <path>]   Permanent attested-only graph protection
     qp deck configure --origin https://HOST --rp-id HOST --actor WHO --author CURATOR [--db <path>]   Decision Deck scope (operator-only, starts disabled)

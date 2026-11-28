@@ -5,6 +5,10 @@
 //! write? is it allowed under read-only mode? does the bearer token match? — is
 //! pure and lives here so it can be unit-tested without standing up a server.
 
+mod attest_gateway;
+pub use attest_gateway::AttestGatewayOperation;
+#[cfg(test)]
+mod attest_gateway_tests;
 mod render_auth;
 pub use render_auth::authorize_http_bearers;
 
@@ -353,6 +357,7 @@ pub struct BearerPolicy {
     named: crate::crew_credentials::CredentialRegistry,
     replication_only: crate::crew_credentials::CredentialRegistry,
     scoped_writers: crate::crew_credentials::CredentialRegistry,
+    attest_gateways: crate::crew_credentials::CredentialRegistry,
 }
 
 #[derive(Clone)]
@@ -404,6 +409,7 @@ impl BearerPolicy {
             named: crate::crew_credentials::CredentialRegistry::default(),
             replication_only: crate::crew_credentials::CredentialRegistry::default(),
             scoped_writers: crate::crew_credentials::CredentialRegistry::default(),
+            attest_gateways: crate::crew_credentials::CredentialRegistry::default(),
         })
     }
 
@@ -521,6 +527,13 @@ pub fn authorize_bearers(
     auth_header: Option<&str>,
     now_epoch_secs: u64,
 ) -> Authorization {
+    if policy.attest_gateway_principal(auth_header).is_some() {
+        // Route-less callers cannot establish the two-operation boundary.
+        return Authorization {
+            decision: AccessDecision::Unauthorized,
+            generation: None,
+        };
+    }
     // This lower-level API has no route to prove replication admission.
     // Only the HTTP adapter can grant the three exact replication operations.
     if policy.replication_principal(auth_header).is_some() {

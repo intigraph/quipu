@@ -1,0 +1,990 @@
+{
+  "contract": "quipu.attest-gateway-pattern/v1",
+  "publisher_git_sha": "3d744bfa7dc2cb356fb701a055ae67adc5f2504c",
+  "pattern": {
+    "version": 1,
+    "slots": {
+      "operation_id": "https://intigraph.github.io/rikuy/ns#operationId",
+      "operation_prefix": "urn:rikuy:operation:",
+      "action": "https://intigraph.github.io/rikuy/ns#action",
+      "choice": "https://intigraph.github.io/rikuy/ns#optionLabel",
+      "comment": "https://intigraph.github.io/rikuy/ns#comment",
+      "decided": "https://intigraph.github.io/rikuy/ns#decided",
+      "type_predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+      "request": "https://intigraph.github.io/rikuy/ns#request",
+      "revision": "https://intigraph.github.io/rikuy/ns#revision",
+      "decision_type": "https://intigraph.github.io/rikuy/ns#Decision",
+      "comment_type": "https://intigraph.github.io/rikuy/ns#Comment"
+    },
+    "request": {
+      "head": {
+        "graph": "https://example.org/requests",
+        "s": "https://example.org/requests/proof",
+        "p": "https://intigraph.github.io/rikuy/ns#currentRevision",
+        "o": {
+          "kind": "int",
+          "value": 1
+        }
+      },
+      "manifest": {
+        "graph": "https://example.org/requests",
+        "s": "https://example.org/requests/proof#revision-1",
+        "p": "https://intigraph.github.io/rikuy/ns#requestManifest",
+        "o": {
+          "kind": "str",
+          "value": "{\"id\":\"https://example.org/requests/proof\",\"revision\":1,\"seed\":\"https://example.org/items/ask-one\",\"itemRevision\":1,\"title\":\"Choose the proof option\",\"options\":[\"yes\",\"no\"],\"actions\":[\"choose\",\"later\",\"comment\"],\"expiresAt\":2000000000}"
+        }
+      },
+      "revision_separator": "#revision-",
+      "fields": {
+        "id": "id",
+        "revision": "revision",
+        "options": "options",
+        "actions": "actions",
+        "expires_at": "expiresAt"
+      }
+    },
+    "shapes": [
+      {
+        "action": "choose",
+        "choice": "yes",
+        "prototype": {
+          "signer": "dGVzdA",
+          "graph": "https://example.org/answers",
+          "datums": [
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+              "o": {
+                "kind": "iri",
+                "value": "https://intigraph.github.io/rikuy/ns#Decision"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#request",
+              "o": {
+                "kind": "iri",
+                "value": "https://example.org/requests/proof"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#revision",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#seed",
+              "o": {
+                "kind": "iri",
+                "value": "https://example.org/items/ask-one"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#action",
+              "o": {
+                "kind": "str",
+                "value": "choose"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#operationId",
+              "o": {
+                "kind": "str",
+                "value": "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#optionLabel",
+              "o": {
+                "kind": "str",
+                "value": "yes"
+              }
+            },
+            {
+              "s": "https://example.org/requests/proof#revision-1",
+              "p": "https://intigraph.github.io/rikuy/ns#decided",
+              "o": {
+                "kind": "iri",
+                "value": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          ],
+          "expect": [
+            {
+              "graph": "https://example.org/requests",
+              "s": "https://example.org/requests/proof",
+              "p": "https://intigraph.github.io/rikuy/ns#currentRevision",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "graph": "https://example.org/answers",
+              "s": "https://example.org/requests/proof#revision-1",
+              "p": "https://intigraph.github.io/rikuy/ns#decided",
+              "o": null
+            },
+            {
+              "graph": "https://example.org/items",
+              "s": "https://example.org/items/ask-one",
+              "p": "https://schema.org/version",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "graph": "https://example.org/items",
+              "s": "https://example.org/items/ask-one",
+              "p": "https://schema.org/actionStatus",
+              "o": {
+                "kind": "iri",
+                "value": "https://schema.org/PotentialActionStatus"
+              }
+            },
+            {
+              "graph": "https://example.org/answers",
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+              "o": null
+            }
+          ]
+        },
+        "id_datum": 5,
+        "operation_subjects": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "decided_object": 7,
+        "absence_expect": 4,
+        "comment_index": 7
+      },
+      {
+        "action": "choose",
+        "choice": "no",
+        "prototype": {
+          "signer": "dGVzdA",
+          "graph": "https://example.org/answers",
+          "datums": [
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+              "o": {
+                "kind": "iri",
+                "value": "https://intigraph.github.io/rikuy/ns#Decision"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#request",
+              "o": {
+                "kind": "iri",
+                "value": "https://example.org/requests/proof"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#revision",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#seed",
+              "o": {
+                "kind": "iri",
+                "value": "https://example.org/items/ask-one"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#action",
+              "o": {
+                "kind": "str",
+                "value": "choose"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#operationId",
+              "o": {
+                "kind": "str",
+                "value": "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#optionLabel",
+              "o": {
+                "kind": "str",
+                "value": "no"
+              }
+            },
+            {
+              "s": "https://example.org/requests/proof#revision-1",
+              "p": "https://intigraph.github.io/rikuy/ns#decided",
+              "o": {
+                "kind": "iri",
+                "value": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          ],
+          "expect": [
+            {
+              "graph": "https://example.org/requests",
+              "s": "https://example.org/requests/proof",
+              "p": "https://intigraph.github.io/rikuy/ns#currentRevision",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "graph": "https://example.org/answers",
+              "s": "https://example.org/requests/proof#revision-1",
+              "p": "https://intigraph.github.io/rikuy/ns#decided",
+              "o": null
+            },
+            {
+              "graph": "https://example.org/items",
+              "s": "https://example.org/items/ask-one",
+              "p": "https://schema.org/version",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "graph": "https://example.org/items",
+              "s": "https://example.org/items/ask-one",
+              "p": "https://schema.org/actionStatus",
+              "o": {
+                "kind": "iri",
+                "value": "https://schema.org/PotentialActionStatus"
+              }
+            },
+            {
+              "graph": "https://example.org/answers",
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+              "o": null
+            }
+          ]
+        },
+        "id_datum": 5,
+        "operation_subjects": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "decided_object": 7,
+        "absence_expect": 4,
+        "comment_index": 7
+      },
+      {
+        "action": "later",
+        "choice": null,
+        "prototype": {
+          "signer": "dGVzdA",
+          "graph": "https://example.org/answers",
+          "datums": [
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+              "o": {
+                "kind": "iri",
+                "value": "https://intigraph.github.io/rikuy/ns#Decision"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#request",
+              "o": {
+                "kind": "iri",
+                "value": "https://example.org/requests/proof"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#revision",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#seed",
+              "o": {
+                "kind": "iri",
+                "value": "https://example.org/items/ask-one"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#action",
+              "o": {
+                "kind": "str",
+                "value": "later"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#operationId",
+              "o": {
+                "kind": "str",
+                "value": "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            },
+            {
+              "s": "https://example.org/requests/proof#revision-1",
+              "p": "https://intigraph.github.io/rikuy/ns#decided",
+              "o": {
+                "kind": "iri",
+                "value": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          ],
+          "expect": [
+            {
+              "graph": "https://example.org/requests",
+              "s": "https://example.org/requests/proof",
+              "p": "https://intigraph.github.io/rikuy/ns#currentRevision",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "graph": "https://example.org/answers",
+              "s": "https://example.org/requests/proof#revision-1",
+              "p": "https://intigraph.github.io/rikuy/ns#decided",
+              "o": null
+            },
+            {
+              "graph": "https://example.org/items",
+              "s": "https://example.org/items/ask-one",
+              "p": "https://schema.org/version",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "graph": "https://example.org/items",
+              "s": "https://example.org/items/ask-one",
+              "p": "https://schema.org/actionStatus",
+              "o": {
+                "kind": "iri",
+                "value": "https://schema.org/PotentialActionStatus"
+              }
+            },
+            {
+              "graph": "https://example.org/answers",
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+              "o": null
+            }
+          ]
+        },
+        "id_datum": 5,
+        "operation_subjects": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "decided_object": 6,
+        "absence_expect": 4,
+        "comment_index": 6
+      },
+      {
+        "action": "comment",
+        "choice": null,
+        "prototype": {
+          "signer": "dGVzdA",
+          "graph": "https://example.org/answers",
+          "datums": [
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+              "o": {
+                "kind": "iri",
+                "value": "https://intigraph.github.io/rikuy/ns#Comment"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#request",
+              "o": {
+                "kind": "iri",
+                "value": "https://example.org/requests/proof"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#revision",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#seed",
+              "o": {
+                "kind": "iri",
+                "value": "https://example.org/items/ask-one"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#action",
+              "o": {
+                "kind": "str",
+                "value": "comment"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#operationId",
+              "o": {
+                "kind": "str",
+                "value": "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            },
+            {
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "https://intigraph.github.io/rikuy/ns#comment",
+              "o": {
+                "kind": "str",
+                "value": "example"
+              }
+            }
+          ],
+          "expect": [
+            {
+              "graph": "https://example.org/requests",
+              "s": "https://example.org/requests/proof",
+              "p": "https://intigraph.github.io/rikuy/ns#currentRevision",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "graph": "https://example.org/answers",
+              "s": "https://example.org/requests/proof#revision-1",
+              "p": "https://intigraph.github.io/rikuy/ns#decided",
+              "o": null
+            },
+            {
+              "graph": "https://example.org/items",
+              "s": "https://example.org/items/ask-one",
+              "p": "https://schema.org/version",
+              "o": {
+                "kind": "int",
+                "value": 1
+              }
+            },
+            {
+              "graph": "https://example.org/items",
+              "s": "https://example.org/items/ask-one",
+              "p": "https://schema.org/actionStatus",
+              "o": {
+                "kind": "iri",
+                "value": "https://schema.org/PotentialActionStatus"
+              }
+            },
+            {
+              "graph": "https://example.org/answers",
+              "s": "urn:rikuy:operation:0000000000000000000000000000000000000000000000000000000000000000",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+              "o": null
+            }
+          ]
+        },
+        "id_datum": 5,
+        "operation_subjects": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "decided_object": null,
+        "absence_expect": 4,
+        "comment_index": 6
+      }
+    ]
+  },
+  "cases": [
+    {
+      "signer": "dGVzdA",
+      "graph": "https://example.org/answers",
+      "datums": [
+        {
+          "s": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "o": {
+            "kind": "iri",
+            "value": "https://intigraph.github.io/rikuy/ns#Decision"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p": "https://intigraph.github.io/rikuy/ns#request",
+          "o": {
+            "kind": "iri",
+            "value": "https://example.org/requests/proof"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p": "https://intigraph.github.io/rikuy/ns#revision",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p": "https://intigraph.github.io/rikuy/ns#seed",
+          "o": {
+            "kind": "iri",
+            "value": "https://example.org/items/ask-one"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p": "https://intigraph.github.io/rikuy/ns#action",
+          "o": {
+            "kind": "str",
+            "value": "choose"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p": "https://intigraph.github.io/rikuy/ns#operationId",
+          "o": {
+            "kind": "str",
+            "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p": "https://intigraph.github.io/rikuy/ns#optionLabel",
+          "o": {
+            "kind": "str",
+            "value": "yes"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p": "https://intigraph.github.io/rikuy/ns#comment",
+          "o": {
+            "kind": "str",
+            "value": "with note"
+          }
+        },
+        {
+          "s": "https://example.org/requests/proof#revision-1",
+          "p": "https://intigraph.github.io/rikuy/ns#decided",
+          "o": {
+            "kind": "iri",
+            "value": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "graph": "https://example.org/requests",
+          "s": "https://example.org/requests/proof",
+          "p": "https://intigraph.github.io/rikuy/ns#currentRevision",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "graph": "https://example.org/answers",
+          "s": "https://example.org/requests/proof#revision-1",
+          "p": "https://intigraph.github.io/rikuy/ns#decided",
+          "o": null
+        },
+        {
+          "graph": "https://example.org/items",
+          "s": "https://example.org/items/ask-one",
+          "p": "https://schema.org/version",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "graph": "https://example.org/items",
+          "s": "https://example.org/items/ask-one",
+          "p": "https://schema.org/actionStatus",
+          "o": {
+            "kind": "iri",
+            "value": "https://schema.org/PotentialActionStatus"
+          }
+        },
+        {
+          "graph": "https://example.org/answers",
+          "s": "urn:rikuy:operation:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "o": null
+        }
+      ]
+    },
+    {
+      "signer": "dGVzdA",
+      "graph": "https://example.org/answers",
+      "datums": [
+        {
+          "s": "urn:rikuy:operation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "o": {
+            "kind": "iri",
+            "value": "https://intigraph.github.io/rikuy/ns#Decision"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "p": "https://intigraph.github.io/rikuy/ns#request",
+          "o": {
+            "kind": "iri",
+            "value": "https://example.org/requests/proof"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "p": "https://intigraph.github.io/rikuy/ns#revision",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "p": "https://intigraph.github.io/rikuy/ns#seed",
+          "o": {
+            "kind": "iri",
+            "value": "https://example.org/items/ask-one"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "p": "https://intigraph.github.io/rikuy/ns#action",
+          "o": {
+            "kind": "str",
+            "value": "choose"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "p": "https://intigraph.github.io/rikuy/ns#operationId",
+          "o": {
+            "kind": "str",
+            "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "p": "https://intigraph.github.io/rikuy/ns#optionLabel",
+          "o": {
+            "kind": "str",
+            "value": "no"
+          }
+        },
+        {
+          "s": "https://example.org/requests/proof#revision-1",
+          "p": "https://intigraph.github.io/rikuy/ns#decided",
+          "o": {
+            "kind": "iri",
+            "value": "urn:rikuy:operation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "graph": "https://example.org/requests",
+          "s": "https://example.org/requests/proof",
+          "p": "https://intigraph.github.io/rikuy/ns#currentRevision",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "graph": "https://example.org/answers",
+          "s": "https://example.org/requests/proof#revision-1",
+          "p": "https://intigraph.github.io/rikuy/ns#decided",
+          "o": null
+        },
+        {
+          "graph": "https://example.org/items",
+          "s": "https://example.org/items/ask-one",
+          "p": "https://schema.org/version",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "graph": "https://example.org/items",
+          "s": "https://example.org/items/ask-one",
+          "p": "https://schema.org/actionStatus",
+          "o": {
+            "kind": "iri",
+            "value": "https://schema.org/PotentialActionStatus"
+          }
+        },
+        {
+          "graph": "https://example.org/answers",
+          "s": "urn:rikuy:operation:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "o": null
+        }
+      ]
+    },
+    {
+      "signer": "dGVzdA",
+      "graph": "https://example.org/answers",
+      "datums": [
+        {
+          "s": "urn:rikuy:operation:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "o": {
+            "kind": "iri",
+            "value": "https://intigraph.github.io/rikuy/ns#Decision"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "p": "https://intigraph.github.io/rikuy/ns#request",
+          "o": {
+            "kind": "iri",
+            "value": "https://example.org/requests/proof"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "p": "https://intigraph.github.io/rikuy/ns#revision",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "p": "https://intigraph.github.io/rikuy/ns#seed",
+          "o": {
+            "kind": "iri",
+            "value": "https://example.org/items/ask-one"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "p": "https://intigraph.github.io/rikuy/ns#action",
+          "o": {
+            "kind": "str",
+            "value": "later"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "p": "https://intigraph.github.io/rikuy/ns#operationId",
+          "o": {
+            "kind": "str",
+            "value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "p": "https://intigraph.github.io/rikuy/ns#comment",
+          "o": {
+            "kind": "str",
+            "value": "defer"
+          }
+        },
+        {
+          "s": "https://example.org/requests/proof#revision-1",
+          "p": "https://intigraph.github.io/rikuy/ns#decided",
+          "o": {
+            "kind": "iri",
+            "value": "urn:rikuy:operation:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "graph": "https://example.org/requests",
+          "s": "https://example.org/requests/proof",
+          "p": "https://intigraph.github.io/rikuy/ns#currentRevision",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "graph": "https://example.org/answers",
+          "s": "https://example.org/requests/proof#revision-1",
+          "p": "https://intigraph.github.io/rikuy/ns#decided",
+          "o": null
+        },
+        {
+          "graph": "https://example.org/items",
+          "s": "https://example.org/items/ask-one",
+          "p": "https://schema.org/version",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "graph": "https://example.org/items",
+          "s": "https://example.org/items/ask-one",
+          "p": "https://schema.org/actionStatus",
+          "o": {
+            "kind": "iri",
+            "value": "https://schema.org/PotentialActionStatus"
+          }
+        },
+        {
+          "graph": "https://example.org/answers",
+          "s": "urn:rikuy:operation:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "o": null
+        }
+      ]
+    },
+    {
+      "signer": "dGVzdA",
+      "graph": "https://example.org/answers",
+      "datums": [
+        {
+          "s": "urn:rikuy:operation:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "o": {
+            "kind": "iri",
+            "value": "https://intigraph.github.io/rikuy/ns#Comment"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "p": "https://intigraph.github.io/rikuy/ns#request",
+          "o": {
+            "kind": "iri",
+            "value": "https://example.org/requests/proof"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "p": "https://intigraph.github.io/rikuy/ns#revision",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "p": "https://intigraph.github.io/rikuy/ns#seed",
+          "o": {
+            "kind": "iri",
+            "value": "https://example.org/items/ask-one"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "p": "https://intigraph.github.io/rikuy/ns#action",
+          "o": {
+            "kind": "str",
+            "value": "comment"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "p": "https://intigraph.github.io/rikuy/ns#operationId",
+          "o": {
+            "kind": "str",
+            "value": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          }
+        },
+        {
+          "s": "urn:rikuy:operation:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "p": "https://intigraph.github.io/rikuy/ns#comment",
+          "o": {
+            "kind": "str",
+            "value": "hello"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "graph": "https://example.org/requests",
+          "s": "https://example.org/requests/proof",
+          "p": "https://intigraph.github.io/rikuy/ns#currentRevision",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "graph": "https://example.org/answers",
+          "s": "https://example.org/requests/proof#revision-1",
+          "p": "https://intigraph.github.io/rikuy/ns#decided",
+          "o": null
+        },
+        {
+          "graph": "https://example.org/items",
+          "s": "https://example.org/items/ask-one",
+          "p": "https://schema.org/version",
+          "o": {
+            "kind": "int",
+            "value": 1
+          }
+        },
+        {
+          "graph": "https://example.org/items",
+          "s": "https://example.org/items/ask-one",
+          "p": "https://schema.org/actionStatus",
+          "o": {
+            "kind": "iri",
+            "value": "https://schema.org/PotentialActionStatus"
+          }
+        },
+        {
+          "graph": "https://example.org/answers",
+          "s": "urn:rikuy:operation:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "o": null
+        }
+      ]
+    }
+  ]
+}

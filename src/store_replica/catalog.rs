@@ -90,6 +90,8 @@ const LOCAL: &[&str] = &[
     "follow_caught_up",
     // Operator enrollment, write grants, nonces and live ceremonies stay
     // local. A follower gets no authority by copying primary credentials.
+    "attest_gateway_grants",
+    "attest_gateway_uses",
     "attest_challenges",
     "attest_graphs",
     "attest_receipts",
