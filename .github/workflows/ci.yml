@@ -1328,23 +1328,27 @@ jobs:
   release-correctness:
     name: Release correctness
     if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always())) && (github.event_name != 'pull_request' || !cancelled()) }}
-    needs: [classify, clippy, test, build, check, shacl-write-path, generated-docs, conformance, deploy-skip-proof]
+    # Every mapped ci job: a job the class requires can never fail outside this gate.
+    needs: [classify, deploy-skip-proof, query-builders, fmt, writer-ownership, clippy, test, generated-docs,
+            build, wasm, wasm-explorer, check, source-size, lint-markdown, shacl-write-path, conformance,
+            repository-pendant-source]
     runs-on: ubuntu-latest
     concurrency:
       group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-4', github.event.pull_request.number) || format('quipu-release-correctness-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
       queue: max
       cancel-in-progress: false
     steps:
-      # aegis-659: the change-class gate. Every job the class requires must pass;
-      # a job the class bypassed may be skipped; any failed or cancelled job, or a
-      # classifier that did not succeed, refuses. Push to main classifies `full`
-      # (required=all), so release publication keeps requiring every job here.
+      # aegis-659: the change-class gate over every mapped ci job. Every job the
+      # class requires for this event must pass; a bypassed or event-deferred job
+      # may be skipped; any failed or cancelled job, a required job missing from
+      # needs, or a classifier that did not succeed refuses. Push to main
+      # classifies `full`, so release publication keeps requiring every job.
       - uses: actions/checkout@v4
       - name: Require every correctness job the change class requires
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           REQUIRED: ${{ needs.classify.outputs.required }}
-        run: python3 scripts/ci/change-class.py gate --workflow ci --required "$REQUIRED" --within-needs
+        run: python3 scripts/ci/change-class.py gate --workflow ci --required "$REQUIRED"
 
   extended-correctness:
     name: Extended correctness

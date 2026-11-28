@@ -141,7 +141,11 @@ class Events(unittest.TestCase):
         self.assertNotIn('ci:lint-markdown', queue)
         self.assertIn('ci:lint-markdown', pr)
         self.assertEqual(set(pr) | set(queue), set(cmap['jobs']))
-        self.assertEqual(cc.for_event(cmap, full, 'push'), full)
+        push = cc.for_event(cmap, full, 'push')['required']
+        # Push defers exactly what its jobs' own conditions skip on push.
+        self.assertEqual(set(full['required']) - set(push),
+                         {'ci:wasm', 'ci:wasm-explorer', 'ci:lint-markdown'})
+        self.assertEqual(cc.for_event(cmap, full, 'schedule'), full)
 
     def test_deferred_ids_match_the_workflow_conditions(self):
         ci = workflow_jobs('ci')
@@ -225,20 +229,33 @@ class Gate(unittest.TestCase):
     def test_classifier_that_did_not_succeed_refuses(self):
         for result in ['failure', 'cancelled', 'skipped']:
             needs = self.needs(classify=result, check='success', test='skipped')
-            refusals = cc.gate(needs, 'ci', ['ci:check'], within_needs=True)
+            refusals = cc.gate(needs, 'ci', ['ci:check'])
             self.assertEqual(len(refusals), 1, result)
             self.assertIn('classify: ' + result, refusals[0])
         ok = self.needs(classify='success', check='success', test='skipped')
-        self.assertEqual(cc.gate(ok, 'ci', ['ci:check'], within_needs=True), [])
-        self.assertEqual(cc.gate(ok, 'ci', ['all'], within_needs=True), ['test: skipped (required by the change class)'])
+        self.assertEqual(cc.gate(ok, 'ci', ['ci:check']), [])
+        self.assertEqual(cc.gate(ok, 'ci', ['all']), ['test: skipped (required by the change class)'])
 
-    def test_within_needs_ignores_only_required_jobs_outside_its_needs(self):
-        needs = self.needs(classify='success', check='success', test='skipped')
-        # lint-markdown is required by docs but is not a need of Release correctness.
-        self.assertEqual(cc.gate(needs, 'ci', ['ci:check', 'ci:lint-markdown'], within_needs=True), [])
-        self.assertTrue(cc.gate(needs, 'ci', ['ci:check', 'ci:lint-markdown']))
-        # A required need that skipped still refuses.
-        self.assertTrue(cc.gate(needs, 'ci', ['ci:check', 'ci:test'], within_needs=True))
+    def test_no_required_job_can_fail_outside_release_correctness(self):
+        """Review eph-review-06c7be: the protected aggregate must see every
+        job the class requires, for every class and event (no fail-open)."""
+        cmap = cc.load_map()
+        needs = workflow_jobs('ci')['release-correctness']['needs']
+        mapped = [j.split(':', 1)[1] for j in cmap['jobs'] if j.startswith('ci:')]
+        self.assertEqual(set(needs), {'classify', *mapped})
+        for name, paths in [('docs', ['docs/a.md']), ('changelog', ['CHANGELOG.md']),
+                            ('test', ['tests/a.rs']), ('wasm', ['wasm/x/src/lib.rs']),
+                            ('full', ['src/lib.rs'])]:
+            for event in ['pull_request', 'merge_group', 'push']:
+                result = cc.for_event(cmap, cc.classify(cmap, paths), event)
+                required = [j for j in result['required'] if j.startswith('ci:')]
+                for job in required:
+                    short = job.split(':', 1)[1]
+                    for bad in ['failure', 'cancelled', 'skipped']:
+                        state = {n: {'result': 'success'} for n in needs}
+                        state[short] = {'result': bad}
+                        self.assertTrue(cc.gate(state, 'ci', result['required']),
+                                        (name, event, job, bad))
 
     def test_cli_gate(self):
         env = {'NEEDS_JSON': json.dumps(self.needs(check='success', test='skipped'))}
@@ -304,7 +321,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(spec['needs'][0], 'classify')
         run = json.dumps(spec['steps'])
         self.assertIn('change-class.py gate --workflow ci --required', run)
-        self.assertIn('--within-needs', run)
+        self.assertNotIn('--within-needs', run)
         self.assertIn('needs.classify.outputs.required', run)
         self.assertIn('always()', spec['if'])  # runs to refuse when a need skipped or failed
 
