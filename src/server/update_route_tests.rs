@@ -548,11 +548,11 @@ fn http(status: &serde_json::Value) -> axum::http::StatusCode {
 /// the effect), returning the owner's ticket.
 fn admit_only(f: &Fx, name: &str, write_id: &str) -> UpdateTicket {
     let text = format!("{BASE}{CREATE}");
-    let Ok(Route::Owner(owner, _)) = super::route(Some(&f.router), &text) else {
+    let Ok(Route::Owner(owner, members)) = super::route(Some(&f.router), &text) else {
         panic!("CREATE routes to the tracker owner");
     };
     with_identity(who(name), || {
-        match owner.admit_update(&update_binding(write_id, &text).unwrap()) {
+        match owner.admit_update(&update_binding(write_id, &text).unwrap(), &members) {
             Ok(UpdateAdmission::Fresh(ticket)) => ticket,
             other => panic!("expected a fresh admission, got {other:?}"),
         }

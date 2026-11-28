@@ -118,7 +118,11 @@ pub(super) fn dispatch_with_membership(
         membership::check_templates(update, declared)?;
     }
     let binding = membership::binding(write_id, update, declared)?;
-    let ticket = match owner.admit_update(&binding) {
+    let authorization_members = members
+        .union(declared.unwrap_or(&members))
+        .cloned()
+        .collect();
+    let ticket = match owner.admit_update(&binding, &authorization_members) {
         Ok(UpdateAdmission::Fresh(ticket)) => ticket,
         Ok(UpdateAdmission::Retry(status)) => return Ok(Dispatched::Retried(status)),
         // The same refusal for another principal or other bytes: no receipt.

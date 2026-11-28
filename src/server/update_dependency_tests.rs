@@ -63,16 +63,32 @@ fn declared_membership_cannot_copy_an_ungranted_dependency() {
          WHERE {{ GRAPH <{PROV}> {{ ?s <urn:of> ?v }} }}"
     );
     let before = head(&f.root, "tracker.db");
+    let admitted = ledger_rows(&f.root);
     assert!(
         scoped(&f, &copy, 'b').is_err(),
         "ungranted WHERE dependency must refuse"
     );
     assert_eq!(head(&f.root, "tracker.db"), before, "no data committed");
+    assert_eq!(ledger_rows(&f.root), admitted, "no admission consumed");
     assert!(!holds(&f.root, "tracker.db", P, "urn:w1", "urn:copied"));
     // The same copy works once the dependency is authorized too, while the
     // declared mutation set still contains only P.
     grant(&f, PROV);
-    let receipt = report(scoped(&f, &copy, 'c').unwrap());
+    let receipt = report(scoped(&f, &copy, 'b').unwrap());
     assert_eq!(receipt["owner"]["write_authorized"], serde_json::json!([P]));
     assert!(holds(&f.root, "tracker.db", P, "urn:w1", "urn:copied"));
+}
+
+#[test]
+fn unauthorized_updates_cannot_reserve_ids_from_another_writer() {
+    let f = fx();
+    let text = format!("INSERT DATA {{ GRAPH <{P}> {{ <urn:allowed> <urn:ok> 1 }} }}");
+    for id in ['a', 'b', 'c'] {
+        assert!(scoped(&f, &text, id).is_err());
+    }
+    assert_eq!(ledger_rows(&f.root).unwrap_or(0), 0);
+    // A different writer can still use an ID the unauthorized caller tried.
+    report(durable(&f, "authorized", Some(&wid('a')), &text));
+    assert_eq!(ledger_rows(&f.root), Some(1));
+    assert!(holds(&f.root, "tracker.db", P, "urn:allowed", "urn:ok"));
 }

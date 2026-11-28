@@ -311,13 +311,18 @@ impl GraphSetOwner {
         op(&mut store)
     }
 
-    /// Admit a routed update's write ID in this owner's file BEFORE its effect.
+    /// Authorize the full graph reach before consuming a durable write ID.
+    /// The effect rechecks authority in its own transaction before commit.
     #[cfg(unix)]
     pub fn admit_update(
         &self,
         binding: &crate::store::knot_completion::Binding,
+        members: &BTreeSet<String>,
     ) -> Result<crate::store::knot_completion::update::UpdateAdmission> {
-        self.ledger(|store| store.admit_update_attempt(binding))
+        self.ledger(|store| {
+            store.check_writer_capability(crate::writer_scope::WriteOperation::Update, members)?;
+            store.admit_update_attempt(binding)
+        })
     }
 
     /// Record the complete receipt (or `None` on failure) after the effect.

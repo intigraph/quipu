@@ -608,6 +608,10 @@ the exact update text as the server received it, re-based on
 (`400`): the legacy writer keeps no ledger, so it never claims durability it
 does not have. Without the headers `/update` is unchanged.
 
+Scoped writers must pass graph authorization for the full referenced reach and
+declared mutation membership before an ID consumes ledger capacity. Authorization
+is checked again when the effect executes. An unauthorized request reserves no ID.
+
 The ID is admitted in the owner's file before the effect, in its own
 `update_attempts` ledger (existing `/knot` attempts are untouched). The commit
 witness is recorded inside the update's own multi-graph commit, so data,
