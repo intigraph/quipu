@@ -15,32 +15,15 @@ use crate::error::Result;
 use crate::store::Store;
 use probe_sql::{AS_OF_TEXT_SQL, CURRENT_TEXT_SQL};
 
+mod history;
 mod probe_sql;
 mod refresh_cursor;
 mod retention;
+mod schema;
 mod scoped;
 mod scoring;
 
-/// Schema for the vectors table, created alongside the fact log.
-pub(crate) const VECTORS_SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS vectors (
-    entity_id  INTEGER NOT NULL,
-    text       TEXT    NOT NULL,
-    embedding  BLOB    NOT NULL,
-    valid_from TEXT    NOT NULL,
-    valid_to   TEXT,
-    PRIMARY KEY (entity_id, valid_from)
-);
-CREATE INDEX IF NOT EXISTS idx_vectors_valid ON vectors(valid_to);
--- Current-row probe. The table is temporal, so a frequently re-embedded entity
--- holds many superseded rows; without this index `entity_id = ? AND valid_to IS
--- NULL` walks every version through the primary key and reads each row (its
--- valid_to sits after the embedding BLOB) to find the one current row. With
--- ANALYZE statistics the planner can also choose idx_vectors_valid and scan all
--- current rows per probe. This is the sqlite_metadata phase of a vector search.
-CREATE INDEX IF NOT EXISTS idx_vectors_current ON vectors(entity_id, valid_from)
-    WHERE valid_to IS NULL;
-"#;
+pub(crate) use schema::VECTORS_SQL;
 
 /// A vector search result.
 #[derive(Debug, Clone)]
@@ -282,6 +265,7 @@ impl Store {
         valid_at: Option<&str>,
         keep: Option<&mut dyn FnMut(i64) -> Result<bool>>,
     ) -> Result<Vec<VectorMatch>> {
+        self.ensure_vector_history_at(valid_at)?;
         // Score WITHOUT loading the `text` column. This is a
         // brute-force scan over EVERY vector; for a ~150k-entity store the text
         // of every entity dwarfs the vectors, and the old code materialized a
@@ -410,6 +394,7 @@ impl Store {
                 });
             }
         }
+        self.ensure_vector_history_at(valid_at)?;
         Ok(matches)
     }
 
@@ -425,6 +410,7 @@ impl Store {
         limit: usize,
         valid_at: Option<&str>,
     ) -> Result<Vec<Vec<VectorMatch>>> {
+        self.ensure_vector_history_at(valid_at)?;
         crate::time::check_request_deadline()?;
         if queries.is_empty() {
             return Ok(Vec::new());

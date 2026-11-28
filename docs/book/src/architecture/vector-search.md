@@ -119,15 +119,23 @@ deletes them, hourly, at most `superseded_prune_max_per_pass` rows (default
 50 000) per pass. Current embeddings are never deleted. A closed row whose
 `valid_to` is not a parseable timestamp is kept.
 
-This is a trade-off for `valid_at` search. A `valid_at` inside the retention
-window behaves exactly as before. A `valid_at` older than the window still
-finds every entity whose embedding was current at that time and is current
-now (unchanged entities lose nothing), but it no longer finds an entity's
-older text once that text was superseded more than the window ago, and an
-entity whose every old embedding has aged out is missing from that search.
-Facts are unaffected: `quipu read --valid-at` reads the fact log, which
-retention does not touch. Set `superseded_retention_days = 0` to keep every
-embedding forever, as before this setting existed.
+A bounded prune atomically records a persistent, monotonic boundary of complete
+historical embedding coverage. A semantic `valid_at` before that boundary
+returns an explicit `embedding history UNKNOWN` verification error, rather
+than a partial result or surviving neighbouring embeddings. Current reads and
+historical reads at or after the boundary keep their normal validity filters.
+This is conservative: an unchanged entity can still have an older current
+embedding, but its survival cannot prove the historical ranking is complete.
+
+The boundary survives reopening, read-only connections, and later disabling or
+extending retention. Configuration changes cannot recover embeddings already
+deleted. Coverage is checked around SQLite scoring and metadata loading so a
+prune between those phases cannot silently remove the best historical match.
+The additive schema change creates only the boundary table; it neither prunes
+nor rewrites existing vectors. An old read-only database must first be opened
+by the current writer to install that schema. Fact and keyword history are
+unaffected. A setting of `superseded_retention_days = 0` still prevents pruning;
+it does not erase a previously recorded loss of embedding history.
 
 Deleted rows free pages for reuse inside the database file, so the file
 stops growing; it does not shrink until the database is vacuumed.
