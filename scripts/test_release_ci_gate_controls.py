@@ -16,12 +16,27 @@ commands = (
     "python3 shapes/verify_shape_invariants.py",
 )
 cases = [("current combined job", ci, True)]
+
+
+def write_class_map(directory):
+    """The gate contract reads ci/change-classes.yml relative to its cwd (aegis-659)."""
+    target = Path(directory) / "ci"
+    target.mkdir()
+    (target / "change-classes.yml").write_text((root / "ci/change-classes.yml").read_text())
+
+
 # The prefix proof must remain an additional correctness dependency; dropping it
 # cannot preserve a green publication contract.
-needs = "needs: [clippy, test, build, check, shacl-write-path, generated-docs, conformance, deploy-skip-proof]"
+# aegis-659: Release correctness needs classify + every mapped ci job.
+needs = "needs: [classify, deploy-skip-proof, query-builders, fmt,"
 assert needs in ci
 cases.append(("missing deployment skip proof dependency", ci.replace(
-    needs, needs.replace(", deploy-skip-proof", ""), 1), False))
+    needs, needs.replace(" deploy-skip-proof,", ""), 1), False))
+cases.append(("missing fmt dependency", ci.replace(needs, needs.replace(" fmt,", ""), 1), False))
+guard = "needs.classify.outputs.ci_source_size == 'true' }}"
+assert ci.count(guard) == 1
+cases.append(("non-class condition on combined job", ci.replace(
+    guard, "needs.classify.outputs.ci_source_size == 'true' && github.actor != 'x' }}", 1), False))
 for command in commands:
     line = f"        run: {command}\n"
     assert line in ci
@@ -70,6 +85,7 @@ for name, fixture, expected in cases:
     with tempfile.TemporaryDirectory(prefix="release-contract-") as directory:
         path = Path(directory) / ".github/workflows"
         path.mkdir(parents=True)
+        write_class_map(directory)
         (path / "ci.yml").write_text(fixture)
         (path / "release.yml").write_text(release)
         for companion in ("release-ci-ready.yml", "release-pr-freshness.yml"):
@@ -100,6 +116,7 @@ for name, release_fixture, rearm_fixture in readiness_cases:
     with tempfile.TemporaryDirectory(prefix="readiness-contract-") as directory:
         path = Path(directory) / ".github/workflows"
         path.mkdir(parents=True)
+        write_class_map(directory)
         (path / "ci.yml").write_text(ci)
         (path / "release.yml").write_text(release_fixture)
         (path / "release-ci-ready.yml").write_text(rearm_fixture)
@@ -138,6 +155,7 @@ for name, fresh_fixture, expected in freshness_cases:
     with tempfile.TemporaryDirectory(prefix="freshness-contract-") as directory:
         path = Path(directory) / ".github/workflows"
         path.mkdir(parents=True)
+        write_class_map(directory)
         (path / "ci.yml").write_text(ci)
         (path / "release.yml").write_text(release)
         (path / "release-ci-ready.yml").write_text(

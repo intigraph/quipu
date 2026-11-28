@@ -17,10 +17,30 @@ release = Path(".github/workflows/release.yml").read_text()
 
 assert "  release-correctness:\n" in ci
 assert "    name: Release correctness\n" in ci
-assert "needs: [clippy, test, build, check, shacl-write-path, generated-docs, conformance, deploy-skip-proof]" in ci
+# aegis-659: Release correctness is the change-class gate. It needs `classify`
+# plus EVERY `ci:` job in the declared map, so a job the class requires can never
+# fail or cancel while the aggregate stays green (review eph-review-06c7be, P1).
+# CONTRACT CHANGE, deliberate: push to main classifies `full`, so fmt and
+# source-size now gate release publication too (they already passed the queue
+# for the same tree). wasm, wasm-explorer and lint-markdown stay event-deferred
+# on push via ci/change-classes.yml `events.push`. Jobs outside the map
+# (extended surfaces) must still never gate release.
+_classes = yaml.safe_load(Path("ci/change-classes.yml").read_text())
+_mapped = {j.split(":", 1)[1] for j in _classes["jobs"] if j.startswith("ci:")}
+_rc = yaml.safe_load(ci)["jobs"]["release-correctness"]
+assert set(_rc["needs"]) == _mapped | {"classify"}, (
+    f"Release correctness needs must be classify + every mapped ci job: "
+    f"missing {sorted((_mapped | {'classify'}) - set(_rc['needs']))}, "
+    f"extra {sorted(set(_rc['needs']) - _mapped - {'classify'})}")
+assert len(_rc["needs"]) == len(set(_rc["needs"])), "duplicate Release correctness need"
+assert any("change-class.py gate --workflow ci" in s.get("run", "") for s in _rc["steps"]), \
+    "Release correctness must judge its needs through the change-class gate"
+for excluded in ("build-full", "shapes", "extended-features", "load-test", "query-perf"):
+    assert excluded not in _rc["needs"], f"extended job {excluded} must not gate release"
+_push_deferred = set(_classes["events"]["push"]["deferred"])
+assert {"ci:wasm", "ci:wasm-explorer", "ci:lint-markdown"} <= _push_deferred, \
+    "push must keep browser and markdown jobs event-deferred"
 aggregate_header = ci[ci.index("  release-correctness:\n") :].split("    runs-on:", 1)[0]
-for excluded in ("source-size", "fmt", "lint-markdown", "build-full", "wasm", "shapes"):
-    assert excluded not in aggregate_header, f"housekeeping job {excluded} must not gate release"
 
 assert "  extended-correctness:\n" in ci
 assert "    name: Extended correctness\n" in ci
@@ -45,14 +65,34 @@ class UniqueSafeLoader(yaml.SafeLoader):
 
 
 jobs = yaml.load(ci, Loader=UniqueSafeLoader)["jobs"]
+
+
+# aegis-659: these invariants may be skipped ONLY by the declared change class,
+# never by any other condition. Push to main (the only release source) and every
+# unmatched path classify `full`, which requires all of them.
+assert _classes["classes"]["full"]["required"] == "all", "full must require every job"
+
+
+def assert_only_class_gated(job_id, job, what):
+    guard = job.get("if")
+    if guard is None:
+        return
+    out = job_id.replace("-", "_")
+    assert guard == (
+        "${{ needs.classify.result == 'success' && "
+        f"needs.classify.outputs.ci_{out} == 'true' }}}}"
+    ), f"{what} may be conditional only on its change class: {guard}"
+    assert job.get("needs") == "classify", f"{what} must depend only on classify"
+
+
 combined = jobs["source-size"]
-assert "if" not in combined, "combined invariants must not be conditional"
+assert_only_class_gated("source-size", combined, "combined invariants")
 assert combined.get("continue-on-error", False) is False, "combined failures must gate"
 write_path = jobs["shacl-write-path"]
-assert "if" not in write_path, "SHACL write-path conformance must not be conditional"
+assert_only_class_gated("shacl-write-path", write_path, "SHACL write-path conformance")
 assert write_path.get("continue-on-error", False) is False, "write-path divergence must gate release"
 generated = jobs["generated-docs"]
-assert "if" not in generated, "generated-docs drift must not be conditional"
+assert_only_class_gated("generated-docs", generated, "generated-docs drift")
 assert generated.get("continue-on-error", False) is False, "generated-docs drift must gate release"
 assert any("quipu-docgen -- --check" in step.get("run", "") for step in generated["steps"])
 aggregate = jobs["extended-correctness"]
