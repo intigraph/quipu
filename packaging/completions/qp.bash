@@ -544,6 +544,12 @@ _qp() {
             qp__subcmd__signer,enroll)
                 cmd="qp__subcmd__signer__subcmd__enroll"
                 ;;
+            qp__subcmd__signer,gateway-grant)
+                cmd="qp__subcmd__signer__subcmd__gateway__subcmd__grant"
+                ;;
+            qp__subcmd__signer,gateway-status)
+                cmd="qp__subcmd__signer__subcmd__gateway__subcmd__status"
+                ;;
             qp__subcmd__signer,protect-graph)
                 cmd="qp__subcmd__signer__subcmd__protect__subcmd__graph"
                 ;;
@@ -4828,7 +4834,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__signer)
-            opts="-h --db --help enroll status enable disable revoke protect-graph"
+            opts="-h --db --help enroll gateway-grant gateway-status status enable disable revoke protect-graph"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4921,6 +4927,42 @@ _qp() {
                     return 0
                     ;;
                 --expires-at)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        qp__subcmd__signer__subcmd__gateway__subcmd__grant)
+            opts="-h --db --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --db)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        qp__subcmd__signer__subcmd__gateway__subcmd__status)
+            opts="-h --db --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --db)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

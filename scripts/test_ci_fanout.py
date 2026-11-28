@@ -32,7 +32,7 @@ paths = module('paths', 'pr-surfaces.py')
 # The declared change-class map (aegis-659) runs inside this suite so the CI
 # Pre-commit checks job proves it without a workflow edit.
 change_class_tests = module('change_class_tests', 'test_change_class.py')
-for _name in ['MapContract', 'Classify', 'Evidence', 'Gate', 'Lane', 'Events']:
+for _name in ['MapContract', 'Classify', 'Evidence', 'Gate', 'Wiring', 'Lane', 'Events']:
     globals()['ChangeClass' + _name] = getattr(change_class_tests, _name)
 
 
@@ -50,8 +50,10 @@ class WorkflowContract(unittest.TestCase):
                              ['default', 'shacl'])
         self.assertEqual(ci['build']['name'], 'Build')
         self.assertEqual(ci['release-correctness']['name'], 'Release correctness')
+        # These run on drafts too; only the change class (aegis-659) can skip them.
         for job in ['generated-docs', 'source-size', 'shacl-write-path']:
-            self.assertNotIn('if', ci[job])
+            self.assertNotIn('draft', ci[job]['if'])
+            self.assertIn('needs.classify.outputs', ci[job]['if'])
         self.assertIn('generated-docs', ci['release-correctness']['needs'])
         self.assertIn('python3 scripts/test_ci_fanout.py', json.dumps(ci['check']))
         for job in ['query-builders', 'check', 'repository-pendant-source', 'lint-markdown']:
@@ -73,7 +75,8 @@ class WorkflowContract(unittest.TestCase):
         self.assertIn('always()', ci['nightly-gate']['if'])
         self.assertEqual(ci['nightly-publish']['needs'], 'nightly-gate')
         self.assertEqual(ci['nightly-publish']['if'],
-                         "github.event_name == 'schedule' && github.ref == 'refs/heads/main'")
+                         "${{ !cancelled() && needs.nightly-gate.result == 'success' && "
+                         "github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}")
         self.assertIn('always()', ci['nightly-failure']['if'])
         self.assertEqual(set(ci['nightly-failure']['needs']), {'nightly-gate', 'nightly-publish'})
         self.assertNotIn('pull_request', workflow('merge-load.yml').get(True, {}))
@@ -85,12 +88,15 @@ class WorkflowContract(unittest.TestCase):
     def test_browser_coverage_at_queue_and_nightly(self):
         ci = workflow('ci.yml')['jobs']
         for job in ['wasm', 'wasm-explorer']:
-            self.assertEqual(ci[job]['needs'], 'pr-paths')
+            self.assertEqual(ci[job]['needs'], ['pr-paths', 'classify'])
             self.assertIn('!cancelled()', ci[job]['if'])  # nightly selector is skipped
+            key = 'ci_' + job.replace('-', '_')
             self.assertEqual(ci[job]['if'],
-                             "${{ !cancelled() && (github.event_name == 'merge_group' || "
+                             "${{ needs.classify.result == 'success' && "
+                             "(!cancelled() && (github.event_name == 'merge_group' || "
                              "github.event_name == 'schedule' || "
-                             "github.event_name == 'workflow_dispatch') }}")
+                             "github.event_name == 'workflow_dispatch')) && "
+                             f"needs.classify.outputs.{key} == 'true' }}}}")
 
     def test_path_specific_checks(self):
         for file, included, excluded in [

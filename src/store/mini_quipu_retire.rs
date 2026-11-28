@@ -20,7 +20,7 @@
 //! it. The reverse order could leave a writable file behind a closed entry.
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::{GraphSetOwner, MiniForkEntry, Owner, has_table, merge::MergeReceipt};
 use crate::{Error, Result, Store};
@@ -55,7 +55,7 @@ BEGIN SELECT RAISE(ABORT, 'mini-quipu retire refused (retired-never-reopens)'); 
 /// Why the fork is retired.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetireReason {
-    /// After the final merge. The file head must be the merged head.
+    /// After the final merge. The file head must be merged with no held slots.
     FinalMerge,
     /// The owner abandons the fork. Unmerged local writes stay unmerged.
     Abandoned,
@@ -94,6 +94,8 @@ pub enum RetireRefusal {
     AlreadyRetired,
     /// `FinalMerge` with local writes after the last merge, or no merge.
     Unmerged,
+    /// The last partial merge still holds unresolved local slots.
+    HeldRemainder,
     /// The file is not this entry's mini-Quipu.
     ForeignFile,
 }
@@ -105,6 +107,7 @@ impl RetireRefusal {
             Self::NotRegistered => "not-registered",
             Self::AlreadyRetired => "retired-never-reopens",
             Self::Unmerged => "unmerged-local-writes",
+            Self::HeldRemainder => "held-remainder",
             Self::ForeignFile => "foreign-file",
         }
     }
@@ -135,6 +138,10 @@ pub fn fenced(store: &Store) -> Result<Option<(String, String, i64)>> {
 /// Step 1: record the retirement in the file and install the write fence.
 /// Rerunning it for the same retirement is a no-op.
 fn fence_writer(mini: &Store, r: &Retirement) -> Result<()> {
+    // Reserve SQLite's writer before observing the head or installing triggers.
+    // A second MiniQuipu connection may have committed since retire's initial
+    // check; a deferred transaction leaves that check/fence race open.
+    let tx = Transaction::new_unchecked(&mini.conn, TransactionBehavior::Immediate)?;
     if let Some(found) = fenced(mini)? {
         return if found == (r.name.clone(), r.last_merge.clone(), r.fenced_head) {
             Ok(())
@@ -145,7 +152,12 @@ fn fence_writer(mini: &Store, r: &Retirement) -> Result<()> {
             ))
         };
     }
-    let tx = mini.conn.unchecked_transaction()?;
+    if mini.latest_tx_id()? != r.fenced_head {
+        return Err(refused(
+            RetireRefusal::Unmerged,
+            "the file head changed before fencing; merge the new work or retry abandonment",
+        ));
+    }
     tx.execute_batch(FENCE)?;
     tx.execute(
         "INSERT INTO mini_quipu_fence (id, name, last_merge, head) VALUES (1, ?1, ?2, ?3)",
@@ -205,6 +217,20 @@ fn retire(
         return Err(refused(
             RetireRefusal::AlreadyRetired,
             "a retired fork never reopens; a new fork is a new identity",
+        ));
+    }
+    // A partial merge records its head too. Matching heads alone does not
+    // establish that all local work reached home. Refuse before touching the
+    // mini file or the home registry; abandonment is the explicit discard path.
+    if req.reason == RetireReason::FinalMerge
+        && let Some(last) = entry.last_merge.as_ref().filter(|last| last.held > 0)
+    {
+        return Err(refused(
+            RetireRefusal::HeldRemainder,
+            &format!(
+                "{} held slot(s) remain; resolve the remainder or explicitly abandon",
+                last.held
+            ),
         ));
     }
     let mini = open_file(path, &entry)?;

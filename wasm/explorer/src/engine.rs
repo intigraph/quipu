@@ -21,6 +21,49 @@ impl Database {
         })
     }
 
+    /// Export bytes and a lossless receipt together. Persist the pair atomically.
+    /// Expected identity is JSON {store_id,log_epoch,scope}; maxBytes is explicit.
+    #[wasm_bindgen(js_name = replicaExportSnapshot)]
+    pub fn replica_export_snapshot(
+        &mut self,
+        expected: &str,
+        max_bytes: u32,
+    ) -> Result<ReplicaSnapshot, JsValue> {
+        let snapshot = self
+            .engine
+            .replica_export_snapshot(expected, max_bytes as usize)
+            .map_err(super::err_js)?;
+        Ok(ReplicaSnapshot { snapshot })
+    }
+
+    /// Reopen locally retained SQLite bytes. Freshness is UNKNOWN after reload;
+    /// catch up through replicaApplyFrame before claiming current data.
+    #[wasm_bindgen(js_name = replicaOpenSnapshot)]
+    pub fn replica_open_snapshot(
+        bytes: &js_sys::Uint8Array,
+        receipt: &str,
+        expected: &str,
+        max_bytes: u32,
+    ) -> Result<Database, JsValue> {
+        // A &[u8] argument would copy BEFORE Rust could enforce the bound.
+        if max_bytes == 0
+            || max_bytes as usize > quipu::bindings::snapshot_max_bytes()
+            || bytes.length() > max_bytes
+        {
+            return Err(JsValue::from_str(
+                "replica snapshot byte limit exceeded or invalid",
+            ));
+        }
+        let engine = quipu::bindings::Engine::replica_open_snapshot(
+            &bytes.to_vec(),
+            receipt,
+            expected,
+            max_bytes as usize,
+        )
+        .map_err(super::err_js)?;
+        Ok(Self { engine })
+    }
+
     /// Name the namespace this store mints names under. There is no default:
     /// an episode write is refused until a namespace is set.
     #[wasm_bindgen(js_name = setBaseNs)]
@@ -91,5 +134,23 @@ fn millis(now_ms: f64) -> u64 {
         ms
     } else {
         0
+    }
+}
+
+/// Retain this byte image and receipt as ONE atomic persistence record.
+#[wasm_bindgen]
+pub struct ReplicaSnapshot {
+    snapshot: quipu::bindings::ReplicaSnapshot,
+}
+
+#[wasm_bindgen]
+impl ReplicaSnapshot {
+    /// Owned byte copy for IndexedDB/OPFS. Maximum was checked before export.
+    pub fn bytes(&self) -> Vec<u8> {
+        self.snapshot.bytes.clone()
+    }
+    /// Native integers remain JSON text, never JavaScript Numbers.
+    pub fn receipt(&self) -> String {
+        self.snapshot.receipt.clone()
     }
 }

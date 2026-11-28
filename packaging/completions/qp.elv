@@ -1180,6 +1180,8 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
             cand enroll 'Enroll a hardware signer credential'
+            cand gateway-grant 'Apply an exact-proposal transport grant or revocation'
+            cand gateway-status 'Read retained gateway policy without resending'
             cand status 'Show signer enrollment and enforcement state'
             cand enable 'Enable signer enforcement'
             cand disable 'Disable signer enforcement'
@@ -1196,6 +1198,16 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --actor 'Actor recorded in operation provenance'
             cand --graph 'Explicit graph IRI for this operation'
             cand --expires-at 'Expiration time as Unix seconds'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;signer;gateway-grant'= {
+            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;signer;gateway-status'= {
+            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
