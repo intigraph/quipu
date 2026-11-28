@@ -663,6 +663,17 @@ curl localhost:3030/patch -X POST -H 'Authorization: Bearer <token>' \
 
 Assert facts from Turtle data.
 
+Every HTTP 4xx from `/knot` includes a bounded, machine-readable `reason_code`
+and the server's `request_id`. A correlated `knot_refused` log event records
+the same reason and HTTP status, never the Turtle, credentials or error text.
+Typed errors use codes such as `invalid_value`, `validation_failed`,
+`policy_denied` and `revision_conflict`; authentication, extraction and other
+HTTP refusals use a finite status-based code such as `authentication_required`,
+`bad_request` or `unsupported_media_type`. Existing JSON error fields are
+preserved up to 64 KiB; larger diagnostics are replaced with a bounded error
+and `diagnostic_truncated: true`. Status and retry headers remain unchanged.
+These diagnostics do not authorize retry or prove that no earlier step wrote.
+
 ```bash
 curl -s localhost:3030/knot -X POST \
   -H "Content-Type: application/json" \

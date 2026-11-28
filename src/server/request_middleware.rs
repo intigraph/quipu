@@ -324,6 +324,7 @@ async fn log_request_tracked_stores(
             ),
         )
         .await;
+    let resp = super::knot_refusal::annotate(&endpoint, resp, id).await;
     let status = resp.status().as_u16();
     let auth = resp
         .extensions()
