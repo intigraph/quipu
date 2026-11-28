@@ -34,6 +34,7 @@ pub(crate) async fn update_post(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(';').next())
         .map_or("", str::trim);
+    let mut write_membership = None;
     let mut form_fields: Vec<(String, String)> = Vec::new();
     let update = match content_type {
         "application/sparql-update" => std::str::from_utf8(&body)
@@ -43,6 +44,19 @@ pub(crate) async fn update_post(
             .to_string(),
         "application/x-www-form-urlencoded" => {
             let fields: Vec<_> = url::form_urlencoded::parse(&body).collect();
+            let declarations: Vec<_> = fields
+                .iter()
+                .filter(|(k, _)| k == "write_membership")
+                .collect();
+            if declarations.len() > 1 {
+                return Err(quipu::Error::InvalidValue("duplicate write membership".into()).into());
+            }
+            if let Some((_, value)) = declarations.first() {
+                let graphs: Vec<String> = serde_json::from_str(value).map_err(|_| {
+                    quipu::Error::InvalidValue("invalid write membership JSON".into())
+                })?;
+                write_membership = update_route::membership::normalize(Some(graphs))?;
+            }
             form_fields = fields
                 .iter()
                 .filter(|(k, _)| k == "actor" || k == "source")
@@ -136,19 +150,20 @@ pub(crate) async fn update_post(
     let router = update_route::router();
     #[cfg(unix)]
     let dispatched = blocking(move || {
-        update_route::dispatch_with_write_id(
+        update_route::dispatch_with_membership(
             router,
             &store,
             &update,
             &attribution,
             &client,
             write_id.as_deref(),
+            write_membership.as_ref(),
         )
     })
     .await?;
     #[cfg(not(unix))]
     let dispatched = {
-        if write_id.is_some() {
+        if write_id.is_some() || write_membership.is_some() {
             return Err(quipu::Error::InvalidValue(
                 "a write ID is served only for routed graph-set updates".into(),
             )

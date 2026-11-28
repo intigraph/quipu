@@ -87,6 +87,8 @@ pub(super) fn retried(status: serde_json::Value) -> axum::response::Response {
 pub(crate) struct WriteIdInput {
     write_id: String,
     update: String,
+    #[serde(default)]
+    write_membership: Option<Vec<String>>,
 }
 
 fn rebased(headers: &HeaderMap, update: &str) -> String {
@@ -104,7 +106,8 @@ pub(crate) async fn update_status_post(
     axum::Json(input): axum::Json<WriteIdInput>,
 ) -> Result<axum::Json<serde_json::Value>, AppError> {
     let update = rebased(&headers, &input.update);
-    blocking(move || write_id_status(&input.write_id, &update)).await
+    let declared = update_route::membership::normalize(input.write_membership)?;
+    blocking(move || write_id_status(&input.write_id, &update, declared.as_ref())).await
 }
 
 /// Seal a routed update's UNKNOWN (admitted, uncommitted) write ID so a late
@@ -114,16 +117,23 @@ pub(crate) async fn update_seal_post(
     axum::Json(input): axum::Json<WriteIdInput>,
 ) -> Result<axum::Json<serde_json::Value>, AppError> {
     let update = rebased(&headers, &input.update);
-    blocking(move || write_id_seal(&input.write_id, &update)).await
+    let declared = update_route::membership::normalize(input.write_membership)?;
+    blocking(move || write_id_seal(&input.write_id, &update, declared.as_ref())).await
 }
 
 #[cfg(unix)]
 fn write_id_status(
     write_id: &str,
     update: &str,
+    declared: Option<&std::collections::BTreeSet<String>>,
 ) -> Result<axum::Json<serde_json::Value>, AppError> {
     Ok(axum::Json(
-        match update_route::routed_binding(update_route::router(), write_id, update)? {
+        match update_route::routed_binding_with_membership(
+            update_route::router(),
+            write_id,
+            update,
+            declared,
+        )? {
             Some((owner, binding)) => owner.update_status(&binding)?,
             None => serde_json::json!({
                 "contract": quipu::store::knot_completion::update::STATUS_CONTRACT,
@@ -133,20 +143,35 @@ fn write_id_status(
 }
 
 #[cfg(unix)]
-fn write_id_seal(write_id: &str, update: &str) -> Result<axum::Json<serde_json::Value>, AppError> {
-    let (owner, binding) = update_route::routed_binding(update_route::router(), write_id, update)?
-        .ok_or_else(|| {
-            quipu::Error::InvalidValue("write ID absent, committed or terminal".into())
-        })?;
+fn write_id_seal(
+    write_id: &str,
+    update: &str,
+    declared: Option<&std::collections::BTreeSet<String>>,
+) -> Result<axum::Json<serde_json::Value>, AppError> {
+    let (owner, binding) = update_route::routed_binding_with_membership(
+        update_route::router(),
+        write_id,
+        update,
+        declared,
+    )?
+    .ok_or_else(|| quipu::Error::InvalidValue("write ID absent, committed or terminal".into()))?;
     Ok(axum::Json(owner.seal_update(&binding)?))
 }
 
 #[cfg(not(unix))]
-fn write_id_status(_: &str, _: &str) -> Result<axum::Json<serde_json::Value>, AppError> {
+fn write_id_status(
+    _: &str,
+    _: &str,
+    _: Option<&std::collections::BTreeSet<String>>,
+) -> Result<axum::Json<serde_json::Value>, AppError> {
     Err(quipu::Error::InvalidValue("routed write IDs need a unix build".into()).into())
 }
 
 #[cfg(not(unix))]
-fn write_id_seal(_: &str, _: &str) -> Result<axum::Json<serde_json::Value>, AppError> {
+fn write_id_seal(
+    _: &str,
+    _: &str,
+    _: Option<&std::collections::BTreeSet<String>>,
+) -> Result<axum::Json<serde_json::Value>, AppError> {
     Err(quipu::Error::InvalidValue("routed write IDs need a unix build".into()).into())
 }

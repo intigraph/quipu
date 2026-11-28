@@ -750,6 +750,24 @@ Response: `{"tx_id": 1, "count": 2, "conforms": true,
 "valid_from": "2026-03-04T08:15:00Z"}` — the echoed `valid_from` is the
 normalised key the facts were actually stored under.
 
+For a routed write ID, the form may also carry `write_membership`, a JSON array
+of distinct absolute graph IRIs (1–128 members, at most 2048 bytes per IRI).
+The declaration only narrows the authenticated bearer's existing authority.
+The server checks parsed write templates and evaluated mutation graphs against
+it before committing, and checks the declared members through the owner catalog
+and existing bearer scope. The same normalized declaration is part of the
+admission context digest; changing it cannot reuse a consumed ID. Status and
+seal JSON must carry the same `write_membership` array.
+
+The receipt then adds `owner.write_authorized` (the bound declaration),
+`owner.dependency_cut` and `owner.dependency_cut_phase: "post_commit"`.
+`owner.write_mutated` echoes the existing `graphs[]` committed mutation deltas, possibly empty on a
+no-op, and form a subset of the authorized membership. The dependency cut covers
+the referenced reach, including WHERE reads; it is a post-commit observation,
+never a precondition snapshot or write authorization. An unavailable capture
+is null; a client requiring complete custody must preserve indeterminacy.
+Requests without a declaration keep the existing receipt and binding behavior.
+
 #### Completion evidence after a lost response
 
 For an ordinary `/knot` request, persist a fresh random 64-character lowercase

@@ -563,7 +563,7 @@ fn effect_only(f: &Fx, name: &str, ticket: &UpdateTicket) -> Result<serde_json::
         panic!("CREATE routes to the tracker owner");
     };
     with_identity(who(name), || {
-        apply_routed_ticketed(owner, &members, &text, &seeds(), "test", Some(ticket))
+        apply_routed_ticketed(owner, &members, &text, &seeds(), "test", Some(ticket), None)
     })
 }
 
@@ -765,5 +765,138 @@ fn r8_a_sealed_id_never_runs_and_a_new_id_may_retry_the_intent() {
         with_identity(who("alice"), || owner
             .seal_update(&update_binding(&new, &text).unwrap()))
         .is_err()
+    );
+}
+
+#[test]
+fn membership_narrows_general_bearer_and_is_bound_in_completion() {
+    let f = fx();
+    let declared = BTreeSet::from([P.to_string(), PROV.to_string()]);
+    let text = format!("{BASE}{CREATE}");
+    let id = wid('9');
+    let call = |members: &BTreeSet<String>| {
+        with_identity(who("membership"), || {
+            dispatch_with_membership(
+                Some(&f.router),
+                &f.legacy,
+                &text,
+                &seeds(),
+                "test",
+                Some(&id),
+                Some(members),
+            )
+        })
+    };
+    let receipt = report(call(&declared).unwrap());
+    assert_eq!(
+        receipt["owner"]["write_authorized"],
+        serde_json::json!(declared)
+    );
+    assert_eq!(receipt["owner"]["dependency_cut_phase"], "post_commit");
+    assert_eq!(receipt["graphs"].as_array().unwrap().len(), 2);
+    assert_eq!(receipt["owner"]["write_mutated"], receipt["graphs"]);
+    let status = retried_status(call(&declared).unwrap());
+    assert_eq!(status["receipt"], receipt);
+    let changed = BTreeSet::from([P.to_string(), PROV.to_string(), EPH.to_string()]);
+    assert!(matches!(call(&changed), Ok(Dispatched::Refused(_))));
+    let unknown = with_identity(who("membership"), || {
+        let binding = membership::binding(&id, &text, Some(&changed)).unwrap();
+        let Ok(Route::Owner(owner, _)) = super::route(Some(&f.router), &text) else {
+            panic!("owner")
+        };
+        owner.update_status(&binding)
+    })
+    .unwrap();
+    assert_eq!(unknown["state"], "unknown");
+}
+
+#[test]
+fn membership_refuses_template_outside_declaration_before_any_partial_commit() {
+    let f = fx();
+    let before = head(&f.root, "tracker.db");
+    let declared = BTreeSet::from([P.to_string()]);
+    let result = with_identity(who("membership"), || {
+        dispatch_with_membership(
+            Some(&f.router),
+            &f.legacy,
+            &format!("{BASE}{CREATE}"),
+            &seeds(),
+            "test",
+            Some(&wid('8')),
+            Some(&declared),
+        )
+    });
+    assert!(result.is_err());
+    assert_eq!(head(&f.root, "tracker.db"), before);
+    assert!(!holds(&f.root, "tracker.db", P, "urn:i", "urn:rev"));
+    assert!(!holds(&f.root, "tracker.db", PROV, "urn:w1", "urn:of"));
+}
+
+#[test]
+fn membership_cannot_authorize_a_graph_for_a_scoped_bearer_without_its_grant() {
+    let f = fx();
+    let declared = BTreeSet::from([P.to_string(), PROV.to_string()]);
+    let mut identity = who("ungranted").unwrap();
+    identity.auth_class = "scoped_named_bearer".into();
+    let result = with_identity(Some(identity), || {
+        dispatch_with_membership(
+            Some(&f.router),
+            &f.legacy,
+            &format!("{BASE}{CREATE}"),
+            &seeds(),
+            "test",
+            Some(&wid('7')),
+            Some(&declared),
+        )
+    });
+    assert!(result.is_err());
+    assert!(!holds(&f.root, "tracker.db", P, "urn:i", "urn:rev"));
+    assert!(!holds(&f.root, "tracker.db", PROV, "urn:w1", "urn:of"));
+}
+
+#[test]
+fn membership_absent_keeps_the_original_receipt_contract() {
+    let f = fx();
+    let receipt = report(durable(&f, "legacy-membership", Some(&wid('6')), CREATE));
+    assert!(receipt["owner"].get("write_authorized").is_none());
+    assert!(receipt["owner"].get("dependency_cut").is_none());
+    assert!(
+        receipt["owner"]["cut"]
+            .as_str()
+            .unwrap()
+            .starts_with("qcut1.")
+    );
+}
+
+#[test]
+fn membership_noop_has_empty_mutations_and_retains_authorized_members() {
+    let f = fx();
+    let declared = BTreeSet::from([P.to_string(), PROV.to_string(), EPH.to_string()]);
+    let call = |id: &str| {
+        with_identity(who("membership-noop"), || {
+            dispatch_with_membership(
+                Some(&f.router),
+                &f.legacy,
+                &format!("{BASE}{CREATE}"),
+                &seeds(),
+                "test",
+                Some(id),
+                Some(&declared),
+            )
+        })
+    };
+    report(call(&wid('4')).unwrap());
+    let receipt = report(call(&wid('5')).unwrap());
+    assert_eq!(receipt["graphs"], serde_json::json!([]));
+    assert_eq!(receipt["owner"]["write_mutated"], serde_json::json!([]));
+    assert_eq!(
+        receipt["owner"]["write_authorized"],
+        serde_json::json!(declared)
+    );
+    assert!(
+        receipt["owner"]["dependency_cut"]
+            .as_str()
+            .unwrap()
+            .starts_with("qcut1.")
     );
 }
