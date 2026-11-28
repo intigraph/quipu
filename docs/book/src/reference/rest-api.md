@@ -3268,3 +3268,16 @@ pin, replacement versions, lifecycle record, and `mapping.flagged` event in the
 same transaction. No mapping is automatically repinned. Explicitly proposing and
 applying the replacement pin produces a different digest. Loading mapping
 vocabulary alone creates no mapping, replica, scoped view, or grant.
+
+### Graph-set query refusals
+
+When configured, `POST /graph-sets/query` checks the query's `GRAPH`, dataset
+and `SERVICE` scopes against the authorized selection before physical owner
+capture. A scope denial returns HTTP 403 with only
+`{"error":"composed read denied"}` and no composition-cut header, head or
+selection metadata. It does not expand the request to another graph.
+
+Owner capture, file placement fences, I/O and unavailable or unverifiable
+reads remain HTTP 503 with
+`{"error":"composed read unavailable","outcome":"UNKNOWN"}`. These failures
+are not policy decisions and do not carry a composition cut.
