@@ -1,5 +1,8 @@
 //! H1 matrix (aegis-n0wc.5 phase 4): the Seeds item write path through
 //! `/update`'s real dispatch with an enrolled graph-set router.
+#[path = "update_dependency_tests.rs"]
+mod dependencies;
+
 use super::*;
 use crate::{SharedStore, StoreHandle};
 use quipu::{

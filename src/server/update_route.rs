@@ -320,7 +320,11 @@ fn apply_routed_ticketed(
     let mut times = super::update_observe::UpdateTimes::default();
     let mut seen = super::update_observe::RoutedSeen::default();
     let write_members = declared.unwrap_or(members);
-    let (result, hold) = owner.update_observed_ticketed(write_members, ticket, |store| {
+    // Mutation membership cannot remove authority checks for WHERE reads.
+    // Preserve the existing Update-grant requirement over the entire reach,
+    // and also authorize any extra graphs in the declared mutation set.
+    let authorization_members = members.union(write_members).cloned().collect();
+    let (result, hold) = owner.update_observed_ticketed(&authorization_members, ticket, |store| {
         if let Some(declared) = declared {
             membership::check_templates(update, declared)?;
         }

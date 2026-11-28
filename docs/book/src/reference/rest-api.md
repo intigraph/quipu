@@ -755,7 +755,10 @@ of distinct absolute graph IRIs (1–128 members, at most 2048 bytes per IRI).
 The declaration only narrows the authenticated bearer's existing authority.
 The server checks parsed write templates and evaluated mutation graphs against
 it before committing, and checks the declared members through the owner catalog
-and existing bearer scope. The same normalized declaration is part of the
+and existing bearer scope. Authorization covers the declaration and every
+referenced graph, including WHERE reads:
+scoped bearers still need an Update grant for each dependency graph even when
+the declaration excludes it from mutation. The declaration is part of the
 admission context digest; changing it cannot reuse a consumed ID. Status and
 seal JSON must carry the same `write_membership` array.
 
