@@ -816,3 +816,26 @@ async fn w1_the_mounted_reads_sit_behind_the_real_auth_layer() {
     let (status, _) = send(protected(None), request("/graph-sets/query", &ask_title())).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "absent reads mount nothing");
 }
+
+/// 4pj: scope is a policy decision before physical capture, not UNKNOWN.
+#[tokio::test]
+async fn scope_denied_query_is_uniform_403_without_cut_or_selection() {
+    let f = fx();
+    let app = f.app();
+    let allowed = json!({"graphs":[P], "query":format!("ASK {{ GRAPH <{P}> {{ ?s ?p ?o }} }}")});
+    let (code, headers, _) = read(&app, allowed.clone()).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(headers.contains_key(CUT_HEADER));
+    // Q is granted, but it is not in THIS request's selected view.
+    for query in [
+        format!("ASK {{ GRAPH <{Q}> {{ ?s ?p ?o }} }}"),
+        format!("ASK FROM <{Q}> {{ ?s ?p ?o }}"),
+        format!("ASK {{ SERVICE <{Q}> {{ ?s ?p ?o }} }}"),
+    ] {
+        let (code, headers, body) = read(&app, json!({"graphs":[P], "query":query})).await;
+        assert_eq!(code, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body, json!({"error":"composed read denied"}));
+        assert!(!headers.contains_key(CUT_HEADER));
+    }
+    assert_eq!(read(&app, allowed).await.0, StatusCode::OK);
+}
