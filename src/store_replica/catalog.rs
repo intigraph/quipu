@@ -61,6 +61,7 @@ const LOCAL: &[&str] = &[
     // Owner-enrolled grants and graph-instance pins are local authority,
     // never logical replica content or journal entries.
     "writer_grants",
+    "writer_grant_initializations",
     "writer_graph_instances",
     // Changeset admission authority and accepted-operation caches are local
     // to this master, not transferable facts or follower journal content.

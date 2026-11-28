@@ -146,6 +146,8 @@ pub(crate) fn mount(
     };
     let revision = catalog.revision();
     let fence: Arc<dyn LegacyWriterFence> = legacy.clone();
+    let mut grant_receipt = None;
+    let grant_catalog = catalog.clone();
     let startup = PreparedDataset::initialize(
         &admission,
         catalog,
@@ -154,6 +156,12 @@ pub(crate) fn mount(
         || pilot.read_credentials(),
         |store| {
             configure(store, config);
+            grant_receipt = quipu::pilot_writer_grant::initialize(
+                store,
+                &grant_catalog,
+                pilot,
+                &config.server,
+            )?;
             Ok(())
         },
     )
@@ -161,6 +169,9 @@ pub(crate) fn mount(
     let Startup::Enabled(dataset) = startup else {
         fail("the enabled pilot was not admitted")
     };
+    if let (Some(grant), Some(receipt)) = (&pilot.writer_grant, &grant_receipt) {
+        quipu::pilot_writer_grant::publish(grant, receipt).unwrap_or_else(|e| fail(e));
+    }
     // Process-lifetime: the borrowed legacy participant and the owner must
     // outlive every request, exactly like the served StoreHandle.
     let dataset: &'static Arc<PreparedDataset> = Box::leak(Box::new(Arc::new(*dataset)));
