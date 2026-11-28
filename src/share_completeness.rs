@@ -49,6 +49,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // A portable reconstruction must not import tickets or completion claims;
     // missing local evidence stays UNKNOWN, never permission to replay.
     ("knot_attempts", Disposition::Excluded),
+    // Routed-update tickets and completion receipts are receiver-local
+    // authority, bound to this store/epoch, just like knot attempts.
+    ("update_attempts", Disposition::Excluded),
     ("owl_batch_receipts", Disposition::Excluded),
     ("owl_page_job", Disposition::Excluded),
     ("owl_page_queue", Disposition::Excluded),

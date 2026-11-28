@@ -305,8 +305,10 @@ fn every_table_created_anywhere_in_the_source_is_classified() {
 
 #[test]
 fn receiver_attempt_authority_is_never_carried() {
-    assert_eq!(disposition("knot_attempts"), Some(Disposition::Excluded));
-    assert!(!carried().contains(&"knot_attempts"));
+    for table in ["knot_attempts", "update_attempts"] {
+        assert_eq!(disposition(table), Some(Disposition::Excluded), "{table}");
+        assert!(!carried().contains(&table), "{table}");
+    }
 }
 
 #[test]

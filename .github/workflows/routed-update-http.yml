@@ -47,6 +47,10 @@ jobs:
           --features shacl,onnx,server,ownership-witness-s3
           --lib store::writer_scope::tests
           -- --test-threads=2 --nocapture
+      - name: Exercise reconstruction and write-route inventories
+        run: |
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --lib share_completeness::tests -- --test-threads=2
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --lib write_kind::tests -- --test-threads=2
       - name: Exercise native HTTP authorization and UNKNOWN boundaries
         run: >-
           cargo test --locked --no-default-features
