@@ -53,7 +53,9 @@ home authority or a new trust root.
 **Delivery and proof.** Generic owner-bound CLI lifecycle adapter → Seeds mini
 backend/explicit mode → two-agent end-to-end acceptance, all children of
 `aegis-2ndq`. Reuse closed M1/M2/M3/M5 and P5/P6 rather than rebuild them. The
-fixture exercises disjoint changes, competing claims, an atomic conflict with
+adapter first takes existing M6 (`aegis-i2h4` / PR #1389), whose per-member
+decision correction and generic walkthrough are still pending on this main.
+The fixture exercises disjoint changes, competing claims, an atomic conflict with
 zero home writes, deliberate resolution, forged carriage, lost reply/retry,
 subsequent head/remainder, reference/nonmember writes, pin drift and retirement.
 Run it again under renamed graph IRIs. Source acceptance needs both correct

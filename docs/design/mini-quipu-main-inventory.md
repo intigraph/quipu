@@ -55,6 +55,16 @@ M1 (`aegis-2g7f`), M2 (`aegis-6kf`), M3 (`aegis-abt`), M5 (`aegis-7i2m`)
 and provenance carriage (`aegis-2ndq.1`) are recorded closed. Do not file them
 again based on the older “proposed child slices” wording in the lifecycle note.
 
+There is a known outstanding multi-member correction: PR #1389
+(`aegis-i2h4`, M6) scopes decisions to each member before applying them and
+adds the generic lifecycle walkthrough. At this inventory it is OPEN at
+`b8e7ffed6dc5aecab306b8bcedcde5b1845228fc`, not part of the pinned main.
+Without the fix, a decision for one member can be rejected by an unchanged
+member, holding an otherwise resolvable whole-set merge. Native API presence
+therefore does not establish readiness for a per-agent whole-board client.
+The adapter must take this correction; the later Seeds acceptance reuses M6's
+generic fixture rather than filing or implementing it again.
+
 ## What #1328 / 2ndq.2 added
 
 Merge `fe32bc9d22469665268da812f414f122316a1908` is contained in the pinned
@@ -94,5 +104,6 @@ path explicitly, with no silent fallback to the old sync path.
 See the [one-page per-agent design](per-agent-seeds-mini.md). Next slices are
 an owner-bound generic lifecycle adapter, explicit Seeds mini-store integration,
 and a two-agent disposable acceptance fixture, with dependencies recorded on
-`aegis-2ndq`. Remote delivery reuses the existing `aegis-s24.4` work and its
+`aegis-2ndq`, including the existing M6 correction before the adapter.
+Remote delivery reuses the existing `aegis-s24.4` work and its
 existing signing-registry trust anchor; this inventory grants no activation.
