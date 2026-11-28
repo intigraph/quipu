@@ -71,6 +71,12 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("writer_grants", "id", TermIdKind::None),
     ("writer_grants", "revision", TermIdKind::None),
     ("writer_grants", "payload", TermIdKind::None),
+    ("writer_grant_initializations", "id", TermIdKind::None),
+    (
+        "writer_grant_initializations",
+        "route_binding",
+        TermIdKind::None,
+    ),
     // Master-local changeset authority and receipts contain text/JSON and tx
     // identifiers, never interned term IDs. Owned copies clear these rows.
     ("client_changeset_grants", "id", TermIdKind::None),

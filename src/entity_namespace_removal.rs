@@ -195,7 +195,11 @@ fn remove_locked(store: &mut Store, request: &RemovalRequest) -> Result<serde_js
     }
     // This first inverse intentionally refuses ANY local writer enrollment.
     // Missing tables/unknown schema are errors, never an empty grant inventory.
-    for table in ["writer_grants", "client_changeset_grants"] {
+    for table in [
+        "writer_grants",
+        "writer_grant_initializations",
+        "client_changeset_grants",
+    ] {
         let enrolled: bool = store.conn.query_row(
             &format!("SELECT EXISTS(SELECT 1 FROM main.{table})"),
             [],

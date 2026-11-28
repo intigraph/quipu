@@ -402,3 +402,6 @@ pub use search_query::tool_search_query;
 
 #[cfg(test)]
 mod share_competency_tests;
+
+/// Trusted enrolled-pilot writer grant initialization.
+pub mod pilot_writer_grant;
