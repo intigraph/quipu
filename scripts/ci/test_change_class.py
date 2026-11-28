@@ -24,7 +24,12 @@ _spec.loader.exec_module(cc)
 NIGHTLY = {'bundled-runtime', 'extended-features', 'build-full', 'load-test', 'query-perf',
            'extended-correctness', 'nightly-wheels', 'nightly-merge-load', 'nightly-gate',
            'nightly-publish', 'nightly-failure'}
-AGGREGATES = {'pr-paths', 'release-correctness', 'quipu-required'}
+AGGREGATES = {'pr-paths', 'release-correctness', 'quipu-required', 'classify'}
+# Required status contexts (branch protection) and the twin that reports each one
+# when the change class bypasses its job (aegis-659 Phase 2).
+TWINS = {'fmt': 'Format', 'clippy': 'Clippy (${{ matrix.name }})',
+         'test': 'Test (${{ matrix.name }})', 'build': 'Build'}
+AGGREGATES |= {job + '-bypass' for job in TWINS}
 CARGO_BUMP = '--- a/Cargo.toml\n+++ b/Cargo.toml\n@@ -3 +3 @@\n-version = "0.19.5"\n+version = "0.19.6"\n'
 
 
@@ -213,6 +218,28 @@ class Gate(unittest.TestCase):
     def test_required_job_absent_from_needs_refuses(self):
         self.assertTrue(cc.gate(self.needs(check='success'), 'ci', ['ci:check', 'ci:build']))
 
+    def test_missing_required_set_refuses(self):
+        refusals = cc.gate(self.needs(check='success'), 'ci', [])
+        self.assertEqual(refusals, ['no required set: the change classification is missing'])
+
+    def test_classifier_that_did_not_succeed_refuses(self):
+        for result in ['failure', 'cancelled', 'skipped']:
+            needs = self.needs(classify=result, check='success', test='skipped')
+            refusals = cc.gate(needs, 'ci', ['ci:check'], within_needs=True)
+            self.assertEqual(len(refusals), 1, result)
+            self.assertIn('classify: ' + result, refusals[0])
+        ok = self.needs(classify='success', check='success', test='skipped')
+        self.assertEqual(cc.gate(ok, 'ci', ['ci:check'], within_needs=True), [])
+        self.assertEqual(cc.gate(ok, 'ci', ['all'], within_needs=True), ['test: skipped (required by the change class)'])
+
+    def test_within_needs_ignores_only_required_jobs_outside_its_needs(self):
+        needs = self.needs(classify='success', check='success', test='skipped')
+        # lint-markdown is required by docs but is not a need of Release correctness.
+        self.assertEqual(cc.gate(needs, 'ci', ['ci:check', 'ci:lint-markdown'], within_needs=True), [])
+        self.assertTrue(cc.gate(needs, 'ci', ['ci:check', 'ci:lint-markdown']))
+        # A required need that skipped still refuses.
+        self.assertTrue(cc.gate(needs, 'ci', ['ci:check', 'ci:test'], within_needs=True))
+
     def test_cli_gate(self):
         env = {'NEEDS_JSON': json.dumps(self.needs(check='success', test='skipped'))}
         code, _ = Evidence.run_main(self, ['gate', '--workflow', 'ci', '--required', 'ci:check'], env)
@@ -223,6 +250,63 @@ class Gate(unittest.TestCase):
         code, _ = Evidence.run_main(self, ['gate', '--workflow', 'ci', '--required', 'all'],
                                     {'NEEDS_JSON': 'not json'})
         self.assertEqual(code, 1)
+
+
+class Wiring(unittest.TestCase):
+    """ci.yml consumes the map: every mapped job gates on `classify` (aegis-659)."""
+
+    def setUp(self):
+        self.cmap = cc.load_map()
+        self.ci = workflow_jobs('ci')
+
+    def test_every_mapped_ci_job_needs_classify_and_its_own_output(self):
+        outputs = self.ci['classify']['outputs']
+        for job in self.cmap['jobs']:
+            stem, name = job.split(':', 1)
+            if stem != 'ci':
+                continue
+            spec = self.ci[name]
+            needs = spec['needs'] if isinstance(spec['needs'], list) else [spec['needs']]
+            self.assertIn('classify', needs, name)
+            key = cc.output_key(job)
+            self.assertIn(key, outputs, name)
+            self.assertTrue(spec['if'].startswith("${{ needs.classify.result == 'success' && "), name)
+            self.assertTrue(spec['if'].endswith(f"needs.classify.outputs.{key} == 'true' }}}}"), name)
+
+    def test_classify_runs_for_every_event_and_falls_back_to_full(self):
+        spec = self.ci['classify']
+        self.assertNotIn('if', spec)
+        self.assertNotIn('needs', spec)
+        env = json.dumps(spec['steps'])
+        for value in ['github.event.pull_request.base.sha', 'github.event.merge_group.base_sha',
+                      'github.event.merge_group.head_sha', 'scripts/ci/change-class.py']:
+            self.assertIn(value, env)
+        for name in ['classes', 'full', 'required']:
+            self.assertIn(name, spec['outputs'])
+
+    def test_each_required_context_has_a_bypass_twin_with_its_exact_name(self):
+        for job, title in TWINS.items():
+            real, twin = self.ci[job], self.ci[job + '-bypass']
+            self.assertEqual(real['name'], title)
+            self.assertEqual(twin['name'], title)
+            self.assertEqual(twin['needs'], 'classify')
+            key = cc.output_key('ci:' + job)
+            self.assertIn(f"needs.classify.outputs.{key} == 'false'", twin['if'])
+            self.assertIn("needs.classify.result == 'success'", twin['if'])
+            self.assertIn('!github.event.pull_request.draft', twin['if'])
+            real_matrix = [e['name'] for e in real.get('strategy', {}).get('matrix', {}).get('include', [])]
+            twin_matrix = [e['name'] for e in twin.get('strategy', {}).get('matrix', {}).get('include', [])]
+            self.assertEqual(twin_matrix, real_matrix, job)
+            self.assertNotIn('uses: actions/checkout', json.dumps(twin['steps']))  # no work, no source
+
+    def test_release_correctness_is_the_class_gate(self):
+        spec = self.ci['release-correctness']
+        self.assertEqual(spec['needs'][0], 'classify')
+        run = json.dumps(spec['steps'])
+        self.assertIn('change-class.py gate --workflow ci --required', run)
+        self.assertIn('--within-needs', run)
+        self.assertIn('needs.classify.outputs.required', run)
+        self.assertIn('always()', spec['if'])  # runs to refuse when a need skipped or failed
 
 
 class Lane(unittest.TestCase):

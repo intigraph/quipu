@@ -7,10 +7,12 @@
       job. --json prints the same as one JSON object (for the admission lane).
       Base/head default to PR_BASE/PR_HEAD; head ref to PR_HEAD_REF.
 
-  change-class.py gate --workflow ci --required ID,ID,...|all
+  change-class.py gate --workflow ci --required ID,ID,...|all [--within-needs]
       The aggregate gate. Reads toJSON(needs) from NEEDS_JSON. Passes when every
       required job succeeded and every other job succeeded or was skipped.
-      A failed or cancelled job always fails, required or not.
+      A failed or cancelled job always fails, required or not. An empty required
+      set or a `classify` need that did not succeed refuses. --within-needs
+      judges only required jobs that are needs (Release correctness, aegis-659).
 
 Every uncertainty fails toward MORE coverage: no base/head, a git error, an
 unreadable map or an unmatched path all classify as `full`.
@@ -169,16 +171,30 @@ def render(cmap, result):
     return '\n'.join(lines) + '\n'
 
 
-def gate(needs, workflow, required):
-    """Return a list of refusals; empty means the aggregate passes."""
+def gate(needs, workflow, required, within_needs=False):
+    """Return a list of refusals; empty means the aggregate passes.
+
+    within_needs: the gate is an existing aggregate (Release correctness) whose
+    needs are a fixed subset of the map. A required job outside its needs is
+    another check's concern, so it is not a refusal here. A missing required set
+    or a classifier need that did not succeed always refuses.
+    """
     refusals = []
+    if not required:
+        return ['no required set: the change classification is missing']
+    if 'classify' in needs and needs['classify'].get('result') != 'success':
+        refusals.append(f"classify: {needs['classify'].get('result')} (classification did not succeed)")
     if required == ['all']:
         wanted = set(needs)
     else:
         wanted = {job.split(':', 1)[1] for job in required if job.startswith(workflow + ':')}
+    if within_needs:
+        wanted &= set(needs)
     for name in sorted(wanted - set(needs)):
         refusals.append(f'{name}: required by the change class but not a need of the gate')
     for name, need in sorted(needs.items()):
+        if name == 'classify':
+            continue  # judged above
         result = need.get('result')
         if result == 'success':
             continue
@@ -230,6 +246,8 @@ def main(argv=None):
     gate_cmd = sub.add_parser('gate')
     gate_cmd.add_argument('--workflow', required=True)
     gate_cmd.add_argument('--required', required=True)
+    gate_cmd.add_argument('--within-needs', action='store_true',
+                          help='only judge required jobs that are needs of this gate')
     lane_cmd = sub.add_parser('lane', help='complete-green over CHECKS_JSON for this diff')
     lane_cmd.add_argument('--checks-json', required=True)
     parser.add_argument('--base', default=os.environ.get('PR_BASE', ''))
@@ -245,7 +263,8 @@ def main(argv=None):
         except ValueError:
             print('refused: NEEDS_JSON is missing or not JSON')
             return 1
-        refusals = gate(needs, args.workflow, [j for j in args.required.split(',') if j])
+        refusals = gate(needs, args.workflow, [j for j in args.required.split(',') if j],
+                        within_needs=args.within_needs)
         for line in refusals:
             print('refused: ' + line)
         if not refusals:
