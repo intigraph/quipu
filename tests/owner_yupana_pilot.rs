@@ -1,5 +1,5 @@
 //! Real enrolled pilot and external candidate Yupana qualification.
-//! Explicitly ignored: run with YUPANA_OWNER_CANDIDATE naming a built candidate.
+//! Explicitly ignored: run with `YUPANA_OWNER_CANDIDATE` naming a built candidate.
 #![cfg(all(
     unix,
     feature = "shacl",
