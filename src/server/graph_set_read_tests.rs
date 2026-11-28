@@ -636,8 +636,8 @@ impl Fx {
     }
 }
 
-/// S7 (#1375 security review): every non-answer outcome (Spans, BadCut,
-/// CutRefused, Behind) rechecks authority before it is sent. Revoked between
+/// S7 (#1375 security review): every non-answer outcome (Spans, `BadCut`,
+/// `CutRefused`, Behind) rechecks authority before it is sent. Revoked between
 /// admit and answer, each is the one 403 body: no cut, head, kind or graphs.
 /// The control is each case's own unrevoked answer.
 #[tokio::test]
