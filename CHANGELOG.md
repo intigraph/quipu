@@ -7,6 +7,10 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+### Fixed
+
+- *(server)* Narrow routed update authority with durable membership declarations ([241ee57](https://github.com/intigraph/quipu/commit/241ee57ee70e712cc1a1b584ab78408e2e7e6634)).
+
 ## [0.19.6] - 2026-11-27
 
 ### Added
