@@ -89,7 +89,10 @@ pub fn initialize(
         return Err(refuse());
     }
     // A fourth file does not confer authority: require the actual separate
-    // scoped-writer slot and its single exact credential identity.
+    // scoped-writer slot and exactly one entry for the grant's credential.
+    // The slot may hold other scoped principals (aegis-4qv.9.2 ruling A):
+    // each one's power is its own grant, so co-located verifiers widen
+    // nothing. Any ambiguity about which entry is the pilot refuses.
     if server
         .auth_token
         .as_ref()
@@ -114,10 +117,27 @@ pub fn initialize(
     let registry = crate::crew_credentials::CredentialRegistry::parse(&bytes, "quipu")
         .map_err(|_| refuse())?;
     let raw: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| refuse())?;
-    let credential = &raw["credentials"][0];
-    if registry.len() != 1
-        || credential["credential_id"].as_str() != Some(grant.credential_id.as_str())
-        || credential["principal"].as_str() != Some(grant.principal.as_str())
+    let rows = raw["credentials"].as_array().ok_or_else(refuse)?;
+    let by_id = rows
+        .iter()
+        .filter(|c| c["credential_id"].as_str() == Some(grant.credential_id.as_str()))
+        .count();
+    let by_principal = rows
+        .iter()
+        .filter(|c| c["principal"].as_str() == Some(grant.principal.as_str()))
+        .count();
+    let exact = rows
+        .iter()
+        .filter(|c| {
+            c["credential_id"].as_str() == Some(grant.credential_id.as_str())
+                && c["principal"].as_str() == Some(grant.principal.as_str())
+        })
+        .count();
+    if registry.is_empty()
+        || registry.len() != rows.len()
+        || by_id != 1
+        || by_principal != 1
+        || exact != 1
     {
         return Err(refuse());
     }
