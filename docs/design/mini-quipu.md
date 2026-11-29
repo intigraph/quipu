@@ -24,6 +24,11 @@ This note builds on four existing designs and reuses their names:
 - [Fork-at-any-event](fork-at-any-event.md) and fork promote as a three-way
   merge (`src/store/forks_merge.rs`).
 
+Current source/surface inventory and integration next steps are in the
+[2026-11-28 main inventory](mini-quipu-main-inventory.md) and the
+[one-page per-agent Seeds design](per-agent-seeds-mini.md). The slice table
+below is historical planning; it does not mean the native APIs are absent.
+
 ## 1. What a mini-Quipu is
 
 A mini-Quipu is **a fork whose facts live in a separate store file**. It holds
