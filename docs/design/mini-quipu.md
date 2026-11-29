@@ -122,6 +122,8 @@ home composed reads and `GRAPH ?g` at home never include mini-Quipu state.
 The native local write API accepts one writable member (`transact`) or several
 (`transact_graphs`) atomically. The latter checks every member before staging
 and commits all parts under one transaction ID through the pinned write gates.
+On denial, application changes roll back while refusal events and signed policy
+verdicts persist through the ordinary audit path, naming the refused graph.
 Empty requests, duplicate graph parts and identical claims across graphs refuse;
 the fact log's claim key does not include the graph.
 

@@ -30,7 +30,18 @@ impl Store {
                 return Err(crate::Error::InvalidValue("duplicate graph part".into()));
             }
             self.assert_write_target_allowed(*graph, source)?;
-            self.enforce_graph_authority(*graph)?;
+            if let Err(error) = self.enforce_graph_authority(*graph) {
+                let refusal =
+                    super::events::PendingRefusal::from_error("authority", &error, datums.len());
+                self.record_refusal(
+                    &refusal,
+                    &self.graph_iri_of(*graph),
+                    actor,
+                    source,
+                    timestamp,
+                );
+                return Err(error);
+            }
             for d in datums {
                 let key = (d.entity, d.attribute, d.value.to_bytes());
                 if claims.insert(key, *graph).is_some_and(|g| g != *graph) {
@@ -42,10 +53,12 @@ impl Store {
         }
         self.conn.execute_batch("SAVEPOINT quipu_atomic_graphs")?;
         self.set_write_in_progress(true);
+        let mut failed_graph = batches[0].0;
         let result = (|| {
             let tx = crate::transaction_auth::begin(&self.conn, timestamp, actor, source)?;
             let mut staged = Vec::new();
             for (graph, datums) in batches {
+                failed_graph = *graph;
                 let stage = self.stage_and_guard_window(
                     datums,
                     timestamp,
@@ -60,7 +73,9 @@ impl Store {
                 staged.push((*graph, datums, stage));
             }
             for (graph, datums, _) in &staged {
-                self.enforce_shacl_poststate(datums, *graph, tx, true)?;
+                failed_graph = *graph;
+                self.enforce_shacl_poststate(datums, *graph, tx, true)
+                    .map_err(|e| self.stash_refusal("shacl", e, datums.len()))?;
             }
             crate::promotion_control::claim_commit(source)?;
             Ok((tx, staged))
@@ -80,11 +95,21 @@ impl Store {
             Ok(staged) => staged,
             Err(error) => {
                 self.term_cache.borrow_mut().clear_persistent();
-                self.pending_refusal = None;
-                self.pending_verdicts.clear();
-                self.pending_requests.clear();
-                self.pending_quarantine = None;
+                // Match ordinary admission: preserve the refusal before the
+                // nested audit writer can consume it, then persist denial
+                // evidence only after the application savepoint rolled back.
+                let refusal = self.pending_refusal.take();
                 self.clear_pending_write_events();
+                self.flush_pending_verdicts(timestamp, actor);
+                if let Some(refusal) = refusal {
+                    self.record_refusal(
+                        &refusal,
+                        &self.graph_iri_of(failed_graph),
+                        actor,
+                        source,
+                        timestamp,
+                    );
+                }
                 return Err(error);
             }
         };

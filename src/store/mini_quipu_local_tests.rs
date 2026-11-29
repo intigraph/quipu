@@ -502,6 +502,14 @@ fn multi_graph_second_part_shape_violation_rolls_back_first() {
     let before = (mq.head().unwrap(), footprint(mq.store()));
     assert!(mq.transact_graphs(&batches, LATER, None).is_err());
     assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    let events = mq
+        .store()
+        .events_after(0, 100, Some(&["write.refused".into()]), None)
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    let payload: serde_json::Value = serde_json::from_str(&events[0].payload).unwrap();
+    assert_eq!(payload["gate"], "shacl");
+    assert_eq!(payload["graph"], PROV);
     let valid = parts(&mq);
     mq.transact_graphs(&valid, LATER, None).unwrap();
 }
