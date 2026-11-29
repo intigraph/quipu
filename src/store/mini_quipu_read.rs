@@ -20,36 +20,19 @@ impl MiniQuipu {
 }
 
 pub(crate) fn open(path: &Path, entry: &MiniForkEntry, strict: bool) -> Result<Store> {
-    if strict {
-        let metadata = std::fs::symlink_metadata(path)
-            .map_err(|_| invalid("the mini-Quipu file is missing or unreadable"))?;
-        if !metadata.file_type().is_file() {
-            return Err(invalid(
-                "the mini-Quipu path must be a regular file, not a symlink",
-            ));
-        }
-        let mut wal = path.as_os_str().to_owned();
-        wal.push("-wal");
-        if std::fs::symlink_metadata(wal).is_ok() {
-            return Err(invalid(
-                "the mini-Quipu has a WAL; close its writer and checkpoint before read-only status",
-            ));
-        }
-    }
-    let path = path
-        .to_str()
-        .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
     let mini = if strict {
-        Store::open_immutable(path)
+        open_strict(path, || {})
     } else {
-        Store::open_read_only(path)
-    }
-    .map_err(|_| {
-        refused(
-            MergeRefusal::ForeignEpoch,
-            "the mini-Quipu file cannot be read",
-        )
-    })?;
+        let path = path
+            .to_str()
+            .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
+        Store::open_read_only(path).map_err(|_| {
+            refused(
+                MergeRefusal::ForeignEpoch,
+                "the mini-Quipu file cannot be read",
+            )
+        })
+    }?;
     if strict {
         mini.conn
             .prepare("SELECT e, a, v, g, tx, valid_from, valid_to, retracted_tx FROM facts LIMIT 0")
@@ -97,4 +80,92 @@ pub(crate) fn open(path: &Path, entry: &MiniForkEntry, strict: bool) -> Result<S
         }
     }
     Ok(mini)
+}
+
+fn admit_path(path: &Path) -> Result<()> {
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|_| invalid("the mini-Quipu file is missing or unreadable"))?;
+    if !metadata.file_type().is_file() {
+        return Err(invalid(
+            "the mini-Quipu path must be a regular file, not a symlink",
+        ));
+    }
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    match std::fs::symlink_metadata(wal) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(invalid(
+            "the mini-Quipu has a WAL or unreadable WAL path; close its writer and checkpoint before read-only status",
+        )),
+    }
+}
+
+/// The hook makes replacement at the former check/open gap deterministic in tests.
+/// Never use open_immutable here: its WAL fallback can create sidecars.
+pub(crate) fn open_strict(path: &Path, after_admission: impl FnOnce()) -> Result<Store> {
+    use rusqlite::{Connection, OpenFlags};
+    admit_path(path)?;
+    after_admission();
+    let path_str = path
+        .to_str()
+        .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
+    let escaped = path_str
+        .replace('%', "%25")
+        .replace('?', "%3f")
+        .replace('#', "%23");
+    let conn = Connection::open_with_flags(
+        format!("file:{escaped}?immutable=1"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    // Recheck WAL admission, then bind it to the descriptor SQLite actually opened.
+    admit_path(path)?;
+    mounted_file_unchanged(&conn)?;
+    conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA query_only=ON;")?;
+    Ok(Store::with_connection(conn))
+}
+
+#[allow(unsafe_code)]
+fn mounted_file_unchanged(conn: &rusqlite::Connection) -> Result<()> {
+    let mut moved: std::os::raw::c_int = -1;
+    // SAFETY: the live connection is exclusively borrowed here; SQLite writes
+    // one c_int to the initialized stack slot. Unsupported VFSes fail closed.
+    let rc = unsafe {
+        rusqlite::ffi::sqlite3_file_control(
+            conn.handle(),
+            c"main".as_ptr(),
+            rusqlite::ffi::SQLITE_FCNTL_HAS_MOVED,
+            (&raw mut moved).cast(),
+        )
+    };
+    if rc != rusqlite::ffi::SQLITE_OK || moved != 0 {
+        return Err(invalid(
+            "the opened mini-Quipu file moved or cannot be verified",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mounted_descriptor_check_detects_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mini.db");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE marker (id INTEGER)")
+            .unwrap();
+        drop(conn);
+        let store = open_strict(&path, || {}).unwrap();
+        mounted_file_unchanged(&store.conn).unwrap();
+        std::fs::rename(&path, dir.path().join("original.db")).unwrap();
+        let replacement = rusqlite::Connection::open(&path).unwrap();
+        replacement
+            .execute_batch("CREATE TABLE replacement (id INTEGER)")
+            .unwrap();
+        assert!(mounted_file_unchanged(&store.conn).is_err());
+    }
 }

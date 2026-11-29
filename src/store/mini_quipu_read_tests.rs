@@ -93,6 +93,47 @@ fn symlinks_refuse_without_changes() {
     assert_eq!(snapshot(dir.path()), before);
 }
 
+#[cfg(unix)]
+#[test]
+fn replacement_symlink_between_admission_and_open_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_home, mq, path) = pinned_legacy(dir.path());
+    drop(mq);
+    let target = dir.path().join("target.db");
+    let before = std::fs::read(&path).unwrap();
+    let mut admitted = None;
+    let result = super::super::read::open_strict(&path, || {
+        std::fs::rename(&path, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        admitted = Some(snapshot(dir.path()));
+    });
+    assert!(
+        result.is_err(),
+        "SQLite must refuse the replacement symlink"
+    );
+    assert_eq!(std::fs::read(target).unwrap(), before);
+    assert_eq!(snapshot(dir.path()), admitted.unwrap());
+}
+
+#[test]
+fn wal_appearing_between_admission_and_open_refuses_without_sidecars() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_home, mq, path) = pinned_legacy(dir.path());
+    drop(mq);
+    let before = std::fs::read(&path).unwrap();
+    let mut wal = path.as_os_str().to_owned();
+    wal.push("-wal");
+    let mut admitted = None;
+    let result = super::super::read::open_strict(&path, || {
+        std::fs::write(&wal, b"uncheckpointed WAL").unwrap();
+        admitted = Some(snapshot(dir.path()));
+    });
+    assert!(result.err().unwrap().to_string().contains("WAL"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(std::fs::read(&wal).unwrap(), b"uncheckpointed WAL");
+    assert_eq!(snapshot(dir.path()), admitted.unwrap());
+}
+
 #[test]
 fn old_schema_and_live_wal_refuse_without_changes() {
     let dir = tempfile::tempdir().unwrap();
