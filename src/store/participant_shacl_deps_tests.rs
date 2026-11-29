@@ -628,6 +628,21 @@ fn b1_batch<'a>(
     }
 }
 
+// Ordinary registry writes are fenced after PREPARE. Simulate a private
+// bypass only after proving the public path refuses without moving the head,
+// so the pre-decision recheck remains independently exercised.
+fn reload_shapes_bypassing_fence(store: &mut Store) {
+    let before = store.latest_tx_id().unwrap();
+    let error = store
+        .load_shapes("slice-b", REFUSING, "2026-01-02T00:00:00Z")
+        .unwrap_err();
+    assert!(error.to_string().contains("batch"), "{error}");
+    assert_eq!(store.latest_tx_id().unwrap(), before);
+    store
+        .load_versioned("shapes", "slice-b", REFUSING, "2026-01-02T00:00:00Z")
+        .unwrap();
+}
+
 #[test]
 fn c1_a_shapes_reload_between_prepare_and_the_decision_aborts_before_commit() {
     let temp = tempfile::tempdir().unwrap();
@@ -638,11 +653,7 @@ fn c1_a_shapes_reload_between_prepare_and_the_decision_aborts_before_commit() {
     let batch = b1_batch(&files, &alpha, &beta, "batch-c1-pre");
     let error = as_writer(|| {
         derive::with_before_decision(
-            |store| {
-                store
-                    .load_shapes("slice-b", REFUSING, "2026-01-02T00:00:00Z")
-                    .unwrap();
-            },
+            reload_shapes_bypassing_fence,
             || commit_derived(&batch, &[], &[&gamma]),
         )
     })
@@ -692,11 +703,7 @@ fn c1_shapes_loaded_into_an_unjudged_member_before_the_decision_abort_before_com
     let error = as_writer(|| {
         derive::with_before_decision_on(
             &beta_file,
-            |store| {
-                store
-                    .load_shapes("slice-b", REFUSING, "2026-01-02T00:00:00Z")
-                    .unwrap();
-            },
+            reload_shapes_bypassing_fence,
             || commit_derived(&batch, &[], &[&gamma]),
         )
     })
@@ -1032,11 +1039,7 @@ fn the_member_writer_term_cache_matches_its_file_after_an_aborted_derived_batch(
     // before the decision then aborts every intent, so nothing is applied.
     let error = as_writer(|| {
         derive::with_before_decision(
-            |store| {
-                store
-                    .load_shapes("slice-b", REFUSING, "2026-01-02T00:00:00Z")
-                    .unwrap();
-            },
+            reload_shapes_bypassing_fence,
             || commit_derived(&batch, &[], &[&gamma]),
         )
     })
