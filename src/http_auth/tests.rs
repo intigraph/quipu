@@ -291,6 +291,7 @@ fn routes_in_server_source() -> Vec<String> {
     // route moved into one of those fragments is still a registered route.
     let sources = [
         ("server.rs", include_str!("../server.rs")),
+        ("server/update.rs", include_str!("../server/update.rs")),
         (
             "server/auth_guard.rs",
             include_str!("../server/auth_guard.rs"),
@@ -439,7 +440,6 @@ fn routes_in_server_source() -> Vec<String> {
         "server/namespace_tests.rs",       // test-only handlers, no route registration
         "server/namespaces.rs",            // handler only; route registered in server.rs
         "server/tools.rs",
-        "server/update.rs",
         // SPARQL Update evaluator with spec DELETE/INSERT order
         // (aegis-odm5yt), called from update.rs, no routes.
         "server/update_eval.rs",

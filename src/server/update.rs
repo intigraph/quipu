@@ -23,6 +23,15 @@ use super::{
     update_slice::{self, Plan, Subjects},
 };
 
+/// SPARQL update and its durable completion endpoints, all POST-only.
+pub(crate) fn routes() -> axum::Router<SharedStore> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/update", post(update_post))
+        .route("/update/status", post(write_id::update_status_post))
+        .route("/update/seal", post(write_id::update_seal_post))
+}
+
 pub(crate) async fn update_post(
     State(store): State<SharedStore>,
     headers: HeaderMap,
