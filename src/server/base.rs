@@ -419,7 +419,10 @@ fn stats_aggregate(store: &quipu::Store) -> quipu::Result<JsonValue> {
 pub(crate) async fn stats(
     State(store): State<SharedStore>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
-    blocking(move || {
+    // Share ordinary query admission before choosing a pooled reader. Otherwise
+    // an all-busy checkout pins this request to one connection even after a
+    // different reader becomes free (aegis-wlt).
+    super::admission::read_blocking(move || {
         let reader = store.read();
         // Which store answered (aegis-72cpbx). It is the audience a
         // quipu-write-v2 client signs for, and a caller that resolved a
