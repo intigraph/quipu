@@ -652,10 +652,9 @@ fn c1_a_shapes_reload_between_prepare_and_the_decision_aborts_before_commit() {
     let (alpha, beta, gamma) = (open_shacl(&files, 0), open(&files, 1), open(&files, 2));
     let batch = b1_batch(&files, &alpha, &beta, "batch-c1-pre");
     let error = as_writer(|| {
-        derive::with_before_decision(
-            reload_shapes_bypassing_fence,
-            || commit_derived(&batch, &[], &[&gamma]),
-        )
+        derive::with_before_decision(reload_shapes_bypassing_fence, || {
+            commit_derived(&batch, &[], &[&gamma])
+        })
     })
     .unwrap_err();
     assert!(error.to_string().contains("before commit"), "{error}");
@@ -701,11 +700,9 @@ fn c1_shapes_loaded_into_an_unjudged_member_before_the_decision_abort_before_com
     };
     let beta_file = files.routes[1].file_id.clone();
     let error = as_writer(|| {
-        derive::with_before_decision_on(
-            &beta_file,
-            reload_shapes_bypassing_fence,
-            || commit_derived(&batch, &[], &[&gamma]),
-        )
+        derive::with_before_decision_on(&beta_file, reload_shapes_bypassing_fence, || {
+            commit_derived(&batch, &[], &[&gamma])
+        })
     })
     .unwrap_err();
     assert!(error.to_string().contains("before commit"), "{error}");
@@ -1038,10 +1035,9 @@ fn the_member_writer_term_cache_matches_its_file_after_an_aborted_derived_batch(
     // Alpha's dry run with the derived context succeeds; a shapes change
     // before the decision then aborts every intent, so nothing is applied.
     let error = as_writer(|| {
-        derive::with_before_decision(
-            reload_shapes_bypassing_fence,
-            || commit_derived(&batch, &[], &[&gamma]),
-        )
+        derive::with_before_decision(reload_shapes_bypassing_fence, || {
+            commit_derived(&batch, &[], &[&gamma])
+        })
     })
     .unwrap_err();
     assert!(error.to_string().contains("before commit"), "{error}");
