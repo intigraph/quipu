@@ -35,3 +35,21 @@ cargo test --locked --no-default-features --features shacl --lib m6_generic_work
 The whole-set boundary is catalog driven; conflict cardinality comes from the
 shape. Renaming every application graph requires no runtime code change.
 This native example activates no served routing or production store.
+
+## Read-only native status access
+
+`MiniQuipu::open_read_only(path, entry)` opens an existing materialized mini
+against its store identity, log epoch and immutable registry fields. Home merge
+progress may advance independently. Head, entry, cursor and retirement-fence
+reads work on the handle; SQL writes refuse. Opening runs no migrations and
+refuses missing paths, symlinks, nonregular files and incompatible fact schemas.
+SQLite enforces no-follow on the open itself, including a symlink substituted
+after path admission. Admission rechecks the WAL and verifies the mounted
+file has not moved before reading its identity; it never falls back to an
+open that could create sidecars.
+
+Close the local writer and checkpoint first: an existing WAL is refused so the
+status reader neither ignores committed WAL pages nor creates SQLite sidecars.
+The reader uses an immutable SQLite connection; keep the file unchanged while
+it is open. Merge keeps its existing WAL-aware read connection and uses the
+same identity-admission function. This API adds no CLI command.

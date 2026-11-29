@@ -328,3 +328,6 @@ fn a_blank_node_member_refuses_with_no_file_and_no_entry() {
     assert!(!path.exists());
     assert_eq!(super::super::mini_fork_count(&home.legacy).unwrap(), 0);
 }
+
+#[path = "mini_quipu_read_tests.rs"]
+mod read_only;
