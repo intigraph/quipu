@@ -110,3 +110,142 @@ fn the_enclosed_shapes_load_refuses_on_a_fenced_member_file() {
         "a refused registry write moved the head"
     );
 }
+
+/// Freeze every retained registry/event value, not just the current shape view.
+#[derive(Debug, PartialEq)]
+struct RegistrySnapshot {
+    head: i64,
+    shapes: Vec<Vec<rusqlite::types::Value>>,
+    events: Vec<Vec<rusqlite::types::Value>>,
+}
+
+fn registry_snapshot(files: &Files) -> RegistrySnapshot {
+    let store = plain(files, 0);
+    let rows = |sql: &str| {
+        let mut statement = store.conn.prepare(sql).unwrap();
+        let width = statement.column_count();
+        statement
+            .query_map([], |row| {
+                (0..width)
+                    .map(|i| row.get(i))
+                    .collect::<rusqlite::Result<Vec<rusqlite::types::Value>>>()
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    };
+    RegistrySnapshot {
+        head: store.latest_tx_id().unwrap(),
+        shapes: rows("SELECT * FROM shapes ORDER BY name,valid_from"),
+        events: rows("SELECT * FROM events ORDER BY \"offset\""),
+    }
+}
+
+fn registry_prepare_race(remove: bool) {
+    let temp = tempfile::tempdir().unwrap();
+    let files = files(temp.path());
+    open(&files, 0).load_shapes("member", SHAPES, AT).unwrap();
+    // Retain authentic, recoverable prepared records, then clear their fence.
+    // Reinstating that cut below is explicit raw-SQLite fault injection: native
+    // writer leases otherwise exclude an owner beside a plain Store connection.
+    fenced(&files);
+    {
+        let (alpha, beta) = (open(&files, 0), open(&files, 1));
+        assert_eq!(
+            recover(&[&alpha, &beta], "batch-1").unwrap(),
+            Recovery::Aborted
+        );
+    }
+    let path = files.root.join("alpha.db");
+    let (checked_tx, checked_rx) = std::sync::mpsc::channel();
+    let (resume_tx, resume_rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || {
+            // A is a public plain Store connection, distinct from B's owners.
+            let mut store = Store::open(path.to_str().unwrap()).unwrap();
+            Store::with_registry_pre_begin_hook(
+                move || {
+                    checked_tx.send(()).unwrap();
+                    resume_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+                },
+                || {
+                    if remove {
+                        store.remove_shapes("member").map(|_| ())
+                    } else {
+                        store.load_shapes("other", SHAPES, AT)
+                    }
+                    .map_err(|e| e.to_string())
+                },
+            )
+        });
+        // B restores the previously retained prepared cut using raw SQLite,
+        // after A's successful early check and before its BEGIN IMMEDIATE.
+        // This tests SQL fence atomicity, NOT a reachable cooperative-owner race.
+        checked_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        for index in 0..2 {
+            let journal = if index == 0 {
+                "UPDATE participant_journal SET state='preparing' WHERE batch_id='batch-1';"
+            } else {
+                ""
+            };
+            raw_exec(
+                &files,
+                index,
+                &format!(
+                    "BEGIN IMMEDIATE; UPDATE participant_intents SET state='prepared' WHERE batch_id='batch-1'; {journal} COMMIT;"
+                ),
+            );
+            let check = plain(&files, index);
+            assert!(
+                check_write_fence(&check)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("participant fenced")
+            );
+        }
+        let before = registry_snapshot(&files);
+        resume_tx.send(()).unwrap();
+        let outcome = writer.join().unwrap();
+        assert!(
+            outcome
+                .as_ref()
+                .is_err_and(|e| e.contains("participant fenced")),
+            "registry operation passed a fence prepared between check and BEGIN: {outcome:?}"
+        );
+        assert_eq!(
+            registry_snapshot(&files),
+            before,
+            "refused registry operation changed head, retained shapes or events"
+        );
+    });
+    // A's refusal leaves the durable intent recoverable through the normal path.
+    let (alpha, beta) = (open(&files, 0), open(&files, 1));
+    assert_eq!(
+        recover(&[&alpha, &beta], "batch-1").unwrap(),
+        Recovery::Aborted
+    );
+    let mut store = plain(&files, 0);
+    if remove {
+        assert!(store.remove_shapes("member").unwrap());
+        assert!(store.get_combined_shapes().unwrap().is_none());
+    } else {
+        store.load_shapes("other", SHAPES, AT).unwrap();
+        assert!(
+            store
+                .list_shapes()
+                .unwrap()
+                .iter()
+                .any(|(name, _, _)| name == "other")
+        );
+    }
+}
+
+#[test]
+fn a_plain_shapes_load_rechecks_a_raw_fence_prepared_before_begin() {
+    registry_prepare_race(false);
+}
+
+#[test]
+fn a_plain_shapes_remove_rechecks_a_raw_fence_prepared_before_begin() {
+    registry_prepare_race(true);
+}

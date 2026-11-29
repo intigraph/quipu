@@ -21,7 +21,32 @@ type FlaggedPin = (State, ShapePin, i64, i64);
 /// many closed versions predate digests.
 type RegistryPlan = (Vec<ShapePin>, Vec<FlaggedPin>, usize);
 
+#[cfg(test)]
+thread_local! {
+    static REGISTRY_PRE_BEGIN: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
 impl Store {
+    /// Pause one registry operation after its early fence check, before BEGIN.
+    #[cfg(test)]
+    pub(in crate::store) fn with_registry_pre_begin_hook<T>(
+        hook: impl FnOnce() + 'static,
+        work: impl FnOnce() -> T,
+    ) -> T {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                REGISTRY_PRE_BEGIN.with(|slot| *slot.borrow_mut() = None);
+            }
+        }
+        REGISTRY_PRE_BEGIN.with(|slot| {
+            assert!(slot.borrow().is_none(), "nested registry test hook");
+            *slot.borrow_mut() = Some(Box::new(hook));
+        });
+        let _reset = Reset;
+        work()
+    }
+
     /// What a registry change closes and which decided mappings it must flag.
     /// Shared by the atomic settlement and the enclosed path below, so both
     /// apply the same ownership, cycle, key-contract and pin-advance checks.
@@ -253,6 +278,13 @@ impl Store {
         let new_digest = turtle
             .map(crate::shape_mapping::canonical_shape_digest)
             .transpose()?;
+        #[cfg(test)]
+        REGISTRY_PRE_BEGIN.with(|slot| {
+            let hook = slot.borrow_mut().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        });
         self.mapping_atomic(&actor, |store| {
             store.registry_change_preparation(kind, name, turtle, timestamp, new_digest.as_deref())
         }, |store,(old_pins,flagged,unverified_versions),now,tx| {
