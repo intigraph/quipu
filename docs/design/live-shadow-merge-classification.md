@@ -231,11 +231,11 @@ counts, hand enrollment, live reconstruction scan or automatic re-enable.
 
 These are proposed, separately staffed source children; none includes live GO:
 
-1. Quipu owned evidence handoff and route/base/profile binding: default unarmed,
+1. `aegis-karb.7.1.1`: Quipu owned evidence handoff and route/base/profile binding: default unarmed,
    no extra writer SQL; fixture qualification of the new envelope contract.
-2. Quipu separate durable receipt consumer and sink: depends on slice 1's exact
+2. `aegis-karb.7.1.2`: Quipu separate durable receipt consumer and sink: depends on slice 1's exact
    envelope; fixture-only durability, idempotency and gap reconciliation.
-3. Quipu paired overhead qualification and activation packet: depends on slices
+3. `aegis-karb.7.1.3`: Quipu paired overhead qualification and activation packet: depends on slices
    1 and 2; produces measurements and an exact proposal, never automatic rollout.
 
 Grant reviews profile/preimage and c82 fidelity; Ian reviews consumer identity,
