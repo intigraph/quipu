@@ -316,3 +316,36 @@ read snapshot closes before returning and on any refusal, before a later sink
 can be opened.
 This proves the retained route, not current signer validity, source population
 completeness, native reservation equality, or the truth of declared slot values.
+
+## Third source tranche: bounded retained values and executed profile
+
+`Authenticated::bind_native_reads` consumes the signed handoff and compares its
+base/preimage value bytes with the existing bounded native slot reader at an
+explicit declared base and captured head, at one canonical valid time. It runs
+only inside a caller-owned snapshot, does not acquire a writer or open/release a
+transaction, and leaves the observer unarmed. Physical history rows and bytes at
+both cuts share fixed budgets; invisible history still counts, and no partial
+batch escapes a refusal. The adapter requires exact signed slot order and scope,
+live store/epoch/head equality, and the reconstructed base hash. Canonical value
+sets are sorted/deduplicated RDF terms encoded as a JSON array of strings, so
+local interner IDs and SQL row order are not transport identities.
+
+The versioned base hash is SHA-256 of `quipu-shadow-read-base/v1\0` followed by
+JSON encoding of the ordered `(resolver Slot, canonical value bytes)` pairs.
+The resulting opaque `NativeReads` identity separately binds the original
+signed evidence digest, explicit base/head/valid-time cuts, base hash and current
+physical-claim digests. The source's claimed retention watermark is **not**
+certified by this point read: pruned history can still look like a complete set.
+
+For this adapter, `profile.digest` is `observed_profile_digest` of an actual
+successful, complete `ValidatorObservation` at the supplied graph/head and store,
+including executable/selection/options/staged-input identity. Unknown, failed or
+oversized observations refuse. This is an executed-manifest binding, not a
+cardinality mapping profile or a proof of its generation. No class/ontology/bound
+applicability, retained-history completeness, native reservation, durable receipt
+row or population coverage is inferred. In particular a caller-owned read
+snapshot is not writer ownership, and a captured execution is not a proof that
+its profile remained current after registry changes. Those witnesses and the
+native route receipt must still be joined under their exact identity before
+classification or export; source slice 1 remains open. No production caller or
+live permission is added by this tranche.

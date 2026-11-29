@@ -304,3 +304,7 @@ fn signed_declaration_cannot_substitute_for_native_route_proof() {
         assert!(f.store.conn.is_autocommit());
     }
 }
+
+#[cfg(all(feature = "shacl", target_os = "linux"))]
+#[path = "tests/native_reads.rs"]
+mod native_reads;

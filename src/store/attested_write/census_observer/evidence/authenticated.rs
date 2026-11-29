@@ -13,7 +13,9 @@ use std::io::Write;
 
 /// Dedicated signed payload path; this is NOT an exposed HTTP endpoint.
 pub const EVIDENCE_PATH: &str = "/__shadow__/owned-evidence/v1";
+mod native_reads;
 mod route;
+pub use native_reads::{NativeReads, observed_profile_digest, slot_value_bytes};
 pub use route::RouteBound;
 
 const MAX_ENCODED_BYTES: usize = 20 * 1024 * 1024;
