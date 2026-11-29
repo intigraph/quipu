@@ -156,8 +156,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mini.db");
         let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch("PRAGMA user_version = 1")
-            .unwrap();
+        conn.execute_batch("PRAGMA user_version = 1").unwrap();
         drop(conn);
         let store = open_strict(&path, || {}).unwrap();
         mounted_file_unchanged(&store.conn).unwrap();
