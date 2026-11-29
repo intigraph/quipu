@@ -1,9 +1,9 @@
-//! Owned, bounded handoff contract; no authentication, SQL or runtime enrollment.
+//! Owned, bounded declaration handoff; native runtime enrollment remains off.
 //!
-//! These inputs are declarations until a separately reviewed route adapter proves
-//! their authority. Equality here prevents mixed witnesses; it does not verify a
-//! signature, receipt, loaded profile, principal or historical read. There is no
-//! production caller. In particular, the native observer remains unarmed.
+//! `Prepared::bind` only checks mechanical equality and budgets. The native
+//! `authenticated` child separately verifies signatures and retained route
+//! receipts. Neither proves loaded-profile or historical preimage truth. There
+//! is no production caller; the native observer remains unarmed.
 use super::Completion;
 use serde::Serialize;
 
