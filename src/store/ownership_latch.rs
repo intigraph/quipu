@@ -93,3 +93,30 @@ pub(super) fn exclusive(path: &Path) -> Result<Transition> {
         _file: file,
     })
 }
+
+/// Fixture mutation may wait for a transient inherited shared descriptor.
+/// Production transitions above always keep their non-blocking admission.
+#[cfg(test)]
+pub(super) fn exclusive_for_fixture(
+    path: &Path,
+    timeout: std::time::Duration,
+) -> Result<Transition> {
+    let file = open(path)?;
+    let started = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => {
+                return Ok(Transition {
+                    path: path.to_path_buf(),
+                    _file: file,
+                });
+            }
+            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < timeout => {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            Err(error) => {
+                return Err(denied(format!("fixture exclusive ({error:?}): {error}")));
+            }
+        }
+    }
+}
