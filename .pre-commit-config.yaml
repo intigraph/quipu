@@ -13,10 +13,14 @@ repos:
       # packaging/man and packaging/completions are quipu-docgen output,
       # checked byte-for-byte against regeneration in CI; roff and the
       # completion generators emit trailing spaces and blank final lines.
+      # aegis-yvk: .codex/ is projected harness config that Codex mounts READ-ONLY in
+      # its sandbox; these two fixers open every file rb+ (even with no fix), so
+      # `just check` refused there. Only the rewriting fixers skip it; check-json/yaml
+      # still read it.
       - id: trailing-whitespace
-        exclude: ^(docs/book/mermaid\.min\.js|benchmark/demm/upstream-quipu-regime\.patch|packaging/(man|completions)/.*)$
+        exclude: ^(docs/book/mermaid\.min\.js|benchmark/demm/upstream-quipu-regime\.patch|packaging/(man|completions)/.*|\.codex/.*)$
       - id: end-of-file-fixer
-        exclude: ^(docs/book/mermaid\.min\.js|benchmark/demm/upstream-quipu-regime\.patch|packaging/(man|completions)/.*)$
+        exclude: ^(docs/book/mermaid\.min\.js|benchmark/demm/upstream-quipu-regime\.patch|packaging/(man|completions)/.*|\.codex/.*)$
       - id: check-yaml
       - id: check-json
         types: [json]

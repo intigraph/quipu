@@ -10,6 +10,46 @@ are generated from the versioned release records.
 ### Fixed
 
 - *(server)* Narrow routed update authority with durable membership declarations ([241ee57](https://github.com/intigraph/quipu/commit/241ee57ee70e712cc1a1b584ab78408e2e7e6634)).
+## [0.19.7] - 2026-11-29
+
+### Added
+
+- *(owner)* Admit scoped writers on durable owner knots (#1392)([fc47c02](https://github.com/scbrown/quipu/commit/fc47c02dea1b0b19fcc796c67f993e22122ef2f3))
+- *(store)* Retire mini-Quipu with writer fencing and receipt verification (#1382)([bb92777](https://github.com/scbrown/quipu/commit/bb92777f73e5f5eccdc27f21d3925377218a4d3e))
+- *(server)* Routed /update records store time and logs its observation (.5 H2a) (#1373)([2f256a0](https://github.com/scbrown/quipu/commit/2f256a060324a3d35f9d750b35cb6b0e7ff13d3f))
+- *(owner)* Owner-enrolled pilot writer grant for the scoped producer (#1396)([6487941](https://github.com/scbrown/quipu/commit/648794182d574077d996571ceb75335bea793505))
+- *(server)* Routed /update receipt carries a composition cut (.5 H2b) (#1374)([6c3c45d](https://github.com/scbrown/quipu/commit/6c3c45d06bc07cb8e3bf7e6d044d12dd2163ec08))
+- *(server)* Authorized graph-set reads at /graph-sets/query, default off (#1375)([aaa859f](https://github.com/scbrown/quipu/commit/aaa859fc416e6cb23fba19428aaa930eb725603b))
+- *(attest)* Admit one-shot gateway proposals under native scope (#1398)([1500ab9](https://github.com/scbrown/quipu/commit/1500ab9e8a104d28a3db522c2f453430844787ad))
+- *(wasm)* Retain replica snapshots with checked reopen (#1397)([31ad37a](https://github.com/scbrown/quipu/commit/31ad37a601f3f673b8f2c200cff951df08629f7f))
+- *(ci)* Change classes decide PR and merge-queue jobs ( Phase 2) (#1399)([3708798](https://github.com/scbrown/quipu/commit/370879831e95df8f4bfbff54c504f78f2f06f4dc))
+
+
+
+### Documentation
+
+- Point the stack table at the intigraph organization (#1384)([b427d3d](https://github.com/scbrown/quipu/commit/b427d3df36d0e46007411c263fb51f19c9067426))
+
+### Fixed
+
+- *(shacl)* Bound post-state focus context to the predicates the shapes read (#1385)([f36f4ae](https://github.com/scbrown/quipu/commit/f36f4aea3f9e2cd5ff0f4a9cfc546ea988f723fe))
+- *(replicate)* Answer freshness challenges while a hinted commit holds the writer (#1369)([ae31e91](https://github.com/scbrown/quipu/commit/ae31e916da0f52a697d679525c9ea176f90ee4df))
+- *(metrics)* Attribute terminal outcomes to callers (#1388)([01ae4db](https://github.com/scbrown/quipu/commit/01ae4db33b5cc597c54c35cc32ed035bf0b88715))
+- *(merge)* Hold a one-side addition that exceeds sh:maxCount (R4) (#1356)([1baceb6](https://github.com/scbrown/quipu/commit/1baceb6a4aca8b9532a9328be14437dce8d0012a))
+- *(server)* Correlate bounded knot refusal reason codes (#1402)([e674834](https://github.com/scbrown/quipu/commit/e6748342996344bad081a6af5ba36ddc01403f07))
+- *(server)* Preserve uniform graph-set scope denials (#1400)([072d588](https://github.com/scbrown/quipu/commit/072d5880887a69e7a6b62cd08d47da96361e2b28))
+- *(store)* Scope mini-Quipu decisions per member (#1389)([adb1ddd](https://github.com/scbrown/quipu/commit/adb1ddd8217978323c31949e253eda9cc3659d06))
+
+
+
+### Testing
+
+- Qualify external owner promotion on an enrolled pilot (#1394)([b698c8a](https://github.com/scbrown/quipu/commit/b698c8acc00bd6f5c2c9ed897bf4f4508155d032))
+- *(store)* Guard participant PREPARE against member SHACL violations (#1386)([7c7fe0b](https://github.com/scbrown/quipu/commit/7c7fe0bae4068b81b187b2d7972ffe013601a178))
+
+### Perf
+
+- *(filter)* Run the read-model affordability COUNT once, not per row (#1391)([f5768bc](https://github.com/scbrown/quipu/commit/f5768bc9e4f5279e4fba5619341477257312357a))
 
 ## [0.19.6] - 2026-11-27
 

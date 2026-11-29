@@ -38,10 +38,33 @@ pub(crate) async fn attest_challenge(
     axum::Json(i): axum::Json<JsonValue>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
     gate(&s)?;
+    let context = super::auth::request_identity()
+        .filter(|i| i.auth_class == "attest_gateway")
+        .map(|i| {
+            i.credential_id
+                .map(|credential_id| {
+                    quipu::attest_gateway::Context::authenticated(
+                        quipu::crew_credentials::CrewPrincipal {
+                            iri: i.principal,
+                            credential_id,
+                        },
+                    )
+                })
+                .ok_or_else(|| {
+                    AppError::from(quipu::Error::PolicyDenied(
+                        "missing gateway identity".into(),
+                    ))
+                })
+        })
+        .transpose()?;
     write_blocking(move || {
         let mut st = s.write_lock()?;
         quipu::transaction_auth::refuse_if_refused()?;
-        Ok(axum::Json(quipu::tool_attest_challenge(&mut st, &i)?))
+        let mut work = || Ok(axum::Json(quipu::tool_attest_challenge(&mut st, &i)?));
+        match context {
+            Some(context) => context.run(work),
+            None => work(),
+        }
     })
     .await
 }
@@ -51,10 +74,33 @@ pub(crate) async fn attest_commit(
     axum::Json(i): axum::Json<JsonValue>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
     gate(&s)?;
+    let context = super::auth::request_identity()
+        .filter(|i| i.auth_class == "attest_gateway")
+        .map(|i| {
+            i.credential_id
+                .map(|credential_id| {
+                    quipu::attest_gateway::Context::authenticated(
+                        quipu::crew_credentials::CrewPrincipal {
+                            iri: i.principal,
+                            credential_id,
+                        },
+                    )
+                })
+                .ok_or_else(|| {
+                    AppError::from(quipu::Error::PolicyDenied(
+                        "missing gateway identity".into(),
+                    ))
+                })
+        })
+        .transpose()?;
     write_blocking(move || {
         let mut st = s.write_lock()?;
         quipu::transaction_auth::refuse_if_refused()?;
-        Ok(axum::Json(quipu::tool_attest_commit(&mut st, &i)?))
+        let mut work = || Ok(axum::Json(quipu::tool_attest_commit(&mut st, &i)?));
+        match context {
+            Some(context) => context.run(work),
+            None => work(),
+        }
     })
     .await
 }

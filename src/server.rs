@@ -60,6 +60,8 @@ mod knot_completion;
 mod knot_completion_tests;
 #[path = "server/knot_durable.rs"]
 mod knot_durable;
+#[path = "server/knot_refusal.rs"]
+mod knot_refusal;
 #[path = "server/mapping.rs"]
 mod mapping;
 #[cfg(test)]

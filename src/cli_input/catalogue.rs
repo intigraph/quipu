@@ -167,6 +167,8 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("attest revoke", "<session>", 1, 1, "", ""),
     spec!("signer", "", GROUP, 0, "", ""),
     spec!("signer enroll", "", 0, 0, "credential-id cose-key scheme origin rp-id actor graph expires-at", ""),
+    spec!("signer gateway-grant", "<packet.json>", 1, 1, "", ""),
+    spec!("signer gateway-status", "<grant-id>", 1, 1, "", ""),
     spec!("signer status", "", 0, 0, "", ""),
     spec!("signer enable", "", 0, 0, "", ""),
     spec!("signer disable", "", 0, 0, "", ""),

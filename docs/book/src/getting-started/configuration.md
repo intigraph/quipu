@@ -27,6 +27,10 @@ enabled = false
 bind = "127.0.0.1:3030"
 # Require this bearer on write endpoints.
 # auth_token = "current-token"
+# Dedicated attest-only gateway verifier registry; unset by default.
+# Requires native attest_http, separately enrolled exact-proposal grants,
+# and a qualified server-side gateway. Never put a bearer in browser assets.
+# attest_gateway_credentials_file = "/secure/path/gateway-verifiers.json"
 # During a credential rotation only, accept the old bearer for at most 24h.
 # Use an absolute deadline so restarting cannot renew the old bearer.
 # previous_auth_token = "old-token"
