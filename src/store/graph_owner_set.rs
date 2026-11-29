@@ -3,6 +3,16 @@ use super::*;
 use crate::{graph_catalog::GraphSetCatalog, store::Datum};
 use std::collections::BTreeSet;
 
+/// Where one routed update spent its time (aegis-n0wc.5 H2a).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OwnerHold {
+    /// From the call until this owner's writer was held (admission and
+    /// writer queue), or until the refusal when it never was.
+    pub wait: std::time::Duration,
+    /// How long the writer was held; `None` when refused before holding it.
+    pub held: Option<std::time::Duration>,
+}
+
 /// A native delta planned in this exact owner's term space. Numeric term IDs
 /// are file-local; callers must not copy them from another store. This is not
 /// an HTTP payload, durable retry ticket or multi-file transaction protocol.
@@ -192,6 +202,137 @@ impl GraphSetOwner {
             .zip(heads)
             .map(|((graph, _), (_, tx))| (graph.clone(), tx))
             .collect())
+    }
+
+    /// Run one routed SPARQL update in this owner (aegis-n0wc.5 phase 4 H1).
+    /// `members` are the graphs the update names; every one must be a member
+    /// of this owner. The gates are [`Self::transact`]'s: unsigned, admission,
+    /// placement, identity, hooks and the participant write fence. A file
+    /// that records dependency pins refuses, because their guard needs the
+    /// batch's datums and an update only knows them after evaluation.
+    pub fn update<T>(
+        &self,
+        members: &BTreeSet<String>,
+        work: impl FnOnce(&mut Store) -> Result<T>,
+    ) -> Result<T> {
+        self.update_observed(members, work).0
+    }
+
+    /// [`Self::update`], also reporting where it spent its time (aegis-n0wc.5
+    /// H2a), so a routed write is as visible to write telemetry as a legacy
+    /// one. The hold is returned on refusal too: a refused write still waited.
+    pub fn update_observed<T>(
+        &self,
+        members: &BTreeSet<String>,
+        work: impl FnOnce(&mut Store) -> Result<T>,
+    ) -> (Result<T>, OwnerHold) {
+        let started = std::time::Instant::now();
+        let mut hold = OwnerHold::default();
+        let result = self.update_timed(members, work, started, &mut hold);
+        if hold.held.is_none() {
+            hold.wait = started.elapsed();
+        }
+        (result, hold)
+    }
+
+    fn update_timed<T>(
+        &self,
+        members: &BTreeSet<String>,
+        work: impl FnOnce(&mut Store) -> Result<T>,
+        started: std::time::Instant,
+        hold: &mut OwnerHold,
+    ) -> Result<T> {
+        let owned = self
+            .catalog
+            .owner_graphs(&self.owner.catalog_route().graph)?;
+        if members.is_empty()
+            || members.iter().any(|g| !owned.contains(&g.as_str()))
+            || crate::transaction_auth::current_attestation().is_some()
+        {
+            return Err(refused(
+                "update does not select exactly this unsigned graph-set owner",
+            ));
+        }
+        let _admission = self.owner.admit()?;
+        let mut store = self.owner.writer.owned()?;
+        // The writer is ours from here: `held` covers every check and the
+        // commit made while holding it, as the legacy writer's does.
+        hold.wait = started.elapsed();
+        let acquired = std::time::Instant::now();
+        let result = (|| {
+            self.owner.placement.verify()?;
+            Owner::check_identity(self.owner.catalog_route(), &store)?;
+            Self::check_hooks(&store)?;
+            participant::check_write_fence(&store)?;
+            if participant::has_dependency_pins(&store)? {
+                return Err(refused(
+                    "a routed update into a file with dependency pins is not qualified",
+                ));
+            }
+            store.ownership_operation(|store| {
+                store.with_writer_scope(crate::writer_scope::WriteOperation::Update, members, work)
+            })
+        })();
+        hold.held = Some(acquired.elapsed());
+        result
+    }
+
+    /// A strict composition cut of `members` in this owner, at its published
+    /// head (aegis-n0wc.5 H2b): what a routed `/update` receipt hands back so
+    /// the writer can later read its own write at a defined point. Captured
+    /// AFTER the write committed and its writer was released, so every member
+    /// is at or after that write. Refuses (never queues) when a fence or reader
+    /// is occupied; the caller decides what that means for the receipt.
+    pub fn capture_cut(
+        &self,
+        members: &BTreeSet<String>,
+        deadline: std::time::Instant,
+    ) -> Result<crate::store::composition_cut::CompositionCut> {
+        self.read_members(members, deadline, |selected| {
+            crate::store::composition_cut::CompositionCut::capture(selected)
+        })
+    }
+
+    /// One strict read of `members` in this owner (aegis-n0wc.5.2): a single
+    /// captured snapshot of the owner file, exposed as one [`CapturedRead`]
+    /// per selected member, all at the same coordinate. Every member must be
+    /// a graph of THIS owner. Refuses (never queues) when a fence or reader is
+    /// occupied. Authorization is the caller's: this grants nothing.
+    pub fn read_members<T>(
+        &self,
+        members: &BTreeSet<String>,
+        deadline: std::time::Instant,
+        query: impl FnOnce(&[CapturedRead<'_>]) -> Result<T>,
+    ) -> Result<T> {
+        if members.is_empty() {
+            return Err(refused("read selects no graph-set member"));
+        }
+        let routes = members
+            .iter()
+            .map(|graph| {
+                self.catalog
+                    .logical_route(graph)
+                    .filter(|route| route.store_id == self.owner.catalog_route().store_id)
+                    .ok_or_else(|| refused("read member is not a graph of this owner"))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Owner::read_strict(&[&self.owner], deadline, |physical| {
+            let source = physical
+                .first()
+                .ok_or_else(|| refused("strict capture returned no owner"))?;
+            let selected: Vec<CapturedRead<'_>> = routes
+                .iter()
+                .map(|route| CapturedRead {
+                    route,
+                    catalog_revision: source.catalog_revision,
+                    local_tx: source.local_tx,
+                    published_tx: source.published_tx,
+                    store: source.store,
+                    legacy: source.legacy,
+                })
+                .collect();
+            query(&selected)
+        })
     }
 
     /// Pre-queue validation shared by local and participant batches: the

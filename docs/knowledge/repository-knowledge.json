@@ -8,7 +8,7 @@
       "source": "README.md",
       "subject": "http://aegis.gastown.local/ontology/doc/quipu/README.md",
       "summary": "Quipu is a governed, bitemporal knowledge store with provenance and SPARQL access through command-line, REST, Rust library and MCP interfaces.",
-      "source_sha256": "90a0b120715f34f931b166a22ea7a71e4ac88093b7c15217ce04f13cc6c85c29",
+      "source_sha256": "2f28bd8456557cabbb7d98a1985358e0fece9291f7c759859799877664d1e1cb",
       "type": "Concept"
     },
     {
@@ -24,7 +24,7 @@
       "source": "src/main.rs",
       "subject": "http://aegis.gastown.local/ontology/code/quipu/src%2Fmain.rs",
       "summary": "The native command-line entrypoint parses local query, share, import, validation and offline competency authoring commands.",
-      "source_sha256": "65b9cd7541e1cb1bba9deec1c1974f4aa63a356cb1e8a40a04342eb1996756ac",
+      "source_sha256": "7e424052338c73ad573adc3430726bcaef8cf3df3c66c70ba0b191e76e937b00",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "quipu"
@@ -128,7 +128,7 @@
       "source": "src/config.rs",
       "subject": "http://aegis.gastown.local/ontology/code/quipu/src%2Fconfig.rs",
       "summary": "Configuration gives command flags precedence over project TOML, global TOML and built-in defaults.",
-      "source_sha256": "3ca51253db232dfb5b5faf089ea17540b7b9b1a8f713881cbe4d0d62aadf75d2",
+      "source_sha256": "c7d716279f09f043faa202959b6bf11a6234df7084d9fe9021e87826cd77a663",
       "properties": {
         "interfaceKind": "config",
         "publicName": "QuipuConfig and TOML resolution"
@@ -139,7 +139,7 @@
       "source": "docs/book/src/reference/cli-commands.md",
       "subject": "http://aegis.gastown.local/ontology/doc/quipu/docs%2Fbook%2Fsrc%2Freference%2Fcli-commands.md",
       "summary": "Generated catalogue of every admitted command path, with syntax and per-option descriptions shared by CLI help, man pages and completions.",
-      "source_sha256": "c0a39482ef6f39b95fcf8bb4a8693be72354b6f01d705daf3a694dcc28b15023",
+      "source_sha256": "bb8951ea939fc064f1be36a18e4edfe772e763b18829ddbeff9770033802ed44",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "CLI Command Index"

@@ -173,6 +173,7 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("fluent_config_receipts", Disposition::Excluded),
     // Local owner authority and registry-instance pins are never imported.
     ("writer_grants", Disposition::Excluded),
+    ("writer_grant_initializations", Disposition::Excluded),
     ("writer_graph_instances", Disposition::Excluded),
     // Owner-issued changeset authority never travels in a share. Receipts bind
     // acceptance to this master lineage; importing one cannot admit a retry.
@@ -189,6 +190,10 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // replay the origin had already spent is accepted on the copy. Excluding it
     // visibly is the only honest option.
     ("attestation_nonces", Disposition::Excluded),
+    // Gateway proposal authority and its one-shot reservation belong only to
+    // this native store, alongside the signed challenge's replay state.
+    ("attest_gateway_grants", Disposition::Excluded),
+    ("attest_gateway_uses", Disposition::Excluded),
     // The change log's epoch names ONE copy's history. A reconstruction is a
     // different copy, so it must not inherit the epoch: excluded, the restored
     // store mints its own on first open, and a follower holding a cursor into
@@ -214,11 +219,21 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // has new tx ids and no registry; importing a receipt must never answer a
     // retry as already-applied.
     ("mini_quipu_merges", Disposition::Excluded),
+    // Writer fences bind one mini-Quipu identity and its exact local head;
+    // retirement receipts bind that fork to THIS home's registry and merge ids.
+    // A reconstructed copy has neither lineage, so it must not inherit a fence
+    // or claim a retirement against foreign registry/transaction identities.
+    ("mini_quipu_fence", Disposition::Excluded),
+    ("mini_quipu_retirements", Disposition::Excluded),
     // A replica's cursor into ONE source's history (the shared applier,
     // aegis-s24.2). A share of the replica is a different copy with no cursor
     // of its own: carrying it would let the copy splice a feed it never
     // bootstrapped from. Excluded, like the epoch it is bound to.
     ("replica_progress", Disposition::Excluded),
+    // Consumer-local retention scope for the binding's exact SQLite snapshot.
+    // Portable shares reconstruct content, not a replica image/cursor; carrying
+    // this label would import a different consumer's retention binding.
+    ("binding_replica_scope", Disposition::Excluded),
     // A receiver's pinned bootstrap descriptor admits exactly its own source,
     // key and manifest. Copying it would admit a different reconstruction as
     // that receiver without independently establishing its trust contract.

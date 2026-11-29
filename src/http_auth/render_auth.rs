@@ -14,6 +14,19 @@ pub fn authorize_http_bearers(
     auth_header: Option<&str>,
     now_epoch_secs: u64,
 ) -> Authorization {
+    if policy.attest_gateway_principal(auth_header).is_some() {
+        let allowed = super::AttestGatewayOperation::for_route(method, path).is_some();
+        return Authorization {
+            decision: if !allowed {
+                AccessDecision::Unauthorized
+            } else if read_only {
+                AccessDecision::ReadOnly
+            } else {
+                AccessDecision::Allow
+            },
+            generation: (allowed && !read_only).then_some(AuthGeneration::Named),
+        };
+    }
     // Scoped writer credentials grant graph writes, not owner-instance reads.
     // Keep this boundary local to the new endpoint; other protected reads retain
     // their existing credential contract.

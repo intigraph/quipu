@@ -4,6 +4,14 @@
 //! Handlers retain native transactions and validation. Caller-supplied actors
 //! remain provenance; this API does not manufacture authenticated principals.
 
+mod snapshot;
+pub use snapshot::ReplicaSnapshot;
+/// Maximum supported local-retention image size; caller limits may be lower.
+#[must_use]
+pub const fn snapshot_max_bytes() -> usize {
+    snapshot::MAX_SNAPSHOT_BYTES
+}
+
 use serde::Serialize;
 use serde_json::{Value, json};
 

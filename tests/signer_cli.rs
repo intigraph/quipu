@@ -15,6 +15,80 @@ fn json(out: &Output) -> serde_json::Value {
     assert!(out.status.success(), "{out:?}");
     serde_json::from_slice(&out.stdout).unwrap()
 }
+#[cfg(unix)]
+#[test]
+fn gateway_owner_packet_applies_once_and_revokes_without_enabling_signing() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let db = root.join("gateway.db");
+    let answer = "https://example.org/answers";
+    let context = "https://example.org/requests";
+    assert!(enroll(&db, &["--graph", answer]).status.success());
+    let (mut grant, proposal) = {
+        let mut store = quipu::Store::open(db.to_str().unwrap()).unwrap();
+        store.attest_protect_graph(answer).unwrap();
+        store.graph_create(context).unwrap();
+        let proposal:quipu::store::attested_write::Proposal=serde_json::from_value(serde_json::json!({
+            "signer":"Y3JlZGVudGlhbC0x","graph":answer,
+            "datums":[{"s":"urn:test:answer","p":"urn:test:choice","o":{"kind":"str","value":"yes"}}],
+            "expect":[{"graph":context,"s":"urn:test:request","p":"urn:test:revision","o":null}]
+        })).unwrap();
+        let time = quipu::time::epoch_secs();
+        let grant = quipu::attest_gateway::Grant {
+            version: 1,
+            id: "cli-gateway".into(),
+            revision: 1,
+            principal: "urn:test:gateway".into(),
+            credential_id: "gateway-v1".into(),
+            signer: proposal.signer.clone(),
+            pattern: None,
+            proposal_sha256: quipu::attest_gateway::proposal_digest(&proposal).unwrap(),
+            answer: store.writer_graph_instance(answer).unwrap(),
+            context: vec![store.writer_graph_instance(context).unwrap()],
+            valid_from: time,
+            valid_until: time + 300,
+            revoked: false,
+        };
+        (grant, proposal)
+    };
+    let packet = root.join("packet.json");
+    std::fs::write(
+        &packet,
+        serde_json::to_vec(&serde_json::json!({"grant":grant,"proposal":proposal})).unwrap(),
+    )
+    .unwrap();
+    std::fs::set_permissions(&packet, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let args = ["gateway-grant", packet.to_str().unwrap()];
+    assert_eq!(
+        json(&cli(&db, &args)),
+        serde_json::json!({"id":"cli-gateway","revision":1,"revoked":false})
+    );
+    assert!(!cli(&db, &args).status.success());
+    grant.revision = 2;
+    grant.revoked = true;
+    std::fs::write(
+        &packet,
+        serde_json::to_vec(&serde_json::json!({"grant":grant})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        json(&cli(&db, &args)),
+        serde_json::json!({"id":"cli-gateway","revision":2,"revoked":true})
+    );
+    let retained = json(&cli(&db, &["gateway-status", "cli-gateway"]));
+    assert_eq!(retained["found"], true);
+    assert_eq!(retained["grant"], serde_json::to_value(&grant).unwrap());
+    assert_eq!(json(&cli(&db, &["status"]))["enabled"], false);
+    let never = root.join("never-created.db");
+    std::fs::set_permissions(&packet, std::fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(!cli(&never, &args).status.success());
+    assert!(
+        !never.exists(),
+        "unsafe packet must refuse before opening a store"
+    );
+}
+
 fn enroll(db: &std::path::Path, extra: &[&str]) -> Output {
     use base64::Engine as _;
     let mut key = vec![0xa4, 0x01, 0x01, 0x03, 0x27, 0x20, 0x06, 0x21, 0x58, 0x20];

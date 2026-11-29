@@ -100,3 +100,9 @@ runs:
         git -C "$SUITE" checkout -q FETCH_HEAD
         python3 benchmark/public/shacl_core.py --suite "$SUITE/data-shapes-test-suite/tests" \
           --quipu scripts/wasm-shacl-conformance.cjs --output /tmp/wasm-shacl-core.json
+
+    - name: Replica snapshot roundtrip and refusal controls
+      shell: bash
+      env:
+        NODE_BUNDLE_DIR: ${{ inputs.node-bundle-dir }}
+      run: node wasm/explorer/replica-snapshot-test.cjs "$NODE_BUNDLE_DIR"

@@ -1,4 +1,6 @@
 //! Temporary stores and software authenticators only.
+#[path = "gateway_tests.rs"]
+mod gateway;
 use super::*;
 use crate::namespace::{DEFAULT_BASE_NS, RDF_TYPE};
 use crate::verdict_schemes::webauthn_tests::{Authenticator, Ceremony, ORIGIN, RP_ID};

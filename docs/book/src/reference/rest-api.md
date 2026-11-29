@@ -663,6 +663,17 @@ curl localhost:3030/patch -X POST -H 'Authorization: Bearer <token>' \
 
 Assert facts from Turtle data.
 
+Every HTTP 4xx from `/knot` includes a bounded, machine-readable `reason_code`
+and the server's `request_id`. A correlated `knot_refused` log event records
+the same reason and HTTP status, never the Turtle, credentials or error text.
+Typed errors use codes such as `invalid_value`, `validation_failed`,
+`policy_denied` and `revision_conflict`; authentication, extraction and other
+HTTP refusals use a finite status-based code such as `authentication_required`,
+`bad_request` or `unsupported_media_type`. Existing JSON error fields are
+preserved up to 64 KiB; larger diagnostics are replaced with a bounded error
+and `diagnostic_truncated: true`. Status and retry headers remain unchanged.
+These diagnostics do not authorize retry or prove that no earlier step wrote.
+
 ```bash
 curl -s localhost:3030/knot -X POST \
   -H "Content-Type: application/json" \
@@ -1134,6 +1145,67 @@ graph attested-only, which no route can do.
 The signed message is the canonical JSON of the stored challenge under the
 domain `quipu-attested-write-v1`; a frozen test vector pins its bytes.
 Unknown fields are refused on all three.
+
+#### Dedicated attestation gateway credentials
+
+`[quipu.server] attest_gateway_credentials_file` selects a separate,
+verifier-only credential registry. It is unset by default. A selected profile
+requires operator authentication and native `attest_http`; incompatible
+read-only, replica, relay, scoped-read and required-session-key profiles refuse
+startup. Credential IDs and verifiers must be distinct from operator, crew,
+replication and ordinary scoped-writer identities.
+
+The credential permits only exact `POST /attest/challenge` and
+`POST /attest/commit`. It cannot update graphs, enroll signers, manage grants,
+protect graphs or change switches. Read-only receipt recovery uses an
+uncredentialed read route, not this credential. A credential is transport
+authority, never a substitute for the enrolled passkey signature.
+
+An operator separately enrolls a one-shot native proposal grant with
+`quipu signer gateway-grant packet.json --db store.db`. The packet contains
+`grant` and, for an active grant, its full `proposal`. The grant binds the
+principal and credential ID, enrolled signer, canonical proposal SHA-256,
+answer graph instance, optional closed `pattern`, sorted unique instances for every other precondition
+graph, and a validity interval of at most 900 seconds. Term types and datum
+and precondition order remain significant. Changing the request revision,
+destination or proposal requires fresh admission. Graph pins are native owner
+observations; never derive them from graph names or numeric graph IDs.
+
+With `pattern: null` the SHA-256 binds one exact proposal. A pattern instead
+uses a domain-separated policy digest in that field. It declares the exact
+operation-ID and reference positions, a pinned literal request manifest and
+its authoritative revision, and the finite action/choice alternatives. Only
+a 64-character lowercase hex ID and plain string comments (4096 UTF-8 bytes
+maximum) vary. Choose and Later permit an optional comment; Comment requires
+nonblank text. Predicates, datum order, request/item preconditions, destination,
+signer and graph instances remain fixed. All displayed alternatives must be
+present; a grant must not preselect the human's answer. No generic templates
+or arbitrary term masking are supported. The full native challenge, passkey
+signature and receipt always retain the original proposal, never the policy
+digest or normalized terms. The literal manifest is read again under the same
+writer barrier, including before release; changing content at the same numeric
+revision invalidates the old grant.
+
+One identity may have one active grant. Its revision reserves exactly one
+challenge across all admitted alternatives. Concurrent or duplicate challenges
+refuse without inserting another nonce. A failed or expired commit retains the
+reservation; it does not release authority for a second send. An operator must
+explicitly replace the grant revision to admit a new attempt. Lost responses
+recover through the exact nonce receipt, without resending. Successful commit
+consumes the grant reservation atomically with the nonce and receipt.
+
+The native transaction checks scope before challenge insertion and again
+against the stored proposal before consuming its nonce. Validity, revocation
+and graph instances are rechecked before transaction release. A refusal rolls
+back the nonce, counter, answer and receipt together. Ambiguous active grants
+refuse. Grant lookup is indexed and bounded to two matches.
+
+Grant revisions strictly increase. To withdraw, apply a higher revision with
+`revoked: true`; withdrawal still works after expiry or graph replacement.
+Enrollment does not enable signing or protect any graph. A gateway deployment
+must separately enforce exact origin, methods and paths, verified upstream
+TLS, body and time limits, challenge rate limits, private server-side secret
+custody and no commit retries. No bearer belongs in browser assets or storage.
 
 ### `POST /retract`
 
@@ -2317,11 +2389,23 @@ Caller attribution uses the normalized `X-Quipu-Client` header (falling back
 to `User-Agent`, then `unattributed`) and is capped at 32 identities; overflow
 folds into `other` rather than creating unbounded Prometheus cardinality:
 
-- `quipu_http_client_requests_total{client,endpoint}` — request count;
-- `quipu_http_client_request_seconds_total{client,endpoint}` — wall time;
+- `quipu_http_client_requests_total{client,task,endpoint,outcome}` — terminal request count;
+- `quipu_http_client_request_seconds_total{client,task,endpoint}` — wall time;
 - `quipu_store_wait_seconds_total{client,endpoint}` — time waiting to acquire a
   store connection;
 - `quipu_store_held_seconds_total{client,endpoint}` — store capacity consumed.
+
+The request counter's `outcome` has six fixed classes: `ok` (1xx–3xx,
+including protocol upgrades and redirects), `timeout` (408), `client_closed`
+(499, including dropped request futures), `client_error` (other 4xx),
+`unavailable` (503), and `server_error` (other 5xx or invalid status values).
+Each completion counts once. Every observed client/task/route identity exports
+all six outcomes, including zeros, so a later first failure has a counter baseline.
+This adds at most six series per existing client/task/route identity. Duration
+metrics keep their existing labels. Sum without `outcome` to retain aggregate
+counts; use, for example,
+`sum by (client, outcome) (increase(quipu_http_client_requests_total{outcome=~"timeout|client_closed|unavailable"}[15m]))`
+to attribute failed requests. Raw statuses remain on `quipu_http_requests_total`.
 
 For reads the store is a read-pool connection. For writes (`/update` and the
 generic write tools such as `/set`, labelled by route template) it is the single
@@ -2516,6 +2600,39 @@ Returns the RDF document itself with the matching content-type, not JSON.
 N-Triples output is lexically sorted and duplicate-free. Blank-node dataset
 canonicalization belongs to the share-bundle layer; raw export preserves blank
 node labels.
+
+## Routed graph-set reads (opt-in)
+
+`POST /graph-sets/query` is mounted only in a Unix
+`ownership-witness-s3` server with enabled `[quipu.graph_sets]` and an explicit
+`[quipu.graph_sets.reads]` table. Absent read configuration mounts no endpoint.
+It does not change legacy `/query` or authorize a production cutover.
+
+The read table uses the same required fields as the owner read pilot:
+`policy_file`, `owner`, `registry_file`, `timeout_secs` (1–30), `concurrency`
+(nonzero), `runtime_mib`, `view_mib`, `query_mib`, and `max_response_mib`.
+The existing policy file must be separate from every owner and legacy data
+file. The registry must admit the request's single named bearer, and an active
+query grant must cover every requested graph. Admission shares the owners'
+memory allocation and is held through the blocking queue. Identity, file
+separation and grants are rechecked after evaluation and before returning
+cut or selection refusals.
+
+```json
+{"query":"ASK {}","graphs":["urn:example:project"],"cut":"qcut1.…"}
+```
+
+Omit `cut` to read the current published head. All selected graphs must belong
+to one routed owner. A routed `/update` receipt's `owner.cut` may be supplied
+to read that exact head: success returns the SPARQL result and the
+`Quipu-Composition-Cut` header. A second write makes the old token refuse
+HTTP 409 with `kind: behind-head`, `requested`, and `head`; historical vector
+reads are unavailable. Malformed cuts return 400; foreign lineage or catalog
+mismatches return 409 with the admission refusal kind. Unauthorized requests
+return 403 without cut details, and unavailable reads return 503 with
+`outcome: UNKNOWN`. Answers and JSON refusals use `Cache-Control: private,
+no-store`. No refusal falls back to legacy storage. Cut tokens are never
+accepted on legacy `/query` by this feature.
 
 ## Share Import and Composition
 
@@ -3235,3 +3352,16 @@ pin, replacement versions, lifecycle record, and `mapping.flagged` event in the
 same transaction. No mapping is automatically repinned. Explicitly proposing and
 applying the replacement pin produces a different digest. Loading mapping
 vocabulary alone creates no mapping, replica, scoped view, or grant.
+
+### Graph-set query refusals
+
+When configured, `POST /graph-sets/query` checks the query's `GRAPH`, dataset
+and `SERVICE` scopes against the authorized selection before physical owner
+capture. A scope denial returns HTTP 403 with only
+`{"error":"composed read denied"}` and no composition-cut header, head or
+selection metadata. It does not expand the request to another graph.
+
+Owner capture, file placement fences, I/O and unavailable or unverifiable
+reads remain HTTP 503 with
+`{"error":"composed read unavailable","outcome":"UNKNOWN"}`. These failures
+are not policy decisions and do not carry a composition cut.
