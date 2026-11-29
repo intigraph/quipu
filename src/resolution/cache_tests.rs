@@ -412,6 +412,11 @@ fn label_lookups_are_counted_by_where_they_were_answered() {
         }) >= 1
     );
     assert!(moved(lookup_counts, "hit", || drop(entries(&store))) >= 1);
+    assert!(
+        moved(warm_counts, "current", || {
+            assert!(store.prepare_resolution_index().unwrap());
+        }) >= 1
+    );
     let resident = store.resolution_cache.lock().take();
     assert!(moved(lookup_counts, "scan_cold", || drop(entries(&store))) >= 1);
     *store.resolution_cache.lock() = resident;
@@ -487,5 +492,21 @@ fn every_commit_that_leaves_the_cache_empty_is_counted_with_its_reason() {
             .unwrap();
         }) >= 1
     );
+    assert_eq!(entries(&store), oracle(&store));
+}
+
+#[test]
+fn a_disabled_cache_counts_the_commit_that_discards_its_snapshot() {
+    use super::cache_counters::cleared_counts;
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, 1, "Alice", Op::Assert);
+    assert!(store.prepare_resolution_index().unwrap());
+    store.resolution_config_mut().cache_labels = false;
+    assert!(
+        moved(cleared_counts, "not_cacheable", || {
+            write(&mut store, 2, "Bob", Op::Assert);
+        }) >= 1
+    );
+    assert!(store.resolution_cache.lock().is_none());
     assert_eq!(entries(&store), oracle(&store));
 }

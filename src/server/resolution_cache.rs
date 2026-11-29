@@ -58,3 +58,41 @@ pub(crate) fn render(out: &mut String) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn metrics_export_every_counter_series() {
+        let mut out = String::new();
+        super::render(&mut out);
+        for (name, label, counts) in [
+            (
+                "quipu_resolution_label_index_total",
+                "outcome",
+                quipu::resolution::cache_counters::lookup_counts(),
+            ),
+            (
+                "quipu_resolution_label_warm_total",
+                "outcome",
+                quipu::resolution::cache_counters::warm_counts(),
+            ),
+            (
+                "quipu_resolution_label_cache_cleared_total",
+                "reason",
+                quipu::resolution::cache_counters::cleared_counts(),
+            ),
+        ] {
+            assert!(out.contains(&format!("# HELP {name} ")));
+            assert!(out.contains(&format!("# TYPE {name} counter\n")));
+            for (value, _) in counts {
+                let prefix = format!("{name}{{{label}=\"{value}\"}} ");
+                let lines: Vec<_> = out
+                    .lines()
+                    .filter_map(|line| line.strip_prefix(&prefix))
+                    .collect();
+                assert_eq!(lines.len(), 1, "one series for {prefix}");
+                lines[0].parse::<u64>().unwrap();
+            }
+        }
+    }
+}

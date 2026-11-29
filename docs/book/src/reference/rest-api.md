@@ -2273,6 +2273,21 @@ background task scans the live root graph at startup and again five minutes
 after each refresh completes. Scrapes neither acquire database connections nor
 trigger scans. WAL size still comes from a current filesystem metadata read.
 
+Resolution label-cache counters distinguish full scans from snapshot reuse:
+
+- `quipu_resolution_label_index_total{outcome}`: `hit`, `catch_up`,
+  `scan_cold`, `scan_uncertified`, `scan_disabled`, `scan_in_transaction`,
+  or `scan_key_error`.
+- `quipu_resolution_label_warm_total{outcome}`: `current`, `published`,
+  or `discarded` (the store changed during the scan).
+- `quipu_resolution_label_cache_cleared_total{reason}`: `unknown_effects`,
+  `not_cacheable`, `not_predecessor`, `same_as`, or `error`.
+
+These process-wide counters reset on restart. Lookups include internal label-index
+users, not only HTTP `/resolve` calls; clears count invalidation paths, not all
+commits or cache misses. Correlate their increases with request latency and
+traffic volume before attributing slow requests to cache invalidation.
+
 `quipu_root_live_assertion_rows` counts physical assertion rows in ROOT with
 `op=1 AND valid_to IS NULL`. It includes repeated assertions, excludes closed
 or retracted rows and all named graphs, and does not deduplicate equivalent
