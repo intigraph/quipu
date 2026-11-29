@@ -153,6 +153,53 @@ impl AuthorizedRead {
     }
 }
 
+impl AuthorizedRead {
+    /// Check query dataset/GRAPH/SERVICE scope before opening a physical view.
+    /// This performs no store read or capacity admission. Capture/evaluation
+    /// failures must not be mistaken for these policy decisions by callers.
+    pub fn check_query_scope(&self, text: &str) -> Result<()> {
+        self.scoped_query(text).map(|_| ())
+    }
+
+    fn scoped_query(&self, text: &str) -> Result<Query> {
+        if self.operation != ReadOperation::Query {
+            return Err(denied());
+        }
+        let parsed = crate::sparql_structure::parse_query(sparql::sparql_parser(), text)?
+            .map_err(|_| denied())?;
+        let dataset = match &parsed {
+            Query::Select { dataset, .. }
+            | Query::Ask { dataset, .. }
+            | Query::Construct { dataset, .. }
+            | Query::Describe { dataset, .. } => dataset,
+        };
+        use super::mutants::{Mutant, active};
+        if let Some(dataset) = dataset
+            && !active(Mutant::QueryDatasetClause)
+            && (dataset
+                .default
+                .iter()
+                .any(|g| !self.graphs.contains(g.as_str()))
+                || dataset
+                    .named
+                    .as_ref()
+                    .is_some_and(|graphs| graphs.iter().any(|g| !self.graphs.contains(g.as_str()))))
+        {
+            return Err(denied());
+        }
+        sparql::root_scope::visit_scopes(&parsed, |scope| match scope {
+            sparql::root_scope::Scope::Service => Err(denied()),
+            sparql::root_scope::Scope::Graph(NamedNodePattern::NamedNode(graph))
+                if !self.graphs.contains(graph.as_str()) && !active(Mutant::QueryGraphScope) =>
+            {
+                Err(denied())
+            }
+            sparql::root_scope::Scope::Graph(_) => Ok(()),
+        })?;
+        Ok(parsed)
+    }
+}
+
 impl ReadView {
     fn require(&self, operation: ReadOperation, now: u64) -> Result<()> {
         if self.authorization.operation != operation
@@ -225,43 +272,11 @@ impl ReadView {
         max_bytes: Option<usize>,
     ) -> Result<(&'static str, Vec<u8>)> {
         self.require(ReadOperation::Query, now)?;
-        let parsed = crate::sparql_structure::parse_query(sparql::sparql_parser(), text)?
-            .map_err(|_| denied())?;
+        let _parsed = self.authorization.scoped_query(text)?;
         #[cfg(all(feature = "ha-read-profile", target_os = "linux"))]
         if self.native_ha {
-            sparql::root_scope::refuse_custom_functions(&parsed)?;
+            sparql::root_scope::refuse_custom_functions(&_parsed)?;
         }
-        let dataset = match &parsed {
-            Query::Select { dataset, .. }
-            | Query::Ask { dataset, .. }
-            | Query::Construct { dataset, .. }
-            | Query::Describe { dataset, .. } => dataset,
-        };
-        use super::mutants::{Mutant, active};
-        if let Some(dataset) = dataset
-            && !active(Mutant::QueryDatasetClause)
-            && (dataset
-                .default
-                .iter()
-                .any(|g| !self.authorization.graphs.contains(g.as_str()))
-                || dataset.named.as_ref().is_some_and(|graphs| {
-                    graphs
-                        .iter()
-                        .any(|g| !self.authorization.graphs.contains(g.as_str()))
-                }))
-        {
-            return Err(denied());
-        }
-        sparql::root_scope::visit_scopes(&parsed, |scope| match scope {
-            sparql::root_scope::Scope::Service => Err(denied()),
-            sparql::root_scope::Scope::Graph(NamedNodePattern::NamedNode(graph))
-                if !self.authorization.graphs.contains(graph.as_str())
-                    && !active(Mutant::QueryGraphScope) =>
-            {
-                Err(denied())
-            }
-            sparql::root_scope::Scope::Graph(_) => Ok(()),
-        })?;
         self.store.set_read_model_enabled(resident_model);
         let context = sparql::TemporalContext {
             graph: sparql::GraphScope::Default(self.graph_ids.clone()),

@@ -1728,7 +1728,7 @@ qp attest revoke <session>
 
 Enroll and manage hardware signers for attested writes.
 
-Subcommands: `signer enroll`, `signer status`, `signer enable`, `signer disable`, `signer revoke`, `signer protect-graph`.
+Subcommands: `signer enroll`, `signer gateway-grant`, `signer gateway-status`, `signer status`, `signer enable`, `signer disable`, `signer revoke`, `signer protect-graph`.
 
 ### `qp signer enroll`
 
@@ -1753,6 +1753,22 @@ qp signer enroll
 - `--graph <VALUE>`: Explicit graph IRI for this operation.
 
 - `--expires-at <VALUE>`: Expiration time as Unix seconds.
+
+### `qp signer gateway-grant`
+
+Apply an exact-proposal transport grant or revocation.
+
+```text
+qp signer gateway-grant <packet.json>
+```
+
+### `qp signer gateway-status`
+
+Read retained gateway policy without resending.
+
+```text
+qp signer gateway-status <grant-id>
+```
 
 ### `qp signer status`
 

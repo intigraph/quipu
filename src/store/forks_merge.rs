@@ -13,7 +13,8 @@
 //!
 //! The slot semantics are the share merge's, via
 //! [`crate::merge3::merge_slots`]: a slot only one side changed takes that
-//! side, and only a slot both sides changed differently can conflict, on an
+//! side, unless the fork's additions leave it over its bound (R4, aegis-mxd);
+//! otherwise only a slot both sides changed differently can conflict, on an
 //! `sh:maxCount` bound that targets its subject ([`crate::merge3::ShapeBounds`];
 //! emit-mode shapes do not gate). Only the term representation differs
 //! (dictionary ids and `term_key` bytes rather than RDF terms).
@@ -61,6 +62,8 @@ pub(super) struct ForkMerge {
     /// Bounded slots both sides changed incompatibly. Non-empty means the
     /// caller must write nothing.
     pub(super) conflicts: Vec<DecisionRecord>,
+    /// Conflicting or changed-convergent slots that can accept a decision.
+    pub(super) resolution_slots: BTreeSet<(i64, i64)>,
     /// Slots a partial mode held back (oracle §6). Always `0` in atomic
     /// mode, where any conflict writes nothing.
     pub(super) held: usize,
@@ -168,6 +171,15 @@ impl Store {
             out.sort();
             Ok(out)
         };
+        let mut resolution_slots: BTreeSet<_> = held.iter().map(|c| *c.slot).collect();
+        for key in b.keys().chain(o.keys()).chain(t.keys()) {
+            let bv = b.get(key).unwrap_or(&empty);
+            let ov = o.get(key).unwrap_or(&empty);
+            let tv = t.get(key).unwrap_or(&empty);
+            if ov == tv && ov != bv {
+                resolution_slots.insert(*key);
+            }
+        }
         let mut conflicts = Vec::with_capacity(held.len());
         let mut used = 0;
         for c in &held {
@@ -207,6 +219,7 @@ impl Store {
             added: Vec::new(),
             removed: Vec::new(),
             conflicts,
+            resolution_slots,
             held: 0,
         };
         let Some(td) = timestamp.filter(|_| out.conflicts.is_empty() || mode != Mode::Atomic)

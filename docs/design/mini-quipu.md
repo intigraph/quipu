@@ -24,6 +24,11 @@ This note builds on four existing designs and reuses their names:
 - [Fork-at-any-event](fork-at-any-event.md) and fork promote as a three-way
   merge (`src/store/forks_merge.rs`).
 
+Current source/surface inventory and integration next steps are in the
+[2026-11-28 main inventory](mini-quipu-main-inventory.md) and the
+[one-page per-agent Seeds design](per-agent-seeds-mini.md). The slice table
+below is historical planning; it does not mean the native APIs are absent.
+
 ## 1. What a mini-Quipu is
 
 A mini-Quipu is **a fork whose facts live in a separate store file**. It holds
@@ -221,7 +226,16 @@ and the home cut no longer advances.
 Retirement happens after the final merge, or when the owner abandons the
 fork:
 
-1. Fence the mini-Quipu writer, so the file becomes read-only.
+Before retiring after a final merge, refuse if its last merge still holds
+unresolved slots. A matching merged head alone is insufficient: a partial
+merge records its head too. Resolve the remainder first, or explicitly abandon
+the fork; abandonment records "abandoned" and may discard held local work.
+This refusal precedes the writer fence and every home registry write.
+
+1. Reserve the mini-Quipu SQLite writer, recheck its head, and install the
+   fence in that same write transaction. A head moved since validation refuses
+   before any fence or home registry write; merge the new work or retry explicit
+   abandonment. The file then becomes read-only.
 2. Mark the home registry entry retired, recording the last merge id or
    "abandoned". Retirement writes nothing to home member graphs.
 3. Keep the file until its merge receipts are verified at home. Deleting the
@@ -324,7 +338,9 @@ slot is now divergent against the new home value, so it is a C4 conflict that
 needs a decision. `atomic` mode holds the whole merge, and `partial-slot` holds
 only that slot. Neither agent's local claim was a home claim before its merge,
 so no home scheduling decision ever rested on mini-Quipu state. A generic
-fixture with any `card: one` slot shows the same behaviour.
+fixture with any `card: one` slot shows the same behaviour. The
+[generic reference walkthrough](../examples/mini-quipu.md) runs this lifecycle
+with two different graph-name sets and checks B1, B3, B4 and B7 plus retirement.
 
 ## 6. Refusals
 

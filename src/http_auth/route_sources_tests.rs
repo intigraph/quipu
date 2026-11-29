@@ -55,8 +55,13 @@ pub(super) fn collect(root: &Path) -> Vec<(PathBuf, String)> {
     let mut pending = vec![(root.to_path_buf(), true)];
     let mut seen = BTreeSet::new();
     let mut sources = Vec::new();
-    while let Some((file, crate_root)) = pending.pop() {
-        let file = file.canonicalize().expect("router module must be readable");
+    while let Some((file, module_directory_is_parent)) = pending.pop() {
+        let file = file.canonicalize().unwrap_or_else(|error| {
+            panic!(
+                "router module must be readable: {}: {error}",
+                file.display()
+            )
+        });
         assert!(
             file.starts_with(&boundary),
             "router module outside source tree"
@@ -67,7 +72,7 @@ pub(super) fn collect(root: &Path) -> Vec<(PathBuf, String)> {
         let source =
             production_source(&std::fs::read_to_string(&file).expect("read router module"));
         let parent = file.parent().unwrap();
-        let modules = if crate_root || file.file_name().unwrap() == "mod.rs" {
+        let modules = if module_directory_is_parent || file.file_name().unwrap() == "mod.rs" {
             parent.to_path_buf()
         } else {
             parent.join(file.file_stem().unwrap())
@@ -115,6 +120,8 @@ pub(super) fn collect(root: &Path) -> Vec<(PathBuf, String)> {
                 explicit = None;
                 continue;
             }
+            // A file selected by #[path] resolves its children beside that file.
+            let explicit_path = explicit.is_some();
             let target = explicit.take().unwrap_or_else(|| {
                 let flat = modules.join(format!("{name}.rs"));
                 let directory = modules.join(name).join("mod.rs");
@@ -124,7 +131,7 @@ pub(super) fn collect(root: &Path) -> Vec<(PathBuf, String)> {
                 );
                 if flat.exists() { flat } else { directory }
             });
-            pending.push((target, false));
+            pending.push((target, explicit_path));
         }
         assert!(explicit.is_none(), "path attribute without a file module");
         sources.push((file, source));
@@ -220,7 +227,12 @@ mod tests {
         .unwrap();
         std::fs::write(
             dir.join("server/startup.rs"),
-            "#[path = \"read.rs\"]\nmod read;\n",
+            "#[path = \"read.rs\"]\nmod read;\nmod sibling;\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("server/sibling.rs"),
+            "// sibling of explicit module",
         )
         .unwrap();
         std::fs::write(
@@ -244,7 +256,7 @@ mod tests {
         )
         .unwrap();
         let sources = collect(&dir.join("server.rs"));
-        assert_eq!(sources.len(), 6);
+        assert_eq!(sources.len(), 7);
         assert!(sources.iter().any(|(_, s)| s.contains("/graph-sets/query")));
         assert!(sources.iter().any(|(_, s)| s.contains("/normal")));
         let (paths, methods) = routes(sources);

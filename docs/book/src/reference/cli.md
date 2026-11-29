@@ -1318,6 +1318,8 @@ values are consumed literally: an actor named `--db` does not select a store.
 ```bash
 quipu signer enroll --credential-id B64URL --cose-key B64URL --scheme webauthn-eddsa --origin https://signer.example.org --rp-id signer.example.org --actor operator@example.org --graph https://example.org/answers --expires-at EPOCH --db store.db
 quipu signer status --db store.db
+quipu signer gateway-grant packet.json --db store.db
+quipu signer gateway-status grant-id --db store.db
 quipu signer revoke B64URL --db store.db
 quipu signer enable --db store.db
 quipu signer disable --db store.db
@@ -1333,6 +1335,19 @@ of enrollment and the store switch. The HTTP transport also requires its own
 `attest_http` switch. No command enrolls through HTTP or activates a browser;
 store-file access remains the operator authority. Existing domain-specific
 registries are retained separately during migration.
+
+`gateway-grant` applies an operator packet containing a one-shot transport grant
+and a complete representative proposal, then reads the retained policy back. The
+packet must be a bounded regular Unix file owned by the invoker or root,
+without symbolic links, hard links or group/other write permission. Malformed
+packets refuse before opening a store. Active grants require an enrolled
+signer and exact graph-instance observations. Their lifetime is at most
+15 minutes; a higher revoked revision withdraws the grant, including after
+expiry. The command grants no ordinary graph write authority and changes
+neither signer enrollment nor the signing switch. See the
+[attestation gateway contract](rest-api.md#dedicated-attestation-gateway-credentials).
+After an uncertain apply result, use `gateway-status` to inspect that exact
+retained grant before any retry. A status read never repeats the apply.
 
 ### Required recipient profile for project bundles
 

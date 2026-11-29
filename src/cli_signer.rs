@@ -1,6 +1,8 @@
 //! Operator-only signer registration over a local store file. Enrollment never
 //! protects a graph or enables writes; each is a separate explicit operation.
 use quipu::store::attested_write::Signer;
+#[path = "cli_signer_gateway.rs"]
+mod gateway;
 
 fn fail(error: impl std::fmt::Display) -> ! {
     eprintln!("signer: {error}");
@@ -59,6 +61,8 @@ pub fn cmd_signer(raw_args: &[String], db_path: &str) {
     let args = normalized.as_slice();
     match args.get(2).map(String::as_str) {
         Some("enroll") => enroll(args, db_path),
+        Some("gateway-grant") => gateway::apply(args, db_path),
+        Some("gateway-status") => gateway::status(args, db_path),
         Some("status") => {
             let store = crate::cli_open::open_store(db_path);
             let enabled = store.attest_enabled().unwrap_or_else(|e| fail(e));
