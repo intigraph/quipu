@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use super::Store;
-use super::ownership_journal::{advance, create, write_atomic};
+use super::ownership_journal::{advance, create, write_atomic_after_shared_hold};
 use crate::ownership_handoff_model::{
     Authority, AuthorityUnit, Certificate, Cut, Journal, Placement, Request,
 };
@@ -195,7 +195,9 @@ fn every_non_admitting_journal_state_refuses_and_names_its_role() {
         // Admission must succeed first. Corrupt or advance the journal only
         // after this real admitted handle exists; startup would refuse it.
         if let Some(state) = &state {
-            write_atomic(&journal, state).unwrap();
+            write_atomic_after_shared_hold(&journal, state).unwrap_or_else(|error| {
+                panic!("{label}: journal fixture failed: {error:?} ({error})")
+            });
         } else {
             std::fs::remove_file(&journal).unwrap();
         }
@@ -224,4 +226,38 @@ fn an_unpinned_legacy_handle_is_unchanged() {
     let mut store = Store::open(dir.path().join("legacy.db").to_str().unwrap()).unwrap();
     write(&mut store, 1).unwrap();
     assert_eq!(count(&store, "transactions"), 1);
+}
+
+#[test]
+fn fixture_waits_for_shared_release_without_changing_production_admission() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = dir.path().join("lineage.journal");
+    create(&journal, &active()).unwrap();
+    let shared = super::ownership_latch::shared(&journal).unwrap();
+    let error = super::ownership_latch::exclusive(&journal).err().unwrap();
+    assert!(error.to_string().contains("would block"), "{error:?}");
+    let error = super::ownership_latch::exclusive_for_fixture(&journal, std::time::Duration::ZERO)
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("WouldBlock"), "{error:?}");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        drop(shared);
+    });
+    write_atomic_after_shared_hold(&journal, &retiring()).unwrap();
+    release.join().unwrap();
+    assert!(matches!(
+        super::ownership_journal::read(&journal),
+        super::ownership_journal::JournalState::Known(value)
+            if matches!(*value, Journal::Retiring { .. })
+    ));
+}
+
+#[test]
+fn fixture_does_not_turn_a_non_contention_failure_into_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = dir.path().join("absent/lineage.journal");
+    let error = write_atomic_after_shared_hold(&journal, &active()).unwrap_err();
+    assert!(!error.to_string().contains("WouldBlock"), "{error:?}");
+    assert!(!journal.exists());
 }
