@@ -22,7 +22,8 @@ production cardinality assumption. 93% of candidates shared one recorded
 principal across different actors. Never count declared actors as independent
 writers. Graph is not ontology; missing ontology evidence stays unmapped.
 
-Denominators are separate: enrolled attempts, verified committed-data receipts,
+Denominators are separate: observed attempts (a lower bound or UNKNOWN),
+verified committed-data receipts,
 receipt-only settlements, classified slots, unclassified slots and gaps. A
 volatile queue or one wake per transaction cannot establish complete coverage.
 No inference about unenrolled routes, authority refusals or missing history.
@@ -115,6 +116,54 @@ Process death before queue delivery can lose evidence. Reconcile only a bounded
 retained-receipt interval and mark missing capture as a durable gap; receipts
 cannot reconstruct lost preimages or bases. Store/epoch change stops enrollment.
 A new generation cannot retroactively repair an old incomplete interval.
+
+## Durable enrollment and exact source order
+
+Addressing Ian's design consult: a NEW private `EnrollmentBoundaryV1` record in
+the separate sink persists the operator-approved manifest, its authenticated
+provenance/digest, store/epoch, route/principal predicates, profile and source
+revisions, generation, open/close state and verified source cut. Read it back
+before producer enrollment. Persist closing disposition and any transition gap;
+crash during enable/disable leaves an indeterminate transition, not an inferred
+atomic boundary. The source handoff slice owns the binding contract; the consumer
+slice owns durable records and verification. This is not an existing capability.
+
+Observed attempts are incomplete/lower-bound unless an independently justified
+durable attempt source exists. No such source is supplied here, especially for
+pre-handoff refusals or process death. Never add writer SQL to manufacture one.
+For committed-data coverage, use the verified positive-data-tx retained receipt
+population in a fixed store/epoch interval. Authenticate enrollment membership
+from retained native binding evidence plus the boundary manifest, not from a
+missing envelope or timestamp guess. If the retained receipt lacks route or
+generation proof, persist an ambiguous/incomplete interval; do not count a
+precise missing-enrolled receipt. Receipt-only rows remain a separate population.
+
+The proposed committed-data source order is the immutable lexicographic pair
+`(tx, nonce)`, not every integer transaction, arrival time or nonce alone. Existing
+schema at 532324fa (`attested_write/operator.rs`) has only a nonce primary key;
+it does NOT supply the required enumeration index. Slice 2 must propose/review
+an `attest_receipts(tx, nonce)` index and a bounded authenticated range adapter,
+including migration/read-cost qualification. No observer SQL enters the native
+transaction; an index adds normal storage cost, included in paired measurement.
+Do not activate or silently fall back to a full scan before that adapter exists.
+
+Within one bounded source read snapshot, pin upper pair H and enumerate only
+`tx > 0` pairs after the last accepted pair through H, using that exact index
+and a hard row/byte/deadline bound. Prove append/immutable ordering: finalized
+receipt tx/nonce cannot change, and later commits cannot introduce a pair below
+the settled cut. Missing schema/index, mutation, pruning, store/epoch drift or
+unproved ordering stops complete-prefix claims. Null-tx/private receipt-only
+settlements do not enter this cursor and need their own admitted source if
+completeness is requested; no total receipt coverage is implied.
+
+A prefix is fully accounted-for source pairs, including verified out-of-scope
+and explicit ambiguous/gap dispositions, not accepted classifications. Persist
+those dispositions and cursor movement atomically in the sink. Deduplicate a
+logical receipt once; graph/slot rows use an explicit `(receipt identity,
+graph, entity, predicate)` private key with a verified payload mapping, not tx-1
+or a transaction-level graph guess. Public output remains value-free. Qualify
+interleaved enrolled/unenrolled and multi-graph receipts, skipped tx numbers,
+coalesced wakes, missing-envelope/unprovable membership and late/changed pairs.
 
 ## Bounds and failing-first qualification
 
