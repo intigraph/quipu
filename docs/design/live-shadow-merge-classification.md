@@ -242,3 +242,22 @@ Grant reviews profile/preimage and c82 fidelity; Ian reviews consumer identity,
 denominators and c97 interpretation. Comments and child IDs will be linked on
 aegis-karb.7.1. Implementations close their own gates; this design cannot declare
 the karb live census complete.
+
+## First source tranche: owned handoff contract
+
+`store::attested_write::census_observer::evidence` provides bounded ownership and
+mechanical witness equality. `Prepared::bind` requires the supplied base and
+reservation bindings to agree on scope, loaded profile/applicability and exact
+head/reservation identity. It rejects missing mappings, duplicate slots, unknown
+bounds and whole-batch budget overflow before cloning values. A known unbounded
+slot remains distinct from an unknown bound. Completion consumes the prepared
+object and preserves native no-data, rollback and unknown outcomes.
+
+This API does **not** authenticate its inputs. They remain declarations until a
+separately reviewed route adapter proves base authority, native reservation,
+loaded class/profile applicability and already materialized preimages. There is
+no production caller or enrollment setter, and the existing writer observer is
+still unarmed. The metadata estimate is only a preparation ceiling: an exact
+canonical row, evidence digests, retained-receipt verification and durable replay
+identity remain required before export or consumer integration. This tranche
+therefore does not complete source slice 1 or admit a live capture.
