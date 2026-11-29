@@ -18,6 +18,10 @@ mod speculate;
 #[path = "ops_transaction.rs"]
 mod transaction;
 
+#[path = "ops_staging.rs"]
+mod staging;
+pub(super) use staging::SharedTransaction;
+
 /// Result of staging a transaction's rows into the open `quipu_transact`
 /// savepoint, threaded to [`Store::after_commit_hooks`] after RELEASE.
 pub(super) struct Staged {
@@ -100,61 +104,8 @@ impl Store {
         self.transact_to_graph(datums, timestamp, actor, source, 0)
     }
 
-    /// Stage a transaction's rows into the open `quipu_transact` savepoint, then
-    /// run the write-time policy guard against the pending post-state. Returns
-    /// the tx id (and, under `reactive-reasoner`, the written datum indices) on
-    /// success; any `Err` (including a policy denial) leaves the savepoint open
-    /// for the caller to roll back.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn stage_and_guard(
-        &mut self,
-        datums: &[Datum],
-        timestamp: &str,
-        actor: Option<&str>,
-        source: Option<&str>,
-        graph: i64,
-        retract_source: Option<&str>,
-    ) -> Result<Staged> {
-        self.stage_and_guard_in_transaction(
-            datums,
-            timestamp,
-            actor,
-            source,
-            graph,
-            retract_source,
-            None,
-        )
-    }
-
-    /// The C1 writer has already allocated its one transaction under an
-    /// independent SQLite writer reservation. Reuse only that exact current
-    /// transaction; this is not a public historical-tx insertion primitive.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn stage_and_guard_in_transaction(
-        &mut self,
-        datums: &[Datum],
-        timestamp: &str,
-        actor: Option<&str>,
-        source: Option<&str>,
-        graph: i64,
-        retract_source: Option<&str>,
-        existing_tx: Option<i64>,
-    ) -> Result<Staged> {
-        self.stage_and_guard_window(
-            datums,
-            timestamp,
-            actor,
-            source,
-            graph,
-            retract_source,
-            None,
-            existing_tx,
-            None,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn stage_and_guard_window(
+    pub(super) fn stage_and_guard_window(
         &mut self,
         datums: &[Datum],
         timestamp: &str,
@@ -163,9 +114,13 @@ impl Store {
         graph: i64,
         retract_source: Option<&str>,
         window: Option<super::source_claims::ClaimWindow>,
-        existing_tx: Option<i64>,
+        shared_tx: Option<SharedTransaction>,
         fluent: Option<crate::fluent::writer::NativeWrite<'_>>,
     ) -> Result<Staged> {
+        let atomic_graphs = matches!(shared_tx, Some(SharedTransaction::AtomicGraphs(_)));
+        let existing_tx = shared_tx.map(|intent| match intent {
+            SharedTransaction::Mapping(tx) | SharedTransaction::AtomicGraphs(tx) => tx,
+        });
         if fluent.is_some()
             && (existing_tx.is_some()
                 || window.is_some()
@@ -277,7 +232,7 @@ impl Store {
         }
         // A shared tx must not overwrite another graph's claim, including an
         // OWL-inferred claim absent from the caller's original batch.
-        if existing_tx.is_some() {
+        if atomic_graphs {
             for d in &staged_datums {
                 let aliases: bool = self.conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND a=?2 AND v=?3 AND tx=?4 AND g!=?5)",
@@ -291,24 +246,23 @@ impl Store {
                 }
             }
         }
-        let (asserts, retracts) =
-            if existing_tx.is_some() && source == Some(super::mapping_atomic::SOURCE) {
-                if retract_source.is_some() {
-                    return Err(crate::Error::InvalidValue(
-                        "existing transaction is reserved for mapping lifecycle settlement".into(),
-                    ));
-                }
-                self.stage_mapping_valid_time(&staged_datums, graph, tx_id, timestamp)?
-            } else {
-                self.stage_source_claims(
-                    &staged_datums,
-                    graph,
-                    tx_id,
-                    timestamp,
-                    retract_source,
-                    window,
-                )?
-            };
+        let (asserts, retracts) = if existing_tx.is_some() && !atomic_graphs {
+            if source != Some(super::mapping_atomic::SOURCE) || retract_source.is_some() {
+                return Err(crate::Error::InvalidValue(
+                    "existing transaction is reserved for mapping lifecycle settlement".into(),
+                ));
+            }
+            self.stage_mapping_valid_time(&staged_datums, graph, tx_id, timestamp)?
+        } else {
+            self.stage_source_claims(
+                &staged_datums,
+                graph,
+                tx_id,
+                timestamp,
+                retract_source,
+                window,
+            )?
+        };
         if let Some(request) = fluent {
             request.persist_origin(self, graph, tx_id)?;
             self.finish_native_fluent_records(tx_id)?;

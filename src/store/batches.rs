@@ -46,14 +46,16 @@ impl Store {
             let tx = crate::transaction_auth::begin(&self.conn, timestamp, actor, source)?;
             let mut staged = Vec::new();
             for (graph, datums) in batches {
-                let stage = self.stage_and_guard_in_transaction(
+                let stage = self.stage_and_guard_window(
                     datums,
                     timestamp,
                     actor,
                     source,
                     *graph,
                     None,
-                    Some(tx),
+                    None,
+                    Some(super::ops::SharedTransaction::AtomicGraphs(tx)),
+                    None,
                 )?;
                 staged.push((*graph, datums, stage));
             }

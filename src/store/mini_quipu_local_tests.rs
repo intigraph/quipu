@@ -368,6 +368,41 @@ fn parts(mq: &MiniQuipu) -> Vec<(&'static str, Vec<Datum>)> {
 }
 
 #[test]
+fn ordinary_staging_cannot_reuse_an_atomic_graph_transaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_home, mq, _path) = two_graph_mini(dir.path());
+    let mut store = mq.store;
+    let graph = store.committed_graph_id(DATA).unwrap().unwrap();
+    let datums = vec![datum(
+        &store,
+        "urn:ordinary-reuse",
+        Value::Str("value".into()),
+    )];
+    let before = footprint(&store);
+    for source in [None, Some("ordinary"), Some("mini-quipu")] {
+        store.conn.execute_batch("SAVEPOINT reuse_probe").unwrap();
+        let tx = crate::transaction_auth::begin(&store.conn, LATER, None, source).unwrap();
+        let result = store.stage_and_guard_in_transaction(
+            &datums,
+            LATER,
+            None,
+            source,
+            graph,
+            None,
+            Some(tx),
+        );
+        let refused = matches!(&result, Err(crate::Error::InvalidValue(message))
+            if message == "existing transaction is reserved for mapping lifecycle settlement");
+        crate::store::release::rollback_release(&store.conn, "reuse_probe").unwrap();
+        assert!(
+            refused,
+            "ordinary shared-tx staging must refuse source {source:?}"
+        );
+        assert_eq!(footprint(&store), before);
+    }
+}
+
+#[test]
 fn multi_graph_write_has_one_tx_and_merges_with_the_existing_receipt() {
     use super::super::merge::{MergeBack, MergeMode, MergeRequest};
     let dir = tempfile::tempdir().unwrap();
