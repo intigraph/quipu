@@ -302,7 +302,7 @@ fn required_files_cannot_disappear_while_optional_outputs_may_be_absent() {
 fn entry(id: &str, principal: &str, digit: char) -> Value {
     json!({"credential_id":id,"principal":principal,"audience":"quipu","token_sha256":digit.to_string().repeat(64)})
 }
-fn with_registry(entries: Vec<Value>) -> Lab {
+fn with_registry(entries: &[Value]) -> Lab {
     let lab = Lab::new();
     private(
         &lab.dir.path().join("registry.json"),
@@ -314,7 +314,7 @@ fn with_registry(entries: Vec<Value>) -> Lab {
 fn shared_scoped_slot_admits_the_pilot_among_other_principals() {
     // aegis-4qv.9.2 ruling A: one scoped-writer registry, several principals,
     // per-principal grants. The pilot entry need not be first.
-    let lab = with_registry(vec![
+    let lab = with_registry(&[
         entry("other-producer-v1", "urn:test:other-producer", 'b'),
         entry("pilot", "urn:test:producer", 'a'),
     ]);
@@ -344,7 +344,7 @@ fn shared_scoped_slot_refuses_any_ambiguous_pilot_identity() {
         ),
     ];
     for (name, entries) in cases {
-        let lab = with_registry(entries);
+        let lab = with_registry(&entries);
         assert!(lab.initialize().is_err(), "must refuse: {name}");
         assert_eq!(lab.rows(), 0, "no grant for: {name}");
     }
