@@ -156,7 +156,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mini.db");
         let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch("CREATE TABLE marker (id INTEGER)")
+        conn.execute_batch("PRAGMA user_version = 1")
             .unwrap();
         drop(conn);
         let store = open_strict(&path, || {}).unwrap();
@@ -164,7 +164,7 @@ mod tests {
         std::fs::rename(&path, dir.path().join("original.db")).unwrap();
         let replacement = rusqlite::Connection::open(&path).unwrap();
         replacement
-            .execute_batch("CREATE TABLE replacement (id INTEGER)")
+            .execute_batch("PRAGMA user_version = 2")
             .unwrap();
         assert!(mounted_file_unchanged(&store.conn).is_err());
     }
