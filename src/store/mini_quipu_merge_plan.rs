@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 
-use super::super::{MergeBase, MiniForkEntry, has_table, invalid, live_digest};
+use super::super::{MergeBase, MiniForkEntry, invalid, live_digest};
 use super::{MergeRefusal, refused};
 use crate::{
     Result, Store,
@@ -17,37 +17,7 @@ use crate::{
 };
 /// The mini-Quipu file on a read-only connection, after step 1.
 pub(super) fn open_theirs(path: &Path, entry: &MiniForkEntry) -> Result<Store> {
-    let path = path
-        .to_str()
-        .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
-    let mini = Store::open_read_only(path).map_err(|_| {
-        refused(
-            MergeRefusal::ForeignEpoch,
-            "the mini-Quipu file cannot be read",
-        )
-    })?;
-    let minted: Option<String> = if has_table(&mini, "mini_quipu_identity")? {
-        mini.conn
-            .query_row(
-                "SELECT store_id FROM mini_quipu_identity WHERE id = 1",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?
-    } else {
-        None
-    };
-    let own = mini.store_id()?;
-    if minted.as_deref() != Some(own.as_str())
-        || own != entry.store_id
-        || mini.log_epoch()? != entry.log_epoch
-    {
-        return Err(refused(
-            MergeRefusal::ForeignEpoch,
-            "the file is not the mini-Quipu identity and epoch the registry records",
-        ));
-    }
-    Ok(mini)
+    super::super::local::read::open(path, entry, false)
 }
 
 fn graph_of(store: &Store, iri: &str) -> Result<Option<i64>> {
