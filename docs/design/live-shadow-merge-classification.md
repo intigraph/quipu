@@ -1,0 +1,195 @@
+# Live shadow merge classification: admission design
+
+Status: design proposal for aegis-karb.7.1. No source implementation or live
+capture permission. Source inspected at 532324fa; predecessor requirements are
+karb.7 c78 option C, c82 and c97. Grant and Ian must comment before this design
+item closes. Root c57/c64 live GO remains separate.
+
+## Objective and denominator
+
+Classify what the existing merge core would have done for an enrolled write,
+without executing its plan or changing admission, nonce settlement, native SQL,
+return value or commit behavior. A classified slot is not an accepted atomic
+batch and is not evidence of a lost update. Report native classes unchanged:
+`unchanged`, `ours`, `theirs`, `convergent`, `divergent`, `maxcount-exceeded`,
+`delete-replace`. Any friendly label must retain that native enum.
+
+The approximate retained corpus is already accepted (karb.7 c97): 299k sampled
+transactions, 1,344 different-declared-actor overwrite candidates within 300s.
+Hot slots: Seeds dateModified 431, version 422, status 211, actionStatus 171,
+notes 58; Camayoc contentHash 14. These guide a bounded fixture mix, not a
+production cardinality assumption. 93% of candidates shared one recorded
+principal across different actors. Never count declared actors as independent
+writers. Graph is not ontology; missing ontology evidence stays unmapped.
+
+Denominators are separate: enrolled attempts, verified committed-data receipts,
+receipt-only settlements, classified slots, unclassified slots and gaps. A
+volatile queue or one wake per transaction cannot establish complete coverage.
+No inference about unenrolled routes, authority refusals or missing history.
+
+## Existing primitives and new ownership
+
+| Requirement | Reuse | Missing piece and proposed owner |
+| --- | --- | --- |
+| Native decision | `merge_core::plan_slot`, `census::observe_batch` | Quipu/Malcolm: authenticated input adapter, no alternate merge rule |
+| Writer boundary | `attested_write::census_observer::Stage` after reservation; completion after outer RELEASE before hooks | Quipu/Malcolm: bounded owned envelope; current four unknown flags remain honest until supplied |
+| Base | Conditional explicit expectations and retained-history primitives | Quipu/Malcolm with Ian consumer contract: authenticated base receipt and exact admitted lookup |
+| Immutable preimages | Existing native mutation inputs only where already materialized | Quipu/Malcolm: route-specific handoff; unsupported routes remain unenrolled |
+| Shape/profile | Loaded shape machinery and merge `Card` input | Quipu/Grant consult: immutable content-bound loaded profile witness and lookup mapping |
+| Identity | Existing native authority and attested receipt verification | Quipu/Malcolm: store/epoch/principal/enrollment binding, without trusting actor strings |
+| Durable export | Grant c82 separate-sink consumer design; retained receipt lookup | Quipu/Malcolm, Ian consumer consult: reviewed fixture consumer and gap ledger |
+| Route enrollment | Existing authenticated route and grant checks | Quipu/Malcolm: explicit finite route allowlist, no default wildcard |
+| Runtime custody | Existing reviewed CD and owner-scoped activation | Dearing/Root: exact activation decision; Grant/Ian review evidence |
+
+Owners name proposed implementation responsibility, not permission or assignment
+of extra work to a busy crew member. Source child items carry staffing separately.
+
+## Evidence captured at the native boundary
+
+The future versioned envelope binds store identity, log epoch, exact source
+revision, route, enrollment generation, receipt locator, authenticated principal
+provenance, base witness, profile digest, immutable touched-slot inputs and native
+completion. It is private join evidence, never metric labels. A numeric tx or
+nonce alone authenticates none of those fields. Do not derive a nonce from tx.
+
+Current `Observation` carries only completion and four unknown flags. No code
+may reinterpret it as the new envelope. Missing required evidence produces an
+unclassified reason or refuses observation, never a fabricated clean class.
+No queries, callbacks, sink writes, extra savepoints or blocking locks are added
+to the authoritative transaction. Copy only already materialized bounded inputs;
+if a route needs extra writer SQL, leave that route unenrolled and redesign its
+source contract. Current generic body return is not proof of a complete bundle.
+
+A historical base is accepted only with authenticated store/epoch/graph/scope,
+read cut, principal and payload binding. A caller's expected value remains
+`Declared` evidence until that proof is established. Disconnected history,
+ambiguous version or unavailable exact index is UNKNOWN; no latest-state or
+full-scan fallback. Resolve base on a separately admitted bounded read before
+the writer reservation; bind its immutable result and freshness policy to the
+actual authoritative reservation. A changed head does not mutate the base.
+
+Preimages describe the authoritative slot immediately before this mutation,
+not a post-commit reread. Bind preimage and request delta to the same reservation
+and profile revision. If required preimages are not already available without
+additional SQL, capture no classification on that route. A digest without the
+bounded immutable values cannot reconstruct merge input; value-bearing evidence
+requires private custody and explicit retention, never public export.
+
+The loaded profile witness includes source shape digest, loading generation,
+store/epoch applicability, predicate/class/ontology mapping and known bound.
+Unknown cardinality differs from explicitly unbounded. Never substitute a
+hard-coded `Card::ONE`, current disk shape file or graph membership. A reload
+ends a generation; do not mix one generation's facts with another's bounds.
+
+## Post-transaction classification and durable export
+
+Reuse c82 without promoting the disposable nested source outbox to production:
+
+1. Capture only the bounded owned input under native reservation; preserve
+   authority/refusal and SQL/bindings exactly. On successful outer RELEASE,
+   record native completion before fallible hooks. Client success is not proof.
+2. One separately admitted consumer verifies exact retained receipts against a
+   bounded source read transaction. Bind expected store/epoch/generation,
+   locator, actual positive tx and retained signing-key snapshot. Verification
+   of a historical receipt does not prove current credential validity or an
+   individual agent. A live WAL source must not use `immutable=1`.
+3. Close that read transaction before private sink work. Call existing
+   `observe_batch`/`plan_slot` on immutable evidence outside the writer lock.
+   Missing base/profile/preimages stays unclassified. Planning refusal is a
+   distinct outcome, never writer refusal or a partial accepted batch.
+4. In one separate sink transaction, atomically insert canonical record,
+   contiguous cursor/gap state and aggregate delta. Logical private key is
+   `(store_id, log_epoch, receipt_nonce, enrollment_generation)`; identical
+   canonical bytes replay once, changed bytes quarantine instead of overwriting.
+5. Commit sink before acknowledgement. Lost ack and reopen reconcile against
+   durable records. Do not increment the existing in-memory AggregateSink before
+   a fallible insert. Queue availability is not a durable ledger.
+
+Persist source revision, profile/evidence digests, fixed outcome enums and
+coverage state. Private values needed for classification have a separately
+admitted lifetime; export only value-free reports. No entity/value/raw actor,
+principal, nonce, tx, path or free-text field in public labels. Aggregate by
+bounded ontology/profile mapping only where proven; otherwise unmapped.
+
+Process death before queue delivery can lose evidence. Reconcile only a bounded
+retained-receipt interval and mark missing capture as a durable gap; receipts
+cannot reconstruct lost preimages or bases. Store/epoch change stops enrollment.
+A new generation cannot retroactively repair an old incomplete interval.
+
+## Bounds and failing-first qualification
+
+Proposed limits are admission ceilings, not measured guarantees. Retain the
+native queue's 64 rows/64 normalized datums and c82's 4KiB value-free row cap;
+value-bearing payloads need an independently checked total 4MiB owned-byte cap.
+The consumer takes <=64 rows, one flight, <=5s source read, no retry/scan fallback.
+Respect the adapter's 256-slot, 4096-value and 4MiB term/time bounds as well; the
+stricter applicable bound wins. Oversize drops a whole observation. Private sink
+ceiling 64MiB; capacity stops consumption, preserves records and exposes gaps.
+No automatic pruning, retention extension or borrowed snapshot/copy grant.
+
+Before production, disposable default/SHACL/Wasm qualification must cover:
+
+- Exact ordered native SQL/bindings parity, including rejection of an added
+  SELECT mutant; unarmed source remains behaviorally identical.
+- Immutable base/preimage after caller buffers mutate; wrong store, epoch,
+  profile, principal or enrollment; unknown bounds versus known unbounded.
+- All native merge classes and an over-bound whole-batch refusal; no class
+  labels substituted by a second merge algorithm.
+- Native success with lost response, hook error after commit, rollback,
+  indeterminate RELEASE, authority refusal and private no-data settlement.
+- Queue busy/full/poison/oversize, sink failure/capacity, process loss before
+  capture, missing retained history, three commits coalesced into one wake.
+- Sink death before commit versus after commit/before ack; record, cursor and
+  aggregate advance together or not at all; changed-payload replay quarantines.
+
+Writer overhead must be measured separately, paired unarmed versus enrolled on
+identical disposable snapshots, inputs and warmed/cold conditions. Record native
+reservation hold p50/p95/p99/max, throughput, observer copy time/bytes, allocated
+memory, queue drops, SQLite statement counts and sink/read I/O separately. Use
+fixed successful, refused, no-data, maximum-size and contention cases with at
+least 1000 completed observations per accepted case. Preserve run order and
+raw receipts; report sampling and incomplete cases. The earlier 2ms target is a
+proposal, not permission to widen native behavior or a measured guarantee.
+Before a run, Dearing admits exact CPU/memory/disk/time caps and numerical stop
+criteria; UNKNOWN capacity or no paired control means no acceptance claim.
+
+## Activation packet and rollback
+
+Live capture remains OFF until a separate recorded GO includes every field:
+
+- Reviewed source/installed revision and exact inverse or prior binary; normal
+  CI/serving proof; completed parity/crash/cost receipts and accepted thresholds.
+- Exact route allowlist, store/epoch, graph and principal/grant scope, profile
+  digest/generation, base authority, receipt retention interval and generation.
+- Source/sink owner, private path and permissions, free-space/retention budget,
+  finite start/end transaction/time window, bounds and health/readiness probes.
+- Named execution owner and reviewer; no concurrent conflicting apply/incident;
+  explicit stop on identity/profile drift, writer regression, missing history,
+  saturation/capacity, sink corruption or evidence mismatch.
+
+First live scope is one explicitly admitted route and finite window, not every
+writer. Ordinary writes without base remain unclassified. Export and compare
+attempt/receipt/slot/gap denominators before increasing scope. No gate is met by
+source merge, health200, a zero queue or a closed coordination item alone.
+
+Rollback disables producer enrollment first, stops only the owned consumer after
+bounded drain or records incomplete interval, then uses the admitted source
+inverse/prior binary only if required. Preserve receipt history, sink records,
+dedupe keys, cursor, gaps and collisions. No database rewind, deletion to reset
+counts, hand enrollment, live reconstruction scan or automatic re-enable.
+
+## Source slices and dependencies
+
+These are proposed, separately staffed source children; none includes live GO:
+
+1. Quipu owned evidence handoff and route/base/profile binding: default unarmed,
+   no extra writer SQL; fixture qualification of the new envelope contract.
+2. Quipu separate durable receipt consumer and sink: depends on slice 1's exact
+   envelope; fixture-only durability, idempotency and gap reconciliation.
+3. Quipu paired overhead qualification and activation packet: depends on slices
+   1 and 2; produces measurements and an exact proposal, never automatic rollout.
+
+Grant reviews profile/preimage and c82 fidelity; Ian reviews consumer identity,
+denominators and c97 interpretation. Comments and child IDs will be linked on
+aegis-karb.7.1. Implementations close their own gates; this design cannot declare
+the karb live census complete.
