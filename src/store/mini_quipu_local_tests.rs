@@ -328,3 +328,175 @@ fn a_blank_node_member_refuses_with_no_file_and_no_entry() {
     assert!(!path.exists());
     assert_eq!(super::super::mini_fork_count(&home.legacy).unwrap(), 0);
 }
+
+fn two_graph_mini(dir: &std::path::Path) -> (Home, MiniQuipu, PathBuf) {
+    let home = home();
+    home.owner
+        .owner
+        .writer
+        .owned()
+        .unwrap()
+        .ownership_operation(|s| s.load_shapes("home-shapes", SHAPES, FROM))
+        .unwrap();
+    let path = dir.join("multi.db");
+    let mq = home
+        .owner
+        .materialize_mini_quipu(&spec(&[(DATA, Writable), (PROV, Writable)]), &path)
+        .unwrap();
+    (home, mq, path)
+}
+
+fn parts(mq: &MiniQuipu) -> Vec<(&'static str, Vec<Datum>)> {
+    vec![
+        (
+            DATA,
+            vec![datum(
+                mq.store(),
+                "urn:multi-item",
+                Value::Str("item".into()),
+            )],
+        ),
+        (
+            PROV,
+            vec![datum(
+                mq.store(),
+                "urn:multi-origin",
+                Value::Str("origin".into()),
+            )],
+        ),
+    ]
+}
+
+#[test]
+fn multi_graph_write_has_one_tx_and_merges_with_the_existing_receipt() {
+    use super::super::merge::{MergeBack, MergeMode, MergeRequest};
+    let dir = tempfile::tempdir().unwrap();
+    let (home, mut mq, path) = two_graph_mini(dir.path());
+    let before = footprint(mq.store());
+    let batches = parts(&mq);
+    let tx = mq.transact_graphs(&batches, LATER, Some("agent")).unwrap();
+    assert_eq!(footprint(mq.store()), (before.0 + 2, before.1 + 1));
+    assert_eq!(mq.head().unwrap().tx, tx);
+    for (graph, ds) in &batches {
+        let g = mq.store().committed_graph_id(graph).unwrap().unwrap();
+        let stored: i64 = mq
+            .store()
+            .conn
+            .query_row(
+                "SELECT tx FROM facts WHERE g=?1 AND e=?2",
+                [g, ds[0].entity],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, tx);
+    }
+    let req = MergeRequest {
+        name: "agent-a",
+        mode: MergeMode::Atomic,
+        decided: None,
+        timestamp: "2026-06-01T00:00:00Z",
+        actor: Some("applier"),
+    };
+    let MergeBack::Merged(receipt) = home.owner.merge_mini_quipu(&path, &req).unwrap() else {
+        panic!("expected merge");
+    };
+    assert_eq!(receipt.receive_tx.len(), 2);
+    assert!(receipt.receive_tx.iter().all(|tx| *tx > 0));
+    assert_eq!(receipt.decide_tx, vec![0, 0]);
+    assert_eq!(receipt.held, 0);
+    assert_eq!(receipt.rows.len(), 2);
+    assert!(matches!(home.owner.merge_mini_quipu(&path, &req).unwrap(),
+        MergeBack::AlreadyApplied(again) if again == receipt));
+}
+
+#[test]
+fn multi_graph_reference_and_nonmember_refusals_leave_head_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_home, mut mq, _) = pinned_legacy(dir.path());
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    let err = mq
+        .transact_graphs(
+            &[("urn:nonmember", vec![]), (ROOT_GRAPH_IRI, vec![])],
+            LATER,
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(err, Error::PolicyDenied(ref s) if s.contains("X6")));
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    for (graph, code) in [
+        (ROOT_GRAPH_IRI, "X6"),
+        ("urn:nonmember", "not a writable member"),
+    ] {
+        let d = datum(mq.store(), "urn:multi-item", Value::Str("value".into()));
+        let before = (mq.head().unwrap(), footprint(mq.store()));
+        let error = mq
+            .transact_graphs(&[(LEG, vec![d.clone()]), (graph, vec![d])], LATER, None)
+            .unwrap_err();
+        assert!(error.to_string().contains(code), "{error}");
+        assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    }
+}
+
+#[test]
+fn multi_graph_retired_fence_precedes_membership_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_home, mut mq, _) = pinned_legacy(dir.path());
+    mq.store
+        .conn
+        .execute_batch(
+            "CREATE TABLE mini_quipu_fence (
+        id INTEGER PRIMARY KEY, name TEXT, last_merge TEXT, head INTEGER);
+        INSERT INTO mini_quipu_fence VALUES (1, 'agent-a', 'abandoned', 0);",
+        )
+        .unwrap();
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    let err = mq
+        .transact_graphs(&[(ROOT_GRAPH_IRI, vec![])], LATER, None)
+        .unwrap_err();
+    assert!(matches!(err, Error::PolicyDenied(ref s) if s.contains("retired-writer-fenced")));
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+}
+
+#[cfg(feature = "shacl")]
+#[test]
+fn multi_graph_second_part_shape_violation_rolls_back_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_home, mut mq, _) = two_graph_mini(dir.path());
+    let mut batches = parts(&mq);
+    batches[1].1[0].value = Value::Int(5);
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    assert!(mq.transact_graphs(&batches, LATER, None).is_err());
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    let valid = parts(&mq);
+    mq.transact_graphs(&valid, LATER, None).unwrap();
+}
+
+#[test]
+fn multi_graph_ambiguous_claims_and_unknown_members_write_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_home, mut mq, _) = two_graph_mini(dir.path());
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    let d = parts(&mq)[0].1.clone();
+    for batches in [
+        vec![],
+        vec![(DATA, d.clone()), (DATA, d.clone())],
+        vec![(DATA, d.clone()), (PROV, d.clone())],
+    ] {
+        assert!(mq.transact_graphs(&batches, LATER, None).is_err());
+        assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    }
+    mq.entry.writable.push("urn:missing".into());
+    assert!(
+        mq.transact_graphs(&[(DATA, d), ("urn:missing", vec![])], LATER, None)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown")
+    );
+    assert!(
+        mq.store()
+            .committed_graph_id("urn:missing")
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+}

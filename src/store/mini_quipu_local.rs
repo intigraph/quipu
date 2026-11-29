@@ -401,6 +401,50 @@ impl MiniQuipu {
         self.store
             .transact_to_graph(datums, timestamp, actor, Some("mini-quipu"), g)
     }
+
+    /// Atomically write one or several writable members under one local tx id.
+    /// All membership checks precede staging. Empty or duplicate parts refuse;
+    /// identical claims in different graphs refuse because the log key omits g.
+    pub fn transact_graphs(
+        &mut self,
+        parts: &[(&str, Vec<Datum>)],
+        timestamp: &str,
+        actor: Option<&str>,
+    ) -> Result<i64> {
+        if super::retire::fenced(&self.store)?.is_some() {
+            return Err(Error::PolicyDenied(
+                "mini-quipu write refused (retired-writer-fenced): the fork is retired".into(),
+            ));
+        }
+        let mut batches = Vec::with_capacity(parts.len());
+        for (graph, _) in parts {
+            if self.entry.references.iter().any(|r| r.iri == *graph) {
+                return Err(refused(
+                    LocalRefusal::X6ReferenceWrite,
+                    "reference members are pinned copies; change them at home",
+                ));
+            }
+        }
+        for (graph, _) in parts {
+            if !self.entry.writable.iter().any(|w| w == graph) {
+                return Err(invalid(
+                    "the graph is not a writable member of this mini-Quipu",
+                ));
+            }
+        }
+        for (graph, datums) in parts {
+            let g = if *graph == ROOT_GRAPH_IRI {
+                0
+            } else {
+                self.store
+                    .committed_graph_id(graph)?
+                    .ok_or_else(|| invalid("unknown writable member graph"))?
+            };
+            batches.push((g, datums.clone()));
+        }
+        self.store
+            .transact_graphs_atomic(&batches, timestamp, actor, Some("mini-quipu"))
+    }
 }
 
 #[cfg(test)]

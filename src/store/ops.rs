@@ -275,23 +275,40 @@ impl Store {
         if fluent.is_some() {
             self.permit_native_fluent_records(tx_id, graph, datums)?;
         }
-        let (asserts, retracts) = if existing_tx.is_some() {
-            if source != Some(super::mapping_atomic::SOURCE) || retract_source.is_some() {
-                return Err(crate::Error::InvalidValue(
-                    "existing transaction is reserved for mapping lifecycle settlement".into(),
-                ));
+        // A shared tx must not overwrite another graph's claim, including an
+        // OWL-inferred claim absent from the caller's original batch.
+        if existing_tx.is_some() {
+            for d in &staged_datums {
+                let aliases: bool = self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND a=?2 AND v=?3 AND tx=?4 AND g!=?5)",
+                    params![d.entity, d.attribute, d.value.to_bytes(), tx_id, graph],
+                    |row| row.get(0),
+                )?;
+                if aliases {
+                    return Err(crate::Error::InvalidValue(
+                        "shared transaction aliases a claim across graphs".into(),
+                    ));
+                }
             }
-            self.stage_mapping_valid_time(&staged_datums, graph, tx_id, timestamp)?
-        } else {
-            self.stage_source_claims(
-                &staged_datums,
-                graph,
-                tx_id,
-                timestamp,
-                retract_source,
-                window,
-            )?
-        };
+        }
+        let (asserts, retracts) =
+            if existing_tx.is_some() && source == Some(super::mapping_atomic::SOURCE) {
+                if retract_source.is_some() {
+                    return Err(crate::Error::InvalidValue(
+                        "existing transaction is reserved for mapping lifecycle settlement".into(),
+                    ));
+                }
+                self.stage_mapping_valid_time(&staged_datums, graph, tx_id, timestamp)?
+            } else {
+                self.stage_source_claims(
+                    &staged_datums,
+                    graph,
+                    tx_id,
+                    timestamp,
+                    retract_source,
+                    window,
+                )?
+            };
         if let Some(request) = fluent {
             request.persist_origin(self, graph, tx_id)?;
             self.finish_native_fluent_records(tx_id)?;
