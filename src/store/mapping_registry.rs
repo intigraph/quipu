@@ -58,6 +58,10 @@ impl Store {
         timestamp: &str,
         new_digest: Option<&str>,
     ) -> Result<Preparation<RegistryPlan, bool>> {
+        // Recheck under the caller's SQLite writer transaction, before any
+        // registry preparation or transaction allocation can advance the head.
+        #[cfg(unix)]
+        crate::store::graph_owner::participant::check_write_fence(self)?;
         let store = self;
         // Legacy unpinned versions can have date-only timestamps. A C1 pin
         // itself requires RFC3339, including its closing version's instant.

@@ -224,6 +224,7 @@ fn registry_prepare_race(remove: bool) {
         recover(&[&alpha, &beta], "batch-1").unwrap(),
         Recovery::Aborted
     );
+    drop((alpha, beta));
     let mut store = plain(&files, 0);
     if remove {
         assert!(store.remove_shapes("member").unwrap());
