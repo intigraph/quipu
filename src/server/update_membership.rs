@@ -64,9 +64,9 @@ pub(crate) fn check_templates(text: &str, allowed: &BTreeSet<String>) -> Result<
             _ => true,
         })
     {
-        return Err(
-            quipu::Error::PolicyDenied("update outside declared write membership".into()),
-        );
+        return Err(quipu::Error::PolicyDenied(
+            "update outside declared write membership".into(),
+        ));
     }
     Ok(())
 }
