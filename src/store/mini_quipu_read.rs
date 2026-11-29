@@ -101,7 +101,7 @@ fn admit_path(path: &Path) -> Result<()> {
 }
 
 /// The hook makes replacement at the former check/open gap deterministic in tests.
-/// Never use open_immutable here: its WAL fallback can create sidecars.
+/// Never use `open_immutable` here: its WAL fallback can create sidecars.
 pub(crate) fn open_strict(path: &Path, after_admission: impl FnOnce()) -> Result<Store> {
     use rusqlite::{Connection, OpenFlags};
     admit_path(path)?;
