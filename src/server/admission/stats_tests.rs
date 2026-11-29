@@ -40,7 +40,7 @@ fn stats_uses_cancellable_read_admission() {
         drop(held); // Always release before asserting the RED condition.
         let response = match premature {
             Ok(result) => {
-                result.unwrap().unwrap();
+                drop(result.unwrap().unwrap());
                 panic!("/stats bypassed exhausted read admission (aegis-wlt)");
             }
             Err(_) => tokio::time::timeout(Duration::from_secs(5), queued)
