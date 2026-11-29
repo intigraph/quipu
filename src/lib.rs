@@ -95,8 +95,6 @@ mod numeric_value;
 #[cfg(feature = "onnx")]
 pub mod onnx_embedder;
 #[cfg(feature = "onnx")]
-pub mod session_pool;
-#[cfg(feature = "onnx")]
 pub mod onnx_runtime;
 /// Portable bootstrap manifest and signature verification, including WASM.
 #[path = "asof_share/manifest.rs"]
@@ -110,6 +108,8 @@ pub mod resolver_contract;
 mod search_graph_scope;
 pub mod search_outcome;
 pub mod search_trace;
+#[cfg(feature = "onnx")]
+pub mod session_pool;
 /// Portable logical full-store replication values.
 pub mod store_replica;
 /// Opt-in logical store replication; opening a store never enables its journal.
