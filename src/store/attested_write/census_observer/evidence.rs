@@ -5,16 +5,20 @@
 //! signature, receipt, loaded profile, principal or historical read. There is no
 //! production caller. In particular, the native observer remains unarmed.
 use super::Completion;
+use serde::Serialize;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod authenticated;
 
 const MAX_SLOTS: usize = 64;
 const MAX_OWNED_BYTES: usize = 4 * 1024 * 1024;
 const MAX_METADATA_BYTES: usize = 4096;
 
 /// Exact private identity supplied by the future admitted route adapter.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Scope {
     pub store: String,
-    pub epoch: u64,
+    pub epoch: String,
     pub graph: String,
     pub principal: String,
     pub route: String,
@@ -23,7 +27,7 @@ pub struct Scope {
 }
 
 /// Loaded profile AND applicability witness, never just shape-file bytes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Profile {
     pub digest: [u8; 32],
     pub generation: u64,
@@ -31,7 +35,7 @@ pub struct Profile {
 }
 
 /// Exact reservation identity to which separately prepared evidence is bound.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Binding {
     pub scope: Scope,
     pub profile: Profile,
@@ -40,7 +44,7 @@ pub struct Binding {
 }
 
 /// Unknown is distinct from a known unbounded cardinality.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Bound {
     Unknown,
     Known(Option<usize>),
@@ -48,7 +52,7 @@ pub enum Bound {
 
 /// One already materialized slot; opaque value bytes need private custody.
 /// No borrowed writer buffers or callbacks survive preparation.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Slot {
     pub graph: String,
     pub entity: String,
@@ -63,7 +67,7 @@ pub struct Slot {
 }
 
 /// Missing witnesses refuse the whole candidate, never partially classify it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Refusal {
     MissingIdentity,
     BindingMismatch,
@@ -111,9 +115,15 @@ impl Prepared {
             return Err(Refusal::BindingMismatch);
         }
         let scope = &reservation.scope;
-        if [&scope.store, &scope.graph, &scope.principal, &scope.route]
-            .iter()
-            .any(|value| value.is_empty())
+        if [
+            &scope.store,
+            &scope.epoch,
+            &scope.graph,
+            &scope.principal,
+            &scope.route,
+        ]
+        .iter()
+        .any(|value| value.is_empty())
             || scope.enrollment == 0
             || scope.source_revision == [0; 32]
             || reservation.reservation == [0; 32]
@@ -133,7 +143,13 @@ impl Prepared {
         // Fixed-width fields plus length-prefix/count/type framing. The later
         // canonical row still requires its independent exact encoded-size gate.
         let mut metadata = 256_usize;
-        for value in [&scope.store, &scope.graph, &scope.principal, &scope.route] {
+        for value in [
+            &scope.store,
+            &scope.epoch,
+            &scope.graph,
+            &scope.principal,
+            &scope.route,
+        ] {
             metadata = metadata.saturating_add(value.len()).saturating_add(8);
         }
         let mut owned = 0_usize;

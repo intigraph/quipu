@@ -1,10 +1,10 @@
 use super::*;
 
-fn binding() -> Binding {
+pub(super) fn binding() -> Binding {
     Binding {
         scope: Scope {
             store: "fixture-store".into(),
-            epoch: 4,
+            epoch: "fixture-epoch".into(),
             graph: "urn:fixture:graph".into(),
             principal: "fixture-principal".into(),
             route: "fixture-route".into(),
@@ -21,7 +21,7 @@ fn binding() -> Binding {
     }
 }
 
-fn slot(binding: &Binding) -> Slot {
+pub(super) fn slot(binding: &Binding) -> Slot {
     Slot {
         graph: binding.scope.graph.clone(),
         entity: "urn:fixture:entity".into(),
@@ -60,7 +60,7 @@ fn every_identity_component_is_bound_to_actual_reservation() {
     v.scope.store.push('x');
     wrong.push(v);
     let mut v = b.clone();
-    v.scope.epoch += 1;
+    v.scope.epoch.push('x');
     wrong.push(v);
     let mut v = b.clone();
     v.scope.graph.push('x');
@@ -101,12 +101,13 @@ fn missing_base_and_empty_identity_never_classify() {
         Prepared::bind(None, &b, &[slot(&b)]).unwrap_err(),
         Refusal::MissingBase
     );
-    for index in 0..4 {
+    for index in 0..5 {
         let mut b = b.clone();
         match index {
             0 => b.scope.store.clear(),
             1 => b.scope.graph.clear(),
-            2 => b.scope.principal.clear(),
+            2 => b.scope.epoch.clear(),
+            3 => b.scope.principal.clear(),
             _ => b.scope.route.clear(),
         }
         assert_eq!(

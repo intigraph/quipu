@@ -261,3 +261,58 @@ still unarmed. The metadata estimate is only a preparation ceiling: an exact
 canonical row, evidence digests, retained-receipt verification and durable replay
 identity remain required before export or consumer integration. This tranche
 therefore does not complete source slice 1 or admit a live capture.
+
+## Second source tranche: signed immutable evidence
+
+The native-only `evidence::authenticated::Authenticated::verify` authenticates
+an evidence transport payload against the receiving Store's protected session
+registry. It requires v2 audience binding, exact live store ID/log epoch, the
+finite `attested-write` route and equality between the registered principal and
+the declared scope principal. The dedicated signed path
+`/__shadow__/owned-evidence/v1` is a domain separator, not an HTTP endpoint.
+It reuses `check_binding_deferred`: verification does not spend a nonce, reserve
+a writer, enroll a route or change authority. The trusted adapter supplies time.
+
+`Prepared::signing_digest` supplies the hash to sign as lowercase hex in the
+v2 `body_sha256` field, using POST, JSON content type and the receiving store
+audience. The versioned fixed-order encoding binds the entire scope, reservation/head,
+profile generation/digest/applicability, graph/entity/predicate/class/ontology,
+known bound and immutable base/preimage/delta bytes. It streams into SHA-256 with
+a 20 MiB encoding ceiling after the existing 4 MiB value/4 KiB metadata and
+64-slot checks. Slot order is significant. No caller JSON map or digest-only
+preimage substitutes for the owned values. Native log epochs are retained as
+strings, matching `Store::log_epoch`, without lossy integer conversion.
+
+A valid signature proves that registered key signed those exact declarations;
+it does not establish their truth, current graph authority, native reservation,
+loaded mapping provenance or historical completeness. The proof object has
+private fields, no deserializer and no Clone. Consuming it returns owned prepared
+evidence for the future reservation adapter. Reverification is permitted and
+never called replay settlement: the later private sink must still implement the
+composite logical key, byte collision quarantine and durable cursor contract.
+No new production caller reaches this API; `current()` remains unarmed.
+
+Source slice 1 remains open for the actual bounded authenticated historical
+reader and loaded-profile/native preimage adapter, canonical receipt row and
+writer parity. In particular, the existing `ValidatorObservation` and bounded
+slot reader need explicit integration under their admission constraints; this
+transport proof does not infer them from a matching declaration. Live capture,
+route enrollment and Root GO remain separate.
+
+`Authenticated::bind_native_receipt` adds a separate read-only route proof.
+It opens its own deferred read snapshot, refuses an existing transaction,
+and resolves one exact retained receipt with its actual positive data tx. It
+checks native `attested-write` transaction source and recorded credential
+principal/key against the evidence signer, and re-verifies the retained human
+signature/key snapshot, content hash, domain, nonce, graph and store audience.
+Each declared touched slot must occur in the signed proposal, and its delta must
+exactly equal JSON encoding of that slot's typed datums in signed proposal order.
+This binds native request content as well as names. The human actor
+is deliberately distinct from the recorded request credential principal. A
+receipt-only settlement, missing transaction provenance, wrong tx/key/graph or
+forged receipt refuses. `RouteBound` preserves the evidence digest and exact
+receipt locator; constructing it changes neither facts nor replay state. The
+read snapshot closes before returning and on any refusal, before a later sink
+can be opened.
+This proves the retained route, not current signer validity, source population
+completeness, native reservation equality, or the truth of declared slot values.
