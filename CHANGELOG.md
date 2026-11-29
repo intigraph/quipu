@@ -11,7 +11,6 @@ are generated from the versioned release records.
 
 ### Added
 
-- *(release)* Ship the ownership witness in the full bundle, dormant (.9 A4) (#1387)([1036542](https://github.com/scbrown/quipu/commit/1036542574cbc5f9cba29acc7bc9a68d4fae8264))
 - *(owner)* Admit scoped writers on durable owner knots (#1392)([fc47c02](https://github.com/scbrown/quipu/commit/fc47c02dea1b0b19fcc796c67f993e22122ef2f3))
 - *(store)* Retire mini-Quipu with writer fencing and receipt verification (#1382)([bb92777](https://github.com/scbrown/quipu/commit/bb92777f73e5f5eccdc27f21d3925377218a4d3e))
 - *(server)* Routed /update records store time and logs its observation (.5 H2a) (#1373)([2f256a0](https://github.com/scbrown/quipu/commit/2f256a060324a3d35f9d750b35cb6b0e7ff13d3f))
@@ -21,6 +20,8 @@ are generated from the versioned release records.
 - *(attest)* Admit one-shot gateway proposals under native scope (#1398)([1500ab9](https://github.com/scbrown/quipu/commit/1500ab9e8a104d28a3db522c2f453430844787ad))
 - *(wasm)* Retain replica snapshots with checked reopen (#1397)([31ad37a](https://github.com/scbrown/quipu/commit/31ad37a601f3f673b8f2c200cff951df08629f7f))
 - *(ci)* Change classes decide PR and merge-queue jobs ( Phase 2) (#1399)([3708798](https://github.com/scbrown/quipu/commit/370879831e95df8f4bfbff54c504f78f2f06f4dc))
+
+
 
 ### Documentation
 
@@ -35,6 +36,8 @@ are generated from the versioned release records.
 - *(server)* Correlate bounded knot refusal reason codes (#1402)([e674834](https://github.com/scbrown/quipu/commit/e6748342996344bad081a6af5ba36ddc01403f07))
 - *(server)* Preserve uniform graph-set scope denials (#1400)([072d588](https://github.com/scbrown/quipu/commit/072d5880887a69e7a6b62cd08d47da96361e2b28))
 - *(store)* Scope mini-Quipu decisions per member (#1389)([adb1ddd](https://github.com/scbrown/quipu/commit/adb1ddd8217978323c31949e253eda9cc3659d06))
+
+
 
 ### Testing
 
