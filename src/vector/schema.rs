@@ -1,0 +1,29 @@
+//! SQLite vector schema, including persistent historical coverage.
+
+/// Schema for the vectors table, created alongside the fact log.
+pub(crate) const VECTORS_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS vectors (
+    entity_id  INTEGER NOT NULL,
+    text       TEXT    NOT NULL,
+    embedding  BLOB    NOT NULL,
+    valid_from TEXT    NOT NULL,
+    valid_to   TEXT,
+    PRIMARY KEY (entity_id, valid_from)
+);
+CREATE INDEX IF NOT EXISTS idx_vectors_valid ON vectors(valid_to);
+-- Current-row probe. The table is temporal, so a frequently re-embedded entity
+-- holds many superseded rows; without this index `entity_id = ? AND valid_to IS
+-- NULL` walks every version through the primary key and reads each row (its
+-- valid_to sits after the embedding BLOB) to find the one current row. With
+-- ANALYZE statistics the planner can also choose idx_vectors_valid and scan all
+-- current rows per probe. This is the sqlite_metadata phase of a vector search.
+CREATE INDEX IF NOT EXISTS idx_vectors_current ON vectors(entity_id, valid_from)
+    WHERE valid_to IS NULL;
+-- A conservative boundary of complete historical embedding coverage. The
+-- pruning transaction advances it before committing removed rows; changing
+-- retention policy later cannot reconstruct deleted embeddings.
+CREATE TABLE IF NOT EXISTS vector_retention_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    retained_from_jd REAL NOT NULL
+);
+"#;

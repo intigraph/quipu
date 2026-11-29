@@ -151,6 +151,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Named-graph events (event-push design §4), the same kind of log.
     ("graph_events", Disposition::Log),
     // -- excluded -----------------------------------------------------------
+    // Coverage of THIS store's pruned embedding history. Reconstruction
+    // regenerates vectors, so it must not inherit a foreign pruning boundary.
+    ("vector_retention_state", Disposition::Excluded),
     // A TRUST REGISTRY. Carrying it would undo aegis-tadzdf by the back door:
     // `share_attestation.rs` refuses to let a bundle register its own producer
     // key at the front door ("quipu never self-registers"), and a share that
