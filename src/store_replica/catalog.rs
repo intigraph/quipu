@@ -61,6 +61,7 @@ const LOCAL: &[&str] = &[
     // Owner-enrolled grants and graph-instance pins are local authority,
     // never logical replica content or journal entries.
     "writer_grants",
+    "writer_grant_initializations",
     "writer_graph_instances",
     // Changeset admission authority and accepted-operation caches are local
     // to this master, not transferable facts or follower journal content.
@@ -89,6 +90,8 @@ const LOCAL: &[&str] = &[
     "follow_caught_up",
     // Operator enrollment, write grants, nonces and live ceremonies stay
     // local. A follower gets no authority by copying primary credentials.
+    "attest_gateway_grants",
+    "attest_gateway_uses",
     "attest_challenges",
     "attest_graphs",
     "attest_receipts",

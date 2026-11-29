@@ -46,7 +46,7 @@ impl Drop for Scratch {
 const T0: &str = "2026-01-01T00:00:00Z";
 
 #[test]
-fn respaced_copy_cannot_inherit_changeset_authority_or_receipts() {
+fn respaced_copy_cannot_inherit_writer_authority_or_receipts() {
     let scratch = Scratch::new("client-admission-local");
     let source = scratch.path("source.db");
     let destination = scratch.path("destination.db");
@@ -55,14 +55,21 @@ fn respaced_copy_cannot_inherit_changeset_authority_or_receipts() {
         .conn
         .execute_batch(
             "INSERT INTO client_changeset_grants VALUES('local-client',1,'{}');
-         INSERT INTO client_changeset_receipts VALUES('local-operation','{}');",
+         INSERT INTO client_changeset_receipts VALUES('local-operation','{}');
+         INSERT INTO attest_gateway_grants VALUES('local-gateway',1,'urn:local:gateway','local-credential','local-digest',0,1,0,'{}');
+         INSERT INTO attest_gateway_uses VALUES('local-gateway',1,'local-nonce',0);",
         )
         .unwrap();
     drop(store);
     respace_file(&source, &destination, 1).unwrap();
     for (path, expected) in [(&source, 1_i64), (&destination, 0_i64)] {
         let conn = Connection::open(path).unwrap();
-        for table in ["client_changeset_grants", "client_changeset_receipts"] {
+        for table in [
+            "client_changeset_grants",
+            "client_changeset_receipts",
+            "attest_gateway_grants",
+            "attest_gateway_uses",
+        ] {
             let count: i64 = conn
                 .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
                 .unwrap();

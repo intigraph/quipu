@@ -1319,6 +1319,8 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('enroll', 'enroll', [CompletionResultType]::ParameterValue, 'Enroll a hardware signer credential')
+            [CompletionResult]::new('gateway-grant', 'gateway-grant', [CompletionResultType]::ParameterValue, 'Apply an exact-proposal transport grant or revocation')
+            [CompletionResult]::new('gateway-status', 'gateway-status', [CompletionResultType]::ParameterValue, 'Read retained gateway policy without resending')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show signer enrollment and enforcement state')
             [CompletionResult]::new('enable', 'enable', [CompletionResultType]::ParameterValue, 'Enable signer enforcement')
             [CompletionResult]::new('disable', 'disable', [CompletionResultType]::ParameterValue, 'Disable signer enforcement')
@@ -1336,6 +1338,18 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
             [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Explicit graph IRI for this operation')
             [CompletionResult]::new('--expires-at', '--expires-at', [CompletionResultType]::ParameterName, 'Expiration time as Unix seconds')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;signer;gateway-grant' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;signer;gateway-status' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break

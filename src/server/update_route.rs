@@ -56,7 +56,7 @@ pub(super) fn dispatch(
             client,
         )?),
         Ok(Route::Owner(owner, members)) => {
-            Dispatched::Report(apply_routed(owner, &members, update, attribution)?)
+            Dispatched::Report(apply_routed(owner, &members, update, attribution, client)?)
         }
     })
 }
@@ -177,20 +177,27 @@ pub(super) fn check_members<'q>(
 }
 
 /// Evaluate and commit a routed update in its owner. The response is the
-/// legacy shape plus `owner {store_id, log_epoch, local_tx}`.
+/// legacy shape plus `owner {store_id, log_epoch, local_tx}`. Like the legacy
+/// writer it records store time for `client` and logs one
+/// `update_observation` line, marked `"route":"graph_set"` (aegis-n0wc.5 H2a).
 #[cfg(unix)]
 pub(super) fn apply_routed(
     owner: &quipu::store::graph_owner::GraphSetOwner,
     members: &BTreeSet<String>,
     update: &str,
     attribution: &super::Attribution,
+    client: &str,
 ) -> Result<serde_json::Value, AppError> {
     let plan = super::update_slice::plan(update);
     let mut times = super::update_observe::UpdateTimes::default();
-    owner.update(members, |store| {
+    let mut seen = super::update_observe::RoutedSeen::default();
+    let (result, hold) = owner.update_observed(members, |store| {
+        seen.store_id = store.store_id().ok();
+        seen.shacl_validate_on_write = Some(store.shacl_config().validate_on_write);
         Ok(
             super::apply_locked(store, &plan, update, attribution, &mut times, Some(members))
                 .and_then(|applied| {
+                    seen.path = Some(applied.path);
                     let mut report = applied.report(store)?;
                     report["owner"] = serde_json::json!({
                         "store_id": store.store_id()?,
@@ -200,7 +207,61 @@ pub(super) fn apply_routed(
                     Ok(report)
                 }),
         )
-    })?
+    });
+    let result = result.map_err(AppError::from).and_then(|inner| inner);
+    super::update_observe::observe_routed(client, result.is_ok(), &seen, hold, &times);
+    let mut report = result?;
+    attach_cut(owner, members, &mut report);
+    Ok(report)
+}
+
+/// How long a receipt may spend capturing its cut. The capture never queues:
+/// an occupied fence refuses at once, so this only bounds the capture itself.
+#[cfg(unix)]
+const CUT_CAPTURE_BUDGET: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Add `owner.cut` to a committed routed receipt (aegis-n0wc.5 H2b): a strict
+/// composition-cut token over the update's members, captured after commit, so
+/// each member is at or after this write. If the capture refuses (a fence or
+/// reader is occupied) the receipt says `cut: null` and why. The write is
+/// already durable, so a failed capture NEVER turns it into an error.
+#[cfg(unix)]
+fn attach_cut(
+    owner: &quipu::store::graph_owner::GraphSetOwner,
+    members: &BTreeSet<String>,
+    report: &mut serde_json::Value,
+) {
+    if report["owner"]["local_tx"].is_null() {
+        // Nothing committed (e.g. a CAS that matched nothing): no write to cut at.
+        return;
+    }
+    match owner.capture_cut(members, std::time::Instant::now() + CUT_CAPTURE_BUDGET) {
+        Ok(cut) => report["owner"]["cut"] = serde_json::json!(cut.to_token()),
+        Err(error) => {
+            report["owner"]["cut"] = serde_json::Value::Null;
+            report["owner"]["cut_unavailable"] = serde_json::json!(error.to_string());
+        }
+    }
+}
+
+/// Test seam for other server tests (aegis-n0wc.5.2): one routed `/update`
+/// through the real dispatch, attributed to `actor`, returning its receipt.
+/// Its one caller (`graph_set_read_tests`) exists only with the S3 feature.
+#[cfg(all(test, unix, feature = "ownership-witness-s3"))]
+pub(crate) fn routed_update_for_test(
+    router: &quipu::store::graph_owner::GraphSetRouter,
+    legacy: &crate::SharedStore,
+    update: &str,
+    actor: &str,
+) -> serde_json::Value {
+    let attribution = super::Attribution {
+        actor: Some(actor.into()),
+        source: actor.into(),
+    };
+    match dispatch(Some(router), legacy, update, &attribution, "test").unwrap() {
+        Dispatched::Report(report) => report,
+        Dispatched::Refused(message) => panic!("routed update refused: {message}"),
+    }
 }
 
 #[cfg(all(test, unix))]

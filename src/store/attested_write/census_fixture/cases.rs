@@ -146,9 +146,9 @@ fn primitive(s: &mut Store, auth: &Authenticator, c: &Challenge, rollback: bool)
                 valid_to: None,
                 op: Op::Assert,
             };
-            Ok(((), Some((OUT.into(), "fixture".into(), vec![datum]))))
+            Ok(((), Some((OUT.into(), "fixture".into(), vec![datum])), None))
         } else {
-            Ok(((), None))
+            Ok(((), None, None))
         }
     })
 }

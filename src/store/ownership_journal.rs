@@ -173,6 +173,15 @@ pub(super) fn write_atomic(path: &Path, journal: &Journal) -> Result<()> {
     replace(&super::ownership_latch::exclusive(path)?, journal)
 }
 
+/// Mutation of an admitted-handle fixture, after its shared latch settles.
+/// Retry only latch contention, never a journal I/O error or a production call.
+#[cfg(test)]
+pub(super) fn write_atomic_after_shared_hold(path: &Path, journal: &Journal) -> Result<()> {
+    let token =
+        super::ownership_latch::exclusive_for_fixture(path, std::time::Duration::from_secs(5))?;
+    replace(&token, journal)
+}
+
 /// Whether `next` may follow `current` in this owner's local journal.
 fn legal(current: &Journal, next: &Journal) -> std::result::Result<(), &'static str> {
     match (current, next) {

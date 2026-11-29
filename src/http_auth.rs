@@ -5,6 +5,10 @@
 //! write? is it allowed under read-only mode? does the bearer token match? — is
 //! pure and lives here so it can be unit-tested without standing up a server.
 
+mod attest_gateway;
+pub use attest_gateway::AttestGatewayOperation;
+#[cfg(test)]
+mod attest_gateway_tests;
 mod render_auth;
 pub use render_auth::authorize_http_bearers;
 
@@ -176,6 +180,9 @@ pub const READ_ENDPOINTS: &[&str] = &[
     // aegis-4qv.8: pilot composed reads over explicit graphs; per-request
     // registry identity and owner grants. Mounted only with configured reads.
     "/owner/query",
+    // aegis-n0wc.5.2: graph-set composed reads, the same authority sequence
+    // as /owner/query. Mounted only with `[quipu.graph_sets.reads]`.
+    "/graph-sets/query",
     "/rule_query",
     "/watermark",
     // aegis-tnh: follower readiness from its own records; never asks the primary.
@@ -287,7 +294,7 @@ pub fn is_write_endpoint(path: &str) -> bool {
 pub fn requires_read_identity(path: &str) -> bool {
     matches!(
         path,
-        "/identity" | "/knot/status" | "/owner/knot/status" | "/owner/query"
+        "/identity" | "/knot/status" | "/owner/knot/status" | "/owner/query" | "/graph-sets/query"
     )
 }
 
@@ -350,6 +357,7 @@ pub struct BearerPolicy {
     named: crate::crew_credentials::CredentialRegistry,
     replication_only: crate::crew_credentials::CredentialRegistry,
     scoped_writers: crate::crew_credentials::CredentialRegistry,
+    attest_gateways: crate::crew_credentials::CredentialRegistry,
 }
 
 #[derive(Clone)]
@@ -401,6 +409,7 @@ impl BearerPolicy {
             named: crate::crew_credentials::CredentialRegistry::default(),
             replication_only: crate::crew_credentials::CredentialRegistry::default(),
             scoped_writers: crate::crew_credentials::CredentialRegistry::default(),
+            attest_gateways: crate::crew_credentials::CredentialRegistry::default(),
         })
     }
 
@@ -518,6 +527,13 @@ pub fn authorize_bearers(
     auth_header: Option<&str>,
     now_epoch_secs: u64,
 ) -> Authorization {
+    if policy.attest_gateway_principal(auth_header).is_some() {
+        // Route-less callers cannot establish the two-operation boundary.
+        return Authorization {
+            decision: AccessDecision::Unauthorized,
+            generation: None,
+        };
+    }
     // This lower-level API has no route to prove replication admission.
     // Only the HTTP adapter can grant the three exact replication operations.
     if policy.replication_principal(auth_header).is_some() {
