@@ -2440,6 +2440,25 @@ dimension, so the series count stays at most clients x 32:
 - `quipu_http_agent_query_requests_total{client,agent}` — completed `/query`
   requests (including dropped futures, like the client counter);
 - `quipu_http_agent_query_seconds_total{client,agent}` — their wall time.
+- `quipu_http_agent_query_outcomes_total{client,agent,outcome}` — the same
+  completions partitioned into the six terminal outcome classes above;
+- `quipu_query_agent_deadline_interrupts_total{client,agent}` — actual query
+  worker deadline interrupts, including after the HTTP future was dropped.
+
+All four families share one process-local budget of 32 clients and 32 agents
+(31 named values plus `other` on each axis), at most 1,024 identity pairs.
+The six outcome buckets and interrupt counter add at most 7,168 series.
+Each known pair emits all six outcome buckets and the interrupt counter,
+including zeros. Counters reset on process restart; new declarations after
+budget exhaustion fold into `other`. These labels remain caller declarations,
+not authenticated identities.
+
+For example, `sum by (agent) (increase(quipu_query_agent_deadline_interrupts_total{client="seeds"}[15m]))`
+attributes worker interrupts to declared agents. Use
+`sum by (agent, outcome) (increase(quipu_http_agent_query_outcomes_total{client="seeds"}[15m]))`
+for HTTP completions. An abandoned request can complete as synthetic `499`
+(`client_closed`) and later interrupt its worker; those are separate events.
+A worker interrupt alone does not manufacture a completed HTTP request.
 
 `/query` load is also counted by the caller's DECLARED `X-Quipu-Operation`, so
 a reader can say why it read: for example a read that follows a pushed change
