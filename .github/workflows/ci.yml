@@ -242,6 +242,8 @@ jobs:
         run: |
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli -- --test-threads=2 --color never | tee "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test lab_sequence_export_import_fence_cutover_keeps_bindings ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli_enroll mini_adapter -- --test-threads=1 --color never | tee "$RUNNER_TEMP/mini-cli-enrolled-tests.txt"
+          grep -Fx 'test mini_cli_enrolled::mini_adapter_uses_enrolled_owner_and_preserves_credentials ... ok' "$RUNNER_TEMP/mini-cli-enrolled-tests.txt"
           grep -Fx 'test each_guard_refuses_and_leaves_the_target_byte_identical ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test catalog_write_validates_and_refuses_group_writable ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           # aegis-4qv.6: import-slice --into lives in its own target; it is empty without ownership-witness-s3.

@@ -7,6 +7,9 @@
 //! `https://` witness and enrollment refuses anything else (aegis-4qv.7).
 #![cfg(all(unix, feature = "shacl", feature = "ownership-witness-s3"))]
 
+#[path = "support/mini_cli_enrolled.rs"]
+mod mini_cli_enrolled;
+
 use quipu::Store;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -22,6 +25,7 @@ type Objects = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
 
 /// Published AWS documentation example credentials (not a secret).
 const CREDENTIALS: &str = r#"{"access_key_id":"AKIAIOSFODNN7EXAMPLE","secret_access_key":"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}"#;
+const TS: &str = "2026-01-01T00:00:00Z";
 
 fn respond(stream: &mut impl Write, status: &str, headers: &str, body: &[u8]) {
     let head = format!(

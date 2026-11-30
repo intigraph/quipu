@@ -1,9 +1,10 @@
 # Mini-Quipu CLI contract
 
-Proposed interface for `aegis-z15f`, phase 1 (2026-11-29). This is a
-documentation contract, not an implemented command or activation instruction.
-Phase 2 requires acceptance of this contract first. No merge, fork, ownership,
-policy or retirement semantics change here.
+Implemented interface, phase 2. The original phase 1 review
+questions are retained below; the phase 2 section records their resolutions
+and local owner configuration. Merge, fork, ownership, policy and retirement
+semantics remain the native library's. Source implementation is not an
+activation instruction.
 
 The baseline is [the native lifecycle](mini-quipu.md), its
 [walkthrough](../examples/mini-quipu.md), the
@@ -19,6 +20,9 @@ proposal file from the existing same-store `quipu fork` graph commands.
 All verbs produce exactly one JSON object and newline on stdout, including
 refusals. Diagnostics go to stderr. No progress text appears on stdout.
 Unknown flags and duplicate singleton flags fail before opening a store.
+Human help is store-free and uses the normal CLI help format. Owner, name
+and filename components use 1–128 ASCII letters, digits, `.`, `_` or `-`,
+excluding `.` and `..`.
 
 Every invocation requires `--owner OWNER` and `--name NAME`. OWNER is an
 opaque key in an owner-controlled local configuration, not an actor assertion
@@ -360,16 +364,74 @@ resend UNKNOWN as a fresh merge with a new head or decisions hash.
 
 ## Acceptance and review boundary
 
-This PR changes documentation only. Q1-Q6 are explicit contract/API gaps for
-Malcolm (native owner, against ya9) and Grant (4tn consumer); no new lifecycle
-semantics are authorized to fill them. Request one review round from each
-and record their replies on `aegis-z15f`. Stop at the green docs PR; do not
-merge, implement, activate, deploy or release. Phase 2 starts separately after
-the contract is accepted, including agreement on the unresolved wire seams.
+The accepted phase 1 PR changed documentation only. Malcolm (native owner,
+against ya9) and Grant (4tn consumer) review the phase 2 implementation and
+resolved wire seams, with replies recorded on the owning work item. The phase 2 source
+PR includes disposable acceptance; publication and green CI remain separate
+from activation, deployment and release.
+
+## Phase 2 adapter configuration and reconciliation
+
+The phase 2 source implements `register` as an alias for `materialize` (Q1).
+Both perform the same confined native creation and emit one descriptor.
+`status` uses the native identity-checked read-only mini open (Q2). Preview
+and decision encoding remain unsupported (Q3/Q4); cross-owner references
+still refuse before creation (Q6).
+
+The local owner process sets `QUIPU_MINI_OWNERS` to an existing protected JSON
+file. Version 1 has `version: 1` and an `owners` object keyed by opaque owner
+handles. Each entry requires:
+
+- `kind`: `legacy` or `enrolled`, explicitly; there is no fallback.
+- `catalog_file`: absolute path to the existing graph-set catalog.
+- `root`: existing canonical private directory holding catalog-named files.
+- `graph`: an exact member selecting the configured owner.
+- `mini_directory`: existing canonical private directory for confined files.
+- `installed_policy`: the policy revision matching the selected catalog pin.
+- `catalog_revision`, `owner_generation`: explicit current configuration pins;
+  a stale owner map refuses before opening a home writer. These are distinct
+  from the historical base-cut revisions in an existing fork.
+- `policy`: the owner-controlled Quipu policy settings, applied before writes.
+- `actor`: the local applier attribution, or null; this is not authentication.
+- `enrolled`: the existing `GraphSetsConfig` fields for S1, or null for legacy.
+
+The owner map and referenced credential files must be regular, owner-only
+files; symlinks refuse. This environment belongs to the privileged local
+orchestrator, never a remote seat. Routed owners require a Unix build with
+`ownership-witness-s3` and the existing enrolled inventory/witness admission.
+Unqualified attachment/composition and model-backed embedding profiles
+refuse rather than silently losing their policy. The adapter never creates
+the home file, adopts it, enrolls it, or changes its catalog.
+
+Q5's read-only native seam also supports the following receipt variant:
+
+```text
+quipu mini receipt --owner OWNER --name NAME --incoming STORE@EPOCH#TX [--mode atomic|partial-entity|partial-slot]
+```
+
+Supply exactly one of `--incoming` and `--merge-id`. Freeze incoming and mode
+before submission. The variant builds the same native `ReceiptKey` as merge
+with no decisions, then performs the authorized exact-key lookup. It neither
+derives a merge ID nor resends a merge. An absent receipt stays UNKNOWN.
+This works without the mini file, including after retirement. Decisions
+remain unsupported, so this variant does not accept a decisions digest.
+
+The disposable acceptance covers both explicit legacy ownership and an
+enrolled owner with a verified TLS witness. It also repeats the lifecycle
+under renamed graph IRIs and reconciles a discarded merge reply before a
+repeat merge. Publication requires the repository quality gate and CI.
+
+Read-only status requires a cold mini: close and checkpoint its local writer
+first. The CLI uses the same strict cold reader for the legacy home and
+explicit cold-reader variants of the native merge APIs. Those variants keep
+the existing key, planner, admission and write transaction while preventing
+reader-created WAL/shared-memory siblings. Ordinary native merge callers
+retain their existing reader behavior. A home with no committed transaction
+has no valid native base journal; the adapter never invents a base cut.
 
 ## Native adapter seam (phase 2 prerequisite)
 
-The CLI is still unimplemented. The following library seam supports its
+The following landed library seam supports the CLI's
 implementation without changing merge planning, admission order or retirement:
 
 - `Error::mini_quipu_refusal()` returns a typed

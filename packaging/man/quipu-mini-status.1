@@ -1,0 +1,22 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-MINI-STATUS 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-mini\-status \- Read a mini head, registry and retirement without modifying it
+.SH SYNOPSIS
+\fBquipu mini status\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-mini\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Read a mini head, registry and retirement without modifying it
+.SH OPTIONS
+.TP
+\fB\-\-owner\fR \fI<VALUE>\fR
+Required opaque key in the protected local owner map
+.TP
+\fB\-\-name\fR \fI<VALUE>\fR
+Required confined fork name
+.TP
+\fB\-\-mini\fR \fI<VALUE>\fR
+One relative filename under the configured private mini directory
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
