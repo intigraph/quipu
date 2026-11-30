@@ -55,7 +55,9 @@ impl Args {
             .map_or_else(|| format!("{name}.db"), |v| v[0].clone());
         if !component(&owner)
             || !component(&name)
-            || !component(&file)
+            // The default adds a trusted suffix to an already validated NAME.
+            // Only caller-supplied FILE components have the 128-byte input limit.
+            || values.contains_key("--mini") && !component(&file)
             || verb == "receipt" && values.contains_key("--mini")
         {
             return Err(Failure::argv());
