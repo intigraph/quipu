@@ -93,6 +93,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand graph 'Create, label, list, import, freeze and thaw named graphs and overlays'
             cand db 'Respace, attach or migrate the store file'
             cand events 'Read store event records such as refusals'
+            cand mini 'Owner-bound local mini lifecycle with one JSON result; no database override'
             cand fork 'Create, list, diff, drop or promote named forks of ROOT'
             cand audit 'Check traces, namespaces, replays and quarantine against policy'
         }
@@ -1435,6 +1436,82 @@ set edit:completion:arg-completer[qp] = {|@words|
         }
         &'qp;events;refusals'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini'= {
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand register 'Materialize a fresh mini and emit its descriptor'
+            cand materialize 'Materialize a fresh mini and emit its descriptor'
+            cand status 'Read a mini head, registry and retirement without modifying it'
+            cand plan 'Refuse unsupported preview without opening a store'
+            cand merge 'Merge through native owner authority; decision files remain unsupported'
+            cand receipt 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
+            cand retire 'Fence and retire a mini with an explicit reason; never delete its file'
+        }
+        &'qp;mini;register'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --writable 'Exact writable graph IRI; repeatable'
+            cand --reference 'Exact same-owner reference graph IRI; repeatable'
+            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;materialize'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --writable 'Exact writable graph IRI; repeatable'
+            cand --reference 'Exact same-owner reference graph IRI; repeatable'
+            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;status'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;plan'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --mode 'atomic (default), partial-entity or partial-slot'
+            cand --decisions 'Unsupported: refuses before opening a store'
+            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;merge'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --mode 'atomic (default), partial-entity or partial-slot'
+            cand --decisions 'Unsupported: refuses before opening a store'
+            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;receipt'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --merge-id 'Exact native merge ID; exclusive with incoming'
+            cand --incoming 'Frozen STORE@EPOCH#TX cursor; exclusive with merge-id'
+            cand --mode 'atomic (default), partial-entity or partial-slot'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;retire'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --reason 'Required final-merge or abandoned retirement reason'
+            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
             cand -h 'Print help'
             cand --help 'Print help'
         }

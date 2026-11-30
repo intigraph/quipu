@@ -206,6 +206,16 @@ fn retire(
     req: &RetireRequest<'_>,
     fence: impl FnOnce(&Store, &Retirement) -> Result<()>,
 ) -> Result<Retirement> {
+    retire_with_open(home, path, req, fence, open_file)
+}
+
+pub(super) fn retire_with_open(
+    home: &mut Store,
+    path: &Path,
+    req: &RetireRequest<'_>,
+    fence: impl FnOnce(&Store, &Retirement) -> Result<()>,
+    open: impl FnOnce(&Path, &MiniForkEntry) -> Result<super::local::MiniQuipu>,
+) -> Result<Retirement> {
     let entry = super::mini_fork_entry(home, req.name)?
         .ok_or_else(|| refused(RetireRefusal::NotRegistered, "no such registry entry"))?;
     let status: String = home.conn.query_row(
@@ -233,7 +243,7 @@ fn retire(
             ),
         ));
     }
-    let mini = open_file(path, &entry)?;
+    let mini = open(path, &entry)?;
     let head = mini.store().latest_tx_id()?;
     let last = match req.reason {
         RetireReason::Abandoned => ABANDONED.to_owned(),
@@ -353,7 +363,36 @@ pub fn retire_on_legacy(
     retire(legacy, path, req, fence_writer)
 }
 
+/// Retire a cold mini through a confined, existing-file writable handle.
+/// Unlike the compatibility API, this never initializes or migrates the file.
+pub fn retire_cold_on_legacy(
+    legacy: &mut Store,
+    path: &Path,
+    req: &RetireRequest<'_>,
+) -> Result<Retirement> {
+    retire_with_open(
+        legacy,
+        path,
+        req,
+        fence_writer,
+        super::local::writable::open,
+    )
+}
+
 impl GraphSetOwner {
+    /// Retire a cold existing mini without create-capable pathname reopening.
+    pub fn retire_mini_quipu_cold(
+        &self,
+        path: &Path,
+        req: &RetireRequest<'_>,
+    ) -> Result<Retirement> {
+        let _admission = self.owner.admit()?;
+        let mut store = self.owner.writer.owned()?;
+        self.owner.placement.verify()?;
+        Owner::check_identity(self.owner.catalog_route(), &store)?;
+        retire_cold_on_legacy(&mut store, path, req)
+    }
+
     /// Retire a mini-Quipu, closing its entry through this owner's writer.
     pub fn retire_mini_quipu(&self, path: &Path, req: &RetireRequest<'_>) -> Result<Retirement> {
         let _admission = self.owner.admit()?;

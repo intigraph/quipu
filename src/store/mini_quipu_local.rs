@@ -28,6 +28,9 @@ pub(crate) mod read;
 #[path = "mini_quipu_file.rs"]
 mod file;
 
+#[path = "mini_quipu_writable.rs"]
+pub(crate) mod writable;
+
 const PINNED_SHAPES: &str = "mini-quipu-pinned-home-shapes";
 const IDENTITY: &str = "CREATE TABLE IF NOT EXISTS mini_quipu_identity (
     id       INTEGER PRIMARY KEY CHECK (id = 1),

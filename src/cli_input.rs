@@ -176,7 +176,13 @@ pub(crate) fn print_help(path: &str) {
             );
         }
     }
-    print_scope();
+    if path == "mini" || path.starts_with("mini ") {
+        println!(
+            "Owner map: QUIPU_MINI_OWNERS, selected by --owner; no --db, URL or credential override."
+        );
+    } else {
+        print_scope();
+    }
 }
 
 pub(crate) fn print_scope() {

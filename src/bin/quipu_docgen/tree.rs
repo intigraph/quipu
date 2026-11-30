@@ -49,7 +49,7 @@ fn insert(mut cmd: Command, words: &[&str], depth: usize, spec: &Spec) -> Comman
     if !cmd.get_subcommands().any(|c| c.get_name() == head) {
         let mut child = Command::new(head.to_string());
         // Fluent commands are HTTP-only and explicitly refuse a local store.
-        if words[0] != "fluent" {
+        if !matches!(words[0], "fluent" | "mini") {
             child = child.arg(db_arg());
         }
         if let Some(text) = about(&words[..depth].join(" ")) {
