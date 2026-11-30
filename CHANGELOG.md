@@ -16,12 +16,16 @@ are generated from the versioned release records.
 - *(mini)* Public read-only identity-checked MiniQuipu open (#1415)([cce163d](https://github.com/scbrown/quipu/commit/cce163d5bf30f13666254bf513aa6036401df948))
 - *(server)* Validate candidate configuration before startup (#1417)([6f3d480](https://github.com/scbrown/quipu/commit/6f3d480c0282c6348925e764e37a7a91df65d0e5))
 
+
+
 ### Fixed
 
 - *(vectors)* Refuse temporal search beyond retained history (#1403)([24ab51b](https://github.com/scbrown/quipu/commit/24ab51b0552c405f1a65e46894bebc6cc14ce7fe))
 - *(server)* Admit stats before pooled reader checkout (#1410)([ba2905b](https://github.com/scbrown/quipu/commit/ba2905bd4cfe247b548a229dacaeba0eb481ff33))
 - *(client)* Bind grant issuance to current signer registry (#1416)([c704580](https://github.com/scbrown/quipu/commit/c70458075556241a0e7ebf51be540ef752d0e399))
 - *(pendant)* Reject empty repository competency answers (#1419)([94ed1e3](https://github.com/scbrown/quipu/commit/94ed1e38224618b757ebaa5bf95a62494520922b))
+
+
 
 ### Reverted
 
