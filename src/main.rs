@@ -115,8 +115,9 @@ fn main() {
     }
     // Mini owns strict syntax and JSON refusal transport, before config opens.
     // Human help still uses the shared store-free command catalogue.
-    if args.get(1).map(String::as_str) == Some("mini") && !cli_mini::wants_help(&args[2..]) {
-        return cli_mini::run(&args[2..]);
+    match args.get(1).map_or("", String::as_str) {
+        "mini" if !cli_mini::wants_help(&args[2..]) => return cli_mini::run(&args[2..]),
+        _ => {}
     }
     match cli_input::check(&args) {
         Ok(cli_input::Action::Help(path)) => {
