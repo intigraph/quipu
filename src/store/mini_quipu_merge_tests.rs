@@ -293,7 +293,7 @@ fn resolutions(p: &Pair, c: &Case) -> Option<ForkResolutions> {
 #[test]
 fn oracle_cases_plan_byte_identically_for_a_same_store_fork_and_a_mini_quipu() {
     for c in oracle_cases() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
         let p = pair(dir.path(), &c.base, &c.ours, &c.theirs);
         let res = resolutions(&p, &c);
         let same = same_store_plan(&p, res.as_ref(), c.mode, false);
@@ -333,7 +333,7 @@ fn partial_modes_hold_the_conflict_and_apply_the_rest() {
             .iter()
             .find(|c| c.mode == m && c.theirs.len() > 2)
             .unwrap();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
         let p = pair(dir.path(), &c.base, &c.ours, &c.theirs);
         mini_plan(&p, None, m)
     };
@@ -356,7 +356,7 @@ fn sabotage_share_merge_inputs_fail_the_identical_plan_check() {
         .into_iter()
         .find(|c| c.name == "C1a")
         .unwrap();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let p = pair(dir.path(), &c.base, &c.ours, &c.theirs);
     let share = same_store_plan(&p, None, Mode::Atomic, true);
     assert_ne!(share, mini_plan(&p, None, Mode::Atomic));
@@ -425,7 +425,7 @@ fn tamper(p: &Pair, edit: impl FnOnce(&mut MiniForkEntry)) {
 
 #[test]
 fn foreign_epoch_refuses_with_nothing_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = c1a(dir.path());
     let copy = dir.path().join("home-copy.db");
     p.home
@@ -441,7 +441,7 @@ fn foreign_epoch_refuses_with_nothing_written() {
 
 #[test]
 fn base_unavailable_refuses_with_nothing_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = c1a(dir.path());
     tamper(&p, |e| e.base.local_tx = 1_000_000);
     let path = p.path.clone();
@@ -450,7 +450,7 @@ fn base_unavailable_refuses_with_nothing_written() {
 
 #[test]
 fn base_mismatch_refuses_with_nothing_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = c1a(dir.path());
     tamper(&p, |e| e.base_digest = "0".repeat(64));
     let path = p.path.clone();
@@ -459,7 +459,7 @@ fn base_mismatch_refuses_with_nothing_written() {
 
 #[test]
 fn atomic_conflict_writes_nothing() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let x = "urn:x";
     let mut p = pair(
         dir.path(),
@@ -484,7 +484,7 @@ fn atomic_conflict_writes_nothing() {
 
 #[test]
 fn r7_retry_reports_already_applied_and_the_merge_is_recorded() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = c1a(dir.path());
     let path = p.path.clone();
     let MergeBack::Merged(first) =
@@ -547,7 +547,7 @@ fn merged(p: &mut Pair, req: &MergeRequest<'_>) -> MergeReceipt {
 /// Review 2: the mode is part of the R7 key and of a partial merge's id.
 #[test]
 fn the_same_input_under_another_mode_is_not_already_applied() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = c1a(dir.path());
     let entity = MergeRequest {
         mode: MergeMode::PartialEntity,
@@ -570,7 +570,7 @@ fn the_same_input_under_another_mode_is_not_already_applied() {
         "another mode reused the old receipt: {other:?}"
     );
     // A partial mode's id differs from the atomic one for the same input.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut atomic = c1a(dir.path());
     assert_ne!(merged(&mut atomic, &request()).merge_id, first.merge_id);
 }

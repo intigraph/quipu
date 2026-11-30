@@ -1,7 +1,7 @@
 //! Shared mini identity admission and side-effect-free status opening.
 use super::super::has_table;
 use super::super::merge::{MergeRefusal, refused};
-use super::{MiniForkEntry, MiniQuipu, invalid};
+use super::{MiniForkEntry, MiniQuipu, classified, invalid};
 use crate::{Result, Store};
 use rusqlite::OptionalExtension;
 use std::path::Path;
@@ -74,7 +74,8 @@ pub(crate) fn open(path: &Path, entry: &MiniForkEntry, strict: bool) -> Result<S
         recorded.merged_head = entry.merged_head;
         recorded.last_merge = entry.last_merge.clone();
         if &recorded != entry {
-            return Err(invalid(
+            return Err(classified(
+                crate::mini_quipu_refusal::Refusal::WrongOwner,
                 "the mini-Quipu registry entry differs from the materialized entry",
             ));
         }
@@ -127,7 +128,7 @@ pub(crate) fn open_strict(path: &Path, after_admission: impl FnOnce()) -> Result
 }
 
 #[allow(unsafe_code)]
-fn mounted_file_unchanged(conn: &rusqlite::Connection) -> Result<()> {
+pub(super) fn mounted_file_unchanged(conn: &rusqlite::Connection) -> Result<()> {
     let mut moved: std::os::raw::c_int = -1;
     // SAFETY: the live connection is exclusively borrowed here; SQLite writes
     // one c_int to the initialized stack slot. Unsupported VFSes fail closed.
@@ -153,7 +154,7 @@ mod tests {
 
     #[test]
     fn mounted_descriptor_check_detects_replacement() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
         let path = dir.path().join("mini.db");
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch("PRAGMA user_version = 1").unwrap();

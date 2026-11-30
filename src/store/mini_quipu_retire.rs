@@ -114,7 +114,7 @@ impl RetireRefusal {
 }
 
 fn refused(reason: RetireRefusal, detail: &str) -> Error {
-    Error::PolicyDenied(format!(
+    crate::mini_quipu_refusal::Refusal::Retire(reason).error(format!(
         "mini-quipu retire refused ({}): {detail}; nothing was written",
         reason.code()
     ))

@@ -411,3 +411,7 @@ mod share_competency_tests;
 
 /// Trusted enrolled-pilot writer grant initialization.
 pub mod pilot_writer_grant;
+
+/// Typed native mini lifecycle refusal transport.
+#[cfg(unix)]
+pub mod mini_quipu_refusal;

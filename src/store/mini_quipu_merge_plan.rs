@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::params;
 
-use super::super::{MergeBase, MiniForkEntry, invalid, live_digest};
+use super::super::{MergeBase, MiniForkEntry, classified, live_digest};
 use super::{MergeRefusal, refused};
 use crate::{
     Result, Store,
@@ -58,9 +58,18 @@ pub(super) fn plan_member(
     mode: Mode,
     td: Option<&str>,
 ) -> Result<(i64, i64, ForkMerge)> {
-    let g = graph_of(home, graph)?.ok_or_else(|| invalid("a writable member is absent at home"))?;
-    let mg =
-        graph_of(mini, graph)?.ok_or_else(|| invalid("a writable member is absent locally"))?;
+    let g = graph_of(home, graph)?.ok_or_else(|| {
+        classified(
+            crate::mini_quipu_refusal::Refusal::MembershipMismatch,
+            "a writable member is absent at home",
+        )
+    })?;
+    let mg = graph_of(mini, graph)?.ok_or_else(|| {
+        classified(
+            crate::mini_quipu_refusal::Refusal::MembershipMismatch,
+            "a writable member is absent locally",
+        )
+    })?;
     let theirs = mini
         .current_facts_in_graph(mg)?
         .into_iter()

@@ -19,11 +19,14 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{MiniForkEntry, MiniForkRequest, invalid, member_journal};
+use super::{MiniForkEntry, MiniForkRequest, classified, invalid, member_journal};
 use crate::{Error, Result, Store, changeset::Statement, schema::ROOT_GRAPH_IRI, store::Datum};
 
 #[path = "mini_quipu_read.rs"]
 pub(crate) mod read;
+
+#[path = "mini_quipu_file.rs"]
+mod file;
 
 const PINNED_SHAPES: &str = "mini-quipu-pinned-home-shapes";
 const IDENTITY: &str = "CREATE TABLE IF NOT EXISTS mini_quipu_identity (
@@ -65,7 +68,7 @@ impl LocalRefusal {
 }
 
 fn refused(reason: LocalRefusal, detail: &str) -> Error {
-    Error::PolicyDenied(format!(
+    crate::mini_quipu_refusal::Refusal::Local(reason).error(format!(
         "mini-quipu write refused ({}): {detail}",
         reason.code()
     ))
@@ -103,7 +106,10 @@ impl StoreCursor {
             ));
         }
         if self.tx < 0 || self.tx > store.latest_tx_id()? {
-            return Err(invalid("cursor transaction is outside this store's log"));
+            return Err(classified(
+                crate::mini_quipu_refusal::Refusal::CursorRange,
+                "cursor transaction is outside this store's log",
+            ));
         }
         Ok(crate::store::AsOf {
             tx: Some(self.tx),
@@ -183,7 +189,8 @@ fn fill(home: &Store, dest: &mut Store, entry: &MiniForkEntry) -> Result<()> {
         dest.load_shapes(PINNED_SHAPES, &shapes, &entry.created_at)?;
     }
     if super::base::shapes_hash(dest, dest.latest_tx_id()?)? != entry.shapes_hash {
-        return Err(invalid(
+        return Err(classified(
+            crate::mini_quipu_refusal::Refusal::ShapePinDrift,
             "pinned shapes differ from the recorded shapes revision",
         ));
     }
@@ -221,19 +228,12 @@ fn fill(home: &Store, dest: &mut Store, entry: &MiniForkEntry) -> Result<()> {
         .map(|g| member_journal(dest, head, g))
         .collect::<Result<Vec<_>>>()?;
     if super::base_digest(&journals)? != entry.base_digest {
-        return Err(invalid(
+        return Err(classified(
+            crate::mini_quipu_refusal::Refusal::DigestDrift,
             "copied members do not hash to the recorded base digest",
         ));
     }
     Ok(())
-}
-
-fn remove_file(path: &Path) {
-    for suffix in ["", "-wal", "-shm", "-journal"] {
-        let mut name = path.as_os_str().to_owned();
-        name.push(suffix);
-        let _ = std::fs::remove_file(name);
-    }
 }
 
 /// Create the fresh file, let `record` write the home registry entry under
@@ -248,15 +248,10 @@ fn materialize(
     fill: impl FnOnce(&mut Store, &MiniForkEntry) -> Result<()>,
     forget: impl FnOnce(&MiniForkEntry) -> Result<()>,
 ) -> Result<MiniQuipu> {
-    if path.exists() {
-        return Err(invalid("the mini-Quipu path already exists"));
-    }
-    let path_str = path
-        .to_str()
-        .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
+    let mut fresh = file::Fresh::admit(path)?;
     let mut recorded = None;
     let result = (|| {
-        let mut store = Store::open(path_str)?;
+        let mut store = fresh.open()?;
         let request = MiniForkRequest {
             name: spec.name.clone(),
             store_id: store.store_id()?,
@@ -272,20 +267,23 @@ fn materialize(
     let Err(error) = result else {
         return result;
     };
-    remove_file(path);
-    match recorded {
-        Some(entry) => match forget(&entry) {
-            Ok(()) => Err(error),
-            Err(cleanup) => Err(invalid(&format!(
-                "{error}; and its home registry entry {:?} could not be removed: {cleanup}",
-                entry.name
-            ))),
-        },
-        None => Err(error),
+    let cleanup = fresh.cleanup();
+    let forgotten = recorded.as_ref().map_or(Ok(()), forget);
+    if cleanup.is_err() || forgotten.is_err() || recorded.is_some() {
+        return Err(
+            crate::mini_quipu_refusal::Refusal::CleanupUnknown.error(format!(
+                "{error}; mini-quipu home rollback unproved (candidate removed: {}, registry forgotten: {})",
+                cleanup.is_ok(),
+                forgotten.is_ok()
+            )),
+        );
     }
+    Err(error)
 }
 
 /// Materialize a mini-Quipu whose writable members are on the legacy file.
+/// The existing canonical parent directory must be owner-controlled and not
+/// writable by group or others; use the confined variant for a private namespace.
 pub fn materialize_on_legacy(
     catalog: &crate::graph_catalog::GraphSetCatalog,
     home: &mut Store,
@@ -302,9 +300,36 @@ pub fn materialize_on_legacy(
     )
 }
 
+/// Materialize under a protected owner directory using one confined filename.
+pub fn materialize_confined_on_legacy(
+    catalog: &crate::graph_catalog::GraphSetCatalog,
+    home: &mut Store,
+    spec: &MaterializeSpec,
+    directory: &Path,
+    name: &str,
+) -> Result<MiniQuipu> {
+    materialize_on_legacy(
+        catalog,
+        home,
+        spec,
+        &file::private_confined(directory, name)?,
+    )
+}
+
 impl super::GraphSetOwner {
+    /// Materialize using one filename under the configured protected directory.
+    pub fn materialize_mini_quipu_confined(
+        &self,
+        spec: &MaterializeSpec,
+        directory: &Path,
+        name: &str,
+    ) -> Result<MiniQuipu> {
+        self.materialize_mini_quipu(spec, &file::private_confined(directory, name)?)
+    }
+
     /// Materialize a mini-Quipu of this owner's whole set: the registry entry
     /// is a control write through this owner's writer, the copy a read.
+    /// The parent must be owner-controlled and not group/world writable.
     pub fn materialize_mini_quipu(&self, spec: &MaterializeSpec, path: &Path) -> Result<MiniQuipu> {
         materialize(
             path,
@@ -339,13 +364,15 @@ impl MiniQuipu {
             None
         };
         if own == entry.base.store_id || recorded.as_deref() != Some(own.as_str()) {
-            return Err(invalid(
+            return Err(classified(
+                crate::mini_quipu_refusal::Refusal::WrongOwner,
                 "not a mini-Quipu: store_id survives a file copy, so a copied home file \
                  keeps the home identity and carries no minted identity",
             ));
         }
         if own != entry.store_id || store.log_epoch()? != entry.log_epoch {
-            return Err(invalid(
+            return Err(classified(
+                crate::mini_quipu_refusal::Refusal::WrongOwner,
                 "the file's identity or epoch differs from the registry entry",
             ));
         }
@@ -385,9 +412,8 @@ impl MiniQuipu {
         actor: Option<&str>,
     ) -> Result<i64> {
         if super::retire::fenced(&self.store)?.is_some() {
-            return Err(Error::PolicyDenied(
-                "mini-quipu write refused (retired-writer-fenced): the fork is retired".into(),
-            ));
+            return Err(crate::mini_quipu_refusal::Refusal::RetiredFence
+                .error("mini-quipu write refused (retired-writer-fenced): the fork is retired"));
         }
         if self.entry.references.iter().any(|r| r.iri == graph) {
             return Err(refused(
@@ -396,7 +422,8 @@ impl MiniQuipu {
             ));
         }
         if !self.entry.writable.iter().any(|w| w == graph) {
-            return Err(invalid(
+            return Err(classified(
+                crate::mini_quipu_refusal::Refusal::MembershipMismatch,
                 "the graph is not a writable member of this mini-Quipu",
             ));
         }
@@ -415,9 +442,8 @@ impl MiniQuipu {
         actor: Option<&str>,
     ) -> Result<i64> {
         if super::retire::fenced(&self.store)?.is_some() {
-            return Err(Error::PolicyDenied(
-                "mini-quipu write refused (retired-writer-fenced): the fork is retired".into(),
-            ));
+            return Err(crate::mini_quipu_refusal::Refusal::RetiredFence
+                .error("mini-quipu write refused (retired-writer-fenced): the fork is retired"));
         }
         let mut batches = Vec::with_capacity(parts.len());
         for (graph, _) in parts {
@@ -430,7 +456,8 @@ impl MiniQuipu {
         }
         for (graph, _) in parts {
             if !self.entry.writable.iter().any(|w| w == graph) {
-                return Err(invalid(
+                return Err(classified(
+                    crate::mini_quipu_refusal::Refusal::MembershipMismatch,
                     "the graph is not a writable member of this mini-Quipu",
                 ));
             }
@@ -439,9 +466,12 @@ impl MiniQuipu {
             let g = if *graph == ROOT_GRAPH_IRI {
                 0
             } else {
-                self.store
-                    .committed_graph_id(graph)?
-                    .ok_or_else(|| invalid("unknown writable member graph"))?
+                self.store.committed_graph_id(graph)?.ok_or_else(|| {
+                    classified(
+                        crate::mini_quipu_refusal::Refusal::MembershipMismatch,
+                        "unknown writable member graph",
+                    )
+                })?
             };
             batches.push((g, datums.clone()));
         }
