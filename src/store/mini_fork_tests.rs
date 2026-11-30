@@ -23,6 +23,15 @@ pub(super) struct Home {
     pub(super) legacy_id: String,
 }
 
+/// Disposable owner namespace; do not inherit a group-writable process umask.
+pub(crate) fn private_dir() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
+
 fn adopted(root: &Path, file: &str, graphs: &[&str]) -> Store {
     let path = root.join(file);
     {
@@ -47,7 +56,7 @@ fn route(graph: &str, file: &str, store: &Store, generation: u64) -> Route {
 }
 
 pub(super) fn home() -> Home {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let root = dir.path();
     let store = adopted(root, "application.db", &[DATA, PROV]);
     let mut legacy = adopted(root, "legacy.db", &[LEG]);

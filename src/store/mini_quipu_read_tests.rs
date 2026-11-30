@@ -18,7 +18,7 @@ fn snapshot(dir: &Path) -> BTreeMap<std::ffi::OsString, Vec<u8>> {
 
 #[test]
 fn missing_and_nonregular_paths_create_nothing() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (_home, mq, _) = pinned_legacy(dir.path());
     let entry = mq.entry().clone();
     drop(mq);
@@ -30,7 +30,7 @@ fn missing_and_nonregular_paths_create_nothing() {
 
 #[test]
 fn reads_and_write_refusals_preserve_files_and_sidecars() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (_home, mq, path) = pinned_legacy(dir.path());
     let entry = mq.entry().clone();
     let head = mq.head().unwrap();
@@ -62,7 +62,7 @@ fn reads_and_write_refusals_preserve_files_and_sidecars() {
 
 #[test]
 fn foreign_identity_epoch_and_registry_refuse() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (_home, mq, path) = pinned_legacy(dir.path());
     let entry = mq.entry().clone();
     drop(mq);
@@ -82,7 +82,7 @@ fn foreign_identity_epoch_and_registry_refuse() {
 #[cfg(unix)]
 #[test]
 fn symlinks_refuse_without_changes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (_home, mq, path) = pinned_legacy(dir.path());
     let entry = mq.entry().clone();
     drop(mq);
@@ -96,7 +96,7 @@ fn symlinks_refuse_without_changes() {
 #[cfg(unix)]
 #[test]
 fn replacement_symlink_between_admission_and_open_refuses() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (_home, mq, path) = pinned_legacy(dir.path());
     drop(mq);
     let target = dir.path().join("target.db");
@@ -117,7 +117,7 @@ fn replacement_symlink_between_admission_and_open_refuses() {
 
 #[test]
 fn wal_appearing_between_admission_and_open_refuses_without_sidecars() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (_home, mq, path) = pinned_legacy(dir.path());
     drop(mq);
     let before = std::fs::read(&path).unwrap();
@@ -136,7 +136,7 @@ fn wal_appearing_between_admission_and_open_refuses_without_sidecars() {
 
 #[test]
 fn old_schema_and_live_wal_refuse_without_changes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (_home, mq, path) = pinned_legacy(dir.path());
     let entry = mq.entry().clone();
     let before = snapshot(dir.path());

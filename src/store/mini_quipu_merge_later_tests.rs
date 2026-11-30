@@ -65,7 +65,7 @@ fn decided<'a>(res: &'a ForkResolutions) -> MergeRequest<'a> {
 /// with the original transaction ids.
 #[test]
 fn later_r1_a_decided_conflict_merge_writes_and_retries_as_already_applied() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let res = ForkResolutions::from([(key(&p, "urn:x", ONE), vec![Value::Str("c".into())])]);
     let first = merged(&mut p, &decided(&res));
@@ -85,7 +85,7 @@ fn later_r1_a_decided_conflict_merge_writes_and_retries_as_already_applied() {
 /// R2: a home-only change made after the fork survives a later merge.
 #[test]
 fn later_r2_a_second_merge_keeps_a_home_only_change() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (x, y) = ("urn:x", "urn:y");
     let mut p = pair(
         dir.path(),
@@ -108,7 +108,7 @@ fn later_r2_a_second_merge_keeps_a_home_only_change() {
 /// R3: a decision survives a later merge that left its slot unchanged.
 #[test]
 fn later_r3_a_second_merge_keeps_a_decision_the_mini_did_not_revisit() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let res = ForkResolutions::from([(key(&p, "urn:x", ONE), vec![Value::Str("b".into())])]);
     merged(&mut p, &decided(&res));
@@ -126,7 +126,7 @@ fn later_r3_a_second_merge_keeps_a_decision_the_mini_did_not_revisit() {
 /// silently as a one-sided change.
 #[test]
 fn later_r4_a_mini_change_on_a_decided_slot_conflicts() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let res = ForkResolutions::from([(key(&p, "urn:x", ONE), vec![Value::Str("b".into())])]);
     merged(&mut p, &decided(&res));
@@ -152,7 +152,7 @@ fn partial() -> MergeRequest<'static> {
 /// R5: a new incoming refuses while an earlier merge still holds a slot.
 #[test]
 fn later_r5_a_new_incoming_with_a_held_remainder_refuses() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let first = merged(&mut p, &partial());
     assert_eq!(first.held, 1, "{first:?}");
@@ -173,7 +173,7 @@ fn later_r5_a_new_incoming_with_a_held_remainder_refuses() {
 /// one; it writes only the held slot and its retry is a no-op.
 #[test]
 fn later_r6_a_remainder_names_the_earlier_merge_and_writes_only_the_held_slot() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let first = merged(&mut p, &partial());
     assert_eq!(values(&p.home.legacy, "urn:y", ONE), ["y1"]);
@@ -233,7 +233,7 @@ fn later_r6_a_remainder_names_the_earlier_merge_and_writes_only_the_held_slot() 
 /// was rewritten, writing nothing.
 #[test]
 fn later_r7_a_rewritten_mini_history_refuses_base_mismatch() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = c1a(dir.path());
     merged(&mut p, &request());
     mini_write(&mut p, &[a("urn:z", ONE, "mini", TT)]);
@@ -259,7 +259,7 @@ fn later_r7_a_rewritten_mini_history_refuses_base_mismatch() {
 /// `second-merge` instead of planning on it, writing nothing.
 #[test]
 fn later_r8_an_m3_era_entry_refuses_second_merge() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = c1a(dir.path());
     merged(&mut p, &request());
     tamper(&p, |e| e.last_merge = None);
@@ -300,7 +300,7 @@ fn held_on_a_mini_base(dir: &Path) -> (Pair, MergeReceipt) {
 /// between the partial merge and its remainder refuses `base-mismatch`.
 #[test]
 fn later_r9_a_remainder_on_a_rewritten_mini_base_refuses_base_mismatch() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (mut p, _) = held_on_a_mini_base(dir.path());
     let forged = p
         .mini
@@ -337,7 +337,7 @@ fn later_r9_a_remainder_on_a_rewritten_mini_base_refuses_base_mismatch() {
 /// be read refuses `base-unavailable`, writing nothing.
 #[test]
 fn later_r10_an_unreadable_mini_base_refuses_base_unavailable() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = c1a(dir.path());
     merged(&mut p, &request());
     mini_write(&mut p, &[a("urn:z", ONE, "mini", TT)]);
@@ -415,7 +415,7 @@ fn leg_values(store: &Store, g: i64, s: &str) -> Vec<String> {
 /// home-only change in the non-ROOT member and applies the mini's new value.
 #[test]
 fn later_r11_a_multi_member_later_merge_keeps_home_only_changes_in_each_member() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (mut p, home_leg, _) = multi_pair(dir.path());
     leg_write(&mut p, &[a("urn:n", ONE, "first", TT)]);
     mini_write(&mut p, &[r("urn:x", ONE, "a"), a("urn:x", ONE, "c", TT)]);
@@ -452,7 +452,7 @@ fn later_r11_a_multi_member_later_merge_keeps_home_only_changes_in_each_member()
 /// remainder that writes no transaction at all.)
 #[test]
 fn later_r12_a_remainder_decided_to_ours_clears_the_hold() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let first = merged(&mut p, &partial());
     assert_eq!(first.held, 1, "{first:?}");
@@ -485,7 +485,7 @@ fn later_r12_a_remainder_decided_to_ours_clears_the_hold() {
 /// `remainder-pending` forever.
 #[test]
 fn later_r13_a_remainder_that_writes_nothing_releases_the_hold() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let first = merged(&mut p, &partial());
     assert_eq!(first.held, 1, "{first:?}");
@@ -545,7 +545,7 @@ fn m5_retire(
 
 #[test]
 fn m5_final_retirement_refuses_held_slots_before_fencing_or_registry_writes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let first = merged(&mut p, &partial());
     assert_eq!(first.held, 1);
@@ -582,7 +582,7 @@ fn m5_final_retirement_refuses_held_slots_before_fencing_or_registry_writes() {
 
 #[test]
 fn m5_final_retirement_accepts_the_same_head_after_resolving_held_slots() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let first = merged(&mut p, &partial());
     assert_eq!(first.held, 1);
@@ -598,7 +598,7 @@ fn m5_final_retirement_accepts_the_same_head_after_resolving_held_slots() {
 
 #[test]
 fn m5_abandonment_explicitly_retires_a_fork_with_held_slots() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut p = conflict_pair(dir.path());
     let first = merged(&mut p, &partial());
     assert_eq!(first.held, 1);

@@ -3,6 +3,15 @@ use thiserror::Error;
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// A native mini lifecycle refusal, retaining its typed reason for adapters.
+    #[cfg(unix)]
+    #[error("{message}")]
+    MiniQuipuRefused {
+        /// The native reason, without diagnostic string parsing.
+        reason: crate::mini_quipu_refusal::Refusal,
+        /// Existing diagnostic, retained for human readers.
+        message: String,
+    },
     #[error("conditional write revision conflict")]
     ConditionalWriteConflict,
     #[error("sqlite error: {0}")]

@@ -366,3 +366,43 @@ semantics are authorized to fill them. Request one review round from each
 and record their replies on `aegis-z15f`. Stop at the green docs PR; do not
 merge, implement, activate, deploy or release. Phase 2 starts separately after
 the contract is accepted, including agreement on the unresolved wire seams.
+
+## Native adapter seam (phase 2 prerequisite)
+
+The CLI is still unimplemented. The following library seam supports its
+implementation without changing merge planning, admission order or retirement:
+
+- `Error::mini_quipu_refusal()` returns a typed
+  `mini_quipu_refusal::Refusal` for named fork, local, merge and retirement
+  refusals. Unclassified errors remain unclassified; a caller must not infer
+  a zero-write guarantee by parsing an error message.
+- `mini_fork::merge::receipt::ReceiptKey::new(cursor, request)` freezes the
+  existing native retry key before submitting a merge. Its fields come from
+  the identity-qualified incoming cursor, fork name, mode, decisions hash
+  and resolutions digest. Merge and read lookup use the same key builder
+  and SQL predicate; neither reader computes a merge ID.
+- `GraphSetOwner::lookup_mini_receipt` and explicit
+  `lookup_on_legacy(catalog, home, key)` reconcile that key using a read
+  snapshot and native receipt/history verification. They work after retirement
+  without the mini file. `None` is UNKNOWN, never permission to resend. A
+  changed mode, decisions digest, fork or incoming identity is a different
+  key. Q5 no longer requires a caller to guess the ID or rerun merge just
+  to discover whether it committed. The CLI wire encoding remains separate.
+- `materialize_mini_quipu_confined(spec, directory, filename)` and explicit
+  `materialize_confined_on_legacy` accept one filename under an existing,
+  canonical owner-only directory. Creation is exclusive and no-follow; a
+  destination or known sidecar already present refuses before registration.
+  The opened SQLite file is identity-checked before initialization. The
+  directory is trusted owner configuration, not a sandbox against a hostile
+  process with the same privileged owner. No remote path is accepted.
+- Failed creation checks removal of the candidate and known sidecars,
+  including its writer lease. A replaced candidate is retained and reported
+  as `CleanupUnknown`. A failure after registration also reports UNKNOWN,
+  even when file removal and registry forgetting succeed: those actions do
+  not prove the home schema is byte-for-byte or logically rolled back.
+
+Disposable controls cover identity and mode mismatches, lost replies,
+read-only lookup, history tampering, retirement without the mini file,
+existing sidecars, exclusive-create races, replacement before initialization
+and cleanup uncertainty. The native lifecycle and renamed-graph controls
+remain the behavioral oracle; this seam does not claim CLI acceptance.
