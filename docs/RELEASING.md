@@ -80,6 +80,13 @@ If the producer is unavailable, this job fails with "Trusted repository share
 missing". It is a separate job, so crates.io and the MCP Registry are no longer
 skipped because of it (they were for 0.16.4 and 0.16.5).
 
+Before publishing, the producer executes every declared repository competency
+query from the pendant's own imported registry. Each must return a nonempty,
+complete result; an empty answer or missing query stops publication. Subject
+filters are checked against the public entity minter so a namespace change
+cannot silently ship unusable questions. Run `just docs competency-test` for
+the RDF positive and refusal controls.
+
 The producer serves only the **latest** release. A release superseded before the
 producer recovers never gets a share from its schedule. 0.16.4 is in that state.
 

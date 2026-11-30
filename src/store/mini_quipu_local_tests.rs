@@ -568,3 +568,5 @@ fn multi_graph_ambiguous_claims_and_unknown_members_write_nothing() {
     );
     assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
 }
+#[path = "mini_quipu_read_tests.rs"]
+mod read_only;

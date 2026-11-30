@@ -6,6 +6,7 @@ Only the verified share directory leaves this function.
 """
 
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -16,6 +17,12 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+
+_competency_spec = importlib.util.spec_from_file_location(
+    "repository_competency", Path(__file__).with_name("repository_competency.py")
+)
+repository_competency = importlib.util.module_from_spec(_competency_spec)
+_competency_spec.loader.exec_module(repository_competency)
 
 
 # Used by the producer and its native five-document integration probe.
@@ -686,7 +693,8 @@ def build(revision, source, tooling, binary, bobbin, output):
         ]
     )
     run([binary, "knot", knowledge, "--db", database])
-    register_queries(binary, database, json.loads(queries.read_text()))
+    definitions = repository_competency.definitions(queries, public_name)
+    register_queries(binary, database, definitions)
     query = (source / "queries/repository-share-quipu.rq").read_text()
     stage = private / "share"
     native = native_alignments(binary, private)
@@ -734,6 +742,10 @@ def build(revision, source, tooling, binary, bobbin, output):
         "QUIPU_SHARE_IMPORT_RECEIPT", str(output.with_name(output.name + ".receiver-import-decision.json"))
     ))
     imported = decision_module.import_receiver(run, binary, stage, receiver, receipt, revision)
+    competency_counts = repository_competency.verify_receiver(
+        binary, receiver, definitions, imported.get("queries", {}).get("namespace"), local_mcp
+    )
+    print("repository competency counts " + json.dumps(competency_counts, sort_keys=True), file=sys.stderr)
     verify_agent_references(binary, receiver, (control, *references))
     run(
         [
@@ -751,6 +763,7 @@ def build(revision, source, tooling, binary, bobbin, output):
     return {
         "triples": imported["triples"]["accepted"],
         "positive_file": control,
+        "competency_counts": competency_counts,
         "agent_references": list(references),
     }
 

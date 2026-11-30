@@ -820,3 +820,27 @@ without a truncated query. File failures leave an UNKNOWN partial or empty
 claim; no request is retried. Default-off source deployment does not authorize
 arming: use a separately approved window and flag-off rollback, then read back
 that the flag is off.
+
+### Validate a candidate before restart
+
+Run the exact server executable that will serve the configuration, as the service
+user and from the service working directory:
+
+```bash
+quipu-server --check-config /path/to/candidate.toml
+```
+
+This reads exactly that file, with no project or user configuration fallback.
+It shares the server's strict TOML/profile parsing, memory/process topology,
+session-key and bearer/registry checks. Configured credential registries are read
+under the invoking user's permissions; keep their paths and candidate bytes the
+same as the proposed deployment. Relative paths resolve from the working directory.
+The command accepts no other flags, opens no store, binds no listener, starts no
+workers, and exits nonzero on refusal without printing credential values.
+
+An attest gateway registry requires `attest_http = true`, a compatible primary
+profile and protected, distinct credentials. A registry reference with the HTTP
+flag omitted is refused, just as at normal startup. Passing this check does not
+prove store health, free ports, model availability or successful service startup;
+retain deployment backup, restart observation and rollback. It does not enroll a
+signer, enable the store's attested-write switch, or authorize a deployment.
