@@ -354,6 +354,7 @@ docs cmd="build":
         generate) cargo run --locked --features docgen --bin quipu-docgen ;;
         generated-check) cargo run --locked --features docgen --bin quipu-docgen -- --check ;;
         references-test) python3 scripts/test-repository-knowledge.py ;;
+        competency-test) python3 scripts/test-repository-share-query.py ;;
         *)        echo "Unknown: {{cmd}}. Try: build serve lint fix fmt vale check generate generated-check references-test" ;;
     esac
 
