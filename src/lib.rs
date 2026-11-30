@@ -54,6 +54,9 @@ mod literal_identity;
 /// Bounded native input adapter for the shared logical-store applier.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod logical_io;
+/// Bounded signed outputs for the native logical-store receiver.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod logical_output;
 pub mod mcp;
 pub mod memory_budget;
 pub mod merge3;
