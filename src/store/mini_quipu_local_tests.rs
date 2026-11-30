@@ -402,6 +402,7 @@ fn ordinary_staging_cannot_reuse_an_atomic_graph_transaction() {
     }
 }
 
+#[cfg(feature = "shacl")]
 #[test]
 fn multi_graph_write_has_one_tx_and_merges_with_the_existing_receipt() {
     use super::super::merge::{MergeBack, MergeMode, MergeRequest};
@@ -442,6 +443,30 @@ fn multi_graph_write_has_one_tx_and_merges_with_the_existing_receipt() {
     assert_eq!(receipt.rows.len(), 2);
     assert!(matches!(home.owner.merge_mini_quipu(&path, &req).unwrap(),
         MergeBack::AlreadyApplied(again) if again == receipt));
+}
+
+#[cfg(not(feature = "shacl"))]
+#[test]
+fn multi_graph_write_has_one_tx_requires_shacl_for_loaded_shapes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, mut mq, _path) = two_graph_mini(dir.path());
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    let home_before = footprint(&home.owner.owner.writer.owned().unwrap());
+    let batches = parts(&mq);
+    let error = mq
+        .transact_graphs(&batches, LATER, Some("agent"))
+        .unwrap_err();
+    assert!(matches!(error, Error::CannotVerify(message)
+        if message == "write SHACL requires the shacl feature"));
+    // Refusal must leave both owners unchanged and cannot create a receipt.
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    let store = home.owner.owner.writer.owned().unwrap();
+    assert_eq!(footprint(&store), home_before);
+    assert!(
+        super::super::retire::verify_receipts(&store, "agent-a")
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
