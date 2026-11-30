@@ -57,3 +57,39 @@ tail rollback, exact redelivery and destination-data preservation. A source
 signature or heartbeat alone does not establish freshness. Runtime activation
 requires separately admitted auth, trust, serving configuration, rollback and
 routing; source checks do not grant any of those.
+
+## Native staged-input receiver
+
+`logical_io` now connects bounded native input to the same shared applier.
+The `logical-receiver` example is an explicit local receiver for privately
+staged artifacts. It does not open a network listener or use a default database.
+Build the example with the native build's normal feature and resource gates.
+Its arguments are:
+
+```text
+logical-receiver bootstrap DB ADMISSION SPOOL MANIFEST SIGNATURE_JSON MAX_BYTES
+logical-receiver tail DB ADMISSION REVISIONS_JSONL
+```
+
+The admission JSON carries `public_key_hex`, `source` (`store_id`, `log_epoch`),
+`journal_generation`, `catalog_digest` and `manifest_sha256`. Obtain these
+through the independently admitted channel; never generate admission by trusting
+the received manifest or a key in the artifact directory. The signature file is
+a JSON string. Tail input is newline-delimited JSON, each record containing
+`revision` and `signature`, with the existing logical revision wire values.
+Inputs must be regular files and final path symlinks are refused. The receiver
+takes the native database writer lock and uses the existing signed bootstrap
+and tail methods. Every record is bounded before JSON decoding, and bootstrap
+requires an explicit total byte ceiling before application. Truncation, excess
+bytes, corrupt spool and signature failures use the applier's rollback path.
+Tail revisions commit individually; an error after earlier valid revisions
+retains those committed revisions, so retries resume from the reported/persisted
+composite cursor. EOF is not a caught-up or freshness proof. Output always says
+`ready: false`.
+
+This is a native receiver integration, not the full HA transport. Authenticated
+source publication, automatic fetching/tailing, independent cut admission,
+full-store freshness challenges, composed-provider/search/read-policy closure,
+read-your-writes on the serving snapshot, runtime resource qualification and
+routing are still required. The fact-only `follow` command and generic
+`/replica/ready` are unchanged and cannot substitute for these contracts.

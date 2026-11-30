@@ -78,6 +78,12 @@ name = "quipu-shacl-conformance"
 path = "src/bin/quipu_shacl_conformance.rs"
 required-features = ["dev-tools"]
 
+# Run the native receiver controls in the ordinary cargo test matrix.
+[[example]]
+name = "logical-receiver"
+path = "examples/logical-receiver.rs"
+test = true
+
 # The example calls `quipu::validate_shapes`, which is gated behind `shacl`.
 # `cargo test` builds examples, so without this the `--no-default-features` CI
 # job failed to compile an example that can never work in that configuration.
