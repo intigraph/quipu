@@ -1417,14 +1417,32 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: extractions/setup-just@v2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install pinned RDF test parser
         run: python3 -m pip install rdflib==7.6.0
+      - name: Download checksum-verified native competency engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=quipu-ai-v0.19.7
+          NAME="quipu-${TAG}-x86_64-unknown-linux-gnu"
+          DEST="$RUNNER_TEMP/competency-engine"
+          mkdir -p "$DEST"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$DEST" \
+            --pattern "$NAME.tar.gz" --pattern "$NAME.tar.gz.sha256"
+          (cd "$DEST" && sha256sum --check "$NAME.tar.gz.sha256")
+          tar -C "$DEST" -xzf "$DEST/$NAME.tar.gz"
+          test -x "$DEST/$NAME/qp"
+          "$DEST/$NAME/qp" --version
+          echo "QUIPU_COMPETENCY_BIN=$DEST/$NAME/qp" >> "$GITHUB_ENV"
+      - name: Test native registry competency and empty-result refusal
+        run: QUIPU_TEST_BIN="${QUIPU_COMPETENCY_BIN:?native engine download required}" just docs competency-test
       - name: Test copied pointer and publication boundaries
         run: |
-          python3 scripts/test-repository-share-query.py
           python3 scripts/test-repository-knowledge.py
           python3 scripts/test-repository-share-publication.py
           python3 scripts/test-receiver-decision.py
