@@ -22,6 +22,9 @@ use serde::{Deserialize, Serialize};
 use super::{MiniForkEntry, MiniForkRequest, invalid, member_journal};
 use crate::{Error, Result, Store, changeset::Statement, schema::ROOT_GRAPH_IRI, store::Datum};
 
+#[path = "mini_quipu_read.rs"]
+pub(crate) mod read;
+
 const PINNED_SHAPES: &str = "mini-quipu-pinned-home-shapes";
 const IDENTITY: &str = "CREATE TABLE IF NOT EXISTS mini_quipu_identity (
     id       INTEGER PRIMARY KEY CHECK (id = 1),

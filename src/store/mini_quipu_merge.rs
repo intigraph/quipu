@@ -133,7 +133,7 @@ impl MergeRefusal {
     }
 }
 
-fn refused(reason: MergeRefusal, detail: &str) -> Error {
+pub(super) fn refused(reason: MergeRefusal, detail: &str) -> Error {
     Error::InvalidValue(format!(
         "mini-Quipu merge refused ({}): {detail}; nothing was written",
         reason.code()
