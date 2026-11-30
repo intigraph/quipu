@@ -337,7 +337,50 @@ ro_handler!(search_facts, quipu::tool_search_facts);
 // vector search; its only compute is embedding the QUERY text (one short name,
 // tens of ms — not the episode-embed class), and it commits nothing. The
 // read-only claim is asserted by test, not just this comment.
-ro_handler!(resolve_probe, quipu::tool_resolve_entity);
+#[cfg(test)]
+tokio::task_local! { pub(crate) static PRIVATE_RESOLVE_TRACE: quipu::resolve_trace::Trace; }
+
+pub(crate) async fn resolve_probe(
+    State(s): State<SharedStore>,
+    axum::Json(i): axum::Json<JsonValue>,
+) -> Result<axum::Json<JsonValue>, AppError> {
+    #[cfg(test)]
+    let trace = PRIVATE_RESOLVE_TRACE.try_with(Clone::clone).ok();
+    #[cfg(not(test))]
+    let trace: Option<quipu::resolve_trace::Trace> = None;
+    if let Some(trace) = trace {
+        let start = std::time::Instant::now();
+        let stamp = std::sync::Arc::new(std::sync::OnceLock::new());
+        let stamp_in = stamp.clone();
+        super::admission::query_blocking(false, Some(stamp), move || {
+            let entered = std::time::Instant::now();
+            if let Some(granted) = stamp_in.get() {
+                trace.record("permit_wait", granted.duration_since(start));
+                trace.record("blocking_queue", entered.duration_since(*granted));
+            }
+            trace.scope(|| {
+                let store = s.read();
+                let out = quipu::tool_resolve_entity(&store, &i)?;
+                let _timer = quipu::resolve_trace::phase("annotation");
+                Ok(axum::Json(super::input_fields::annotate(
+                    "quipu::tool_resolve_entity",
+                    &i,
+                    out,
+                )))
+            })
+        })
+        .await
+    } else {
+        read_blocking(move || {
+            Ok(axum::Json(super::input_fields::annotate(
+                "quipu::tool_resolve_entity",
+                &i,
+                quipu::tool_resolve_entity(&s.read(), &i)?,
+            )))
+        })
+        .await
+    }
+}
 ro_handler!(
     graphiti_search_nodes,
     quipu::mcp::graphiti::tool_search_nodes

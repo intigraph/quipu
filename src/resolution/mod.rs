@@ -139,7 +139,9 @@ pub fn resolve_entity(
     threshold: f64,
     top_k: usize,
 ) -> Result<ResolutionResult> {
+    let timer = crate::resolve_trace::phase("label_acquisition");
     let index = LabelIndex::build(store)?;
+    drop(timer);
     resolve_one(store, &index, name, properties, threshold, top_k, &[])
 }
 
@@ -161,8 +163,12 @@ fn resolve_one(
     crate::time::check_request_deadline()?;
     let text = build_resolution_text(name, properties);
 
+    let timer = crate::resolve_trace::phase("embedding");
     let embedding = store.embed_query(&text)?;
+    crate::resolve_trace::provider(embedding.is_some());
+    drop(timer);
     crate::time::check_request_deadline()?;
+    let timer = crate::resolve_trace::phase("vector_search");
     let matches = match embedding {
         // Oversample to allow room after threshold filtering.
         Some(embedding) => Some(
@@ -172,6 +178,7 @@ fn resolve_one(
         ),
         None => None,
     };
+    drop(timer);
     resolve_with_matches(
         store,
         index,
@@ -241,8 +248,12 @@ pub(crate) fn resolve_with_matches(
 
     // Phase 2: Canonical name matching (Jaro-Winkler), over the whole
     // composition rather than the local store alone.
+    let timer = crate::resolve_trace::phase("lexical_candidates");
     candidates.extend(index.candidates(name, threshold)?);
+    drop(timer);
+    let timer = crate::resolve_trace::phase("selection");
     let candidates = selection::select(store, candidates, excluded, top_k, selection::Ties::Iri)?;
+    drop(timer);
 
     Ok(ResolutionResult {
         has_matches: !candidates.is_empty(),

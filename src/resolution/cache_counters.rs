@@ -87,6 +87,9 @@ fn bump<T: PartialEq>(table: &[(T, &str)], counts: &[AtomicU64], which: &T) {
 }
 
 pub(crate) fn lookup(which: Lookup) {
+    if let Some((_, name)) = LOOKUPS.iter().find(|(kind, _)| *kind == which) {
+        crate::resolve_trace::cache(name);
+    }
     bump(&LOOKUPS, &LOOKUP_COUNTS, &which);
 }
 
