@@ -57,15 +57,78 @@ All from Stiwi, 2026-11-29 and 2026-11-30.
 6. Pendants carry commands as well as competency questions, exposed
    automatically as tooling.
 7. Signatures follow W3C Verifiable Credential Data Integrity.
+8. Every stage names its target use cases. The first is open source
+   maintainers coordinating groups of agents; the Alpha Centauri community and
+   a single person in a business role are also targets (section 2).
 
-## 2. Four primitives
+## 2. Who it is for
+
+Every stage names the people it is for, in the same five lines: who, the job,
+what they do today, what they use, and how we would know it worked.
+
+### 2.1 Open source maintainers coordinating agents (first target)
+
+- **Who.** A maintainer or small team running several coding agents across one
+  or more repositories.
+- **Job.** Issue standing rules, hand out work, let agents spread out and
+  implement, bring the results back together, and keep every decision findable.
+- **Today.** Instruction files per harness, issue trackers and chat threads.
+  Each agent's memory is private and is lost with its session.
+- **Uses.** Directives, decisions and work items as typed records; a fork per
+  agent holding only what its task needs; proposals checked against the
+  project's shapes; composing the pendants of upstream projects.
+- **Worked when.** An agent that has never seen the project answers "what did
+  this project decide about X, and who decided" from its store, and two agents'
+  results merge with any conflict returned as a decision for a person.
+- **Stage.** January to May on our own stack; June to August on Hub over GitHub.
+
+### 2.2 The Alpha Centauri community (first non-coding target, public)
+
+- **Who.** Players and modders of Sid Meier's Alpha Centauri who keep a mod's
+  rules: factions, technologies, units and balance changes.
+- **Job.** Agree on what a mod's rules are and why, propose balance changes,
+  and keep variants that can still take changes from the base.
+- **Today.** Forum threads, chat servers, wikis and rule files edited by hand.
+- **Uses.** A public store per mod; shapes that state what a valid faction or
+  unit is; proposals with a fact-level diff and a recorded reason; a fork per
+  variant; composing a base-rules store with a mod; questions from a chat app
+  such as "what changed for this faction in this mod".
+- **Worked when.** One modder's balance change is reviewed and merged by
+  another with the reason kept, and a variant pulls a base change without
+  losing its own.
+- **Stage.** June to August, once public stores exist. Stores hold facts about
+  rules, not game assets or text.
+
+### 2.3 A person in a business role (single user, no agent platform)
+
+- **Who.** Someone who finds leads or manages relationships and has to
+  remember people, organisations and deals at several levels: product, business
+  unit, account.
+- **Job.** Know who is who, what was said and what comes next, and plan the
+  week from it.
+- **Today.** A CRM whose fields do not fit, notes, spreadsheets and memory.
+- **Uses.** The chat connector and one private store on their own machine,
+  installed as a domain kit: people, organisations, deals, levels and next
+  steps, with commands such as "record a conversation" and questions such as
+  "who do I know at this company at the platform level". No crew, no work-item
+  routing and no proposals from others.
+- **Worked when.** From a phone they record a conversation in one sentence and
+  later get an answer that joins person, organisation, deal and level.
+- **Stage.** March to May as a local private store with the connector. This
+  is the pattern of Camayoc's private `job` interface: a local store with no
+  central server. Hosting on the Hub waits on private stores.
+
+Candidates, not yet targets: standards and vocabulary groups, research
+evidence maps, genealogy, investigations, compliance evidence.
+
+## 3. Four primitives
 
 In the holon terms the roadmap uses: a store is a holon with its own writer and
 rules; a pendant is the projection it shows outsiders; composing stores is
 composing holons; a proposal is a result going back through one boundary, where
 that store's shapes are checked.
 
-### 2.1 Identity
+### 3.1 Identity
 
 - The Hub is the OAuth authorization server for chat-app connectors. Stage 1
   delegates login to GitHub.
@@ -77,7 +140,7 @@ that store's shapes are checked.
 - A decision that does not come from operator text (an agent, an API client, a
   scheduled job) waits for a passkey assertion.
 
-### 2.2 Stores
+### 3.2 Stores
 
 - A store is a pendant in a Git repository, addressed as `owner/store`.
 - Directory convention:
@@ -96,9 +159,9 @@ my-repo/
   by the manifest in the way `queries.ttl` is.
 - Public entity names follow the released-pendant rule,
   `https://w3id.org/intigraph/<repository>/id/…`. A namespace for user stores
-  that survives a rename is open (section 7).
+  that survives a rename is open (section 8).
 
-### 2.3 Proposals
+### 3.3 Proposals
 
 - Nobody writes to a published store directly. A change is a parent-bound
   delta, checked against the store's shapes, reviewed and merged.
@@ -111,7 +174,7 @@ my-repo/
 - The proposal record (author, base, delta, checks, review, status) is Quipu
   data.
 
-### 2.4 Composition
+### 3.4 Composition
 
 - A store composes others through pointers. Each composed store keeps its facts
   in its own named graph, so every fact has an owning store.
@@ -126,7 +189,7 @@ my-repo/
   that spans home owners (X4). A change touching three stores is three
   proposals that are accepted or rejected independently.
 
-## 3. Commands and questions as tools
+## 4. Commands and questions as tools
 
 Chat apps do not reliably refresh a connector's tool list, and directory review
 approves a fixed tool set. So the connector exposes a small stable set and
@@ -143,7 +206,7 @@ routes by pendant contents at call time:
 Every tool carries a title and a read-only or write annotation. Adding a
 command to a pendant makes it available with no reconnect.
 
-## 4. Standards
+## 5. Standards
 
 | Purpose | Standard | State in Quipu |
 |---|---|---|
@@ -172,9 +235,10 @@ Prior art studied: TerminusDB (versioned graph with push and pull; see
 (a metadata registry that points at files hosted elsewhere), and OBO Foundry
 (ontologies kept in GitHub repositories with pull requests and checks).
 
-## 5. Screens
+## 6. Screens
 
-The web interface has seven screens. Rendered mock-ups accompany this note.
+The web interface has seven screens, and two more show the other target use
+cases. Rendered mock-ups accompany this note.
 
 1. **Store home.** Tabs for store, proposals, shapes, questions, commands,
    composed stores and history. The four pendant files with counts, the trust
@@ -191,8 +255,12 @@ The web interface has seven screens. Rendered mock-ups accompany this note.
    connector sees it.
 7. **Routed change.** One edit shown as its per-store proposals and their
    separate states.
+8. **A mod community's proposal.** A balance change with its reason, shape
+   checks against the base rules, and a required review.
+9. **One person, people and deals.** A phone chat that records a conversation
+   and answers a question joining person, organisation, deal and level.
 
-## 6. 2027, aligned with the roadmap
+## 7. 2027, aligned with the roadmap
 
 | When | Hub milestone | Roadmap item it rests on |
 |---|---|---|
@@ -205,7 +273,7 @@ The web interface has seven screens. Rendered mock-ups accompany this note.
 A Tambo domain kit (an interface, its shapes, its stored queries, a policy
 template and a pendant) is the installable form of a Hub store.
 
-## 7. Open
+## 8. Open
 
 1. An IRI namespace for user stores that survives a rename.
 2. Private stores. Export scrubs `host` and `session` declarations; there is no
