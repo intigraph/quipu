@@ -51,6 +51,9 @@ pub mod lattice_fold;
 pub mod lattice_kind;
 pub mod lexical;
 mod literal_identity;
+/// Bounded native input adapter for the shared logical-store applier.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod logical_io;
 pub mod mcp;
 pub mod memory_budget;
 pub mod merge3;
