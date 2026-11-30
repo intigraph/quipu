@@ -22,7 +22,8 @@ refusals. Diagnostics go to stderr. No progress text appears on stdout.
 Unknown flags and duplicate singleton flags fail before opening a store.
 Human help is store-free and uses the normal CLI help format. Owner, name
 and filename components use 1–128 ASCII letters, digits, `.`, `_` or `-`,
-excluding `.` and `..`.
+excluding `.` and any consecutive dots (`..`). NAME must not end in a dot,
+so appending the default `.db` suffix preserves native confinement.
 
 Every invocation requires `--owner OWNER` and `--name NAME`. OWNER is an
 opaque key in an owner-controlled local configuration, not an actor assertion
@@ -36,7 +37,7 @@ writer data never becomes home authority.
 The optional `--mini FILE` is a single relative filename under that owner's
 mini directory; default `NAME.db`. The derived default may be up to 131 bytes:
 a valid 128-byte NAME plus `.db`. NAME and explicit FILE must exclude separators,
-`.` and `..`; absolute paths, URI schemes, symlinks and nonregular files are
+`.` and any consecutive dots; NAME must not end in a dot. Absolute paths, URI schemes, symlinks and nonregular files are
 refused. Directory handles and no-follow/exclusive creation must prevent
 check/open races, including sidecars. Existing files are never overwritten.
 The local owner configuration is not an argument supplied by a remote seat.

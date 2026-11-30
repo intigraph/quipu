@@ -151,3 +151,24 @@ fn typed_reasons_do_not_parse_arbitrary_diagnostics() {
         75
     );
 }
+
+#[test]
+fn dotted_components_match_native_filename_confinement() {
+    for (name, valid) in [("a.b", true), ("seat.", false), ("a..b", false)] {
+        for command in ["status", "receipt --merge-id exact-receipt"] {
+            assert_eq!(
+                args::Args::parse(&argv(&format!("{command} --owner local --name {name}"))).is_ok(),
+                valid,
+            );
+        }
+    }
+    for (file, valid) in [("a.b.db", true), ("a..b.db", false)] {
+        assert_eq!(
+            args::Args::parse(&argv(&format!(
+                "status --owner local --name seat --mini {file}"
+            )))
+            .is_ok(),
+            valid,
+        );
+    }
+}

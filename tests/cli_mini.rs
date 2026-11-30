@@ -68,10 +68,13 @@ impl Fixture {
         }
     }
     fn call(&self, args: &[&str]) -> (i32, Value) {
+        self.call_named(args, "seat")
+    }
+    fn call_named(&self, args: &[&str], name: &str) -> (i32, Value) {
         let result = Command::new(env!("CARGO_BIN_EXE_quipu"))
             .arg("mini")
             .args(args)
-            .args(["--owner", "local", "--name", "seat"])
+            .args(["--owner", "local", "--name", name])
             .env("QUIPU_MINI_OWNERS", self.root.path().join("owners.json"))
             .current_dir(self.root.path())
             .output()
@@ -345,4 +348,38 @@ fn logical_snapshot_detects_dictionary_and_registry_only_changes() {
     .unwrap();
     drop(conn);
     assert_ne!(before, f.snapshot());
+}
+
+#[test]
+fn dotted_creation_components_refuse_before_any_write() {
+    for verb in ["register", "materialize"] {
+        for (name, file) in [("seat.", None), ("a..b", None), ("seat", Some("a..b.db"))] {
+            let f = Fixture::new("urn:dotted-work");
+            let before = f.snapshot();
+            let mut args = vec![verb, "--writable", &f.graph, "--timestamp", TIME];
+            if let Some(file) = file {
+                args.extend(["--mini", file]);
+            }
+            let (code, value) = f.call_named(&args, name);
+            assert_eq!(code, 64, "{verb} {name}: {value}");
+            assert_eq!(value["error"]["code"], "invalid-argv");
+            assert_eq!(value["error"]["writes"], "NONE");
+            assert_eq!(before, f.snapshot(), "{verb} {name} wrote files");
+        }
+        let f = Fixture::new("urn:dotted-work");
+        let (code, value) = f.call_named(
+            &[
+                verb,
+                "--writable",
+                &f.graph,
+                "--timestamp",
+                TIME,
+                "--mini",
+                "a.b.db",
+            ],
+            "a.b",
+        );
+        assert_eq!(code, 0, "{verb}: {value}");
+        assert!(f.root.path().join("minis/a.b.db").is_file());
+    }
 }
