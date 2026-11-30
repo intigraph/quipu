@@ -88,12 +88,27 @@ class CompetencyQueries(unittest.TestCase):
                 binary, database, queries, "pack-fixture", builder.local_mcp)
             self.assertTrue(all(count > 0 for count in counts.values()))
             print("native competency counts:", counts)
-            for query in qualified:
-                builder.register_queries(binary, database, [{**query, "template":
-                    query["template"].replace("WHERE {", "WHERE { FILTER(false)", 1)}])
-                with self.assertRaisesRegex(ValueError, "empty or incomplete"):
-                    repository_competency.verify_receiver(
-                        binary, database, queries, "pack-fixture", builder.local_mcp)
+            for index, query in enumerate(qualified):
+                empty = {**queries[index], "template":
+                         query["template"].replace("WHERE {", "WHERE { FILTER(false)", 1)}
+                self.assertNotEqual(empty["template"], query["template"])
+                builder.register_queries(binary, database, [{**empty, "name": query["name"]}])
+                expected = [*queries]
+                expected[index] = empty
+
+                def checked_mcp(binary, database, calls):
+                    results = builder.local_mcp(binary, database, calls)
+                    self.assertEqual(results[index]["sparql"], empty["template"])
+                    self.assertEqual(results[index]["rows"], [])
+                    self.assertEqual(results[index]["count"], 0)
+                    self.assertIs(results[index]["truncated"], False)
+                    self.assertIsNone(results[index].get("error"))
+                    return results
+
+                with self.subTest(empty=query["name"]):
+                    with self.assertRaisesRegex(ValueError, "empty or incomplete: " + empty["name"]):
+                        repository_competency.verify_receiver(
+                            binary, database, expected, "pack-fixture", checked_mcp)
                 builder.register_queries(binary, database, [query])
 
     def test_builder_loads_helper_from_its_own_release_checkout(self):

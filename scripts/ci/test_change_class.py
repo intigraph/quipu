@@ -94,6 +94,11 @@ class Classify(unittest.TestCase):
         self.assertEqual(self.classes(['tests/a.rs', 'test-fixtures/x.ttl']), ['test'])
         self.assertEqual(self.classes(['wasm/harness/src/lib.rs']), ['wasm'])
 
+    def test_query_registry_alone_requires_native_pendant_controls(self):
+        result = cc.classify(self.cmap, ['docs/knowledge/stored-queries.json'])
+        self.assertIn('ci:repository-pendant-source', result['required'])
+        self.assertNotIn('ci:repository-pendant-source', result['bypassed'])
+
     def test_any_full_path_makes_the_diff_full(self):
         result = cc.classify(self.cmap, ['README.md', 'src/lib.rs'])
         self.assertTrue(result['full'])
