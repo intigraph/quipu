@@ -323,3 +323,86 @@ fn pilot_entry_point_refuses_group_readable_credentials_and_dry_runs() {
     assert_eq!(report["mode"], "executed");
     assert_eq!(report["receipt"]["witness_key"], "active/00");
 }
+
+#[test]
+fn admitted_startup_grant_holds_the_lineage_scope_through_commit() {
+    use crate::writer_scope::{WriteGrant, WriteOperation};
+    use std::collections::BTreeSet;
+
+    let f = Fixture::new();
+    let store = Store::open(f.db.to_str().unwrap()).unwrap();
+    store.graph_create("urn:test:startup-grant").unwrap();
+    let grant = WriteGrant {
+        version: 1,
+        id: "startup-grant".into(),
+        principal: "urn:test:startup-producer".into(),
+        credential_id: "startup-producer".into(),
+        instance: store
+            .writer_graph_instance("urn:test:startup-grant")
+            .unwrap(),
+        operations: BTreeSet::from([WriteOperation::Knot]),
+        valid_from: 0,
+        valid_until: crate::time::epoch_secs() + 3600,
+        revision: 1,
+        revoked: false,
+        mint_scope: None,
+    };
+    drop(store);
+    let receipt = enroll_owner(&f.request()).unwrap();
+    let source = VerifySource {
+        profile: PROFILE,
+        witness: ObjectWitness::attach(receipt.store_id, &f.backend),
+    };
+    let store = Store::open_enrolled(
+        f.db.to_str().unwrap(),
+        &EnrolledStartup {
+            inventory: &f.inventory(),
+            witness: &source,
+        },
+    )
+    .unwrap();
+    assert!(
+        store
+            .writer_grant_initialize(&grant, "route-7-owner-4")
+            .unwrap()
+    );
+    assert!(
+        !store
+            .writer_grant_initialize(&grant, "route-7-owner-4")
+            .unwrap()
+    );
+    // The startup helper must release its permit on both success and replay.
+    let mut next = grant.clone();
+    next.revision = 2;
+    assert!(
+        store
+            .writer_grant_initialize(&next, "route-8-owner-5")
+            .unwrap()
+    );
+    let before: String = store
+        .conn
+        .query_row(
+            "SELECT payload FROM writer_grants WHERE id='startup-grant'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    // A revoked admission still refuses; the initializer cannot bypass the
+    // current journal just because its first startup enrollment succeeded.
+    fs::write(&f.journal, "invalid journal").unwrap();
+    next.revision = 3;
+    assert!(
+        store
+            .writer_grant_initialize(&next, "route-9-owner-6")
+            .is_err()
+    );
+    let after: String = store
+        .conn
+        .query_row(
+            "SELECT payload FROM writer_grants WHERE id='startup-grant'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(before, after);
+}
