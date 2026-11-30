@@ -34,7 +34,8 @@ the process's existing authority. `--actor` is deliberately absent: carried
 writer data never becomes home authority.
 
 The optional `--mini FILE` is a single relative filename under that owner's
-mini directory; default `NAME.db`. NAME and FILE must exclude separators,
+mini directory; default `NAME.db`. The derived default may be up to 131 bytes:
+a valid 128-byte NAME plus `.db`. NAME and explicit FILE must exclude separators,
 `.` and `..`; absolute paths, URI schemes, symlinks and nonregular files are
 refused. Directory handles and no-follow/exclusive creation must prevent
 check/open races, including sidecars. Existing files are never overwritten.

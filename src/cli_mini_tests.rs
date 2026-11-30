@@ -6,6 +6,45 @@ fn argv(s: &str) -> Vec<String> {
 }
 
 #[test]
+fn name_boundaries_preserve_default_filenames_and_receipts() {
+    for length in [125, 126, 128, 129] {
+        let name = "n".repeat(length);
+        for command in [
+            "status",
+            "register --writable urn:test --timestamp 2026-01-01T00:00:00Z",
+            "materialize --writable urn:test --timestamp 2026-01-01T00:00:00Z",
+            "merge --timestamp 2026-01-01T00:00:00Z",
+            "retire --reason abandoned --timestamp 2026-01-01T00:00:00Z",
+            "receipt --merge-id exact-receipt",
+            "receipt --incoming store@epoch#1",
+        ] {
+            let parsed =
+                args::Args::parse(&argv(&format!("{command} --owner local --name {name}")));
+            assert_eq!(parsed.is_ok(), length <= 128, "{command}, {length}");
+            if let Ok(parsed) = parsed {
+                assert_eq!(parsed.file, format!("{name}.db"));
+            }
+        }
+    }
+    for length in [128, 129] {
+        let file = "f".repeat(length);
+        assert_eq!(
+            args::Args::parse(&argv(&format!(
+                "status --owner local --name seat --mini {file}"
+            )))
+            .is_ok(),
+            length == 128
+        );
+    }
+    assert!(
+        args::Args::parse(&argv(
+            "receipt --owner local --name seat --merge-id exact-receipt --mini seat.db"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
 fn unsupported_paths_do_not_load_owner_configuration() {
     for (line, reason) in [
         (
