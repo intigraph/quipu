@@ -42,6 +42,7 @@ pub fn tool_resolve_entity(store: &Store, input: &JsonValue) -> Result<JsonValue
 
     let result = crate::resolution::resolve_entity(store, name, &properties, threshold, top_k)?;
 
+    let _timer = crate::resolve_trace::phase("response_construction");
     let candidates: Vec<JsonValue> = result
         .candidates
         .iter()

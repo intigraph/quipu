@@ -109,6 +109,8 @@ pub mod replica_provider;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod replicate_source;
 pub mod replicate_wire;
+#[doc(hidden)]
+pub mod resolve_trace;
 /// Prospective resolver types and content-bound validation evidence; no admission authority.
 pub mod resolver_contract;
 mod search_graph_scope;

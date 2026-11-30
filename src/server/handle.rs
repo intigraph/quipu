@@ -343,6 +343,7 @@ impl StoreHandle {
     /// but failing a request is still a bug, and the borrow checker cannot
     /// catch it here the way `&Store` vs `&mut Store` does in the tool layer.
     pub(crate) fn read(&self) -> parking_lot::FairMutexGuard<'_, quipu::Store> {
+        let wait = quipu::resolve_trace::phase("reader_wait");
         let readers = &self.readers.conns[usize::from(self.readers.point_reserve)..];
         let guard = if readers.is_empty() {
             self.writer.lock()
@@ -359,6 +360,7 @@ impl StoreHandle {
                 % readers.len();
             readers[i].lock()
         };
+        drop(wait);
         Self::sync_reader(guard)
     }
 
@@ -385,6 +387,7 @@ impl StoreHandle {
         // absent from THIS request, which the frozen registry rows at least
         // make diagnosable, and refusing every read for one bad pack file
         // would take the whole store down with it.
+        let _sync = quipu::resolve_trace::phase("attachment_sync");
         if let Err(e) = guard.sync_frozen_attachments() {
             eprintln!(
                 "{} read-pool frozen-pack sync failed: {e}",

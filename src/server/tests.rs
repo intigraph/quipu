@@ -2079,3 +2079,6 @@ async fn substring_contract_refuses_before_query_and_echoes_ready_snapshot() {
             .is_err()
     );
 }
+
+#[path = "private_resolve_trace_tests.rs"]
+mod private_resolve_trace_tests;
