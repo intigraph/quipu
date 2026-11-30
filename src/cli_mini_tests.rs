@@ -144,6 +144,10 @@ fn typed_reasons_do_not_parse_arbitrary_diagnostics() {
         let failure = Failure::native(error);
         assert_eq!(failure.exit, exit);
         assert_eq!(failure.code, reason.code());
+        assert_eq!(
+            failure.error()["writes"],
+            if exit == 75 { "UNKNOWN" } else { "NONE" }
+        );
         assert!(!failure.error().to_string().contains("private"));
     }
     assert_eq!(

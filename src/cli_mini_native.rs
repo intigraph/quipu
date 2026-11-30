@@ -226,8 +226,8 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
             timestamp,
         };
         let result = match &mut home {
-            Home::Legacy(store) => retire::retire_on_legacy(store, &path, &request),
-            Home::Routed(owner) => owner.retire_mini_quipu(&path, &request),
+            Home::Legacy(store) => retire::retire_cold_on_legacy(store, &path, &request),
+            Home::Routed(owner) => owner.retire_mini_quipu_cold(&path, &request),
         };
         // The mini fence can commit before home closure: retain separately
         // observed state even when completion or verification is UNKNOWN.

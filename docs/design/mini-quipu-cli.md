@@ -178,13 +178,22 @@ before exposing automatic retry. Do not guess an ID from an unavailable plan.
 quipu mini retire --owner OWNER --name NAME [--mini FILE] --reason final-merge|abandoned --timestamp TIME
 ```
 
-Calls `src/store/mini_quipu_retire.rs::GraphSetOwner::retire_mini_quipu`
+Calls `src/store/mini_quipu_retire.rs::GraphSetOwner::retire_mini_quipu_cold`
 with `RetireRequest`, then `retirement` and `verify_receipts` to read back.
 The reason is required: abandonment must never be inferred from a failed
 final merge. Output includes the retirement and verified home receipts.
 No file deletion occurs. Final merge requires a witnessed merged head and
 zero held remainder. A fully retired entry refuses repeat retirement and
 never reopens; `status` reads the result.
+
+Retirement requires a cold mini in the private owner directory. Its native
+writable seam validates the identity read-only, opens only an existing file
+with no-follow, and binds the writable descriptor to that validated inode
+before SQL runs. It performs no migrations. Missing files, replacements and
+unsafe journal/WAL/shared-memory siblings refuse before writes; failures after
+writable admission preserve UNKNOWN. The legacy adapter uses the explicit
+`retire_cold_on_legacy` API; ordinary native retirement APIs retain their
+compatibility behavior.
 
 The native fence commits **before** home closure. A failure after fencing is
 UNKNOWN (75), with observed fence/closure reported separately; it is not a
