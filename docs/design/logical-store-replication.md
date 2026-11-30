@@ -93,3 +93,25 @@ full-store freshness challenges, composed-provider/search/read-policy closure,
 read-your-writes on the serving snapshot, runtime resource qualification and
 routing are still required. The fact-only `follow` command and generic
 `/replica/ready` are unchanged and cannot substitute for these contracts.
+
+## Signed source output
+
+`logical_output::snapshot` streams to a caller-owned private staging writer
+with an explicit nonzero total byte ceiling. Only a completed, flushed cut
+returns a `SignedSnapshot` containing its manifest and source signature.
+The caller must durably commit the spool before publishing the descriptor;
+any error requires discarding the staging bytes. Receiver admission still
+pins the exact manifest hash and source key through an independent channel.
+
+`logical_output::revision` writes one complete signed journal prefix as the
+JSONL record consumed by `logical_io::revision`. Explicit row and encoded
+byte ceilings are required. The envelope, signature and trailing newline
+count toward the byte ceiling, bounded by the receiver's eight MiB record
+limit. Oversize prefixes refuse before output; transactions are never split
+to fit. Output or flush failure returns no cursor. After durable publication,
+resume from the returned composite cursor, including metadata-only changes.
+
+Neither operation initializes a journal, creates a key, authenticates a
+transport caller, grants access or establishes freshness/readiness. Network
+publication still needs admitted access control, deadlines, durable staging
+and retention. Signed source output alone does not activate that transport.
