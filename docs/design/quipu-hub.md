@@ -57,7 +57,11 @@ All from Stiwi, 2026-11-29 and 2026-11-30.
 6. Pendants carry commands as well as competency questions, exposed
    automatically as tooling.
 7. Signatures follow W3C Verifiable Credential Data Integrity.
-8. Every stage names its target use cases. The first is open source
+8. The first connector prototype runs with no OAuth and serves only a public
+   pendant, read-only. Sign-in with GitHub OAuth follows it.
+9. For private single-user use, a pendant may simply be carried: attached to a
+   chat and queried in the app's own sandbox, with no connector (section 4.1).
+10. Every stage names its target use cases. The first is open source
    maintainers coordinating groups of agents; the Alpha Centauri community and
    a single person in a business role are also targets (section 2).
 
@@ -116,7 +120,9 @@ what they do today, what they use, and how we would know it worked.
   later get an answer that joins person, organisation, deal and level.
 - **Stage.** March to May as a local private store with the connector. This
   is the pattern of Camayoc's private `job` interface: a local store with no
-  central server. Hosting on the Hub waits on private stores.
+  central server. The lightest form needs no install at all: the pendant is a
+  file attached to the chat (section 4.1). Hosting on the Hub waits on private
+  stores.
 
 Candidates, not yet targets: standards and vocabulary groups, research
 evidence maps, genealogy, investigations, compliance evidence.
@@ -205,6 +211,35 @@ routes by pendant contents at call time:
 
 Every tool carries a title and a read-only or write annotation. Adding a
 command to a pendant makes it available with no reconnect.
+
+### 4.1 Carrying a pendant without a connector
+
+For private single-user use there is a route that hosts nothing: attach the
+pendant to a chat and let the assistant query it in its own code sandbox, using
+the questions the pendant declares. The data stays in the conversation.
+
+Measured 2026-11-30 in the Claude web app, with the released Quipu repository
+pendant (`quipu-ai-v0.19.7`, 2.4 MB archive, 347,247 facts) and a 144-line
+runner script attached to a new chat:
+
+- Neither `pyoxigraph` nor `rdflib` was preinstalled; `pip install pyoxigraph`
+  succeeded from inside the sandbox.
+- The facts loaded in 1.07 s. The `queries.ttl` and `shapes.ttl` hashes matched
+  the manifest. The five declared questions were listed, and an undeclared
+  question name was refused.
+- Outside the app, on a laptop: 0.69 s and about 310 MB with `pyoxigraph`;
+  3.55 s and about 530 MB with `rdflib`.
+
+Not measured: the phone apps, ChatGPT, Gemini, a packaged skill, a pendant
+much larger than this one, and writes. A write would come back as a delta file
+for the person to save, which is the same parent-bound delta as section 3.3.
+The route depends on the sandbox reaching a package index; a skill that
+carries the engine removes that dependence.
+
+What chat apps do with attached files differs. ChatGPT can hand a connector a
+download link for a file the user attached. No evidence was found that Claude
+connectors receive attachments, which is why this route runs in the sandbox
+and not through a connector.
 
 ## 5. Standards
 
