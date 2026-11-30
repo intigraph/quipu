@@ -359,7 +359,10 @@ The phase 2 disposable fixture must snapshot both stores' logical contents
 (including control tables, dictionary, identities, shapes and transaction
 heads) and destination directory before each refusal, invoke exact argv,
 assert the distinct exit/JSON reason, reopen both stores, and compare the
-same snapshots. SQLite WAL/checkpoint bytes are not the logical invariant.
+same snapshots. The process fixture additionally compares database SHA-256
+hashes to prove byte preservation for its cold disposable files. A header-only
+mutation control proves this detects changes that table snapshots cannot.
+SQLite WAL/checkpoint bytes are not the logical invariant for live stores.
 For read verbs also prove no file creation or migrations. Sabotage controls
 must demonstrate the snapshots detect a dictionary-only or registry-only
 write. Exercise every row above where reachable, including X1-X8 through

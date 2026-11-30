@@ -8,6 +8,7 @@ use quipu::{
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 const TIME: &str = "2026-01-01T00:00:00Z";
@@ -132,7 +133,13 @@ impl Fixture {
                 } else if !metadata.is_file() {
                     files.insert(name, json!({"kind":format!("{:?}",metadata.file_type())}));
                 } else if path.extension().is_some_and(|s| s == "db") {
-                    files.insert(name, logical(&path));
+                    files.insert(
+                        name,
+                        json!({
+                            "sha256": format!("{:x}", Sha256::digest(fs::read(&path).unwrap())),
+                            "logical": logical(&path),
+                        }),
+                    );
                 } else {
                     files.insert(name, json!(fs::read(path).unwrap()));
                 }
@@ -328,6 +335,19 @@ fn stale_configuration_and_wrong_home_refuse_without_writes() {
     catalog["legacy"]["participant"]["store_id"] = json!("urn:wrong-home");
     private_json(&catalog_path, &catalog);
     f.refuses(&["status"], 30);
+}
+
+#[test]
+fn snapshot_detects_header_changes_without_table_changes() {
+    let f = Fixture::new("urn:work");
+    let before = f.snapshot();
+    let conn = Connection::open(f.root.path().join("home.db")).unwrap();
+    conn.pragma_update(None, "user_version", 17).unwrap();
+    drop(conn);
+    let after = f.snapshot();
+    assert_eq!(before["home.db"]["logical"], after["home.db"]["logical"]);
+    assert_ne!(before["home.db"]["sha256"], after["home.db"]["sha256"]);
+    assert_ne!(before, after);
 }
 
 #[test]
