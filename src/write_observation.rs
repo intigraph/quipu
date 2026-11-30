@@ -14,6 +14,7 @@ use std::time::Instant;
 #[derive(Clone, Copy, Debug)]
 pub enum Path {
     Knot,
+    Episode,
     OwlPage,
     OwlFinish,
 }
@@ -36,6 +37,10 @@ pub enum Stage {
     Release,
     Hooks,
     Attestation,
+    EpisodeHash,
+    EpisodePresence,
+    EpisodeDescriptions,
+    EpisodeLabels,
 }
 impl Stage {
     fn name(self) -> &'static str {
@@ -55,6 +60,10 @@ impl Stage {
             Self::Release => "release",
             Self::Hooks => "hooks",
             Self::Attestation => "attestation_settlement",
+            Self::EpisodeHash => "episode_hash",
+            Self::EpisodePresence => "episode_presence",
+            Self::EpisodeDescriptions => "episode_descriptions",
+            Self::EpisodeLabels => "episode_labels",
         }
     }
 }
@@ -92,6 +101,16 @@ impl Observation {
             "stage": stage.map(Stage::name), "outcome": outcome,
             "durations_ms": *self.0.durations.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
             "page": *self.0.page.lock().unwrap_or_else(std::sync::PoisonError::into_inner)})
+    }
+    /// Snapshot cumulative wall durations; nested stages are not additive.
+    /// This reads only explicitly scoped observations and carries no payload.
+    #[must_use]
+    pub fn durations_ms(&self) -> BTreeMap<&'static str, f64> {
+        self.0
+            .durations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
     /// Separate admission from blocking dispatch using its observed grant.
     pub fn admission_granted(&self, queued: Instant, granted: Option<Instant>) {
@@ -303,6 +322,102 @@ mod tests {
             assert!(r["durations_ms"][name].as_f64().unwrap() >= 0.0);
         }
         assert!(!r.to_string().contains("urn:observation"));
+    }
+    #[test]
+    fn episode_observation_preserves_result_and_noop_skips_transaction() {
+        let mut store = crate::Store::open_in_memory_test_ns().unwrap();
+        let episode: crate::episode::Episode = serde_json::from_value(serde_json::json!({
+            "name": "profile-control", "source": "synthetic",
+            "nodes": [{"name": "profile-node", "type": "SyntheticType", "description": "fixed"}],
+            "edges": []
+        }))
+        .unwrap();
+        let base = store.base_ns().to_owned();
+        let created = Observation::new(Path::Episode, None);
+        let result = created
+            .run(|| {
+                crate::episode::ingest_episode_outcome(
+                    &mut store,
+                    &episode,
+                    "2026-01-01T00:00:00Z",
+                    &base,
+                )
+            })
+            .unwrap();
+        assert_eq!(result.2, crate::episode::IngestOutcome::Created);
+        let before = store.current_facts().unwrap();
+        let first = created.durations_ms();
+        for stage in [
+            "episode_hash",
+            "episode_presence",
+            "episode_descriptions",
+            "episode_labels",
+            "transaction",
+        ] {
+            assert!(first.contains_key(stage), "missing {stage}");
+        }
+        let repeated = Observation::new(Path::Episode, None);
+        let noop = repeated
+            .run(|| {
+                crate::episode::ingest_episode_outcome(
+                    &mut store,
+                    &episode,
+                    "2026-01-01T00:00:00Z",
+                    &base,
+                )
+            })
+            .unwrap();
+        assert_eq!(noop, (0, 0, crate::episode::IngestOutcome::Unchanged));
+        assert_eq!(before, store.current_facts().unwrap());
+        let second = repeated.durations_ms();
+        assert!(second.contains_key("episode_hash"));
+        assert!(second.contains_key("episode_presence"));
+        assert!(!second.contains_key("transaction"));
+        assert!(!second.contains_key("episode_descriptions"));
+        assert!(
+            !repeated
+                .record("test", None, "ok")
+                .to_string()
+                .contains("profile-node")
+        );
+        assert!(CURRENT.with(|c| c.borrow().is_none()));
+    }
+    #[test]
+    fn episode_refusal_is_not_changed_by_observation() {
+        let episode: crate::episode::Episode = serde_json::from_value(serde_json::json!({
+            "name": "refusal-control",
+            "nodes": [{"name":"duplicate","type":"SyntheticType"},
+                      {"name":"duplicate","type":"SyntheticType"}], "edges":[]
+        }))
+        .unwrap();
+        let mut ordinary = crate::Store::open_in_memory_test_ns().unwrap();
+        let mut scoped = crate::Store::open_in_memory_test_ns().unwrap();
+        let base = ordinary.base_ns().to_owned();
+        let before = scoped.current_facts().unwrap();
+        let expected = crate::episode::ingest_episode_outcome(
+            &mut ordinary,
+            &episode,
+            "2026-01-01T00:00:00Z",
+            &base,
+        )
+        .unwrap_err()
+        .to_string();
+        let observation = Observation::new(Path::Episode, None);
+        let actual = observation
+            .run(|| {
+                crate::episode::ingest_episode_outcome(
+                    &mut scoped,
+                    &episode,
+                    "2026-01-01T00:00:00Z",
+                    &base,
+                )
+            })
+            .unwrap_err()
+            .to_string();
+        assert_eq!(actual, expected);
+        assert_eq!(scoped.current_facts().unwrap(), before);
+        assert!(observation.durations_ms().is_empty());
+        assert!(CURRENT.with(|c| c.borrow().is_none()));
     }
     #[test]
     fn errors_keep_stage_and_restore_nested_context() {

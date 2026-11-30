@@ -360,7 +360,10 @@ pub fn ingest_episode_outcome(
         .as_deref()
         .map(str::trim)
         .filter(|g| !g.is_empty());
-    let existing_hash = descriptions::current_content_hash(store, &ep_iri, base_ns, graph_iri)?;
+    let existing_hash =
+        crate::write_observation::observe(crate::write_observation::Stage::EpisodeHash, || {
+            descriptions::current_content_hash(store, &ep_iri, base_ns, graph_iri)
+        })?;
 
     // Idempotency fast path: same content already recorded → skip the write.
     // Reported as `Unchanged`, NOT as a bare `count: 0` — see `IngestOutcome`.
@@ -369,15 +372,17 @@ pub fn ingest_episode_outcome(
     // retraction of the entities it was recorded for, so `is_unchanged` also
     // confirms those entities are still in the store. Rationale and the
     // measurement are on `descriptions::is_unchanged`.
-    if descriptions::is_unchanged(
-        store,
-        &ep_iri,
-        base_ns,
-        graph_iri,
-        episode,
-        &existing_hash,
-        &new_hash,
-    )? {
+    if crate::write_observation::observe(crate::write_observation::Stage::EpisodePresence, || {
+        descriptions::is_unchanged(
+            store,
+            &ep_iri,
+            base_ns,
+            graph_iri,
+            episode,
+            &existing_hash,
+            &new_hash,
+        )
+    })? {
         return Ok((NOOP_TX, 0, IngestOutcome::Unchanged));
     }
 

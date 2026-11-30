@@ -56,8 +56,22 @@ pub(super) fn commit(
             .collect();
         datums.append(&mut assertions);
         if !episode.replace_snapshot {
-            descriptions::reconcile_node_descriptions(store, episode, base_ns, graph, &mut datums)?;
-            descriptions::keep_existing_node_labels(store, graph, &mut datums)?;
+            crate::write_observation::observe(
+                crate::write_observation::Stage::EpisodeDescriptions,
+                || {
+                    descriptions::reconcile_node_descriptions(
+                        store,
+                        episode,
+                        base_ns,
+                        graph,
+                        &mut datums,
+                    )
+                },
+            )?;
+            crate::write_observation::observe(
+                crate::write_observation::Stage::EpisodeLabels,
+                || descriptions::keep_existing_node_labels(store, graph, &mut datums),
+            )?;
         }
         let count = if episode.replace_snapshot {
             assertion_count
@@ -65,14 +79,25 @@ pub(super) fn commit(
             datums.len()
         };
         let source = format!("episode:{}", episode.name);
-        let tx = if episode.replace_snapshot {
-            // aegis-gxfm: the replacement closes what v2 lacks; that removal
-            // must not leave a still-typed node missing a required value.
-            store.enforce_retraction_shapes(&datums, graph, Some(&source), actor, Some(&source))?;
-            store.transact_snapshot(&datums, timestamp, actor, &source, graph)?
-        } else {
-            store.transact_to_graph(&datums, timestamp, actor, Some(&source), graph)?
-        };
+        let tx = crate::write_observation::observe(
+            crate::write_observation::Stage::Transaction,
+            || {
+                if episode.replace_snapshot {
+                    // aegis-gxfm: the replacement closes what v2 lacks; that removal
+                    // must not leave a still-typed node missing a required value.
+                    store.enforce_retraction_shapes(
+                        &datums,
+                        graph,
+                        Some(&source),
+                        actor,
+                        Some(&source),
+                    )?;
+                    store.transact_snapshot(&datums, timestamp, actor, &source, graph)
+                } else {
+                    store.transact_to_graph(&datums, timestamp, actor, Some(&source), graph)
+                }
+            },
+        )?;
         Ok((tx, count))
     })
 }
