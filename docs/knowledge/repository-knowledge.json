@@ -24,7 +24,7 @@
       "source": "src/main.rs",
       "subject": "http://aegis.gastown.local/ontology/code/quipu/src%2Fmain.rs",
       "summary": "The native command-line entrypoint parses local query, share, import, validation, owner-bound mini lifecycle and offline competency authoring commands.",
-      "source_sha256": "f2e603ecf48a3cf3b23bde1e53aa08232a626e4d631fa270f522b779f93f84c3",
+      "source_sha256": "5175bd44c61e2675627a66e78409e4760eb6e44d09d8da61a877d12be7e07e21",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "quipu"
