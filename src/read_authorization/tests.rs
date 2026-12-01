@@ -1,4 +1,38 @@
 use super::*;
+use proptest::prelude::*;
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+    #[test]
+    fn read_grant_preflight_is_read_only_and_revisions_are_monotonic(
+        revisions in prop::collection::vec((0u64..64, any::<bool>()), 1..20),
+    ) {
+        let mut policy = OwnerReadPolicy::open(":memory:", OWNER).unwrap();
+        let mut proposed = grant(P, &[A], ReadOperation::Query);
+        policy.apply(&proposed, "property fixture").unwrap();
+        let mut latest = 1;
+        for (revision, revoked) in revisions {
+            proposed.revision = revision; proposed.revoked = revoked;
+            let before = policy.snapshot().unwrap();
+            let checked = policy.preflight_apply(&proposed, "property fixture");
+            let after_check = policy.snapshot().unwrap();
+            prop_assert_eq!(before.generation, after_check.generation);
+            prop_assert_eq!(&before.digest, &after_check.digest);
+            prop_assert_eq!(checked.is_ok(), revision > latest);
+            let applied = policy.apply(&proposed, "property fixture");
+            prop_assert_eq!(applied.is_ok(), revision > latest);
+            let after_apply = policy.snapshot().unwrap();
+            if revision > latest {
+                prop_assert_eq!(after_apply.generation, applied.unwrap());
+                prop_assert!(after_apply.generation > before.generation);
+                latest = revision;
+            } else {
+                prop_assert_eq!(after_apply.generation, before.generation);
+                prop_assert_eq!(after_apply.digest, before.digest);
+            }
+        }
+    }
+}
 
 const P: &str = "urn:principal:p";
 const Q: &str = "urn:principal:q";
