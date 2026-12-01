@@ -244,6 +244,8 @@ jobs:
           grep -Fx 'test lab_sequence_export_import_fence_cutover_keeps_bindings ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test each_guard_refuses_and_leaves_the_target_byte_identical ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test catalog_write_validates_and_refuses_group_writable ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
+          grep -Fx 'test read_policy_cli_preflights_applies_and_revokes_native_authority ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
+          grep -Fx 'test read_policy_cli_refuses_malformed_and_aliased_inputs_without_writes ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           # aegis-4qv.6: import-slice --into lives in its own target; it is empty without ownership-witness-s3.
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli_into -- --test-threads=2 --color never | tee "$RUNNER_TEMP/pilot-cli-into-tests.txt"
           grep -Fx 'test import_slice_into_retargets_a_root_slice_only_to_the_fenced_graph ... ok' "$RUNNER_TEMP/pilot-cli-into-tests.txt"

@@ -9,6 +9,149 @@ use lab::{GRAPH, Lab, TAG, TS, fence_args};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 
+fn read_grant() -> Value {
+    json!({"version":1,"id":"urn:pilot:read-grant","principal":"urn:pilot:reader",
+        "graphs":["urn:quipu:graph:root",GRAPH],"operations":["query"],
+        "valid_from":1,"valid_until":100,"max_offline_seconds":60,
+        "issuer":"urn:pilot:owner","revision":1,"revoked":false})
+}
+
+fn grant_file(lab: &Lab, bytes: &[u8]) {
+    std::fs::write(lab.path("grant.json"), bytes).unwrap();
+    std::fs::set_permissions(
+        lab.path("grant.json"),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+}
+
+#[test]
+fn read_policy_cli_preflights_applies_and_revokes_native_authority() {
+    use quipu::read_authorization::{OwnerReadPolicy, ReadIdentity, ReadOperation};
+    use sha2::{Digest, Sha256};
+    let lab = Lab::new();
+    std::fs::set_permissions(lab.dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let (policy, packet) = (lab.s("read-policy.db"), lab.s("grant.json"));
+    grant_file(&lab, &serde_json::to_vec(&read_grant()).unwrap());
+    let args = [
+        "read-policy",
+        "--file",
+        &policy,
+        "--owner",
+        "urn:pilot:owner",
+        "--grant-file",
+        &packet,
+        "--source",
+        "native CLI fixture",
+    ];
+    let dry = lab.ok(&args);
+    assert_eq!(dry["mode"], "dry-run");
+    assert!(!lab.path("read-policy.db").exists());
+    let mut execute = args.to_vec();
+    execute.push("--execute");
+    let applied = lab.ok(&execute);
+    assert!(applied["generation"].as_u64().unwrap() > dry["generation"].as_u64().unwrap());
+    assert_eq!(
+        std::fs::metadata(&policy).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let token = "private-reader-fixture";
+    let registry = quipu::crew_credentials::CredentialRegistry::parse(
+        &serde_json::to_vec(&json!({"version":1,"credentials":[{
+            "credential_id":"reader","principal":"urn:pilot:reader","audience":"quipu",
+            "token_sha256":format!("{:x}", Sha256::digest(token.as_bytes()))}]}))
+        .unwrap(),
+        "quipu",
+    )
+    .unwrap();
+    let who =
+        ReadIdentity::authenticate_named(&registry, Some(&format!("Bearer {token}"))).unwrap();
+    let read = OwnerReadPolicy::open_existing(&policy, "urn:pilot:owner").unwrap();
+    assert_eq!(
+        read.generation().unwrap(),
+        applied["generation"].as_u64().unwrap()
+    );
+    assert!(
+        read.snapshot()
+            .unwrap()
+            .authorize(&who, ReadOperation::Query, None, 2)
+            .is_ok()
+    );
+    drop(read);
+    // A stale replay is refused, including in dry run, with the same file bytes.
+    lab.refuses("read-policy.db", &args, "preflight refused");
+    lab.refuses("read-policy.db", &execute, "preflight refused");
+    let mut revoke = read_grant();
+    revoke["revision"] = json!(2);
+    revoke["revoked"] = json!(true);
+    grant_file(&lab, &serde_json::to_vec(&revoke).unwrap());
+    let before = lab::hash(&lab.path("read-policy.db"));
+    let checked = lab.ok(&args);
+    assert_eq!(before, lab::hash(&lab.path("read-policy.db")));
+    assert_eq!(checked["generation"], applied["generation"]);
+    let revoked = lab.ok(&execute);
+    assert!(revoked["generation"].as_u64().unwrap() > applied["generation"].as_u64().unwrap());
+    let read = OwnerReadPolicy::open_existing(&policy, "urn:pilot:owner").unwrap();
+    assert!(
+        read.snapshot()
+            .unwrap()
+            .authorize(&who, ReadOperation::Query, None, 2)
+            .is_err()
+    );
+}
+
+#[test]
+fn read_policy_cli_refuses_malformed_and_aliased_inputs_without_writes() {
+    let lab = Lab::new();
+    std::fs::set_permissions(lab.dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let (policy, packet) = (lab.s("read-policy.db"), lab.s("grant.json"));
+    let args = [
+        "read-policy",
+        "--file",
+        &policy,
+        "--owner",
+        "urn:pilot:owner",
+        "--grant-file",
+        &packet,
+        "--source",
+        "native CLI fixture",
+        "--execute",
+    ];
+    let valid = read_grant();
+    let mut wrong_issuer = valid.clone();
+    wrong_issuer["issuer"] = json!("urn:foreign:owner");
+    let mut unknown = valid.clone();
+    unknown["unknown"] = json!(true);
+    let mut malformed = vec![
+        serde_json::to_vec(&wrong_issuer).unwrap(),
+        serde_json::to_vec(&unknown).unwrap(),
+    ];
+    let text = serde_json::to_string(&valid).unwrap();
+    malformed.push(text.replacen("{", "{\"revision\":1,", 1).into_bytes());
+    malformed.push(vec![b' '; 65537]);
+    for bytes in malformed {
+        grant_file(&lab, &bytes);
+        assert!(!lab.pilot(&args).status.success());
+        assert!(!lab.path("read-policy.db").exists());
+    }
+    grant_file(&lab, &serde_json::to_vec(&valid).unwrap());
+    // An arbitrary existing application store is never initialized as policy.
+    std::fs::set_permissions(
+        lab.path("legacy.db"),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    let legacy = lab.s("legacy.db");
+    let mut application = args;
+    application[2] = &legacy;
+    lab.refuses("legacy.db", &application, "policy unavailable");
+    std::os::unix::fs::symlink(lab.path("legacy.db"), lab.path("read-policy.db")).unwrap();
+    lab.refuses("legacy.db", &args, "protected regular file");
+    std::fs::remove_file(&policy).unwrap();
+    std::fs::hard_link(lab.path("legacy.db"), &policy).unwrap();
+    lab.refuses("legacy.db", &args, "protected regular file");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn large_file_receipts_keep_digests_under_a_memory_limit() {
