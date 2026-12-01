@@ -623,10 +623,11 @@ fn named_graph_only_entity_gets_embedding_text() {
         .lookup("https://example.org/issues/5877")
         .unwrap()
         .unwrap();
+    store.search_config_mut().named_graphs = false;
     assert_eq!(
         build_entity_text(&store, id).unwrap(),
         "",
-        "default-off prevents an automatic named-corpus drain"
+        "an operator opt-out prevents an automatic named-corpus drain"
     );
     assert_eq!(
         super::build_entity_text_for_graph_backfill(&store, id).unwrap(),

@@ -86,7 +86,17 @@ impl Store {
 
     /// Resolve intent, never infer it from a UUID, FTS layout, or config age.
     pub(crate) fn default_search_graph_scope(&self) -> Result<(&'static str, &'static str)> {
-        match self.search_config().default_graph_scope.as_deref() {
+        let config = self.search_config();
+        if !config.default_graphs.is_empty() {
+            if config.default_graph_scope.is_some() {
+                return Err(Error::InvalidValue(
+                    "search.default_graphs and search.default_graph_scope are mutually exclusive"
+                        .into(),
+                ));
+            }
+            return Ok(("list", "configuration"));
+        }
+        match config.default_graph_scope.as_deref() {
             Some("all") => Ok(("all", "configuration")),
             Some("root") => Ok(("root", "configuration")),
             Some(_) => Err(Error::InvalidValue(

@@ -94,13 +94,14 @@ stops being read.
 | `labels.deny_data_kinds` | `[]` | Refuse queries composing graphs of these `dataKind` tokens (a blocklist — undeclared kinds pass) |
 | `search.default_limit` | `10` | Result limit when the caller passes none |
 | `search.keyword` | new stores on; existing unindexed stores off | SQLite FTS5 keyword search. Explicit `true` activates an existing store and bounded backfill prepares its facts. Explicit `false` opts out on any store. Omission preserves an already initialized index without a schema upgrade. |
-| `search.hybrid` | `false` | Enable lexical/vector fusion after offline evaluation; no startup backfill. |
+| `search.hybrid` | `true` | Lexical/vector fusion. `auto` mode selects it only for content ranking with a complete lexical index; set `false` to refuse hybrid requests. No startup backfill. |
 | `search.mode` | `"auto"` | Omitted-mode requests use semantic search with a provider or supplied embedding, otherwise keyword search. Explicit semantic, keyword and hybrid modes remain authoritative. |
 | `search.alpha` | `0.5` | Semantic contribution in hybrid mode; 0 and 1 use exact pure endpoints. |
 | `search.fusion` | `"rrf"` | Weighted reciprocal ranks or `"weighted"` min-max scores. |
 | `search.rrf_k` | `60.0` | Positive RRF denominator offset. |
-| `search.named_graphs` | `false` | Named-graph scope for semantic and hybrid search, and automatic named-only embedding text. Keyword search accepts named scope without it. Prepare existing named-only vectors with bounded backfill before enabling. Disabling retains the ROOT exclusion for prepared vectors. |
+| `search.named_graphs` | `true` | Named-graph scope for semantic and hybrid search, and automatic named-only embedding text. Keyword search accepts named scope without it. On an existing store, named-only entities have no vector until bounded backfill prepares them, and new writes to named graphs are embedded automatically; set `false` to keep the previous refusal and avoid that embedding load. Disabling retains the ROOT exclusion for prepared vectors. |
 | `search.default_graph_scope` | unset (stored default) | New stores use `"all"`: ROOT plus registered named graphs, minus exclusions. Existing stores retain `"root"` until explicitly broadened. Set `"all"` or `"root"` to override; semantic named scope also requires prepared vectors and `named_graphs = true`. Does not change SPARQL datasets. |
+| `search.default_graphs` | `[]` | Omitted-scope search covers exactly these graph IRIs; name `urn:quipu:graph:root` to keep ROOT. Mutually exclusive with `default_graph_scope`. A listed graph that is not registered yet is skipped and reported in `search_scope.default_graphs_unregistered`; a list with no registered graph refuses. Explicit request selectors still override it. |
 | `search.exclude_graphs` | `[]` | Graph IRI exclusion list for all search selections, including explicit ones. Empty selections refuse. Retrieval policy, not authorization. |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
