@@ -9,6 +9,72 @@ use lab::{GRAPH, Lab, TAG, TS, fence_args};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 
+#[cfg(target_os = "linux")]
+#[test]
+fn large_file_receipts_keep_digests_under_a_memory_limit() {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    use std::process::Command;
+
+    let lab = Lab::new();
+    let path = lab.path("legacy.db");
+    // Sparse trailing bytes keep the fixture cheap without changing SQLite's
+    // page count. The receipt must hash the complete file, including its tail.
+    let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(1024 * 1024 * 1024).unwrap();
+    drop(file);
+    // Limit only the child through the Linux shell builtin, keeping the crate's
+    // unsafe-code prohibition and the test runner's resource limits intact.
+    let mut command = Command::new("bash");
+    command
+        .args([
+            "--noprofile",
+            "--norc",
+            "-c",
+            "ulimit -v 524288 || exit; exec \"$@\"",
+            "pilot-memory-limit",
+            env!("CARGO_BIN_EXE_quipu"),
+        ])
+        .args([
+            "pilot",
+            "export-slice",
+            "--db",
+            &lab.s("legacy.db"),
+            "--tag",
+            TAG,
+            "--graph",
+            quipu::schema::ROOT_GRAPH_IRI,
+            "--out",
+            "unwritten.json",
+        ])
+        .current_dir(lab.dir.path())
+        .env_remove("BASH_ENV")
+        .env_remove("QUIPU_SERVER");
+    let output = command.output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let receipt: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(receipt["count"], 5);
+    assert_eq!(receipt["before"]["len"], 1024 * 1024 * 1024u64);
+    let mut file = std::fs::File::open(&path).unwrap();
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        let count = file.read(&mut buffer).unwrap();
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+    }
+    let expected = hex::encode(digest.finalize());
+    assert_eq!(receipt["before"]["sha256"], expected);
+    assert_eq!(receipt["after"]["sha256"], expected);
+    assert!(!lab.path("unwritten.json").exists());
+}
+
 #[test]
 fn lab_sequence_export_import_fence_cutover_keeps_bindings() {
     let lab = Lab::new();
