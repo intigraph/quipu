@@ -482,12 +482,7 @@ fn identifier_boundaries_accept_prefixes_and_sentence_punctuation() {
         assert!(exact_identifier(&text, id), "{text}");
     }
     // A longer identifier is still a different identifier.
-    for text in [
-        "item-k4uz.1",
-        "xitem-k4uz",
-        "item-k4uz-2",
-        "item-k4uz/1",
-    ] {
+    for text in ["item-k4uz.1", "xitem-k4uz", "item-k4uz-2", "item-k4uz/1"] {
         assert!(!exact_identifier(text, "item-k4uz"), "{text}");
     }
 }
