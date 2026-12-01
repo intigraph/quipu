@@ -467,3 +467,44 @@ fn keyword_context_uses_rank_and_terms_not_similarity() {
     forged["admission"] = json!("keyword-ranked-terms/v2");
     assert!(!valid_admitted_row(&forged, &body["results"][0]));
 }
+
+/// Live misses on 2026-12-01 (quipu 0.19.8): the entity whose label is the
+/// query was ranked first with full term coverage and still refused.
+#[test]
+fn identifier_boundaries_accept_prefixes_and_sentence_punctuation() {
+    let id = "hammond-is-assistant-and-patrol-not-ops-minutia2";
+    for text in [
+        format!("a:{id} Directive"),
+        format!("http://aegis.gastown.local/ontology/{id}"),
+        format!("Directive {id}. Stiwi ruled it."),
+        format!("Directive {id}: no ops minutia"),
+    ] {
+        assert!(exact_identifier(&text, id), "{text}");
+    }
+    // A longer identifier is still a different identifier.
+    for text in [
+        "aegis-k4uz.1",
+        "xaegis-k4uz",
+        "aegis-k4uz-2",
+        "aegis-k4uz/1",
+    ] {
+        assert!(!exact_identifier(text, "aegis-k4uz"), "{text}");
+    }
+}
+
+#[test]
+fn hyphenated_prose_is_not_a_required_identifier() {
+    assert!(identifiers("read-only follow-up per-crew work-item rules").is_empty());
+    assert_eq!(
+        identifiers("read-only aegis-k4uz.1 quipu_search 2026-11-30 a:Directive"),
+        ["2026-11-30", "a:directive", "aegis-k4uz.1", "quipu_search"]
+    );
+    let admitted = response(
+        "hammond-is-assistant-and-patrol-not-ops-minutia",
+        &[candidate(
+            "a:hammond-is-assistant-and-patrol-not-ops-minutia. hammond is the assistant and runs patrol, not ops minutia",
+            0.715,
+        )],
+    );
+    assert_eq!(admitted["context"]["outcome"], "CONTEXT");
+}
