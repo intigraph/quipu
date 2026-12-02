@@ -43,8 +43,10 @@ mod lexical;
 #[path = "proposal_migration_plan.rs"]
 mod plan;
 
+#[cfg(feature = "shacl")]
+pub(crate) use apply::issue_key;
 pub use apply::{DryRun, dry_run};
-pub(crate) use apply::{Issue, accept_with_migration, issue_key, refusals, target_queries};
+pub(crate) use apply::{Issue, accept_with_migration, refusals, target_queries};
 pub use guard::{max_facts, set_max_facts};
 pub use plan::{MigrationPlan, OpReport, plan};
 

@@ -2,16 +2,16 @@
 
 use super::*;
 use crate::proposal::NewProposal;
-use crate::store::queries::StoredQuery;
+pub(super) use crate::store::queries::StoredQuery;
 
-const T0: &str = "2026-01-01T00:00:00Z";
-const EX: &str = "http://example.org/";
+pub(super) const T0: &str = "2026-01-01T00:00:00Z";
+pub(super) const EX: &str = "http://example.org/";
 
-const PREFIXES: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> .\n\
+pub(super) const PREFIXES: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> .\n\
      @prefix ex: <http://example.org/> .\n";
 
 /// Five people: alice, bob and carol carry two emails, dave one, erin none.
-const PEOPLE: &str = r#"
+pub(super) const PEOPLE: &str = r#"
 @prefix ex: <http://example.org/> .
 ex:alice a ex:Person ; ex:email "a1" , "a2" .
 ex:bob   a ex:Person ; ex:email "b1" , "b2" .
@@ -20,13 +20,13 @@ ex:dave  a ex:Person ; ex:email "d1" .
 ex:erin  a ex:Person .
 "#;
 
-fn store_with(turtle: &str, graph: i64) -> Store {
+pub(super) fn store_with(turtle: &str, graph: i64) -> Store {
     let mut store = Store::open_in_memory().unwrap();
     ingest(&mut store, turtle, graph);
     store
 }
 
-fn ingest(store: &mut Store, turtle: &str, graph: i64) {
+pub(super) fn ingest(store: &mut Store, turtle: &str, graph: i64) {
     crate::rdf::ingest_rdf_chunked(
         store,
         turtle.as_bytes(),
@@ -42,14 +42,14 @@ fn ingest(store: &mut Store, turtle: &str, graph: i64) {
 }
 
 /// A Person's emails: at least `min`, at most `max`.
-fn email_shape(min: u32, max: u32) -> String {
+pub(super) fn email_shape(min: u32, max: u32) -> String {
     format!(
         "{PREFIXES}ex:PersonShape a sh:NodeShape ; sh:targetClass ex:Person ; \
          sh:property [ sh:path ex:email ; sh:minCount {min} ; sh:maxCount {max} ] ."
     )
 }
 
-fn propose(store: &Store, kind: &ProposalKind, diff: &str) -> i64 {
+pub(super) fn propose(store: &Store, kind: &ProposalKind, diff: &str) -> i64 {
     store
         .insert_proposal(&NewProposal {
             kind,
@@ -174,11 +174,11 @@ fn dropped_terms_queries_and_named_graphs_are_reported() {
 
     assert_eq!(plan.removed_terms, BTreeSet::from([format!("{EX}email")]));
     assert_eq!(plan.stored_queries, ["by_iri", "by_prefix"]);
-    assert_eq!(plan.named_graphs, ["http://example.org/g/crm"]);
+    assert!(plan.named_graphs.is_empty());
     assert!(plan.snapshots.is_empty());
     assert_eq!(plan.newly_failing.instances, 0);
-    // removed 5 + queries 10 + graph 2.
-    assert_eq!(plan.risk.score, 17);
+    // removed 5 + queries 10; no instance is newly failing.
+    assert_eq!(plan.risk.score, 15);
 }
 
 #[test]
@@ -193,8 +193,17 @@ fn a_score_over_the_threshold_fails_and_the_gate_needs_a_reason() {
     };
     store.query_load(&q, T0).unwrap();
     let id = propose(&store, &ProposalKind::Property, &email_shape(0, 9));
+    store
+        .set_proposal_migration(
+            id,
+            &[crate::proposal_migration::MigrationOp::RenamePredicate {
+                from: format!("{EX}email"),
+                to: format!("{EX}address"),
+            }],
+        )
+        .unwrap();
     let p = plan(&store, id, 0).unwrap();
-    assert_eq!(p.risk.score, 5, "{:#?}", p.risk);
+    assert_eq!(p.risk.score, 2, "{:#?}", p.risk);
     assert_eq!(p.risk.verdict, Verdict::Fail);
     assert_eq!(p.risk.verdict.exit_code(), 1);
 
@@ -338,11 +347,13 @@ fn a_frozen_graph_using_a_changed_term_is_reported_as_a_snapshot() {
     store
         .freeze_graph("http://example.org/g/2026-07", &archive, T0, Some("test"))
         .unwrap();
-    let id = propose(&store, &ProposalKind::Property, &email_shape(0, 9));
+    store.load_shapes("people", &email_shape(0, 9), T0).unwrap();
+    let diff = format!("{PREFIXES}ex:PersonShape a sh:NodeShape ; sh:targetClass ex:Person .");
+    let id = propose(&store, &ProposalKind::Shape, &diff);
 
     let plan = plan(&store, id, 40).unwrap();
 
-    assert_eq!(plan.named_graphs, ["http://example.org/g/live"]);
+    assert!(plan.named_graphs.is_empty());
     assert_eq!(plan.snapshots, ["http://example.org/g/2026-07"]);
 }
 
