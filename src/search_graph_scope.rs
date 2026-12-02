@@ -50,9 +50,11 @@ impl GraphScope {
         }
         let mut ids = vec![0];
         let selected = graph.is_some() || graphs.is_some() || all;
-        let default_all = match store.default_search_graph_scope()?.0 {
+        let default = store.default_search_graph_scope()?.0;
+        let default_list = default == "list" && !selected;
+        let default_all = match default {
             "all" => !selected,
-            "root" => false,
+            "root" | "list" => false,
             _ => {
                 return Err(Error::InvalidValue(
                     "search.default_graph_scope must be all or root".into(),
@@ -63,6 +65,13 @@ impl GraphScope {
         let all = all || default_all || graph.and_then(Value::as_str) == Some("all");
         if all {
             ids.extend(store.all_named_graph_ids()?);
+        } else if default_list {
+            ids = Self::configured_default(store)?.0;
+            if ids.is_empty() {
+                return Err(Error::InvalidValue(
+                    "no search.default_graphs entry is a registered graph; search refuses rather than searching ROOT".into(),
+                ));
+            }
         } else if explicit {
             let iris = match (graph, graphs) {
                 (Some(Value::String(iri)), None) => vec![iri.as_str()],
@@ -108,9 +117,29 @@ impl GraphScope {
                 "search graph scope is empty after configured exclusions".into(),
             ));
         }
-        let explicit = explicit || (default_all && ids.as_slice() != [0]);
+        let explicit = explicit || ((default_all || default_list) && ids.as_slice() != [0]);
         let all = all && ids.as_slice() != [0];
         Ok(Self { ids, explicit, all })
+    }
+
+    /// Registered ids for `[quipu.search] default_graphs`, plus the listed IRIs
+    /// that are not registered yet. An unregistered graph holds no facts, so
+    /// skipping it loses nothing; coverage names it instead of refusing every
+    /// omitted-scope search until its first write.
+    fn configured_default(store: &Store) -> Result<(Vec<i64>, Vec<String>)> {
+        let (mut ids, mut unregistered) = (Vec::new(), Vec::new());
+        for iri in &store.search_config().default_graphs {
+            oxrdf::NamedNode::new(iri)
+                .map_err(|e| Error::InvalidValue(format!("invalid default graph IRI: {e}")))?;
+            if iri == crate::schema::ROOT_GRAPH_IRI {
+                ids.push(0);
+            } else if let Some(id) = store.registered_graph_id(iri)? {
+                ids.push(id);
+            } else {
+                unregistered.push(iri.clone());
+            }
+        }
+        Ok((ids, unregistered))
     }
 
     pub fn coverage(&self, store: &Store, input: &Value) -> Value {
@@ -120,8 +149,15 @@ impl GraphScope {
         let selected = input.get("graph").is_some_and(|v| !v.is_null())
             || input.get("graphs").is_some()
             || input.get("all_graphs") == Some(&Value::Bool(true));
+        let unregistered = if default == "list" {
+            Self::configured_default(store).map_or_default(|(_, missing)| missing)
+        } else {
+            Vec::new()
+        };
         serde_json::json!({
             "selection": if selected { "explicit" } else { "default" },
+            "default_graphs": store.search_config().default_graphs,
+            "default_graphs_unregistered": unregistered,
             "default": default,
             "default_source": default_source,
             "graphs": self.ids.iter().map(|id| store.graph_display_name(*id)).collect::<Vec<_>>(),

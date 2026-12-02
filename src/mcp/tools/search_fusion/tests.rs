@@ -94,7 +94,7 @@ fn snippets_bound_unicode_and_escape_markup() {
 
 #[test]
 fn validation_and_disabled_positive_control() {
-    let store = Store::open_in_memory().unwrap();
+    let mut store = Store::open_in_memory().unwrap();
     for request in [
         json!({"alpha":-0.1}),
         json!({"alpha":"1"}),
@@ -108,6 +108,8 @@ fn validation_and_disabled_positive_control() {
             "{request}"
         );
     }
+    // Hybrid is on by default; an operator opt-out still refuses explicitly.
+    store.search_config_mut().hybrid = false;
     let e = dispatch_search_fusion(&store, &json!({"query":"Memory","mode":"hybrid"}))
         .unwrap_err()
         .to_string();
