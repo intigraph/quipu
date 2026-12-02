@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{Error, Result, Store};
 
+mod central;
 pub(crate) mod mutants;
 pub mod profile;
 pub mod routes;

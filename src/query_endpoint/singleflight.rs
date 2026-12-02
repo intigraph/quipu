@@ -375,6 +375,12 @@ pub(super) async fn answer(
     let Some(owner) = store.query_flights.clone() else {
         return answer_query(store, headers, input, is_post, shape, None).await;
     };
+    #[cfg(unix)]
+    if let Some(serving) = store.central_reads.get()
+        && super::composed::plan(serving, &input)?.is_some()
+    {
+        return answer_query(store, headers, input, is_post, shape, None).await;
+    }
     let budget = store.search_config.request_timeout_ms;
     let wait_ms = if budget > 0 {
         budget

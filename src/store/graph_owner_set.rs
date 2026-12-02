@@ -41,6 +41,7 @@ pub struct GraphSetOwner {
 
 #[path = "graph_owner_set_read.rs"]
 mod dataset;
+pub use crate::store::composition::Checkout as AttachedReadCheckout;
 pub use dataset::GraphSetDataset;
 
 #[path = "graph_set_router.rs"]

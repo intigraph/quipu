@@ -7,6 +7,11 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+### Added
+
+- *(server)* Opt-in central composed queries over routed graph sets, carrying
+  central reader authority and preserving bespoke and standard response shapes.
+
 ## [0.19.9] - 2026-12-02
 
 ### Added
@@ -20,8 +25,6 @@ are generated from the versioned release records.
 - *(pilot)* Initialize read policies through native grant checks (#1429)([6d4fb7a](https://github.com/scbrown/quipu/commit/6d4fb7abb41fcd7334f80f718f91b08dcc8bda59))
 - *(server)* Durable write IDs for routed /update (.5 H3) (#1380)([77cdb68](https://github.com/scbrown/quipu/commit/77cdb683c817d7217f12555d304edc6cc1634afb))
 - *(search)* Configurable default graph list; hybrid and named-graph search on by default (#1431)([aee597d](https://github.com/scbrown/quipu/commit/aee597d0d8be7697267413cebbb23fb55e9d79bb))
-
-
 
 ### Fixed
 

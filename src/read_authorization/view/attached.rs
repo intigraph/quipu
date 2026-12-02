@@ -31,7 +31,7 @@ impl AuthorizedRead {
     /// snapshot was begun under every participant's commit fence. Proves the
     /// term-space preconditions first; copies no fact and opens no scratch.
     /// The owner pilot keeps `open_composed_cut` unchanged.
-    pub(crate) fn open_attached_cut(
+    pub fn open_attached_cut(
         self,
         reads: &[CapturedRead<'_>],
         mut checkout: Checkout,
@@ -115,7 +115,8 @@ impl AuthorizedRead {
             .map(|(schema, (graphs, bound))| (schema, graphs, bound))
             .collect();
         checkout.compose(&main_graphs, &attached)?;
-        let store = checkout.take_store();
+        let mut store = checkout.take_store();
+        store.adopt_read_config_from(reads.iter().find(|r| r.legacy).unwrap_or(&reads[0]).store);
         let allocation = permit.allocation();
         if let Err(error) = store.apply_memory_allocation(allocation) {
             checkout.restore(store);
@@ -127,6 +128,7 @@ impl AuthorizedRead {
             source: String::new(),
             epoch: String::new(),
             graph_ids,
+            default_ids: None,
             exports: Default::default(),
             #[cfg(all(feature = "ha-read-profile", target_os = "linux"))]
             native_ha: false,
