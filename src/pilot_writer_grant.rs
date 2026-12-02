@@ -159,8 +159,16 @@ pub fn initialize(
     // refuses, because those are configuration faults. An expired grant is not
     // installed; the store already refuses writes under an expired stored grant
     // (`writer_capability` checks validity per request), so pilot writes are
-    // disabled until a renewed packet is installed at a later start.
+    // disabled until a renewed packet is installed at a later start. That holds
+    // only when the stored grant IS this packet (so it has expired too). A
+    // packet that disagrees with a stored grant of the same id is a
+    // configuration fault and still refuses, exactly as before: skipping it
+    // would leave a still-valid stored grant writing while startup reports
+    // writes refused.
     if grant.valid_until <= now {
+        if store.writer_grant_matches_stored(grant)? == Some(false) {
+            return Err(refuse());
+        }
         crate::metrics::metrics().observe_pilot_writer_grant(grant.valid_until, false);
         eprintln!(
             "ingest pilot writer grant {} revision {} EXPIRED at {} (now {now}): not installed; \

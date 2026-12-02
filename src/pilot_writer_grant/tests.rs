@@ -195,29 +195,64 @@ fn an_expired_grant_never_refuses_startup_and_installs_nothing() {
     lab.write();
     assert!(lab.initialize().unwrap().is_none());
     assert_eq!(lab.rows(), 0);
-    // An owner holding the installed grant restarts after it lapsed: still Ok,
-    // and the stored grant is left untouched (the store refuses its writes).
+    // A packet that disagrees with the stored grant of the same id is a
+    // configuration fault even when expired: skipping it would leave the
+    // still-valid stored grant writing (review on #1435).
     let mut lab = Lab::new();
     assert!(lab.initialize().unwrap().unwrap().applied);
-    let stored: String = lab
-        .store
-        .conn
-        .query_row("SELECT payload FROM writer_grants", [], |r| r.get(0))
-        .unwrap();
     lab.packet["grant"]["valid_until"] = json!(1);
     lab.write();
-    assert!(lab.initialize().unwrap().is_none());
-    let after: String = lab
-        .store
-        .conn
-        .query_row("SELECT payload FROM writer_grants", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(stored, after);
+    assert!(lab.initialize().is_err());
     // A renewed packet at the next revision installs at the next start.
     lab.packet["grant"]["valid_until"] = json!(crate::time::epoch_secs() + 7200);
     lab.packet["grant"]["revision"] = json!(2);
     lab.write();
     assert!(lab.initialize().unwrap().unwrap().applied);
+}
+#[test]
+fn after_real_expiry_a_restart_is_ok_and_pilot_writes_are_refused() {
+    use crate::transaction_auth::{Identity, with_identity};
+    use std::time::{Duration, Instant};
+    let mut lab = Lab::new();
+    let until = crate::time::epoch_secs() + 2;
+    lab.packet["grant"]["valid_until"] = json!(until);
+    lab.write();
+    assert!(lab.initialize().unwrap().unwrap().applied);
+    let producer = || Identity {
+        principal: "urn:test:producer".into(),
+        credential_id: Some("pilot".into()),
+        auth_class: "scoped_named_bearer".into(),
+        attestation: Default::default(),
+    };
+    let targets = BTreeSet::from([GRAPH.to_string()]);
+    let write = |store: &mut Store| {
+        with_identity(Some(producer()), || {
+            store.with_writer_scope(WriteOperation::Knot, &targets, |_| Ok::<_, Error>(()))
+        })
+    };
+    assert!(
+        write(&mut lab.store).is_ok(),
+        "control: the installed grant writes"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while crate::time::epoch_secs() <= until {
+        assert!(Instant::now() < deadline, "fixture clock did not advance");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The packet and the stored grant expired together: restart is Ok, the
+    // stored grant is untouched, and the store refuses the producer's write.
+    assert!(lab.initialize().unwrap().is_none());
+    assert_eq!(lab.rows(), 1);
+    assert!(
+        write(&mut lab.store).is_err(),
+        "expired grant must refuse writes"
+    );
+    // A renewed packet installs at the next start and writes resume.
+    lab.packet["grant"]["valid_until"] = json!(crate::time::epoch_secs() + 7200);
+    lab.packet["grant"]["revision"] = json!(2);
+    lab.write();
+    assert!(lab.initialize().unwrap().unwrap().applied);
+    assert!(write(&mut lab.store).is_ok());
 }
 #[test]
 fn expiry_does_not_excuse_a_configuration_fault() {
