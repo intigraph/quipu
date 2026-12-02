@@ -8,6 +8,9 @@ use std::{
 use super::{AuthorizedRead, MAX_VIEW_BYTES, MAX_VIEW_FACTS, ReadOperation, ReadView, denied};
 use crate::{Result, Store, store::graph_owner::CapturedRead};
 
+#[path = "central_response.rs"]
+mod central_response;
+
 /// Request-owned authorized RDF view of one strict owner cut. This API does
 /// not install a route or meter allocator/RSS usage. The shared admission handle
 /// reserves declared view/query shares; the initializer must qualify their sizes
@@ -42,7 +45,7 @@ impl ComposedReadView {
     /// the selection. Requires ROOT to be selected. A query with its own
     /// `FROM` still reads that dataset. The owner pilot never calls this.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn with_root_default(mut self) -> Result<Self> {
+    pub fn with_root_default(mut self) -> Result<Self> {
         if !self.bindings.contains_key(crate::schema::ROOT_GRAPH_IRI)
             || !self.view.graph_ids.contains(&0)
         {
@@ -228,7 +231,7 @@ impl ComposedReadView {
     /// request's CURRENT central identity, the deadline, and the complete
     /// current owner-generation binding, before buffered publication.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn recheck_central(
+    pub fn recheck_central(
         &self,
         current: Option<&crate::transaction_auth::Identity>,
         reads: &[CapturedRead<'_>],

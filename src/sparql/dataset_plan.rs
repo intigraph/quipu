@@ -34,7 +34,7 @@ use crate::graph_catalog::GraphSetCatalog;
 
 /// The store a query reads.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum DatasetPlan {
+pub enum DatasetPlan {
     /// No routed graph is read: the unchanged legacy evaluation.
     Legacy,
     /// A composed read over exactly these logical graphs (canonical order).
@@ -43,7 +43,7 @@ pub(crate) enum DatasetPlan {
 
 /// Why a query cannot be planned. Each names what the caller can change.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum PlanRefusal {
+pub enum PlanRefusal {
     /// `GRAPH ?g` over an implicit named-graph set while routed graphs exist.
     VariableGraphNeedsFromNamed,
     /// A composed query reads a graph the catalog does not admit.
@@ -87,7 +87,7 @@ impl From<PlanRefusal> for Error {
 
 /// Plan an already parsed query against the pinned catalog. `limit` bounds
 /// the composed selection (one read's attach budget).
-pub(crate) fn plan(
+pub fn plan(
     query: &Query,
     catalog: &GraphSetCatalog,
     limit: usize,

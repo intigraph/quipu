@@ -11,7 +11,7 @@ mod batch_star;
 mod bound_subject_bgp;
 mod casts;
 mod composed_absence;
-pub(crate) mod dataset_plan;
+pub mod dataset_plan;
 pub mod exists;
 pub mod filter;
 mod filter_drive;
@@ -103,7 +103,7 @@ pub(crate) use progress::ProgressGuard;
 const DEFAULT_QUERY_BASE: &str = "http://example.invalid/";
 
 /// Build the parser with a deterministic RFC-reserved base for relative IRIs.
-pub(crate) fn sparql_parser() -> spargebra::SparqlParser {
+pub fn sparql_parser() -> spargebra::SparqlParser {
     spargebra::SparqlParser::new()
         .with_base_iri(DEFAULT_QUERY_BASE)
         .expect("the static SPARQL base IRI is valid")

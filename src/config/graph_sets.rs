@@ -55,6 +55,10 @@ pub struct GraphSetsConfig {
     /// nothing; `/update` routing is unchanged either way.
     #[serde(default)]
     pub reads: Option<super::PilotReadsConfig>,
+    /// Explicit central `/query` opt-in. Shares the `reads` budget and timeout,
+    /// but carries central authority without using the owner policy's grants.
+    #[serde(default)]
+    pub central_reads: bool,
 }
 
 #[cfg(all(unix, feature = "ownership-witness-s3"))]
@@ -90,6 +94,9 @@ impl GraphSetsConfig {
     /// enabled ingest pilot: the same logical graph, the same file or the
     /// same store lineage would give one graph two writers.
     pub fn preflight(&self, pilot: Option<&IngestPilotConfig>) -> crate::Result<GraphSetCatalog> {
+        if self.central_reads && self.reads.is_none() {
+            return Err(refused("central_reads requires an explicit reads budget"));
+        }
         let catalog = GraphSetCatalog::load_file(&self.catalog_file)?;
         if catalog
             .physical()

@@ -39,8 +39,8 @@ pub enum SetTarget<'a> {
 
 /// Dispatches complete batches between the legacy writer and set owners.
 pub struct GraphSetRouter {
-    catalog: Arc<GraphSetCatalog>,
-    owners: BTreeMap<String, GraphSetOwner>,
+    pub(super) catalog: Arc<GraphSetCatalog>,
+    pub(super) owners: BTreeMap<String, Arc<GraphSetOwner>>,
 }
 
 impl GraphSetRouter {
@@ -60,7 +60,10 @@ impl GraphSetRouter {
             if catalog.physical().routes().find(|r| r.graph == route.graph) != Some(route) {
                 return Err(refused("owner route is not this catalog's route"));
             }
-            if by_owner.insert(route.graph.clone(), owner).is_some() {
+            if by_owner
+                .insert(route.graph.clone(), Arc::new(owner))
+                .is_some()
+            {
                 return Err(refused("more than one owner for a physical owner"));
             }
         }
@@ -182,7 +185,7 @@ impl GraphSetRouter {
 
     /// The owner [`Self::target`] or [`Self::target_graphs`] selected.
     pub fn routed_owner(&self, key: &str) -> Option<&GraphSetOwner> {
-        self.owners.get(key)
+        self.owners.get(key).map(AsRef::as_ref)
     }
 
     /// The set owner serving `graph`'s physical owner, if routed.
@@ -191,7 +194,7 @@ impl GraphSetRouter {
         self.owners
             .iter()
             .find(|(key, _)| members.contains(&key.as_str()))
-            .map(|(_, owner)| owner)
+            .map(|(_, owner)| owner.as_ref())
     }
 
     /// Immutable request revision; grants no graph or writer capability.

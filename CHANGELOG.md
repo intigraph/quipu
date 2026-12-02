@@ -7,6 +7,11 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+### Added
+
+- *(server)* Opt-in central composed queries over routed graph sets, carrying
+  central reader authority and preserving bespoke and standard response shapes.
+
 ## [0.19.9] - 2026-12-02
 
 ### Added

@@ -56,6 +56,35 @@ pub(crate) fn start(config: &quipu::QuipuConfig, legacy: &SharedStore) -> Option
         // must outlive every request.
         let router: &'static _ = Box::leak(Box::new(router));
         crate::update::update_route::install(router).unwrap_or_else(|e| fail(e));
+        if sets.central_reads {
+            let (budget, admission) = reads
+                .as_ref()
+                .unwrap_or_else(|| fail("central read budget missing"));
+            if !(1..=30).contains(&budget.timeout_secs) {
+                fail("central read timeout must be 1..=30 seconds");
+            }
+            let dataset = quipu::store::graph_owner::GraphSetDataset::from_router(
+                router,
+                &sets.root,
+                legacy.clone(),
+                &sets.installed_policy,
+                admission.allocation(),
+            )
+            .unwrap_or_else(|e| fail(e));
+            legacy
+                .central_reads
+                .set(std::sync::Arc::new(
+                    crate::query_endpoint::composed::Serving {
+                        dataset,
+                        admission: admission.clone(),
+                        timeout: std::time::Duration::from_secs(budget.timeout_secs),
+                        auth: config.server.clone(),
+                        #[cfg(test)]
+                        before_recheck: None,
+                    },
+                ))
+                .unwrap_or_else(|_| fail("central reads already initialized"));
+        }
         let routes = reads.map(|(reads, admission)| {
             let config = crate::knot_durable::owner::startup::read_config(reads);
             read::routes(router, data_files(&catalog, &sets.root), config, admission)
