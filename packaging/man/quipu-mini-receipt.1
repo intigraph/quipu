@@ -4,7 +4,7 @@
 .SH NAME
 quipu\-mini\-receipt \- Verify a receipt by ID or frozen identity\-qualified incoming cursor
 .SH SYNOPSIS
-\fBquipu mini receipt\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-merge\-id\fR] [\fB\-\-incoming\fR] [\fB\-\-mode\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBquipu mini receipt\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-merge\-id\fR] [\fB\-\-incoming\fR] [\fB\-\-mode\fR] [\fB\-\-decisions\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Verify a receipt by ID or frozen identity\-qualified incoming cursor
 .SH OPTIONS
@@ -23,6 +23,9 @@ Frozen STORE@EPOCH#TX cursor; exclusive with merge\-id
 .TP
 \fB\-\-mode\fR \fI<VALUE>\fR
 atomic (default), partial\-entity or partial\-slot
+.TP
+\fB\-\-decisions\fR \fI<VALUE>\fR
+Portable JSON decisions bound to plan_digest (merge or incoming receipt)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

@@ -350,8 +350,8 @@ impl<'s> IdView<'s> {
     }
 
     fn new<'f>(store: &'s Store, facts: impl Iterator<Item = &'f Fact>) -> Result<Self> {
-        let rdf_type = store.lookup(crate::namespace::RDF_TYPE)?;
-        let sub_of = store.lookup("http://www.w3.org/2000/01/rdf-schema#subClassOf")?;
+        let rdf_type = store.query_term_id(crate::namespace::RDF_TYPE)?;
+        let sub_of = store.query_term_id("http://www.w3.org/2000/01/rdf-schema#subClassOf")?;
         let mut view = Self::empty(store);
         for f in facts {
             view.out.insert((f.entity, f.attribute));
@@ -376,7 +376,7 @@ impl FocusView for IdView<'_> {
     }
 
     fn instance_of(&self, node: &i64, class: &str) -> Result<bool> {
-        let Some(class) = self.store.lookup(class)? else {
+        let Some(class) = self.store.query_term_id(class)? else {
             return Ok(false);
         };
         let start = self.types.get(node).cloned().unwrap_or_default();
@@ -390,14 +390,14 @@ impl FocusView for IdView<'_> {
     fn has_out(&self, node: &i64, predicate: &str) -> Result<bool> {
         Ok(self
             .store
-            .lookup(predicate)?
+            .query_term_id(predicate)?
             .is_some_and(|p| self.out.contains(&(*node, p))))
     }
 
     fn has_in(&self, node: &i64, predicate: &str) -> Result<bool> {
         Ok(self
             .store
-            .lookup(predicate)?
+            .query_term_id(predicate)?
             .is_some_and(|p| self.inn.contains(&(*node, p))))
     }
 }

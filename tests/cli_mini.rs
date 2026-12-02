@@ -19,6 +19,9 @@ struct Fixture {
 }
 impl Fixture {
     fn new(graph: &str) -> Self {
+        Self::with_shapes(graph, None)
+    }
+    fn with_shapes(graph: &str, shapes: Option<&str>) -> Self {
         let root = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
@@ -26,6 +29,9 @@ impl Fixture {
         let home = root.path().join("home.db");
         let mut store = Store::open(home.to_str().unwrap()).unwrap();
         store.graph_create(graph).unwrap();
+        if let Some(shapes) = shapes {
+            store.load_shapes("fixture", shapes, TIME).unwrap();
+        }
         let seed = Datum {
             entity: store.intern("urn:seed").unwrap(),
             attribute: store.intern("urn:value").unwrap(),
@@ -299,10 +305,10 @@ fn lifecycle_and_lost_reply_reconciliation_under_renamed_graphs() {
 fn refusals_preserve_every_table_and_destination_entry() {
     let f = Fixture::new("urn:work");
     f.refuses(&["status"], 31);
-    f.refuses(&["plan", "--timestamp", TIME], 65);
+    f.refuses(&["plan", "--timestamp", TIME], 31);
     f.refuses(
         &["merge", "--timestamp", TIME, "--decisions", "private.json"],
-        65,
+        37,
     );
     f.refuses(&["status", "--mini", "../escape.db"], 64);
     f.create("materialize");
@@ -403,3 +409,6 @@ fn dotted_creation_components_refuse_before_any_write() {
         assert!(f.root.path().join("minis/a.b.db").is_file());
     }
 }
+
+#[path = "support/mini_cli_decisions.rs"]
+mod decisions;
