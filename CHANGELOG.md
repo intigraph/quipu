@@ -18,6 +18,11 @@ are generated from the versioned release records.
   queries only for changed existing terms and live graphs only for newly failing
   instances. Additive vocabulary no longer inherits broad domain/range risk.
 
+### Added
+
+- *(server)* Admit v6 substring contracts on composed reads when every mounted
+  file proves its complete index at the captured current cut.
+
 ## [0.19.10] - 2026-12-02
 
 ### Added
