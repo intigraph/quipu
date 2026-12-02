@@ -159,8 +159,8 @@ fn composed_reads_refuse_unlisted_graphs_service_and_over_limit() {
         .unwrap();
     assert_eq!(
         plan(&query, &c, 1),
-        Err(PlanRefusal::TooManyGraphs {
-            selected: 3,
+        Err(PlanRefusal::TooManyOwners {
+            selected: 2,
             limit: 1
         })
     );
@@ -175,4 +175,72 @@ fn membership_lookup_distinguishes_routed_legacy_and_unknown() {
     assert_eq!(c.member_is_routed("urn:unlisted"), None);
     assert!(c.has_routed_members());
     assert!(!catalog(false).has_routed_members());
+}
+
+fn two_owner_catalog() -> GraphSetCatalog {
+    GraphSetCatalog::new(
+        7,
+        "legacy",
+        vec![
+            GraphSet {
+                owner: route("seeds", "urn:seeds:project", "store-seeds"),
+                graphs: vec!["urn:seeds:project".into(), "urn:seeds:ephemeral".into()],
+            },
+            GraphSet {
+                owner: route("code", "urn:code:hank", "store-code"),
+                graphs: vec!["urn:code:hank".into()],
+            },
+        ],
+        Budget {
+            max_owners: 2,
+            queued_per_owner: 1,
+            readers_per_owner: 1,
+            max_queued: 2,
+            max_connections: 6,
+        },
+        8,
+    )
+    .unwrap()
+    .with_legacy_graphs(route("legacy", ROOT, "legacy"), vec![ROOT.into()])
+    .unwrap()
+}
+
+// aegis-5yfe D1: the attach limit counts PHYSICAL owners (routed files plus
+// legacy), never logical graphs. A Seeds read selects implicit ROOT plus two
+// graphs that share ONE owner file: two owners, inside a limit of two.
+#[test]
+fn graphs_sharing_one_owner_file_count_once_against_the_attach_limit() {
+    let c = catalog(true);
+    let query = spargebra::SparqlParser::new()
+        .parse_query(
+            "SELECT * FROM NAMED <urn:seeds:project> FROM NAMED <urn:seeds:ephemeral> \
+             WHERE { GRAPH ?g { ?s ?p ?o } }",
+        )
+        .unwrap();
+    assert_eq!(
+        plan(&query, &c, 2),
+        composed(&[ROOT, "urn:seeds:ephemeral", "urn:seeds:project"])
+    );
+}
+
+#[test]
+fn more_owner_files_than_the_attach_limit_refuse() {
+    let c = two_owner_catalog();
+    let query = spargebra::SparqlParser::new()
+        .parse_query(
+            "SELECT * FROM NAMED <urn:seeds:project> FROM NAMED <urn:code:hank> \
+             WHERE { GRAPH ?g { ?s ?p ?o } }",
+        )
+        .unwrap();
+    assert_eq!(
+        plan(&query, &c, 2),
+        Err(PlanRefusal::TooManyOwners {
+            selected: 3,
+            limit: 2
+        })
+    );
+    assert!(matches!(
+        plan(&query, &c, 3),
+        Ok(DatasetPlan::Composed { .. })
+    ));
 }

@@ -132,6 +132,24 @@ impl GraphSetCatalog {
             .map(|owner| owner != crate::schema::ROOT_GRAPH_IRI)
     }
 
+    /// The physical owner key a logical member lives in (the legacy owner for
+    /// ROOT and other legacy members), never a read grant. `None` for a graph
+    /// the catalog does not name.
+    pub fn owner_key(&self, graph: &str) -> Option<&str> {
+        if graph == crate::schema::ROOT_GRAPH_IRI && !self.members.contains_key(graph) {
+            return self
+                .physical
+                .legacy_participant()
+                .map(|route| route.graph.as_str());
+        }
+        self.members.get(graph).map(String::as_str)
+    }
+
+    /// Bound on the logical members one plan may select.
+    pub fn max_graphs(&self) -> usize {
+        self.max_graphs
+    }
+
     /// True when at least one logical graph lives in a routed owner file.
     pub fn has_routed_members(&self) -> bool {
         self.members

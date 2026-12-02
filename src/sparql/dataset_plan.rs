@@ -50,8 +50,11 @@ pub enum PlanRefusal {
     UncomposableGraph(String),
     /// A composed query uses `SERVICE`.
     ServiceInComposedRead,
-    /// More graphs than one composed read may select.
+    /// More logical graphs than one composed read may select.
     TooManyGraphs { selected: usize, limit: usize },
+    /// More physical owner files (routed owners plus legacy) than one
+    /// composed read may attach.
+    TooManyOwners { selected: usize, limit: usize },
 }
 
 impl std::fmt::Display for PlanRefusal {
@@ -75,6 +78,12 @@ impl std::fmt::Display for PlanRefusal {
                     "composed read selects {selected} graphs; the limit is {limit}"
                 )
             }
+            Self::TooManyOwners { selected, limit } => {
+                write!(
+                    f,
+                    "composed read attaches {selected} owner files; the limit is {limit}"
+                )
+            }
         }
     }
 }
@@ -86,7 +95,8 @@ impl From<PlanRefusal> for Error {
 }
 
 /// Plan an already parsed query against the pinned catalog. `limit` bounds
-/// the composed selection (one read's attach budget).
+/// the physical owner files (routed owners plus legacy) one read may attach;
+/// the catalog's own `max_graphs` bounds the logical members.
 pub fn plan(
     query: &Query,
     catalog: &GraphSetCatalog,
@@ -145,9 +155,22 @@ pub fn plan(
     {
         return Err(PlanRefusal::UncomposableGraph(g.clone()));
     }
-    if graphs.len() > limit {
+    if graphs.len() > catalog.max_graphs() {
         return Err(PlanRefusal::TooManyGraphs {
             selected: graphs.len(),
+            limit: catalog.max_graphs(),
+        });
+    }
+    // Physical reservations count owner files, not logical members: graphs
+    // sharing one file need one attach (per-graph-writable-stores.md).
+    let owners = graphs
+        .iter()
+        .filter_map(|g| catalog.owner_key(g))
+        .collect::<BTreeSet<_>>()
+        .len();
+    if owners > limit {
+        return Err(PlanRefusal::TooManyOwners {
+            selected: owners,
             limit,
         });
     }

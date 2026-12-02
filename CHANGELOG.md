@@ -23,6 +23,17 @@ are generated from the versioned release records.
 - *(pilot)* Owner reads authenticate against their own read registry (#1434)([91f4a29](https://github.com/scbrown/quipu/commit/91f4a2950ac9762e1bf454d0756c4a6b76224a87))
 - *(pilot)* An expired writer grant never refuses startup (#1435)([ef61c45](https://github.com/scbrown/quipu/commit/ef61c45feee7e1edb48647c19d95250cbfeebfff))
 
+### Fixed
+
+- *(server)* Central composed queries count the attach limit in physical owner
+  files, not logical graphs, so graphs sharing one owner file (Seeds' project and
+  ephemeral graphs) no longer refuse as over the limit. A separate logical bound
+  uses the catalog's `max_graphs`. (aegis-5yfe)
+- *(server)* A composed central `/query` authenticates the caller's bearer itself
+  when the auth middleware attached no identity (ordinary reads are classified
+  `NotRequired`). Named and legacy shared bearers now carry; anonymous and unknown
+  credentials stay 403. (aegis-5yfe)
+
 ## [0.19.9] - 2026-12-02
 
 ### Added
