@@ -127,6 +127,7 @@ impl AuthorizedRead {
             source: String::new(),
             epoch: String::new(),
             graph_ids,
+            default_ids: None,
             exports: Default::default(),
             #[cfg(all(feature = "ha-read-profile", target_os = "linux"))]
             native_ha: false,

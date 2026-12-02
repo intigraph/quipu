@@ -27,6 +27,10 @@ pub struct ReadView {
     source: String,
     epoch: String,
     graph_ids: Vec<i64>,
+    /// Default graph override. `None` keeps the union of every selected graph
+    /// (the owner pilot's contract); `Some` is set only by an explicit opt-in
+    /// such as [`ComposedReadView::with_root_default`].
+    default_ids: Option<Vec<i64>>,
     exports: BTreeMap<String, String>,
     #[cfg(all(feature = "ha-read-profile", target_os = "linux"))]
     native_ha: bool,
@@ -146,6 +150,7 @@ impl AuthorizedRead {
             source: source_id,
             epoch,
             graph_ids,
+            default_ids: None,
             exports,
             #[cfg(all(feature = "ha-read-profile", target_os = "linux"))]
             native_ha: native,
@@ -279,7 +284,11 @@ impl ReadView {
         }
         self.store.set_read_model_enabled(resident_model);
         let context = sparql::TemporalContext {
-            graph: sparql::GraphScope::Default(self.graph_ids.clone()),
+            graph: sparql::GraphScope::Default(
+                self.default_ids
+                    .clone()
+                    .unwrap_or_else(|| self.graph_ids.clone()),
+            ),
             named_dataset: Some(self.graph_ids.iter().copied().filter(|g| *g != 0).collect()),
             ..Default::default()
         };

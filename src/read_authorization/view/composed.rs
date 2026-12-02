@@ -37,6 +37,21 @@ impl Drop for ComposedReadView {
 }
 
 impl ComposedReadView {
+    /// Central `/query` semantics (aegis-n0wc.5, G1): the default graph is
+    /// ROOT, not the union of the selected graphs; named graphs stay exactly
+    /// the selection. Requires ROOT to be selected. A query with its own
+    /// `FROM` still reads that dataset. The owner pilot never calls this.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn with_root_default(mut self) -> Result<Self> {
+        if !self.bindings.contains_key(crate::schema::ROOT_GRAPH_IRI)
+            || !self.view.graph_ids.contains(&0)
+        {
+            return Err(denied());
+        }
+        self.view.default_ids = Some(vec![0]);
+        Ok(self)
+    }
+
     /// Assemble a Phase 2 attached view from already-checked parts.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn attached(
@@ -153,6 +168,7 @@ impl AuthorizedRead {
             source: String::new(),
             epoch: String::new(),
             graph_ids,
+            default_ids: None,
             exports: Default::default(),
             #[cfg(all(feature = "ha-read-profile", target_os = "linux"))]
             native_ha: false,
@@ -205,6 +221,27 @@ impl ComposedReadView {
             return Err(denied());
         }
         self.view.recheck(policy, identity, now)?;
+        self.recheck_bindings(reads)
+    }
+
+    /// Central-authority counterpart of [`Self::recheck`] (aegis-n0wc.5): the
+    /// request's CURRENT central identity, the deadline, and the complete
+    /// current owner-generation binding, before buffered publication.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn recheck_central(
+        &self,
+        current: Option<&crate::transaction_auth::Identity>,
+        reads: &[CapturedRead<'_>],
+        now: u64,
+    ) -> Result<()> {
+        if Instant::now() >= self.deadline {
+            return Err(denied());
+        }
+        self.view.authorization.recheck_central(current, now)?;
+        self.recheck_bindings(reads)
+    }
+
+    fn recheck_bindings(&self, reads: &[CapturedRead<'_>]) -> Result<()> {
         if reads.len() != self.bindings.len() {
             return Err(denied());
         }

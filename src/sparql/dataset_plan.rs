@@ -29,7 +29,7 @@ use spargebra::Query;
 use spargebra::term::NamedNodePattern;
 
 use super::root_scope::{Scope, visit_scopes};
-use crate::error::{Error, Result};
+use crate::error::Error;
 use crate::graph_catalog::GraphSetCatalog;
 
 /// The store a query reads.
