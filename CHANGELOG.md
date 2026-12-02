@@ -13,6 +13,10 @@ are generated from the versioned release records.
   destination graph plus ROOT for inline, loaded reject, and emit shapes.
   Edge-only endpoints no longer need to be re-listed as episode nodes to use
   types already stored in that destination; unrelated graphs remain excluded.
+- Schema proposal risk excludes pre-existing violations, compares source shapes
+  with stable anonymous identities and document-local prefixes, and charges
+  queries only for changed existing terms and live graphs only for newly failing
+  instances. Additive vocabulary no longer inherits broad domain/range risk.
 
 ## [0.19.10] - 2026-12-02
 
