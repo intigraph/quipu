@@ -1,78 +1,116 @@
-# Seeds routed-store lab: blocked at create
+# Seeds routed-store lab: comment retrieval still differs
 
-This is a disposable source qualification probe, not a production configuration
-or rollout. The recorded run uses Quipu
-`c29534cf1bc441481de750db354f20402ed802e1`, built with
-`--locked --no-default-features --features full`, and Seeds `0.31.18`.
-Seeds reports a null build commit; its source revision is UNKNOWN.
+This is a disposable source qualification, with no production configuration or
+rollout. Acceptance remains **BLOCKED**. The two initial server failures are
+resolved; comment creation is acknowledged on both servers, but the composed
+comment-family join returns an empty successful result on routed storage.
 
-## Observed result
+## Pins and fixture
 
-The legacy and routed servers start with the same empty logical graphs. The
-routed server admits one enrolled owner over verified TLS to a loopback-only
-conditional-object witness. Project, ephemeral, provenance, archive and operation
-log graphs share that owner. ROOT stays in the legacy file; central reads are on.
-The fixture uses fresh synthetic credentials, private temporary directories and
-the normal enrollment/fencing CLI. All processes and temporary files are cleaned
-up, including on failure.
+- Main server: `31e5631dd418260461121626ff42ca8032df078e` (#1440).
+- Separate substring server: `592552f7437857fffc724833e63739b6b828e1a0`
+  (#1442 head, not merged at the source fetch).
+- Seeds source: `ab17b41a28cff68c3cfde6ed8328a59b52dce89d` (#397).
+  Its version output is still `0.31.18`, with a null build commit; the explicit
+  source SHA and executable SHA-256 distinguish it from the installed client.
+- Probe source: `c507cd9b` (full SHA in each results file).
+- Quipu builds: `--locked --no-default-features --features full`.
 
-| Check | Expected | Observed |
-| --- | --- | --- |
-| Legacy Seeds create | Success | Success, revision 1 |
-| Routed Seeds create | Same ID/revision | HTTP 400 before writing |
-| One routed member with shared bearer | 200 | 403 composed read denied |
-| Two routed members plus implicit ROOT | One routed file plus ROOT | 400: selects 3 graphs, limit 2 |
-| Routed member without authority | 403 | 403 |
-| `GRAPH ?g` without `FROM NAMED` | 400 | 400 |
-| Unavailable owner file | 503 incomplete-read | 403; authorization masks this control |
+Project, ephemeral, provenance, archive and operation-log graphs share one
+owner. ROOT stays legacy; `central_reads = true`. The fixture uses the normal
+TLS enrollment/fencing path and fresh synthetic `FAKE_*` lab bearers. Seeds uses
+its user-level `read_token_file` with a named bearer. No production credentials
+are read. The owner is respaced offline into term space 3 before enrollment:
+the original fixture overlapped ROOT term space and could not qualify composed
+reads. Each file receives explicit offline substring backfill. All servers,
+witnesses and temporary stores are cleaned up on success or failure.
 
-The first matrix operation fails: Seeds' vocabulary/presence preflight names the
-project and ephemeral graphs. `GraphSetDataset::attach_limit` returns
-`min(max_owners, 10) + 1`, which is 2 here, while `dataset_plan::plan` compares
-that limit to the number of **logical graphs**, including implicit ROOT (3).
-One owner containing multiple logical graphs therefore exhausts a physical-file
-bound. Raising the configured owner count to hide this mismatch would change
-the resource plan rather than qualify the requested one-owner configuration.
+## Before and after
 
-Separately, the shared bearer single-member control fails. Source inspection
-shows the ordinary `/query` authorization path classifies it as an unprotected
-read and attaches no shared-bearer request identity. The composed handler needs
-that identity before capture. This cause is inferred from
-`src/http_auth.rs`, `src/server/auth.rs` and `src/query_endpoint/composed.rs`;
-the observed fact is the 403, not a qualified fix.
+The original [blocked baseline](blocked-baseline.json) is retained unchanged.
+The [main rerun](results.json) and [substring-head rerun](substring-results.json)
+retain every command, client response, control and raw substring duration.
 
-Update, CAS claim race, comments, dependencies, ready/list/show, close and history
-parity are **NOT RUN**. The timed publish/update pair is **NOT RUN**: the raw
-timing arrays are empty, and no p50/p95 or contention acceptance is claimed.
-The unavailable-owner 503 remains unqualified. No Seeds source was changed.
-The integration boundary needs repair before continuing the matrix and timings.
+| Row | Before: c29534cf | Main: 31e5631d | Substring head: 592552f7 |
+| --- | --- | --- | --- |
+| Single member, authenticated | 403 | 200 | 200 |
+| Two members, one owner plus ROOT | 400: 3 graphs, limit 2 | 200 | 200 |
+| No authority | 403 | 403 | 403 |
+| Unbounded `GRAPH ?g` | 400 | 400 | 400 |
+| Unavailable owner | 403, masked | 503 incomplete-read | 503 incomplete-read |
+| Deterministic create and show | Routed create refused | Same ID, revision 1 | Same ID, revision 1 |
+| Update and show | NOT RUN | Same title, revision 2 | Same title, revision 2 |
+| Stale revision | NOT RUN | Both exit 4 | Both exit 4 |
+| Comment creation | NOT RUN | Both acknowledge comment 1 | Both acknowledge comment 1 |
+| Comment retrieval | NOT RUN | Legacy: 1; routed: 0 | Legacy: 1; routed: 0 |
+
+The precise failing operation is `sd comments list sd-w6lhqe9r6`: legacy
+returns comment 1, author `lab`, text `Lab comment`; routed returns `[]`, exit 0.
+Direct subject reads return all six comment facts from **both** servers. The
+following join returns six rows on legacy and zero on routed at both pins:
+
+```sparql
+SELECT ?s ?p ?o WHERE {
+  GRAPH <https://example.org/project/lab> {
+    ?s <https://schema.org/parentItem> <https://seeds.local/item/sd-w6lhqe9r6> .
+    ?s ?p ?o
+  }
+}
+```
+
+This isolates an observable composed-read join discrepancy; it does not assert
+an implementation cause or lost writes. No server or Seeds source is changed
+by this PR. The probe stops at this mismatch. CAS claim, dependencies,
+readiness/list, close and history are NOT RUN. Matching earlier replies compares
+IDs and revisions while excluding physical transaction numbers and wall-clock
+fields; it is not a history or provenance-ordering proof.
+
+## Substring measurements
+
+Each row has 20 requests with `X-Quipu-Require-Substring: v6`, after the same
+created title is present. Successful replies contain the expected item and
+`X-Quipu-Substring-Index: v6`. Durations include loopback HTTP overhead.
+The two independent fixture runs ran concurrently; these are diagnostic
+latencies, not an isolated contention benchmark.
+
+| Server pin | Mode | Refusals | p50 ms | p95 ms |
+| --- | --- | --- | --- | --- |
+| 31e5631d | Legacy | 0/20 | 4.54 | 5.51 |
+| 31e5631d | Routed | 20/20 | 1.55 | 1.87 |
+| 592552f7 | Legacy | 0/20 | 4.70 | 6.21 |
+| 592552f7 | Routed | 0/20 | 14.64 | 20.26 |
+
+Main routed replies are HTTP 400, `substring contract cannot join a composed
+read`. The substring head removes that refusal for this prepared fixture;
+it does not resolve the comment join discrepancy.
+
+The long ROOT publish/item-update timed pair is **NOT RUN** because the matrix
+fails. The item-update timing arrays remain empty. No item-update p50/p95,
+30-second legacy control, batch/provenance parity or phase-4 PASS is claimed.
 
 ## Reproduce
 
-Build the exact source pin using the repository's normal Cargo target wrapper:
+Build the exact Quipu and Seeds pins above in private source checkouts using
+`just --command cargo build`. Obtain the target directory with
+`just --command cargo metadata --no-deps --format-version 1`. Quipu needs both
+`--bin quipu --bin quipu-server`; Seeds needs `--bin sd` with `native,shacl`.
+Python 3.11+ and OpenSSL must be on PATH.
 
 ```sh
-just --command cargo build --locked --no-default-features --features full --bin quipu --bin quipu-server
-just --command cargo metadata --no-deps --format-version 1
+just --command python3 docs/probes/seeds-routed-lab/probe.py \
+  --binaries TARGET/debug --quipu-sha FULL_QUIPU_SHA \
+  --seeds-client SEEDS_TARGET/debug/sd --seeds-sha FULL_SEEDS_SHA \
+  --output local-results.json
 ```
 
-Use the reported target directory's `debug` subdirectory below. Python 3.11+
-(including `hashlib.file_digest`), OpenSSL and `sd` must be on PATH.
+Normal execution exits 1 on the comment discrepancy. Add `--expect-comment-gap`
+for the focused blocked-baseline check: it exits 0 only when all HTTP controls
+pass, earlier matrix comparisons pass, and the exact acknowledged-comment and
+six-versus-zero join discrepancy reproduces. It leaves status BLOCKED.
+The remaining matrix code is unqualified until that boundary is repaired.
 
 ```sh
-just --command python3 docs/probes/seeds-routed-lab/probe.py --binaries TARGET/debug --output results.json
+just --command python3 docs/probes/seeds-routed-lab/verify.py
+just docs check
+just docs build
 ```
-
-The probe accepts no service URL: it starts only its own loopback servers.
-Normal execution exits 1 on this blocker. To verify this exact blocked baseline,
-append `--expect-blocked`; that exits 0 only when legacy create succeeds, routed
-create reproduces the 3-versus-2 refusal and the single-member control returns
-403. It does not turn the lab result into PASS. A repaired boundary will require
-extending the probe through the remaining matrix and timed pair.
-
-The [raw results](results.json) retain each setup command and its duration,
-client results, diagnostic HTTP controls, server binary digest and startup
-admission evidence. Temporary paths are rendered as `$LAB` and binary paths as
-`$BIN`. Command durations include process startup; they are not item-update
-latencies. Ephemeral loopback port numbers and synthetic store/epoch identifiers
-are retained as observed.

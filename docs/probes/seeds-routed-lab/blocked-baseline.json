@@ -1,0 +1,737 @@
+{
+  "status": "BLOCKED",
+  "commands": [
+    {
+      "argv": [
+        "sd",
+        "version",
+        "--json"
+      ],
+      "exit": 0,
+      "seconds": 0.0029149740003049374,
+      "stdout": "{\"branch\":null,\"build\":\"release\",\"commit\":null,\"features\":[\"native\",\"shacl\"],\"rust_version\":null,\"target\":\"x86_64-linux\",\"tool\":\"seeds\",\"version\":\"0.31.18\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.5177422349806875,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:06Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.035088576027192175,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:06Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.029912506928667426,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.021836688043549657,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.022693168953992426,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.025361713021993637,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.032699478906579316,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06622591393534094,
+      "stdout": "{\"log_epoch\":\"urn:uuid:908f2330-4ae8-40a9-91c2-dca0d75a58cc\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.471594518981874,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.02948853897396475,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.019996128976345062,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.02495937200728804,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.021505330922082067,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.02367234998382628,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.02561990695539862,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.02079726499505341,
+      "stdout": "{\"log_epoch\":\"urn:uuid:d51b2237-f9d5-4f99-8481-0c31e512c920\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.39676821406465024,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:07Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.018829085980542004,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:08Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.023106375942006707,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:08Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.02871139592025429,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:08Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.028765446972101927,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:08Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.021555791958235204,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:08Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.019560266053304076,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T14:20:08Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.030006704037077725,
+      "stdout": "{\"log_epoch\":\"urn:uuid:f19a97b9-6c45-4753-bdf2-17fa6d9471ef\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "enroll",
+        "--db",
+        "$LAB/owners/seeds.db",
+        "--journal",
+        "$LAB/owners/seeds.journal",
+        "--unit",
+        "full-store",
+        "--principal",
+        "urn:lab:owner",
+        "--witness-config",
+        "$LAB/owners/enroll.toml",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.09396637103054672,
+      "stdout": "{\n  \"after\": {\n    \"database\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 63471972,\n      \"len\": 733184,\n      \"mode\": \"644\",\n      \"path\": \"$LAB/owners/seeds.db\",\n      \"sha256\": \"c974ecd6d5a8c9d3e10efeb1002e868d4543ca3b8dd305d00d1b0cadd10a206b\",\n      \"wal_sha256\": null\n    },\n    \"inventory\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 63471986,\n      \"len\": 628,\n      \"mode\": \"600\",\n      \"path\": \"$LAB/owners/seeds.inventory\",\n      \"sha256\": \"cc2956ce3ddb9c5d303deea45bfbe18bedf6aa28c4067bad86f27ed2aa2204cd\",\n      \"wal_sha256\": null\n    },\n    \"journal\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 63471985,\n      \"len\": 510,\n      \"mode\": \"600\",\n      \"path\": \"$LAB/owners/seeds.journal\",\n      \"sha256\": \"cff1e88bdf287c0e06ce5dc72b3e4901ad2b65ff1cd031f37f7244183f376dab\",\n      \"wal_sha256\": null\n    }\n  },\n  \"before\": {\n    \"database\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 63471972,\n      \"len\": 729088,\n      \"mode\": \"644\",\n      \"path\": \"$LAB/owners/seeds.db\",\n      \"sha256\": \"088a126fb275921e465434f92f578ffaaf9e51da60f0662e98f049e77562d72e\",\n      \"wal_sha256\": null\n    },\n    \"inventory\": {\n      \"exists\": false,\n      \"path\": \"$LAB/owners/seeds.inventory\"\n    },\n    \"journal\": {\n      \"exists\": false,\n      \"path\": \"$LAB/owners/seeds.journal\"\n    }\n  },\n  \"enrollment\": {\n    \"mode\": \"executed\",\n    \"receipt\": {\n      \"database\": {\n        \"device\": 2083,\n        \"inode\": 63471972,\n        \"path\": \"$LAB/owners/seeds.db\"\n      },\n      \"generation\": 0,\n      \"inventory_digest\": \"a8c3e7acf53c87582e0d755eb837b5d840d06cc83d50eca7c4fa85950fe0d35b\",\n      \"store_id\": \"urn:uuid:9bf97b56-f0d9-4a40-81d3-e9919cedb1cb\",\n      \"witness_key\": \"active/00\"\n    }\n  },\n  \"mode\": \"execute\",\n  \"verb\": \"enroll\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.0418901409721002,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"ddc471830e20c999839820b33e69a7e8d0dad44c7b9e538e9b79750cd09c3969\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 729088,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"4fbb81dcc0103bf949d2804816a3985a85fdadd059dd2c866622b323f17e1f94\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.05573869601357728,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"90ae6b7c9df13c610ef72b88ce4426eca50cca7c1f1be3451d5b7b30eb9c4f3b\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"ddc471830e20c999839820b33e69a7e8d0dad44c7b9e538e9b79750cd09c3969\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-provenance",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.04796842799987644,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"2769c44a3e39b9298c89aa4a8a3163ec82932eaa2f76e248b28e806afb561000\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"90ae6b7c9df13c610ef72b88ce4426eca50cca7c1f1be3451d5b7b30eb9c4f3b\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-archive",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.040028748917393386,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"2fe8cfb531342a0126aa8a3f484c196cbb1f1213a415ade83a6b519c4ab62baa\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"2769c44a3e39b9298c89aa4a8a3163ec82932eaa2f76e248b28e806afb561000\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-archive\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.034958995995111763,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"c2c8adce2d3b0a4433f9ac56e139423c181ba728a51d4430f1a975da313f5b38\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"2fe8cfb531342a0126aa8a3f484c196cbb1f1213a415ade83a6b519c4ab62baa\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.04233366996049881,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"646b4e99245a35c5107f1e35e3a68bffcf6c7a31ad737bbd186737b2692e2f25\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"c2c8adce2d3b0a4433f9ac56e139423c181ba728a51d4430f1a975da313f5b38\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.052666894043795764,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"1d886cbe97e3590bf7812fc24d78d2232e77e6f9c168e39640c3e1e636037c9f\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471351,\n    \"len\": 753664,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"646b4e99245a35c5107f1e35e3a68bffcf6c7a31ad737bbd186737b2692e2f25\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "read-policy",
+        "--file",
+        "$LAB/owners/policy.db",
+        "--owner",
+        "urn:lab:owner",
+        "--grant-file",
+        "$LAB/owners/grant.json",
+        "--source",
+        "disposable lab",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.5128759399522096,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 63471976,\n    \"len\": 692224,\n    \"mode\": \"600\",\n    \"path\": \"$LAB/owners/policy.db\",\n    \"sha256\": \"20be4238d4be89f39db85d9b237b1e90328bfa20fafddc9e36248042b12d2393\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"exists\": false,\n    \"path\": \"$LAB/owners/policy.db\"\n  },\n  \"before_generation\": 0,\n  \"generation\": 1,\n  \"grant_id\": \"urn:lab:grant\",\n  \"mode\": \"execute\",\n  \"revision\": 1,\n  \"revoked\": false,\n  \"verb\": \"read-policy\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "sd",
+        "--quipu",
+        "http://127.0.0.1:44703",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "create",
+        "Lab control",
+        "--workflow-run",
+        "urn:lab:run",
+        "--step",
+        "control",
+        "--visit",
+        "1"
+      ],
+      "exit": 0,
+      "seconds": 0.23755321197677404,
+      "stdout": "{\"acceptance_criteria\":null,\"agent_context\":null,\"assignee\":null,\"close_reason\":null,\"closed_at\":null,\"created_at\":\"2026-12-02T14:20:09Z\",\"created_by\":\"lab\",\"default\":null,\"defer_until\":null,\"dependency_count\":0,\"description\":null,\"design\":null,\"due_at\":null,\"ephemeral\":false,\"estimated_minutes\":null,\"expires_at\":null,\"external_ref\":null,\"icebox_reason\":null,\"icebox_review\":null,\"id\":\"sd-w6lhqe9r6\",\"issue_type\":\"task\",\"labels\":[],\"lane\":null,\"notes\":null,\"outcome\":null,\"owner\":null,\"parent\":null,\"priority\":2,\"rank\":null,\"revision\":1,\"status\":\"open\",\"title\":\"Lab control\",\"tx\":2,\"unblocks\":null,\"updated_at\":\"2026-12-02T14:20:09Z\",\"workflow_run\":\"urn:lab:run\"}\n",
+      "stderr": "sd: this seed names no directive, and none is near it; if it serves one, add a 'Directive: <name>' line\n"
+    },
+    {
+      "argv": [
+        "sd",
+        "--quipu",
+        "http://127.0.0.1:57061",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "create",
+        "Lab control",
+        "--workflow-run",
+        "urn:lab:run",
+        "--step",
+        "control",
+        "--visit",
+        "1"
+      ],
+      "exit": 1,
+      "seconds": 0.01437247998546809,
+      "stdout": "{\"error\":{\"code\":\"FAILED\",\"details\":{\"http_status\":400},\"message\":\"the quipu server http://127.0.0.1:57061 (graph https://example.org/project/lab): the old-vocabulary check could not be completed, so the ledger cannot be shown to be readable; nothing was read or written: quipu /query failed (HTTP 400): {\\\"error\\\":\\\"composed read selects 3 graphs; the limit is 2\\\"}\"}}\n",
+      "stderr": "sd: the quipu server http://127.0.0.1:57061 (graph https://example.org/project/lab): the old-vocabulary check could not be completed, so the ledger cannot be shown to be readable; nothing was read or written: quipu /query failed (HTTP 400): {\"error\":\"composed read selects 3 graphs; the limit is 2\"}\n"
+    }
+  ],
+  "requests": [
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 403,
+      "body": {
+        "error": "policy denied: composed read denied"
+      },
+      "seconds": 0.002623456995934248,
+      "expected_status": 200,
+      "pass": false
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } GRAPH <https://example.org/project/lab#seeds-ephemeral> { ?s ?p ?o } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "composed read selects 3 graphs; the limit is 2"
+      },
+      "seconds": 0.0022992060985416174,
+      "expected_status": 400,
+      "pass": true
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 403,
+      "body": {
+        "error": "policy denied: composed read denied"
+      },
+      "seconds": 0.001998782972805202,
+      "expected_status": 403,
+      "pass": true
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g WHERE { GRAPH ?g { ?s ?p ?o } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.00211355893407017,
+      "expected_status": 400,
+      "pass": true
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 403,
+      "body": {
+        "error": "policy denied: composed read denied"
+      },
+      "seconds": 0.0024429879849776626,
+      "expected_status": 503,
+      "pass": false
+    }
+  ],
+  "timings": {
+    "legacy": [],
+    "routed": []
+  },
+  "quipu_sha": "c29534cf1bc441481de750db354f20402ed802e1",
+  "seeds": {
+    "branch": null,
+    "build": "release",
+    "commit": null,
+    "features": [
+      "native",
+      "shacl"
+    ],
+    "rust_version": null,
+    "target": "x86_64-linux",
+    "tool": "seeds",
+    "version": "0.31.18"
+  },
+  "server_sha256": "9e69114250c3e8212218c7b3ced553107958abf2a25a1d2463f30e2d9f7ef414",
+  "servers_started": true,
+  "controls": {
+    "single_member": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 403,
+      "body": {
+        "error": "policy denied: composed read denied"
+      },
+      "seconds": 0.002623456995934248,
+      "expected_status": 200,
+      "pass": false
+    },
+    "two_members": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } GRAPH <https://example.org/project/lab#seeds-ephemeral> { ?s ?p ?o } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "composed read selects 3 graphs; the limit is 2"
+      },
+      "seconds": 0.0022992060985416174,
+      "expected_status": 400,
+      "pass": true
+    },
+    "no_authority": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 403,
+      "body": {
+        "error": "policy denied: composed read denied"
+      },
+      "seconds": 0.001998782972805202,
+      "expected_status": 403,
+      "pass": true
+    },
+    "unbounded_graph": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g WHERE { GRAPH ?g { ?s ?p ?o } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.00211355893407017,
+      "expected_status": 400,
+      "pass": true
+    },
+    "unavailable_owner": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 403,
+      "body": {
+        "error": "policy denied: composed read denied"
+      },
+      "seconds": 0.0024429879849776626,
+      "expected_status": 503,
+      "pass": false
+    }
+  },
+  "reason": "routed create failed; matrix stopped",
+  "startup_evidence": [
+    "graph sets ENABLED: 1 enrolled owner(s) admitted at catalog revision 1; /update routes their members; /graph-sets/query reads them"
+  ]
+}
