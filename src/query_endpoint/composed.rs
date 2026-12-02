@@ -172,7 +172,7 @@ pub(crate) async fn answer(
             }
         })
     });
-    let result = query_blocking(false, false, None, move || {
+    query_blocking(false, false, None, move || {
         let names: Vec<_> = graphs.iter().map(String::as_str).collect();
         let expiry = quipu::time::epoch_secs() + serving.timeout.as_secs().max(1);
         let result = serving
@@ -236,8 +236,7 @@ pub(crate) async fn answer(
         )
             .into_response())
     })
-    .await;
-    result
+    .await
 }
 
 fn unavailable_response() -> axum::response::Response {
