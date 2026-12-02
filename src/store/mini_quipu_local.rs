@@ -31,6 +31,8 @@ mod file;
 #[path = "mini_quipu_identity.rs"]
 mod identity;
 pub use identity::IdentitySource;
+#[path = "mini_quipu_writable.rs"]
+pub(crate) mod writable;
 
 const PINNED_SHAPES: &str = "mini-quipu-pinned-home-shapes";
 const IDENTITY: &str = "CREATE TABLE IF NOT EXISTS mini_quipu_identity (

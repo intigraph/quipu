@@ -230,7 +230,7 @@ fn x4(catalog: &GraphSetCatalog, entry: &MiniForkEntry) -> Result<()> {
 }
 
 /// Steps 1 and 2, reading only. Returns the mini file.
-fn admit(home: &Store, path: &Path, entry: &MiniForkEntry) -> Result<Store> {
+fn admit(home: &Store, path: &Path, entry: &MiniForkEntry, cold: bool) -> Result<Store> {
     let open: Option<String> = home
         .conn
         .query_row(
@@ -251,7 +251,11 @@ fn admit(home: &Store, path: &Path, entry: &MiniForkEntry) -> Result<Store> {
             "the home owner is not the identity and epoch of the base cut",
         ));
     }
-    let mini = open_theirs(path, entry)?;
+    let mini = if cold {
+        super::local::read::open(path, entry, true)?
+    } else {
+        open_theirs(path, entry)?
+    };
     let cut = entry.base.local_tx;
     if cut < 0 || cut > home.latest_tx_id()? {
         return Err(refused(
@@ -284,10 +288,11 @@ fn merge(
     catalog: &GraphSetCatalog,
     path: &Path,
     req: &MergeRequest<'_>,
+    cold: bool,
 ) -> Result<MergeBack> {
     let entry = super::mini_fork_entry(home, req.name)?
         .ok_or_else(|| refused(MergeRefusal::RegistryClosed, "no such registry entry"))?;
-    let mini = admit(home, path, &entry)?;
+    let mini = admit(home, path, &entry, cold)?;
     let cursor = super::local::StoreCursor {
         store_id: entry.store_id.clone(),
         log_epoch: entry.log_epoch.clone(),
@@ -571,28 +576,9 @@ fn gate(
     Ok(None)
 }
 
-/// Merge a mini-Quipu whose writable members are on the legacy file.
-/// Re-verifies the path against HOME registry identity, even after local recorded opening.
-pub fn merge_on_legacy(
-    catalog: &GraphSetCatalog,
-    legacy: &mut Store,
-    path: &Path,
-    req: &MergeRequest<'_>,
-) -> Result<MergeBack> {
-    merge(legacy, catalog, path, req)
-}
-
-impl GraphSetOwner {
-    /// Merge a mini-Quipu back through this owner's one writer.
-    /// Re-verifies against HOME registry identity; recorded handles grant no home authority.
-    pub fn merge_mini_quipu(&self, path: &Path, req: &MergeRequest<'_>) -> Result<MergeBack> {
-        let _admission = self.owner.admit()?;
-        let mut store = self.owner.writer.owned()?;
-        self.owner.placement.verify()?;
-        Owner::check_identity(self.owner.catalog_route(), &store)?;
-        merge(&mut store, &self.catalog, path, req)
-    }
-}
+#[path = "mini_quipu_merge_reader.rs"]
+mod reader;
+pub use reader::{merge_cold_on_legacy, merge_on_legacy};
 
 #[cfg(test)]
 #[path = "mini_quipu_merge_tests.rs"]

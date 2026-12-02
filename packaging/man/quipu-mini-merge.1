@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-MINI-MERGE 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-mini\-merge \- Merge through native owner authority; decision files remain unsupported
+.SH SYNOPSIS
+\fBquipu mini merge\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-mini\fR] [\fB\-\-mode\fR] [\fB\-\-decisions\fR] [\fB\-\-timestamp\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Merge through native owner authority; decision files remain unsupported
+.SH OPTIONS
+.TP
+\fB\-\-owner\fR \fI<VALUE>\fR
+Required opaque key in the protected local owner map
+.TP
+\fB\-\-name\fR \fI<VALUE>\fR
+Required confined fork name
+.TP
+\fB\-\-mini\fR \fI<VALUE>\fR
+One relative filename under the configured private mini directory
+.TP
+\fB\-\-mode\fR \fI<VALUE>\fR
+atomic (default), partial\-entity or partial\-slot
+.TP
+\fB\-\-decisions\fR \fI<VALUE>\fR
+Unsupported: refuses before opening a store
+.TP
+\fB\-\-timestamp\fR \fI<VALUE>\fR
+Required RFC 3339 timestamp for a mutating request
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
