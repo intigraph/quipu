@@ -11,6 +11,7 @@ mod batch_star;
 mod bound_subject_bgp;
 mod casts;
 mod composed_absence;
+pub(crate) mod dataset_plan;
 pub mod exists;
 pub mod filter;
 mod filter_drive;
