@@ -2324,17 +2324,19 @@ seed version is complete across archived providers.
 
 ### Owner-qualified history on routed stores
 
-With central composed reads enabled, `GET /transactions` lists the legacy owner
-and every routed owner. Entries carry `store_id`, `log_epoch` and `local_tx`
-instead of scalar `id`, plus the usual timestamp, actor, source and provenance.
+With central composed reads enabled, `GET /transactions?qualified=true` opts
+into listing the legacy owner and every routed owner. Entries carry `store_id`,
+`log_epoch` and `local_tx` instead of scalar `id`, plus the usual timestamp, actor, source and provenance.
 Owner logs merge by their next timestamp (ties use store identity), preserving
 each owner's commit order. Pages default to 1000; `limit` clamps to 1–10000.
 
 The response includes `next_cursor`: a vector of
 `{store_id, log_epoch, local_tx}` objects, one per physical owner. Send its JSON
-as the URL-encoded `cursor` parameter to resume after each coordinate. Omit it
-for the first page. Scalar `since`, unknown owners, stale epochs, duplicate,
-negative or future coordinates and incomplete vectors return an explicit 400.
+as the URL-encoded `cursor` parameter to resume after each coordinate; `cursor`
+alone also selects qualified mode. Use `qualified=true` without a cursor for the
+first page. In qualified mode, scalar `since`, unknown owners, stale epochs,
+duplicate, negative or future coordinates and incomplete vectors return an
+explicit 400.
 
 For a single-owner historical `POST /query`, use an explicit dataset and a
 qualified `tx` object:
@@ -2355,9 +2357,12 @@ their existing response bytes and semantics.
 
 ### `GET /transactions`
 
-Without central composed reads, list transactions in the store, oldest first.
-The legacy parameters and response below are unchanged; routed stores use the
-owner-qualified API above.
+List transactions in the legacy store, oldest first. The parameters and response
+below remain unchanged even with central composed reads enabled: no parameters,
+`since`, `limit`, or `qualified=false` keep the legacy log and response bytes.
+Only an explicit `cursor` or `qualified=true` selects the owner-qualified API
+above on routed stores. A cursor selects qualified mode even with
+`qualified=false`; combining qualified mode with `since` is refused.
 
 | Param | Effect |
 |---|---|

@@ -6,6 +6,15 @@ fn fx(barrier: bool) -> Fx {
 }
 
 async fn feed(state: SharedStore, params: &str, bearer: Option<&str>) -> (StatusCode, JsonValue) {
+    let (status, bytes) = feed_bytes(state, params, bearer).await;
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+async fn feed_bytes(
+    state: SharedStore,
+    params: &str,
+    bearer: Option<&str>,
+) -> (StatusCode, Vec<u8>) {
     let app = Router::new()
         .route("/transactions", get(crate::feed::transactions))
         .with_state(state);
@@ -19,7 +28,7 @@ async fn feed(state: SharedStore, params: &str, bearer: Option<&str>) -> (Status
         .unwrap();
     let status = response.status();
     let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-    (status, serde_json::from_slice(&bytes).unwrap())
+    (status, bytes.to_vec())
 }
 
 fn cursor_param(cursor: &JsonValue) -> String {
@@ -32,7 +41,7 @@ fn cursor_param(cursor: &JsonValue) -> String {
 #[tokio::test]
 async fn qualified_pages_keep_two_owner_logs_and_a_vector_without_skips() {
     let f = fx(false);
-    let (status, all) = feed(f.state.clone(), "", Some("test-reader")).await;
+    let (status, all) = feed(f.state.clone(), "?qualified=true", Some("test-reader")).await;
     assert_eq!(status, StatusCode::OK, "{all}");
     let entries = all["transactions"].as_array().unwrap();
     assert!(entries.len() >= 2, "{all}");
@@ -52,7 +61,7 @@ async fn qualified_pages_keep_two_owner_logs_and_a_vector_without_skips() {
         assert!(!t["log_epoch"].as_str().unwrap().is_empty());
     }
     let mut seen = Vec::new();
-    let mut params = "?limit=1".to_owned();
+    let mut params = "?qualified=true&limit=1".to_owned();
     for _ in 0..=entries.len() {
         let (status, page) = feed(f.state.clone(), &params, Some("test-reader")).await;
         assert_eq!(status, StatusCode::OK, "{page}");
@@ -60,12 +69,21 @@ async fn qualified_pages_keep_two_owner_logs_and_a_vector_without_skips() {
         params = format!("{}&limit=1", cursor_param(&page["next_cursor"]));
     }
     assert_eq!(&seen, entries, "one-entry pages reproduce the complete log");
+    let (status, page) = feed(
+        f.state,
+        &format!("{}&qualified=false", cursor_param(&all["next_cursor"])),
+        Some("test-reader"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["count"], 0);
+    assert_eq!(page["next_cursor"], all["next_cursor"]);
 }
 
 #[tokio::test]
 async fn pins_read_only_the_selected_owner_at_its_local_transaction() {
     let f = fx(false);
-    let (_, body) = feed(f.state.clone(), "", Some("test-reader")).await;
+    let (_, body) = feed(f.state.clone(), "?qualified=true", Some("test-reader")).await;
     let serving = f.state.central_reads.get().unwrap();
     let owner = serving
         .dataset
@@ -194,7 +212,7 @@ async fn pins_read_only_the_selected_owner_at_its_local_transaction() {
 #[tokio::test]
 async fn malformed_and_stale_cursors_refuse_instead_of_empty_success() {
     let f = fx(false);
-    let (_, body) = feed(f.state.clone(), "", Some("test-reader")).await;
+    let (_, body) = feed(f.state.clone(), "?qualified=true", Some("test-reader")).await;
     let good = body["next_cursor"].clone();
     let mut stale = good.clone();
     stale[0]["log_epoch"] = json!("stale");
@@ -216,19 +234,28 @@ async fn malformed_and_stale_cursors_refuse_instead_of_empty_success() {
         );
     }
     assert_eq!(
-        feed(f.state.clone(), "?since=0", Some("test-reader"))
-            .await
-            .0,
+        feed(
+            f.state.clone(),
+            "?qualified=true&since=0",
+            Some("test-reader")
+        )
+        .await
+        .0,
         StatusCode::BAD_REQUEST
     );
-    assert_eq!(feed(f.state, "", None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        feed(f.state, "?qualified=true", None).await.0,
+        StatusCode::FORBIDDEN
+    );
 }
 
 #[tokio::test]
 async fn revoked_credentials_cannot_publish_history_or_logs() {
     let f = fx(true);
     assert_eq!(
-        feed(f.state.clone(), "", Some("test-reader")).await.0,
+        feed(f.state.clone(), "?qualified=true", Some("test-reader"))
+            .await
+            .0,
         StatusCode::FORBIDDEN
     );
     std::fs::write(&f.registry, registry()).unwrap();
@@ -306,7 +333,34 @@ async fn single_owner_history_does_not_capture_the_legacy_file() {
         "{}",
         String::from_utf8_lossy(&bytes)
     );
-    let (status, body) = feed(f.state.clone(), "", Some("test-reader")).await;
+    let (status, body) = feed(f.state.clone(), "?qualified=true", Some("test-reader")).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert!(body.get("transactions").is_none(), "no partial log: {body}");
+}
+
+#[tokio::test]
+async fn routed_legacy_transaction_requests_preserve_response_bytes() {
+    let f = fx(false);
+    write(&mut f.state.lock(), "urn:legacy-test");
+    let path = f._dir.path().join("legacy.db");
+    let plain = Arc::new(StoreHandle::writer_only(
+        Store::open(path.to_str().unwrap()).unwrap(),
+    ));
+    for params in [
+        "",
+        "?since=0",
+        "?since=0&limit=1",
+        "?limit=1",
+        "?qualified=false",
+    ] {
+        let expected = feed_bytes(plain.clone(), params, None).await;
+        assert_eq!(expected.0, StatusCode::OK);
+        let body: JsonValue = serde_json::from_slice(&expected.1).unwrap();
+        assert!(body["count"].as_u64().unwrap() > 0);
+        assert_eq!(
+            feed_bytes(f.state.clone(), params, None).await,
+            expected,
+            "{params}"
+        );
+    }
 }

@@ -45,6 +45,7 @@ pub(crate) struct TransactionParams {
     since: Option<i64>,
     limit: Option<i64>,
     cursor: Option<String>,
+    qualified: Option<bool>,
 }
 
 /// Query parameters for the event-log pull API (event-log P1).
@@ -385,7 +386,9 @@ pub(crate) async fn transactions(
 ) -> Result<axum::response::Response, AppError> {
     use axum::response::IntoResponse;
     #[cfg(unix)]
-    if let Some(serving) = store.central_reads.get() {
+    if (p.qualified == Some(true) || p.cursor.is_some())
+        && let Some(serving) = store.central_reads.get()
+    {
         return crate::query_endpoint::composed::history::transactions(
             serving.clone(),
             headers,
