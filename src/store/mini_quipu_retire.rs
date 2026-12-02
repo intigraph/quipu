@@ -191,6 +191,7 @@ fn last_merge(home: &Store, name: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
+// Retirement re-verifies the file against HOME registry identity, never a recorded handle.
 fn open_file(path: &Path, entry: &MiniForkEntry) -> Result<super::local::MiniQuipu> {
     super::local::MiniQuipu::open(path, entry).map_err(|e| {
         refused(

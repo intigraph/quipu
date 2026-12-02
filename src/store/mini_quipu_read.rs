@@ -15,6 +15,7 @@ impl MiniQuipu {
         Ok(Self {
             store: open(path, entry, true)?,
             entry: entry.clone(),
+            identity_source: super::IdentitySource::Home,
         })
     }
 }
