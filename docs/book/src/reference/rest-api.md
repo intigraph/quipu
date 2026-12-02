@@ -956,6 +956,13 @@ curl -s localhost:3030/unravel -X POST \
 
 Ingest an episode.
 
+Episode SHACL validation resolves referenced nodes' types from ROOT and the
+episode's destination `graph`, matching `/knot`. A node used only as an edge
+endpoint can satisfy `sh:class` from those stored types without appearing in
+`nodes` or receiving new `prov:wasGeneratedBy` provenance. Types in unrelated
+graphs do not satisfy the constraint. This applies to inline shapes and loaded
+reject or emit shapes; omitting `graph` keeps ROOT validation.
+
 ```bash
 curl -s localhost:3030/episode -X POST \
   -H "Content-Type: application/json" \

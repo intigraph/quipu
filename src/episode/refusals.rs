@@ -11,8 +11,10 @@ pub(super) fn validate_or_refuse(
     shapes: &str,
     data: &str,
     timestamp: &str,
+    graph: i64,
 ) -> Result<()> {
-    let feedback = crate::shacl_context::validate_with_store_context(store, shapes, data)?;
+    let feedback =
+        crate::shacl_context::validate_with_store_context_in_graph(store, shapes, data, graph)?;
     // SHACL conformance includes advisory results; admission blocks violations only.
     if !feedback.blocks() {
         return Ok(());

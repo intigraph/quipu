@@ -326,9 +326,15 @@ pub fn ingest_episode_outcome(
     // validate_on_write was toggled on since the last ingest).
     #[cfg(feature = "shacl")]
     {
+        // Resolve without registering a graph before admission. Its term id
+        // is also the destination used by graph_create at commit time.
+        let graph = match &episode.graph {
+            Some(iri) if !iri.trim().is_empty() => store.intern(iri)?,
+            _ => crate::schema::ROOT_GRAPH,
+        };
         // Shapes carried inline on the episode (existing behaviour).
         if let Some(shapes) = &episode.shapes {
-            refusals::validate_or_refuse(store, episode, shapes, &turtle, timestamp)?;
+            refusals::validate_or_refuse(store, episode, shapes, &turtle, timestamp, graph)?;
         }
         // Persistently-loaded shapes, when write-validation is enabled (hq-c6s).
         // Without this, stored shapes only gate the `knot` path and episode
@@ -343,10 +349,14 @@ pub fn ingest_episode_outcome(
             && let Some(stored) = store.get_combined_shapes()?
         {
             let split = shacl::split_shapes_by_policy(&stored);
-            refusals::validate_or_refuse(store, episode, &split.reject, &turtle, timestamp)?;
+            refusals::validate_or_refuse(store, episode, &split.reject, &turtle, timestamp, graph)?;
             if split.has_emit {
-                let feedback =
-                    crate::shacl_context::validate_with_store_context(store, &split.emit, &turtle)?;
+                let feedback = crate::shacl_context::validate_with_store_context_in_graph(
+                    store,
+                    &split.emit,
+                    &turtle,
+                    graph,
+                )?;
                 crate::shacl_context::queue_emit_violations(store, &feedback);
             }
         }
@@ -734,6 +744,8 @@ fn escape_turtle(s: &str) -> String {
 mod explicit_address_tests;
 #[cfg(test)]
 mod graph_idempotency_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod reference_context_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
