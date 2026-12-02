@@ -255,12 +255,13 @@ async fn legacy_feed_and_scalar_history_keep_their_shapes() {
     let f = fx(false);
     let (status, body) = feed(f.legacy.clone(), "", None).await;
     assert_eq!(status, StatusCode::OK);
-    let store = f.legacy.read();
-    let expected: Vec<_> = store.list_transactions().unwrap().into_iter().map(|t| json!({
+    let expected: Vec<_> = {
+        let store = f.legacy.read();
+        store.list_transactions().unwrap().into_iter().map(|t| json!({
         "id":t.id,"timestamp":t.timestamp,"actor":t.actor,"source":t.source,
         "authenticated":null,"declared":null,"provenance":store.transaction_provenance(t.id).unwrap()
-    })).collect();
-    drop(store);
+        })).collect()
+    };
     assert_eq!(
         body,
         json!({"count":expected.len(),"transactions":expected})
