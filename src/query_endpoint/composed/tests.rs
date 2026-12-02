@@ -291,6 +291,8 @@ async fn unsupported_composed_modes_and_unbounded_graph_variables_refuse() {
     );
 }
 #[tokio::test]
+// Deliberately occupy the borrowed legacy writer so strict capture must refuse.
+#[allow(clippy::await_holding_lock)]
 async fn unavailable_member_is_incomplete_not_empty_success() {
     let f = fx(false);
     let _writer = f.state.writer.lock();
