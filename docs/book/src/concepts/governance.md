@@ -47,6 +47,29 @@ An optional `aegis:evidenceProbe` (another ASK: "does evidence exist yet?")
 lets the evaluator distinguish `unknown` from `unsatisfied` — no evidence is a
 different fact from failing evidence, and neither is collapsed into the other.
 
+### Operating points for quiet-time holds
+
+An `aegis:OperatingPoint` declares how a policy makes its decision. Its required
+string `aegis:kind` accepts `exact_predicate`, `threshold`,
+`deterministic_threshold`, or `quiet_time_hold`. Other spellings, including
+`quiet-time-hold`, fail SHACL validation.
+
+Use `quiet_time_hold` for a named hold signal protecting heavy commands:
+
+```turtle
+@prefix aegis: <http://aegis.gastown.local/ontology/> .
+
+aegis:media-build-hold a aegis:OperatingPoint ;
+    aegis:kind "quiet_time_hold" ;
+    aegis:calibrationBasis "aegis_quiet_time_build_hold_active" .
+```
+
+A policy can link to this typed node with `aegis:operatingPoint`. The
+`calibrationBasis` string documents the signal; SHACL does not query that signal
+or enforce a command hold. Yupana's governed policy consumer must implement
+command refusal, retry guidance and unknown-state handling. Admitting this kind
+alone does not change agent launch behavior or activate a hold.
+
 ### Tripwires: path-boundary policies
 
 A policy carrying `aegis:appliesTo` and **no** selector or predicate is a

@@ -536,15 +536,37 @@ fn throttle_is_an_effect() {
     assert!(validate_shapes(SHAPES, &data).unwrap().conforms);
 }
 
+/// One operating point; `@:` in `body` stands for the governance prefix.
+fn operating_point(body: &str) -> String {
+    format!("{NS}\n@:op a @:OperatingPoint{body} .\n").replace("@:", "aegis:")
+}
+
 #[test]
 fn operating_point_requires_a_kind_and_types_its_tolerances() {
-    let no_kind = format!("{NS}\naegis:op a aegis:OperatingPoint ; aegis:threshold 0.5 .\n");
+    let no_kind = operating_point(" ; @:threshold 0.5");
     assert!(
         !validate_shapes(SHAPES, &no_kind).unwrap().conforms,
         "an operating point with no kind is not a calibration, it is a number"
     );
-    let bad_kind = format!("{NS}\naegis:op a aegis:OperatingPoint ; aegis:kind \"eyeballed\" .\n");
+    let bad_kind = operating_point(" ; @:kind \"eyeballed\"");
     assert!(!validate_shapes(SHAPES, &bad_kind).unwrap().conforms);
+}
+
+#[test]
+fn operating_point_accepts_quiet_time_hold() {
+    let data = operating_point(
+        " ; @:kind \"quiet_time_hold\" ; @:calibrationBasis \"quiet_time_build_hold_active\"",
+    );
+    let feedback = validate_shapes(SHAPES, &data).unwrap();
+    assert!(feedback.conforms, "{:#?}", feedback.results);
+}
+
+#[test]
+fn operating_point_rejects_unknown_hold_kind() {
+    let data = operating_point(" ; @:kind \"quiet-time-hold\"");
+    let feedback = validate_shapes(SHAPES, &data).unwrap();
+    assert!(!feedback.conforms);
+    assert_eq!(feedback.violations, 1, "{:#?}", feedback.results);
 }
 
 #[test]
