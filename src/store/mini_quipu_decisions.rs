@@ -123,11 +123,13 @@ impl DecisionFile {
             let g = super::plan::graph_of(source, graph)?
                 .ok_or_else(|| invalid("missing decision graph"))?;
             let mut values = Vec::new();
-            for fact in source.current_facts_in_graph(g)? {
-                if source.resolve(fact.entity)? == row.subject
-                    && source.resolve(fact.attribute)? == row.predicate
-                {
-                    values.push(super::plan::carried(home, source, fact, false)?.value);
+            if let (Some(se), Some(sa)) =
+                (source.lookup(&row.subject)?, source.lookup(&row.predicate)?)
+            {
+                for fact in source.entity_facts_in_graph(se, g)? {
+                    if fact.attribute == sa {
+                        values.push(super::plan::carried(home, source, fact, false)?.value);
+                    }
                 }
             }
             out.insert((e, a), values);

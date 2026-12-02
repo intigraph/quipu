@@ -106,18 +106,23 @@ fn preview_matches_shared_planner_and_merge_for_all_undecided_oracle_cases() {
             MergeBack::Merged(receipt) => {
                 assert_eq!(receipt.held, plan.held);
                 let datums = |txs: &[i64]| -> usize {
-                    txs.iter()
-                        .filter(|tx| **tx > 0)
-                        .map(|tx| {
-                            p.home
-                                .legacy
-                                .conn
-                                .query_row("SELECT count(*) FROM facts WHERE tx=?1", [tx], |r| {
-                                    r.get::<_, i64>(0)
-                                })
-                                .unwrap()
-                        })
-                        .sum::<i64>() as usize
+                    usize::try_from(
+                        txs.iter()
+                            .filter(|tx| **tx > 0)
+                            .map(|tx| {
+                                p.home
+                                    .legacy
+                                    .conn
+                                    .query_row(
+                                        "SELECT count(*) FROM facts WHERE tx=?1",
+                                        [tx],
+                                        |r| r.get::<_, i64>(0),
+                                    )
+                                    .unwrap()
+                            })
+                            .sum::<i64>(),
+                    )
+                    .unwrap()
                 };
                 assert_eq!(
                     datums(&receipt.receive_tx),
@@ -127,7 +132,9 @@ fn preview_matches_shared_planner_and_merge_for_all_undecided_oracle_cases() {
                 );
                 assert_eq!(datums(&receipt.decide_tx), plan.decide_count, "{}", c.name);
             }
-            other => panic!("unexpected {other:?}"),
+            MergeBack::AlreadyApplied(receipt) => panic!("unexpected retry {receipt:?}"),
+            #[cfg(feature = "shacl")]
+            MergeBack::Refused(feedback) => panic!("unexpected shape refusal {feedback:?}"),
         }
     }
 }
