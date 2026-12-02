@@ -169,6 +169,25 @@ impl AgentQueryMetrics {
     }
 }
 
+impl super::Metrics {
+    /// Count a completed `/query` by its DECLARED agent (aegis-ufw); see this module.
+    pub fn observe_agent_query(
+        &self,
+        client: &str,
+        ep: &str,
+        agent: Option<&str>,
+        status: u16,
+        secs: f64,
+    ) {
+        self.agent_queries.observe(client, ep, agent, status, secs);
+    }
+
+    /// Attribute an actual worker deadline interrupt independently of HTTP completion.
+    pub fn observe_agent_deadline_interrupt(&self, client: &str, agent: Option<&str>) {
+        self.agent_queries.interrupt(client, agent);
+    }
+}
+
 #[cfg(test)]
 #[path = "agents/tests.rs"]
 mod tests;

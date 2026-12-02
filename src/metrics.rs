@@ -262,23 +262,6 @@ impl Metrics {
         h.observe(seconds);
     }
 
-    /// Count a completed `/query` by its DECLARED agent (aegis-ufw); see [`agents`].
-    pub fn observe_agent_query(
-        &self,
-        client: &str,
-        ep: &str,
-        agent: Option<&str>,
-        status: u16,
-        secs: f64,
-    ) {
-        self.agent_queries.observe(client, ep, agent, status, secs);
-    }
-
-    /// Attribute an actual worker deadline interrupt independently of HTTP completion.
-    pub fn observe_agent_deadline_interrupt(&self, client: &str, agent: Option<&str>) {
-        self.agent_queries.interrupt(client, agent);
-    }
-
     /// Count a completed `/query` by its DECLARED operation (aegis-hg6); see [`operations`].
     pub fn observe_operation_query(&self, client: &str, ep: &str, op: &'static str, secs: f64) {
         self.operation_queries.observe(client, ep, op, secs);
