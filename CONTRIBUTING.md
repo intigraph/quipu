@@ -234,3 +234,11 @@ before you need it: if you ever repair a release's assets by dispatching `releas
 must pass `--ref <tag>`. `gh workflow run` defaults to the default branch, which builds
 `main` and publishes it under the tag's filenames with regenerated checksums that match the
 wrong build. `assert-tag-is-head` refuses that and prints the correct command.
+
+## Generated changelog
+
+Ordinary PRs must not edit `CHANGELOG.md`. Use a conventional PR title
+(`type(scope): description`); git-cliff generates entries on the release PR.
+For immutable nonconventional history, add an exact subject correction to
+`cliff.toml`. Breaking changes require versioned records under `releases/`;
+`just breaking render --check` verifies the generated correction links.

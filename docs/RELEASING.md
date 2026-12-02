@@ -1,5 +1,11 @@
 # Releasing
 
+Only release PRs edit `CHANGELOG.md`; ordinary PRs supply conventional titles.
+The existing git-cliff generator assembles entries without per-PR hand edits.
+Exact subject corrections in `cliff.toml` preserve immutable bare history.
+Versioned records under `releases/` generate `releases/BREAKING-CHANGES.md`;
+the git-cliff header preserves its link, verified by `just breaking render --check`.
+
 ## The normal path — nobody dispatches anything
 
 `release-pr-daily.yml` prepares the release PR, corrects its changelog and runs
@@ -59,7 +65,7 @@ commit that was tagged shipped those two PRs, but the section did not list them.
 2. **The cut is verified before it happens.** The `release-plz` job runs
    `verify-changelog.sh --version <v>` on the commit it is about to tag, and
    refuses to tag if anything is missing. To repair a refused version, correct
-   the unshipped section on `main` in an ordinary PR:
+   the unshipped section on the release PR:
 
    ```sh
    scripts/fix-changelog.sh --version <v>   # rewrites only the <v> section
