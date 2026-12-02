@@ -619,6 +619,8 @@ fn routed_exact_key_receipt_reconciles_on_the_authorized_reader() {
     );
 }
 
+// The local write runs the pinned write-SHACL gate, which needs the feature.
+#[cfg(feature = "shacl")]
 #[test]
 fn recorded_open_writes_locally_and_home_merge_reverifies() {
     use super::super::merge::{MergeBack, MergeMode, MergeRequest};
