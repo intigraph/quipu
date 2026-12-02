@@ -528,7 +528,7 @@ fn api_routes() -> Router<SharedStore> {
         .route("/metrics", get(metrics_handler))
         .merge(fluents::routes())
         .merge(query_endpoint::routes())
-        .route("/update", post(update::update_post))
+        .merge(update::routes())
         .route("/patch", post(patch::patch_post))
         .route("/diff", get(patch::diff_get))
         .route("/export", post(publication::export))

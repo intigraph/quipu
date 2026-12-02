@@ -187,3 +187,8 @@ local enrollment and startup admission, not producer delivery or installation.
 Removing this configuration prevents initialization but does not revoke an
 already committed grant. Withdrawal uses a newer native revoked grant revision;
 the producer switch remains the immediate stop for producer activity.
+
+For a request selecting multiple graphs in one owner, every selected graph needs
+its own current grant for the same principal, credential and operation. One
+matching grant never covers another graph; revoking any required grant refuses
+the whole request before its work runs.

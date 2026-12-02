@@ -49,6 +49,8 @@ trim = true
 # `[] []`. The bracket rules mirror the paren ones, and the run rule comes first so
 # a sequence of bracketed refs collapses in one pass rather than leaving gaps.
 commit_preprocessors = [
+    # Preserve the routed update authority correction without rewriting history.
+    { pattern = '(?m)^Narrow routed update authority with durable membership declarations$', replace = "fix(server): narrow routed update authority with durable membership declarations" },
     # Preserve graph-set source history without rewriting the published commit.
     { pattern = '(?m)^Add atomic graph-set owners and strict composed reads$', replace = "feat(store): add atomic graph-set owners and strict composed reads" },
     # Preserve graph-owner residual history in generated release notes.

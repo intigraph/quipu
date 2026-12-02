@@ -17,6 +17,9 @@ use oxigraph::model::{GraphName, Quad};
 
 use crate::base::AppError;
 
+#[path = "update_membership.rs"]
+pub(super) mod membership;
+
 /// Where one update goes.
 #[cfg(unix)]
 pub(crate) enum Route<'a> {
@@ -35,6 +38,8 @@ pub(crate) enum Dispatched {
     Refused(String),
     /// The legacy or routed report.
     Report(serde_json::Value),
+    /// A retried write ID: its recorded status (aegis-n0wc.5 H3). Never re-run.
+    Retried(serde_json::Value),
 }
 
 /// Route and apply one update: the whole `/update` decision, so tests drive
@@ -59,6 +64,118 @@ pub(super) fn dispatch(
             Dispatched::Report(apply_routed(owner, &members, update, attribution, client)?)
         }
     })
+}
+
+/// [`dispatch`] with an optional durable write ID (aegis-n0wc.5 H3, the
+/// `/knot` v2 completion contract). Only a routed update can carry one: the
+/// legacy writer has no ledger, so a write ID there refuses rather than claim
+/// durability it does not have. A fresh ID is admitted in the owner's file
+/// BEFORE the effect, its witness rides the update's own commit, and the
+/// complete receipt is recorded after it; a repeated ID returns that record.
+#[cfg(all(test, unix))]
+pub(super) fn dispatch_with_write_id(
+    router: Option<&quipu::store::graph_owner::GraphSetRouter>,
+    shared: &crate::SharedStore,
+    update: &str,
+    attribution: &super::Attribution,
+    client: &str,
+    write_id: Option<&str>,
+) -> Result<Dispatched, AppError> {
+    dispatch_with_membership(router, shared, update, attribution, client, write_id, None)
+}
+
+#[cfg(unix)]
+pub(super) fn dispatch_with_membership(
+    router: Option<&quipu::store::graph_owner::GraphSetRouter>,
+    shared: &crate::SharedStore,
+    update: &str,
+    attribution: &super::Attribution,
+    client: &str,
+    write_id: Option<&str>,
+    declared: Option<&BTreeSet<String>>,
+) -> Result<Dispatched, AppError> {
+    use quipu::store::knot_completion::update::UpdateAdmission;
+    let Some(write_id) = write_id else {
+        if declared.is_some() {
+            return Err(quipu::Error::InvalidValue(
+                "write membership requires a routed write ID".into(),
+            )
+            .into());
+        }
+        return dispatch(router, shared, update, attribution, client);
+    };
+    let (owner, members) = match route(router, update) {
+        Err(message) => return Ok(Dispatched::Refused(message)),
+        Ok(Route::Legacy) => {
+            return Err(quipu::Error::InvalidValue(
+                "a write ID is served only for routed graph-set updates".into(),
+            )
+            .into());
+        }
+        Ok(Route::Owner(owner, members)) => (owner, members),
+    };
+    if let Some(declared) = declared {
+        membership::check_templates(update, declared)?;
+    }
+    let binding = membership::binding(write_id, update, declared)?;
+    let authorization_members = members
+        .union(declared.unwrap_or(&members))
+        .cloned()
+        .collect();
+    let ticket = match owner.admit_update(&binding, &authorization_members) {
+        Ok(UpdateAdmission::Fresh(ticket)) => ticket,
+        Ok(UpdateAdmission::Retry(status)) => return Ok(Dispatched::Retried(status)),
+        // The same refusal for another principal or other bytes: no receipt.
+        Err(error) if error.to_string().contains("write ID already used") => {
+            return Ok(Dispatched::Refused(error.to_string()));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let result = apply_routed_ticketed(
+        owner,
+        &members,
+        update,
+        attribution,
+        client,
+        Some(&ticket),
+        declared,
+    );
+    // A ledger failure here keeps the atomic witness; never claim a receipt
+    // the ledger could not record.
+    owner.finish_update(&ticket, result.as_ref().ok())?;
+    result.map(Dispatched::Report)
+}
+
+/// The write-ID binding of one exact update text and the authenticated
+/// writer, through the `/knot` v2 binding (the text rides a JSON object).
+#[cfg(all(test, unix))]
+pub(super) fn update_binding(
+    write_id: &str,
+    update: &str,
+) -> Result<quipu::store::knot_completion::Binding, AppError> {
+    membership::binding(write_id, update, None)
+}
+
+#[cfg(unix)]
+pub(super) fn routed_binding_with_membership<'a>(
+    router: Option<&'a quipu::store::graph_owner::GraphSetRouter>,
+    write_id: &str,
+    update: &str,
+    declared: Option<&BTreeSet<String>>,
+) -> Result<
+    Option<(
+        &'a quipu::store::graph_owner::GraphSetOwner,
+        quipu::store::knot_completion::Binding,
+    )>,
+    AppError,
+> {
+    match route(router, update) {
+        Ok(Route::Owner(owner, _)) => Ok(Some((
+            owner,
+            membership::binding(write_id, update, declared)?,
+        ))),
+        _ => Ok(None),
+    }
 }
 
 /// Without unix owners every update is legacy.
@@ -188,30 +305,70 @@ pub(super) fn apply_routed(
     attribution: &super::Attribution,
     client: &str,
 ) -> Result<serde_json::Value, AppError> {
+    apply_routed_ticketed(owner, members, update, attribution, client, None, None)
+}
+
+/// [`apply_routed`] with an optional write-ID ticket whose commit witness
+/// rides the update's own multi-graph commit (aegis-n0wc.5 H3).
+#[cfg(unix)]
+fn apply_routed_ticketed(
+    owner: &quipu::store::graph_owner::GraphSetOwner,
+    members: &BTreeSet<String>,
+    update: &str,
+    attribution: &super::Attribution,
+    client: &str,
+    ticket: Option<&quipu::store::knot_completion::update::UpdateTicket>,
+    declared: Option<&BTreeSet<String>>,
+) -> Result<serde_json::Value, AppError> {
     let plan = super::update_slice::plan(update);
     let mut times = super::update_observe::UpdateTimes::default();
     let mut seen = super::update_observe::RoutedSeen::default();
-    let (result, hold) = owner.update_observed(members, |store| {
+    let write_members = declared.unwrap_or(members);
+    // Mutation membership cannot remove authority checks for WHERE reads.
+    // Preserve the existing Update-grant requirement over the entire reach,
+    // and also authorize any extra graphs in the declared mutation set.
+    let authorization_members = members.union(write_members).cloned().collect();
+    let (result, hold) = owner.update_observed_ticketed(&authorization_members, ticket, |store| {
+        if let Some(declared) = declared {
+            membership::check_templates(update, declared)?;
+        }
         seen.store_id = store.store_id().ok();
         seen.shacl_validate_on_write = Some(store.shacl_config().validate_on_write);
-        Ok(
-            super::apply_locked(store, &plan, update, attribution, &mut times, Some(members))
-                .and_then(|applied| {
-                    seen.path = Some(applied.path);
-                    let mut report = applied.report(store)?;
-                    report["owner"] = serde_json::json!({
-                        "store_id": store.store_id()?,
-                        "log_epoch": store.log_epoch()?,
-                        "local_tx": applied.txs.last().map(|(_, tx)| *tx),
-                    });
-                    Ok(report)
-                }),
+        Ok(super::apply_locked(
+            store,
+            &plan,
+            update,
+            attribution,
+            &mut times,
+            Some(write_members),
         )
+        .and_then(|applied| {
+            seen.path = Some(applied.path);
+            let mut report = applied.report(store)?;
+            report["owner"] = serde_json::json!({
+                "store_id": store.store_id()?,
+                "log_epoch": store.log_epoch()?,
+                "local_tx": applied.txs.last().map(|(_, tx)| *tx),
+            });
+            Ok(report)
+        }))
     });
     let result = result.map_err(AppError::from).and_then(|inner| inner);
     super::update_observe::observe_routed(client, result.is_ok(), &seen, hold, &times);
     let mut report = result?;
     attach_cut(owner, members, &mut report);
+    if let Some(declared) = declared {
+        report["owner"]["write_authorized"] = serde_json::json!(declared);
+        report["owner"]["write_mutated"] = report["graphs"].clone();
+        if report["owner"]["cut"].is_null() && report["owner"]["local_tx"].is_null() {
+            match owner.capture_cut(members, std::time::Instant::now() + CUT_CAPTURE_BUDGET) {
+                Ok(cut) => report["owner"]["cut"] = serde_json::json!(cut.to_token()),
+                Err(_) => report["owner"]["cut"] = serde_json::Value::Null,
+            }
+        }
+        report["owner"]["dependency_cut"] = report["owner"]["cut"].clone();
+        report["owner"]["dependency_cut_phase"] = serde_json::json!("post_commit");
+    }
     Ok(report)
 }
 
@@ -261,6 +418,7 @@ pub(crate) fn routed_update_for_test(
     match dispatch(Some(router), legacy, update, &attribution, "test").unwrap() {
         Dispatched::Report(report) => report,
         Dispatched::Refused(message) => panic!("routed update refused: {message}"),
+        Dispatched::Retried(status) => panic!("unexpected retry status: {status}"),
     }
 }
 
