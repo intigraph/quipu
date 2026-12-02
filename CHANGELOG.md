@@ -9,6 +9,9 @@ are generated from the versioned release records.
 
 ### Added
 
+- *(server)* Admit v6 substring contracts on composed reads when every mounted
+  file proves its complete index at the captured current cut.
+
 - *(mini)* Path-only `MiniQuipu::open_recorded` for local proposal mode, with
   explicit identity provenance and home registry re-verification at merge/retirement.
 

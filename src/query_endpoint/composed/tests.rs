@@ -50,9 +50,12 @@ fn write(store: &mut Store, graph: &str) {
     .unwrap();
 }
 fn fx(barrier: bool) -> Fx {
+    fx_indexed(barrier, None)
+}
+fn fx_indexed(barrier: bool, index: Option<u8>) -> Fx {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let source = adopted(&root, "legacy");
+    let mut source = adopted(&root, "legacy");
     source.graph_create(GRAPH).unwrap();
     let mut routed = adopted(&root, "application");
     routed.graph_create(GRAPH).unwrap();
@@ -63,7 +66,21 @@ fn fx(barrier: bool) -> Fx {
     quipu::store::respace::respace_file(&path, &tmp, 3).unwrap();
     std::fs::rename(tmp, &path).unwrap();
     Store::adopt(path.to_str().unwrap()).unwrap();
-    let routed = Store::open(path.to_str().unwrap()).unwrap();
+    let mut routed = Store::open(path.to_str().unwrap()).unwrap();
+    if index.is_some() {
+        write(&mut source, quipu::schema::ROOT_GRAPH_IRI);
+        write(&mut routed, "urn:ephemeral");
+        source.graph_create("urn:ephemeral").unwrap();
+        if index != Some(3) {
+            while !source.backfill_substring_batch(100).unwrap().complete {}
+        }
+        if index != Some(0) {
+            routed.initialize_substring_index().unwrap();
+            if index.is_some_and(|i| i >= 2) {
+                while !routed.backfill_substring_batch(100).unwrap().complete {}
+            }
+        }
+    }
     let pin = |store: &Store, file: &str, graph: &str| Route {
         graph: graph.into(),
         file_id: file.into(),
@@ -78,7 +95,11 @@ fn fx(barrier: bool) -> Fx {
             &source.store_id().unwrap(),
             vec![GraphSet {
                 owner: pin(&routed, "application", GRAPH),
-                graphs: vec![GRAPH.into()],
+                graphs: if index.is_some() {
+                    vec![GRAPH.into(), "urn:ephemeral".into()]
+                } else {
+                    vec![GRAPH.into()]
+                },
             }],
             Budget {
                 max_owners: 1,
@@ -97,6 +118,9 @@ fn fx(barrier: bool) -> Fx {
         .unwrap(),
     );
     source.fence_routed_graph(GRAPH, 1, 1).unwrap();
+    if index.is_some() {
+        source.fence_routed_graph("urn:ephemeral", 1, 1).unwrap();
+    }
     let admission = ComposedReadAdmission::for_graph_sets(
         catalog.clone(),
         512,
@@ -119,6 +143,24 @@ fn fx(barrier: bool) -> Fx {
         admission.allocation(),
     )
     .unwrap();
+    if index.is_some() {
+        owner
+            .update(&BTreeSet::from([GRAPH.to_owned()]), |store| {
+                let g = store.committed_graph_id(GRAPH)?.unwrap();
+                quipu::rdf::ingest_rdf_to_graph(
+                    store,
+                    &b"<urn:later> <urn:p> \"later answer\" ."[..],
+                    oxrdfio::RdfFormat::NTriples,
+                    None,
+                    "2026-01-01T00:00:00Z",
+                    None,
+                    None,
+                    g,
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
     let router = GraphSetRouter::admit(catalog, &source, vec![owner]).unwrap();
     let state = Arc::new(StoreHandle::writer_only(source));
     let dataset = GraphSetDataset::from_router(
@@ -150,6 +192,23 @@ fn fx(barrier: bool) -> Fx {
     state.central_reads.set(Arc::new(serving)).ok().unwrap();
     let mut legacy = Store::open_in_memory().unwrap();
     write(&mut legacy, GRAPH);
+    if index.is_some() {
+        write(&mut legacy, quipu::schema::ROOT_GRAPH_IRI);
+        write(&mut legacy, "urn:ephemeral");
+        while !legacy.backfill_substring_batch(100).unwrap().complete {}
+        let g = legacy.committed_graph_id(GRAPH).unwrap().unwrap();
+        quipu::rdf::ingest_rdf_to_graph(
+            &mut legacy,
+            &b"<urn:later> <urn:p> \"later answer\" ."[..],
+            oxrdfio::RdfFormat::NTriples,
+            None,
+            "2026-01-01T00:00:00Z",
+            None,
+            None,
+            g,
+        )
+        .unwrap();
+    }
     Fx {
         _dir: dir,
         state,
@@ -163,6 +222,16 @@ async fn request(
     accept: &str,
     class: Option<&str>,
 ) -> (StatusCode, Vec<u8>) {
+    let (status, _, body) = contract_request(state, input, accept, class, None).await;
+    (status, body)
+}
+async fn contract_request(
+    state: SharedStore,
+    input: JsonValue,
+    accept: &str,
+    class: Option<&str>,
+    contract: Option<&str>,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
     let identity = class.map(|class| quipu::transaction_auth::Identity {
         principal: "urn:reader".into(),
         credential_id: Some("reader".into()),
@@ -172,10 +241,14 @@ async fn request(
     let app = Router::new()
         .route("/query", post(crate::query_endpoint::query_post_http))
         .with_state(state);
+    let mut builder = Request::post("/query");
+    if let Some(contract) = contract {
+        builder = builder.header("x-quipu-require-substring", contract);
+    }
     let response = crate::auth::run_identified(
         identity,
         app.oneshot(
-            Request::post("/query")
+            builder
                 .header("content-type", "application/json")
                 .header("authorization", "Bearer test-reader")
                 .header("accept", accept)
@@ -187,6 +260,7 @@ async fn request(
     .unwrap();
     (
         response.status(),
+        response.headers().clone(),
         to_bytes(response.into_body(), 1 << 20)
             .await
             .unwrap()
@@ -308,4 +382,85 @@ async fn unavailable_member_is_incomplete_not_empty_success() {
         serde_json::from_slice::<JsonValue>(&body).unwrap()["outcome"],
         "incomplete-read"
     );
+}
+
+#[tokio::test]
+async fn substring_contract_composes_complete_owner_indexes() {
+    let f = fx_indexed(false, Some(2));
+    for needle in ["answer", "later"] {
+        let input = json!({"query":format!("SELECT ?s FROM <urn:quipu:graph:root> FROM <urn:app> FROM <urn:ephemeral> WHERE {{ ?s <urn:p> ?v FILTER(isLiteral(?v) && sameTerm(?v, STR(?v)) && CONTAINS(LCASE(STR(?v)), \"{needle}\")) }} ORDER BY ?s"), "verbose":true});
+        let (status, headers, body) = contract_request(
+            f.state.clone(),
+            input.clone(),
+            "",
+            Some("named_bearer"),
+            Some("v6"),
+        )
+        .await;
+        let (expected_status, expected_headers, expected_body) = contract_request(
+            f.legacy.clone(),
+            input,
+            "",
+            Some("named_bearer"),
+            Some("v6"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        assert_eq!(status, expected_status);
+        assert_eq!(headers["x-quipu-substring-index"], "v6");
+        assert_eq!(
+            headers["x-quipu-substring-index"],
+            expected_headers["x-quipu-substring-index"]
+        );
+        assert_eq!(body, expected_body);
+        assert!(String::from_utf8_lossy(&body).contains("urn:later"));
+    }
+}
+#[tokio::test]
+async fn substring_contract_refuses_missing_and_incomplete_owner_indexes() {
+    for index in [0, 1, 3] {
+        let f = fx_indexed(false, Some(index));
+        let (status, headers, body) = contract_request(
+            f.state,
+            json!({"query":"SELECT ?s FROM <urn:app> WHERE {?s ?p ?v}"}),
+            "",
+            Some("named_bearer"),
+            Some("v6"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(!headers.contains_key("x-quipu-substring-index"));
+        assert!(
+            String::from_utf8_lossy(&body)
+                .contains("supported complete substring index is not ready")
+        );
+    }
+}
+
+#[tokio::test]
+async fn composed_substring_contract_keeps_version_and_current_local_limits() {
+    let f = fx_indexed(false, Some(2));
+    let input = json!({"query":"SELECT ?s FROM <urn:app> WHERE {?s ?p ?v}"});
+    let (status, headers, _) = contract_request(
+        f.state.clone(),
+        input.clone(),
+        "",
+        Some("named_bearer"),
+        Some("v5"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(!headers.contains_key("x-quipu-substring-index"));
+    for (key, value) in [
+        ("tx", json!(1)),
+        ("valid_at", json!("2026-01-01T00:00:00Z")),
+        ("federated", json!(true)),
+    ] {
+        let mut input = input.clone();
+        input[key] = value;
+        let (status, headers, _) =
+            contract_request(f.state.clone(), input, "", Some("named_bearer"), Some("v6")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(!headers.contains_key("x-quipu-substring-index"));
+    }
 }

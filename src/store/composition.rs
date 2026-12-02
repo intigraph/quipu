@@ -301,6 +301,22 @@ impl Checkout {
         Ok(())
     }
 
+    /// Prove every physically mounted file has the complete v6 schema in this cut.
+    /// Queries never initialize or backfill an index.
+    pub fn require_substring(&self) -> Result<()> {
+        if self.store().conn.is_autocommit() {
+            return Err(Error::InvalidValue(
+                "substring proof requires the captured cut".into(),
+            ));
+        }
+        for schema in std::iter::once("main").chain(self.aliases.iter().map(String::as_str)) {
+            if !crate::substring::schema_ready(&self.store().conn, schema).unwrap_or(false) {
+                return Err(Error::InvalidValue("supported complete substring index is not ready; explicit operator preparation is required".into()));
+            }
+        }
+        Ok(())
+    }
+
     /// Finish the composition inside the snapshot: pinned alias map, a facts
     /// source restricted to exactly the selected graph ids per schema, and the
     /// composed resolve SQL. Returns the store for one view.
