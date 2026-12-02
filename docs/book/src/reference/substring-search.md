@@ -2,8 +2,9 @@
 
 An optional SQLite FTS5 trigram index accelerates current, local subject-only
 projections of plain-string substring matches. Queries do not create or backfill
-the index. Unsupported expressions, historical reads and composed stores retain
-the ordinary evaluator.
+the index. Unsupported expressions and historical reads retain the ordinary
+evaluator. Central composed reads use per-file substring candidates when every
+mounted file has a complete index at the captured current cut.
 
 Prepare an owned, quiescent database copy with the matching binary:
 
@@ -26,8 +27,10 @@ Clients requiring this path send `X-Quipu-Require-Substring: v6` on `/query`.
 The server checks completeness before evaluation, pins readiness and facts in
 one SQLite read snapshot, and echoes `X-Quipu-Substring-Index: v6` on success.
 Missing or incompatible indexes refuse; they do not silently trigger a scan.
-This contract excludes historical, federated and attached-provider reads.
-Its connection-local SQLite cache is capped at 8 MiB, preserving smaller caller
+This contract excludes historical, federated and ordinary attached-provider
+reads. Opt-in [central composed reads](central-composed-reads.md#substring-contract)
+check every mounted file and retain their shared admission memory budget.
+On the legacy path, the connection-local SQLite cache is capped at 8 MiB, preserving smaller caller
 budgets; cache and mmap policies are restored after success, error or unwind.
 This bounds that cache, not the whole query's memory or result size.
 

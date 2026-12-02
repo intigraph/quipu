@@ -7,6 +7,11 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+### Added
+
+- *(server)* Admit v6 substring contracts on composed reads when every mounted
+  file proves its complete index at the captured current cut.
+
 ## [0.19.10] - 2026-12-02
 
 ### Added

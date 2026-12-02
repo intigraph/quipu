@@ -150,45 +150,10 @@ impl Store {
     }
     /// A complete index requires the exact tokenizer, projection and maintenance DDL.
     pub fn substring_index_ready(&self) -> Result<bool> {
-        if self.has_attachments()
-            || !self
-                .substring_progress()?
-                .is_some_and(|p| p.complete && p.cursor >= p.highwater)
-        {
+        if self.has_attachments() {
             return Ok(false);
         }
-        let fts: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT sql FROM main.sqlite_master WHERE name='substring_fts' AND type='table'",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if fts.as_deref().map(str::trim) != Some(FTS) {
-            return Ok(false);
-        }
-        for (kind, name) in [
-            ("TABLE", "substring_progress"),
-            ("TABLE", "substring_facts"),
-            ("VIEW", "substring_source"),
-            ("TRIGGER", "substring_insert"),
-            ("TRIGGER", "substring_delete"),
-            ("TRIGGER", "substring_update"),
-        ] {
-            let actual: Option<String> = self
-                .conn
-                .query_row(
-                    "SELECT sql FROM main.sqlite_master WHERE name=?1 AND type=?2",
-                    params![name, kind.to_lowercase()],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if actual.as_deref().map(str::trim) != definition(kind, name) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        schema_ready(&self.conn, "main")
     }
     /// Explicitly install empty derived schema and writer triggers, atomically.
     /// Unsupported old layouts require an explicit drop/rebuild; never auto-upgrade.
@@ -240,3 +205,77 @@ impl Store {
 }
 #[cfg(test)]
 mod tests;
+
+/// Verify a mounted file without preparing it. Schema aliases are internal and validated.
+pub(crate) fn schema_ready(conn: &rusqlite::Connection, schema: &str) -> Result<bool> {
+    let exists: bool = conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {schema}.sqlite_master WHERE name='substring_progress' AND type='table')"), [], |r| r.get(0))?;
+    if !exists {
+        return Ok(false);
+    }
+    let complete: bool = conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {schema}.substring_progress WHERE id=1 AND version=6 AND complete=1 AND cursor>=highwater)"), [], |r| r.get(0))?;
+    if !complete {
+        return Ok(false);
+    }
+    let fts: Option<String> = conn
+        .query_row(
+            &format!(
+                "SELECT sql FROM {schema}.sqlite_master WHERE name='substring_fts' AND type='table'"
+            ),
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if fts.as_deref().map(str::trim) != Some(FTS) {
+        return Ok(false);
+    }
+    for (kind, name) in [
+        ("TABLE", "substring_progress"),
+        ("TABLE", "substring_facts"),
+        ("VIEW", "substring_source"),
+        ("TRIGGER", "substring_insert"),
+        ("TRIGGER", "substring_delete"),
+        ("TRIGGER", "substring_update"),
+    ] {
+        let actual: Option<String> = conn
+            .query_row(
+                &format!("SELECT sql FROM {schema}.sqlite_master WHERE name=?1 AND type=?2"),
+                params![name, kind.to_lowercase()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if actual.as_deref().map(str::trim) != definition(kind, name) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+impl Store {
+    /// Narrow each composed branch by its OWN rowid space. Keep the generated
+    /// graph/publication predicates intact; rowids are never joined across files.
+    pub(crate) fn composed_substring_source(&self, parameter: usize) -> Result<Option<String>> {
+        if !self.has_attachments() {
+            return Ok(None);
+        }
+        let mut source = self.facts_source().to_owned();
+        // An unpublished close can remove current candidates still visible at
+        // the publication cut. Retain the ordinary evaluator for such reads.
+        if source.contains("CASE WHEN retracted_tx") {
+            return Ok(None);
+        }
+        for schema in
+            std::iter::once("main").chain(self.attachments().iter().map(|a| a.alias.as_str()))
+        {
+            if !schema_ready(&self.conn, schema)? {
+                return Ok(None);
+            }
+            let branch = format!("{schema}.facts WHERE ");
+            // Only the strict graph-set composer emits this source form.
+            if !source.contains(&branch) {
+                return Ok(None);
+            }
+            source = source.replace(&branch, &format!("{schema}.facts WHERE rowid IN (SELECT rowid FROM {schema}.substring_fts WHERE substring_fts MATCH ?{parameter}) AND "));
+        }
+        Ok(Some(source))
+    }
+}
