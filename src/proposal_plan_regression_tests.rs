@@ -160,3 +160,19 @@ fn adding_a_property_to_an_existing_shape_does_not_charge_queries_for_the_new_te
     assert!(changed.contains("http://example.org/email"));
     assert!(!changed.contains("http://example.org/newProperty"));
 }
+
+#[test]
+fn adding_an_anonymous_sibling_preserves_existing_debt_and_distinct_sources() {
+    let mut store = store_with(PEOPLE, 0);
+    store.load_shapes("people", &email_shape(1, 2), T0).unwrap();
+    let diff = email_shape(1, 2).replace(
+        "sh:maxCount 2 ]",
+        "sh:maxCount 2 ], [ sh:path ex:email ; sh:minCount 2 ]",
+    );
+    let id = propose(&store, &ProposalKind::Shape, &diff);
+    let p = plan(&store, id, 40).unwrap();
+    // Dave and Erin fail the new shape; Erin's existing minCount debt remains
+    // attributed to the original source, never counted a second time.
+    assert_eq!(p.newly_failing.instances, 2, "{p:#?}");
+    assert_eq!(p.newly_failing.violations, 2);
+}

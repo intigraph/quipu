@@ -302,7 +302,19 @@ fn newly_failing_under(
         .filter(|(n, _, _)| n != target)
         .map(|(n, t, _)| normalize(n, t))
         .collect::<Result<Vec<_>>>()?;
-    after_shapes.push(normalize(target, diff)?);
+    let previous = rows
+        .iter()
+        .find(|(n, _, _)| n == target)
+        .map(|(_, t, _)| t.as_str());
+    #[cfg(feature = "shacl")]
+    let previous = previous.map(|t| crate::shacl::split_shapes_by_policy(t).reject);
+    #[cfg(not(feature = "shacl"))]
+    let previous = previous.map(str::to_owned);
+    #[cfg(feature = "shacl")]
+    let diff = crate::shacl::split_shapes_by_policy(diff).reject;
+    #[cfg(not(feature = "shacl"))]
+    let diff = diff.to_owned();
+    after_shapes.push(shapes::normalized_from(target, &diff, previous.as_deref())?);
     let before = refusals(store, Some(&before_shapes), focus, None)?;
     let after = refusals(store, Some(&after_shapes.join("\n")), focus, None)?;
     let issue_key = |i: &Issue| {

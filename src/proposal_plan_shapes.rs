@@ -52,16 +52,15 @@ fn address(node: &str, triples: &[Triple], visiting: &mut BTreeSet<String>) -> R
     Ok(format!("{}[{}]", parents.join("|"), paths.join("|")))
 }
 
-/// Stable, document-scoped names for anonymous shapes. Identical structural
-/// addresses are distinguished by their canonical outgoing subgraph.
-pub(super) fn normalized(name: &str, turtle: &str) -> Result<String> {
-    let triples = parse(turtle)?;
+/// Anonymous nodes grouped by structural address, sorted by content. Identical
+/// siblings remain distinct; parser-generated blank labels only break ties.
+fn groups(triples: &[Triple]) -> Result<BTreeMap<String, Vec<(String, String)>>> {
     let blanks: BTreeSet<_> = triples
         .iter()
         .flat_map(|t| {
             let subject = match &t.subject {
                 NamedOrBlankNode::BlankNode(b) => Some(b.as_str().to_owned()),
-                _ => None,
+                NamedOrBlankNode::NamedNode(_) => None,
             };
             let object = match &t.object {
                 Term::BlankNode(b) => Some(b.as_str().to_owned()),
@@ -70,25 +69,58 @@ pub(super) fn normalized(name: &str, turtle: &str) -> Result<String> {
             subject.into_iter().chain(object)
         })
         .collect();
-    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut groups: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for b in blanks {
+        let fingerprint = digest(&closure(
+            &oxrdf::BlankNode::new_unchecked(&b).into(),
+            triples,
+        ))?;
         groups
-            .entry(address(&b, &triples, &mut BTreeSet::new())?)
+            .entry(address(&b, triples, &mut BTreeSet::new())?)
             .or_default()
-            .push(b);
+            .push((fingerprint, b));
     }
+    for group in groups.values_mut() {
+        group.sort();
+    }
+    Ok(groups)
+}
+
+/// Stable, document-scoped names for anonymous shapes.
+pub(super) fn normalized(name: &str, turtle: &str) -> Result<String> {
+    normalized_from(name, turtle, None)
+}
+
+/// Match unchanged siblings first, then preserve the remaining source identities
+/// across constraint edits. Adding another anonymous property at the same path
+/// must neither rename an existing source nor merge two distinct source shapes.
+pub(super) fn normalized_from(name: &str, turtle: &str, previous: Option<&str>) -> Result<String> {
+    let triples = parse(turtle)?;
+    let old = previous
+        .map(parse)
+        .transpose()?
+        .map(|t| groups(&t))
+        .transpose()?
+        .unwrap_or_default();
     let mut names = BTreeMap::new();
-    for (addr, nodes) in groups {
-        for node in &nodes {
-            let disambiguator = if nodes.len() > 1 {
-                digest(&closure(
-                    &NamedOrBlankNode::BlankNode(oxrdf::BlankNode::new_unchecked(node)),
-                    &triples,
-                ))?
-            } else {
-                String::new()
-            };
-            let hash = crate::share::sha256(format!("{name}|{addr}|{disambiguator}").as_bytes());
+    for (addr, nodes) in groups(&triples)? {
+        let old_nodes = old.get(&addr).cloned().unwrap_or_default();
+        let mut used = BTreeSet::new();
+        let mut slots = vec![None; nodes.len()];
+        for (i, (fingerprint, _)) in nodes.iter().enumerate() {
+            if let Some((slot, _)) = old_nodes
+                .iter()
+                .enumerate()
+                .find(|(slot, (fp, _))| !used.contains(slot) && fp == fingerprint)
+            {
+                slots[i] = Some(slot);
+                used.insert(slot);
+            }
+        }
+        for (i, (_, node)) in nodes.iter().enumerate() {
+            let slot = slots[i].unwrap_or_else(|| (0..).find(|n| !used.contains(n)).unwrap());
+            used.insert(slot);
+            let hash = crate::share::sha256(format!("{name}|{addr}|{slot}").as_bytes());
             names.insert(
                 node.clone(),
                 NamedNode::new_unchecked(format!("urn:quipu:plan-shape:{hash}")),
@@ -142,7 +174,7 @@ pub(super) fn changed_terms(before: &str, after: &str) -> Result<BTreeSet<String
         .iter()
         .filter_map(|t| match &t.subject {
             NamedOrBlankNode::NamedNode(n) => Some(n.as_str().to_owned()),
-            _ => None,
+            NamedOrBlankNode::BlankNode(_) => None,
         })
         .collect();
     let mut terms = BTreeSet::new();
