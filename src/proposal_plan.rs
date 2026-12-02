@@ -10,8 +10,8 @@
 //!   and under the shapes as they would stand after acceptance, and only issues
 //!   the current shapes do not already report are counted;
 //! - the stored queries whose template names a changed term;
-//! - the named graphs holding data that uses a changed term, and which of
-//!   those are frozen snapshots;
+//! - live named graphs containing newly failing nodes, and frozen snapshots
+//!   using removed or modified terms;
 //! - a 0-100 risk score, with every input and its points shown.
 //!
 //! The verdict is `pass` (score at or under the threshold), `fail` (over it)
@@ -31,15 +31,20 @@ use crate::change_risk::score;
 pub use crate::change_risk::{Risk, RiskInput, Verdict};
 use crate::error::{Error, Result};
 use crate::proposal::{ProposalKind, ProposalStatus};
-use crate::proposal_migration::{Issue, issue_key, refusals, target_queries};
+use crate::proposal_migration::{Issue, refusals, target_queries};
 use crate::store::Store;
 use crate::types::Value;
 
+#[cfg(all(test, feature = "shacl"))]
+#[path = "proposal_plan_regression_tests.rs"]
+mod regression_tests;
 #[path = "proposal_plan_scan.rs"]
 mod scan;
 #[cfg(test)]
 #[path = "proposal_plan_scan_tests.rs"]
 mod scan_tests;
+#[path = "proposal_plan_shapes.rs"]
+mod shapes;
 #[path = "proposal_plan_terms.rs"]
 mod terms;
 #[cfg(test)]
@@ -102,7 +107,7 @@ pub struct ProposalPlan {
     pub newly_failing: NewlyFailing,
     /// Stored queries whose template names a changed term.
     pub stored_queries: Vec<String>,
-    /// Named graphs (not frozen) holding data that uses a changed term.
+    /// Live named graphs containing a newly failing focus node.
     pub named_graphs: Vec<String>,
     /// Frozen snapshot graphs holding data that uses a changed term.
     pub snapshots: Vec<String>,
@@ -144,6 +149,8 @@ pub fn plan(store: &Store, id: i64, threshold: u8) -> Result<ProposalPlan> {
     let mut removed_terms = BTreeSet::new();
     let mut newly_failing = NewlyFailing::default();
     let mut in_scope = 0;
+    let mut failing_nodes = BTreeSet::new();
+    let mut changed = BTreeSet::new();
     if p.kind == ProposalKind::Shape && unparsed.is_none() {
         let current = store
             .list_shapes()?
@@ -151,6 +158,7 @@ pub fn plan(store: &Store, id: i64, threshold: u8) -> Result<ProposalPlan> {
             .find(|(n, _, _)| *n == p.target)
             .map(|(_, t, _)| t);
         if let Some(current) = &current {
+            changed = shapes::changed_terms(current, &p.diff)?;
             let old = terms(current)?;
             let new = proposed.all();
             removed_terms = old
@@ -172,19 +180,22 @@ pub fn plan(store: &Store, id: i64, threshold: u8) -> Result<ProposalPlan> {
                 "{in_scope} focus nodes exceed the plan bound of {MAX_FOCUS}"
             ));
         } else if undetermined.is_empty() {
-            newly_failing = scanned(
+            (newly_failing, failing_nodes) = scanned(
                 "the SHACL before/after pass",
                 newly_failing_under(store, &p.target, &p.diff, &focus),
                 &mut undetermined,
             );
         }
     }
-    let changed: BTreeSet<String> = proposed
-        .all()
-        .into_iter()
-        .map(str::to_owned)
-        .chain(removed_terms.iter().cloned())
-        .collect();
+    changed.extend(removed_terms.iter().cloned());
+    // New constraints that actually invalidate data can affect class queries.
+    if !failing_nodes.is_empty() {
+        let mut existing = BTreeSet::new();
+        for (_, text, _) in store.list_shapes()? {
+            existing.extend(terms(&text)?.classes);
+        }
+        changed.extend(proposed.classes.intersection(&existing).cloned());
+    }
     // These scans read the whole store. On a large one a query deadline or a
     // row cap can stop them; that leaves the count unknown (`undetermined`),
     // which an operator can accept at risk, never an error that blocks accept.
@@ -193,9 +204,14 @@ pub fn plan(store: &Store, id: i64, threshold: u8) -> Result<ProposalPlan> {
         stored_queries_naming(store, &changed),
         &mut undetermined,
     );
-    let (named_graphs, snapshots) = scanned(
+    let (_, snapshots) = scanned(
         "the named-graph scan",
-        graphs_using(store, &proposed, &removed_terms),
+        graphs_using(store, &Terms::default(), &changed),
+        &mut undetermined,
+    );
+    let named_graphs = scanned(
+        "the newly-failing graph scan",
+        scan::graphs_containing(store, &failing_nodes),
         &mut undetermined,
     );
     let migration_ops = store.get_proposal_migration(id)?.map_or(0, |m| m.len());
@@ -265,33 +281,56 @@ fn newly_failing_under(
     target: &str,
     diff: &str,
     focus: &BTreeSet<String>,
-) -> Result<NewlyFailing> {
+) -> Result<(NewlyFailing, BTreeSet<String>)> {
     let rows = store.list_shapes()?;
-    let current = (!rows.is_empty()).then(|| {
-        rows.iter()
-            .map(|(_, t, _)| t.as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n")
-    });
-    let after: Vec<&str> = rows
+    // Resolve each document's prefixes before combining; prefix declarations
+    // from a proposal must never rewrite an unrelated loaded shape set.
+    let normalize = |name: &str, text: &str| -> Result<String> {
+        #[cfg(feature = "shacl")]
+        let text = crate::shacl::split_shapes_by_policy(text).reject;
+        #[cfg(not(feature = "shacl"))]
+        let text = text.to_owned();
+        shapes::normalized(name, &text)
+    };
+    let before_shapes = rows
+        .iter()
+        .map(|(n, t, _)| normalize(n, t))
+        .collect::<Result<Vec<_>>>()?
+        .join("\n");
+    let mut after_shapes = rows
         .iter()
         .filter(|(n, _, _)| n != target)
-        .map(|(_, t, _)| t.as_str())
-        .chain(std::iter::once(diff))
-        .collect();
-    let before = refusals(store, current.as_deref(), focus, None)?;
-    let after = refusals(store, Some(&after.join("\n\n")), focus, None)?;
+        .map(|(n, t, _)| normalize(n, t))
+        .collect::<Result<Vec<_>>>()?;
+    after_shapes.push(normalize(target, diff)?);
+    let before = refusals(store, Some(&before_shapes), focus, None)?;
+    let after = refusals(store, Some(&after_shapes.join("\n")), focus, None)?;
+    let issue_key = |i: &Issue| {
+        #[cfg(feature = "shacl")]
+        let source = i.source_shape.clone();
+        #[cfg(not(feature = "shacl"))]
+        let source: Option<String> = None;
+        (
+            i.focus_node.clone(),
+            source,
+            i.path.clone(),
+            i.component.clone(),
+        )
+    };
     let seen: BTreeSet<_> = before.iter().map(issue_key).collect();
     let new: Vec<Issue> = after
         .into_iter()
-        .filter(|i| !seen.contains(&issue_key(i)))
+        .filter(|i| focus.contains(&i.focus_node) && !seen.contains(&issue_key(i)))
         .collect();
-    let instances: BTreeSet<&str> = new.iter().map(|i| i.focus_node.as_str()).collect();
-    Ok(NewlyFailing {
-        instances: instances.len(),
-        violations: new.len(),
-        sample: new.iter().take(SAMPLE).cloned().collect(),
-    })
+    let instances: BTreeSet<String> = new.iter().map(|i| i.focus_node.clone()).collect();
+    Ok((
+        NewlyFailing {
+            instances: instances.len(),
+            violations: new.len(),
+            sample: new.iter().take(SAMPLE).cloned().collect(),
+        },
+        instances,
+    ))
 }
 
 /// The plan an accept surface gates on, or `None` when proposal `id` is not
