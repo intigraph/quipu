@@ -12,6 +12,7 @@ are generated from the versioned release records.
 - Opt-in owner-qualified transaction pages (`qualified=true` or `cursor`) with
   vector cursors on routed stores, preserving legacy feeds even with routing enabled, and
   single-owner historical queries pinned by store identity, epoch and local transaction.
+  The native MCP transaction schema also exposes the qualified mode and cursor.
 
 ## [0.19.10] - 2026-12-02
 

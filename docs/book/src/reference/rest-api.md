@@ -2338,6 +2338,9 @@ first page. In qualified mode, scalar `since`, unknown owners, stale epochs,
 duplicate, negative or future coordinates and incomplete vectors return an
 explicit 400.
 
+The native MCP tool `quipu_transactions` exposes the same `qualified` boolean
+and `cursor` string; pass the JSON-encoded `next_cursor` vector as that string.
+
 For a single-owner historical `POST /query`, use an explicit dataset and a
 qualified `tx` object:
 
