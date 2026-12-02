@@ -12,11 +12,21 @@ are generated from the versioned release records.
 - *(server)* Admit v6 substring contracts on composed reads when every mounted
   file proves its complete index at the captured current cut.
 
-- *(mini)* Path-only `MiniQuipu::open_recorded` for local proposal mode, with
-  explicit identity provenance and home registry re-verification at merge/retirement.
+## [0.19.10] - 2026-12-02
 
-- *(server)* Opt-in central composed queries over routed graph sets, carrying
-  central reader authority and preserving bespoke and standard response shapes.
+### Added
+
+- *(server)* Compose central queries across routed graph sets (#1437)([dbeca72](https://github.com/scbrown/quipu/commit/dbeca728e7eb91876e337d6ee90a4e9e80855743))
+- *(mini)* Add owner-bound lifecycle CLI (#1426)([c29534c](https://github.com/scbrown/quipu/commit/c29534cf1bc441481de750db354f20402ed802e1))
+- *(mini)* Open recorded identity for local proposals (#1438)([d7717bc](https://github.com/scbrown/quipu/commit/d7717bc6971ecf95923bf11346f17400afe41ae3))
+
+
+
+### Fixed
+
+- *(governance)* Admit quiet-time hold operating points (#1436)([e95db3b](https://github.com/scbrown/quipu/commit/e95db3bf2c00423703621f41bad575b83ad3b91b))
+- *(pilot)* Owner reads authenticate against their own read registry (#1434)([91f4a29](https://github.com/scbrown/quipu/commit/91f4a2950ac9762e1bf454d0756c4a6b76224a87))
+- *(pilot)* An expired writer grant never refuses startup (#1435)([ef61c45](https://github.com/scbrown/quipu/commit/ef61c45feee7e1edb48647c19d95250cbfeebfff))
 
 ### Fixed
 
