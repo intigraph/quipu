@@ -22,6 +22,14 @@ graphs. The implicit default graph stays ROOT. A query that selects only legacy
 graphs takes the existing path. With routed members configured, `GRAPH ?g`
 requires `FROM NAMED` so that it cannot silently omit routed graphs.
 
+Fixed object IRIs are resolved across the selected owners' dictionaries, even
+when the legacy file has never interned them. For example, a comment-family
+query `?comment <https://schema.org/parentItem> <urn:item> . ?comment ?p ?o`
+inside an explicitly selected project graph returns the comment facts when
+both the comment and item identifiers exist only in the routed owner.
+Explicit joins between selected member graphs use the same composed dataset;
+selecting a member does not add its facts to the implicit ROOT default.
+
 Composed queries support plain current reads. Transactions, valid time,
 federation, execution profiles, substring contracts, request-level graph/fork
 selection, graph-kind expansion and entailment are refused with 400. Use
