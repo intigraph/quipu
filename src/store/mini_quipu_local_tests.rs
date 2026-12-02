@@ -618,3 +618,121 @@ fn routed_exact_key_receipt_reconciles_on_the_authorized_reader() {
         before
     );
 }
+
+// The local write runs the pinned write-SHACL gate, which needs the feature.
+#[cfg(feature = "shacl")]
+#[test]
+fn recorded_open_writes_locally_and_home_merge_reverifies() {
+    use super::super::merge::{MergeBack, MergeMode, MergeRequest};
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (home, mq, path) = two_graph_mini(dir.path());
+    assert_eq!(mq.identity_source(), IdentitySource::Home);
+    drop(mq);
+    let mut mq = MiniQuipu::open_recorded(&path).unwrap();
+    assert_eq!(mq.identity_source(), IdentitySource::Recorded);
+    mq.transact_graphs(&parts(&mq), LATER, Some("agent"))
+        .unwrap();
+    let req = MergeRequest {
+        name: "agent-a",
+        mode: MergeMode::Atomic,
+        decided: None,
+        timestamp: "2026-06-01T00:00:00Z",
+        actor: Some("applier"),
+    };
+    // A recorded handle is usable locally, but merge re-admits its path
+    // against HOME. Removing home authority must refuse without a write.
+    let home_before = home.owner.owner.read(|s| Ok(footprint(s))).unwrap();
+    let mut wrong = mq.entry().clone();
+    wrong.log_epoch = "not-the-mini-epoch".into();
+    home.owner
+        .owner
+        .writer
+        .owned()
+        .unwrap()
+        .conn
+        .execute(
+            "UPDATE mini_quipu_forks SET entry = ?1 WHERE name = 'agent-a'",
+            [serde_json::to_string(&wrong).unwrap()],
+        )
+        .unwrap();
+    assert_eq!(
+        home.owner
+            .merge_mini_quipu(&path, &req)
+            .unwrap_err()
+            .mini_quipu_refusal(),
+        Some(crate::mini_quipu_refusal::Refusal::Merge(
+            super::super::merge::MergeRefusal::ForeignEpoch
+        )),
+    );
+    assert_eq!(
+        home.owner.owner.read(|s| Ok(footprint(s))).unwrap(),
+        home_before
+    );
+    home.owner
+        .owner
+        .writer
+        .owned()
+        .unwrap()
+        .conn
+        .execute(
+            "UPDATE mini_quipu_forks SET entry = ?1 WHERE name = 'agent-a'",
+            [serde_json::to_string(mq.entry()).unwrap()],
+        )
+        .unwrap();
+    assert!(matches!(
+        home.owner.merge_mini_quipu(&path, &req).unwrap(),
+        MergeBack::Merged(_)
+    ));
+}
+
+fn recorded_refuses(sql: &str) {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (_home, mq, path) = two_graph_mini(dir.path());
+    mq.store().conn.execute_batch(sql).unwrap();
+    drop(mq);
+    let error = MiniQuipu::open_recorded(&path).err().expect("must refuse");
+    assert_eq!(
+        error.mini_quipu_refusal(),
+        Some(crate::mini_quipu_refusal::Refusal::WrongOwner)
+    );
+}
+
+#[test]
+fn recorded_open_refuses_missing_identity_row() {
+    recorded_refuses("DELETE FROM mini_quipu_identity");
+}
+
+#[test]
+fn recorded_open_refuses_malformed_entry() {
+    recorded_refuses("UPDATE mini_quipu_identity SET entry = '{broken'");
+}
+
+#[test]
+fn recorded_open_refuses_tampered_minted_identity() {
+    recorded_refuses("UPDATE mini_quipu_identity SET store_id = 'tampered'");
+}
+
+#[test]
+fn recorded_open_refuses_tampered_entry_identity() {
+    recorded_refuses(
+        "UPDATE mini_quipu_identity SET entry = json_set(entry, '$.store_id', 'tampered')",
+    );
+}
+
+#[test]
+fn recorded_open_refuses_home_and_byte_copy() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let path = dir.path().join("home.db");
+    drop(Store::open(path.to_str().unwrap()).unwrap());
+    let copy = dir.path().join("copy.db");
+    std::fs::copy(&path, &copy).unwrap();
+    for file in [path, copy] {
+        assert_eq!(
+            MiniQuipu::open_recorded(&file)
+                .err()
+                .unwrap()
+                .mini_quipu_refusal(),
+            Some(crate::mini_quipu_refusal::Refusal::WrongOwner),
+        );
+    }
+}

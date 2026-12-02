@@ -9,6 +9,9 @@ are generated from the versioned release records.
 
 ### Added
 
+- *(mini)* Path-only `MiniQuipu::open_recorded` for local proposal mode, with
+  explicit identity provenance and home registry re-verification at merge/retirement.
+
 - *(server)* Opt-in central composed queries over routed graph sets, carrying
   central reader authority and preserving bespoke and standard response shapes.
 

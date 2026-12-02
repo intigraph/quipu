@@ -28,6 +28,9 @@ pub(crate) mod read;
 #[path = "mini_quipu_file.rs"]
 mod file;
 
+#[path = "mini_quipu_identity.rs"]
+mod identity;
+pub use identity::IdentitySource;
 #[path = "mini_quipu_writable.rs"]
 pub(crate) mod writable;
 
@@ -138,6 +141,7 @@ pub struct MaterializeSpec {
 pub struct MiniQuipu {
     store: Store,
     entry: MiniForkEntry,
+    identity_source: IdentitySource,
 }
 
 fn graph_id(store: &Store, iri: &str) -> Result<i64> {
@@ -265,7 +269,11 @@ fn materialize(
         let entry = record(&request)?;
         recorded = Some(entry.clone());
         fill(&mut store, &entry)?;
-        Ok(MiniQuipu { store, entry })
+        Ok(MiniQuipu {
+            store,
+            entry,
+            identity_source: IdentitySource::Home,
+        })
     })();
     let Err(error) = result else {
         return result;
@@ -353,35 +361,11 @@ impl MiniQuipu {
             .to_str()
             .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
         let store = Store::open(path)?;
-        let own = store.store_id()?;
-        let recorded: Option<String> = if super::has_table(&store, "mini_quipu_identity")? {
-            store
-                .conn
-                .query_row(
-                    "SELECT store_id FROM mini_quipu_identity WHERE id = 1",
-                    [],
-                    |r| r.get(0),
-                )
-                .ok()
-        } else {
-            None
-        };
-        if own == entry.base.store_id || recorded.as_deref() != Some(own.as_str()) {
-            return Err(classified(
-                crate::mini_quipu_refusal::Refusal::WrongOwner,
-                "not a mini-Quipu: store_id survives a file copy, so a copied home file \
-                 keeps the home identity and carries no minted identity",
-            ));
-        }
-        if own != entry.store_id || store.log_epoch()? != entry.log_epoch {
-            return Err(classified(
-                crate::mini_quipu_refusal::Refusal::WrongOwner,
-                "the file's identity or epoch differs from the registry entry",
-            ));
-        }
+        identity::check(&store, entry)?;
         Ok(Self {
             store,
             entry: entry.clone(),
+            identity_source: IdentitySource::Home,
         })
     }
 
