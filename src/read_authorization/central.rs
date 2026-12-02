@@ -44,7 +44,7 @@ fn carried(identity: &Identity) -> Option<(&str, &str)> {
 impl AuthorizedRead {
     /// Carry the request's central reader authority for exactly `graphs`.
     /// `expiry` is the request deadline in epoch seconds.
-    pub(crate) fn for_central_reader(
+    pub fn for_central_reader(
         identity: &Identity,
         graphs: BTreeSet<String>,
         now: u64,

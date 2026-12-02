@@ -232,7 +232,7 @@ pub(crate) struct Mount {
 
 /// A checked-out composition connection. Dropping it returns the connection
 /// through the P1 cleanup; a connection that cannot be cleaned is discarded.
-pub(crate) struct Checkout {
+pub struct Checkout {
     max_attached: usize,
     pool: Arc<CompositionPool>,
     store: Option<Store>,

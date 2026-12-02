@@ -1,19 +1,19 @@
 //! Bounded W3C output sink. The limit is checked before reserving or copying.
 use std::io::{self, Write};
 
-pub(super) struct Output {
+pub(crate) struct Output {
     bytes: Vec<u8>,
     limit: usize,
 }
 
 impl Output {
-    pub(super) fn new(limit: usize) -> Self {
+    pub(crate) fn new(limit: usize) -> Self {
         Self {
             bytes: Vec::new(),
             limit,
         }
     }
-    pub(super) fn into_bytes(self) -> Vec<u8> {
+    pub(crate) fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
 }

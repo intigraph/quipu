@@ -7,6 +7,11 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+### Added
+
+- *(server)* Opt-in central composed queries over routed graph sets, carrying
+  central reader authority and preserving bespoke and standard response shapes.
+
 ### Fixed
 
 - *(server)* Narrow routed update authority with durable membership declarations ([241ee57](https://github.com/intigraph/quipu/commit/241ee57ee70e712cc1a1b584ab78408e2e7e6634)).
