@@ -11,6 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod history;
+
 pub(crate) struct Serving {
     pub dataset: GraphSetDataset,
     pub admission: ComposedReadAdmission,
@@ -40,7 +42,12 @@ pub(crate) fn plan(
         )
         .into());
     }
-    match dataset_plan::plan(
+    let planner = if input.get("tx").is_some_and(JsonValue::is_object) {
+        dataset_plan::plan_owner_history
+    } else {
+        dataset_plan::plan
+    };
+    match planner(
         &parsed,
         serving.dataset.catalog(),
         serving.dataset.attach_limit(),
@@ -49,16 +56,10 @@ pub(crate) fn plan(
     {
         DatasetPlan::Legacy => Ok(None),
         DatasetPlan::Composed { graphs } => {
-            if [
-                "tx",
-                "valid_at",
-                "fork",
-                "graph",
-                "include_kinds",
-                "entailment",
-            ]
-            .iter()
-            .any(|k| input.get(*k).is_some())
+            if ["valid_at", "fork", "graph", "include_kinds", "entailment"]
+                .iter()
+                .any(|k| input.get(*k).is_some())
+                || input.get("tx").is_some_and(|tx| !tx.is_object())
                 || ["federated", "execution_profile"]
                     .iter()
                     .any(|k| input.get(*k).and_then(JsonValue::as_bool) == Some(true))
@@ -156,6 +157,9 @@ pub(crate) async fn answer(
     input: JsonValue,
     graphs: BTreeSet<String>,
 ) -> Result<axum::response::Response, AppError> {
+    if input.get("tx").is_some_and(JsonValue::is_object) {
+        return history::query(serving, headers, input, graphs).await;
+    }
     if headers.contains_key("x-quipu-require-substring") {
         return Err(quipu::Error::InvalidValue(
             "substring contract cannot join a composed read".into(),

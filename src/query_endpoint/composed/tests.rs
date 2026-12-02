@@ -60,11 +60,16 @@ fn write_data(store: &mut Store, graph: &str, data: &str) {
     .unwrap();
 }
 fn fx(barrier: bool) -> Fx {
+    fx_with_history(barrier, false)
+}
+
+fn fx_with_history(barrier: bool, history: bool) -> Fx {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let source = adopted(&root, "legacy");
     source.graph_create(GRAPH).unwrap();
     source.graph_create(ITEMS).unwrap();
+    source.graph_create("urn:other").unwrap();
     let mut routed = adopted(&root, "application");
     routed.graph_create(GRAPH).unwrap();
     write(&mut routed, GRAPH);
@@ -76,7 +81,23 @@ fn fx(barrier: bool) -> Fx {
     quipu::store::respace::respace_file(&path, &tmp, 3).unwrap();
     std::fs::rename(tmp, &path).unwrap();
     Store::adopt(path.to_str().unwrap()).unwrap();
-    let routed = Store::open(path.to_str().unwrap()).unwrap();
+    let mut routed = Store::open(path.to_str().unwrap()).unwrap();
+    if history {
+        let graph = routed.committed_graph_id(GRAPH).unwrap().unwrap();
+        quipu::rdf::ingest_rdf_to_graph(
+            &mut routed,
+            FACT.replace("answer", "later").as_bytes(),
+            oxrdfio::RdfFormat::NTriples,
+            None,
+            "2026-01-02T00:00:00Z",
+            None,
+            None,
+            graph,
+        )
+        .unwrap();
+    }
+    let mut other = adopted(&root, "other");
+    write(&mut other, "urn:other");
     let pin = |store: &Store, file: &str, graph: &str| Route {
         graph: graph.into(),
         file_id: file.into(),
@@ -89,16 +110,22 @@ fn fx(barrier: bool) -> Fx {
         GraphSetCatalog::new(
             1,
             &source.store_id().unwrap(),
-            vec![GraphSet {
-                owner: pin(&routed, "application", GRAPH),
-                graphs: vec![GRAPH.into(), ITEMS.into()],
-            }],
+            vec![
+                GraphSet {
+                    owner: pin(&routed, "application", GRAPH),
+                    graphs: vec![GRAPH.into(), ITEMS.into()],
+                },
+                GraphSet {
+                    owner: pin(&other, "other", "urn:other"),
+                    graphs: vec!["urn:other".into()],
+                },
+            ],
             Budget {
-                max_owners: 1,
+                max_owners: 2,
                 queued_per_owner: 1,
                 readers_per_owner: 1,
-                max_queued: 1,
-                max_connections: 3,
+                max_queued: 2,
+                max_connections: 8,
             },
             4,
         )
@@ -111,9 +138,10 @@ fn fx(barrier: bool) -> Fx {
     );
     source.fence_routed_graph(GRAPH, 1, 1).unwrap();
     source.fence_routed_graph(ITEMS, 1, 1).unwrap();
+    source.fence_routed_graph("urn:other", 1, 1).unwrap();
     let admission = ComposedReadAdmission::for_graph_sets(
         catalog.clone(),
-        512,
+        1024,
         3,
         1,
         ComposedReadReservation {
@@ -133,7 +161,16 @@ fn fx(barrier: bool) -> Fx {
         admission.allocation(),
     )
     .unwrap();
-    let router = GraphSetRouter::admit(catalog, &source, vec![owner]).unwrap();
+    let other_owner = GraphSetOwner::prepare(
+        catalog.clone(),
+        &root,
+        "urn:other",
+        other,
+        "policy-v1",
+        admission.allocation(),
+    )
+    .unwrap();
+    let router = GraphSetRouter::admit(catalog, &source, vec![owner, other_owner]).unwrap();
     let state = Arc::new(StoreHandle::writer_only(source));
     let dataset = GraphSetDataset::from_router(
         &router,
@@ -432,3 +469,6 @@ async fn composed_query_authenticates_bearer_when_middleware_attached_none() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{bearer:?}");
     }
 }
+
+#[path = "history_tests.rs"]
+mod history_tests;

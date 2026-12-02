@@ -102,7 +102,26 @@ pub fn plan(
     catalog: &GraphSetCatalog,
     limit: usize,
 ) -> std::result::Result<DatasetPlan, PlanRefusal> {
-    if !catalog.has_routed_members() {
+    plan_inner(query, catalog, limit, false)
+}
+
+/// Resolve every scope for an owner-qualified historical query, including an
+/// entirely legacy selection. The caller must enforce a single owner.
+pub fn plan_owner_history(
+    query: &Query,
+    catalog: &GraphSetCatalog,
+    limit: usize,
+) -> std::result::Result<DatasetPlan, PlanRefusal> {
+    plan_inner(query, catalog, limit, true)
+}
+
+fn plan_inner(
+    query: &Query,
+    catalog: &GraphSetCatalog,
+    limit: usize,
+    history: bool,
+) -> std::result::Result<DatasetPlan, PlanRefusal> {
+    if !history && !catalog.has_routed_members() {
         return Ok(DatasetPlan::Legacy);
     }
     let dataset = match query {
@@ -143,7 +162,7 @@ pub fn plan(
     if variable_graph && from_named.is_none() {
         return Err(PlanRefusal::VariableGraphNeedsFromNamed);
     }
-    if !routed {
+    if !history && !routed {
         return Ok(DatasetPlan::Legacy);
     }
     if service {
