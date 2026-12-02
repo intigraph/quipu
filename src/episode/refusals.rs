@@ -12,10 +12,12 @@ pub(super) fn validate_episode(
     data: &str,
     timestamp: &str,
 ) -> Result<()> {
-    // Resolve without registering a graph before admission. This term id is
-    // also the destination used by graph_create at commit time.
+    // Resolve without interning or registering a graph before admission.
+    // An unknown destination has no stored facts, so only ROOT can repair it.
     let graph = match &episode.graph {
-        Some(iri) if !iri.trim().is_empty() => store.intern(iri)?,
+        Some(iri) if !iri.trim().is_empty() => {
+            store.lookup(iri)?.unwrap_or(crate::schema::ROOT_GRAPH)
+        }
         _ => crate::schema::ROOT_GRAPH,
     };
     if let Some(shapes) = &episode.shapes {
