@@ -12,6 +12,17 @@ are generated from the versioned release records.
 - *(server)* Opt-in central composed queries over routed graph sets, carrying
   central reader authority and preserving bespoke and standard response shapes.
 
+### Fixed
+
+- *(server)* Central composed queries count the attach limit in physical owner
+  files, not logical graphs, so graphs sharing one owner file (Seeds' project and
+  ephemeral graphs) no longer refuse as over the limit. A separate logical bound
+  uses the catalog's `max_graphs`. (aegis-5yfe)
+- *(server)* A composed central `/query` authenticates the caller's bearer itself
+  when the auth middleware attached no identity (ordinary reads are classified
+  `NotRequired`). Named and legacy shared bearers now carry; anonymous and unknown
+  credentials stay 403. (aegis-5yfe)
+
 ## [0.19.9] - 2026-12-02
 
 ### Added

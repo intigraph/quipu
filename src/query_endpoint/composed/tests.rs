@@ -133,6 +133,7 @@ fn fx(barrier: bool) -> Fx {
     std::fs::write(&registry_path, registry()).unwrap();
     let auth = quipu::config::ServerConfig {
         crew_credentials_file: Some(registry_path.to_string_lossy().into()),
+        auth_token: Some("test-shared".into()),
         ..Default::default()
     };
     let revoke_path = registry_path.clone();
@@ -169,19 +170,32 @@ async fn request(
         auth_class: class.into(),
         attestation: Default::default(),
     });
+    // An anonymous caller sends no credential at all.
+    let bearer = class.map(|_| "test-reader");
+    send(state, input, accept, identity, bearer).await
+}
+
+/// `identity` is what the auth middleware attached; ordinary `/query` reads
+/// are classified `NotRequired` and attach none (aegis-5yfe D2).
+async fn send(
+    state: SharedStore,
+    input: JsonValue,
+    accept: &str,
+    identity: Option<quipu::transaction_auth::Identity>,
+    bearer: Option<&str>,
+) -> (StatusCode, Vec<u8>) {
     let app = Router::new()
         .route("/query", post(crate::query_endpoint::query_post_http))
         .with_state(state);
+    let mut builder = Request::post("/query")
+        .header("content-type", "application/json")
+        .header("accept", accept);
+    if let Some(bearer) = bearer {
+        builder = builder.header("authorization", format!("Bearer {bearer}"));
+    }
     let response = crate::auth::run_identified(
         identity,
-        app.oneshot(
-            Request::post("/query")
-                .header("content-type", "application/json")
-                .header("authorization", "Bearer test-reader")
-                .header("accept", accept)
-                .body(Body::from(input.to_string()))
-                .unwrap(),
-        ),
+        app.oneshot(builder.body(Body::from(input.to_string())).unwrap()),
     )
     .await
     .unwrap();
@@ -308,4 +322,30 @@ async fn unavailable_member_is_incomplete_not_empty_success() {
         serde_json::from_slice::<JsonValue>(&body).unwrap()["outcome"],
         "incomplete-read"
     );
+}
+
+// aegis-5yfe D2: the middleware attaches no identity to an ordinary /query
+// read, so the composed handler must authenticate the caller's bearer itself.
+// Ruling B: named and legacy shared bearers carry; anything else is denied.
+#[tokio::test]
+async fn composed_query_authenticates_bearer_when_middleware_attached_none() {
+    let f = fx(false);
+    let query = json!({"query":"SELECT ?o WHERE { GRAPH <urn:app> { ?s ?p ?o } }"});
+    let (legacy_status, legacy_body) =
+        request(f.legacy.clone(), query.clone(), "", Some("named_bearer")).await;
+    assert_eq!(legacy_status, StatusCode::OK);
+    for bearer in ["test-reader", "test-shared"] {
+        let (status, body) = send(f.state.clone(), query.clone(), "", None, Some(bearer)).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{bearer}: {}",
+            String::from_utf8_lossy(&body)
+        );
+        assert_eq!(body, legacy_body, "{bearer}");
+    }
+    for bearer in [None, Some("not-a-credential")] {
+        let (status, _) = send(f.state.clone(), query.clone(), "", None, bearer).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{bearer:?}");
+    }
 }
