@@ -150,9 +150,7 @@ impl GraphScope {
             || input.get("graphs").is_some()
             || input.get("all_graphs") == Some(&Value::Bool(true));
         let unregistered = if default == "list" {
-            Self::configured_default(store)
-                .map(|(_, missing)| missing)
-                .unwrap_or_default()
+            Self::configured_default(store).map_or_default(|(_, missing)| missing)
         } else {
             Vec::new()
         };
