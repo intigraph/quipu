@@ -28,6 +28,36 @@ just test --no-default-features --features full --bin quipu-server query_endpoin
 just test --no-default-features --lib store::alias
 ```
 
+## Duplicate dictionary review control
+
+The review of `06f87424` asked whether selecting a representative object ID
+loses references from other dictionaries. The added endpoint regression
+interns `urn:item` in ROOT as well as the respaced owner and asserts that the
+IDs differ. Both the fixed-object query and the variable join across member
+graphs still return the same six rows as legacy, before any evaluator change.
+All eight composed endpoint tests pass, including the 503 refusal control.
+
+The existing SQL leaf in `src/sparql/triple.rs` resolves the representative
+reference back to its IRI and expands **all** dictionary IDs through
+`sql_ref_in`. Its direct-reference shortcut is disabled when attachments
+exist. The status pushdowns decline aliased IDs and the resident model is
+disabled for attached stores. The review's proposed single-ID restriction
+therefore does not occur on this path; no further evaluator change is needed.
+
+`rerun.py` repeats the matrix and both timed arms independently of a history
+refusal. It records terminal publication replies and counts ROOT payload facts
+afterward, including after a write error. Extract `probe.py`, `matrix.py` and
+`witness.py` from `1fabbd54:docs/probes/seeds-routed-lab/` into a scratch
+directory, build the server and CLI with the flags above, and build Seeds at
+the source pin in `results.json`. Then run:
+
+```sh
+just --command python3 docs/probes/routed-comment-join/rerun.py \
+  --probe-dir PROBE_DIR --binaries TARGET/debug \
+  --seeds-client SEEDS_TARGET/debug/sd --output local-results.json \
+  --scratch .work/lab
+```
+
 The remaining matrix was rerun: dependencies, readiness, list, CAS races and
 close passed. History succeeded on legacy and exited 1 on routed with
 `no committed transaction covers the next version`. An earlier run also saw

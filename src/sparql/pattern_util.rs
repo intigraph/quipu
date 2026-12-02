@@ -92,8 +92,11 @@ pub fn resolve_object_pattern(
     match pattern {
         TermPattern::NamedNode(n) => {
             // A fixed object may exist only in a routed owner's dictionary.
-            // Keep lookup() local-only; query matching must consult every
-            // mounted dictionary, just like subject and predicate matching.
+            // Keep lookup() local-only. This ID is a representative, not an
+            // object scan restriction: triple's SQL leaf resolves it back to
+            // the IRI and expands lookup_all into sql_ref_in when attachments
+            // exist. Other Ref consumers must likewise expand or decline an
+            // aliased ID (as the status pushdowns do).
             if let Some(id) = store.lookup_all(n.as_str())?.first().copied() {
                 Ok(Some(Value::Ref(id)))
             } else {

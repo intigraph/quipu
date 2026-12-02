@@ -254,6 +254,42 @@ async fn routed_comment_parent_join_matches_legacy_with_attached_only_terms() {
     }
 }
 #[tokio::test]
+async fn routed_comment_parent_join_matches_with_duplicate_dictionary_ids() {
+    let f = fx(false);
+    // Intern the parent's IRI in ROOT as well as the respaced owner. The
+    // composed view must match the owner's reference, not just ROOT's ID.
+    write_data(
+        &mut f.state.writer.lock(),
+        quipu::schema::ROOT_GRAPH_IRI,
+        "<urn:root-reference> <urn:parent> <urn:item> .",
+    );
+    let root_id = f.state.writer.lock().lookup("urn:item").unwrap().unwrap();
+    let owner =
+        Store::open_read_only(f._dir.path().join("application.db").to_str().unwrap()).unwrap();
+    let owner_id = owner.lookup("urn:item").unwrap().unwrap();
+    assert_ne!(
+        root_id, owner_id,
+        "the regression requires distinct dictionary IDs"
+    );
+    drop(owner);
+    for (object, tail) in [
+        ("<urn:item>", ""),
+        ("?item", "GRAPH <urn:items> { ?item <urn:title> ?title }"),
+    ] {
+        let query = json!({"query":format!("SELECT ?s ?p ?o WHERE {{ GRAPH <urn:app> {{
+            ?s <https://schema.org/parentItem> {object} . ?s ?p ?o }} {tail} }}"),
+            "verbose":true});
+        let expected = request(f.legacy.clone(), query.clone(), "", Some("named_bearer")).await;
+        assert_eq!(expected.0, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<JsonValue>(&expected.1).unwrap()["count"],
+            6
+        );
+        let actual = request(f.state.clone(), query, "", Some("named_bearer")).await;
+        assert_eq!(actual, expected, "{tail}");
+    }
+}
+#[tokio::test]
 async fn legacy_and_composed_answers_have_identical_bytes() {
     let f = fx(false);
     for query in [
