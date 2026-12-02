@@ -51,7 +51,7 @@ src/governance/trust_root_test_support.rs	1
 src/governance/verdict_facts.rs	2
 src/governance/verdict_facts_tests.rs	1
 src/governance/verifier_registry.rs	10
-src/governance_tests.rs	205
+src/governance_tests.rs	204
 src/http_auth.rs	1
 src/lexical/tests.rs	2
 src/mcp/definitions/policy_overlays.rs	3
