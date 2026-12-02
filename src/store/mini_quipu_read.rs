@@ -6,6 +6,15 @@ use crate::{Result, Store};
 use rusqlite::OptionalExtension;
 use std::path::Path;
 
+impl Store {
+    /// Open one cold existing file without migrations, symlink following or
+    /// new SQLite sidecars. Refuses a WAL; the owner must keep the source cold
+    /// for this reader's lifetime. This grants no ownership capability.
+    pub fn open_cold_read_only(path: &Path) -> Result<Self> {
+        open_strict(path, || {})
+    }
+}
+
 impl MiniQuipu {
     /// Open an existing mini without migrations, file writes or new sidecars.
     /// Symlinks and nonregular files refuse. Close the local writer first:

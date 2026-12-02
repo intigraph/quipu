@@ -2110,6 +2110,142 @@ qp fork <tx>
 
 - `--timestamp <VALUE>`: Valid-time timestamp for the operation.
 
+## `qp mini`
+
+Owner-bound local mini lifecycle with one JSON result; no database override.
+
+Subcommands: `mini register`, `mini materialize`, `mini status`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`.
+
+### `qp mini register`
+
+Materialize a fresh mini and emit its descriptor.
+
+```text
+qp mini register
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--writable <VALUE>`: Exact writable graph IRI; repeatable.
+
+- `--reference <VALUE>`: Exact same-owner reference graph IRI; repeatable.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+
+### `qp mini materialize`
+
+Materialize a fresh mini and emit its descriptor.
+
+```text
+qp mini materialize
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--writable <VALUE>`: Exact writable graph IRI; repeatable.
+
+- `--reference <VALUE>`: Exact same-owner reference graph IRI; repeatable.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+
+### `qp mini status`
+
+Read a mini head, registry and retirement without modifying it.
+
+```text
+qp mini status
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+### `qp mini plan`
+
+Refuse unsupported preview without opening a store.
+
+```text
+qp mini plan
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
+
+- `--decisions <VALUE>`: Unsupported: refuses before opening a store.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+
+### `qp mini merge`
+
+Merge through native owner authority; decision files remain unsupported.
+
+```text
+qp mini merge
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
+
+- `--decisions <VALUE>`: Unsupported: refuses before opening a store.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+
+### `qp mini receipt`
+
+Verify a receipt by ID or frozen identity-qualified incoming cursor.
+
+```text
+qp mini receipt
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--merge-id <VALUE>`: Exact native merge ID; exclusive with incoming.
+
+- `--incoming <VALUE>`: Frozen STORE@EPOCH#TX cursor; exclusive with merge-id.
+
+- `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
+
+### `qp mini retire`
+
+Fence and retire a mini with an explicit reason; never delete its file.
+
+```text
+qp mini retire
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--reason <VALUE>`: Required final-merge or abandoned retirement reason.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+
 ### `qp fork list`
 
 List named forks.

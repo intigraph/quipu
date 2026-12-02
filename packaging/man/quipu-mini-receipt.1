@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-MINI-RECEIPT 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-mini\-receipt \- Verify a receipt by ID or frozen identity\-qualified incoming cursor
+.SH SYNOPSIS
+\fBquipu mini receipt\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-merge\-id\fR] [\fB\-\-incoming\fR] [\fB\-\-mode\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Verify a receipt by ID or frozen identity\-qualified incoming cursor
+.SH OPTIONS
+.TP
+\fB\-\-owner\fR \fI<VALUE>\fR
+Required opaque key in the protected local owner map
+.TP
+\fB\-\-name\fR \fI<VALUE>\fR
+Required confined fork name
+.TP
+\fB\-\-merge\-id\fR \fI<VALUE>\fR
+Exact native merge ID; exclusive with incoming
+.TP
+\fB\-\-incoming\fR \fI<VALUE>\fR
+Frozen STORE@EPOCH#TX cursor; exclusive with merge\-id
+.TP
+\fB\-\-mode\fR \fI<VALUE>\fR
+atomic (default), partial\-entity or partial\-slot
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

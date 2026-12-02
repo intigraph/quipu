@@ -7,6 +7,9 @@ Writes are checked against SHACL shapes, so the graph refuses data its vocabular
 Every fact keeps its transaction and valid time, so you can ask what was true at any point.
 ROOT is the default graph; named graphs hold scoped knowledge and are selected explicitly.
 `quipu` (alias `qp`) works on a local store; `quipu mcp` and `quipu-server` serve the same tools to agents.
+`quipu mini` manages owner-bound proposal files through register/materialize,
+status, merge, receipt and retire. A trusted local owner map supplies authority;
+argv never accepts a home path or credentials. Preview and decision files refuse.
 
 ## Query first
 

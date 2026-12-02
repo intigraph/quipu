@@ -23,8 +23,8 @@
       "kind": "interface",
       "source": "src/main.rs",
       "subject": "http://aegis.gastown.local/ontology/code/quipu/src%2Fmain.rs",
-      "summary": "The native command-line entrypoint parses local query, share, import, validation and offline competency authoring commands.",
-      "source_sha256": "7e424052338c73ad573adc3430726bcaef8cf3df3c66c70ba0b191e76e937b00",
+      "summary": "The native command-line entrypoint parses local query, share, import, validation, owner-bound mini lifecycle and offline competency authoring commands.",
+      "source_sha256": "5175bd44c61e2675627a66e78409e4760eb6e44d09d8da61a877d12be7e07e21",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "quipu"
@@ -139,7 +139,7 @@
       "source": "docs/book/src/reference/cli-commands.md",
       "subject": "http://aegis.gastown.local/ontology/doc/quipu/docs%2Fbook%2Fsrc%2Freference%2Fcli-commands.md",
       "summary": "Generated catalogue of every admitted command path, with syntax and per-option descriptions shared by CLI help, man pages and completions.",
-      "source_sha256": "bb8951ea939fc064f1be36a18e4edfe772e763b18829ddbeff9770033802ed44",
+      "source_sha256": "a4f29835b6575884fcbf558855750a4a3e19ca0f07b84ce2c1c4cf86767f1e18",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "CLI Command Index"
@@ -171,7 +171,7 @@
       "source": "src/primer.md",
       "subject": "http://aegis.gastown.local/ontology/doc/quipu/src%2Fprimer.md",
       "summary": "Embedded agent primer supplies graph workflows, command examples and safety boundaries used by the prime command.",
-      "source_sha256": "8593d2efe0150d01f28c5be9707fa90d870695d71af74cf8ec2ec52d435255d3",
+      "source_sha256": "b7f581a4c14d814aca1b59ddb9d7f780a63c92975a295ee0d2e06c822cd3d93b",
       "properties": {
         "startHereOrder": 5
       }
