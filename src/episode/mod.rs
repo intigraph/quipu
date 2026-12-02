@@ -13,8 +13,6 @@ use serde::Deserialize;
 use crate::error::Error;
 use crate::error::Result;
 use crate::resolution::{self, Contention, EntityCandidate};
-#[cfg(feature = "shacl")]
-use crate::shacl;
 use crate::{namespace, store::Store};
 
 pub(crate) mod address;
@@ -325,42 +323,7 @@ pub fn ingest_episode_outcome(
     // short-circuit, so a no-op re-ingest is still validated (e.g. if
     // validate_on_write was toggled on since the last ingest).
     #[cfg(feature = "shacl")]
-    {
-        // Resolve without registering a graph before admission. Its term id
-        // is also the destination used by graph_create at commit time.
-        let graph = match &episode.graph {
-            Some(iri) if !iri.trim().is_empty() => store.intern(iri)?,
-            _ => crate::schema::ROOT_GRAPH,
-        };
-        // Shapes carried inline on the episode (existing behaviour).
-        if let Some(shapes) = &episode.shapes {
-            refusals::validate_or_refuse(store, episode, shapes, &turtle, timestamp, graph)?;
-        }
-        // Persistently-loaded shapes, when write-validation is enabled (hq-c6s).
-        // Without this, stored shapes only gate the `knot` path and episode
-        // writes go unvalidated — undermining quipu's "start strict" thesis.
-        //
-        // Event P3 (event-based design §5/§7): shapes route by their
-        // `quipu:onViolation` annotation. DEFAULT REJECT — unannotated shapes
-        // gate the tx exactly as before (decided, design §9.3). A shape annotated
-        // `"emit"` observes instead: its violations become `shacl.violation`
-        // events appended INSIDE the write's savepoint, and the write commits.
-        if store.shacl_config().validate_on_write
-            && let Some(stored) = store.get_combined_shapes()?
-        {
-            let split = shacl::split_shapes_by_policy(&stored);
-            refusals::validate_or_refuse(store, episode, &split.reject, &turtle, timestamp, graph)?;
-            if split.has_emit {
-                let feedback = crate::shacl_context::validate_with_store_context_in_graph(
-                    store,
-                    &split.emit,
-                    &turtle,
-                    graph,
-                )?;
-                crate::shacl_context::queue_emit_violations(store, &feedback);
-            }
-        }
-    }
+    refusals::validate_episode(store, episode, &turtle, timestamp)?;
 
     // The episode's own graph, as an IRI: its activity facts live there, so the
     // hash, the presence check and the stale-fact retraction must all read it

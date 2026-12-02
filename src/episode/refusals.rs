@@ -5,7 +5,44 @@ use crate::{Error, Result, Store};
 
 use super::Episode;
 
-pub(super) fn validate_or_refuse(
+/// Preflight every episode shape policy against the same destination context.
+pub(super) fn validate_episode(
+    store: &Store,
+    episode: &Episode,
+    data: &str,
+    timestamp: &str,
+) -> Result<()> {
+    // Resolve without registering a graph before admission. This term id is
+    // also the destination used by graph_create at commit time.
+    let graph = match &episode.graph {
+        Some(iri) if !iri.trim().is_empty() => store.intern(iri)?,
+        _ => crate::schema::ROOT_GRAPH,
+    };
+    if let Some(shapes) = &episode.shapes {
+        validate_or_refuse(store, episode, shapes, data, timestamp, graph)?;
+    }
+    // Stored shapes gate episode writes as well as /knot (hq-c6s).
+    // Unannotated shapes reject; emit shapes queue advisory results for the
+    // write's savepoint. The existing event routing decides where they persist.
+    if store.shacl_config().validate_on_write
+        && let Some(stored) = store.get_combined_shapes()?
+    {
+        let split = crate::shacl::split_shapes_by_policy(&stored);
+        validate_or_refuse(store, episode, &split.reject, data, timestamp, graph)?;
+        if split.has_emit {
+            let feedback = crate::shacl_context::validate_with_store_context_in_graph(
+                store,
+                &split.emit,
+                data,
+                graph,
+            )?;
+            crate::shacl_context::queue_emit_violations(store, &feedback);
+        }
+    }
+    Ok(())
+}
+
+fn validate_or_refuse(
     store: &Store,
     episode: &Episode,
     shapes: &str,

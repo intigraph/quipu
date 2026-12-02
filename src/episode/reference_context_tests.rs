@@ -126,19 +126,26 @@ fn edge_only_episode_emit_uses_destination_context() {
         }
         let shapes = SHAPES.replace("sh:targetClass", "q:onViolation \"emit\" ; sh:targetClass");
         store.load_shapes("github", &shapes, NOW).unwrap();
-        ingest_episode(
-            &mut store,
-            &episode(Some(GRAPH), false, "emit-control"),
-            NOW,
-            BASE,
-        )
-        .unwrap();
+        let ep = episode(Some(GRAPH), false, "emit-control");
+        let data = episode_to_turtle(&ep, NOW, BASE, &episode_content_hash(&ep));
+        // Named-graph commits deliberately discard advisory events. Observe
+        // admission's queue before commit rather than asserting event routing.
+        refusals::validate_episode(&store, &ep, &data, NOW).unwrap();
+        let violations = store
+            .pending_write_events
+            .borrow()
+            .iter()
+            .filter(|event| event.event_type == "shacl.violation")
+            .count();
+        assert_eq!(violations, usize::from(!exists));
+        store.clear_pending_write_events();
+        ingest_episode(&mut store, &ep, NOW, BASE).unwrap();
         let violations = store
             .events_after_in(0, 100, None, None, Some(GRAPH))
             .unwrap()
             .into_iter()
             .filter(|event| event.event_type == "shacl.violation")
             .count();
-        assert_eq!(violations, usize::from(!exists));
+        assert_eq!(violations, 0);
     }
 }
