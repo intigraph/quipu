@@ -7,6 +7,13 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+### Fixed
+
+- *(episode)* Validate referenced endpoint classes against the episode's
+  destination graph plus ROOT for inline, loaded reject, and emit shapes.
+  Edge-only endpoints no longer need to be re-listed as episode nodes to use
+  types already stored in that destination; unrelated graphs remain excluded.
+
 ## [0.19.10] - 2026-12-02
 
 ### Added
