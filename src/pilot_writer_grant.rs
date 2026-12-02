@@ -42,7 +42,9 @@ fn refuse() -> Error {
 
 /// Called only by the trusted initializer on its admitted owner handle. Checks
 /// every route and instance before the native BEGIN IMMEDIATE grant barrier.
-/// Absence reads no packet/registry and performs no grant operation.
+/// Absence reads no packet/registry and performs no grant operation. A grant
+/// that passes every check but has expired returns `Ok(None)` uninstalled:
+/// expiry never refuses startup.
 pub fn initialize(
     store: &Store,
     catalog: &Catalog,
@@ -84,7 +86,6 @@ pub fn initialize(
         || grant.revoked
         || grant.mint_scope.is_some()
         || grant.valid_from > now
-        || grant.valid_until <= now
     {
         return Err(refuse());
     }
@@ -152,10 +153,35 @@ pub fn initialize(
         (&pilot.inventory, true),
         (&pilot.credentials_file, true),
     ])?;
+    // Expiry is the one check that time alone makes fail, so it must never
+    // keep the owner from starting (aegis-4qv): every restart after the grant
+    // lapsed would otherwise crash-loop the server. Everything above still
+    // refuses, because those are configuration faults. An expired grant is not
+    // installed; the store already refuses writes under an expired stored grant
+    // (`writer_capability` checks validity per request), so pilot writes are
+    // disabled until a renewed packet is installed at a later start. That holds
+    // only when the stored grant IS this packet (so it has expired too). A
+    // packet that disagrees with a stored grant of the same id is a
+    // configuration fault and still refuses, exactly as before: skipping it
+    // would leave a still-valid stored grant writing while startup reports
+    // writes refused.
+    if grant.valid_until <= now {
+        if store.writer_grant_matches_stored(grant)? == Some(false) {
+            return Err(refuse());
+        }
+        crate::metrics::metrics().observe_pilot_writer_grant(grant.valid_until, false);
+        eprintln!(
+            "ingest pilot writer grant {} revision {} EXPIRED at {} (now {now}): not installed; \
+             pilot writes are refused until a renewed enrollment packet is installed",
+            grant.id, grant.revision, grant.valid_until
+        );
+        return Ok(None);
+    }
     let route_binding = serde_json::json!({"catalog_revision":packet.catalog_revision,
         "owner_generation":packet.owner_generation,"policy":packet.policy})
     .to_string();
     let applied = store.writer_grant_initialize(grant, &route_binding)?;
+    crate::metrics::metrics().observe_pilot_writer_grant(grant.valid_until, true);
     Ok(Some(Receipt {
         version: 1,
         catalog_revision: packet.catalog_revision,

@@ -25,6 +25,7 @@ are generated from the versioned release records.
 
 ### Fixed
 
+- Ingest pilot: an expired startup writer grant no longer refuses startup. It is skipped uninstalled, so pilot writes are refused until a renewed enrollment packet is installed at a later start, and `quipu_pilot_writer_grant_{valid_until_seconds,expired,installed}` report it. Every other enrollment check still refuses. Before this, any restart after the grant lapsed crash-looped the server (aegis-4qv).
 - *(shacl)* Enforce alternative cardinality across later writes (#1390)([ca58a88](https://github.com/scbrown/quipu/commit/ca58a88b50d9f7fb182ca3d7490a78cb9373114f))
 - *(ci)* Exercise native pendant competency refusals (#1420)([7a210d2](https://github.com/scbrown/quipu/commit/7a210d215a22d11059c0371e602c17e1f2c11c43))
 - *(pilot)* Hold enrolled owner scope for startup grants (#1424)([083aa3a](https://github.com/scbrown/quipu/commit/083aa3aa78f7621e134abb28a0a66ed1aeb0cdfe))

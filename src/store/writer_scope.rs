@@ -86,6 +86,27 @@ impl Store {
     /// identical persisted revision is restart-safe; changed payloads still
     /// require a strictly newer revision. Returns true only for a new commit.
     /// Deliberately absent from HTTP/RDF/MCP and unavailable to scoped callers.
+    /// Whether `grant` is byte-for-byte the stored grant with its id: `None`
+    /// when no grant with that id is stored. Read-only; used by startup to
+    /// tell an expired packet that matches the stored (therefore also expired)
+    /// grant from a packet that disagrees with stored authority.
+    pub(crate) fn writer_grant_matches_stored(&self, grant: &WriteGrant) -> Result<Option<bool>> {
+        let stored: Option<(i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT revision,payload FROM writer_grants WHERE id=?1",
+                [&grant.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((revision, payload)) = stored else {
+            return Ok(None);
+        };
+        let stored: serde_json::Value = serde_json::from_str(&payload).map_err(|_| denied())?;
+        let offered = serde_json::to_value(grant).map_err(|_| denied())?;
+        Ok(Some(revision == grant.revision as i64 && stored == offered))
+    }
+
     pub fn writer_grant_initialize(&self, grant: &WriteGrant, route_binding: &str) -> Result<bool> {
         if route_binding.is_empty() || route_binding.len() > 4096 {
             return Err(denied());

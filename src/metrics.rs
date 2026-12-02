@@ -30,6 +30,7 @@ mod histogram;
 pub mod inflight;
 pub mod operations;
 mod outcomes;
+mod pilot_writer_grant;
 mod search;
 use histogram::Hist;
 pub(crate) mod refusals;
@@ -146,6 +147,7 @@ pub struct Metrics {
     writes: writes::WriteMetrics,
     refusals: refusals::RefusalMetrics,
     vector_retention: vector_retention::VectorRetentionMetrics,
+    pilot_writer_grant: pilot_writer_grant::PilotWriterGrantMetrics,
     write_provenance: write_provenance::WriteProvenanceMetrics,
     /// (endpoint template, status) -> request count.
     requests: Mutex<BTreeMap<(String, u16), u64>>,
@@ -438,6 +440,7 @@ impl Metrics {
         self.writes.render(&mut out);
         self.refusals.render(&mut out);
         self.vector_retention.render(&mut out);
+        self.pilot_writer_grant.render(&mut out);
         self.write_provenance.render(&mut out);
         self.agent_queries.render(&mut out);
         self.operation_queries.render(&mut out);

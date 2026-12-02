@@ -158,7 +158,6 @@ fn every_pin_and_authority_refusal_precedes_the_grant_commit() {
         ("", "policy", json!("other")),
         ("grant", "operations", json!(["update"])),
         ("grant", "revoked", json!(true)),
-        ("grant", "valid_until", json!(1)),
         (
             "grant",
             "valid_from",
@@ -186,6 +185,91 @@ fn every_pin_and_authority_refusal_precedes_the_grant_commit() {
         assert!(lab.initialize().is_err());
         assert_eq!(lab.rows(), 0);
     }
+}
+#[test]
+fn an_expired_grant_never_refuses_startup_and_installs_nothing() {
+    // aegis-4qv: expiry is the one check time alone fails. A fresh owner with
+    // an expired packet starts (Ok) with no grant installed.
+    let mut lab = Lab::new();
+    lab.packet["grant"]["valid_until"] = json!(1);
+    lab.write();
+    assert!(lab.initialize().unwrap().is_none());
+    assert_eq!(lab.rows(), 0);
+    // A packet that disagrees with the stored grant of the same id is a
+    // configuration fault even when expired: skipping it would leave the
+    // still-valid stored grant writing (review on #1435).
+    let mut lab = Lab::new();
+    assert!(lab.initialize().unwrap().unwrap().applied);
+    lab.packet["grant"]["valid_until"] = json!(1);
+    lab.write();
+    assert!(lab.initialize().is_err());
+    // A renewed packet at the next revision installs at the next start.
+    lab.packet["grant"]["valid_until"] = json!(crate::time::epoch_secs() + 7200);
+    lab.packet["grant"]["revision"] = json!(2);
+    lab.write();
+    assert!(lab.initialize().unwrap().unwrap().applied);
+}
+#[test]
+fn after_real_expiry_a_restart_is_ok_and_pilot_writes_are_refused() {
+    use crate::transaction_auth::{Identity, with_identity};
+    use std::time::{Duration, Instant};
+    let mut lab = Lab::new();
+    let until = crate::time::epoch_secs() + 2;
+    lab.packet["grant"]["valid_until"] = json!(until);
+    lab.write();
+    assert!(lab.initialize().unwrap().unwrap().applied);
+    let producer = || Identity {
+        principal: "urn:test:producer".into(),
+        credential_id: Some("pilot".into()),
+        auth_class: "scoped_named_bearer".into(),
+        attestation: Default::default(),
+    };
+    let targets = BTreeSet::from([GRAPH.to_string()]);
+    let write = |store: &mut Store| {
+        with_identity(Some(producer()), || {
+            store.with_writer_scope(WriteOperation::Knot, &targets, |_| Ok::<_, Error>(()))
+        })
+    };
+    assert!(
+        write(&mut lab.store).is_ok(),
+        "control: the installed grant writes"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while crate::time::epoch_secs() <= until {
+        assert!(Instant::now() < deadline, "fixture clock did not advance");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The packet and the stored grant expired together: restart is Ok, the
+    // stored grant is untouched, and the store refuses the producer's write.
+    assert!(lab.initialize().unwrap().is_none());
+    assert_eq!(lab.rows(), 1);
+    assert!(
+        write(&mut lab.store).is_err(),
+        "expired grant must refuse writes"
+    );
+    // A renewed packet installs at the next start and writes resume.
+    lab.packet["grant"]["valid_until"] = json!(crate::time::epoch_secs() + 7200);
+    lab.packet["grant"]["revision"] = json!(2);
+    lab.write();
+    assert!(lab.initialize().unwrap().unwrap().applied);
+    assert!(write(&mut lab.store).is_ok());
+}
+#[test]
+fn expiry_does_not_excuse_a_configuration_fault() {
+    // Skipping applies only after every pin and authority check has passed.
+    for (key, value) in [("policy", json!("other")), ("owner_generation", json!(5))] {
+        let mut lab = Lab::new();
+        lab.packet["grant"]["valid_until"] = json!(1);
+        lab.packet[key] = value;
+        lab.write();
+        assert!(lab.initialize().is_err(), "must refuse {key}");
+        assert_eq!(lab.rows(), 0);
+    }
+    let mut lab = Lab::new();
+    lab.packet["grant"]["valid_until"] = json!(1);
+    lab.write();
+    lab.server.scoped_writer_credentials_file = None;
+    assert!(lab.initialize().is_err(), "missing registry still refuses");
 }
 #[test]
 fn registry_permissions_and_aliases_refuse_without_authority() {
