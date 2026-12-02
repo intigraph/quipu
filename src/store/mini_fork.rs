@@ -66,14 +66,18 @@ impl MiniForkRefusal {
 }
 
 fn refused(reason: MiniForkRefusal, detail: &str) -> Error {
-    Error::PolicyDenied(format!(
+    crate::mini_quipu_refusal::Refusal::Fork(reason).error(format!(
         "mini-quipu fork refused ({}): {detail}",
         reason.code()
     ))
 }
 
 fn invalid(detail: &str) -> Error {
-    Error::PolicyDenied(format!("mini-quipu fork refused: {detail}"))
+    classified(crate::mini_quipu_refusal::Refusal::Invalid, detail)
+}
+
+fn classified(reason: crate::mini_quipu_refusal::Refusal, detail: &str) -> Error {
+    reason.error(format!("mini-quipu fork refused: {detail}"))
 }
 
 /// How a declared member is held by the mini-Quipu.
@@ -267,9 +271,12 @@ fn plan<'a>(catalog: &'a GraphSetCatalog, request: &MiniForkRequest) -> Result<P
     if selected.is_empty() {
         return Err(invalid("a fork needs at least one writable member"));
     }
-    let groups = catalog
-        .plan_read(&selected)
-        .map_err(|_| invalid("a writable member is not a registered home graph"))?;
+    let groups = catalog.plan_read(&selected).map_err(|_| {
+        classified(
+            crate::mini_quipu_refusal::Refusal::MembershipMismatch,
+            "a writable member is not a registered home graph",
+        )
+    })?;
     if groups.len() != 1 {
         return Err(refused(
             MiniForkRefusal::X4MultiFile,
@@ -285,9 +292,12 @@ fn plan<'a>(catalog: &'a GraphSetCatalog, request: &MiniForkRequest) -> Result<P
     }
     let mut refs = Vec::with_capacity(references.len());
     for iri in references {
-        let group = catalog
-            .plan_read(&[iri])
-            .map_err(|_| invalid("a reference member is not a registered home graph"))?;
+        let group = catalog.plan_read(&[iri]).map_err(|_| {
+            classified(
+                crate::mini_quipu_refusal::Refusal::MembershipMismatch,
+                "a reference member is not a registered home graph",
+            )
+        })?;
         refs.push(ReferenceMember {
             iri: iri.to_owned(),
             owner_store_id: group[0].owner.store_id.clone(),
@@ -374,7 +384,7 @@ fn record(store: &mut Store, plan: &Plan<'_>, request: &MiniForkRequest) -> Resu
             ));
         }
         if home != plan.owner.store_id || store.log_epoch()? != plan.owner.log_epoch {
-            return Err(invalid("home owner identity or epoch differs from the catalog"));
+            return Err(classified(crate::mini_quipu_refusal::Refusal::WrongOwner, "home owner identity or epoch differs from the catalog"));
         }
         if request.store_id == home {
             return Err(refused(
@@ -388,7 +398,7 @@ fn record(store: &mut Store, plan: &Plan<'_>, request: &MiniForkRequest) -> Resu
             .prepare("SELECT 1 FROM mini_quipu_forks WHERE name = ?1 OR store_id = ?2")?
             .exists([&request.name, &request.store_id])?
         {
-            return Err(invalid("fork name or mini-Quipu identity is already registered"));
+            return Err(classified(crate::mini_quipu_refusal::Refusal::DestinationExists, "fork name or mini-Quipu identity is already registered"));
         }
         let cut = store.latest_tx_id()?;
         let journals = plan
@@ -476,7 +486,10 @@ impl GraphSetOwner {
     pub fn record_mini_fork(&self, request: &MiniForkRequest) -> Result<MiniForkEntry> {
         let plan = plan(&self.catalog, request)?;
         if plan.owner != self.owner.catalog_route() {
-            return Err(invalid("writable members resolve to another home owner"));
+            return Err(classified(
+                crate::mini_quipu_refusal::Refusal::WrongOwner,
+                "writable members resolve to another home owner",
+            ));
         }
         let _admission = self.owner.admit()?;
         let mut store = self.owner.writer.owned()?;

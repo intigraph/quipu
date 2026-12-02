@@ -12,6 +12,7 @@ pub(super) fn matches(
     valid_at: Option<&str>,
     scope: Option<&[String]>,
 ) -> Result<Vec<VectorMatch>> {
+    store.ensure_vector_history_at(valid_at)?;
     if let Some(iris) = scope.filter(|_| store.has_sqlite_vector_backend()) {
         if iris.len() > 1000 {
             return Err(Error::InvalidValue(

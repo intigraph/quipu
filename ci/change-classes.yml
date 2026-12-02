@@ -78,6 +78,7 @@ rules:
       - "shapes/**"
       - "ontologies/**"
       - "queries/**"
+      - "docs/knowledge/stored-queries.json"
       - ".github/**"
       - "scripts/ci/**"
       - "ci/**"

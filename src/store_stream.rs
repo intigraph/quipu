@@ -27,3 +27,6 @@ mod tests;
 
 #[cfg(test)]
 mod bootstrap_tests;
+
+#[cfg(test)]
+mod vector_retention_tests;

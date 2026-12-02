@@ -90,6 +90,14 @@ impl Store {
         if route_binding.is_empty() || route_binding.len() > 4096 {
             return Err(denied());
         }
+        // Startup runs before the owner mailbox supplies its normal operation
+        // scope. Keep the admitted lineage latch through the actual grant
+        // COMMIT; calling the SQL transaction alone cannot satisfy that fence.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(fence) = &self.ownership_fence {
+            let permit = super::ownership_scope::CommitPermit::acquire(fence)?;
+            return permit.commit(|| self.writer_grant_install(grant, Some(route_binding)));
+        }
         self.writer_grant_install(grant, Some(route_binding))
     }
 

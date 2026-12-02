@@ -1,6 +1,6 @@
 [package]
 name = "quipu-ai"
-version = "0.19.7"
+version = "0.19.8"
 edition = "2024"
 description = "AI-native knowledge graph with strict ontology enforcement — Bobbin's knowledge module"
 authors = ["Steve Brown"]
@@ -77,6 +77,12 @@ required-features = ["oxicompare"]
 name = "quipu-shacl-conformance"
 path = "src/bin/quipu_shacl_conformance.rs"
 required-features = ["dev-tools"]
+
+# Run the native receiver controls in the ordinary cargo test matrix.
+[[example]]
+name = "logical-receiver"
+path = "examples/logical-receiver.rs"
+test = true
 
 # The example calls `quipu::validate_shapes`, which is gated behind `shacl`.
 # `cargo test` builds examples, so without this the `--no-default-features` CI

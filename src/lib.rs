@@ -51,6 +51,12 @@ pub mod lattice_fold;
 pub mod lattice_kind;
 pub mod lexical;
 mod literal_identity;
+/// Bounded native input adapter for the shared logical-store applier.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod logical_io;
+/// Bounded signed outputs for the native logical-store receiver.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod logical_output;
 pub mod mcp;
 pub mod memory_budget;
 pub mod merge3;
@@ -408,3 +414,7 @@ mod share_competency_tests;
 
 /// Trusted enrolled-pilot writer grant initialization.
 pub mod pilot_writer_grant;
+
+/// Typed native mini lifecycle refusal transport.
+#[cfg(unix)]
+pub mod mini_quipu_refusal;

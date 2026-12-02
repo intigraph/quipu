@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 #[cfg(test)]
 pub(super) mod tests;
 
+pub mod evidence;
+
 const CAPACITY: usize = 64;
 
 /// Native completion evidence, kept separate from client response delivery.

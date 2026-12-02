@@ -109,6 +109,48 @@ fn a_denied_write_still_records_its_verdict() {
 }
 
 #[test]
+fn a_denied_atomic_multi_graph_write_preserves_its_audit() {
+    let mut store = signed_store();
+    define_policy(&mut store, "http://ex/P1");
+    let first = store.graph_create("urn:audit:first").unwrap();
+    let second = store.graph_create("urn:audit:second").unwrap();
+    let good = vec![datum(
+        &store,
+        "http://ex/good",
+        RDFS_LABEL,
+        Value::Str("ok".into()),
+    )];
+    let bad = vec![datum(
+        &store,
+        "http://ex/bad",
+        RDF_TYPE,
+        Value::Ref(store.intern(DOC_TYPE).unwrap()),
+    )];
+    assert!(matches!(
+        store.transact_graphs_atomic(
+            &[(first, good), (second, bad)],
+            TS,
+            Some("audit-actor"),
+            Some("audit-source")
+        ),
+        Err(Error::PolicyDenied(_))
+    ));
+    for graph in [first, second] {
+        assert!(store.current_facts_in_graph(graph).unwrap().is_empty());
+    }
+    assert_eq!(verdict_outcomes(&store), vec!["unsatisfied".to_string()]);
+    let events = store
+        .events_after(0, 100, Some(&["write.refused".into()]), None)
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    let payload: serde_json::Value = serde_json::from_str(&events[0].payload).unwrap();
+    assert_eq!(payload["gate"], "policy");
+    assert_eq!(payload["graph"], "urn:audit:second");
+    assert_eq!(payload["actor"], "audit-actor");
+    assert_eq!(payload["source"], "audit-source");
+}
+
+#[test]
 fn a_scoped_denied_write_preserves_server_audit_after_the_outer_rollback() {
     use crate::writer_scope::{WriteGrant, WriteOperation};
     use std::collections::BTreeSet;

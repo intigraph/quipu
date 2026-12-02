@@ -12,6 +12,9 @@ use serde_json::{Value as JsonValue, json};
 
 use super::SharedStore;
 
+#[path = "check_config.rs"]
+mod check_config;
+
 // The process allocator, reported by /version below as `jemalloc` (aegis-67p0lj).
 #[cfg(all(feature = "jemalloc", not(target_env = "msvc")))]
 #[path = "allocator.rs"]
@@ -221,6 +224,7 @@ pub(crate) async fn metrics_handler(
     super::admission::shed::render_metrics(&mut body);
     super::update::render_update_paths(&mut body);
     super::handle::writer_timing::render(&mut body);
+    super::handle::resolution_cache::render(&mut body);
     super::publication::replicate_challenge_timing::render(&mut body);
     Ok((
         [(
@@ -419,7 +423,10 @@ fn stats_aggregate(store: &quipu::Store) -> quipu::Result<JsonValue> {
 pub(crate) async fn stats(
     State(store): State<SharedStore>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
-    blocking(move || {
+    // Share ordinary query admission before choosing a pooled reader. Otherwise
+    // an all-busy checkout pins this request to one connection even after a
+    // different reader becomes free (aegis-wlt).
+    super::admission::read_blocking(move || {
         let reader = store.read();
         // Which store answered (aegis-72cpbx). It is the audience a
         // quipu-write-v2 client signs for, and a caller that resolved a
@@ -620,27 +627,6 @@ impl AppError {
     }
 }
 
-pub(crate) fn print_usage() {
-    println!(
-        "quipu-server {} -- REST API for the Quipu knowledge graph
-
-USAGE:
-    quipu-server [--db <path>] [--bind <addr>] [--embed-backfill]
-
-OPTIONS:
-    --db <path>       Store file (default: from .bobbin/config.toml)
-    --bind <addr>     Listen address (default: from .bobbin/config.toml)
-    --read-only       Serve a SQLite read-only replica (never a writer fallback)
-    --primary-url URL Primary named by replica write refusals and metadata polls
-    --embed-backfill  Backfill embeddings for all entities on startup
-    --mcp-stdio       Serve MCP on stdin/stdout instead of binding HTTP
-    --mcp-token-file <path>  Private bearer file for stdio tool writes
-    -V, --version     Print version and exit
-    -h, --help        Print this help and exit",
-        env!("CARGO_PKG_VERSION")
-    );
-}
-
 /// Apply the OWL write-time constraint policy (aegis-bmqup) and, opt-in, the
 /// reactive materialization observer (quipu-923). Split out of `main` so
 /// server.rs stays inside its file-size ratchet baseline.
@@ -693,13 +679,16 @@ pub(crate) fn print_compiled_version() {
     println!("git_dirty: {}", env!("QUIPU_GIT_DIRTY"));
 }
 
-/// Handle pure identity/help flags before configuration or disk access.
+/// Handle preflight and pure identity/help flags before opening any store.
 pub(crate) fn handle_identity_args(args: &[String]) -> bool {
+    if check_config::handle(args) {
+        return true;
+    }
     if args.iter().any(|a| a == "--version" || a == "-V") {
         print_compiled_version();
         true
     } else if args.iter().any(|a| a == "--help" || a == "-h") {
-        print_usage();
+        check_config::print_usage();
         true
     } else {
         false

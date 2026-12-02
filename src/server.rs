@@ -145,8 +145,8 @@ use tools::*;
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
-    // Asking the binary who it is must NOT touch disk (aegis-j0nq). These are
-    // pure reads of compiled-in constants and must stay above Store::open.
+    // Identity and candidate preflight must run before any Store::open.
+    // Identity flags remain pure compiled-in reads (aegis-j0nq).
     if base::handle_identity_args(&args) {
         return;
     }

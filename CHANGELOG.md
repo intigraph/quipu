@@ -10,6 +10,35 @@ are generated from the versioned release records.
 ### Fixed
 
 - *(server)* Narrow routed update authority with durable membership declarations ([241ee57](https://github.com/intigraph/quipu/commit/241ee57ee70e712cc1a1b584ab78408e2e7e6634)).
+
+## [0.19.8] - 2026-11-30
+
+### Added
+
+- *(resolution)* Count label-index lookups, warms and cache clears (#1377)([ed8ed4f](https://github.com/scbrown/quipu/commit/ed8ed4fc2e38b80c18dcd1b16132d25910cfab81))
+- *(census)* Verify signed shadow evidence with native receipts and reads (#1409)([78eeb47](https://github.com/scbrown/quipu/commit/78eeb472c0e1e4382acffc495f492cb42648fb81))
+- *(mini)* Public read-only identity-checked MiniQuipu open (#1415)([cce163d](https://github.com/scbrown/quipu/commit/cce163d5bf30f13666254bf513aa6036401df948))
+- *(server)* Validate candidate configuration before startup (#1417)([6f3d480](https://github.com/scbrown/quipu/commit/6f3d480c0282c6348925e764e37a7a91df65d0e5))
+
+
+
+### Fixed
+
+- *(vectors)* Refuse temporal search beyond retained history (#1403)([24ab51b](https://github.com/scbrown/quipu/commit/24ab51b0552c405f1a65e46894bebc6cc14ce7fe))
+- *(server)* Admit stats before pooled reader checkout (#1410)([ba2905b](https://github.com/scbrown/quipu/commit/ba2905bd4cfe247b548a229dacaeba0eb481ff33))
+- *(client)* Bind grant issuance to current signer registry (#1416)([c704580](https://github.com/scbrown/quipu/commit/c70458075556241a0e7ebf51be540ef752d0e399))
+- *(pendant)* Reject empty repository competency answers (#1419)([94ed1e3](https://github.com/scbrown/quipu/commit/94ed1e38224618b757ebaa5bf95a62494520922b))
+
+
+
+### Reverted
+
+- *(filter)* Undo #1391 read-model affordability COUNT change (#1406)([87f71f4](https://github.com/scbrown/quipu/commit/87f71f40204335eea5f911fbcee2e3703c1031a8))
+
+### Testing
+
+- *(store)* Wait for transient fixture latch contention (#1407)([532324f](https://github.com/scbrown/quipu/commit/532324fa80ba3fced4fe698be7ff3071eace36b5))
+
 ## [0.19.7] - 2026-11-29
 
 ### Added

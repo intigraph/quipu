@@ -403,12 +403,16 @@ has no `pilot` verb and its help is unchanged.
 Every write verb is a **dry run unless `--execute`**. A dry run opens its file
 read-only, prints the plan and writes nothing. Every verb prints one JSON
 receipt. The receipt holds the target's `before` and `after` file identity:
-device, inode, length, mode, sha256 and the WAL sidecar's sha256. A refusal
-exits nonzero and leaves the target byte-identical.
+device, inode, length, mode, sha256 and the WAL sidecar's sha256. Validation
+refusals exit nonzero and leave the target byte-identical. An execution or
+readback failure can follow a committed write; inspect the retained target
+before retrying.
 
 ```bash
 quipu pilot catalog --write catalog.json --from input.json [--execute]  # 0600, never overwrites
 quipu pilot catalog --validate catalog.json   # refuses group/other-writable
+quipu pilot read-policy --file /private/read-policy.db --owner urn:example:owner \
+    --grant-file /private/read-grant.json --source "operator maintenance" [--execute]
 quipu pilot export-slice --db legacy.db --tag snapshot:KEY \
     --graph urn:quipu:graph:root --out slice.json [--execute]
 quipu pilot import-slice --owner-file owner.db --in slice.json \
@@ -421,6 +425,24 @@ quipu pilot cutover --db legacy.db --tag snapshot:KEY --graph IRI \
 
 - `catalog --write` validates its input with the same parser the server uses
   and reads it back once written.
+- `read-policy` constructs the separate authority file consumed by
+  `[quipu.ingest_pilot.reads]`. Its input is the native `ReadGrant` JSON:
+  `version`, `id`, `principal`, explicit `graphs`, `operations`, `valid_from`,
+  `valid_until`, `max_offline_seconds`, `issuer`, `revision` and `revoked`.
+  Unknown or duplicate fields refuse. Use the independently observed named
+  principal and only the selected dataset; this command issues no bearer,
+  enrolls no owner and enables no listener. The issuer must equal `--owner`.
+  Validity and operation constraints are the native read-policy constraints.
+  A changed or revoked grant requires a strictly higher revision.
+  Both input and policy use absolute protected regular-file paths, and the
+  policy lives in a private directory. An existing file must already validate
+  as read authority: an application store, symlink or hard link refuses.
+  Default preflight reads the current policy and creates no policy file.
+  Execution creates a new file exclusively with mode `0600`, or updates the
+  existing policy through its guarded native writer, then verifies its
+  committed generation through the serving reader. A competing update still
+  rechecks the revision at commit. An incomplete creation is retained for
+  inspection; it is never silently overwritten on a later attempt.
 - The slice file carries its tag, graph, exactly typed facts and
   `multiset_sha256`, which is a sha256 over the library's sorted canonical
   fact forms. `import-slice` recomputes it before it opens the owner file and
@@ -820,3 +842,27 @@ without a truncated query. File failures leave an UNKNOWN partial or empty
 claim; no request is retried. Default-off source deployment does not authorize
 arming: use a separately approved window and flag-off rollback, then read back
 that the flag is off.
+
+### Validate a candidate before restart
+
+Run the exact server executable that will serve the configuration, as the service
+user and from the service working directory:
+
+```bash
+quipu-server --check-config /path/to/candidate.toml
+```
+
+This reads exactly that file, with no project or user configuration fallback.
+It shares the server's strict TOML/profile parsing, memory/process topology,
+session-key and bearer/registry checks. Configured credential registries are read
+under the invoking user's permissions; keep their paths and candidate bytes the
+same as the proposed deployment. Relative paths resolve from the working directory.
+The command accepts no other flags, opens no store, binds no listener, starts no
+workers, and exits nonzero on refusal without printing credential values.
+
+An attest gateway registry requires `attest_http = true`, a compatible primary
+profile and protected, distinct credentials. A registry reference with the HTTP
+flag omitted is refused, just as at normal startup. Passing this check does not
+prove store health, free ports, model availability or successful service startup;
+retain deployment backup, restart observation and rollback. It does not enroll a
+signer, enable the store's attested-write switch, or authorize a deployment.

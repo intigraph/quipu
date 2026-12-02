@@ -47,6 +47,7 @@ pub(super) fn semantic_response_in(
     input: &JsonValue,
     candidates: Option<&std::collections::HashSet<i64>>,
 ) -> Result<JsonValue> {
+    store.ensure_vector_history_at(input.get("valid_at").and_then(JsonValue::as_str))?;
     let graph_scope = crate::search_graph_scope::GraphScope::parse(store, input)?;
     let content_ranking = super::search_ranking::ranking_mode(input)?;
     if graph_scope.ids.as_slice() != [0] && content_ranking {

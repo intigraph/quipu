@@ -94,6 +94,11 @@ class Classify(unittest.TestCase):
         self.assertEqual(self.classes(['tests/a.rs', 'test-fixtures/x.ttl']), ['test'])
         self.assertEqual(self.classes(['wasm/harness/src/lib.rs']), ['wasm'])
 
+    def test_query_registry_alone_requires_native_pendant_controls(self):
+        result = cc.classify(self.cmap, ['docs/knowledge/stored-queries.json'])
+        self.assertIn('ci:repository-pendant-source', result['required'])
+        self.assertNotIn('ci:repository-pendant-source', result['bypassed'])
+
     def test_any_full_path_makes_the_diff_full(self):
         result = cc.classify(self.cmap, ['README.md', 'src/lib.rs'])
         self.assertTrue(result['full'])
@@ -157,7 +162,11 @@ class Events(unittest.TestCase):
 
 class Evidence(unittest.TestCase):
     def run_main(self, argv, env=None):
-        with patch.dict(os.environ, env or {}, clear=False), \
+        # CI event/ref inputs belong to each test, never the hosting runner.
+        inputs = {name: '' for name in
+                  ('GITHUB_EVENT_NAME', 'PR_BASE', 'PR_HEAD', 'PR_HEAD_REF', 'NEEDS_JSON')}
+        inputs.update(env or {})
+        with patch.dict(os.environ, inputs, clear=False), \
                 patch('sys.stdout', new_callable=io.StringIO) as out:
             code = cc.main(argv)
         return code, out.getvalue()
@@ -186,6 +195,18 @@ class Evidence(unittest.TestCase):
         self.assertIn('ci_lint_markdown=true\n', out)
         self.assertIn('ci_test=false\n', out)
         self.assertIn('nix_build=false\n', out)
+
+    def test_github_output_uses_event_environment_and_explicit_override(self):
+        for event, lint in [('pull_request', 'true'), ('merge_group', 'false'),
+                            ('push', 'false')]:
+            with self.subTest(event=event):
+                _, out = self.run_main(['--paths', 'docs/a.md'],
+                                       {'GITHUB_EVENT_NAME': event})
+                self.assertIn('ci_lint_markdown=' + lint + '\n', out)
+                self.assertIn('ci_check=true\n', out)
+        _, out = self.run_main(['--event', 'pull_request', '--paths', 'docs/a.md'],
+                               {'GITHUB_EVENT_NAME': 'merge_group'})
+        self.assertIn('ci_lint_markdown=true\n', out)
 
     def test_real_git_diff(self):
         head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True)

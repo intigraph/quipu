@@ -5,6 +5,7 @@
 """
 
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -42,6 +43,159 @@ def published(triples):
         out.add((public(s), p, obj))
     return out
 
+
+class CompetencyQueries(unittest.TestCase):
+    def test_every_shipped_question_is_nonempty_on_the_minted_corpus(self):
+        import json
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location(
+            "knowledge_competency", root / "scripts/build-repository-knowledge.py")
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        corpus = Graph().parse(data=generator.render(root, "a" * 40, lambda _: "indexed"), format="turtle")
+        published_corpus = corpus.query(QUERY).graph
+        self.assertGreater(len(published_corpus), 0)
+        definitions = json.loads((root / "docs/knowledge/stored-queries.json").read_text())
+        self.assertEqual(len(definitions), 5)
+        for definition in definitions:
+            with self.subTest(query=definition["name"]):
+                self.assertGreater(len(list(published_corpus.query(definition["template"]))), 0)
+
+
+    @unittest.skipUnless(os.environ.get("QUIPU_TEST_BIN"), "requires an existing native artifact")
+    def test_native_registry_answers_and_each_empty_question_stops_release(self):
+        import repository_competency
+        root = Path(__file__).resolve().parents[1]
+        def load(name, file):
+            spec = importlib.util.spec_from_file_location(name, root / "scripts" / file)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        builder = load("native_competency_minter", "build-repository-share.py")
+        generator = load("native_competency_knowledge", "build-repository-knowledge.py")
+        corpus = Graph().parse(data=generator.render(root, "a" * 40, lambda _: "indexed"), format="turtle")
+        public_corpus = corpus.query(QUERY).graph
+        queries = repository_competency.definitions(root / "docs/knowledge/stored-queries.json", builder.public_name)
+        with tempfile.TemporaryDirectory() as folder:
+            private = Path(folder)
+            data, database = private / "public.ttl", private / "receiver.db"
+            data.write_text(public_corpus.serialize(format="turtle"))
+            binary = os.environ["QUIPU_TEST_BIN"]
+            builder.command([binary, "knot", data, "--db", database], cwd=private)
+            qualified = [{**query, "name": "pack-fixture/" + query["name"]} for query in queries]
+            builder.register_queries(binary, database, qualified)
+            counts = repository_competency.verify_receiver(
+                binary, database, queries, "pack-fixture", builder.local_mcp)
+            self.assertTrue(all(count > 0 for count in counts.values()))
+            print("native competency counts:", counts)
+            for index, query in enumerate(qualified):
+                empty = {**queries[index], "template":
+                         query["template"].replace("WHERE {", "WHERE { FILTER(false)", 1)}
+                self.assertNotEqual(empty["template"], query["template"])
+                builder.register_queries(binary, database, [{**empty, "name": query["name"]}])
+                expected = [*queries]
+                expected[index] = empty
+
+                def checked_mcp(binary, database, calls):
+                    results = builder.local_mcp(binary, database, calls)
+                    self.assertEqual(results[index]["sparql"], empty["template"])
+                    self.assertEqual(results[index]["rows"], [])
+                    self.assertEqual(results[index]["count"], 0)
+                    self.assertIs(results[index]["truncated"], False)
+                    self.assertIsNone(results[index].get("error"))
+                    return results
+
+                with self.subTest(empty=query["name"]):
+                    with self.assertRaisesRegex(ValueError, "empty or incomplete: " + empty["name"]):
+                        repository_competency.verify_receiver(
+                            binary, database, expected, "pack-fixture", checked_mcp)
+                builder.register_queries(binary, database, [query])
+
+    def test_builder_loads_helper_from_its_own_release_checkout(self):
+        import subprocess
+        import sys
+        builder = Path(__file__).resolve().with_name("build-repository-share.py")
+        program = ("import importlib.util; "
+                   "s=importlib.util.spec_from_file_location('release_builder', " + repr(str(builder)) + "); "
+                   "m=importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                   "print(m.repository_competency.__file__)")
+        result = subprocess.run([sys.executable, "-I", "-c", program],
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(Path(result.stdout.strip()), builder.with_name("repository_competency.py"))
+
+    def test_minter_drift_and_each_legacy_filter_refuse(self):
+        import copy
+        import json
+        import repository_competency
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("competency_minter", root / "scripts/build-repository-share.py")
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        path = root / "docs/knowledge/stored-queries.json"
+        good = repository_competency.definitions(path, builder.public_name)
+        with tempfile.TemporaryDirectory() as folder:
+            candidate = Path(folder) / "queries.json"
+            for index in range(len(good)):
+                broken = copy.deepcopy(good)
+                broken[index]["template"] = broken[index]["template"].replace(
+                    builder.PUBLIC_ENTITY + "quipu/id/doc/", str(A) + "doc/quipu/")
+                candidate.write_text(json.dumps(broken))
+                with self.subTest(query=broken[index]["name"]):
+                    with self.assertRaisesRegex(ValueError, "entity minter"):
+                        repository_competency.definitions(candidate, builder.public_name)
+            with self.assertRaisesRegex(ValueError, "entity minter"):
+                repository_competency.definitions(path, lambda name: builder.public_name(name).replace(
+                    builder.PUBLIC_ENTITY, "https://example.org/changed/"))
+
+    def test_release_gate_checks_each_imported_query_and_preserves_failures(self):
+        import copy
+        import json
+        import repository_competency
+        root = Path(__file__).resolve().parents[1]
+        queries = json.loads((root / "docs/knowledge/stored-queries.json").read_text())
+        corpus = Graph()
+        public_doc = Namespace(W3ID + "quipu/id/doc/")
+        for triple in [
+            (public_doc["idea"], RDF.type, A.Concept),
+            (public_doc["idea"], RDFS.comment, Literal("idea")),
+            (public_doc["interface"], A.interfaceKind, Literal("cli")),
+            (public_doc["interface"], A.publicName, Literal("qp")),
+            (public_doc["decision"], RDF.type, A.DecisionRecord),
+            (public_doc["decision"], A.status, Literal("accepted")),
+            (public_doc["start"], A.startHereOrder, Literal(1)),
+            (public_doc["idea"], A.reviewAfter, Literal("2026-12-01T00:00:00Z")),
+            (public_doc["idea"], A.maxAge, Literal(60)),
+        ]:
+            corpus.add(triple)
+        answers = []
+        for query in queries:
+            rows = [{str(k): str(v) for k, v in row.asdict().items()}
+                    for row in corpus.query(query["template"])]
+            answers.append(dict(query="pack-fixture/" + query["name"], sparql=query["template"],
+                                rows=rows, count=len(rows), truncated=False))
+        def mcp(_binary, _database, calls):
+            self.assertEqual(calls, [("quipu_ask", {"name": "pack-fixture/" + q["name"]}) for q in queries])
+            return copy.deepcopy(answers)
+        checked = repository_competency.verify_receiver("unused", "unused", queries, "pack-fixture", mcp)
+        self.assertEqual(checked, {q["name"]: 1 for q in queries})
+        for index, query in enumerate(queries):
+            original = copy.deepcopy(answers[index])
+            answers[index].update(rows=[], count=0)
+            with self.subTest(empty=query["name"]):
+                with self.assertRaisesRegex(ValueError, query["name"]):
+                    repository_competency.verify_receiver("unused", "unused", queries, "pack-fixture", mcp)
+            answers[index] = original
+        for changes in [dict(truncated=True), dict(partial=True), dict(has_more=True),
+                        dict(count=0), dict(count=True), dict(rows=None),
+                        dict(error="refused"), dict(sparql="SELECT * WHERE { ?s ?p ?o }")]:
+            original = copy.deepcopy(answers[0])
+            answers[0].update(changes)
+            with self.assertRaisesRegex(ValueError, "empty or incomplete"):
+                repository_competency.verify_receiver("unused", "unused", queries, "pack-fixture", mcp)
+            answers[0] = original
+        for namespace in (None, "", "pack/escape"):
+            with self.assertRaisesRegex(ValueError, "namespace"):
+                repository_competency.verify_receiver("unused", "unused", queries, namespace, mcp)
 
 class RepositoryQuery(unittest.TestCase):
     def test_pointer_corpus_and_private_boundaries(self):

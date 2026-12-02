@@ -56,7 +56,8 @@ just docs check      # Full docs quality gate
 
 ### Before Every Push
 
-You MUST run and pass the full quality gate before pushing:
+For code or mixed changes, you MUST run and pass the full quality gate before
+pushing:
 
 ```bash
 just check
@@ -69,6 +70,14 @@ This runs all pre-commit hooks including:
 - Merge conflict detection
 - Markdown linting
 **Do NOT push if any check fails.** Fix the issues and re-run.
+
+For a docs-only diff restricted to `docs/**` and `*.md`, with no code,
+configuration, generated executable assets or other behavior changes, run
+`pre-commit run --files <all changed files>` and `just docs check` locally.
+No Cargo build is required for that diff. The full native CI remains required
+before landing through the normal queue. A mixed or code diff still requires
+`just check`; this exception does not waive a failed applicable check, branch
+protection, queue order or deployment holds.
 
 ### Test Requirements
 
@@ -101,7 +110,8 @@ everyone else pulls, so **the quality gates are the only gate**. A red `main`
 is immediately everyone's problem and there is no pull request standing
 between you and it.
 
-- **Run the gates before every push, not once at session end.** `just check`.
+- **Run the gates before every push, not once at session end.** Use `just check`
+  or the docs-only gate defined above.
   The pre-push gate this file specifies is not advisory here; it is the
   entire safety net.
 - **Never force-push `main`.** If a push is rejected the remote has work you do
@@ -126,7 +136,7 @@ reported with its exact command and error rather than worked around.
 
 **When ending a work session**, complete ALL steps below. Work is NOT complete until `git push` succeeds.
 
-1. **Run quality gates** — `just check` must pass
+1. **Run quality gates** — `just check` or the docs-only gate above must pass
 2. **Build docs** — `just docs build` must succeed (if docs changed)
 3. **Commit and push**:
 

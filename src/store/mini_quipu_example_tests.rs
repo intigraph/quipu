@@ -13,7 +13,7 @@ const MERGE: &str = "2026-04-01T00:00:00Z";
 const RETIRE: &str = "2026-05-01T00:00:00Z";
 
 fn renamed_home(graphs: [&str; 3]) -> Home {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let root = dir.path();
     let mut store = adopted(root, "application.db", &[graphs[0], graphs[1]]);
     store

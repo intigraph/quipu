@@ -42,6 +42,9 @@ const DATA: &[&str] = &[
     "denial_quarantine",
     "quarantine_deltas",
     "vectors",
+    // Historical coverage travels with vector content; omitting the cutoff
+    // would let a follower certify history the source has already pruned.
+    "vector_retention_state",
     "search_default_policy",
 ];
 const LOCAL: &[&str] = &[

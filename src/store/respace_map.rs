@@ -449,4 +449,11 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("vectors", "embedding", TermIdKind::None),
     ("vectors", "valid_from", TermIdKind::None),
     ("vectors", "valid_to", TermIdKind::None),
+    // Singleton key and Julian-day coverage boundary, neither a term ID.
+    ("vector_retention_state", "id", TermIdKind::None),
+    (
+        "vector_retention_state",
+        "retained_from_jd",
+        TermIdKind::None,
+    ),
 ];
