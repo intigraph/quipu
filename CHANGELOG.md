@@ -7,6 +7,93 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.10] - 2026-12-02
+
+### Added
+
+- *(server)* Compose central queries across routed graph sets (#1437)([dbeca72](https://github.com/scbrown/quipu/commit/dbeca728e7eb91876e337d6ee90a4e9e80855743))
+- *(mini)* Add owner-bound lifecycle CLI (#1426)([c29534c](https://github.com/scbrown/quipu/commit/c29534cf1bc441481de750db354f20402ed802e1))
+- *(mini)* Open recorded identity for local proposals (#1438)([d7717bc](https://github.com/scbrown/quipu/commit/d7717bc6971ecf95923bf11346f17400afe41ae3))
+
+
+
+### Fixed
+
+- *(governance)* Admit quiet-time hold operating points (#1436)([e95db3b](https://github.com/scbrown/quipu/commit/e95db3bf2c00423703621f41bad575b83ad3b91b))
+- *(pilot)* Owner reads authenticate against their own read registry (#1434)([91f4a29](https://github.com/scbrown/quipu/commit/91f4a2950ac9762e1bf454d0756c4a6b76224a87))
+- *(pilot)* An expired writer grant never refuses startup (#1435)([ef61c45](https://github.com/scbrown/quipu/commit/ef61c45feee7e1edb48647c19d95250cbfeebfff))
+
+### Fixed
+
+- *(server)* Central composed queries count the attach limit in physical owner
+  files, not logical graphs, so graphs sharing one owner file (Seeds' project and
+  ephemeral graphs) no longer refuse as over the limit. A separate logical bound
+  uses the catalog's `max_graphs`. (aegis-5yfe)
+- *(server)* A composed central `/query` authenticates the caller's bearer itself
+  when the auth middleware attached no identity (ordinary reads are classified
+  `NotRequired`). Named and legacy shared bearers now carry; anonymous and unknown
+  credentials stay 403. (aegis-5yfe)
+
+## [0.19.9] - 2026-12-02
+
+### Added
+
+- *(store)* Shapes load through the graph-set owner; a fenced file refuses registry writes (#1359)([24cf6bd](https://github.com/scbrown/quipu/commit/24cf6bd73dd6ed4a9dcf0b985de410d0a9048cf7))
+- *(owner)* Let the pilot writer grant share the scoped-writer slot (#1408)([7afeb97](https://github.com/scbrown/quipu/commit/7afeb9764c3baa6c5d8b58ad5770c64f5849b66d))
+- *(replica)* Add bounded native logical artifact receiver (#1421)([b57ee70](https://github.com/scbrown/quipu/commit/b57ee702d219a53d07feb69b12a84e1fb6100019))
+- *(mini)* Atomic multi-graph MiniQuipu local write (#1414)([451f5e8](https://github.com/scbrown/quipu/commit/451f5e8fe7bfde03d79020bb232696f41c28c230))
+- *(replication)* Emit bounded signed logical artifacts (#1422)([2e9b8a1](https://github.com/scbrown/quipu/commit/2e9b8a11430db0ef1d4b795264d067df9648698f))
+- *(mini)* Add typed refusals, receipt reads and confined creation (#1423)([8b4660d](https://github.com/scbrown/quipu/commit/8b4660d0703da7366e6240d8943d17e91d2f3345))
+- *(pilot)* Initialize read policies through native grant checks (#1429)([6d4fb7a](https://github.com/scbrown/quipu/commit/6d4fb7abb41fcd7334f80f718f91b08dcc8bda59))
+- *(server)* Durable write IDs for routed /update (.5 H3) (#1380)([77cdb68](https://github.com/scbrown/quipu/commit/77cdb683c817d7217f12555d304edc6cc1634afb))
+- *(search)* Configurable default graph list; hybrid and named-graph search on by default (#1431)([aee597d](https://github.com/scbrown/quipu/commit/aee597d0d8be7697267413cebbb23fb55e9d79bb))
+
+
+
+### Fixed
+
+- Ingest pilot: an expired startup writer grant no longer refuses startup. It is skipped uninstalled, so pilot writes are refused until a renewed enrollment packet is installed at a later start, and `quipu_pilot_writer_grant_{valid_until_seconds,expired,installed}` report it. Every other enrollment check still refuses. Before this, any restart after the grant lapsed crash-looped the server (aegis-4qv).
+- *(shacl)* Enforce alternative cardinality across later writes (#1390)([ca58a88](https://github.com/scbrown/quipu/commit/ca58a88b50d9f7fb182ca3d7490a78cb9373114f))
+- *(ci)* Exercise native pendant competency refusals (#1420)([7a210d2](https://github.com/scbrown/quipu/commit/7a210d215a22d11059c0371e602c17e1f2c11c43))
+- *(pilot)* Hold enrolled owner scope for startup grants (#1424)([083aa3a](https://github.com/scbrown/quipu/commit/083aa3aa78f7621e134abb28a0a66ed1aeb0cdfe))
+- *(pilot)* Stream file receipt hashes with bounded memory (#1428)([2cb1b91](https://github.com/scbrown/quipu/commit/2cb1b91a0794b7b31e56eee5a7fe4f1f50f0ee3b))
+- *(search)* Stop the identifier gate refusing held knowledge (#1430)([f0be70b](https://github.com/scbrown/quipu/commit/f0be70b6c4855a1125a0ba0fd6189a3f21b82035))
+- *(pilot)* Admit the group-readable scoped-writer registry and name refusals (#1432)([871007b](https://github.com/scbrown/quipu/commit/871007bd4f5c469a1da3151c44526ef9c8d71d56))
+
+
+
+### Testing
+
+- *(auth)* Recursively census router modules (#1393)([bed3a30](https://github.com/scbrown/quipu/commit/bed3a30c3a40a34aa7456484e9e261a7366c3e87))
+
+## [0.19.8] - 2026-11-30
+
+### Added
+
+- *(resolution)* Count label-index lookups, warms and cache clears (#1377)([ed8ed4f](https://github.com/scbrown/quipu/commit/ed8ed4fc2e38b80c18dcd1b16132d25910cfab81))
+- *(census)* Verify signed shadow evidence with native receipts and reads (#1409)([78eeb47](https://github.com/scbrown/quipu/commit/78eeb472c0e1e4382acffc495f492cb42648fb81))
+- *(mini)* Public read-only identity-checked MiniQuipu open (#1415)([cce163d](https://github.com/scbrown/quipu/commit/cce163d5bf30f13666254bf513aa6036401df948))
+- *(server)* Validate candidate configuration before startup (#1417)([6f3d480](https://github.com/scbrown/quipu/commit/6f3d480c0282c6348925e764e37a7a91df65d0e5))
+
+
+
+### Fixed
+
+- *(vectors)* Refuse temporal search beyond retained history (#1403)([24ab51b](https://github.com/scbrown/quipu/commit/24ab51b0552c405f1a65e46894bebc6cc14ce7fe))
+- *(server)* Admit stats before pooled reader checkout (#1410)([ba2905b](https://github.com/scbrown/quipu/commit/ba2905bd4cfe247b548a229dacaeba0eb481ff33))
+- *(client)* Bind grant issuance to current signer registry (#1416)([c704580](https://github.com/scbrown/quipu/commit/c70458075556241a0e7ebf51be540ef752d0e399))
+- *(pendant)* Reject empty repository competency answers (#1419)([94ed1e3](https://github.com/scbrown/quipu/commit/94ed1e38224618b757ebaa5bf95a62494520922b))
+
+
+
+### Reverted
+
+- *(filter)* Undo #1391 read-model affordability COUNT change (#1406)([87f71f4](https://github.com/scbrown/quipu/commit/87f71f40204335eea5f911fbcee2e3703c1031a8))
+
+### Testing
+
+- *(store)* Wait for transient fixture latch contention (#1407)([532324f](https://github.com/scbrown/quipu/commit/532324fa80ba3fced4fe698be7ff3071eace36b5))
+
 ## [0.19.7] - 2026-11-29
 
 ### Added

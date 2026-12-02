@@ -430,3 +430,7 @@ mod observation_tests;
 #[cfg(test)]
 #[path = "admission/inflight_tests.rs"]
 mod inflight_tests;
+
+#[cfg(test)]
+#[path = "admission/stats_tests.rs"]
+mod stats_tests;

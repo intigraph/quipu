@@ -161,7 +161,7 @@ fn mount(
 fn current_authority(
     serving: &Serving,
     header: &str,
-    evidence: &quipu::transaction_auth::Identity,
+    evidence: Option<&quipu::transaction_auth::Identity>,
 ) -> quipu::Result<(
     quipu::read_authorization::ReadPolicy,
     quipu::read_authorization::ReadIdentity,
@@ -237,9 +237,7 @@ async fn query(
             serde_json::json!({"error":"composed read denied"}),
         )
     };
-    let Some(evidence) = crate::auth::request_identity() else {
-        return deny();
-    };
+    let evidence = crate::auth::request_identity();
     if uri.query().is_some()
         || headers.get_all(header::AUTHORIZATION).iter().count() != 1
         || input.query.len() > 65_536
@@ -269,7 +267,7 @@ async fn query(
     let result = crate::base::spawn_tracked(move || -> quipu::Result<Outcome> {
         let now = quipu::time::epoch_secs();
         let config = &serving.config;
-        let who = identity(&config.registry, &header, &evidence)?;
+        let who = identity(&config.registry, &header, evidence.as_ref())?;
         separate_policy_files(&serving.files, config)?;
         let policy = config.policy.open_policy()?.snapshot()?;
         let authorized = policy.authorize(&who, ReadOperation::Query, Some(&selected), now)?;
@@ -280,7 +278,7 @@ async fn query(
         // (#1375 security review): a caller revoked mid-request must not
         // learn a head, a cut kind or a selection's placement.
         let recheck_authority = || {
-            current_authority(&serving, &header, &evidence).and_then(|(current, who)| {
+            current_authority(&serving, &header, evidence.as_ref()).and_then(|(current, who)| {
                 current
                     .authorize(
                         &who,
@@ -325,10 +323,9 @@ async fn query(
                 }
                 let view = authorized.open_composed_cut(reads, permit, now, deadline)?;
                 let output = view.query(&input.query, false, now)?;
-                let checked =
-                    current_authority(&serving, &header, &evidence).and_then(|(current, who)| {
-                        view.recheck(&current, &who, reads, quipu::time::epoch_secs())
-                    });
+                let checked = current_authority(&serving, &header, evidence.as_ref()).and_then(
+                    |(current, who)| view.recheck(&current, &who, reads, quipu::time::epoch_secs()),
+                );
                 // A revoked caller is a denial (403), not UNKNOWN (503).
                 Ok(revoked(checked)?.unwrap_or(Outcome::Answer(output, at.to_token())))
             })

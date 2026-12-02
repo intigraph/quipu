@@ -181,7 +181,9 @@ fn replication_policy(
     }
 }
 
-fn load_registry(path: &str) -> Result<quipu::crew_credentials::CredentialRegistry, &'static str> {
+pub(crate) fn load_registry(
+    path: &str,
+) -> Result<quipu::crew_credentials::CredentialRegistry, &'static str> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(|_| "cannot open registry file")?;
     let mut bytes = Vec::new();

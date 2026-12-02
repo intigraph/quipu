@@ -149,7 +149,7 @@ fn history(home: &Store) -> String {
 
 #[test]
 fn a_merge_after_retirement_refuses_with_nothing_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut f = fixture(dir.path());
     let merge_id = merged(&mut f);
     let r = retire_on_legacy(
@@ -169,7 +169,7 @@ fn a_merge_after_retirement_refuses_with_nothing_written() {
 
 #[test]
 fn retirement_writes_nothing_to_home_member_graphs() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut f = fixture(dir.path());
     let before = footprint(&f.home.legacy);
     let r = retire_on_legacy(
@@ -199,7 +199,7 @@ fn retirement_writes_nothing_to_home_member_graphs() {
 
 #[test]
 fn final_merge_retirement_with_unmerged_local_writes_refuses_with_nothing_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut f = fixture(dir.path());
     let err = retire_on_legacy(
         &mut f.home.legacy,
@@ -227,7 +227,7 @@ fn final_merge_retirement_with_unmerged_local_writes_refuses_with_nothing_writte
 
 #[test]
 fn a_write_to_a_retired_mini_quipu_refuses_on_every_path() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut f = fixture(dir.path());
     merged(&mut f);
     f.mini = None;
@@ -250,7 +250,7 @@ fn a_write_to_a_retired_mini_quipu_refuses_on_every_path() {
 
 #[test]
 fn sabotage_an_unfenced_retirement_fails_the_write_refusal_check() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut f = fixture(dir.path());
     merged(&mut f);
     f.mini = None;
@@ -270,7 +270,7 @@ fn sabotage_an_unfenced_retirement_fails_the_write_refusal_check() {
 
 #[test]
 fn home_history_reads_the_same_with_the_mini_quipu_file_deleted() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut f = fixture(dir.path());
     let merge_id = merged(&mut f);
     f.mini = None;
@@ -304,7 +304,7 @@ fn home_history_reads_the_same_with_the_mini_quipu_file_deleted() {
 
 #[test]
 fn a_tampered_receipt_does_not_verify() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut f = fixture(dir.path());
     merged(&mut f);
     f.home
@@ -321,7 +321,7 @@ fn a_tampered_receipt_does_not_verify() {
 
 #[test]
 fn reopening_a_retired_entry_refuses() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut f = fixture(dir.path());
     let entry = mini_fork_entry(&f.home.legacy, "agent-a").unwrap().unwrap();
     retire_on_legacy(
@@ -373,7 +373,7 @@ fn reopening_a_retired_entry_refuses() {
 
 #[test]
 fn review_final_merge_must_not_strand_a_write_between_head_check_and_fence() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let mut f = fixture(dir.path());
     merged(&mut f);
     f.mini = None;
@@ -421,4 +421,140 @@ fn review_final_merge_must_not_strand_a_write_between_head_check_and_fence() {
         entry
     );
     assert!(!has_table(&raw, "mini_quipu_fence").unwrap());
+}
+
+#[test]
+fn exact_key_receipt_recovers_a_lost_reply_without_resending() {
+    use super::super::merge::receipt::{ReceiptKey, lookup_on_legacy};
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let mut f = fixture(dir.path());
+    let cursor = f.mini.as_ref().unwrap().head().unwrap();
+    let key = ReceiptKey::new(&cursor, &request()).unwrap();
+    assert!(
+        lookup_on_legacy(&f.home.catalog, &f.home.legacy, &key)
+            .unwrap()
+            .is_none()
+    );
+    // Commit, deliberately discard the reply, then reconcile by the frozen key.
+    let id = merged(&mut f);
+    let before = footprint(&f.home.legacy);
+    let receipt = lookup_on_legacy(&f.home.catalog, &f.home.legacy, &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(receipt.merge_id, id);
+    assert_eq!(footprint(&f.home.legacy), before);
+    for mode in [MergeMode::PartialEntity, MergeMode::PartialSlot] {
+        let wrong = ReceiptKey::new(&cursor, &MergeRequest { mode, ..request() }).unwrap();
+        assert!(
+            lookup_on_legacy(&f.home.catalog, &f.home.legacy, &wrong)
+                .unwrap()
+                .is_none()
+        );
+    }
+    let foreign = ReceiptKey::new(
+        &super::super::local::StoreCursor {
+            log_epoch: "foreign".into(),
+            ..cursor.clone()
+        },
+        &request(),
+    )
+    .unwrap();
+    assert_eq!(
+        lookup_on_legacy(&f.home.catalog, &f.home.legacy, &foreign)
+            .unwrap_err()
+            .mini_quipu_refusal(),
+        Some(crate::mini_quipu_refusal::Refusal::Merge(
+            super::super::merge::MergeRefusal::ForeignEpoch
+        ))
+    );
+    // Verification must still inspect history, not trust decoded receipt JSON.
+    f.home
+        .legacy
+        .conn
+        .execute(
+            "UPDATE transactions SET source='tampered' WHERE id=?1",
+            [receipt
+                .receive_tx
+                .iter()
+                .copied()
+                .find(|tx| *tx != 0)
+                .unwrap()],
+        )
+        .unwrap();
+    assert!(lookup_on_legacy(&f.home.catalog, &f.home.legacy, &key).is_err());
+}
+
+#[test]
+fn exact_key_lookup_is_read_only_and_works_after_retirement_without_the_mini() {
+    use super::super::merge::receipt::{ReceiptKey, lookup_on_legacy};
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let mut f = fixture(dir.path());
+    let cursor = f.mini.as_ref().unwrap().head().unwrap();
+    let key = ReceiptKey::new(&cursor, &request()).unwrap();
+    merged(&mut f);
+    f.mini.take();
+    retire_on_legacy(
+        &mut f.home.legacy,
+        &f.path,
+        &retire_req(RetireReason::FinalMerge),
+    )
+    .unwrap();
+    std::fs::remove_file(&f.path).unwrap();
+    f.home
+        .legacy
+        .conn
+        .execute_batch("PRAGMA query_only=ON")
+        .unwrap();
+    let before = f.home.legacy.conn.total_changes();
+    let receipt = lookup_on_legacy(&f.home.catalog, &f.home.legacy, &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        receipt.incoming,
+        format!("{}@{}#{}", cursor.store_id, cursor.log_epoch, cursor.tx)
+    );
+    let empty = crate::store::forks_merge::ForkResolutions::default();
+    let different_hash = ReceiptKey::new(
+        &cursor,
+        &MergeRequest {
+            decided: Some((&empty, "different", "reviewer")),
+            ..request()
+        },
+    )
+    .unwrap();
+    assert!(
+        lookup_on_legacy(&f.home.catalog, &f.home.legacy, &different_hash)
+            .unwrap()
+            .is_none()
+    );
+    let wrong_name = ReceiptKey::new(
+        &cursor,
+        &MergeRequest {
+            name: "unknown",
+            ..request()
+        },
+    )
+    .unwrap();
+    assert!(
+        lookup_on_legacy(&f.home.catalog, &f.home.legacy, &wrong_name)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(f.home.legacy.conn.total_changes(), before);
+}
+
+#[test]
+fn exact_key_lookup_refuses_an_unadopted_home_before_reading_absence() {
+    use super::super::merge::receipt::{ReceiptKey, lookup_on_legacy};
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let f = fixture(dir.path());
+    let key = ReceiptKey::new(&f.mini.as_ref().unwrap().head().unwrap(), &request()).unwrap();
+    let unadopted = Store::open(dir.path().join("unadopted.db").to_str().unwrap()).unwrap();
+    let before = unadopted.conn.total_changes();
+    unadopted
+        .conn
+        .execute_batch("PRAGMA query_only=ON")
+        .unwrap();
+    assert!(lookup_on_legacy(&f.home.catalog, &unadopted, &key).is_err());
+    assert_eq!(unadopted.conn.total_changes(), before);
 }

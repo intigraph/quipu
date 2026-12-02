@@ -93,6 +93,16 @@ default_graph_scope = "all"
 exclude_graphs = ["urn:example:quarantine", "urn:example:private-work"]
 ```
 
+To search a chosen set by default instead of everything, list it:
+
+```toml
+default_graphs = ["urn:quipu:graph:root", "urn:example:memory"]
+```
+
+`default_graphs` replaces `default_graph_scope` (setting both refuses). A
+listed graph that has not been registered yet is skipped and named in
+`search_scope.default_graphs_unregistered`.
+
 Use `default_graph_scope = "root"` for the previous implicit scope. Requests
 can select `graph: "urn:quipu:graph:root"`, one named graph IRI, `graphs: [iri,
 iri]`, or `all_graphs: true`. Configured exclusions apply to all selections;
@@ -113,10 +123,12 @@ Selecting a graph filters membership, not the vector's text provenance. For
 assertion-level literal matching within one graph, use keyword search. This
 distinction is why listing selected graphs does not certify complete indexing.
 
-Semantic search across named graphs still requires `named_graphs = true`.
-Prepare existing named-only vectors using bounded `/embed_backfill_graph` calls
-before enabling it; an unprepared default all-graph request refuses instead of
-silently reporting ROOT as complete coverage. Keyword search needs its enabled,
+Semantic search across named graphs requires `named_graphs = true`, which is
+the default. On an existing store, prepare named-only vectors using bounded
+`/embed_backfill_graph` calls: until then a named-only entity has no vector, so
+semantic ranking cannot return it and `search_scope` still reports index
+completeness as not certified. Set `named_graphs = false` to refuse named
+semantic scope instead. Keyword search needs its enabled,
 backfilled lexical index, but no embedding provider or named-vector flag.
 ROOT-only content ranking, anchor traversal, and structured search refuse a
 broader scope. See the [search API](../reference/rest-api.md#post-search).

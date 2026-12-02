@@ -2,7 +2,9 @@
 
 The source-only `client_changeset::master` library admits conflict-free ROOT
 proposals. It installs no HTTP/MCP route, profile, signing key or production
-grant. Real grant issuance requires the operator's trust-anchor decision.
+grant. Grant issuance uses the existing governed signing registry; it creates
+no new trust root. Actual issuance and runtime integration remain separate
+authorized operations.
 Named graphs and resolver-selected conflicts remain unsupported and refuse.
 The existing client v1 envelope and public merge core are unchanged.
 
@@ -17,7 +19,9 @@ larger scopes require a separate bounded admission design.
 An owner's local `ClientWriteGrant` binds one registration, signer, public
 key, store, epoch, ROOT and explicit predicate set to a validity window.
 Newer revisions revoke or replace grants. The admission reader requires a
-current governed registration holding that exact key. Artifact `attests`
+current governed registration holding that exact key at both issuance and
+admission. An unregistered key cannot receive a dormant grant that becomes
+authority on later enrollment. Artifact `attests`
 alone never grants writes. There are no implicit predicates, wildcard graph
 grants or fallback to a bearer. The local grant and receipt tables are not
 RDF enrollment or share-import surfaces. No production grant is issued by
@@ -42,3 +46,40 @@ This source slice does not establish full P3 acceptance, production routing,
 real grant issuance, browser admission, named-graph validation or signed
 conflict-resolution admission. Keep journals and committed receipts during
 rollback; withdraw future routing rather than rewind accepted history.
+
+## Issuer, keyholder and scope binding
+
+The issuer is the master-local owner through `Store::apply_client_write_grant`.
+Its existing ownership check, outermost transaction requirement and refusal of
+scoped requests remain the issuance boundary. The client cannot issue its own
+grant by signing a proposal or adding an RDF registration. No remote issuer
+assertion, credential or route is introduced.
+
+The keyholder is the grant's `signer`, identified by the exact `key_id` and
+`public_key` in the existing `VerifierRegistration` registry. Issuance reads
+`keyed_registrations` with `Scope::Governed` and `Witness::now()` inside the
+same reserved writer as the local grant update. Only the existing governed
+ROOT registration is accepted; named-graph, unendorsed, bounded or withdrawn
+registration facts cannot supply current authority. The shared
+`quipu-signing` primitive still verifies possession of that exact key when
+admitting the signed envelope. This does not establish a human identity.
+
+The scope remains the local grant's exact store, epoch, ROOT graph, explicit
+predicate set and validity window. A registry match identifies a trusted key;
+it does not expand that grant's scope. Admission checks current registry
+membership again before merging and before committing. No existing grant is
+made valid merely by publishing this change.
+
+Rotation and revocation use the existing registry amendment paths described in
+[the trust-root runbook](../runbooks/trust-root-ceremony.md). A rotated key needs
+a newer local grant revision matching the new public key; the old signature
+cannot spend it. Registry withdrawal immediately prevents new admission and
+new active grant revisions. The owner can still withdraw a grant with a newer
+revoked revision after the key is gone. Already committed receipts remain
+reconcilable using their original accepted key, without another mutation.
+
+A future master changeset route must be separately admitted before transport
+integration. It must call this same reserved admission path and retain its
+receipt reconciliation, scope checks and refusal semantics. This slice adds
+no route and releases no runtime-enablement hold. Real grant issuance and the
+bounded end-to-end P3 acceptance remain open.

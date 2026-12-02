@@ -38,6 +38,10 @@ const MERGES: &str = "CREATE TABLE IF NOT EXISTS mini_quipu_merges (
 )";
 const SAVEPOINT: &str = "quipu_mini_merge";
 
+#[path = "mini_quipu_receipt.rs"]
+pub mod receipt;
+use receipt::{RECEIPT_BY_KEY, ReceiptKey};
+
 /// Oracle §6 partial modes; `Atomic` by default.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum MergeMode {
@@ -62,7 +66,7 @@ impl MergeMode {
 
 /// A digest of the resolutions themselves, so the R7 key never trusts the
 /// caller's decisions hash alone (the fork promote contract keeps that hash).
-fn resolved_digest(resolutions: Option<&ForkResolutions>) -> String {
+pub(super) fn resolved_digest(resolutions: Option<&ForkResolutions>) -> String {
     let mut rows: Vec<_> = resolutions
         .into_iter()
         .flatten()
@@ -133,8 +137,8 @@ impl MergeRefusal {
     }
 }
 
-fn refused(reason: MergeRefusal, detail: &str) -> Error {
-    Error::InvalidValue(format!(
+pub(super) fn refused(reason: MergeRefusal, detail: &str) -> Error {
+    crate::mini_quipu_refusal::Refusal::Merge(reason).error(format!(
         "mini-Quipu merge refused ({}): {detail}; nothing was written",
         reason.code()
     ))
@@ -226,7 +230,7 @@ fn x4(catalog: &GraphSetCatalog, entry: &MiniForkEntry) -> Result<()> {
 }
 
 /// Steps 1 and 2, reading only. Returns the mini file.
-fn admit(home: &Store, path: &Path, entry: &MiniForkEntry) -> Result<Store> {
+fn admit(home: &Store, path: &Path, entry: &MiniForkEntry, cold: bool) -> Result<Store> {
     let open: Option<String> = home
         .conn
         .query_row(
@@ -247,7 +251,11 @@ fn admit(home: &Store, path: &Path, entry: &MiniForkEntry) -> Result<Store> {
             "the home owner is not the identity and epoch of the base cut",
         ));
     }
-    let mini = open_theirs(path, entry)?;
+    let mini = if cold {
+        super::local::read::open(path, entry, true)?
+    } else {
+        open_theirs(path, entry)?
+    };
     let cut = entry.base.local_tx;
     if cut < 0 || cut > home.latest_tx_id()? {
         return Err(refused(
@@ -280,28 +288,24 @@ fn merge(
     catalog: &GraphSetCatalog,
     path: &Path,
     req: &MergeRequest<'_>,
+    cold: bool,
 ) -> Result<MergeBack> {
     let entry = super::mini_fork_entry(home, req.name)?
         .ok_or_else(|| refused(MergeRefusal::RegistryClosed, "no such registry entry"))?;
-    let mini = admit(home, path, &entry)?;
-    let incoming = format!(
-        "{}@{}#{}",
-        entry.store_id,
-        entry.log_epoch,
-        mini.latest_tx_id()?
-    );
-    let decisions = req
-        .decided
-        .map_or_else(|| crate::share::sha256(b"[]"), |d| d.1.to_owned());
-    let mode = req.mode.code();
-    let resolved = resolved_digest(req.decided.map(|d| d.0));
+    let mini = admit(home, path, &entry, cold)?;
+    let cursor = super::local::StoreCursor {
+        store_id: entry.store_id.clone(),
+        log_epoch: entry.log_epoch.clone(),
+        tx: mini.latest_tx_id()?,
+    };
+    let key = ReceiptKey::new(&cursor, req)?;
+    let [name, incoming, decisions, mode, resolved] = key.parts();
     if super::has_table(home, "mini_quipu_merges")?
         && let Some(r) = home
             .conn
             .query_row(
-                "SELECT receipt FROM mini_quipu_merges WHERE name=?1 AND incoming=?2 \
-                 AND decisions=?3 AND mode=?4 AND resolved=?5",
-                params![req.name, incoming, decisions, mode, resolved],
+                RECEIPT_BY_KEY,
+                params![name, incoming, decisions, mode, resolved],
                 |r| r.get::<_, String>(0),
             )
             .optional()?
@@ -309,7 +313,7 @@ fn merge(
         let receipt = serde_json::from_str(&r).map_err(|e| Error::Serialization(e.to_string()))?;
         return Ok(MergeBack::AlreadyApplied(receipt));
     }
-    let (base, after) = later_base(&mini, &entry, &incoming)?;
+    let (base, after) = later_base(&mini, &entry, incoming)?;
     let base_id = match &base {
         MergeBase::Home => format!(
             "{}@{}#{}:{}",
@@ -321,11 +325,11 @@ fn merge(
     };
     // Atomic keeps the fork path's exact id; a partial mode is part of it.
     let keyed = if req.mode == MergeMode::Atomic {
-        decisions.clone()
+        decisions.to_owned()
     } else {
         format!("{decisions};mode={mode}")
     };
-    let merge_id = crate::merge_core::merge_id("fork", &incoming, &base_id, &keyed);
+    let merge_id = crate::merge_core::merge_id("fork", incoming, &base_id, &keyed);
     home.ownership_operation(|home| {
         // Step 3: current home write authority. The fence is checked here,
         // and every gate of the write pipeline binds `receive` and `decide`.
@@ -333,12 +337,7 @@ fn merge(
         // Step 4 after step 3 (design order): one home owner, current generation.
         x4(catalog, &entry)?;
         home.conn.execute_batch(&format!("SAVEPOINT {SAVEPOINT}"))?;
-        let key = [
-            incoming.as_str(),
-            decisions.as_str(),
-            mode,
-            resolved.as_str(),
-        ];
+        let key = [incoming, decisions, mode, resolved];
         let at = Later {
             base: &base,
             after: after.as_deref(),
@@ -388,9 +387,8 @@ fn write(
                 .any(|(_, _, _, p)| p.resolution_slots.contains(key))
         })
     {
-        return Err(Error::InvalidValue(
-            "fork merge: a decision names a slot that is not in conflict; nothing was written"
-                .into(),
+        return Err(crate::mini_quipu_refusal::Refusal::InvalidDecision.error(
+            "fork merge: a decision names a slot that is not in conflict; nothing was written",
         ));
     }
     for (_g, _, _, plan) in &plans {
@@ -578,26 +576,9 @@ fn gate(
     Ok(None)
 }
 
-/// Merge a mini-Quipu whose writable members are on the legacy file.
-pub fn merge_on_legacy(
-    catalog: &GraphSetCatalog,
-    legacy: &mut Store,
-    path: &Path,
-    req: &MergeRequest<'_>,
-) -> Result<MergeBack> {
-    merge(legacy, catalog, path, req)
-}
-
-impl GraphSetOwner {
-    /// Merge a mini-Quipu back through this owner's one writer.
-    pub fn merge_mini_quipu(&self, path: &Path, req: &MergeRequest<'_>) -> Result<MergeBack> {
-        let _admission = self.owner.admit()?;
-        let mut store = self.owner.writer.owned()?;
-        self.owner.placement.verify()?;
-        Owner::check_identity(self.owner.catalog_route(), &store)?;
-        merge(&mut store, &self.catalog, path, req)
-    }
-}
+#[path = "mini_quipu_merge_reader.rs"]
+mod reader;
+pub use reader::{merge_cold_on_legacy, merge_on_legacy};
 
 #[cfg(test)]
 #[path = "mini_quipu_merge_tests.rs"]

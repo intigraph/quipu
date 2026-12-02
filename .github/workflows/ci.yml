@@ -242,8 +242,12 @@ jobs:
         run: |
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli -- --test-threads=2 --color never | tee "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test lab_sequence_export_import_fence_cutover_keeps_bindings ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli_enroll mini_adapter -- --test-threads=1 --color never | tee "$RUNNER_TEMP/mini-cli-enrolled-tests.txt"
+          grep -Fx 'test mini_cli_enrolled::mini_adapter_uses_enrolled_owner_and_preserves_credentials ... ok' "$RUNNER_TEMP/mini-cli-enrolled-tests.txt"
           grep -Fx 'test each_guard_refuses_and_leaves_the_target_byte_identical ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test catalog_write_validates_and_refuses_group_writable ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
+          grep -Fx 'test read_policy_cli_preflights_applies_and_revokes_native_authority ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
+          grep -Fx 'test read_policy_cli_refuses_malformed_and_aliased_inputs_without_writes ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           # aegis-4qv.6: import-slice --into lives in its own target; it is empty without ownership-witness-s3.
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli_into -- --test-threads=2 --color never | tee "$RUNNER_TEMP/pilot-cli-into-tests.txt"
           grep -Fx 'test import_slice_into_retargets_a_root_slice_only_to_the_fenced_graph ... ok' "$RUNNER_TEMP/pilot-cli-into-tests.txt"
@@ -257,9 +261,10 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: 0
         shell: bash
         run: |
-          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --lib -- graph_router::tests::enrolled graph_owner::graph_set config::graph_sets --test-threads=2 --color never | tee "$RUNNER_TEMP/enrolled-lib-tests.txt"
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --lib -- graph_router::tests::enrolled graph_owner::graph_set config::graph_sets admitted_startup_grant_holds_the_lineage_scope_through_commit --test-threads=2 --color never | tee "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::graph_router::tests::enrolled::tls::graph_set::an_unenrolled_file_or_a_missing_member_refuses_with_no_plain_open_fallback ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test config::graph_sets::tests::enabled_startup_refuses_in_one_line_naming_the_reason ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
+          grep -Fx 'test store::ownership_enroll::tests::admitted_startup_grant_holds_the_lineage_scope_through_commit ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::graph_router::tests::enrolled::tls::enrolled_factory_admits_over_verified_tls_and_refuses_untrusted_tls ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::graph_router::tests::enrolled::tls::graph_set_startup::enabled_startup_admits_two_enrolled_set_files_and_each_commits_while_the_other_is_held ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::graph_router::tests::enrolled::tls::graph_set_startup::one_unenrolled_set_file_refuses_the_whole_startup_with_no_plain_open_fallback ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
@@ -1417,14 +1422,32 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: extractions/setup-just@v2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install pinned RDF test parser
         run: python3 -m pip install rdflib==7.6.0
+      - name: Download checksum-verified native competency engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=quipu-ai-v0.19.7
+          NAME="quipu-${TAG}-x86_64-unknown-linux-gnu"
+          DEST="$RUNNER_TEMP/competency-engine"
+          mkdir -p "$DEST"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$DEST" \
+            --pattern "$NAME.tar.gz" --pattern "$NAME.tar.gz.sha256"
+          (cd "$DEST" && sha256sum --check "$NAME.tar.gz.sha256")
+          tar -C "$DEST" -xzf "$DEST/$NAME.tar.gz"
+          test -x "$DEST/$NAME/qp"
+          "$DEST/$NAME/qp" --version
+          echo "QUIPU_COMPETENCY_BIN=$DEST/$NAME/qp" >> "$GITHUB_ENV"
+      - name: Test native registry competency and empty-result refusal
+        run: QUIPU_TEST_BIN="${QUIPU_COMPETENCY_BIN:?native engine download required}" just docs competency-test
       - name: Test copied pointer and publication boundaries
         run: |
-          python3 scripts/test-repository-share-query.py
           python3 scripts/test-repository-knowledge.py
           python3 scripts/test-repository-share-publication.py
           python3 scripts/test-receiver-decision.py

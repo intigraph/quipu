@@ -43,6 +43,10 @@ fn every_write_endpoint_has_a_named_kind() {
         .filter(|e| WriteKind::for_route(e).is_none())
         .collect();
     assert!(missing.is_empty(), "unclassified write routes: {missing:?}");
+    assert_eq!(
+        WriteKind::for_route("/update/seal"),
+        Some(WriteKind::Update)
+    );
     // Control: a read route is not a write kind.
     assert_eq!(WriteKind::for_route("/query"), None);
     assert_eq!(WriteKind::for_route("/fluent/current"), None);

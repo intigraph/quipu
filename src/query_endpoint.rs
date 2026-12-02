@@ -1,5 +1,7 @@
 //! SPARQL Protocol transports and the primary query endpoint.
 
+#[cfg(unix)]
+pub(crate) mod composed;
 mod routes;
 pub(crate) mod singleflight;
 pub(crate) use routes::routes;
@@ -220,6 +222,12 @@ async fn answer_query(
     query_shape: quipu::request_usage::QueryShape,
     proof: Option<std::sync::Arc<singleflight::Proof>>,
 ) -> Result<axum::response::Response, AppError> {
+    #[cfg(unix)]
+    if let Some(serving) = store.central_reads.get()
+        && let Some(graphs) = composed::plan(serving, &input)?
+    {
+        return composed::answer(serving.clone(), headers, input, graphs).await;
+    }
     if input.get("execution_profile").and_then(JsonValue::as_bool) == Some(true)
         && (input.get("federated").and_then(JsonValue::as_bool) == Some(true)
             || input.get("_sparql_protocol").and_then(JsonValue::as_bool) == Some(true)

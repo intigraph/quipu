@@ -1,0 +1,77 @@
+//! Central serializers over the authorized attached view.
+use super::*;
+use crate::w3c::ResultFormat;
+use serde_json::Value;
+
+impl ComposedReadView {
+    /// Central's existing bespoke/W3C serializers, with a bounded body.
+    /// The annotation callback receives JSON only, never a raw store.
+    pub fn central_response(
+        &self,
+        input: &Value,
+        format: Option<ResultFormat>,
+        now: u64,
+        annotate: impl FnOnce(Value) -> Value,
+    ) -> Result<(
+        crate::read_authorization::ComposedQueryOutput,
+        bool,
+        Option<String>,
+    )> {
+        let text = input
+            .get("query")
+            .and_then(Value::as_str)
+            .ok_or_else(denied)?;
+        if Instant::now() >= self.deadline || text.len() > 65_536 {
+            return Err(denied());
+        }
+        self.view.require(ReadOperation::Query, now)?;
+        if self.view.authorization.digest
+            != crate::read_authorization::central::CENTRAL_READER_DIGEST
+        {
+            return Err(denied());
+        }
+        self.view.authorization.scoped_query(text)?;
+        for key in ["graph", "fork", "include_kinds", "entailment"] {
+            if input.get(key).is_some() {
+                return Err(crate::Error::InvalidValue(format!(
+                    "'{key}' is unsupported on composed reads; use explicit FROM/GRAPH"
+                )));
+            }
+        }
+        let lease = self._permit.reserve_query()?;
+        let store = &self.view.store;
+        let limit = self._permit.max_response_bytes();
+        let mut truncated = false;
+        let mut inference = None;
+        let standard = if let Some(format) = format {
+            let (result, cut) = crate::query_result(store, input)?;
+            truncated = cut;
+            inference = crate::inference_header(&crate::query_inference(store, input)?);
+            crate::w3c::serialize_bounded(store, &result, format, limit)?
+        } else {
+            None
+        };
+        let response = match standard {
+            Some(response) => response,
+            None => {
+                let json = annotate(crate::tool_query(store, input)?);
+                truncated = json
+                    .get("truncated")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let mut output = crate::w3c::bounded_output::Output::new(limit);
+                serde_json::to_writer(&mut output, &json)
+                    .map_err(|e| crate::Error::Store(e.to_string()))?;
+                ("application/json", output.into_bytes())
+            }
+        };
+        if Instant::now() >= self.deadline {
+            return Err(denied());
+        }
+        Ok((
+            crate::read_authorization::ComposedQueryOutput::new(response, lease),
+            truncated,
+            inference,
+        ))
+    }
+}

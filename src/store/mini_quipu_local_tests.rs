@@ -92,7 +92,7 @@ fn pinned_legacy(dir: &std::path::Path) -> (Home, MiniQuipu, PathBuf) {
 
 #[test]
 fn materialize_mints_a_fresh_identity_and_copies_members_at_the_cut() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (mut home, mq, _) = pinned_legacy(dir.path());
     let entry = mq.entry().clone();
     let local = mq.store();
@@ -125,7 +125,7 @@ fn materialize_mints_a_fresh_identity_and_copies_members_at_the_cut() {
 #[test]
 fn routed_owner_materializes_its_whole_set_at_the_recorded_digest() {
     let home = home();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let path = dir.path().join("mini.db");
     let mq = home
         .owner
@@ -146,7 +146,7 @@ fn routed_owner_materializes_its_whole_set_at_the_recorded_digest() {
 
 #[test]
 fn a_byte_copied_home_file_is_not_accepted_as_a_mini_quipu() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (home, mq, path) = pinned_legacy(dir.path());
     let entry = mq.entry().clone();
     drop(mq);
@@ -171,7 +171,7 @@ fn a_byte_copied_home_file_is_not_accepted_as_a_mini_quipu() {
 #[cfg(feature = "shacl")]
 #[test]
 fn local_writes_pass_the_pinned_shapes_gate() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (_home, mut mq, _) = pinned_legacy(dir.path());
     let ok = datum(mq.store(), "urn:local", Value::Str("local".into()));
     let tx = mq.transact(LEG, &[ok], LATER, Some("agent")).unwrap();
@@ -189,7 +189,7 @@ fn local_writes_pass_the_pinned_shapes_gate() {
 
 #[test]
 fn x6_reference_write_refuses_with_nothing_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (_home, mut mq, _) = pinned_legacy(dir.path());
     let before = footprint(mq.store());
     let d = datum(mq.store(), "urn:item", Value::Str("changed".into()));
@@ -221,7 +221,7 @@ fn x6_reference_write_refuses_with_nothing_written() {
 
 #[test]
 fn x8_home_cursor_locally_and_local_cursor_at_home_refuse_with_nothing_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (home, mq, _) = pinned_legacy(dir.path());
     let (local_before, home_before) = (footprint(mq.store()), footprint(&home.legacy));
     let home_cursor = StoreCursor::head(&home.legacy).unwrap();
@@ -250,7 +250,7 @@ fn x8_home_cursor_locally_and_local_cursor_at_home_refuse_with_nothing_written()
 #[test]
 fn a_home_refusal_leaves_no_file_and_no_entry() {
     let mut home = home();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let path = dir.path().join("mini.db");
     let before = footprint(&home.legacy);
     let err = materialize_on_legacy(
@@ -272,7 +272,7 @@ fn a_home_refusal_leaves_no_file_and_no_entry() {
 fn a_fill_failure_after_record_leaves_no_file_no_entry_and_frees_the_name() {
     let mut home = home();
     legacy_write(&mut home, ROOT_GRAPH_IRI, "reference-at-cut");
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let path = dir.path().join("mini.db");
     let members = spec(&[(LEG, Writable), (ROOT_GRAPH_IRI, Reference)]);
     let (catalog, legacy) = (&home.catalog, std::cell::RefCell::new(&mut home.legacy));
@@ -313,7 +313,7 @@ fn a_blank_node_member_refuses_with_no_file_and_no_entry() {
     home.legacy
         .ownership_operation(|s| s.transact_graph_batches_tx(&[(g, vec![d])], LATER, None, None))
         .unwrap();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let path = dir.path().join("mini.db");
     let err = materialize_on_legacy(
         &home.catalog,
@@ -327,4 +327,412 @@ fn a_blank_node_member_refuses_with_no_file_and_no_entry() {
     assert!(err.contains("skolemized"), "{err}");
     assert!(!path.exists());
     assert_eq!(super::super::mini_fork_count(&home.legacy).unwrap(), 0);
+}
+
+fn two_graph_mini(dir: &std::path::Path) -> (Home, MiniQuipu, PathBuf) {
+    let home = home();
+    home.owner
+        .owner
+        .writer
+        .owned()
+        .unwrap()
+        .ownership_operation(|s| s.load_shapes("home-shapes", SHAPES, FROM))
+        .unwrap();
+    let path = dir.join("multi.db");
+    let mq = home
+        .owner
+        .materialize_mini_quipu(&spec(&[(DATA, Writable), (PROV, Writable)]), &path)
+        .unwrap();
+    (home, mq, path)
+}
+
+fn parts(mq: &MiniQuipu) -> Vec<(&'static str, Vec<Datum>)> {
+    vec![
+        (
+            DATA,
+            vec![datum(
+                mq.store(),
+                "urn:multi-item",
+                Value::Str("item".into()),
+            )],
+        ),
+        (
+            PROV,
+            vec![datum(
+                mq.store(),
+                "urn:multi-origin",
+                Value::Str("origin".into()),
+            )],
+        ),
+    ]
+}
+
+#[test]
+fn ordinary_staging_cannot_reuse_an_atomic_graph_transaction() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (_home, mq, _path) = two_graph_mini(dir.path());
+    let mut store = mq.store;
+    let graph = store.committed_graph_id(DATA).unwrap().unwrap();
+    let datums = vec![datum(
+        &store,
+        "urn:ordinary-reuse",
+        Value::Str("value".into()),
+    )];
+    let before = footprint(&store);
+    for source in [None, Some("ordinary"), Some("mini-quipu")] {
+        store.conn.execute_batch("SAVEPOINT reuse_probe").unwrap();
+        let tx = crate::transaction_auth::begin(&store.conn, LATER, None, source).unwrap();
+        let result = store.stage_and_guard_in_transaction(
+            &datums,
+            LATER,
+            None,
+            source,
+            graph,
+            None,
+            Some(tx),
+        );
+        let refused = matches!(&result, Err(crate::Error::InvalidValue(message))
+            if message == "existing transaction is reserved for mapping lifecycle settlement");
+        crate::store::release::rollback_release(&store.conn, "reuse_probe").unwrap();
+        assert!(
+            refused,
+            "ordinary shared-tx staging must refuse source {source:?}"
+        );
+        assert_eq!(footprint(&store), before);
+    }
+}
+
+#[cfg(feature = "shacl")]
+#[test]
+fn multi_graph_write_has_one_tx_and_merges_with_the_existing_receipt() {
+    use super::super::merge::{MergeBack, MergeMode, MergeRequest};
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (home, mut mq, path) = two_graph_mini(dir.path());
+    let before = footprint(mq.store());
+    let batches = parts(&mq);
+    let tx = mq.transact_graphs(&batches, LATER, Some("agent")).unwrap();
+    assert_eq!(footprint(mq.store()), (before.0 + 2, before.1 + 1));
+    assert_eq!(mq.head().unwrap().tx, tx);
+    for (graph, ds) in &batches {
+        let g = mq.store().committed_graph_id(graph).unwrap().unwrap();
+        let stored: i64 = mq
+            .store()
+            .conn
+            .query_row(
+                "SELECT tx FROM facts WHERE g=?1 AND e=?2",
+                [g, ds[0].entity],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, tx);
+    }
+    let req = MergeRequest {
+        name: "agent-a",
+        mode: MergeMode::Atomic,
+        decided: None,
+        timestamp: "2026-06-01T00:00:00Z",
+        actor: Some("applier"),
+    };
+    let MergeBack::Merged(receipt) = home.owner.merge_mini_quipu(&path, &req).unwrap() else {
+        panic!("expected merge");
+    };
+    assert_eq!(receipt.receive_tx.len(), 2);
+    assert!(receipt.receive_tx.iter().all(|tx| *tx > 0));
+    assert_eq!(receipt.decide_tx, vec![0, 0]);
+    assert_eq!(receipt.held, 0);
+    assert_eq!(receipt.rows.len(), 2);
+    assert!(matches!(home.owner.merge_mini_quipu(&path, &req).unwrap(),
+        MergeBack::AlreadyApplied(again) if again == receipt));
+}
+
+#[cfg(not(feature = "shacl"))]
+#[test]
+fn multi_graph_write_has_one_tx_requires_shacl_for_loaded_shapes() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (home, mut mq, _path) = two_graph_mini(dir.path());
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    let home_before = footprint(&home.owner.owner.writer.owned().unwrap());
+    let batches = parts(&mq);
+    let error = mq
+        .transact_graphs(&batches, LATER, Some("agent"))
+        .unwrap_err();
+    assert!(matches!(error, Error::CannotVerify(message)
+        if message == "write SHACL requires the shacl feature"));
+    // Refusal must leave both owners unchanged and cannot create a receipt.
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    let store = home.owner.owner.writer.owned().unwrap();
+    assert_eq!(footprint(&store), home_before);
+    assert!(
+        super::super::retire::verify_receipts(&store, "agent-a")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn multi_graph_reference_and_nonmember_refusals_leave_head_unchanged() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (_home, mut mq, _) = pinned_legacy(dir.path());
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    let err = mq
+        .transact_graphs(
+            &[("urn:nonmember", vec![]), (ROOT_GRAPH_IRI, vec![])],
+            LATER,
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(
+        err.mini_quipu_refusal(),
+        Some(crate::mini_quipu_refusal::Refusal::Local(
+            LocalRefusal::X6ReferenceWrite
+        ))
+    ));
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    for (graph, code) in [
+        (ROOT_GRAPH_IRI, "X6"),
+        ("urn:nonmember", "not a writable member"),
+    ] {
+        let d = datum(mq.store(), "urn:multi-item", Value::Str("value".into()));
+        let before = (mq.head().unwrap(), footprint(mq.store()));
+        let error = mq
+            .transact_graphs(&[(LEG, vec![d.clone()]), (graph, vec![d])], LATER, None)
+            .unwrap_err();
+        assert!(error.to_string().contains(code), "{error}");
+        assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    }
+}
+
+#[test]
+fn multi_graph_retired_fence_precedes_membership_checks() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (_home, mut mq, _) = pinned_legacy(dir.path());
+    mq.store
+        .conn
+        .execute_batch(
+            "CREATE TABLE mini_quipu_fence (
+        id INTEGER PRIMARY KEY, name TEXT, last_merge TEXT, head INTEGER);
+        INSERT INTO mini_quipu_fence VALUES (1, 'agent-a', 'abandoned', 0);",
+        )
+        .unwrap();
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    let err = mq
+        .transact_graphs(&[(ROOT_GRAPH_IRI, vec![])], LATER, None)
+        .unwrap_err();
+    assert!(matches!(
+        err.mini_quipu_refusal(),
+        Some(crate::mini_quipu_refusal::Refusal::RetiredFence)
+    ));
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+}
+
+#[cfg(feature = "shacl")]
+#[test]
+fn multi_graph_second_part_shape_violation_rolls_back_first() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (_home, mut mq, _) = two_graph_mini(dir.path());
+    let mut batches = parts(&mq);
+    batches[1].1[0].value = Value::Int(5);
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    assert!(mq.transact_graphs(&batches, LATER, None).is_err());
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    let events = mq
+        .store()
+        .events_after(0, 100, Some(&["write.refused".into()]), None)
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    let payload: serde_json::Value = serde_json::from_str(&events[0].payload).unwrap();
+    assert_eq!(payload["gate"], "shacl");
+    assert_eq!(payload["graph"], PROV);
+    let valid = parts(&mq);
+    mq.transact_graphs(&valid, LATER, None).unwrap();
+}
+
+#[test]
+fn multi_graph_ambiguous_claims_and_unknown_members_write_nothing() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (_home, mut mq, _) = two_graph_mini(dir.path());
+    let before = (mq.head().unwrap(), footprint(mq.store()));
+    let d = parts(&mq)[0].1.clone();
+    for batches in [
+        vec![],
+        vec![(DATA, d.clone()), (DATA, d.clone())],
+        vec![(DATA, d.clone()), (PROV, d.clone())],
+    ] {
+        assert!(mq.transact_graphs(&batches, LATER, None).is_err());
+        assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+    }
+    mq.entry.writable.push("urn:missing".into());
+    assert!(
+        mq.transact_graphs(&[(DATA, d), ("urn:missing", vec![])], LATER, None)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown")
+    );
+    assert!(
+        mq.store()
+            .committed_graph_id("urn:missing")
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!((mq.head().unwrap(), footprint(mq.store())), before);
+}
+#[path = "mini_quipu_read_tests.rs"]
+mod read_only;
+
+#[test]
+fn routed_exact_key_receipt_reconciles_on_the_authorized_reader() {
+    use super::super::merge::{MergeBack, MergeMode, MergeRequest, receipt::ReceiptKey};
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (home, mq, path) = two_graph_mini(dir.path());
+    let cursor = mq.head().unwrap();
+    let req = MergeRequest {
+        name: "agent-a",
+        mode: MergeMode::Atomic,
+        decided: None,
+        timestamp: "2026-04-01T00:00:00Z",
+        actor: None,
+    };
+    let key = ReceiptKey::new(&cursor, &req).unwrap();
+    assert!(home.owner.lookup_mini_receipt(&key).unwrap().is_none());
+    drop(mq);
+    let MergeBack::Merged(receipt) = home.owner.merge_mini_quipu(&path, &req).unwrap() else {
+        panic!("first merge was not committed")
+    };
+    let before = home
+        .owner
+        .owner
+        .writer
+        .owned()
+        .unwrap()
+        .conn
+        .total_changes();
+    assert_eq!(home.owner.lookup_mini_receipt(&key).unwrap(), Some(receipt));
+    assert_eq!(
+        home.owner
+            .owner
+            .writer
+            .owned()
+            .unwrap()
+            .conn
+            .total_changes(),
+        before
+    );
+}
+
+// The local write runs the pinned write-SHACL gate, which needs the feature.
+#[cfg(feature = "shacl")]
+#[test]
+fn recorded_open_writes_locally_and_home_merge_reverifies() {
+    use super::super::merge::{MergeBack, MergeMode, MergeRequest};
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (home, mq, path) = two_graph_mini(dir.path());
+    assert_eq!(mq.identity_source(), IdentitySource::Home);
+    drop(mq);
+    let mut mq = MiniQuipu::open_recorded(&path).unwrap();
+    assert_eq!(mq.identity_source(), IdentitySource::Recorded);
+    mq.transact_graphs(&parts(&mq), LATER, Some("agent"))
+        .unwrap();
+    let req = MergeRequest {
+        name: "agent-a",
+        mode: MergeMode::Atomic,
+        decided: None,
+        timestamp: "2026-06-01T00:00:00Z",
+        actor: Some("applier"),
+    };
+    // A recorded handle is usable locally, but merge re-admits its path
+    // against HOME. Removing home authority must refuse without a write.
+    let home_before = home.owner.owner.read(|s| Ok(footprint(s))).unwrap();
+    let mut wrong = mq.entry().clone();
+    wrong.log_epoch = "not-the-mini-epoch".into();
+    home.owner
+        .owner
+        .writer
+        .owned()
+        .unwrap()
+        .conn
+        .execute(
+            "UPDATE mini_quipu_forks SET entry = ?1 WHERE name = 'agent-a'",
+            [serde_json::to_string(&wrong).unwrap()],
+        )
+        .unwrap();
+    assert_eq!(
+        home.owner
+            .merge_mini_quipu(&path, &req)
+            .unwrap_err()
+            .mini_quipu_refusal(),
+        Some(crate::mini_quipu_refusal::Refusal::Merge(
+            super::super::merge::MergeRefusal::ForeignEpoch
+        )),
+    );
+    assert_eq!(
+        home.owner.owner.read(|s| Ok(footprint(s))).unwrap(),
+        home_before
+    );
+    home.owner
+        .owner
+        .writer
+        .owned()
+        .unwrap()
+        .conn
+        .execute(
+            "UPDATE mini_quipu_forks SET entry = ?1 WHERE name = 'agent-a'",
+            [serde_json::to_string(mq.entry()).unwrap()],
+        )
+        .unwrap();
+    assert!(matches!(
+        home.owner.merge_mini_quipu(&path, &req).unwrap(),
+        MergeBack::Merged(_)
+    ));
+}
+
+fn recorded_refuses(sql: &str) {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (_home, mq, path) = two_graph_mini(dir.path());
+    mq.store().conn.execute_batch(sql).unwrap();
+    drop(mq);
+    let error = MiniQuipu::open_recorded(&path).err().expect("must refuse");
+    assert_eq!(
+        error.mini_quipu_refusal(),
+        Some(crate::mini_quipu_refusal::Refusal::WrongOwner)
+    );
+}
+
+#[test]
+fn recorded_open_refuses_missing_identity_row() {
+    recorded_refuses("DELETE FROM mini_quipu_identity");
+}
+
+#[test]
+fn recorded_open_refuses_malformed_entry() {
+    recorded_refuses("UPDATE mini_quipu_identity SET entry = '{broken'");
+}
+
+#[test]
+fn recorded_open_refuses_tampered_minted_identity() {
+    recorded_refuses("UPDATE mini_quipu_identity SET store_id = 'tampered'");
+}
+
+#[test]
+fn recorded_open_refuses_tampered_entry_identity() {
+    recorded_refuses(
+        "UPDATE mini_quipu_identity SET entry = json_set(entry, '$.store_id', 'tampered')",
+    );
+}
+
+#[test]
+fn recorded_open_refuses_home_and_byte_copy() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let path = dir.path().join("home.db");
+    drop(Store::open(path.to_str().unwrap()).unwrap());
+    let copy = dir.path().join("copy.db");
+    std::fs::copy(&path, &copy).unwrap();
+    for file in [path, copy] {
+        assert_eq!(
+            MiniQuipu::open_recorded(&file)
+                .err()
+                .unwrap()
+                .mini_quipu_refusal(),
+            Some(crate::mini_quipu_refusal::Refusal::WrongOwner),
+        );
+    }
 }

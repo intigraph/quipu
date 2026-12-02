@@ -1133,6 +1133,16 @@ and quarantines facts that fail local vocabulary or SHACL checks. The second is
 the separate, explicit ROOT-admission step and only accepts eligible staged
 shares. Both print the same JSON fields as the REST endpoints.
 
+### `quipu mini`
+
+The owner-bound mini lifecycle adapter provides `register`, `materialize`,
+`status`, `merge`, `receipt` and `retire`. Each command requires an opaque
+`--owner KEY` and `--name NAME` and prints one versioned JSON object. It accepts
+no database path, endpoint, bearer or actor override. `plan` and decision files
+refuse without opening a store. See the
+[CLI contract](https://github.com/intigraph/quipu/blob/main/docs/design/mini-quipu-cli.md) for argv, wire objects,
+owner configuration, refusal codes and reconciliation.
+
 ### `quipu fork`
 
 Persistent named forks (quipu-gp5): fork ROOT as of any transaction into an

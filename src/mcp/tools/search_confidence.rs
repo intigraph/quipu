@@ -248,12 +248,21 @@ fn identifier_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/')
 }
 
+/// A plain hyphenated word ("read-only", "follow-up", a kebab-case label) is
+/// prose, not an identifier: its parts are still required as ordinary terms.
+/// Requiring the exact hyphenated form refused held knowledge whose text used
+/// a different join or spacing.
+fn hyphenated_prose(token: &str) -> bool {
+    token.contains('-') && token.chars().all(|c| c.is_alphabetic() || c == '-')
+}
+
 fn identifiers(query: &str) -> Vec<String> {
     query
         .split(|c: char| !identifier_char(c))
         .map(|s| s.trim_matches(|c| matches!(c, '.' | ':' | '/')))
         .filter(|s| {
             !s.is_empty()
+                && !hyphenated_prose(s)
                 && (s.chars().any(|c| matches!(c, '-' | '_' | '.' | ':' | '/'))
                     || (s.len() >= 7 && s.chars().all(|c| c.is_ascii_hexdigit())))
         })
@@ -263,17 +272,27 @@ fn identifiers(query: &str) -> Vec<String> {
         .collect()
 }
 
+/// Characters that always continue an identifier across a match boundary.
+fn joins_identifier(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '-' | '_')
+}
+
 fn exact_identifier(text: &str, id: &str) -> bool {
     let text = text.to_lowercase();
     text.match_indices(id).any(|(start, _)| {
-        !text[..start]
-            .chars()
-            .next_back()
-            .is_some_and(identifier_char)
-            && !text[start + id.len()..]
-                .chars()
-                .next()
-                .is_some_and(identifier_char)
+        // A namespace prefix or path before the match ("a:<id>", ".../<id>")
+        // is a delimiter, not a longer identifier.
+        let before = text[..start].chars().next_back();
+        // After the match, '.', ':' and '/' extend the identifier only when
+        // more identifier follows ("aegis-k4uz.1"); a sentence period or a
+        // trailing colon ends it.
+        let mut after = text[start + id.len()..].chars();
+        let extends = match after.next() {
+            Some(c) if joins_identifier(c) => true,
+            Some('.' | ':' | '/') => after.next().is_some_and(char::is_alphanumeric),
+            _ => false,
+        };
+        !before.is_some_and(joins_identifier) && !extends
     })
 }
 

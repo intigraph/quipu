@@ -159,8 +159,10 @@ The owner-only JSON packet contains `version: 1`, `catalog_revision`,
 `owner_generation`, `policy`, and `grant` (the existing native WriteGrant JSON).
 Only one live, non-revoked, Knot-only grant without mint authority is accepted.
 Its graph instance must equal the admitted owner's actual instance, and its
-principal and credential ID must equal the single entry in the configured
-`scoped_writer_credentials_file`. An authenticated operator profile is required.
+principal and credential ID must identify exactly one entry in the configured
+`scoped_writer_credentials_file`. Other principals may share that registry,
+but the pilot principal must not have a second credential. Co-location does not
+combine grants: each authenticated identity still needs its own current grant. An authenticated operator profile is required.
 The catalog revision, numeric route generation and installed policy are checked
 separately from the opaque graph-instance generation. All three file identities
 (registry, packet and receipt) must be separate from the owner's data, inventory
@@ -169,7 +171,7 @@ credentials must remain present at the isolation check. The receipt parent and
 any existing receipt must belong to the effective UID.
 
 Grant and route binding are committed together under the native SQLite writer
-barrier. Restarting with an identical grant and route is idempotent. Changing
+barrier, with the admitted owner's lineage scope held through the physical commit. Restarting with an identical grant and route is idempotent. Changing
 any grant payload or route binding requires a strictly higher grant revision;
 a missing binding on a pre-existing grant also requires a new revision. The
 ordinary `writer_grant_apply` API retains its strict revision behavior. Route
@@ -185,3 +187,8 @@ local enrollment and startup admission, not producer delivery or installation.
 Removing this configuration prevents initialization but does not revoke an
 already committed grant. Withdrawal uses a newer native revoked grant revision;
 the producer switch remains the immediate stop for producer activity.
+
+For a request selecting multiple graphs in one owner, every selected graph needs
+its own current grant for the same principal, credential and operation. One
+matching grant never covers another graph; revoking any required grant refuses
+the whole request before its work runs.

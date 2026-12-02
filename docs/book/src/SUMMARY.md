@@ -54,6 +54,7 @@
 - [REST API](reference/rest-api.md)
 - [Scoped machine writers](reference/scoped-writers.md)
   - [Scoped current reads](reference/scoped-reads.md)
+  - [Central composed reads](reference/central-composed-reads.md)
 - [Atomic source acquisition](reference/acquisition.md)
 - [Explicit substring search](reference/substring-search.md)
 - [Python Client](reference/python-client.md)

@@ -1125,6 +1125,8 @@ pub(super) fn pooled_handle_with_provider(
         replica: None,
         relay: None,
         federation: quipu::config::FederationConfig::default(),
+        #[cfg(unix)]
+        central_reads: std::sync::OnceLock::new(),
         readers: super::ReadPool {
             conns,
             next: std::sync::atomic::AtomicUsize::new(0),

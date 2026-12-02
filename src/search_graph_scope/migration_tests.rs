@@ -103,6 +103,8 @@ fn explicit_scope_wins_but_never_enables_unprepared_named_vectors() {
     let mut old = Store::open(path.to_str().unwrap()).unwrap();
     old.graph_create("urn:old:named").unwrap();
     old.search_config_mut().default_graph_scope = Some("all".into());
+    // Named vectors are on by default; an operator opt-out still refuses.
+    old.search_config_mut().named_graphs = false;
     assert_eq!(
         GraphScope::parse_keyword(&old, &json!({}))
             .unwrap()

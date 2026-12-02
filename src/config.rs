@@ -158,7 +158,8 @@ pub struct SearchConfig {
     pub keyword_explicit: bool,
     /// Explicit structured candidate filters. SQLite-only, default off.
     pub structured: bool,
-    /// Hybrid lexical/vector fusion. Off until its offline evaluation passes.
+    /// Hybrid lexical/vector fusion. On by default; `auto` mode still selects
+    /// it only for content ranking with a complete lexical index.
     pub hybrid: bool,
     /// Default mode: auto selects semantic with a provider, keyword otherwise.
     pub mode: String,
@@ -168,12 +169,20 @@ pub struct SearchConfig {
     pub fusion: String,
     /// Positive reciprocal-rank denominator offset (default 60).
     pub rrf_k: f64,
-    /// Explicit graph search and automatic named-only embedding fallback.
-    /// Default off: prepare vectors through bounded maintenance before enabling.
+    /// Named-graph scope for semantic and hybrid search, and automatic
+    /// named-only embedding text. On by default. An existing store's
+    /// named-only entities have no vector until bounded backfill prepares
+    /// them; keyword and hybrid search still reach them lexically.
     pub named_graphs: bool,
     /// Explicit omitted-search scope: "all" or "root". Unset uses the store's
     /// persisted default: ALL for new stores, ROOT compatibility for old ones.
     pub default_graph_scope: Option<String>,
+    /// Explicit omitted-search scope as a graph IRI list. Name
+    /// `urn:quipu:graph:root` to keep ROOT in it. Mutually exclusive with
+    /// `default_graph_scope`. A listed graph that is not registered yet is
+    /// skipped and reported in coverage, so a graph can be listed before its
+    /// first write.
+    pub default_graphs: Vec<String>,
     /// Graph IRIs excluded from search, including explicit selections.
     /// This is retrieval policy, not a read authorization boundary.
     pub exclude_graphs: Vec<String>,
@@ -222,6 +231,7 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             rrf_k,
             named_graphs,
             default_graph_scope,
+            default_graphs,
             exclude_graphs
         );
         Ok(config)
@@ -243,13 +253,14 @@ impl Default for SearchConfig {
             keyword: true,
             keyword_explicit: false,
             structured: false,
-            hybrid: false,
+            hybrid: true,
             mode: "auto".into(),
             alpha: 0.5,
             fusion: "rrf".into(),
             rrf_k: 60.0,
-            named_graphs: false,
+            named_graphs: true,
             default_graph_scope: None,
+            default_graphs: Vec::new(),
             exclude_graphs: Vec::new(),
         }
     }

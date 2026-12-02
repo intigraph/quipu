@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{Error, Result, Store};
 
+mod central;
 pub(crate) mod mutants;
 pub mod profile;
 pub mod routes;
@@ -163,6 +164,29 @@ pub struct OwnerReadPolicy {
 }
 
 impl OwnerReadPolicy {
+    /// Check a proposed revision against a fresh snapshot without writing.
+    /// This is advisory: `apply` repeats the check under its writer transaction.
+    pub fn preflight_apply(&self, grant: &ReadGrant, provenance: &str) -> Result<u64> {
+        grant.validate(&self.owner)?;
+        if provenance.is_empty() || provenance.len() > 2048 {
+            return Err(denied());
+        }
+        let previous = self.snapshot()?;
+        if previous
+            .grants
+            .get(&grant.id)
+            .is_some_and(|g| grant.revision <= g.revision)
+        {
+            return Err(denied());
+        }
+        Ok(previous.generation)
+    }
+
+    /// Read the committed policy generation through the serving validator.
+    pub fn generation(&self) -> Result<u64> {
+        Ok(self.snapshot()?.generation)
+    }
+
     /// Explicit owner-local construction. This does not configure any listener.
     pub fn open(path: &str, owner: &str) -> Result<Self> {
         if !valid_iri(owner) {
@@ -230,14 +254,7 @@ impl OwnerReadPolicy {
     }
 
     fn apply_in_transaction(&mut self, grant: &ReadGrant, provenance: &str) -> Result<u64> {
-        let previous = self.snapshot()?;
-        if previous
-            .grants
-            .get(&grant.id)
-            .is_some_and(|g| grant.revision <= g.revision)
-        {
-            return Err(denied());
-        }
+        self.preflight_apply(grant, provenance)?;
         let graph = self.store.committed_graph_id(CONTROL)?.ok_or_else(denied)?;
         let entity = self.store.intern(&revision_iri(grant))?;
         let datum = crate::store::Datum {

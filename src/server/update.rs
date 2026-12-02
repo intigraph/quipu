@@ -23,6 +23,15 @@ use super::{
     update_slice::{self, Plan, Subjects},
 };
 
+/// SPARQL update and its durable completion endpoints, all POST-only.
+pub(crate) fn routes() -> axum::Router<SharedStore> {
+    use axum::routing::post;
+    axum::Router::new()
+        .route("/update", post(update_post))
+        .route("/update/status", post(write_id::update_status_post))
+        .route("/update/seal", post(write_id::update_seal_post))
+}
+
 pub(crate) async fn update_post(
     State(store): State<SharedStore>,
     headers: HeaderMap,
@@ -34,6 +43,7 @@ pub(crate) async fn update_post(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(';').next())
         .map_or("", str::trim);
+    let mut write_membership = None;
     let mut form_fields: Vec<(String, String)> = Vec::new();
     let update = match content_type {
         "application/sparql-update" => std::str::from_utf8(&body)
@@ -43,6 +53,19 @@ pub(crate) async fn update_post(
             .to_string(),
         "application/x-www-form-urlencoded" => {
             let fields: Vec<_> = url::form_urlencoded::parse(&body).collect();
+            let declarations: Vec<_> = fields
+                .iter()
+                .filter(|(k, _)| k == "write_membership")
+                .collect();
+            if declarations.len() > 1 {
+                return Err(quipu::Error::InvalidValue("duplicate write membership".into()).into());
+            }
+            if let Some((_, value)) = declarations.first() {
+                let graphs: Vec<String> = serde_json::from_str(value).map_err(|_| {
+                    quipu::Error::InvalidValue("invalid write membership JSON".into())
+                })?;
+                write_membership = update_route::membership::normalize(Some(graphs))?;
+            }
             form_fields = fields
                 .iter()
                 .filter(|(k, _)| k == "actor" || k == "source")
@@ -130,17 +153,40 @@ pub(crate) async fn update_post(
     let base = format!("http://{host}{}", uri.path());
     let client = super::query_usage::client(&headers);
     let update = format!("BASE <{base}>\n{update}");
+    // aegis-n0wc.5 H3: the /knot v2 completion contract, routed updates only.
+    let write_id = crate::knot_durable::write_id(&headers)?;
     #[cfg(unix)]
     let router = update_route::router();
+    #[cfg(unix)]
+    let dispatched = blocking(move || {
+        update_route::dispatch_with_membership(
+            router,
+            &store,
+            &update,
+            &attribution,
+            &client,
+            write_id.as_deref(),
+            write_membership.as_ref(),
+        )
+    })
+    .await?;
     #[cfg(not(unix))]
-    let router = None;
-    match blocking(move || update_route::dispatch(router, &store, &update, &attribution, &client))
-        .await?
-    {
+    let dispatched = {
+        if write_id.is_some() || write_membership.is_some() {
+            return Err(quipu::Error::InvalidValue(
+                "a write ID is served only for routed graph-set updates".into(),
+            )
+            .into());
+        }
+        blocking(move || update_route::dispatch(None, &store, &update, &attribution, &client))
+            .await?
+    };
+    match dispatched {
         update_route::Dispatched::Refused(message) => {
             Ok((StatusCode::CONFLICT, message).into_response())
         }
         update_route::Dispatched::Report(report) => Ok(axum::Json(report).into_response()),
+        update_route::Dispatched::Retried(status) => Ok(write_id::retried(status)),
     }
 }
 
@@ -478,6 +524,8 @@ mod update_gates;
 mod update_observe;
 #[path = "update_route.rs"]
 pub(crate) mod update_route;
+#[path = "update_write_id.rs"]
+pub(crate) mod write_id;
 
 #[cfg(test)]
 #[path = "update_bench.rs"]

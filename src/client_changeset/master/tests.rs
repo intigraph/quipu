@@ -176,7 +176,11 @@ fn current_scope_window_revocation_and_registration_are_mandatory() {
             5 => grant.signer = "other".into(),
             _ => grant.public_key = "00".repeat(32),
         }
-        store.apply_client_write_grant(&grant).unwrap();
+        if mutant >= 4 {
+            assert!(store.apply_client_write_grant(&grant).is_err());
+        } else {
+            store.apply_client_write_grant(&grant).unwrap();
+        }
         let before = state(&store);
         assert!(
             admit(&mut store, &proposal).is_err(),
@@ -290,3 +294,6 @@ fn owner_grant_revision_and_transaction_boundaries_are_not_caller_authority() {
     })
     .unwrap();
 }
+
+#[path = "registry_tests.rs"]
+mod registry_tests;
