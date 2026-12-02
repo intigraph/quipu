@@ -570,14 +570,36 @@ fn composed_read_routes_are_identity_read_endpoints_refused_without_a_named_bear
             crate::read_authorization::routes::RouteClass::Unclassified,
             "{path} is in the scoped census"
         );
-        for header in [None, Some("Bearer wrong")] {
-            assert_eq!(
-                render_auth::authorize_http_bearers(path, "POST", false, &policy, header, 2)
-                    .decision,
-                AccessDecision::Unauthorized,
-                "{path} refuses {header:?}"
-            );
-        }
+        assert_eq!(
+            render_auth::authorize_http_bearers(path, "POST", false, &policy, None, 2).decision,
+            AccessDecision::Unauthorized,
+            "{path} refuses a missing bearer"
+        );
+        // An unknown bearer is deferred, identity-free, to the route-local read
+        // registry (aegis-4qv); it is never authenticated here.
+        let deferred = render_auth::authorize_http_bearers(
+            path,
+            "POST",
+            false,
+            &policy,
+            Some("Bearer wrong"),
+            2,
+        );
+        assert_eq!(deferred.decision, AccessDecision::Allow, "{path}");
+        assert_eq!(deferred.generation, None, "{path} attaches no identity");
+        assert_eq!(
+            render_auth::authorize_http_bearers(
+                path,
+                "GET",
+                false,
+                &policy,
+                Some("Bearer wrong"),
+                2
+            )
+            .decision,
+            AccessDecision::Unauthorized,
+            "{path} defers POST only"
+        );
         let named = render_auth::authorize_http_bearers(
             path,
             "POST",
