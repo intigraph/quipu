@@ -2,17 +2,21 @@
 use super::*;
 use serde_json::json;
 
-const GRAPH: &str = "https://camayoc.local/operational/github";
+const GRAPH: &str = "https://example.test/operational/github";
 const OTHER: &str = "urn:test:unrelated";
 const NOW: &str = "2026-12-02T18:00:00Z";
 const BASE: &str = namespace::DEFAULT_BASE_NS;
 const SHAPES: &str = r#"
 @prefix sh: <http://www.w3.org/ns/shacl#> .
-@prefix a: <http://aegis.gastown.local/ontology/> .
+@prefix a: <BASE> .
 @prefix q: <http://quipu.dev/ns#> .
 a:IssueShape a sh:NodeShape ; sh:targetClass a:GitHubIssue ;
  sh:property [ sh:path a:inGitHubRepository ; sh:class a:GitHubRepository ] .
 "#;
+
+fn shapes() -> String {
+    SHAPES.replace("<BASE>", &format!("<{BASE}>"))
+}
 
 fn seed(store: &mut Store, graph: Option<&str>, class: &str) {
     if let Some(graph) = graph {
@@ -34,7 +38,7 @@ fn episode(graph: Option<&str>, inline: bool, name: &str) -> Episode {
         "name": name, "graph": graph,
         "nodes": [{"name": "issue", "type": "GitHubIssue"}],
         "edges": [{"source": "issue", "target": "repo", "relation": "inGitHubRepository"}],
-        "shapes": inline.then_some(SHAPES)
+        "shapes": inline.then(shapes)
     }))
     .unwrap()
 }
@@ -59,7 +63,7 @@ fn edge_only_episode_uses_destination_types_without_repository_provenance() {
         seed(&mut store, Some(GRAPH), "GitHubRepository");
         let graph = store.graph_create(GRAPH).unwrap();
         if !inline {
-            store.load_shapes("github", SHAPES, NOW).unwrap();
+            store.load_shapes("github", &shapes(), NOW).unwrap();
         }
         assert_eq!(repository_provenance(&store, graph), 0);
         for name in ["delivery-1", "delivery-2"] {
@@ -81,7 +85,7 @@ fn edge_only_episode_refuses_missing_wrong_and_unrelated_types_atomically() {
                 _ => {}
             }
             if !inline {
-                store.load_shapes("github", SHAPES, NOW).unwrap();
+                store.load_shapes("github", &shapes(), NOW).unwrap();
             }
             let result = ingest_episode(
                 &mut store,
@@ -124,7 +128,7 @@ fn edge_only_episode_emit_uses_destination_context() {
         if exists {
             seed(&mut store, Some(GRAPH), "GitHubRepository");
         }
-        let shapes = SHAPES.replace("sh:targetClass", "q:onViolation \"emit\" ; sh:targetClass");
+        let shapes = shapes().replace("sh:targetClass", "q:onViolation \"emit\" ; sh:targetClass");
         store.load_shapes("github", &shapes, NOW).unwrap();
         let ep = episode(Some(GRAPH), false, "emit-control");
         let data = episode_to_turtle(&ep, NOW, BASE, &episode_content_hash(&ep));
