@@ -548,6 +548,25 @@ fn operating_point_requires_a_kind_and_types_its_tolerances() {
 }
 
 #[test]
+fn operating_point_accepts_quiet_time_hold() {
+    let data = format!(
+        "{NS}\naegis:op a aegis:OperatingPoint ; aegis:kind \"quiet_time_hold\" ; \
+         aegis:calibrationBasis \"aegis_quiet_time_build_hold_active\" .\n"
+    );
+    let feedback = validate_shapes(SHAPES, &data).unwrap();
+    assert!(feedback.conforms, "{:#?}", feedback.results);
+}
+
+#[test]
+fn operating_point_rejects_unknown_hold_kind() {
+    let data =
+        format!("{NS}\naegis:op a aegis:OperatingPoint ; aegis:kind \"quiet-time-hold\" .\n");
+    let feedback = validate_shapes(SHAPES, &data).unwrap();
+    assert!(!feedback.conforms);
+    assert_eq!(feedback.violations, 1, "{:#?}", feedback.results);
+}
+
+#[test]
 fn policy_operating_point_must_point_at_an_operating_point() {
     let data = format!(
         "{NS}\n\
