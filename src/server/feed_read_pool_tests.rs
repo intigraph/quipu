@@ -112,13 +112,18 @@ async fn changes_poll_does_not_wait_on_the_writer() {
 async fn transactions_poll_does_not_wait_on_the_writer() {
     let ok = answers_while_writer_held(|s| async move {
         let p = serde_json::from_value(json!({"since": 0, "limit": 10})).unwrap();
-        feed::transactions(State(s), headers("feed-transactions"), Query(p))
+        let Ok(response) =
+            feed::transactions(State(s), headers("feed-transactions"), Query(p)).await
+        else {
+            return false;
+        };
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
             .await
-            .is_ok_and(|response| {
-                response.0["transactions"]
-                    .as_array()
-                    .is_some_and(|rows| !rows.is_empty())
-            })
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        body["transactions"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty())
     })
     .await;
     assert!(

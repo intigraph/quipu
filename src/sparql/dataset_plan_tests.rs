@@ -49,6 +49,22 @@ fn plan_of(text: &str, c: &GraphSetCatalog) -> std::result::Result<DatasetPlan, 
     plan(&query, c, 4)
 }
 
+#[test]
+fn owner_history_resolves_legacy_scopes_without_weakening_current_plans() {
+    let c = catalog(true);
+    let parse = |q: &str| spargebra::SparqlParser::new().parse_query(q).unwrap();
+    let q = parse("ASK FROM <urn:reference> { ?s ?p ?o }");
+    assert_eq!(plan(&q, &c, 4), Ok(DatasetPlan::Legacy));
+    assert_eq!(plan_owner_history(&q, &c, 4), composed(&["urn:reference"]));
+    assert_eq!(
+        plan_owner_history(&parse("ASK {?s ?p ?o}"), &c, 4),
+        composed(&[ROOT])
+    );
+    assert!(plan_owner_history(&parse("ASK FROM <urn:unknown> {?s ?p ?o}"), &c, 4).is_err());
+    assert!(plan_owner_history(&parse("ASK {GRAPH ?g {?s ?p ?o}}"), &c, 4).is_err());
+    assert!(plan_owner_history(&parse("ASK {SERVICE <urn:remote> {?s ?p ?o}}"), &c, 4).is_err());
+}
+
 fn composed(graphs: &[&str]) -> std::result::Result<DatasetPlan, PlanRefusal> {
     Ok(DatasetPlan::Composed {
         graphs: graphs.iter().map(|g| (*g).to_owned()).collect(),

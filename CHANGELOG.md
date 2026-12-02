@@ -7,6 +7,11 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+### Added
+
+- Owner-qualified transaction pages with vector cursors on routed stores, and
+  single-owner historical queries pinned by store identity, epoch and local transaction.
+
 ## [0.19.10] - 2026-12-02
 
 ### Added

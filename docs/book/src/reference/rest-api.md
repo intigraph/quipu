@@ -2322,9 +2322,42 @@ declarations nor this receipt authenticate a physical host. This contract does
 not include comment-child entities automatically or certify that a reconstructed
 seed version is complete across archived providers.
 
+### Owner-qualified history on routed stores
+
+With central composed reads enabled, `GET /transactions` lists the legacy owner
+and every routed owner. Entries carry `store_id`, `log_epoch` and `local_tx`
+instead of scalar `id`, plus the usual timestamp, actor, source and provenance.
+Owner logs merge by their next timestamp (ties use store identity), preserving
+each owner's commit order. Pages default to 1000; `limit` clamps to 1–10000.
+
+The response includes `next_cursor`: a vector of
+`{store_id, log_epoch, local_tx}` objects, one per physical owner. Send its JSON
+as the URL-encoded `cursor` parameter to resume after each coordinate. Omit it
+for the first page. Scalar `since`, unknown owners, stale epochs, duplicate,
+negative or future coordinates and incomplete vectors return an explicit 400.
+
+For a single-owner historical `POST /query`, use an explicit dataset and a
+qualified `tx` object:
+
+```json
+{
+  "query": "SELECT ?s FROM <urn:project> WHERE { ?s ?p ?o }",
+  "tx": {"store_id": "owner-id", "log_epoch": "epoch-id", "local_tx": 4}
+}
+```
+
+Every graph read must belong to that owner. Cross-owner pins, unknown owners,
+stale epochs and future transactions return an explicit 400. Only that owner's
+file is captured and queried. The same current bearer authority as central
+queries is required and rechecked before publication. Unavailable owners return
+503, never an empty log. Non-composed feeds and scalar historical queries retain
+their existing response bytes and semantics.
+
 ### `GET /transactions`
 
-List transactions in the store, oldest first.
+Without central composed reads, list transactions in the store, oldest first.
+The legacy parameters and response below are unchanged; routed stores use the
+owner-qualified API above.
 
 | Param | Effect |
 |---|---|
@@ -2352,8 +2385,9 @@ retained declarations, including older stores. An empty object means the
 request context existed but supplied no accepted values. These declarations
 commit or roll back with the fact transaction; they are never authenticated
 host or session evidence. Verified agent/session credit does not invent missing
-header values. A transaction ID remains local to its store: this endpoint does
-not establish a composed-history cursor or repair named-graph entity history.
+header values. A scalar transaction ID remains local to its store. Named-graph
+entity history is a separate API; the composed cursor above qualifies each
+owner's local position without inventing a cross-owner historical snapshot.
 
 ### `POST /embed_backfill`
 

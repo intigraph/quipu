@@ -44,6 +44,7 @@ impl Drop for StoreTiming {
 pub(crate) struct TransactionParams {
     since: Option<i64>,
     limit: Option<i64>,
+    cursor: Option<String>,
 }
 
 /// Query parameters for the event-log pull API (event-log P1).
@@ -381,7 +382,19 @@ pub(crate) async fn transactions(
     State(store): State<SharedStore>,
     headers: HeaderMap,
     Query(p): Query<TransactionParams>,
-) -> Result<axum::Json<JsonValue>, AppError> {
+) -> Result<axum::response::Response, AppError> {
+    use axum::response::IntoResponse;
+    #[cfg(unix)]
+    if let Some(serving) = store.central_reads.get() {
+        return crate::query_endpoint::composed::history::transactions(
+            serving.clone(),
+            headers,
+            p.since,
+            p.limit,
+            p.cursor,
+        )
+        .await;
+    }
     let client = super::query_usage::client(&headers);
     blocking(move || {
         // READ POOL (aegis-4cfnck): list_transactions* is SELECT-only.
@@ -410,9 +423,7 @@ pub(crate) async fn transactions(
                 )
             })
             .collect::<quipu::Result<_>>()?;
-        Ok(axum::Json(
-            json!({ "transactions": entries, "count": entries.len() }),
-        ))
+        Ok(axum::Json(json!({ "transactions": entries, "count": entries.len() })).into_response())
     })
     .await
 }
