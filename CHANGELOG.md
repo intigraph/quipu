@@ -15,19 +15,13 @@ are generated from the versioned release records.
 - *(mini)* Add owner-bound lifecycle CLI (#1426)([c29534c](https://github.com/scbrown/quipu/commit/c29534cf1bc441481de750db354f20402ed802e1))
 - *(mini)* Open recorded identity for local proposals (#1438)([d7717bc](https://github.com/scbrown/quipu/commit/d7717bc6971ecf95923bf11346f17400afe41ae3))
 
+
+
 ### Fixed
 
 - *(governance)* Admit quiet-time hold operating points (#1436)([e95db3b](https://github.com/scbrown/quipu/commit/e95db3bf2c00423703621f41bad575b83ad3b91b))
 - *(pilot)* Owner reads authenticate against their own read registry (#1434)([91f4a29](https://github.com/scbrown/quipu/commit/91f4a2950ac9762e1bf454d0756c4a6b76224a87))
 - *(pilot)* An expired writer grant never refuses startup (#1435)([ef61c45](https://github.com/scbrown/quipu/commit/ef61c45feee7e1edb48647c19d95250cbfeebfff))
-
-### Added
-
-- *(mini)* Path-only `MiniQuipu::open_recorded` for local proposal mode, with
-  explicit identity provenance and home registry re-verification at merge/retirement.
-
-- *(server)* Opt-in central composed queries over routed graph sets, carrying
-  central reader authority and preserving bespoke and standard response shapes.
 
 ## [0.19.9] - 2026-12-02
 
