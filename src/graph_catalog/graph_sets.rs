@@ -119,6 +119,26 @@ impl GraphSetCatalog {
         self.physical.clone()
     }
 
+    /// Where a logical graph lives, never a read grant: `Some(true)` for a
+    /// member of a routed owner file, `Some(false)` for an explicit legacy
+    /// member (including ROOT once legacy membership is fixed), `None` for a
+    /// graph the catalog does not name (legacy-resident and uncomposable).
+    pub fn member_is_routed(&self, graph: &str) -> Option<bool> {
+        if graph == crate::schema::ROOT_GRAPH_IRI && !self.members.contains_key(graph) {
+            return self.physical.legacy_participant().map(|_| false);
+        }
+        self.members
+            .get(graph)
+            .map(|owner| owner != crate::schema::ROOT_GRAPH_IRI)
+    }
+
+    /// True when at least one logical graph lives in a routed owner file.
+    pub fn has_routed_members(&self) -> bool {
+        self.members
+            .values()
+            .any(|owner| owner != crate::schema::ROOT_GRAPH_IRI)
+    }
+
     /// Complete configured membership of a physical owner, never a read grant.
     pub fn owner_graphs(&self, graph: &str) -> Result<Vec<&str>> {
         let owner = self
