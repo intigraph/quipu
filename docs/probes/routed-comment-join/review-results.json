@@ -1,0 +1,246 @@
+{
+  "status": "PARTIAL_ACCEPTANCE",
+  "runtime_base_commit": "06f874240a406a9a9f9af0a6649ef470e48f213b",
+  "runtime_source_note": "Built with the test and comment changes committed as 865c470bbaa3729218eba8b428d5436e92e39ef4; evaluator logic unchanged from the PR head.",
+  "seeds_source_commit": "ab17b41a28cff68c3cfde6ed8328a59b52dce89d",
+  "binary_sha256": {
+    "server": "65dadeec6983f0e2fb303cf8f558a61df32a3218858dc3cc2b3331af7f743fe3",
+    "seeds": "122ee675f2765b69eb9b337ed0345bfa42ec242f95a2b26400504f8f1134ad4b"
+  },
+  "probe_source_commit": "1fabbd54",
+  "matrix": [
+    {
+      "operation": "show_created",
+      "pass": true
+    },
+    {
+      "operation": "update",
+      "pass": true
+    },
+    {
+      "operation": "show_updated",
+      "pass": true
+    },
+    {
+      "operation": "comment",
+      "pass": true
+    },
+    {
+      "operation": "comments",
+      "pass": true
+    },
+    {
+      "operation": "create_blocker",
+      "pass": true
+    },
+    {
+      "operation": "dependency_add",
+      "pass": true
+    },
+    {
+      "operation": "ready_blocked",
+      "pass": true
+    },
+    {
+      "operation": "dependency_remove",
+      "pass": true
+    },
+    {
+      "operation": "ready_unblocked",
+      "pass": true
+    },
+    {
+      "operation": "list",
+      "pass": true
+    },
+    {
+      "operation": "show",
+      "pass": true
+    },
+    {
+      "operation": "claim_race",
+      "pass": true,
+      "server": "legacy",
+      "exits": [
+        0,
+        4
+      ]
+    },
+    {
+      "operation": "claim_race",
+      "pass": true,
+      "server": "routed",
+      "exits": [
+        4,
+        0
+      ]
+    },
+    {
+      "operation": "show_claimed",
+      "pass": true
+    },
+    {
+      "operation": "close",
+      "pass": true
+    },
+    {
+      "operation": "show_closed",
+      "pass": true
+    }
+  ],
+  "history_error": "matrix history: client failed: {\"error\":{\"code\":\"FAILED\",\"message\":\"sd-w6lhqe9r6: no committed transaction covers the next version\"}}\n sd: sd-w6lhqe9r6: no committed transaction covers the next version\n",
+  "comments": {
+    "operation": "comments",
+    "pass": true,
+    "legacy": [
+      {
+        "author": "lab",
+        "created_at": "2026-12-02T18:43:06Z",
+        "id": 1,
+        "issue_id": "sd-w6lhqe9r6",
+        "text": "Lab comment"
+      }
+    ],
+    "routed": [
+      {
+        "author": "lab",
+        "created_at": "2026-12-02T18:43:06Z",
+        "id": 1,
+        "issue_id": "sd-w6lhqe9r6",
+        "text": "Lab comment"
+      }
+    ]
+  },
+  "substring_refusals": {
+    "legacy": 0,
+    "routed": 20
+  },
+  "timed_pair": {
+    "legacy": {
+      "idle_seconds": [
+        0.16965931199956685,
+        0.13718726602382958,
+        0.17373294907156378,
+        0.15922213508747518,
+        0.13280343904625624,
+        0.1463305129436776,
+        0.15820331906434149,
+        0.14457685698289424,
+        0.16629747196566314,
+        0.17713992099743336
+      ],
+      "loaded": [
+        {
+          "timeout_seconds": 60
+        }
+      ],
+      "publication": {
+        "status": 200,
+        "body": {
+          "conforms": true,
+          "count": 30000,
+          "replaced": false,
+          "snapshot": null,
+          "source": "knot:anonymous",
+          "tx_id": 41,
+          "valid_from": "2026-12-02T18:43:12Z"
+        },
+        "seconds": 161.06379060505424
+      },
+      "root_readback": [
+        {
+          "n": 30000
+        }
+      ],
+      "root_readback_status": 200
+    },
+    "routed": {
+      "idle_seconds": [
+        0.4297561440616846,
+        0.40505102602764964,
+        0.39270702097564936,
+        0.406016141991131,
+        0.458556252066046,
+        0.4487273070262745,
+        0.46056973398663104,
+        0.4662699420005083,
+        0.45316233299672604,
+        0.3357233270071447
+      ],
+      "loaded": [
+        {
+          "seconds": 15.037552005029283,
+          "exit": 1
+        },
+        {
+          "seconds": 15.028701475006528,
+          "exit": 1
+        },
+        {
+          "seconds": 15.030982510070316,
+          "exit": 1
+        },
+        {
+          "seconds": 15.033948563039303,
+          "exit": 1
+        },
+        {
+          "seconds": 15.028892913949676,
+          "exit": 1
+        },
+        {
+          "seconds": 15.031080157961696,
+          "exit": 1
+        },
+        {
+          "seconds": 15.029544664081186,
+          "exit": 1
+        },
+        {
+          "seconds": 15.031530658015981,
+          "exit": 1
+        },
+        {
+          "seconds": 15.029894728097133,
+          "exit": 1
+        },
+        {
+          "seconds": 7.542581023997627,
+          "exit": 0
+        }
+      ],
+      "publication": {
+        "status": 200,
+        "body": {
+          "conforms": true,
+          "count": 30000,
+          "replaced": false,
+          "snapshot": null,
+          "source": "knot:anonymous",
+          "tx_id": 1,
+          "valid_from": "2026-12-02T18:45:58Z"
+        },
+        "seconds": 141.86589649890084
+      },
+      "root_readback": [
+        {
+          "n": 30000
+        }
+      ],
+      "root_readback_status": 200
+    }
+  },
+  "measurement_limits": [
+    "Diagnostic debug-build timings; quality-gate compilation overlapped this run.",
+    "Loaded samples include refusals and publication completion; no successful-update p95 or isolation acceptance is claimed."
+  ],
+  "routed_loaded_error": {
+    "exit": 1,
+    "http_status": 503,
+    "body": {
+      "error": "composed read unavailable",
+      "outcome": "incomplete-read"
+    },
+    "client_phase": "old-vocabulary check before item update"
+  }
+}

@@ -65,9 +65,28 @@ that history error on legacy; history qualification is not complete.
 Main's existing routed substring refusal remains unchanged (the separate
 substring repair was not included).
 
-A timed pair attempted a synthetic 30,000-fact ROOT `/knot` concurrently with
+The initial timed pair attempted a synthetic 30,000-fact ROOT `/knot` concurrently with
 item updates after ten idle samples. The first legacy loaded update exceeded
 the client's 60-second timeout. ROOT publication completion is UNKNOWN and
 the routed timing arm was not reached; no timing acceptance or p95 claim is
 made. These outstanding rows must be completed before declaring the broader
 Seeds routing pilot qualified. No production configuration was changed.
+
+## Review rerun: both publications completed
+
+The [review rerun](review-results.json) completes both timing arms. Each ROOT
+publication returned HTTP 200/count 30,000 and a subsequent ROOT query counted
+30,000 payload facts. Legacy publication took 161.06 seconds; its first loaded
+item update exceeded 60 seconds. Routed publication took 141.87 seconds; nine
+loaded updates exited 1 with HTTP 503 `incomplete-read` during their initial
+vocabulary check, and the final update succeeded in 7.54 seconds. There was no
+successful empty read. These debug-build timings overlapped quality-gate
+compilation and do not establish latency isolation or a successful-update p95.
+
+The rerun again passed CRUD, comment retrieval, dependencies, readiness, both
+CAS races and close. Routed history still failed explicitly. The separate
+substring contract still refused on routed (20/20 versus 0/20 legacy).
+The former NOT RUN timing arm and UNKNOWN publication completion now have
+observations; broader pilot acceptance remains incomplete. Full committed-source
+`just check`, eight composed endpoint tests, eleven alias tests, `just docs
+check` and the book build passed for this review repair.
