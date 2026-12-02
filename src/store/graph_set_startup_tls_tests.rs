@@ -188,6 +188,7 @@ fn owners(enroll: [bool; 2]) -> Owners {
         credentials_file: credentials,
         prefixes,
         reads: None,
+        central_reads: false,
     };
     Owners {
         _dir: dir,

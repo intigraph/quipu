@@ -50,6 +50,8 @@ pub(crate) struct StoreHandle {
     #[cfg(test)]
     pub(crate) query_execution_count: std::sync::atomic::AtomicU64,
     pub(crate) query_flights: Option<Arc<crate::query_endpoint::singleflight::Flights>>,
+    #[cfg(unix)]
+    pub(crate) central_reads: std::sync::OnceLock<Arc<crate::query_endpoint::composed::Serving>>,
     pub(crate) query_capture: Option<Arc<super::query_capture::Capture>>,
     pub(crate) replica: Option<Arc<super::replica::ReplicaStatus>>,
     /// A relay serves its children from this replica (s24.2 S4).
@@ -206,6 +208,8 @@ impl StoreHandle {
             replica: None,
             relay: None,
             federation,
+            #[cfg(unix)]
+            central_reads: std::sync::OnceLock::new(),
             #[cfg(feature = "reactive-reasoner")]
             reasoner: None,
             process_writer_lock: None,
@@ -254,6 +258,8 @@ impl StoreHandle {
             replica: None,
             relay: None,
             federation: quipu::config::FederationConfig::default(),
+            #[cfg(unix)]
+            central_reads: std::sync::OnceLock::new(),
             #[cfg(feature = "reactive-reasoner")]
             reasoner: None,
             process_writer_lock: None,
