@@ -77,10 +77,11 @@ fn denied() -> quipu::Error {
     quipu::Error::PolicyDenied("composed read denied".into())
 }
 
-fn current(
+/// Authenticate the request's single bearer against the CURRENT credential
+/// configuration. Ruling B: only named and legacy shared bearers carry.
+fn authenticate(
     serving: &Serving,
     headers: &HeaderMap,
-    original: &quipu::transaction_auth::Identity,
 ) -> quipu::Result<quipu::transaction_auth::Identity> {
     use quipu::http_auth::{AuthGeneration, BearerPolicy, authorize_bearers};
     if headers.get_all(header::AUTHORIZATION).iter().count() != 1 {
@@ -122,6 +123,17 @@ fn current(
         }
         _ => return Err(denied()),
     };
+    Ok(identity)
+}
+
+/// The same reader, re-authenticated now: publication must not outlive a
+/// revoked or changed credential.
+fn current(
+    serving: &Serving,
+    headers: &HeaderMap,
+    original: &quipu::transaction_auth::Identity,
+) -> quipu::Result<quipu::transaction_auth::Identity> {
+    let identity = authenticate(serving, headers)?;
     if identity.principal != original.principal
         || identity.credential_id != original.credential_id
         || identity.auth_class != original.auth_class
@@ -150,9 +162,16 @@ pub(crate) async fn answer(
         )
         .into());
     }
-    let original = crate::auth::request_identity().ok_or_else(denied)?;
-    // Authenticate before physical capture; unavailable owners cannot mask a denial.
-    current(&serving, &headers, &original)?;
+    // Authenticate before physical capture; unavailable owners cannot mask a
+    // denial. An ordinary /query read is classified NotRequired, so the auth
+    // middleware attaches no identity: establish it from the bearer here.
+    let original = match crate::auth::request_identity() {
+        Some(original) => {
+            current(&serving, &headers, &original)?;
+            original
+        }
+        None => authenticate(&serving, &headers)?,
+    };
     let deadline = Instant::now() + serving.timeout;
     let Ok(permit) = serving.admission.try_reserve() else {
         return Ok(unavailable_response());

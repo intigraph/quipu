@@ -104,6 +104,8 @@ fn open_after_admission(
     Ok(MiniQuipu {
         store,
         entry: entry.clone(),
+        // Opened against the caller's HOME registry entry, not the file's own record.
+        identity_source: super::IdentitySource::Home,
     })
 }
 

@@ -4,6 +4,7 @@ use super::{
 };
 
 /// Merge a mini-Quipu whose writable members are on the legacy file.
+/// Re-verifies the path against HOME registry identity, even after local recorded opening.
 pub fn merge_on_legacy(
     catalog: &GraphSetCatalog,
     legacy: &mut Store,
@@ -27,6 +28,7 @@ pub fn merge_cold_on_legacy(
 
 impl GraphSetOwner {
     /// Merge a mini-Quipu back through this owner's one writer.
+    /// Re-verifies against HOME registry identity; recorded handles grant no home authority.
     pub fn merge_mini_quipu(&self, path: &Path, req: &MergeRequest<'_>) -> Result<MergeBack> {
         self.merge_mini_with_reader(path, req, false)
     }
