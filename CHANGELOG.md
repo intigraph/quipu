@@ -21,6 +21,8 @@ are generated from the versioned release records.
 - *(server)* Durable write IDs for routed /update (.5 H3) (#1380)([77cdb68](https://github.com/scbrown/quipu/commit/77cdb683c817d7217f12555d304edc6cc1634afb))
 - *(search)* Configurable default graph list; hybrid and named-graph search on by default (#1431)([aee597d](https://github.com/scbrown/quipu/commit/aee597d0d8be7697267413cebbb23fb55e9d79bb))
 
+
+
 ### Fixed
 
 - *(shacl)* Enforce alternative cardinality across later writes (#1390)([ca58a88](https://github.com/scbrown/quipu/commit/ca58a88b50d9f7fb182ca3d7490a78cb9373114f))
@@ -30,13 +32,11 @@ are generated from the versioned release records.
 - *(search)* Stop the identifier gate refusing held knowledge (#1430)([f0be70b](https://github.com/scbrown/quipu/commit/f0be70b6c4855a1125a0ba0fd6189a3f21b82035))
 - *(pilot)* Admit the group-readable scoped-writer registry and name refusals (#1432)([871007b](https://github.com/scbrown/quipu/commit/871007bd4f5c469a1da3151c44526ef9c8d71d56))
 
+
+
 ### Testing
 
 - *(auth)* Recursively census router modules (#1393)([bed3a30](https://github.com/scbrown/quipu/commit/bed3a30c3a40a34aa7456484e9e261a7366c3e87))
-
-### Fixed
-
-- *(server)* Narrow routed update authority with durable membership declarations ([241ee57](https://github.com/intigraph/quipu/commit/241ee57ee70e712cc1a1b584ab78408e2e7e6634)).
 
 ## [0.19.8] - 2026-11-30
 
