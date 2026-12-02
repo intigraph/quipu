@@ -16,7 +16,14 @@ use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 const GRAPH: &str = "urn:app";
+const ITEMS: &str = "urn:items";
 const FACT: &str = "<urn:s> <urn:p> \"answer\" .";
+const COMMENTS: &str = "<urn:comment> <https://schema.org/parentItem> <urn:item> .
+<urn:comment> <urn:text> \"Lab comment\" .
+<urn:comment> <urn:author> \"lab\" .
+<urn:comment> <urn:number> \"1\" .
+<urn:comment> <urn:created> \"2026-01-01\" .
+<urn:comment> <urn:kind> <urn:Comment> .";
 struct Fx {
     _dir: tempfile::TempDir,
     state: SharedStore,
@@ -36,10 +43,13 @@ fn adopted(root: &std::path::Path, name: &str) -> Store {
     Store::open(path.to_str().unwrap()).unwrap()
 }
 fn write(store: &mut Store, graph: &str) {
+    write_data(store, graph, FACT);
+}
+fn write_data(store: &mut Store, graph: &str, data: &str) {
     let graph = store.graph_create(graph).unwrap();
     quipu::rdf::ingest_rdf_to_graph(
         store,
-        FACT.as_bytes(),
+        data.as_bytes(),
         oxrdfio::RdfFormat::NTriples,
         None,
         "2026-01-01T00:00:00Z",
@@ -54,9 +64,12 @@ fn fx(barrier: bool) -> Fx {
     let root = dir.path().canonicalize().unwrap();
     let source = adopted(&root, "legacy");
     source.graph_create(GRAPH).unwrap();
+    source.graph_create(ITEMS).unwrap();
     let mut routed = adopted(&root, "application");
     routed.graph_create(GRAPH).unwrap();
     write(&mut routed, GRAPH);
+    write_data(&mut routed, GRAPH, COMMENTS);
+    write_data(&mut routed, ITEMS, "<urn:item> <urn:title> \"Lab item\" .");
     drop(routed);
     let path = root.join("application.db");
     let tmp = root.join("respaced.db");
@@ -78,7 +91,7 @@ fn fx(barrier: bool) -> Fx {
             &source.store_id().unwrap(),
             vec![GraphSet {
                 owner: pin(&routed, "application", GRAPH),
-                graphs: vec![GRAPH.into()],
+                graphs: vec![GRAPH.into(), ITEMS.into()],
             }],
             Budget {
                 max_owners: 1,
@@ -97,6 +110,7 @@ fn fx(barrier: bool) -> Fx {
         .unwrap(),
     );
     source.fence_routed_graph(GRAPH, 1, 1).unwrap();
+    source.fence_routed_graph(ITEMS, 1, 1).unwrap();
     let admission = ComposedReadAdmission::for_graph_sets(
         catalog.clone(),
         512,
@@ -151,6 +165,8 @@ fn fx(barrier: bool) -> Fx {
     state.central_reads.set(Arc::new(serving)).ok().unwrap();
     let mut legacy = Store::open_in_memory().unwrap();
     write(&mut legacy, GRAPH);
+    write_data(&mut legacy, GRAPH, COMMENTS);
+    write_data(&mut legacy, ITEMS, "<urn:item> <urn:title> \"Lab item\" .");
     Fx {
         _dir: dir,
         state,
@@ -206,6 +222,36 @@ async fn send(
             .unwrap()
             .to_vec(),
     )
+}
+#[tokio::test]
+async fn routed_comment_parent_join_matches_legacy_with_attached_only_terms() {
+    let f = fx(false);
+    assert_eq!(f.state.writer.lock().lookup("urn:item").unwrap(), None);
+    for (object, tail) in [
+        ("<urn:item>", ""),
+        ("?item", "GRAPH <urn:items> { ?item <urn:title> ?title }"),
+    ] {
+        let query = json!({"query":format!("SELECT ?s ?p ?o WHERE {{ GRAPH <urn:app> {{
+            ?s <https://schema.org/parentItem> {object} . ?s ?p ?o }} {tail} }}"),
+            "verbose":true});
+        let selected = plan(f.state.central_reads.get().unwrap(), &query)
+            .unwrap()
+            .unwrap();
+        let mut graphs =
+            BTreeSet::from([quipu::schema::ROOT_GRAPH_IRI.to_owned(), GRAPH.to_owned()]);
+        if !tail.is_empty() {
+            graphs.insert(ITEMS.to_owned());
+        }
+        assert_eq!(selected, graphs);
+        let expected = request(f.legacy.clone(), query.clone(), "", Some("named_bearer")).await;
+        assert_eq!(expected.0, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<JsonValue>(&expected.1).unwrap()["count"],
+            6
+        );
+        let actual = request(f.state.clone(), query, "", Some("named_bearer")).await;
+        assert_eq!(actual, expected, "{tail}");
+    }
 }
 #[tokio::test]
 async fn legacy_and_composed_answers_have_identical_bytes() {
@@ -312,7 +358,8 @@ async fn unavailable_member_is_incomplete_not_empty_success() {
     let _writer = f.state.writer.lock();
     let (status, body) = request(
         f.state.clone(),
-        json!({"query":"ASK { GRAPH <urn:app> {?s ?p ?o} }"}),
+        json!({"query":"SELECT ?s ?p ?o WHERE { GRAPH <urn:app> {
+            ?s <https://schema.org/parentItem> <urn:item> . ?s ?p ?o } }"}),
         "",
         Some("named_bearer"),
     )

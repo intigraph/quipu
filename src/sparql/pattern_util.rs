@@ -91,7 +91,10 @@ pub fn resolve_object_pattern(
 ) -> Result<Option<Value>> {
     match pattern {
         TermPattern::NamedNode(n) => {
-            if let Some(id) = store.lookup(n.as_str())? {
+            // A fixed object may exist only in a routed owner's dictionary.
+            // Keep lookup() local-only; query matching must consult every
+            // mounted dictionary, just like subject and predicate matching.
+            if let Some(id) = store.lookup_all(n.as_str())?.first().copied() {
                 Ok(Some(Value::Ref(id)))
             } else {
                 Ok(Some(Value::Ref(-1))) // Will never match
