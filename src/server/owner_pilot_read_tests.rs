@@ -220,3 +220,27 @@ async fn enrolled_http_query_rechecks_credentials_grants_and_retains_response_bu
     policy.apply(&revoked, "revoke private grant").unwrap();
     assert_eq!(run(query).await.unwrap().status(), StatusCode::FORBIDDEN);
 }
+
+/// aegis-4qv A5: a mis-sized reservation must name the failing check, not
+/// surface as a generic scoped-read denial. These are the refused 12-01 inputs.
+#[tokio::test]
+async fn mis_sized_reservation_names_the_failing_check() {
+    let (_dir, _legacy, catalog, _config, _emulator, _tls) = fixture();
+    let reservation = |runtime: u64, view: u64| ComposedReadReservation {
+        runtime_bytes: runtime << 20,
+        view_bytes: view << 20,
+        query_bytes: 64 << 20,
+        max_response_bytes: 8 << 20,
+    };
+    let err = ComposedReadAdmission::new(catalog.clone(), 1024, 3, 1, reservation(1024, 256))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(err.contains("runtime reservation"), "{err}");
+    assert!(!err.contains("scoped read denied"), "{err}");
+    let err = ComposedReadAdmission::new(catalog, 1024, 3, 1, reservation(16, 1024))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(err.contains("exceeds heap share"), "{err}");
+}

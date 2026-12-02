@@ -113,7 +113,10 @@ pub fn initialize(
     if registry_path == config.enrollment_file || registry_path == config.receipt_file {
         return Err(refuse());
     }
-    let bytes = crate::config::ingest_pilot::read_protected(registry_path, 1024 * 1024, true)?;
+    // The scoped-writer registry holds verifiers, not secrets, and is shared
+    // with the server's scoped-writer auth: it is delivered 0640 root:<service>,
+    // so the service reads it through its group. Refuse group/other WRITE only.
+    let bytes = crate::config::ingest_pilot::read_protected(registry_path, 1024 * 1024, false)?;
     let registry = crate::crew_credentials::CredentialRegistry::parse(&bytes, "quipu")
         .map_err(|_| refuse())?;
     let raw: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| refuse())?;

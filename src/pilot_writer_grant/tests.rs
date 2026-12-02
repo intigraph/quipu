@@ -193,11 +193,15 @@ fn registry_permissions_and_aliases_refuse_without_authority() {
     lab.server.scoped_writer_credentials_file = None;
     assert!(lab.initialize().is_err());
     assert_eq!(lab.rows(), 0);
-    let lab = Lab::new();
-    let registry = lab.dir.path().join("registry.json");
-    fs::set_permissions(&registry, fs::Permissions::from_mode(0o640)).unwrap();
-    assert!(lab.initialize().is_err());
-    assert_eq!(lab.rows(), 0);
+    // Group or other WRITE on the shared registry refuses and names the check.
+    for mode in [0o660, 0o646] {
+        let lab = Lab::new();
+        let registry = lab.dir.path().join("registry.json");
+        fs::set_permissions(&registry, fs::Permissions::from_mode(mode)).unwrap();
+        let err = lab.initialize().unwrap_err().to_string();
+        assert!(err.contains("no group/other write"), "{err}");
+        assert_eq!(lab.rows(), 0);
+    }
     let lab = Lab::new();
     let config = lab.pilot.writer_grant.as_ref().unwrap();
     fs::hard_link(&config.enrollment_file, &config.receipt_file).unwrap();
@@ -348,4 +352,14 @@ fn shared_scoped_slot_refuses_any_ambiguous_pilot_identity() {
         assert!(lab.initialize().is_err(), "must refuse: {name}");
         assert_eq!(lab.rows(), 0, "no grant for: {name}");
     }
+}
+
+/// The deployed scoped-writer registry is 0640 root:<service> (verifiers, read
+/// through the group, shared with scoped-writer auth); the pilot admits it.
+#[test]
+fn group_readable_shared_registry_is_admitted() {
+    let lab = Lab::new();
+    let registry = lab.dir.path().join("registry.json");
+    fs::set_permissions(&registry, fs::Permissions::from_mode(0o640)).unwrap();
+    assert!(lab.initialize().unwrap().is_some());
 }
