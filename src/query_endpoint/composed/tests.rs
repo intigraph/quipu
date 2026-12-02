@@ -175,6 +175,7 @@ fn fx_indexed(barrier: bool, index: Option<u8>) -> Fx {
     std::fs::write(&registry_path, registry()).unwrap();
     let auth = quipu::config::ServerConfig {
         crew_credentials_file: Some(registry_path.to_string_lossy().into()),
+        auth_token: Some("test-shared".into()),
         ..Default::default()
     };
     let revoke_path = registry_path.clone();
@@ -238,6 +239,34 @@ async fn contract_request(
         auth_class: class.into(),
         attestation: Default::default(),
     });
+    send_contract(
+        state,
+        input,
+        accept,
+        identity,
+        class.map(|_| "test-reader"),
+        contract,
+    )
+    .await
+}
+async fn send(
+    state: SharedStore,
+    input: JsonValue,
+    accept: &str,
+    identity: Option<quipu::transaction_auth::Identity>,
+    bearer: Option<&str>,
+) -> (StatusCode, Vec<u8>) {
+    let (status, _, body) = send_contract(state, input, accept, identity, bearer, None).await;
+    (status, body)
+}
+async fn send_contract(
+    state: SharedStore,
+    input: JsonValue,
+    accept: &str,
+    identity: Option<quipu::transaction_auth::Identity>,
+    bearer: Option<&str>,
+    contract: Option<&str>,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
     let app = Router::new()
         .route("/query", post(crate::query_endpoint::query_post_http))
         .with_state(state);
@@ -245,12 +274,14 @@ async fn contract_request(
     if let Some(contract) = contract {
         builder = builder.header("x-quipu-require-substring", contract);
     }
+    if let Some(bearer) = bearer {
+        builder = builder.header("authorization", format!("Bearer {bearer}"));
+    }
     let response = crate::auth::run_identified(
         identity,
         app.oneshot(
             builder
                 .header("content-type", "application/json")
-                .header("authorization", "Bearer test-reader")
                 .header("accept", accept)
                 .body(Body::from(input.to_string()))
                 .unwrap(),
@@ -462,5 +493,31 @@ async fn composed_substring_contract_keeps_version_and_current_local_limits() {
             contract_request(f.state.clone(), input, "", Some("named_bearer"), Some("v6")).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(!headers.contains_key("x-quipu-substring-index"));
+    }
+}
+
+// aegis-5yfe D2: the middleware attaches no identity to an ordinary /query
+// read, so the composed handler must authenticate the caller's bearer itself.
+// Ruling B: named and legacy shared bearers carry; anything else is denied.
+#[tokio::test]
+async fn composed_query_authenticates_bearer_when_middleware_attached_none() {
+    let f = fx(false);
+    let query = json!({"query":"SELECT ?o WHERE { GRAPH <urn:app> { ?s ?p ?o } }"});
+    let (legacy_status, legacy_body) =
+        request(f.legacy.clone(), query.clone(), "", Some("named_bearer")).await;
+    assert_eq!(legacy_status, StatusCode::OK);
+    for bearer in ["test-reader", "test-shared"] {
+        let (status, body) = send(f.state.clone(), query.clone(), "", None, Some(bearer)).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{bearer}: {}",
+            String::from_utf8_lossy(&body)
+        );
+        assert_eq!(body, legacy_body, "{bearer}");
+    }
+    for bearer in [None, Some("not-a-credential")] {
+        let (status, _) = send(f.state.clone(), query.clone(), "", None, bearer).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{bearer:?}");
     }
 }

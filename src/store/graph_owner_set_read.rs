@@ -64,7 +64,8 @@ impl GraphSetDataset {
         &self.catalog
     }
 
-    /// Conservative logical selection bound, capped by SQLite's attach ceiling.
+    /// Physical owner files one composed read may select: routed owners,
+    /// capped by SQLite's attach ceiling, plus the legacy store.
     pub fn attach_limit(&self) -> usize {
         self.catalog.physical().budget().max_owners.min(10) + 1
     }
