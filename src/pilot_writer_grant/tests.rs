@@ -158,7 +158,6 @@ fn every_pin_and_authority_refusal_precedes_the_grant_commit() {
         ("", "policy", json!("other")),
         ("grant", "operations", json!(["update"])),
         ("grant", "revoked", json!(true)),
-        ("grant", "valid_until", json!(1)),
         (
             "grant",
             "valid_from",
@@ -186,6 +185,56 @@ fn every_pin_and_authority_refusal_precedes_the_grant_commit() {
         assert!(lab.initialize().is_err());
         assert_eq!(lab.rows(), 0);
     }
+}
+#[test]
+fn an_expired_grant_never_refuses_startup_and_installs_nothing() {
+    // aegis-4qv: expiry is the one check time alone fails. A fresh owner with
+    // an expired packet starts (Ok) with no grant installed.
+    let mut lab = Lab::new();
+    lab.packet["grant"]["valid_until"] = json!(1);
+    lab.write();
+    assert!(lab.initialize().unwrap().is_none());
+    assert_eq!(lab.rows(), 0);
+    // An owner holding the installed grant restarts after it lapsed: still Ok,
+    // and the stored grant is left untouched (the store refuses its writes).
+    let mut lab = Lab::new();
+    assert!(lab.initialize().unwrap().unwrap().applied);
+    let stored: String = lab
+        .store
+        .conn
+        .query_row("SELECT payload FROM writer_grants", [], |r| r.get(0))
+        .unwrap();
+    lab.packet["grant"]["valid_until"] = json!(1);
+    lab.write();
+    assert!(lab.initialize().unwrap().is_none());
+    let after: String = lab
+        .store
+        .conn
+        .query_row("SELECT payload FROM writer_grants", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(stored, after);
+    // A renewed packet at the next revision installs at the next start.
+    lab.packet["grant"]["valid_until"] = json!(crate::time::epoch_secs() + 7200);
+    lab.packet["grant"]["revision"] = json!(2);
+    lab.write();
+    assert!(lab.initialize().unwrap().unwrap().applied);
+}
+#[test]
+fn expiry_does_not_excuse_a_configuration_fault() {
+    // Skipping applies only after every pin and authority check has passed.
+    for (key, value) in [("policy", json!("other")), ("owner_generation", json!(5))] {
+        let mut lab = Lab::new();
+        lab.packet["grant"]["valid_until"] = json!(1);
+        lab.packet[key] = value;
+        lab.write();
+        assert!(lab.initialize().is_err(), "must refuse {key}");
+        assert_eq!(lab.rows(), 0);
+    }
+    let mut lab = Lab::new();
+    lab.packet["grant"]["valid_until"] = json!(1);
+    lab.write();
+    lab.server.scoped_writer_credentials_file = None;
+    assert!(lab.initialize().is_err(), "missing registry still refuses");
 }
 #[test]
 fn registry_permissions_and_aliases_refuse_without_authority() {

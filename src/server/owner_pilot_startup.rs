@@ -176,8 +176,15 @@ pub(crate) fn mount(
     // outlive every request, exactly like the served StoreHandle.
     let dataset: &'static Arc<PreparedDataset> = Box::leak(Box::new(Arc::new(*dataset)));
     let routes = serve(dataset, reads).unwrap_or_else(|e| fail(e.message()));
+    // A configured grant that startup skipped as expired leaves the route
+    // served but every write refused; say so rather than announce /owner/knot.
+    let writes = if pilot.writer_grant.is_some() && grant_receipt.is_none() {
+        " (writer grant EXPIRED: writes refused)"
+    } else {
+        ""
+    };
     eprintln!(
-        "ingest pilot ENABLED: graph {} at /owner/knot{} (catalog revision {revision})",
+        "ingest pilot ENABLED: graph {} at /owner/knot{writes}{} (catalog revision {revision})",
         pilot.graph,
         if pilot.reads.is_some() {
             " and /owner/query"
