@@ -87,16 +87,19 @@ pub(crate) fn load_registry(
 pub(crate) fn identity(
     registry: &str,
     header: &str,
-    evidence: &quipu::transaction_auth::Identity,
+    evidence: Option<&quipu::transaction_auth::Identity>,
 ) -> quipu::Result<ReadIdentity> {
     let deny = || quipu::Error::PolicyDenied("composed read denied".into());
-    if evidence.auth_class != "named_bearer" {
-        return Err(deny());
-    }
     let registry = load_registry(registry)?;
     let principal = registry.authenticate(Some(header)).ok_or_else(deny)?;
-    if principal.iri != evidence.principal
-        || Some(&principal.credential_id) != evidence.credential_id.as_ref()
+    // Outer evidence, when present, must be the same named credential: a shared,
+    // scoped-writer, replication or attested identity never becomes a reader.
+    // Absent evidence means the outer layer deferred a bearer it does not know
+    // to this route-local read registry (aegis-4qv); it then stands alone.
+    if let Some(evidence) = evidence
+        && (evidence.auth_class != "named_bearer"
+            || principal.iri != evidence.principal
+            || Some(&principal.credential_id) != evidence.credential_id.as_ref())
     {
         return Err(deny());
     }
@@ -156,9 +159,7 @@ async fn query(
         )
             .into_response()
     };
-    let Some(evidence) = crate::auth::request_identity() else {
-        return deny();
-    };
+    let evidence = crate::auth::request_identity();
     if uri.query().is_some()
         || headers.get_all(header::AUTHORIZATION).iter().count() != 1
         || input.query.len() > 65_536
@@ -186,7 +187,7 @@ async fn query(
     };
     let result = crate::base::spawn_tracked(move || -> quipu::Result<ComposedQueryOutput> {
         let now = quipu::time::epoch_secs();
-        let who = identity(&serving.config.registry, &header, &evidence)?;
+        let who = identity(&serving.config.registry, &header, evidence.as_ref())?;
         separate_policy(&serving.dataset, &serving.config)?;
         let policy = serving.config.policy.open_policy()?.snapshot()?;
         let authorized = policy.authorize(&who, ReadOperation::Query, Some(&selected), now)?;
@@ -198,7 +199,7 @@ async fn query(
                 let output = view.query(&input.query, false, now)?;
                 separate_policy(&serving.dataset, &serving.config)?;
                 let current = serving.config.policy.open_policy()?.snapshot()?;
-                let who = identity(&serving.config.registry, &header, &evidence)?;
+                let who = identity(&serving.config.registry, &header, evidence.as_ref())?;
                 view.recheck(&current, &who, reads, quipu::time::epoch_secs())?;
                 Ok(output)
             })

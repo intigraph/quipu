@@ -70,6 +70,21 @@ pub fn authorize_http_bearers(
             generation: None,
         };
     }
+    // Route-local read authorities (aegis-4qv): these routes authenticate a
+    // named bearer against their own configured read registry. A bearer this
+    // layer does not know is deferred to that route instead of refused here,
+    // with no identity attached, so a read credential never has to be entered
+    // in a server-wide registry. Without a bearer the refusal stands.
+    if authorization.decision == AccessDecision::Unauthorized
+        && method == "POST"
+        && matches!(path, "/owner/query" | "/graph-sets/query")
+        && auth_header.and_then(super::parse_bearer).is_some()
+    {
+        return Authorization {
+            decision: AccessDecision::Allow,
+            generation: None,
+        };
+    }
     authorization
 }
 

@@ -385,8 +385,22 @@ async fn t3_auth_refusals_are_one_403_and_precede_any_cut() {
         with_cut(ask_title(), &token)
     };
     let denied = json!({"error":"composed read denied"});
+    // aegis-4qv: with no outer identity, the registered read token is
+    // authenticated by the route-local registry alone and reaches the cut
+    // check; it is no longer an auth refusal.
+    let (status, _, body) = call(&app, None, request("/graph-sets/query", &behind)).await;
+    assert_ne!(
+        status,
+        StatusCode::FORBIDDEN,
+        "deferred registered token: {body}"
+    );
+    let mut unregistered = request("/graph-sets/query", &behind);
+    unregistered.headers_mut().insert(
+        header::AUTHORIZATION,
+        HeaderValue::from_static("Bearer not-registered"),
+    );
     let mut cases: Vec<(&str, Option<&str>, Request<Body>)> = vec![
-        ("no identity", None, request("/graph-sets/query", &behind)),
+        ("no identity, unregistered bearer", None, unregistered),
         (
             "not a named bearer",
             Some("shared_bearer"),

@@ -145,12 +145,35 @@ async fn enrolled_http_query_rechecks_credentials_grants_and_retains_response_bu
             app.clone().oneshot(read_request(&input)),
         )
     };
+    // aegis-4qv: with no outer identity the outer layer deferred the bearer, and
+    // the route-local read registry alone authenticates it.
     assert_eq!(
         app.clone()
             .oneshot(read_request(&query))
             .await
             .unwrap()
             .status(),
+        StatusCode::OK
+    );
+    // Outer evidence of any other class never becomes a reader, even with a
+    // registered read token on the same request.
+    for class in ["legacy_shared_bearer", "scoped_writer", "attested"] {
+        let response = crate::auth::run_identified(
+            Some(identity(class)),
+            app.clone().oneshot(read_request(&query)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{class}");
+    }
+    // An unregistered bearer with no outer identity is still refused.
+    let unknown = Request::post("/owner/query")
+        .header("content-type", "application/json")
+        .header("authorization", "Bearer not-registered")
+        .body(Body::from(query.to_string()))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(unknown).await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
     let response = run(query.clone()).await.unwrap();
@@ -213,11 +236,29 @@ async fn enrolled_http_query_rechecks_credentials_grants_and_retains_response_bu
         run(query.clone()).await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
+    assert_eq!(
+        app.clone()
+            .oneshot(read_request(&query))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN,
+        "a removed credential is refused on the deferred path too"
+    );
     fs::write(&registry, registry_body).unwrap();
     let mut revoked = grant;
     revoked.revision = 2;
     revoked.revoked = true;
     policy.apply(&revoked, "revoke private grant").unwrap();
+    assert_eq!(
+        app.clone()
+            .oneshot(read_request(&query))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN,
+        "a revoked grant is refused on the deferred path too"
+    );
     assert_eq!(run(query).await.unwrap().status(), StatusCode::FORBIDDEN);
 }
 
