@@ -16,12 +16,14 @@ import urllib.error
 import urllib.request
 
 from witness import Witness
+from matrix import matrix
 
 GRAPH = "https://example.org/project/lab"
 GRAPHS = [GRAPH + suffix for suffix in (
     "", "#seeds-ephemeral", "#seeds-provenance", "#seeds-archive",
     "#operations-log", "#operations-log-seeds-archive", "#operations-log-seeds-ephemeral")]
-TOKEN = "disposable-lab-fixture-only"
+TOKEN = "FAKE_WRITE_disposable_lab_only"
+READ_TOKEN = "FAKE_READ_disposable_lab_only"
 
 
 def port():
@@ -31,8 +33,10 @@ def port():
 
 
 class Lab:
-    def __init__(self, root, binaries, output):
+    graph = GRAPH
+    def __init__(self, root, binaries, output, client="sd"):
         self.root, self.binaries, self.output = root, binaries, output
+        self.client = str(client)
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith(("SEEDS_", "QUIPU_", "XDG_", "BR_"))}
         self.env.update(HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
@@ -66,10 +70,11 @@ class Lab:
         path.write_text(value if isinstance(value, str) else json.dumps(value))
         path.chmod(0o600)
 
-    def http(self, url, endpoint, body, authenticated=True):
+    def http(self, url, endpoint, body, authenticated=True, extra_headers=None):
         headers = {"Content-Type": "application/json"}
+        headers.update(extra_headers or {})
         if authenticated:
-            headers["Authorization"] = "Bearer " + TOKEN
+            headers["Authorization"] = "Bearer " + (READ_TOKEN if endpoint == "/query" else TOKEN)
         request = urllib.request.Request(url + endpoint, json.dumps(body).encode(), headers)
         start = time.monotonic()
         try:
@@ -79,7 +84,9 @@ class Lab:
         with response:
             data = json.loads(response.read())
             record = {"endpoint": endpoint, "input": body, "status": response.status,
-                      "body": data, "seconds": time.monotonic() - start}
+                      "body": data, "seconds": time.monotonic() - start,
+                      "request_headers": extra_headers or {},
+                      "substring_index": response.headers.get("X-Quipu-Substring-Index")}
         self.result["requests"].append(record)
         self.save()
         return record
@@ -109,7 +116,7 @@ class Lab:
         raise RuntimeError("startup deadline exceeded")
 
     def sd(self, url, *args, check=True):
-        return self.run(["sd", "--quipu", url, "--graph", GRAPH, "--actor", "lab",
+        return self.run([self.client, "--quipu", url, "--graph", GRAPH, "--actor", "lab",
                          "--json", *args], check=check)
 
     def close(self):
@@ -144,7 +151,12 @@ def prepare(lab, witness):
         db = owners / (name + ".db")
         for graph in GRAPHS:
             lab.qp("graph", "create", graph, "--db", db)
+        if name == "seeds":
+            respaced = owners / "respaced.db"
+            lab.qp("db", "respace", "--db", db, "--into", "3", "--out", respaced)
+            respaced.replace(db)
         lab.qp("store", "adopt", "--db", db)
+        lab.qp("search-index", "backfill", "--kind", "substring", "--batch-size", "10000", "--db", db)
     legacy, legacy_epoch = pins(owners / "legacy.db")
     owner, owner_epoch = pins(owners / "seeds.db")
     route = {"graph": GRAPH, "file_id": "seeds", "store_id": owner,
@@ -181,7 +193,11 @@ def prepare(lab, witness):
     lab.qp("pilot", "read-policy", "--file", owners / "policy.db", "--owner", "urn:lab:owner",
            "--grant-file", owners / "grant.json", "--source", "disposable lab", "--execute")
     lab.write(owners / "registry.json", {"version": 1, "credentials": []})
-    base = f'[quipu.server]\nauth_token = "{TOKEN}"\n'
+    lab.write(owners / "crew.json", {"version": 1, "credentials": [{
+        "credential_id": "lab-reader", "principal": "urn:lab:reader", "audience": "quipu",
+        "token_sha256": hashlib.sha256(READ_TOKEN.encode()).hexdigest()}]})
+    base = (f'[quipu.server]\nauth_token = "{TOKEN}"\n'
+            f'crew_credentials_file = "{owners}/crew.json"\n')
     routed = (base + '[quipu.graph_sets]\nenabled = true\ncentral_reads = true\n' + common +
               f'[quipu.graph_sets.prefixes]\n"{GRAPH}" = "lineage/seeds"\n' +
               f'[quipu.graph_sets.reads]\npolicy_file = "{owners}/policy.db"\nowner = "urn:lab:owner"\n'
@@ -190,7 +206,10 @@ def prepare(lab, witness):
     config = root / "config/seeds"
     config.mkdir(parents=True)
     lab.write(config / "token", TOKEN)
-    lab.write(config / "config.toml", f'[quipu]\ntoken_file = "{config}/token"\nallow_plain_http_hosts = ["127.0.0.1"]\n')
+    lab.write(config / "read-token", READ_TOKEN)
+    lab.write(config / "config.toml", f'[quipu]\ntoken_file = "{config}/token"\n'
+              f'read_token_file = "{config}/read-token"\ntrusted_hosts = ["127.0.0.1"]\n'
+              'allow_plain_http_hosts = ["127.0.0.1"]\n')
     return (lab.start("legacy", base, owners / "control.db"),
             lab.start("routed", routed, owners / "legacy.db"))
 
@@ -199,23 +218,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--expect-blocked", action="store_true",
-                        help="succeed only when the recorded create/count/auth blocker reproduces")
+    parser.add_argument("--seeds-client", type=Path, required=True)
+    parser.add_argument("--seeds-sha", required=True)
+    parser.add_argument("--quipu-sha", required=True)
+    parser.add_argument("--expect-comment-gap", action="store_true",
+                        help="succeed only when controls pass and the precise comment join gap reproduces")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="seeds-routing-") as scratch:
         root = Path(scratch)
-        lab = Lab(root, args.binaries.resolve(), args.output.resolve())
+        lab = Lab(root, args.binaries.resolve(), args.output.resolve(), args.seeds_client.resolve())
         witness = Witness(root)
         try:
-            lab.result["quipu_sha"] = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-            lab.result["seeds"] = json.loads(lab.run(["sd", "version", "--json"]).stdout)
+            lab.result["quipu_sha"] = args.quipu_sha
+            lab.result["probe_sha"] = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+            lab.result["seeds"] = json.loads(lab.run([lab.client, "version", "--json"]).stdout)
+            lab.result["seeds_source_sha"] = args.seeds_sha
+            with open(lab.client, "rb") as binary:
+                lab.result["seeds_sha256"] = hashlib.file_digest(binary, "sha256").hexdigest()
             with open(lab.binaries / "quipu-server", "rb") as binary:
                 lab.result["server_sha256"] = hashlib.file_digest(binary, "sha256").hexdigest()
             legacy, routed = prepare(lab, witness)
             lab.result["servers_started"] = True
+            lab.run([lab.client, "config", "list", "--json"])
             controls = [
                 ("single_member", f"SELECT ?s WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}", True, 200),
-                ("two_members", f"SELECT ?s WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} GRAPH <{GRAPH}#seeds-ephemeral> {{ ?s ?p ?o }} }}", True, 400),
+                ("two_members", f"SELECT ?s WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} GRAPH <{GRAPH}#seeds-ephemeral> {{ ?s ?p ?o }} }}", True, 200),
                 ("no_authority", f"SELECT ?s WHERE {{ GRAPH <{GRAPH}> {{ ?s ?p ?o }} }}", False, 403),
                 ("unbounded_graph", "SELECT ?g WHERE { GRAPH ?g { ?s ?p ?o } }", True, 400),
             ]
@@ -235,12 +262,17 @@ def main():
                 record["pass"] = record["status"] == 503 and record["body"].get("outcome") == "incomplete-read"
             finally:
                 unavailable.rename(owner)
+            if not all(row["pass"] for row in lab.result["controls"].values()):
+                raise RuntimeError("HTTP controls failed; matrix stopped")
+            creates = []
             for name, url in (("legacy", legacy), ("routed", routed)):
                 result = lab.sd(url, "create", "Lab control", "--workflow-run", "urn:lab:run",
                                 "--step", "control", "--visit", "1", check=False)
                 if result.returncode:
                     raise RuntimeError(f"{name} create failed; matrix stopped")
-            lab.result["status"] = "CREATE_PASS_MATRIX_REMAINS"
+                creates.append(json.loads(result.stdout))
+            matrix(lab, (legacy, routed), creates)
+            lab.result["status"] = "MATRIX_PASS_TIMINGS_REMAIN"
         except Exception as error:
             lab.result["status"] = "BLOCKED"
             lab.result["reason"] = str(error)
@@ -248,12 +280,16 @@ def main():
             lab.close()
             witness.close()
         print(lab.result["status"], lab.result.get("reason", ""))
-        if args.expect_blocked:
-            creates = [record for record in lab.result["commands"] if record["argv"][:1] == ["sd"] and "create" in record["argv"]]
-            reproduced = (len(creates) == 2 and creates[0]["exit"] == 0 and
-                          creates[1]["exit"] == 1 and
-                          "composed read selects 3 graphs; the limit is 2" in creates[1]["stdout"] and
-                          lab.result["controls"]["single_member"]["status"] == 403)
+        if args.expect_comment_gap:
+            checks = lab.result.get("matrix", [])
+            diagnostics = lab.result.get("comment_diagnostics", {})
+            reproduced = (lab.result.get("reason") == "matrix comments: logical results differ"
+                          and all(row["pass"] for row in lab.result["controls"].values())
+                          and len(checks) == 5 and all(row["pass"] for row in checks[:-1])
+                          and checks[-1]["legacy"][0]["text"] == "Lab comment"
+                          and checks[-1]["routed"] == []
+                          and [row["body"].get("count") for row in diagnostics.get("legacy", [])] == [6, 6]
+                          and [row["body"].get("count") for row in diagnostics.get("routed", [])] == [6, 0])
             return 0 if reproduced else 1
         return 0 if lab.result["status"] == "PASS" else 1
 
