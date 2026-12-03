@@ -1,6 +1,15 @@
-# Seeds routed-store lab: ROOT contention still refuses item updates
+# Seeds routed-store lab: exact-main isolation gate passes
 
-The current-main lab repairs the former comment/search gaps, but phase-four
+The [exact-main qualification](main.md) passes the final lab brief at Quipu
+`3a4717b47e68522e03b99540c283001b645e0958`: routed updates succeed 20/20,
+p95 is 5.48 seconds versus legacy 98.37 seconds, and ROOT publication takes
+1.064 times legacy. [Raw evidence](results.json) includes all timings and
+preflight observations. This is a disposable lab result; the earlier blocked
+observations below retain their original source pins.
+
+## Historical pre-fix qualification
+
+The earlier lab repairs the former comment/search gaps, but phase-four
 acceptance remains **BLOCKED**. During a long ROOT publication, all 20 routed
 item updates fail with HTTP 503 `incomplete-read` at the client's old-vocabulary
 check. No production configuration or Seeds/Quipu source is changed.
@@ -11,7 +20,7 @@ check. No production configuration or Seeds/Quipu source is changed.
 - Seeds 0.33.0 source: `e6c9ace61e207f6c29d2e6b150bc92abfe91ced4`
   (the peeled `seeds-ai-v0.33.0` tag), built with `native,shacl`.
 - Quipu build: `--locked --no-default-features --features full`.
-- [Matrix replay](results.json) and [timed run](timed-results.json) retain raw
+- [Matrix replay](matrix-baseline.json) and [timed run](timed-results.json) retain raw
   commands, replies, binary hashes, probe hashes and source pins. Physical
   scratch/binary paths are replaced by `$LAB`/`$BIN`.
 
@@ -82,7 +91,7 @@ scheduled admission window, without changing the server's pause policy.
 just --command python3 docs/probes/seeds-routed-lab/acceptance.py \
   --binaries TARGET/debug --seeds-client SEEDS_TARGET/debug/sd \
   --quipu-sha FULL_QUIPU_SHA --seeds-sha FULL_SEEDS_SHA \
-  --output docs/probes/seeds-routed-lab/results.json
+  --output local-results.json
 just --command python3 -m unittest discover \
   -s docs/probes/seeds-routed-lab -p 'test_*.py'
 just --command python3 docs/probes/seeds-routed-lab/verify_current.py
