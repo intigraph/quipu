@@ -61,7 +61,9 @@ fn assert_no_home_effect(p: &mut Pair, code: &str) {
     let error =
         merge_on_legacy(&p.home.catalog, &mut p.home.legacy, &p.path, &request()).unwrap_err();
     assert_eq!(
-        error.mini_quipu_refusal().map(|r| r.code()),
+        error
+            .mini_quipu_refusal()
+            .map(crate::mini_quipu_refusal::Refusal::code),
         Some(code),
         "{error}"
     );
