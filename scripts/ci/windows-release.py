@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Package the native Windows pair and smoke the extracted release, not target/."""
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -73,10 +74,32 @@ def smoke(archive, name):
             {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {
                 'name': 'quipu_query', 'arguments': {'query': query}}},
         ]
-        result = run([str(binary), 'mcp', '--db', str(db)],
-                     input=''.join(json.dumps(message) + '\n' for message in messages))
-        responses = {message['id']: message for line in result.stdout.splitlines()
-                     if 'id' in (message := json.loads(line))}
+        # Wait for each response before advancing initialization or closing stdin.
+        # Sending EOF with a queued call can cancel that call before its reply.
+        responses = {}
+        with tempfile.TemporaryFile(mode='w+') as log, concurrent.futures.ThreadPoolExecutor() as reader:
+            proc = subprocess.Popen([str(binary), 'mcp', '--db', str(db)],
+                                    cwd=root, env=env, stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=log, text=True)
+            try:
+                for message in messages:
+                    proc.stdin.write(json.dumps(message) + '\n')
+                    proc.stdin.flush()
+                    if 'id' in message:
+                        line = reader.submit(proc.stdout.readline).result(timeout=60)
+                        assert line, 'companion ended without a protocol response'
+                        response = json.loads(line)
+                        assert response['id'] == message['id'], response
+                        responses[response['id']] = response
+                proc.stdin.close()
+                assert proc.wait(timeout=15) == 0
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=15)
+                proc.stdout.close()
+                if not proc.stdin.closed:
+                    proc.stdin.close()
         assert responses[1]['result']['serverInfo']['name'] == 'quipu', responses
         body = responses[2]['result']
         assert not body.get('isError'), body
