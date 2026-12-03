@@ -3435,6 +3435,8 @@ SSE and WebSocket resumes use the same check, including replay from the shared
 ring. They emit one terminal `quipu.error` frame whose data is the same JSON
 refusal; it carries no cursor ID and acknowledges nothing. A migration and its
 restart marker commit atomically, including a migration that writes no facts.
+These boundaries are local to the file's history and are excluded from
+reconstruction shares, whose fresh log epoch requires readers to bootstrap.
 
 ### `GET /entity/{iri}`
 

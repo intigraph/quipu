@@ -245,7 +245,7 @@ impl Hub {
             &ring.boundaries,
             cursor,
             ring.head,
-            graphs.as_ref().map(|g| g.as_slice()),
+            graphs.as_ref().map(<[&str; 1]>::as_slice),
         ) {
             return Serve::Refused(boundary.refusal(all_graphs));
         }
