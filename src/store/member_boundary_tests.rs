@@ -21,7 +21,7 @@ fn write(store: &mut Store, graph: i64, name: &str) -> Result<i64> {
     store.transact_to_graph(&[datum], AT, None, None, graph)
 }
 
-fn stable(page: crate::store::changes::ChangePage) -> Value {
+fn stable(page: &crate::store::changes::ChangePage) -> Value {
     let mut json = page.to_json();
     json.as_object_mut().unwrap().remove("watermark_tx");
     json.as_object_mut().unwrap().remove("watermark_timestamp");
@@ -37,12 +37,12 @@ fn member_boundary_scopes_restart_and_file_epoch() {
     write(&mut store, other, "urn:other").unwrap();
     let old = write(&mut store, graph, "urn:before").unwrap();
     let root = stable(
-        store
+        &store
             .changes_after(0, 100, Capture::NewValues, Some(0))
             .unwrap(),
     );
     let unrelated = stable(
-        store
+        &store
             .changes_after(0, 100, Capture::NewValues, Some(other))
             .unwrap(),
     );
@@ -68,7 +68,7 @@ fn member_boundary_scopes_restart_and_file_epoch() {
     assert_eq!(
         root,
         stable(
-            store
+            &store
                 .changes_after(0, 100, Capture::NewValues, Some(0))
                 .unwrap()
         )
@@ -76,7 +76,7 @@ fn member_boundary_scopes_restart_and_file_epoch() {
     assert_eq!(
         unrelated,
         stable(
-            store
+            &store
                 .changes_after(0, 100, Capture::NewValues, Some(other))
                 .unwrap()
         )

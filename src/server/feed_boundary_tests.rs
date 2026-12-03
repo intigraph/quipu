@@ -60,6 +60,22 @@ async fn pull_and_sse_resume_preserve_the_same_typed_refusal() {
     let pull: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(pull, boundary.refusal(false));
 
+    // A membership catch-up can already have scanned beyond the boundary.
+    // Its delivered cursor must still refuse, in the same read snapshot.
+    let params =
+        serde_json::from_value(json!({"since":boundary.restart_tx, "graph":GRAPH})).unwrap();
+    match feed::changes_get_with_cursor(
+        State(shared.clone()),
+        HeaderMap::new(),
+        Query(params),
+        Some(old),
+    )
+    .await
+    {
+        Ok(_) => panic!("scan hint bypassed the delivered cursor boundary"),
+        Err(error) => assert_eq!(error.member_boundary_refusal().unwrap(), pull),
+    }
+
     let mut headers = HeaderMap::new();
     headers.insert("last-event-id", old.to_string().parse().unwrap());
     let response = changes_stream(
