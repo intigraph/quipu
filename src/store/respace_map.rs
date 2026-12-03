@@ -53,6 +53,7 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("transactions", "timestamp", TermIdKind::None),
     ("transactions", "actor", TermIdKind::None),
     ("transactions", "source", TermIdKind::None),
+    ("transactions", "mini_declarations_digest", TermIdKind::None),
     ("transaction_auth", "tx", TermIdKind::None),
     ("transaction_auth", "principal", TermIdKind::None),
     ("transaction_auth", "credential_id", TermIdKind::None),

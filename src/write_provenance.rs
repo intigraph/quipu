@@ -199,6 +199,8 @@ pub(crate) fn record(conn: &rusqlite::Connection, tx: i64) -> crate::Result<()> 
             ],
         )?;
     }
+    #[cfg(unix)]
+    crate::mini_declaration_binding::record(conn, tx)?;
     Ok(())
 }
 

@@ -418,3 +418,6 @@ pub mod pilot_writer_grant;
 /// Typed native mini lifecycle refusal transport.
 #[cfg(unix)]
 pub mod mini_quipu_refusal;
+
+#[cfg(unix)]
+mod mini_declaration_binding;

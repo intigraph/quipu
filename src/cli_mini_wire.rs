@@ -66,6 +66,9 @@ pub(super) fn classify(error: &quipu::Error) -> Failure {
             MergeRefusal::RemainderPending => 35,
             MergeRefusal::SecondMerge => 36,
             MergeRefusal::DecisionsHashReused => 37,
+            MergeRefusal::DeclarationBindingMissing | MergeRefusal::DeclarationBindingMismatch => {
+                43
+            }
         },
         Refusal::Retire(r) => match r {
             RetireRefusal::NotRegistered | RetireRefusal::AlreadyRetired => 31,

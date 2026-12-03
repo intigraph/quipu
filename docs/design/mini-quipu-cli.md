@@ -335,6 +335,7 @@ the first refusal; never classify an unrecognized error as success.
 | 40 | Current authority/policy/fence refusal other than retirement |
 | 41 | Unmerged local writes on final retirement |
 | 42 | Duplicate name, identity or existing destination |
+| 43 | Declaration binding missing, unsupported or mismatched; re-fork from home |
 | 64 | Invalid argv, cursor range, local configuration or confined path |
 | 65 | Unsupported preview/decision encoding (Q3/Q4) |
 | 66 | Unsupported cross-owner reference pin (Q6) |
