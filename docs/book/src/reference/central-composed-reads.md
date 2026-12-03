@@ -41,8 +41,10 @@ A composed read can overlap a long ROOT publish: it reads ROOT at its last
 committed WAL snapshot and never waits for the uncommitted publish. Routed
 owners are fenced during capture, and the attached ROOT identity, epoch and
 transaction head must match the captured cut. A ROOT commit racing capture,
-a busy routed fence, an exhausted read pool or an unavailable member still
-returns `503 incomplete-read`; no partial or weaker snapshot is returned.
+or temporary pool/fence contention is retried only within the configured
+request deadline, releasing every partial capture before retrying. Exhaustion
+at the deadline or an unavailable member returns `503 incomplete-read`;
+no partial or weaker snapshot is returned.
 
 Absent Accept, `*/*`, and `application/json` keep the central bespoke rows JSON.
 Explicit standard Accept headers use the existing W3C serializers. Standard

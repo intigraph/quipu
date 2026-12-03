@@ -40,9 +40,25 @@ def main():
             def log_message(self, *_):
                 pass
 
+            def do_GET(self):
+                request = urllib.request.Request(upstream + self.path,
+                    headers={key: value for key, value in self.headers.items()
+                             if key.lower() not in ("host", "connection")})
+                try:
+                    response = urllib.request.urlopen(request, timeout=900)
+                except urllib.error.HTTPError as error:
+                    response = error
+                with response:
+                    answer = response.read()
+                    self.send_response(response.status)
+                    self.send_header("Content-Type", response.headers.get("Content-Type", "application/json"))
+                self.send_header("Content-Length", str(len(answer)))
+                self.end_headers()
+                self.wfile.write(answer)
+
             def do_POST(self):
                 payload = self.rfile.read(int(self.headers["Content-Length"]))
-                body = json.loads(payload)
+                body = json.loads(payload) if "application/json" in self.headers.get("Content-Type", "") else {}
                 publication = self.path == "/knot" and "urn:publish:0>" in body.get("turtle", "")
                 if publication:
                     active.set()

@@ -158,7 +158,11 @@ the cut, the attached connection must match the captured ROOT store identity,
 epoch, transaction head and term space. A commit racing these two captures
 refuses; a commit after both snapshots are pinned cannot change their answer.
 This preserves a common committed instant rather than falling back to a vector
-cut. Placement, identity, read-pool and unavailable-owner refusals still apply.
+cut. Placement, identity and unavailable-owner refusals still apply. The central
+HTTP reader retries transient capture/pool contention within its existing
+deadline, dropping all partial captures between attempts. The native strict
+capture primitive still refuses immediately; no retry holds a participant
+fence while waiting for another owner.
 
 Strict is the compatibility target for ordinary composed reads; it must not
 silently fall back to vector mode under contention. A dependency on a hot graph
