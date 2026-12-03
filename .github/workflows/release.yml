@@ -151,6 +151,13 @@ jobs:
       - name: Bound the private pre-1.0 semver exception
         run: python3 scripts/check-semver-policy.py
 
+      # check-release-window.py renders the window with git-cliff (#1449) on EVERY
+      # run, not only release cuts, so install it unconditionally and pinned. The
+      # release-only install above stays for the cut verification.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: git-cliff@2.14.2
+
       - name: Require coverage for nonconventional commits in the release window
         run: python3 scripts/check-release-window.py
 
