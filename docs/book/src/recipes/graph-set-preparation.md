@@ -1,0 +1,110 @@
+# Offline graph-set preparation
+
+`quipu pilot set-prepare` implements the offline, pre-enrollment phase of a
+graph-set migration. It copies **current state**, including exact literal
+identity, valid times and producer source tags. Legacy remains authoritative
+and writable. History stays on legacy; this is not a history migration.
+
+Preparation is the first of four separate operator phases:
+
+1. Prepare a fresh candidate from a consistent legacy snapshot, offline.
+2. Enroll and admit the candidate through the configured ownership witness.
+3. Fence every legacy member, catch up the delta, verify every member and
+   publish one catalog generation.
+4. Retire the old writer through the witness, retaining its readable data.
+
+Only phase 1 is implemented here. Admission, set-wide cutover, witnessed
+retirement and the reverse sequence require further operator tooling. Do not
+publish the planning catalog or use the single-graph reverse/retire verbs to
+complete this set workflow. A route generation is never an ownership epoch.
+
+The routed lab in `docs/probes/seeds-routed-lab/probe.py` creates three fresh,
+independent stores, then adopts and enrolls them. It demonstrates routing; it
+does **not** demonstrate migrating existing legacy data or reversing a cutover.
+
+## Prepare an operator packet
+
+Use a build with `ownership-witness-s3`. Allocate a new, empty candidate file
+and explicitly adopt it with the existing `quipu store adopt --db OWNER`
+command. Allocation may register empty graphs, but the file must contain no
+facts, including historical facts. Do not reuse a serving or enrolled store.
+Keep the candidate outside any active startup configuration.
+
+Write an unpublished graph-set planning catalog using the actual source and
+candidate store IDs and log epochs. Its `sets` entry must list the complete,
+exact membership; its `legacy` participant must pin the actual legacy file.
+Use the normal graph-set catalog format, with no wildcard expansion. Keep
+the catalog a regular file that is not group/other writable. Retain its exact
+bytes: recovery binds their digest, even if a JSON rewrite is equivalent.
+
+```sh
+quipu pilot set-prepare --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --graph urn:example:project
+```
+
+The default is read-only dry run. Selecting any member selects **all** members
+of that physical owner. There is no subset flag. A successful dry run prints
+the source cut, source/destination identities, both actual log epochs, catalog
+digest/revision, route generation, and each member's count and digest. It grants
+no writable admission. Add `--execute` to prepare:
+
+```sh
+quipu pilot set-prepare --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --graph urn:example:project --execute
+```
+
+Execution requires an exclusively held native writer lease on the adopted,
+unenrolled candidate. A durable intent commits **before** any import. The
+intent contains the complete catalog and a sealed current-state payload
+captured from one legacy snapshot. Then all member imports, the equality
+proofs and the `awaiting-admission` marker commit in one SQLite transaction.
+The journal is the `graph_set_prepare` table **inside the candidate**, covered
+by the same SQLite/WAL recovery as its data; there is no independently renamed
+external journal. Receipts include file and WAL identities before and after.
+
+The source is opened read-only. Its graphs, fences, ownership, transaction
+history and accepted writes remain unchanged. Writes accepted after the sealed
+cut are deliberately absent from the candidate until phase 3 catches them up.
+The preparation receipt must never be used as a final cutover receipt.
+
+## Inspect and recover
+
+```sh
+quipu pilot set-status --owner-file candidate.db --graph-set plan.json
+quipu pilot set-recover --owner-file candidate.db --graph-set plan.json
+quipu pilot set-recover --owner-file candidate.db --graph-set plan.json --execute
+```
+
+Status is read-only. It validates the sealed catalog, complete membership,
+payload digests and actual destination file/epoch. In `awaiting-admission`,
+it also re-proves the candidate's current facts against every member digest.
+
+An `intent` status returns the exact recovery command as an argv array when
+`--graph-set` is supplied. Resume imports the original sealed cut, even if
+legacy has advanced or is temporarily unavailable. An interrupted member
+import rolls back the whole set, leaving the durable intent recoverable.
+Repeated recovery after successful preparation proves the same cut and adds
+no facts or transactions. A changed catalog, replaced file, stale epoch,
+partial journal or unexpected candidate writes refuses.
+
+At `awaiting-admission`, `next_command` is null and `next_barrier` explicitly
+names separate witnessed admission. This preparatory release cannot safely
+construct the later set-aware admission command. It never reports migration
+done, and offline recovery refuses after an enrollment marker appears.
+
+Before enrollment, abandon with:
+
+```sh
+quipu pilot set-recover --owner-file candidate.db --graph-set plan.json \
+  --abort --execute
+```
+
+This marks `abandoned` terminally and retains both files and all receipts.
+Without `--execute` it changes nothing. A separate, approved cleanup may remove
+only the new, unadmitted candidate and its sidecars; retain legacy and its
+history. An enrolled candidate requires the witnessed lifecycle rather than
+this offline abort. Never restore an old pathname to roll back accepted writes.
+
+All three verbs use exact flag allow-lists and ignore environment/server
+configuration. They make no witness or server contact. Configured witness
+contact belongs only to the separate admission and retirement phases.

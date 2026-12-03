@@ -1,0 +1,408 @@
+use super::*;
+use crate::{Datum, Op, Value};
+use serde_json::json;
+
+const GRAPHS: [&str; 3] = ["urn:set:a", "urn:set:b", "urn:set:c"];
+const AT: &str = "2026-11-01T00:00:00Z";
+
+struct Lab {
+    dir: tempfile::TempDir,
+    source: Store,
+    owner: Store,
+    catalog: Vec<u8>,
+}
+
+fn write(store: &mut Store, graph: &str, tag: Option<&str>, name: &str, value: Value) {
+    let g = store.graph_create(graph).unwrap();
+    let d = Datum {
+        entity: store.intern(name).unwrap(),
+        attribute: store.intern("urn:set:p").unwrap(),
+        value,
+        valid_from: AT.into(),
+        valid_to: None,
+        op: Op::Assert,
+    };
+    store.transact_to_graph(&[d], AT, None, tag, g).unwrap();
+}
+
+fn lab() -> Lab {
+    let dir = tempfile::tempdir().unwrap();
+    let legacy = dir.path().join("legacy.db");
+    let owner = dir.path().join("owner.db");
+    {
+        let mut s = Store::open(legacy.to_str().unwrap()).unwrap();
+        for graph in GRAPHS {
+            write(
+                &mut s,
+                graph,
+                Some("snapshot:one"),
+                "urn:set:tagged",
+                Value::Lang {
+                    lexical: "Hello@en".into(),
+                    lang: "en".into(),
+                },
+            );
+            write(
+                &mut s,
+                graph,
+                Some("custom-source"),
+                "urn:set:custom",
+                Value::Typed {
+                    lexical: "001".into(),
+                    datatype: "http://www.w3.org/2001/XMLSchema#integer".into(),
+                },
+            );
+            let ref_id = s.intern("urn:set:object").unwrap();
+            write(&mut s, graph, None, "urn:set:untagged", Value::Ref(ref_id));
+        }
+        // Deliberately allocate unrelated dictionary IDs in the destination.
+        let o = Store::open(owner.to_str().unwrap()).unwrap();
+        for i in 0..30 {
+            o.intern(&format!("urn:unrelated:{i}")).unwrap();
+        }
+    }
+    Store::adopt(legacy.to_str().unwrap()).unwrap();
+    Store::adopt(owner.to_str().unwrap()).unwrap();
+    let source = Store::open(legacy.to_str().unwrap()).unwrap();
+    let owner = Store::open(owner.to_str().unwrap()).unwrap();
+    let pin = |s: &Store, graph: &str, file: &str| {
+        json!({"graph":graph,"file_id":file,
+        "store_id":s.store_id().unwrap(),"log_epoch":s.log_epoch().unwrap(),
+        "generation":7,"policy":"test-v1"})
+    };
+    let catalog = serde_json::to_vec(&json!({"version":1,"revision":3,
+        "legacy_store_id":source.store_id().unwrap(),"max_graphs":8,
+        "budget":{"max_owners":1,"queued_per_owner":1,"readers_per_owner":1,
+            "max_queued":1,"max_connections":4},
+        "sets":[{"owner":pin(&owner,GRAPHS[0],"owner"),"graphs":GRAPHS}],
+        "legacy":{"participant":pin(&source,crate::schema::ROOT_GRAPH_IRI,"legacy"),
+            "graphs":[crate::schema::ROOT_GRAPH_IRI]}}))
+    .unwrap();
+    Lab {
+        dir,
+        source,
+        owner,
+        catalog,
+    }
+}
+
+fn plan(lab: &Lab) -> Plan {
+    lab.owner
+        .plan_graph_set_prepare(&lab.source, &lab.catalog, GRAPHS[1])
+        .unwrap()
+}
+
+fn count(store: &Store) -> i64 {
+    store
+        .conn
+        .query_row("SELECT count(*) FROM facts", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn prepares_three_members_losslessly_without_touching_legacy_and_is_idempotent() {
+    let mut l = lab();
+    let before = std::fs::read(l.dir.path().join("legacy.db")).unwrap();
+    let head = l.source.latest_tx_id().unwrap();
+    let p = plan(&l);
+    assert_eq!(
+        p.status.members.len(),
+        3,
+        "selecting one member includes the entire set"
+    );
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+    assert_eq!(count(&l.owner), 0, "planning is read-only");
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    assert_eq!(count(&l.owner), 0, "intent precedes every import");
+    let status = l
+        .owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    assert_eq!(status.phase, Phase::AwaitingAdmission);
+    assert_eq!(status.destination.log_epoch, l.owner.log_epoch().unwrap());
+    assert_eq!(status.route_generation, 7);
+    for member in &status.members {
+        assert_eq!(member.count, 3);
+        let facts = l.owner.export_routed_graph(&member.graph).unwrap();
+        assert_eq!(
+            graph_multiset_sha256(&member.graph, &facts),
+            member.multiset_sha256
+        );
+    }
+    let destination_head = l.owner.latest_tx_id().unwrap();
+    assert_eq!(
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .unwrap(),
+        status
+    );
+    assert_eq!(l.owner.latest_tx_id().unwrap(), destination_head);
+    assert_eq!(l.owner.graph_set_prepare_status().unwrap(), Some(status));
+    assert_eq!(l.source.latest_tx_id().unwrap(), head);
+    assert!(l.source.routed_graphs_fenced().unwrap().is_empty());
+    assert_eq!(
+        std::fs::read(l.dir.path().join("legacy.db")).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn interrupted_import_rolls_back_every_member_then_resumes_the_sealed_cut() {
+    let mut l = lab();
+    let p = plan(&l);
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    // Reopen after the intent edge, as after process death.
+    drop(l.owner);
+    l.owner = Store::open(l.dir.path().join("owner.db").to_str().unwrap()).unwrap();
+    // Legacy is still writable and may move; recovery imports the sealed P1
+    // cut, never quietly relabels a newer cut. P3 must catch this delta up.
+    write(
+        &mut l.source,
+        GRAPHS[0],
+        None,
+        "urn:set:later",
+        Value::Int(99),
+    );
+    l.owner
+        .conn
+        .execute_batch(
+            "CREATE TRIGGER fail_second BEFORE INSERT ON events
+        WHEN NEW.type='graph.created' AND NEW.subject='urn:set:b'
+        BEGIN SELECT RAISE(ABORT,'injected second-member failure'); END;",
+        )
+        .unwrap();
+    assert!(
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .is_err()
+    );
+    assert_eq!(count(&l.owner), 0, "no partial member imports survive");
+    assert_eq!(
+        l.owner.graph_set_prepare_status().unwrap().unwrap().phase,
+        Phase::Intent
+    );
+    l.owner
+        .conn
+        .execute_batch("DROP TRIGGER fail_second")
+        .unwrap();
+    let status = l
+        .owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    assert_eq!(status.members, p.status.members);
+    assert_eq!(status.source_transaction, p.status.source_transaction);
+    assert!(l.source.latest_tx_id().unwrap() > status.source_transaction);
+}
+
+#[test]
+fn partial_catalog_epoch_change_and_corrupted_payload_refuse() {
+    let mut l = lab();
+    let p = plan(&l);
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    let mut partial: serde_json::Value = serde_json::from_slice(&l.catalog).unwrap();
+    partial["sets"][0]["graphs"] = json!([GRAPHS[0], GRAPHS[1]]);
+    assert!(
+        l.owner
+            .recover_graph_set_prepare(&serde_json::to_vec(&partial).unwrap(), false)
+            .is_err()
+    );
+    assert_eq!(count(&l.owner), 0);
+    let epoch = l.owner.log_epoch().unwrap();
+    l.owner.mint_log_epoch("test stale plan").unwrap();
+    assert!(
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .is_err()
+    );
+    l.owner
+        .conn
+        .execute("UPDATE log_epoch SET epoch=?1 WHERE id=1", [epoch])
+        .unwrap();
+    let mut tampered = p;
+    tampered.facts[1].pop();
+    l.owner
+        .conn
+        .execute(
+            "UPDATE graph_set_prepare SET document=?1 WHERE id=1",
+            [serde_json::to_string(&tampered).unwrap()],
+        )
+        .unwrap();
+    assert!(l.owner.graph_set_prepare_status().is_err());
+    assert!(
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .is_err()
+    );
+    assert_eq!(count(&l.owner), 0);
+}
+
+#[test]
+fn abort_is_terminal_and_enrollment_is_an_offline_recovery_barrier() {
+    for complete in [false, true] {
+        let mut l = lab();
+        let p = plan(&l);
+        l.owner.begin_graph_set_prepare(&p).unwrap();
+        if complete {
+            l.owner
+                .recover_graph_set_prepare(&l.catalog, false)
+                .unwrap();
+        }
+        let facts = count(&l.owner);
+        assert_eq!(
+            l.owner
+                .recover_graph_set_prepare(&l.catalog, true)
+                .unwrap()
+                .phase,
+            Phase::Abandoned
+        );
+        assert_eq!(
+            count(&l.owner),
+            facts,
+            "abort retains files and copied data"
+        );
+        assert!(
+            l.owner
+                .recover_graph_set_prepare(&l.catalog, false)
+                .is_err()
+        );
+    }
+    let mut l = lab();
+    l.owner.begin_graph_set_prepare(&plan(&lab())).unwrap_err(); // Different physical file.
+    let p = plan(&l);
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    l.owner
+        .conn
+        .execute_batch("CREATE TABLE ownership_handoff_enrollment(dummy)")
+        .unwrap();
+    for abort in [false, true] {
+        assert!(
+            l.owner
+                .recover_graph_set_prepare(&l.catalog, abort)
+                .is_err()
+        );
+    }
+    assert_eq!(count(&l.owner), 0);
+    assert_eq!(l.source.export_routed_graph(GRAPHS[0]).unwrap().len(), 3);
+}
+
+#[test]
+fn competing_writer_nested_transaction_and_partial_journal_refuse() {
+    let mut l = lab();
+    let p = plan(&l);
+    let path = l.dir.path().join("owner.db");
+    let other = Store::open(path.to_str().unwrap()).unwrap();
+    assert!(l.owner.begin_graph_set_prepare(&p).is_err());
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+    drop(other);
+    drop(l.owner);
+    l.owner = Store::open(path.to_str().unwrap()).unwrap();
+    l.owner
+        .conn
+        .execute_batch("SAVEPOINT outer_caller")
+        .unwrap();
+    assert!(l.owner.begin_graph_set_prepare(&p).is_err());
+    l.owner
+        .conn
+        .execute_batch("ROLLBACK TO outer_caller; RELEASE outer_caller")
+        .unwrap();
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    let mut partial = p;
+    partial.status.members.pop();
+    partial.facts.pop();
+    l.owner
+        .conn
+        .execute(
+            "UPDATE graph_set_prepare SET document=?1 WHERE id=1",
+            [serde_json::to_string(&partial).unwrap()],
+        )
+        .unwrap();
+    assert!(l.owner.graph_set_prepare_status().is_err());
+    assert!(
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .is_err()
+    );
+    assert_eq!(count(&l.owner), 0);
+}
+
+#[test]
+fn typed_values_and_overlapping_producer_claims_keep_the_same_multiset() {
+    let mut l = lab();
+    let values = [
+        Value::Str("001@en".into()),
+        Value::Bytes(vec![0, 255]),
+        Value::Int(i64::MIN),
+        Value::Float(-0.0),
+        Value::Bool(true),
+        Value::Triple(Box::new(
+            crate::rdf_triple::TripleValue::new(
+                "urn:triple:s".into(),
+                "urn:triple:p".into(),
+                crate::rdf_triple::TripleObject::Iri {
+                    iri: "urn:triple:o".into(),
+                },
+            )
+            .unwrap(),
+        )),
+    ];
+    for (i, value) in values.into_iter().enumerate() {
+        write(
+            &mut l.source,
+            GRAPHS[0],
+            None,
+            &format!("urn:typed:{i}"),
+            value,
+        );
+    }
+    for source in ["snapshot:alpha", "snapshot:beta"] {
+        write(
+            &mut l.source,
+            GRAPHS[0],
+            Some(source),
+            "urn:overlap",
+            Value::Str("same".into()),
+        );
+    }
+    let p = plan(&l);
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    let status = l
+        .owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    for m in status.members {
+        assert_eq!(
+            graph_multiset_sha256(&m.graph, &l.owner.export_routed_graph(&m.graph).unwrap()),
+            graph_multiset_sha256(&m.graph, &l.source.export_routed_graph(&m.graph).unwrap())
+        );
+    }
+}
+
+#[test]
+fn pins_and_completed_equality_are_reverified() {
+    let mut l = lab();
+    let mut wrong: serde_json::Value = serde_json::from_slice(&l.catalog).unwrap();
+    wrong["sets"][0]["owner"]["log_epoch"] = json!("stale-epoch");
+    assert!(
+        l.owner
+            .plan_graph_set_prepare(&l.source, &serde_json::to_vec(&wrong).unwrap(), GRAPHS[0])
+            .is_err()
+    );
+    let p = plan(&l);
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    l.owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    write(
+        &mut l.owner,
+        GRAPHS[0],
+        None,
+        "urn:set:unexpected",
+        Value::Int(1),
+    );
+    assert!(l.owner.graph_set_prepare_status().is_err());
+    assert!(
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .is_err()
+    );
+}
