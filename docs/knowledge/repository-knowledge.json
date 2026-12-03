@@ -128,7 +128,7 @@
       "source": "src/config.rs",
       "subject": "http://aegis.gastown.local/ontology/code/quipu/src%2Fconfig.rs",
       "summary": "Configuration gives command flags precedence over project TOML, global TOML and built-in defaults.",
-      "source_sha256": "8f49650fecd892b1081b6af17ce597e25b9e3e3e9eefeb47b52567130a0821ef",
+      "source_sha256": "501e43ae5c2e2b8ea5699c434e7eb8e5aee9fec89e2eadd55b96df2a070738a8",
       "properties": {
         "interfaceKind": "config",
         "publicName": "QuipuConfig and TOML resolution"

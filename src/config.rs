@@ -783,6 +783,11 @@ pub struct ServerConfig {
     /// writes, preserving today's LAN-trusted behaviour.
     pub auth_token: Option<String>,
 
+    /// Opt-in authentication for ordinary reads; open preserves legacy behavior.
+    pub read_auth: crate::http_auth::ReadAuth,
+    /// Exact GET/HEAD liveness paths exempt from read authentication.
+    pub read_auth_exempt_paths: Vec<String>,
+
     /// Explicitly require an enrolled session key for HTTP requests.
     pub session_keys: crate::http_auth::SessionKeyPolicy,
 
@@ -922,6 +927,8 @@ impl Default for ServerConfig {
             enabled: false,
             bind: "127.0.0.1:3030".to_string(),
             auth_token: None,
+            read_auth: crate::http_auth::ReadAuth::Open,
+            read_auth_exempt_paths: vec!["/health".into(), "/version".into()],
             session_keys: crate::http_auth::SessionKeyPolicy::default(),
             crew_credentials_file: None,
             scoped_writer_credentials_file: None,

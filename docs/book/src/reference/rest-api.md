@@ -165,6 +165,30 @@ GET/HEAD paths. Other paths, wildcards and duplicates fail startup validation.
 Strict mode refuses OPTIONS outside CORS, requiring a same-origin client or an
 authenticated broker. This option is default OFF and performs no enrollment.
 
+### Require credentials for reads
+
+To keep a writable store private, opt in to bearer checks on reads:
+
+```toml
+[quipu.server]
+read_auth = "bearer" # default: "open"
+# Provision auth_token or crew_credentials_file through your credential system.
+read_auth_exempt_paths = ["/health", "/version"] # default; [] protects both
+```
+
+Anonymous reads and another store's bearer receive the existing JSON HTTP 401
+refusal. The current bearer, an unexpired previous bearer, or a registered named
+credential authenticates reads, including `/query` with a `tx` pin, `/watermark`,
+`/validate`, `/stats`, search, and entity reads. Write authorization is unchanged.
+A read-only server can also serve authenticated reads. Signed reads additionally
+need an accepted bearer when this profile is enabled; strict session-key policy
+continues to apply independently.
+
+Exemptions accept only unique exact `/health` and `/version` paths, for GET/HEAD
+only. CORS OPTIONS preflight bypasses the read bearer check. Invalid paths,
+duplicates, a missing credential authority, or combining this profile with
+scoped reads, a replica, or a relay refuse startup and `--check-config`.
+
 ### Provision a client credential
 
 The server administrator issues credentials through the deployment's approved
