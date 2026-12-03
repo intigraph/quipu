@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+pub mod capture_contention;
+
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {

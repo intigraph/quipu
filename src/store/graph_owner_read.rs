@@ -113,12 +113,9 @@ impl Owner {
             // write. The checkout must verify it captured the same committed
             // ROOT head; routed owners remain fenced throughout both captures.
             if !cut || owner.route.graph != crate::schema::ROOT_GRAPH_IRI {
-                writers.push(
-                    owner
-                        .writer
-                        .fence()
-                        .ok_or_else(|| refused("strict participant commit fence occupied"))?,
-                );
+                writers.push(owner.writer.fence().ok_or_else(|| {
+                    Error::PolicyDenied(crate::error::capture_contention::COMMIT_FENCE.into())
+                })?);
             }
             owner.placement.verify()?;
         }
@@ -128,7 +125,9 @@ impl Owner {
             let start = owner.next_reader.fetch_add(1, Ordering::Relaxed) % owner.readers.len();
             let reader = (0..owner.readers.len())
                 .find_map(|offset| owner.readers[(start + offset) % owner.readers.len()].try_lock())
-                .ok_or_else(|| refused("strict participant read pool occupied"))?;
+                .ok_or_else(|| {
+                    Error::PolicyDenied(crate::error::capture_contention::READ_POOL.into())
+                })?;
             readers.push(reader);
         }
 

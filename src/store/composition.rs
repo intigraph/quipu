@@ -166,7 +166,11 @@ impl CompositionPool {
                     state.open += 1;
                     None
                 }
-                None => return Err(refused("composition connection pool occupied")),
+                None => {
+                    return Err(Error::PolicyDenied(
+                        crate::error::capture_contention::COMPOSITION_POOL.into(),
+                    ));
+                }
             }
         };
         let conn = match reused {

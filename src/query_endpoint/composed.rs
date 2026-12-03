@@ -235,7 +235,7 @@ pub(crate) async fn answer(
                     })?;
                 Ok(output)
             });
-            if result.as_ref().err().is_some_and(transient_capture) && Instant::now() < deadline {
+            if result.as_ref().err().is_some_and(quipu::error::capture_contention::is_transient) && Instant::now() < deadline {
                 // Every failed capture released its partial fences, snapshots
                 // and reservation. Never wait while retaining another owner.
                 std::thread::sleep(Duration::from_millis(5));
@@ -282,22 +282,6 @@ pub(crate) async fn answer(
             .into_response())
     })
     .await
-}
-
-// Retry resource contention only. Missing/foreign owners, undecided publication,
-// authorization and query failures keep their original refusal.
-fn transient_capture(error: &quipu::Error) -> bool {
-    let quipu::Error::PolicyDenied(message) = error else {
-        return false;
-    };
-    [
-        "strict participant commit fence occupied",
-        "strict participant read pool occupied",
-        "composition connection pool occupied",
-        "legacy committed cut changed during capture",
-    ]
-    .iter()
-    .any(|reason| message.ends_with(reason))
 }
 
 fn unavailable_response() -> axum::response::Response {

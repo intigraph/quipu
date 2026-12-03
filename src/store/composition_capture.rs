@@ -17,7 +17,9 @@ impl Checkout {
             || store.latest_tx_id()? != root.local_tx
             || store.local_term_space()? != root.store.local_term_space()?
         {
-            return Err(refused("legacy committed cut changed during capture"));
+            return Err(Error::PolicyDenied(
+                crate::error::capture_contention::ROOT_CUT.into(),
+            ));
         }
         Ok(())
     }
