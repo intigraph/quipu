@@ -1,9 +1,13 @@
 # Embeddings and Semantic Search
 
 Fresh CLI and server stores support keyword search without a model. The default
-`[quipu.search] mode = "auto"` selects keyword search until a provider is
-configured, then semantic search. A supplied query embedding also selects
-semantic search. Explicit modes never fall back. `quipu doctor search` reports
+`[quipu.search] mode = "auto"` selects hybrid search for text queries when an
+embedding provider or query embedding is available and the enabled keyword index
+is complete. This includes lexical matches that have no vector, without requiring
+a ranking override. With hybrid disabled or the keyword index unavailable, auto
+uses semantic search when embeddings are available, and keyword otherwise.
+Embedding-only requests use semantic search. Explicit modes never fall back.
+`quipu doctor search` reports
 provider readiness, keyword index completion, and remediation. Existing stores
 need explicit `[quipu.search] keyword = true` opt-in and bounded keyword backfill
 before keyword search can return results. Opening an existing unindexed store
