@@ -94,6 +94,7 @@
 - [Incident Correlation](recipes/incident-correlation.md)
 - [Knowledge Ingestion](recipes/knowledge-ingestion.md)
 - [Bulk Loads & Migrations](recipes/bulk-loads.md)
+- [Offline Graph-set Preparation](recipes/graph-set-preparation.md)
 - [Coherent RDF Chunks](recipes/asof-rdf-chunks.md)
 
 # Benchmarks
