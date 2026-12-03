@@ -87,11 +87,25 @@ onmessage = async (e) => {
       case "validatePack": {
         need();
         if (!loadedPack) throw Error("No original pack to validate");
-        const load = Explorer.loadPendantWithProgress ?? Explorer.loadPendant ?? Explorer.loadQpack;
-        const checked = load.call(Explorer, new Uint8Array(loadedPack.bytes), loadedPack.source,
-          new Date().toISOString(), text => postMessage({ type: "quipu:load-progress", ...JSON.parse(text) }));
-        try { return postMessage({ id, ok: true, result: JSON.parse(checked.loadReport()) }); }
-        finally { checked.free(); }
+        // Full receiving needs its own Wasm memory: keeping the live store and
+        // a second large receiver in one instance can trap. A temporary worker
+        // also preserves local edits and releases the validation memory in full.
+        const validator = new Worker(new URL("./validate-pack.js", import.meta.url), { type: "module" });
+        try {
+          const result = await new Promise((resolve, reject) => {
+            validator.onmessage = ({ data }) => {
+              if (data.type === "quipu:load-progress") return postMessage(data);
+              if (data.ok) resolve(data.result);
+              else reject(new Error(data.error));
+            };
+            validator.onerror = event => { event.preventDefault(); reject(new Error(event.message)); };
+            validator.onmessageerror = () => reject(new Error("Cannot read pack validation response"));
+            // Clone, rather than transfer, the original bytes: retries and
+            // subsequent validation must still have the original pack.
+            validator.postMessage(loadedPack);
+          });
+          return postMessage({ id, ok: true, result });
+        } finally { validator.terminate(); }
       }
 
       case "capabilities":
