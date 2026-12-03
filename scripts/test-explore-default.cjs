@@ -13,6 +13,9 @@ const server = http.createServer((request, response) => {
     const file = path.resolve(site, "." + name);
     if (!file.startsWith(site + path.sep)) throw Error("outside site");
     let bytes = fs.readFileSync(file);
+    if (mode === "validator" && name.endsWith("validate-pack.js")) {
+      bytes = Buffer.from(bytes.toString().replace("./pkg/quipu_wasm_explorer.js", "./missing-engine.js"));
+    }
     if (name.endsWith("default-store.db.gz")) snapshotFetches++;
     const damaged = { pack: "repository.pendant.tar.gz", snapshot: "default-store.db.gz",
       engine: "quipu_wasm_explorer_bg.wasm" }[mode];
@@ -107,11 +110,33 @@ const server = http.createServer((request, response) => {
     await page.reload();
     const recovered = await ready(page);
     check("damaged cache refetches pinned bytes", !recovered.receiving.cached && snapshotFetches === 2);
+    const liveSubject = await page.evaluate(async () => {
+      const subject = (await window.quipu.query("SELECT (STR(?s) AS ?subject) WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?label } LIMIT 1")).rows[0].subject;
+      await window.quipu.set(subject, "http://www.w3.org/2000/01/rdf-schema#label", { str: "validation-keeps-live-edit" });
+      return subject;
+    });
+    mode = "validator";
+    const refused = await page.evaluate(async () => {
+      try { await window.quipu.validatePack(); return false; }
+      catch { return true; }
+    });
+    check("validator startup failure returns an error", refused);
+    check("failed validation leaves the live store queryable", await page.evaluate(async () =>
+      (await window.quipu.query("SELECT ?s WHERE { ?s ?p ?o } LIMIT 1")).rows.length === 1));
+    mode = "normal";
     await page.locator("#pack-provenance").evaluate(node => { node.open = true; });
     await page.locator("#validate-pack").click();
     await page.waitForFunction(() => !document.querySelector("#validate-pack").disabled, null, { timeout: 240000 });
-    check("explicit Validate pack completes full native checks", (await page.locator("#pack-validation-result").innerText()).includes("original pack")
-      && !(await page.locator("#pack-validation-result").innerText()).includes("Validation failed"));
+    const validationText = await page.locator("#pack-validation-result").innerText();
+    check(`explicit Validate pack completes full native checks: ${validationText}`,
+      validationText.includes("original pack") && !validationText.includes("Validation failed"));
+    const repeated = await page.evaluate(() => window.quipu.validatePack());
+    check("repeat validation performs native receiving", repeated.shacl_compiled
+      && repeated.import.promotion.eligible && repeated.promotion.outcome === "promoted");
+    check("validation preserves the live graph and local edits", await page.evaluate(async subject => {
+      const result = await window.quipu.query('SELECT (STR(?s) AS ?subject) WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#label> "validation-keeps-live-edit" }');
+      return result.rows.some(row => row.subject === subject);
+    }, liveSubject));
     // A selected file with the default's display name still takes full receiving.
     await page.locator("#file-input").setInputFiles({ name: "this site's copy of the latest release pack",
       mimeType: "application/gzip", buffer: fs.readFileSync(path.join(site, "repository.pendant.tar.gz")) });
