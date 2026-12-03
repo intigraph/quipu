@@ -11,6 +11,9 @@ use super::*;
 use crate::transaction_auth::{AttestationSlot, Identity, with_identity};
 use crate::write_provenance::{RequestProvenance, scoped};
 
+#[path = "mini_quipu_declaration_binding_tests.rs"]
+mod binding;
+
 const WRITER: [Option<&str>; 5] = [
     Some("mini-writer"),
     Some("claude"),
