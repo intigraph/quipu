@@ -10,6 +10,8 @@ pub(crate) struct GraphScope {
 
 #[cfg(test)]
 mod default_tests;
+#[cfg(test)]
+mod membership_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod migration_tests;
 #[cfg(test)]
@@ -191,9 +193,23 @@ impl GraphScope {
     }
 
     fn has_fact(store: &Store, entity: i64, graph: i64, at: Option<&str>) -> Result<bool> {
-        Ok(store.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g=?2 AND op=1 AND ((?3 IS NULL AND valid_to IS NULL) OR (?3 IS NOT NULL AND valid_from<=?3 AND (valid_to IS NULL OR valid_to>?3))))",
-            rusqlite::params![entity, graph, at], |r| r.get(0))?)
+        // Keep current visibility literal so SQLite can use idx_current_gea.
+        // A parameterized current/as-of OR hides the partial-index predicate
+        // and visits every historical row, even for ordinary current search.
+        let sql = if at.is_some() {
+            "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g=?2 AND op=1 AND valid_from<=?3 AND (valid_to IS NULL OR valid_to>?3))"
+        } else {
+            "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g=?2 AND op=1 AND valid_to IS NULL)"
+        };
+        Ok(if let Some(at) = at {
+            store
+                .conn
+                .query_row(sql, rusqlite::params![entity, graph, at], |r| r.get(0))?
+        } else {
+            store
+                .conn
+                .query_row(sql, rusqlite::params![entity, graph], |r| r.get(0))?
+        })
     }
 
     pub fn entities(
@@ -203,8 +219,19 @@ impl GraphScope {
     ) -> Result<std::collections::HashSet<i64>> {
         let mut out = std::collections::HashSet::new();
         for id in &self.ids {
-            let mut stmt = store.conn.prepare("SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND ((?2 IS NULL AND valid_to IS NULL) OR (?2 IS NOT NULL AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2)))")?;
-            for entity in stmt.query_map(rusqlite::params![id, at], |r| r.get::<_, i64>(0))? {
+            let sql = if at.is_some() {
+                "SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2)"
+            } else {
+                "SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND valid_to IS NULL"
+            };
+            let mut stmt = store.conn.prepare(sql)?;
+            let read = |r: &rusqlite::Row<'_>| r.get::<_, i64>(0);
+            let rows = if let Some(at) = at {
+                stmt.query_map(rusqlite::params![id, at], read)?
+            } else {
+                stmt.query_map(rusqlite::params![id], read)?
+            };
+            for entity in rows {
                 out.insert(entity?);
             }
         }
