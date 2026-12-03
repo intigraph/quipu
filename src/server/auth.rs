@@ -117,7 +117,8 @@ pub(super) fn bearer_policy(
                 auth_policy.with_named(registry)
             }
             Err(_)
-                if config.scoped_reads.is_some()
+                if config.read_auth == quipu::http_auth::ReadAuth::Bearer
+                    || config.scoped_reads.is_some()
                     || config.scoped_writer_credentials_file.is_some()
                     || config.attest_gateway_credentials_file.is_some() =>
             {
@@ -136,6 +137,10 @@ pub(super) fn bearer_policy(
             }
         },
     };
+    let auth_policy = auth_policy.with_read_auth(config).unwrap_or_else(|reason| {
+        eprintln!("error: {reason}; refusing startup");
+        std::process::exit(2);
+    });
     let auth_policy = replication_policy(config, auth_policy).unwrap_or_else(|reason| {
         eprintln!("error: {reason}; refusing startup");
         std::process::exit(2);

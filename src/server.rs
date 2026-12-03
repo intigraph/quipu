@@ -153,6 +153,9 @@ async fn main() {
 
     let config = base::load_config(&args);
     scoped_reads::validate(&config, &args);
+    if config.server.read_auth == quipu::http_auth::ReadAuth::Bearer {
+        let _ = auth::bearer_policy(&config.server);
+    }
     let memory_allocation = process_pool::startup_allocation(&config, &args);
 
     let db_path = config.store_path.to_string_lossy().to_string();

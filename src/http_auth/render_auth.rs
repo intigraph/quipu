@@ -56,6 +56,12 @@ pub fn authorize_http_bearers(
         };
     }
     let write = is_write_request(path, method);
+    if !write && policy.read_is_exempt(path, method) {
+        return Authorization {
+            decision: AccessDecision::Allow,
+            generation: Some(AuthGeneration::NotRequired),
+        };
+    }
     let protected_read = matches!(path, "/render" | "/graph/writer-instance");
     let authorization = authorize_bearers(
         write || protected_read || requires_read_identity(path),
@@ -75,7 +81,8 @@ pub fn authorize_http_bearers(
     // layer does not know is deferred to that route instead of refused here,
     // with no identity attached, so a read credential never has to be entered
     // in a server-wide registry. Without a bearer the refusal stands.
-    if authorization.decision == AccessDecision::Unauthorized
+    if !policy.read_requires_credential
+        && authorization.decision == AccessDecision::Unauthorized
         && method == "POST"
         && matches!(path, "/owner/query" | "/graph-sets/query")
         && auth_header.and_then(super::parse_bearer).is_some()

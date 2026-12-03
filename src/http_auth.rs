@@ -9,6 +9,8 @@ mod attest_gateway;
 pub use attest_gateway::AttestGatewayOperation;
 #[cfg(test)]
 mod attest_gateway_tests;
+mod read_auth;
+pub use read_auth::ReadAuth;
 mod render_auth;
 pub use render_auth::authorize_http_bearers;
 
@@ -360,6 +362,9 @@ pub struct Authorization {
 /// credential into a permanent second key.
 #[derive(Clone)]
 pub struct BearerPolicy {
+    /// Whether ordinary reads require a store credential.
+    pub read_requires_credential: bool,
+    read_auth_exempt_paths: Vec<String>,
     current: Option<String>,
     previous: Option<ExpiringBearer>,
     named: crate::crew_credentials::CredentialRegistry,
@@ -412,6 +417,8 @@ impl BearerPolicy {
             }),
         };
         Ok(Self {
+            read_requires_credential: false,
+            read_auth_exempt_paths: Vec::new(),
             current,
             previous,
             named: crate::crew_credentials::CredentialRegistry::default(),
@@ -560,19 +567,20 @@ pub fn authorize_bearers(
             generation: (!is_write || !read_only).then_some(AuthGeneration::Named),
         };
     }
-    if !is_write {
+    if !is_write && !policy.read_requires_credential {
         return Authorization {
             decision: AccessDecision::Allow,
             generation: Some(AuthGeneration::NotRequired),
         };
     }
-    if read_only {
+    if is_write && read_only {
         return Authorization {
             decision: AccessDecision::ReadOnly,
             generation: None,
         };
     }
-    let Some(current) = policy.current.as_deref() else {
+    let current = policy.current.as_deref();
+    if current.is_none() && (is_write || !policy.read_requires_credential) {
         return Authorization {
             decision: AccessDecision::Allow,
             generation: Some(if policy.named_principal(auth_header).is_some() {
@@ -581,9 +589,12 @@ pub fn authorize_bearers(
                 AuthGeneration::OpenWrite
             }),
         };
-    };
+    }
     let presented = auth_header.and_then(parse_bearer);
-    if presented.is_some_and(|token| constant_time_eq(token.as_bytes(), current.as_bytes())) {
+    if presented
+        .zip(current)
+        .is_some_and(|(token, current)| constant_time_eq(token.as_bytes(), current.as_bytes()))
+    {
         return Authorization {
             decision: AccessDecision::Allow,
             generation: Some(AuthGeneration::Current),
