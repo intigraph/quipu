@@ -12,6 +12,13 @@ pub enum ReadAuth {
     Bearer,
 }
 
+/// Constant-time comparison of a presented bearer with the configured one.
+pub(super) fn bearer_matches(presented: Option<&str>, current: Option<&str>) -> bool {
+    presented
+        .zip(current)
+        .is_some_and(|(p, c)| super::constant_time_eq(p.as_bytes(), c.as_bytes()))
+}
+
 impl BearerPolicy {
     /// Validate and install the default-off read credential policy.
     pub fn with_read_auth(

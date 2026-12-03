@@ -591,10 +591,7 @@ pub fn authorize_bearers(
         };
     }
     let presented = auth_header.and_then(parse_bearer);
-    if presented
-        .zip(current)
-        .is_some_and(|(token, current)| constant_time_eq(token.as_bytes(), current.as_bytes()))
-    {
+    if read_auth::bearer_matches(presented, current) {
         return Authorization {
             decision: AccessDecision::Allow,
             generation: Some(AuthGeneration::Current),

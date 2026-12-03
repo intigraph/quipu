@@ -52,7 +52,7 @@ struct Input {
     graphs: Option<BTreeSet<String>>,
 }
 
-/// Fail startup before opening a source or starting background work.
+/// Fail startup before opening a source or starting background work (scoped reads, read auth).
 pub(super) fn validate(config: &quipu::QuipuConfig, args: &[String]) {
     if let Some(profile) = &config.server.scoped_reads
         && (profile
@@ -63,6 +63,10 @@ pub(super) fn validate(config: &quipu::QuipuConfig, args: &[String]) {
     {
         eprintln!("invalid scoped read profile; refusing startup");
         std::process::exit(2);
+    }
+    // read_auth = "bearer" is checked here too, so a bad profile refuses before any work starts.
+    if config.server.read_auth == quipu::http_auth::ReadAuth::Bearer {
+        let _ = super::auth::bearer_policy(&config.server);
     }
 }
 
