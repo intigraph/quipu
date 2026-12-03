@@ -28,6 +28,7 @@ pub mod graph_owner;
 pub mod graph_router;
 /// Durable, native receiver completion evidence; no replay API.
 pub mod knot_completion;
+pub mod member_boundary;
 mod ownership;
 mod ownership_fence;
 #[cfg(not(target_arch = "wasm32"))]

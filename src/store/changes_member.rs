@@ -215,6 +215,20 @@ impl Store {
         scope: &TermScope,
         member: &MemberCondition,
     ) -> Result<ChangePage> {
+        self.with_change_snapshot(|store| {
+            store.changes_after_member_snapshot(since_tx, max_txs, capture, graph, scope, member)
+        })
+    }
+
+    fn changes_after_member_snapshot(
+        &self,
+        since_tx: i64,
+        max_txs: usize,
+        capture: Capture,
+        graph: Option<i64>,
+        scope: &TermScope,
+        member: &MemberCondition,
+    ) -> Result<ChangePage> {
         let (watermark_tx, watermark_timestamp) = self.latest_transaction()?;
         let sql = if scope.is_unscoped() {
             page_sql(graph.is_some()).to_string()
@@ -276,6 +290,16 @@ impl Store {
                 }
             }
         }
+        let through = if graph.is_some() || kept < max_txs && walked < MEMBER_WALK_TXS {
+            watermark_tx
+        } else {
+            cursor
+        };
+        self.check_member_migration_boundary(
+            since_tx,
+            through,
+            graph.as_ref().map(std::slice::from_ref),
+        )?;
         Ok(ChangePage {
             records,
             since: since_tx,

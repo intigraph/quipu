@@ -5,6 +5,12 @@ pub mod capture_contention;
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// A graph's migration invalidated the requested change interval.
+    #[error("member_migration_boundary: graph {} requires restart at {}", boundary.graph, boundary.restart_tx)]
+    MemberMigrationBoundary {
+        boundary: crate::store::member_boundary::MemberMigrationBoundary,
+        all_graphs: bool,
+    },
     /// A native mini lifecycle refusal, retaining its typed reason for adapters.
     #[cfg(unix)]
     #[error("{message}")]
