@@ -1669,10 +1669,11 @@ Automatic keyword responses include `search_mode: "keyword"` and
 Select one registered graph with `graph: "<IRI>"`, several with
 `graphs: ["<IRI>", "<IRI>"]`, or ROOT plus all named graphs with
 `all_graphs: true` (also `graph: "all"`). New stores default to ROOT plus all
-registered named graphs, minus `[quipu.search] exclude_graphs`. Existing stores
-retain ROOT until explicitly broadened with `default_graph_scope = "all"`.
-An unset configuration uses the persisted store default; read-only legacy
-stores resolve to ROOT without a schema write. The response coverage reports
+registered named graphs, minus `[quipu.search] exclude_graphs`. Parallel search
+also broadens legacy stores to ALL without a schema write. With `parallel = false`,
+legacy stores retain their persisted ROOT default. The response coverage reports
+the unchanged ROOT default for an unmigrated, read-only legacy schema; its writer
+must first perform the normal graph-registry migration. Coverage also reports
 the resolved `default` and its `default_source`. An explicit configuration
 overrides the stored choice. Set `default_graph_scope = "root"`, or pass
 `graph: "urn:quipu:graph:root"` for one ROOT search. Selectors
@@ -1697,6 +1698,46 @@ including ROOT entities without vectors. Roll back exposure by setting `default_
 `named_graphs`; retain this binary's ROOT exclusion while named vectors exist.
 Reverting to a pre-scope binary after backfill can expose those vectors in
 unscoped search.
+
+#### Parallel graph search
+
+Ordinary file-backed SQLite searches run one independent read-only search per
+selected graph. Registered attachments are searched in their own database files.
+REST `/search` and native MCP `quipu_search` share this path; clients using
+`/search` receive the same ranked results and coverage.
+
+```toml
+[quipu.search]
+parallel = true             # default; false restores serial union search
+shard_timeout_ms = 750       # positive shared shard deadline, including preparation
+max_search_shards = 16       # 1..64; per search handle
+exclude_graphs = []          # applies even to explicit graph selectors
+```
+
+Coverage adds `search_scope.execution = "parallel-graphs/v1"`, `partial`, and
+`shards`: each entry names its `graph`, `store` alias, and `status` (`complete`,
+`timeout`, `busy`, `capacity`, `unavailable`, or `error`). A slow or unavailable
+shard produces an HTTP 200 partial answer with healthy shards' results rather
+than a global 408. Missing results under partial coverage do not establish
+absence. Admission and embedding work before shard execution still obey the
+server request budget. A subsequent request never queues behind an unfinished
+worker on the same shard reader; it reports `busy` instead.
+
+Within each shard, existing keyword, semantic and hybrid ranking applies.
+Automatic text search uses hybrid fusion when that shard has a ready keyword
+index and a query embedding. A graph without vectors can therefore contribute
+keyword hits. The query is embedded once and shared across shards.
+Across shards, reciprocal rank fusion deduplicates full entity IRIs. Normalized
+shard scores break rank ties; final ties sort by IRI. Hits carry a `provenance`
+array with graph/store, original score, local rank and normalized score. The
+merged `score` is an RRF score; raw `similarity` remains cosine evidence.
+Context admission uses the underlying evidence after merging, and reports
+`context.coverage_partial`. Shard coverage retains backend readiness metadata.
+
+In-memory stores, external vector backends, anchored search and structured
+search retain their existing execution contracts. Fan-out does not migrate
+facts or write to attached databases. Moving directives into their own graph
+uses the existing governed storage and mini-store merge paths.
 
 A local `named_search_entities` origin cache is created when named vectors are
 prepared. It retains their exclusion from ROOT even if the named facts are

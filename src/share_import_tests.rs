@@ -72,6 +72,7 @@ mod tests {
                     [receiver_policy],
                 )
                 .unwrap();
+            receiver.search_config_mut().parallel = false;
             import_share(&mut receiver, &incoming, TS, None).unwrap();
             assert!(
                 receiver

@@ -12,13 +12,14 @@ fn legacy_file() -> (tempfile::TempDir, std::path::PathBuf) {
 }
 
 #[test]
-fn legacy_store_without_scope_keeps_root_compatibility() {
+fn legacy_store_broadens_by_default_and_parallel_rollback_keeps_root() {
     let (_dir, path) = legacy_file();
     Store::adopt(path.to_str().unwrap()).unwrap();
-    let store = Store::open(path.to_str().unwrap()).unwrap();
+    let mut store = Store::open(path.to_str().unwrap()).unwrap();
     store.graph_create("urn:legacy:named").unwrap();
-    // The actual old schema, not a freshly-created candidate store, preserves
-    // its former semantic default until an operator explicitly broadens it.
+    assert_eq!(GraphScope::parse(&store, &json!({})).unwrap().ids.len(), 2);
+    store.search_config_mut().parallel = false;
+    // Disabling fan-out restores the persisted legacy default without DDL.
     let scope = GraphScope::parse(&store, &json!({})).unwrap();
     assert_eq!(scope.ids, vec![0]);
 }
@@ -70,7 +71,7 @@ fn full_backup_and_restore_preserve_both_store_defaults() {
 #[test]
 fn same_unversioned_configuration_uses_store_intent_not_file_age() {
     let config: crate::config::SearchConfig =
-        toml::from_str("named_graphs=false\nrequest_timeout_ms=10000").unwrap();
+        toml::from_str("parallel=false\nnamed_graphs=false\nrequest_timeout_ms=10000").unwrap();
     assert!(config.default_graph_scope.is_none());
     let mut fresh = Store::open_in_memory().unwrap();
     fresh.graph_create("urn:fresh:named").unwrap();
@@ -171,7 +172,7 @@ fn reopening_preserves_both_default_and_identity_without_changing_facts() {
                 .unwrap()
                 .ids
                 .len(),
-            if legacy { 1 } else { 2 }
+            2
         );
         drop(store);
         drop(dir);

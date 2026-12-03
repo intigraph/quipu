@@ -102,7 +102,14 @@ impl Store {
             Some(_) => Err(Error::InvalidValue(
                 "search.default_graph_scope must be all or root".into(),
             )),
-            None => read_policy(&self.conn),
+            None => {
+                let policy = read_policy(&self.conn)?;
+                if config.parallel && policy.0 == "root" && policy.1 != "legacy_unmarked_store" {
+                    Ok(("all", "parallel_default"))
+                } else {
+                    Ok(policy)
+                }
+            }
         }
     }
 }
