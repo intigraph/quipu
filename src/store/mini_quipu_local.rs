@@ -38,7 +38,8 @@ const PINNED_SHAPES: &str = "mini-quipu-pinned-home-shapes";
 const IDENTITY: &str = "CREATE TABLE IF NOT EXISTS mini_quipu_identity (
     id       INTEGER PRIMARY KEY CHECK (id = 1),
     store_id TEXT NOT NULL,
-    entry    TEXT NOT NULL
+    entry    TEXT NOT NULL,
+    declaration_binding_version INTEGER NOT NULL CHECK (declaration_binding_version = 1)
 );
 CREATE TABLE IF NOT EXISTS mini_quipu_references (g INTEGER PRIMARY KEY);
 CREATE TRIGGER IF NOT EXISTS mini_quipu_x6_insert BEFORE INSERT ON facts
@@ -218,12 +219,14 @@ fn fill(home: &Store, dest: &mut Store, entry: &MiniForkEntry) -> Result<()> {
         )?;
     }
     dest.conn.execute(
-        "INSERT INTO mini_quipu_identity (id, store_id, entry) VALUES (1, ?1, ?2)",
+        "INSERT INTO mini_quipu_identity (id, store_id, entry, declaration_binding_version) \
+         VALUES (1, ?1, ?2, 1)",
         rusqlite::params![
             entry.store_id,
             serde_json::to_string(entry).map_err(|e| Error::Serialization(e.to_string()))?
         ],
     )?;
+    crate::mini_declaration_binding::initialize(&dest.conn)?;
     tx.commit()?;
     super::mark_mini_quipu(dest, &entry.base.store_id)?;
     let head = dest.latest_tx_id()?;

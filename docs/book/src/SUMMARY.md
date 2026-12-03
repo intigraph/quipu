@@ -69,6 +69,7 @@
 - [Sharing & Federation](sharing/index.md)
   - [Aligning concepts across graphs](sharing/align.md)
   - [Reconciling a failed merge](sharing/reconcile.md)
+  - [Mini transaction declarations](sharing/mini.md)
 
 # Architecture
 

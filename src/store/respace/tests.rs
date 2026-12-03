@@ -890,6 +890,45 @@ fn future_import_review_columns_are_text_and_unknown_columns_still_refuse() {
 }
 
 #[test]
+fn mini_declaration_digest_is_optional_opaque_and_unknown_columns_refuse() {
+    let scratch = Scratch::new("mini-digest");
+    let src = scratch.path("src.db");
+    let dst = scratch.path("dst.db");
+    seed_store(&src);
+    let conn = Connection::open(&src).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE transactions ADD COLUMN mini_declarations_digest TEXT;
+         UPDATE transactions SET mini_declarations_digest='opaque-digest';",
+    )
+    .unwrap();
+    let before: Vec<(i64, String)> = conn
+        .prepare("SELECT id, mini_declarations_digest FROM transactions ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(!before.is_empty());
+    respace_file(&src, &dst, 2).unwrap();
+    let moved = Connection::open(&dst).unwrap();
+    let after: Vec<(i64, String)> = moved
+        .prepare("SELECT id, mini_declarations_digest FROM transactions ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(before, after);
+    conn.execute_batch("ALTER TABLE transactions ADD COLUMN future_term_id INTEGER")
+        .unwrap();
+    let error = match super::classify_live_schema(&conn) {
+        Err(error) => error.to_string(),
+        Ok(_) => panic!("unclassified transaction column was admitted"),
+    };
+    assert!(error.contains("transactions.future_term_id"), "{error}");
+}
+
+#[test]
 fn lexical_index_is_rebuilt_with_respaced_graph_ids() {
     let scratch = Scratch::new("lexical");
     let src = scratch.path("src.db");
