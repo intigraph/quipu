@@ -579,8 +579,13 @@ recorded separately as its `authenticated` principal. Without `actor` the
 transaction's actor is unknown (`null`); `source` defaults to `sparql-update`.
 
 Quipu's JSON extension compacts result IRIs to CURIEs by default using prefixes
-declared by the currently loaded shape sets; unknown namespaces remain full
-IRIs. Pass `"verbose": true` in a JSON request, or `?verbose=1` on GET, to
+established by retained shape history. Shape versions are replayed in insertion
+order, independent of their names or declared timestamps; the first binding reserves both its
+prefix and namespace. Later aliases or conflicting declarations cannot rename
+published terms, including after reload, removal, or restart. Aliases introduced
+in the same shape version use the shortest prefix, then lexical order. Only
+parsed Turtle declarations count, never comments or embedded SPARQL strings.
+Unknown namespaces remain full IRIs. Pass `"verbose": true` in a JSON request, or `?verbose=1` on GET, to
 return full IRIs. Standards result formats always retain their prescribed RDF
 term representation.
 
@@ -3447,7 +3452,7 @@ entity. `GET /entity/{iri}/json`, `GET /entity/{iri}/ttl` and
 For a full IRI containing path separators or a fragment, use the equivalent
 query form: `GET /entity?iri=https%3A%2F%2Fexample.org%2Fresource%231`.
 JSON-LD is compacted by default with a generated `@context` derived from the
-loaded shape prefixes. Add `?expanded=1` for full IRIs and no compact
+stable shape-history prefix bindings described under `/query`. Add `?expanded=1` for full IRIs and no compact
 context.
 
 ### `POST /spotlight`

@@ -1,5 +1,8 @@
 //! Tests for the server's lock discipline and handler wiring.
 
+#[path = "prefix_stability_tests.rs"]
+mod prefix_stability_tests;
+
 #[cfg(feature = "onnx")]
 #[path = "import_embedding_tests.rs"]
 mod import_embedding_tests;

@@ -2,35 +2,48 @@
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
 
-use regex::Regex;
 use serde_json::{Map, Value as JsonValue};
 
 use crate::error::Result;
 use crate::store::Store;
 
-/// Prefix bindings extracted from the shape sets loaded in this store.
+/// Stable prefix bindings established by this store's shape history.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrefixMap(BTreeMap<String, String>);
 
 impl PrefixMap {
-    /// Build the prefix table from persisted shape data, never a duplicated list.
+    /// Replay retained shape history in load order. Both prefix names and
+    /// namespaces are first-established: later sets may only add new bindings.
+    /// Closed versions participate so reloads, removals and restarts do not
+    /// silently rename previously published terms.
     pub fn from_store(store: &Store) -> Result<Self> {
-        static DECLARATION: OnceLock<Regex> = OnceLock::new();
-        let declaration = DECLARATION.get_or_init(|| {
-            Regex::new(r"(?im)(?:@prefix|prefix)\s+([A-Za-z][A-Za-z0-9_-]*):\s*<([^>]+)>")
-                .expect("static prefix regex")
-        });
-        let mut prefixes = BTreeMap::new();
-        for (_, turtle, _) in store.list_shapes()? {
-            for capture in declaration.captures_iter(&turtle) {
-                prefixes
-                    .entry(capture[1].to_string())
-                    .or_insert_with(|| capture[2].to_string());
+        let mut statement = store
+            .conn
+            .prepare("SELECT turtle FROM shapes ORDER BY rowid")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut prefixes = Self::default();
+        for row in rows {
+            let turtle = row?;
+            let mut parser = oxttl::TurtleParser::new().for_slice(turtle.as_bytes());
+            // Only actual Turtle declarations count; comments and SHACL's
+            // embedded SPARQL literals are deliberately opaque to this parser.
+            for triple in parser.by_ref() {
+                triple.map_err(|e| crate::Error::InvalidValue(format!("prefix Turtle: {e}")))?;
+            }
+            let mut declarations = parser.prefixes().collect::<Vec<_>>();
+            // Preserve the previous shortest-prefix choice for aliases first
+            // established together, independent of the parser's map order.
+            declarations.sort_by_key(|(prefix, _)| (prefix.len(), *prefix));
+            for (prefix, namespace) in declarations {
+                if !prefixes.0.contains_key(prefix)
+                    && !prefixes.0.values().any(|bound| bound == namespace)
+                {
+                    prefixes.0.insert(prefix.into(), namespace.into());
+                }
             }
         }
-        Ok(Self(prefixes))
+        Ok(prefixes)
     }
 
     /// Compact an IRI when a loaded prefix matches; unknown namespaces stay full.
@@ -50,7 +63,7 @@ impl PrefixMap {
             .map_or_else(|| iri.to_string(), |(_, compact)| compact)
     }
 
-    /// JSON-LD context object containing the exact persisted prefix bindings.
+    /// JSON-LD context object containing the stable prefix bindings.
     #[must_use]
     pub fn json_ld_context(&self) -> JsonValue {
         JsonValue::Object(
@@ -77,6 +90,10 @@ fn is_safe_local(local: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.' | b'~'))
 }
+
+#[cfg(test)]
+#[path = "compact_tests.rs"]
+mod stability_tests;
 
 #[cfg(test)]
 mod tests {
