@@ -200,7 +200,9 @@ jobs:
       # fail in both BEFORE trusting either verdict below — a check that cannot
       # fail reads exactly like a check that passed.
       - name: Self-test the guard (both directions)
-        run: ./scripts/test-verify-changelog.sh
+        run: |
+          ./scripts/test-verify-changelog.sh
+          python3 scripts/test_changelog_history.py
 
       # Main can accumulate new commits while its populated Unreleased draft
       # still describes an earlier window. Verify the package artifact: a tagged

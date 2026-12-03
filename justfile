@@ -387,6 +387,7 @@ changelog-verify *args:
 # fail in only one, and passed a section holding 221 commits against 1 expected.
 changelog-verify-test:
     ./scripts/test-verify-changelog.sh
+    python3 scripts/test_changelog_history.py
     python3 scripts/test_changelog_scrub.py
     python3 scripts/test_changelog_check_scope.py
 
