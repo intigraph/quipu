@@ -1,4 +1,94 @@
-# Seeds routed-store lab: comment retrieval still differs
+# Seeds routed-store lab: ROOT contention still refuses item updates
+
+The current-main lab repairs the former comment/search gaps, but phase-four
+acceptance remains **BLOCKED**. During a long ROOT publication, all 20 routed
+item updates fail with HTTP 503 `incomplete-read` at the client's old-vocabulary
+check. No production configuration or Seeds/Quipu source is changed.
+
+## Current results
+
+- Quipu server/CLI source: `2c964331c5d2ec7335fa1b3a76c70ef257c01fc4`.
+- Seeds 0.33.0 source: `e6c9ace61e207f6c29d2e6b150bc92abfe91ced4`
+  (the peeled `seeds-ai-v0.33.0` tag), built with `native,shacl`.
+- Quipu build: `--locked --no-default-features --features full`.
+- [Matrix replay](results.json) and [timed run](timed-results.json) retain raw
+  commands, replies, binary hashes, probe hashes and source pins. Physical
+  scratch/binary paths are replaced by `$LAB`/`$BIN`.
+
+| Row | Result |
+| --- | --- |
+| Deterministic create IDs, show and update revisions | PASS |
+| Stale revision | PASS: exit 4 on both |
+| Comment create/list and parentItem join | PASS: same nonempty comment; six facts on both |
+| Search | PASS: same logical client output |
+| Substring v6 | PASS: 20/20 each, identical response bodies and v6 headers |
+| Dependency add/remove and ready decisions | PASS |
+| List, show, close | PASS |
+| CAS claim race | PASS: exactly one exit 0 and one exit 4 per server |
+| Explicit routed-history refusal | PASS: legacy exit 0; routed exit 2, `history_unsupported_routed` |
+| History equality | FAIL: routed history remains unsupported |
+| Unavailable owner / no authority / unbounded GRAPH | PASS: 503 incomplete-read / 403 / 400 |
+| Long ROOT publish plus 20 overlapping updates per server | FAIL: routed 0/20 successful updates |
+| Complete batch/provenance ordering, crash/replay and cross-file reference proof | NOT RUN |
+
+The timed run's `--result-json` history error redacted the specific code, so its
+history check is retained as false. A matrix-only replay uses ordinary `--json`
+and verifies the exact code. It does not repeat or replace the timed observations.
+`matrix_complete` means the enumerated client operations and expected refusal
+were checked; it does not claim history parity or the full design acceptance.
+
+| Arm | Idle success p50/p95 (s) | Loaded success p50/p95 (s) | Loaded success | ROOT publish (s) |
+| --- | --- | --- | --- | --- |
+| Legacy | 0.269 / 0.309 | 90.531 / 90.543 | 20/20 | 89.436 |
+| Routed | 0.391 / 0.435 | unavailable | 0/20 | 115.400 |
+
+All 20 loaded requests in each arm started within that arm's publish interval.
+Both publications returned HTTP 200/count 20,000 and ROOT read-back counted
+20,000 facts. Routed failed-attempt p50/p95 is 15.067/15.105 seconds; those
+numbers are **not** successful item-update latency. The legacy control exceeds
+30 seconds and demonstrates the delay. These are debug builds on a shared
+host, without this job compiling concurrently; they do not establish a
+production capacity limit.
+
+The observed failure boundary is the client's initial central vocabulary read,
+before its update is sent. This does not prove that the owner writer itself is
+blocked. Repair or qualify that read path under ROOT contention, then rerun the
+timed pair before admitting routing. No successful-update routed p95, history
+parity, batch/provenance parity or phase-four PASS is claimed.
+
+## Current-main acceptance harness
+
+`acceptance.py` extends this fixture for the phase-four lab. It checks comment retrieval
+and the six-fact parent join before substring/search and the remaining matrix.
+It checks the explicit Seeds 0.33.0 history refusal separately from history
+parity. Operations use the central `/query` and `/update` client path; only the
+history refusal selects a private graph-set profile. This does not qualify the
+opt-in graph-set client's receipt/recovery protocol.
+
+The timing arms each use 20 distinct items, 20 idle updates and 20 concurrent
+loaded updates against one synthetic 20,000-fact ROOT publication. Distinct
+items avoid measuring competing item revisions. Both arms use the same client
+workload. Start/end offsets establish overlap. Failed updates remain raw
+observations and cannot supply successful-update percentiles. The ROOT write's
+terminal reply and a subsequent fact count are retained. The legacy publish
+must actually exceed 30 seconds; payload size alone is not proof.
+
+The initial setup attempt is preserved in [setup-pause-results.json](setup-pause-results.json):
+substring backfill refused during its scheduled UTC minute 10–20 pause.
+No matrix or timing row ran in that attempt. The retry uses the normal
+scheduled admission window, without changing the server's pause policy.
+
+```sh
+just --command python3 docs/probes/seeds-routed-lab/acceptance.py \
+  --binaries TARGET/debug --seeds-client SEEDS_TARGET/debug/sd \
+  --quipu-sha FULL_QUIPU_SHA --seeds-sha FULL_SEEDS_SHA \
+  --output docs/probes/seeds-routed-lab/results.json
+just --command python3 -m unittest discover \
+  -s docs/probes/seeds-routed-lab -p 'test_*.py'
+just --command python3 docs/probes/seeds-routed-lab/verify_current.py
+```
+
+## Historical blocked runs
 
 This is a disposable source qualification, with no production configuration or
 rollout. Acceptance remains **BLOCKED**. The two initial server failures are
@@ -28,7 +118,7 @@ witnesses and temporary stores are cleaned up on success or failure.
 ## Before and after
 
 The original [blocked baseline](blocked-baseline.json) is retained unchanged.
-The [main rerun](results.json) and [substring-head rerun](substring-results.json)
+The [previous main rerun](previous-main-results.json) and [substring-head rerun](substring-results.json)
 retain every command, client response, control and raw substring duration.
 
 | Row | Before: c29534cf | Main: 31e5631d | Substring head: 592552f7 |

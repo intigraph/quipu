@@ -48,11 +48,11 @@ class Lab:
     def save(self):
         self.output.write_text(json.dumps(self.result, indent=2) + "\n")
 
-    def run(self, args, cwd=None, check=True):
+    def run(self, args, cwd=None, check=True, env=None):
         start = time.monotonic()
-        completed = subprocess.run([str(arg) for arg in args], env=self.env,
+        completed = subprocess.run([str(arg) for arg in args], env=env or self.env,
                                    cwd=cwd or self.root, capture_output=True,
-                                   text=True, timeout=60)
+                                   text=True, timeout=900)
         record = {"argv": [str(arg).replace(str(self.root), "$LAB").replace(str(self.binaries), "$BIN") for arg in args],
                   "exit": completed.returncode, "seconds": time.monotonic() - start,
                   "stdout": completed.stdout.replace(str(self.root), "$LAB"),
@@ -210,8 +210,14 @@ def prepare(lab, witness):
     lab.write(config / "config.toml", f'[quipu]\ntoken_file = "{config}/token"\n'
               f'read_token_file = "{config}/read-token"\ntrusted_hosts = ["127.0.0.1"]\n'
               'allow_plain_http_hosts = ["127.0.0.1"]\n')
-    return (lab.start("legacy", base, owners / "control.db"),
-            lab.start("routed", routed, owners / "legacy.db"))
+    servers = (lab.start("legacy", base, owners / "control.db"),
+               lab.start("routed", routed, owners / "legacy.db"))
+    lab.write(root / "history-profile.json", {
+        "base": servers[1], "project": GRAPH, "store_id": owner,
+        "log_epoch": owner_epoch, "principal": "urn:lab:reader",
+        "credential_id": "lab-reader", "denied_control_graph": "urn:lab:denied",
+        "state_dir": str(root / "state/seeds/attempts"), "read_graphs": GRAPHS})
+    return servers
 
 
 def main():

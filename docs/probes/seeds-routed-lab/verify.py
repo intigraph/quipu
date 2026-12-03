@@ -54,5 +54,5 @@ def verify(path, sha, routed_refusals):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent
-    verify(root / "results.json", "31e5631dd418260461121626ff42ca8032df078e", 20)
+    verify(root / "previous-main-results.json", "31e5631dd418260461121626ff42ca8032df078e", 20)
     verify(root / "substring-results.json", "592552f7437857fffc724833e63739b6b828e1a0", 0)
