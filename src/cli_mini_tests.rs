@@ -45,22 +45,18 @@ fn name_boundaries_preserve_default_filenames_and_receipts() {
 }
 
 #[test]
-fn unsupported_paths_do_not_load_owner_configuration() {
-    for (line, reason) in [
-        (
-            "plan --owner local --name seat --timestamp 2026-01-01T00:00:00Z",
-            "unsupported-plan",
-        ),
-        (
-            "merge --owner local --name seat --timestamp 2026-01-01T00:00:00Z --decisions private.json",
-            "unsupported-decisions",
-        ),
+fn portable_decisions_are_accepted_only_on_merge_or_exact_incoming_lookup() {
+    for line in [
+        "merge --timestamp 2026-01-01T00:00:00Z --decisions choice.json",
+        "receipt --incoming store@epoch#1 --decisions choice.json",
     ] {
-        let (value, code) = execute(&argv(line));
-        assert_eq!(code, 65);
-        assert_eq!(value["error"]["code"], reason);
-        assert_eq!(value["error"]["writes"], "NONE");
-        assert!(value["descriptor"].is_null());
+        assert!(args::Args::parse(&argv(&format!("{line} --owner local --name seat"))).is_ok());
+    }
+    for line in [
+        "plan --timestamp 2026-01-01T00:00:00Z --decisions choice.json",
+        "receipt --merge-id exact --decisions choice.json",
+    ] {
+        assert!(args::Args::parse(&argv(&format!("{line} --owner local --name seat"))).is_err());
     }
 }
 

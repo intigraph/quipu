@@ -52,12 +52,6 @@ fn execute(argv: &[String]) -> (Value, i32) {
     let parsed = args::Args::parse(argv);
     let mut output = json::empty(argv);
     let result = parsed.and_then(|a| {
-        if a.get("--decisions").is_some() {
-            return Err(Failure::new(65, "unsupported-decisions"));
-        }
-        if a.verb == "plan" {
-            return Err(Failure::new(65, "unsupported-plan"));
-        }
         let configuration = config::Configuration::load(&a.owner)?;
         native::execute(&a, &configuration, &mut output)
     });

@@ -206,6 +206,16 @@ use provenance::carriage;
 #[path = "mini_quipu_merge_plan.rs"]
 mod plan;
 use plan::{later_base, open_theirs, plan_member};
+#[path = "mini_quipu_preview.rs"]
+mod preview;
+pub use preview::{MergePreview, PreviewConflict, preview_cold_on_legacy};
+#[path = "mini_quipu_decisions.rs"]
+pub mod decisions;
+#[path = "mini_quipu_merge_writeback.rs"]
+mod writeback;
+use writeback::advance;
+#[cfg(feature = "shacl")]
+use writeback::gate;
 
 /// Step 4: every writable member is still on the recorded home owner and
 /// generation (X4).
@@ -289,6 +299,7 @@ fn merge(
     path: &Path,
     req: &MergeRequest<'_>,
     cold: bool,
+    portable: Option<&decisions::DecisionFile>,
 ) -> Result<MergeBack> {
     let entry = super::mini_fork_entry(home, req.name)?
         .ok_or_else(|| refused(MergeRefusal::RegistryClosed, "no such registry entry"))?;
@@ -298,7 +309,12 @@ fn merge(
         log_epoch: entry.log_epoch.clone(),
         tx: mini.latest_tx_id()?,
     };
-    let key = ReceiptKey::new(&cursor, req)?;
+    let key = if let Some(file) = portable {
+        decisions::check_request(req, file)?;
+        ReceiptKey::with_decisions(&cursor, req, file)?
+    } else {
+        ReceiptKey::new(&cursor, req)?
+    };
     let [name, incoming, decisions, mode, resolved] = key.parts();
     if super::has_table(home, "mini_quipu_merges")?
         && let Some(r) = home
@@ -342,7 +358,7 @@ fn merge(
             base: &base,
             after: after.as_deref(),
         };
-        match write(home, &mini, &entry, req, &merge_id, &at, key) {
+        match write(home, &mini, &entry, req, &merge_id, &at, key, portable) {
             Ok(MergeBack::Merged(r)) => {
                 crate::store::release::release(&home.conn, SAVEPOINT)?;
                 Ok(MergeBack::Merged(r))
@@ -357,6 +373,7 @@ fn merge(
 
 /// Steps 5-6 inside the savepoint; anything but `Merged` is rolled back,
 /// including the dictionary terms the plan interned.
+#[allow(clippy::too_many_arguments)]
 fn write(
     home: &mut Store,
     mini: &Store,
@@ -365,16 +382,23 @@ fn write(
     merge_id: &str,
     at: &Later<'_>,
     [incoming, decisions, mode, resolved]: [&str; 4],
+    portable: Option<&decisions::DecisionFile>,
 ) -> Result<MergeBack> {
+    if let Some(file) = portable {
+        file.validate_plan(&preview::build(home, mini, entry, req)?)?;
+    }
     let cut = entry.base.local_tx;
     let mut plans = Vec::new();
     for graph in &entry.writable {
+        let portable_resolutions = portable
+            .map(|file| file.resolutions(home, mini, graph))
+            .transpose()?;
         let (g, mg, plan) = plan_member(
             home,
             mini,
             graph,
             (at.base, cut),
-            req.decided.map(|d| d.0),
+            portable_resolutions.as_ref().or(req.decided.map(|d| d.0)),
             req.mode.into(),
             Some(req.timestamp),
         )?;
@@ -391,11 +415,17 @@ fn write(
             "fork merge: a decision names a slot that is not in conflict; nothing was written",
         ));
     }
-    for (_g, _, _, plan) in &plans {
-        if req.mode == MergeMode::Atomic && !plan.conflicts.is_empty() {
-            return Ok(MergeBack::Conflicts(plan.conflicts.clone()));
+    if req.mode == MergeMode::Atomic {
+        let conflicts: Vec<_> = plans
+            .iter()
+            .flat_map(|(_, _, _, p)| p.conflicts.clone())
+            .collect();
+        if !conflicts.is_empty() {
+            return Ok(MergeBack::Conflicts(conflicts));
         }
-        #[cfg(feature = "shacl")]
+    }
+    #[cfg(feature = "shacl")]
+    for (_g, _, _, plan) in &plans {
         if let Some(feedback) = gate(home, *_g, plan)? {
             return Ok(MergeBack::Refused(feedback));
         }
@@ -412,6 +442,12 @@ fn write(
     );
     if let Some((_, sha, reviewer)) = req.decided {
         source.push_str(&format!(";decisions={sha};reviewer={reviewer}"));
+    }
+    if let Some(file) = portable {
+        source.push_str(&format!(
+            ";decisions={decisions};reviewer={}",
+            file.reviewer
+        ));
     }
     // Oracle §6 sequencing: a later merge or a remainder names the earlier.
     if let Some(earlier) = at.after {
@@ -479,106 +515,15 @@ fn write(
     Ok(MergeBack::Merged(receipt))
 }
 
-/// The design's last paragraph, as a merge base rather than a home cut: a
-/// merge that wrote records its head, the base it used (for its remainder)
-/// and the digest of the mini-Quipu's live members at that head (the base of
-/// the next merge of a new head). The registry's home cut never moves, so
-/// home-only changes, held slots and decisions are never folded into a base
-/// the mini did not see.
-fn advance(
-    home: &Store,
-    mini: &Store,
-    entry: &MiniForkEntry,
-    receipt: &MergeReceipt,
-    base: &MergeBase,
-) -> Result<()> {
-    // A remainder of the last merge is recorded even when it wrote nothing
-    // (every held slot decided to ours): otherwise its held count stays
-    // stale and every new head refuses `remainder-pending`. It keeps the
-    // digest recorded at that head, which `later_base` already checks.
-    let remainder = entry
-        .last_merge
-        .as_ref()
-        .filter(|last| last.incoming == receipt.incoming);
-    let wrote = receipt
-        .decide_tx
-        .iter()
-        .chain(&receipt.receive_tx)
-        .any(|tx| *tx > 0);
-    if !wrote && remainder.is_none() {
-        return Ok(());
-    }
-    let head = incoming_head(&receipt.incoming)?;
-    let head_digest = match remainder {
-        Some(last) => last.head_digest.clone(),
-        None => live_digest(mini, head, &entry.writable)?,
-    };
-    let mut next = entry.clone();
-    next.merged_head = Some(head);
-    next.last_merge = Some(LastMerge {
-        merge_id: receipt.merge_id.clone(),
-        incoming: receipt.incoming.clone(),
-        held: receipt.held,
-        base: base.clone(),
-        head_digest,
-    });
-    home.conn.execute(
-        "UPDATE mini_quipu_forks SET entry = ?1 WHERE name = ?2",
-        params![
-            serde_json::to_string(&next).map_err(|e| Error::Serialization(e.to_string()))?,
-            entry.name
-        ],
-    )?;
-    Ok(())
-}
-
-fn incoming_head(incoming: &str) -> Result<i64> {
-    incoming
-        .rsplit_once('#')
-        .and_then(|(_, tx)| tx.parse().ok())
-        .ok_or_else(|| Error::InvalidValue(format!("mini merge: bad incoming {incoming}")))
-}
-
 /// Where a merge plans from, and which earlier merge it names.
 struct Later<'a> {
     base: &'a MergeBase,
     after: Option<&'a str>,
 }
 
-/// Step 5's gate: the CURRENT home reject-mode shapes over the asserted
-/// delta, and the deletion gate over the closes, as fork promote applies.
-#[cfg(feature = "shacl")]
-fn gate(
-    home: &Store,
-    g: i64,
-    plan: &crate::store::forks_merge::ForkMerge,
-) -> Result<Option<crate::shacl::ValidationFeedback>> {
-    let nt = |facts: &[crate::types::Fact]| -> Result<String> {
-        let bytes = crate::rdf::serialize_facts(home, facts, oxrdfio::RdfFormat::NTriples)?;
-        String::from_utf8(bytes).map_err(|e| Error::InvalidValue(format!("mini merge: {e}")))
-    };
-    if !plan.added.is_empty()
-        && let Some(shapes) = home.get_combined_shapes()?
-    {
-        let split = crate::shacl::split_shapes_by_policy(&shapes);
-        let feedback = crate::shacl_context::validate_with_store_context(
-            home,
-            &split.reject,
-            &nt(&plan.added)?,
-        )?;
-        if !feedback.conforms {
-            return Ok(Some(feedback));
-        }
-    }
-    if !plan.removed.is_empty() {
-        return home.retraction_refusal_nt(&nt(&plan.removed)?, &nt(&plan.added)?, g, true);
-    }
-    Ok(None)
-}
-
 #[path = "mini_quipu_merge_reader.rs"]
 mod reader;
-pub use reader::{merge_cold_on_legacy, merge_on_legacy};
+pub use reader::{merge_cold_on_legacy, merge_cold_with_decisions_on_legacy, merge_on_legacy};
 
 #[cfg(test)]
 #[path = "mini_quipu_merge_tests.rs"]
