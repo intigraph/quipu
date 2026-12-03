@@ -62,6 +62,11 @@ The journal is the `graph_set_prepare` table **inside the candidate**, covered
 by the same SQLite/WAL recovery as its data; there is no independently renamed
 external journal. Receipts include file and WAL identities before and after.
 
+Reconstruction shares exclude this file- and epoch-bound preparation journal.
+Retain the original candidate database, its SQLite recovery sidecars and the
+exact planning catalog for recovery; a reconstructed share cannot resume it
+or supply preparation evidence for admission.
+
 The source is opened read-only. Its graphs, fences, ownership, transaction
 history and accepted writes remain unchanged. Writes accepted after the sealed
 cut are deliberately absent from the candidate until phase 3 catches them up.

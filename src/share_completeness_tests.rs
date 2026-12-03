@@ -318,3 +318,12 @@ fn participant_commit_decisions_and_fences_are_never_carried() {
         assert!(!carried().contains(&table), "{table}");
     }
 }
+
+#[test]
+fn graph_set_preparation_recovery_is_never_carried() {
+    assert_eq!(
+        disposition("graph_set_prepare"),
+        Some(Disposition::Excluded)
+    );
+    assert!(!carried().contains(&"graph_set_prepare"));
+}
