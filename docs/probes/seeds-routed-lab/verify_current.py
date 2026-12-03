@@ -7,7 +7,7 @@ from acceptance import percentiles
 
 
 def verify(root):
-    matrix = json.loads((root / "results.json").read_text())
+    matrix = json.loads((root / "matrix-baseline.json").read_text())
     timed = json.loads((root / "timed-results.json").read_text())
     for data in (matrix, timed):
         assert data["quipu_sha"] == "2c964331c5d2ec7335fa1b3a76c70ef257c01fc4"
