@@ -139,7 +139,7 @@
       "source": "docs/book/src/reference/cli-commands.md",
       "subject": "http://aegis.gastown.local/ontology/doc/quipu/docs%2Fbook%2Fsrc%2Freference%2Fcli-commands.md",
       "summary": "Generated catalogue of every admitted command path, with syntax and per-option descriptions shared by CLI help, man pages and completions.",
-      "source_sha256": "a4f29835b6575884fcbf558855750a4a3e19ca0f07b84ce2c1c4cf86767f1e18",
+      "source_sha256": "72e03fd88ca1da3d9377a5550b57120a88871ea6375b46bc5117326128ecdebc",
       "properties": {
         "interfaceKind": "CLI",
         "publicName": "CLI Command Index"
