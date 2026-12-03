@@ -43,6 +43,13 @@ onmessage = async (e) => {
         return postMessage({ id, ok: true, result: JSON.parse(explorerVersion()) });
 
       case "load": {
+        // Replacing a large graph must not keep two stores alive during full
+        // receiving. The loader hides the old workbench before sending this
+        // command; failed replacements must leave no freed store queryable.
+        explorer?.free();
+        explorer = null;
+        semantic = null;
+        loadedPack = null;
         // `new Date().toISOString()` is the receiver's clock, and that is the
         // right one: the import timestamp records when THIS reader took the
         // pack in, not when the producer built it. The producer's time is in
@@ -63,7 +70,6 @@ onmessage = async (e) => {
           new Date().toISOString(),
           (text) => postMessage({ type: "quipu:load-progress", ...JSON.parse(text) }),
         );
-        explorer?.free();
         explorer = nextExplorer;
         loadedPack = { bytes, source };
         semantic = new BrowserSemanticSearch(explorer, {
