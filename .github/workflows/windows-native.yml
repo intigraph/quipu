@@ -1,0 +1,40 @@
+name: Windows native release
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'Cargo.*'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/windows-native.yml'
+      - 'scripts/ci/windows-release.py'
+      - 'scripts/test-windows-release.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-native:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-2', github.event.pull_request.number) || format('quipu-windows-native-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+      - name: Package controls
+        run: python scripts/test-windows-release.py
+      - name: Native writer lease controls
+        run: >-
+          cargo test --locked --no-default-features --target x86_64-pc-windows-msvc
+          --lib writer_lease:: -- --test-threads=1
+      - name: Build the release feature bundle
+        run: cargo build --release --locked --no-default-features --features full --target x86_64-pc-windows-msvc --bin quipu --bin quipu-server
+      - name: Smoke extracted binaries and persisted MCP recall
+        run: python scripts/ci/windows-release.py --tag ci

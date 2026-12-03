@@ -83,7 +83,7 @@
       "source": "docs/book/src/getting-started/installation.md",
       "subject": "http://aegis.gastown.local/ontology/doc/quipu/docs%2Fbook%2Fsrc%2Fgetting-started%2Finstallation.md#installation-upgrades-and-removal",
       "summary": "Choose an installation owner, supported platform and matching CLI and server versions before installing.",
-      "source_sha256": "7b4602bf44cf1978e28f30bdb39932f7f339589bb8387d01b5ca2fde939a06e8",
+      "source_sha256": "99b6db54b1932117791aa203c43fbc0d102c25148c743d273a5d96dcbf898184",
       "properties": {
         "startHereOrder": 2
       }

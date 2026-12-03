@@ -567,9 +567,19 @@ jobs:
           # explicitly depend on Rosetta, rather than dropping Intel silently.
           - target: x86_64-apple-darwin
             runner: macos-15-intel
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+    defaults:
+      run:
+        shell: bash
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -660,6 +670,10 @@ jobs:
           # on every OS: installers compute it from the triple they resolve for
           # the host, so any per-OS spelling (darwin vs macos, arm64 vs aarch64)
           # would be an asset that exists and is never found.
+          if [ "${RUNNER_OS}" = Windows ]; then
+            python scripts/ci/windows-release.py --tag "$TAG"
+            exit 0
+          fi
           NAME="quipu-${TAG}-${TARGET}"
           mkdir -p "dist/${NAME}"
           # BOTH binaries, side by side, in one directory: `quipu mcp` execs
@@ -740,6 +754,7 @@ jobs:
           ls -la dist
 
       - name: Smoke-test the built binaries
+        if: runner.os != 'Windows'
         run: |
           set -euo pipefail
           BIN="target/${{ matrix.target }}/release"

@@ -277,11 +277,11 @@ impl Store {
         conn: Connection,
         attachments: &[attach::Attachment],
     ) -> Result<Self> {
-        // Every writable route (ordinary and S1 enrolled) takes the shared
-        // native writer lease here, before migrations or any other
-        // initializing write, so a graph Owner's exclusive upgrade excludes
-        // enrolled handles too.
-        #[cfg(unix)]
+        // Every writable route takes native admission before migrations or
+        // any other initializing write: shared on Unix so a graph Owner's
+        // exclusive upgrade excludes enrolled handles too; exclusive on
+        // Windows, where only one writable handle is admitted per database.
+        #[cfg(any(unix, windows))]
         let writer_lease = super::writer_lease::Lease::claim(&conn)?;
         crate::lexical::register(&conn)?;
         // Per-row SPARQL scans reuse cached statements, one per text and
@@ -392,7 +392,7 @@ impl Store {
         alias::build_term_alias(&conn, attachments)?;
 
         let mut store = Self::with_connection(conn);
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             store.writer_lease = writer_lease;
         }
@@ -606,7 +606,7 @@ impl Store {
         Self {
             conn,
             ownership_fence: None,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             writer_lease: None,
             signing: None,
             embedding_provider: None,

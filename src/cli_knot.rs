@@ -82,9 +82,7 @@ pub fn cmd_knot(args: &[String], db_path: &str) {
         },
         None => 0,
     };
-    let base_iri = std::fs::canonicalize(file_path)
-        .ok()
-        .map(|path| format!("file://{}", path.display()));
+    let base_iri = file_base_iri(std::path::Path::new(file_path));
     let result = store.with_write_shapes(write_shapes.as_deref(), |store| {
         quipu::rdf::ingest_rdf_bitemporal_with_scope(
             store,
@@ -110,5 +108,32 @@ pub fn cmd_knot(args: &[String], db_path: &str) {
             eprintln!("error ingesting: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+fn file_base_iri(path: &std::path::Path) -> Option<String> {
+    std::fs::canonicalize(path)
+        .ok()
+        .and_then(|path| url::Url::from_file_path(path).ok())
+        .map(String::from)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn canonical_file_url_is_a_valid_rdf_base_even_with_spaces_and_fragments() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("relative # input.ttl");
+        std::fs::write(&path, "<child> <urn:test:value> 1 .").unwrap();
+        let url = super::file_base_iri(&path).unwrap();
+        assert!(url.as_str().contains("%20%23%20"), "{url}");
+        let parser = oxrdfio::RdfParser::from_format(oxrdfio::RdfFormat::Turtle)
+            .with_base_iri(&url)
+            .unwrap();
+        let quads = parser
+            .for_slice(b"<child> <urn:test:value> 1 .")
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(quads.len(), 1);
     }
 }
