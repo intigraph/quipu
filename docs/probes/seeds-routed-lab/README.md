@@ -2,7 +2,7 @@
 
 ## Current-main acceptance harness
 
-`acceptance.py` extends this fixture for aegis-5yfe. It checks comment retrieval
+`acceptance.py` extends this fixture for the phase-four lab. It checks comment retrieval
 and the six-fact parent join before substring/search and the remaining matrix.
 It checks the explicit Seeds 0.33.0 history refusal separately from history
 parity. Operations use the central `/query` and `/update` client path; only the
@@ -25,7 +25,8 @@ scheduled admission window, without changing the server's pause policy.
 ```sh
 just --command python3 docs/probes/seeds-routed-lab/acceptance.py \
   --binaries TARGET/debug --seeds-client SEEDS_TARGET/debug/sd \
-  --seeds-sha FULL_SEEDS_SHA --output docs/probes/seeds-routed-lab/results.json
+  --quipu-sha FULL_QUIPU_SHA --seeds-sha FULL_SEEDS_SHA \
+  --output docs/probes/seeds-routed-lab/results.json
 just --command python3 -m unittest discover \
   -s docs/probes/seeds-routed-lab -p 'test_*.py'
 ```

@@ -119,13 +119,15 @@ def main():
     parser.add_argument("--binaries", type=Path, required=True)
     parser.add_argument("--seeds-client", type=Path, required=True)
     parser.add_argument("--seeds-sha", required=True)
+    parser.add_argument("--quipu-sha", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="seeds-routing-") as scratch:
         lab = TimedLab(Path(scratch), args.binaries.resolve(), args.output.resolve(), args.seeds_client.resolve())
         witness = Witness(lab.root)
         try:
-            lab.result.update(quipu_sha=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+            lab.result.update(quipu_sha=args.quipu_sha,
+                              probe_sha=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                               seeds_source_sha=args.seeds_sha,
                               seeds=json.loads(lab.run([lab.client, "version", "--json"]).stdout))
             lab.result["binary_sha256"] = {}
