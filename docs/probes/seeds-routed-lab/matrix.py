@@ -18,24 +18,11 @@ def logical(value):
     return value
 
 
-def matrix(lab, servers, creates):
+def matrix(lab, servers, creates, expected_history_refusal=False):
     item = creates[0]["id"]
     if item != creates[1]["id"]:
         raise RuntimeError("create IDs differ")
     lab.result["matrix"] = []
-    query = (f'SELECT ?s WHERE {{ GRAPH <{lab.graph}> {{ ?s <https://schema.org/name> ?name '
-             'FILTER(CONTAINS(STR(?name), "Lab control")) } }')
-    lab.result["substring"] = {}
-    for name, url in zip(("legacy", "routed"), servers):
-        rows = [lab.http(url, "/query", {"query": query}, extra_headers={
-            "X-Quipu-Require-Substring": "v6"}) for _ in range(20)]
-        lab.result["substring"][name] = {
-            "requests": rows,
-            "p50_seconds": statistics.median(row["seconds"] for row in rows),
-            "p95_seconds": sorted(row["seconds"] for row in rows)[math.ceil(len(rows) * .95) - 1],
-            "refusal_rate": sum(row["status"] != 200 for row in rows) / len(rows)}
-    lab.save()
-
     def pair(name, *args):
         values = []
         for url in servers:
@@ -69,6 +56,27 @@ def matrix(lab, servers, creates):
     pair("show_updated", "show", item)
     pair("comment", "comments", "add", item, "Lab comment")
     pair("comments", "comments", "list", item)
+    lab.result["comment_join"] = {}
+    for name, url in zip(("legacy", "routed"), servers):
+        row = lab.http(url, "/query", {"query":
+            f"SELECT ?s ?p ?o WHERE {{ GRAPH <{lab.graph}> {{ ?s <https://schema.org/parentItem> <https://seeds.local/item/{item}> . ?s ?p ?o }} }}"})
+        lab.result["comment_join"][name] = row
+        if row["status"] != 200 or row["body"].get("count") != 6:
+            raise RuntimeError(f"{name} comment join did not return six facts")
+    query = (f'SELECT ?s WHERE {{ GRAPH <{lab.graph}> {{ ?s <https://schema.org/name> ?name '
+             'FILTER(CONTAINS(STR(?name), "Edited lab control")) } }')
+    lab.result["substring"] = {}
+    for name, url in zip(("legacy", "routed"), servers):
+        rows = [lab.http(url, "/query", {"query": query}, extra_headers={
+            "X-Quipu-Require-Substring": "v6"}) for _ in range(20)]
+        lab.result["substring"][name] = {
+            "requests": rows,
+            "p50_seconds": statistics.median(row["seconds"] for row in rows),
+            "p95_seconds": sorted(row["seconds"] for row in rows)[math.ceil(len(rows) * .95) - 1],
+            "refusal_rate": sum(row["status"] != 200 for row in rows) / len(rows)}
+    lab.save()
+
+    pair("search", "search", "Edited lab control")
     blockers = pair("create_blocker", "create", "Lab prerequisite", "--workflow-run",
                     "urn:lab:run", "--step", "blocker", "--visit", "1")
     blocker = blockers[0]["id"]
@@ -106,7 +114,21 @@ def matrix(lab, servers, creates):
     pair("show_claimed", "show", item)
     pair("close", "close", item, "--reason", "Disposable lab complete")
     pair("show_closed", "show", item)
-    pair("history", "history", item)
+    if expected_history_refusal:
+        replies = [lab.sd(servers[0], "history", item, check=False),
+                   lab.run([lab.client, "--quipu", servers[1], "--graph", lab.graph,
+                            "--actor", "lab", "--result-json", "history", item],
+                           check=False, env={**lab.env, "SEEDS_GRAPH_SET_PROFILE":
+                                            str(lab.root / "history-profile.json")})]
+        passed = (replies[0].returncode == 0 and replies[1].returncode == 2
+                  and "history_unsupported_routed" in (replies[1].stdout + replies[1].stderr))
+        lab.result["matrix"].append({"operation": "history_refusal", "pass": passed,
+            "legacy_exit": replies[0].returncode, "routed_exit": replies[1].returncode})
+        lab.save()
+        if not passed:
+            raise RuntimeError("history did not match the explicit routed refusal contract")
+    else:
+        pair("history", "history", item)
     lab.result["matrix_complete"] = True
     lab.save()
     return item

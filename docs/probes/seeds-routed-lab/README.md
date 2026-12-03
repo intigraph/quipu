@@ -1,5 +1,37 @@
 # Seeds routed-store lab: comment retrieval still differs
 
+## Current-main acceptance harness
+
+`acceptance.py` extends this fixture for aegis-5yfe. It checks comment retrieval
+and the six-fact parent join before substring/search and the remaining matrix.
+It checks the explicit Seeds 0.33.0 history refusal separately from history
+parity. Operations use the central `/query` and `/update` client path; only the
+history refusal selects a private graph-set profile. This does not qualify the
+opt-in graph-set client's receipt/recovery protocol.
+
+The timing arms each use 20 distinct items, 20 idle updates and 20 concurrent
+loaded updates against one synthetic 20,000-fact ROOT publication. Distinct
+items avoid measuring competing item revisions. Both arms use the same client
+workload. Start/end offsets establish overlap. Failed updates remain raw
+observations and cannot supply successful-update percentiles. The ROOT write's
+terminal reply and a subsequent fact count are retained. The legacy publish
+must actually exceed 30 seconds; payload size alone is not proof.
+
+The initial setup attempt is preserved in [setup-pause-results.json](setup-pause-results.json):
+substring backfill refused during its scheduled UTC minute 10–20 pause.
+No matrix or timing row ran in that attempt. The retry uses the normal
+scheduled admission window, without changing the server's pause policy.
+
+```sh
+just --command python3 docs/probes/seeds-routed-lab/acceptance.py \
+  --binaries TARGET/debug --seeds-client SEEDS_TARGET/debug/sd \
+  --seeds-sha FULL_SEEDS_SHA --output docs/probes/seeds-routed-lab/results.json
+just --command python3 -m unittest discover \
+  -s docs/probes/seeds-routed-lab -p 'test_*.py'
+```
+
+## Historical blocked runs
+
 This is a disposable source qualification, with no production configuration or
 rollout. Acceptance remains **BLOCKED**. The two initial server failures are
 resolved; comment creation is acknowledged on both servers, but the composed
@@ -28,7 +60,7 @@ witnesses and temporary stores are cleaned up on success or failure.
 ## Before and after
 
 The original [blocked baseline](blocked-baseline.json) is retained unchanged.
-The [main rerun](results.json) and [substring-head rerun](substring-results.json)
+The [previous main rerun](previous-main-results.json) and [substring-head rerun](substring-results.json)
 retain every command, client response, control and raw substring duration.
 
 | Row | Before: c29534cf | Main: 31e5631d | Substring head: 592552f7 |
