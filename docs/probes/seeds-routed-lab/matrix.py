@@ -101,7 +101,8 @@ def matrix(lab, servers, creates, expected_history_refusal=False):
         results = []
         for argv, process in contenders:
             stdout, stderr = process.communicate(timeout=60)
-            record = {"argv": argv, "exit": process.returncode, "stdout": stdout,
+            record = {"argv": [str(arg).replace(str(lab.root), "$LAB").replace(str(lab.binaries), "$BIN") for arg in argv],
+                      "exit": process.returncode, "stdout": stdout,
                       "stderr": stderr, "seconds": time.monotonic() - started}
             lab.result["commands"].append(record)
             results.append(process.returncode)
@@ -117,7 +118,7 @@ def matrix(lab, servers, creates, expected_history_refusal=False):
     if expected_history_refusal:
         replies = [lab.sd(servers[0], "history", item, check=False),
                    lab.run([lab.client, "--quipu", servers[1], "--graph", lab.graph,
-                            "--actor", "lab", "--result-json", "history", item],
+                            "--actor", "lab", "--json", "history", item],
                            check=False, env={**lab.env, "SEEDS_GRAPH_SET_PROFILE":
                                             str(lab.root / "history-profile.json")})]
         passed = (replies[0].returncode == 0 and replies[1].returncode == 2

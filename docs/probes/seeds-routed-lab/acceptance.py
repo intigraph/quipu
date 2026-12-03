@@ -121,6 +121,7 @@ def main():
     parser.add_argument("--seeds-sha", required=True)
     parser.add_argument("--quipu-sha", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--matrix-only", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="seeds-routing-") as scratch:
         lab = TimedLab(Path(scratch), args.binaries.resolve(), args.output.resolve(), args.seeds_client.resolve())
@@ -148,7 +149,8 @@ def main():
                 if str(error) != "history did not match the explicit routed refusal contract":
                     raise
                 lab.result["matrix_error"] = str(error)
-            timed_pair(lab, servers)
+            if not args.matrix_only:
+                timed_pair(lab, servers)
             lab.result["status"] = "MEASURED_REQUIRES_REVIEW"
         except Exception as error:
             lab.result.update(status="BLOCKED", reason=str(error))
