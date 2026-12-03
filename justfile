@@ -494,6 +494,7 @@ ci command="test":
     set -euo pipefail
     case {{quote(command)}} in
         test)
+            python3 scripts/test-windows-release.py
             python3 scripts/test_ci_fanout.py
             python3 scripts/test_release_ci_gate.py
             python3 scripts/test_release_ci_gate_controls.py

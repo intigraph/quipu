@@ -86,6 +86,16 @@ uses the directory. Do not remove the whole `~/.local` directory.
 
 ## Release archive
 
+Windows x64 release archives use the target `x86_64-pc-windows-msvc` and
+contain `quipu.exe`, `qp.exe` and `quipu-server.exe` together. Keep the server
+beside the CLI for `quipu mcp`. The Windows release CI builds the `full`
+feature bundle and tests the extracted archive, including a write followed
+by MCP recall in a new process. Download the matching `.tar.gz` and `.sha256`
+from the release assets, verify with PowerShell `Get-FileHash -Algorithm SHA256`,
+and extract with `tar -xzf <archive>`. The shell installer above supports
+Linux and macOS; on Windows use the archive directly. ONNX embeddings also
+need `onnxruntime.dll`, model files and embedding configuration.
+
 Use the archive matching your operating system and architecture. For Linux
 x86_64, with an explicit published version:
 
