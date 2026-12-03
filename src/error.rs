@@ -5,6 +5,12 @@ pub mod capture_contention;
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// Set retirement failed before any witness transition.
+    #[error("graph-set retirement {reason}: {detail}")]
+    GraphSetRetirement {
+        reason: GraphSetRetireReason,
+        detail: String,
+    },
     /// A graph's migration invalidated the requested change interval.
     #[error("member_migration_boundary: graph {} requires restart at {}", boundary.graph, boundary.restart_tx)]
     MemberMigrationBoundary {
@@ -93,6 +99,19 @@ pub enum Error {
 
     #[error("serialization error: {0}")]
     Serialization(String),
+}
+
+/// Machine-readable retirement refusals; member failures retain the exact IRI.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum GraphSetRetireReason {
+    #[error("missing set evidence")]
+    MissingEvidence,
+    #[error("invalid preparation journal")]
+    Journal,
+    #[error("catalog or membership drift")]
+    Catalog,
+    #[error("unproven member {graph}")]
+    UnprovenMember { graph: String },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -20,6 +20,9 @@ use serde_json::json;
 use std::path::PathBuf;
 
 const PROFILE: &str = "pilot-test-witness";
+#[path = "ownership_retire_set_tests.rs"]
+mod sets;
+
 const GRAPH: &str = "https://example.test/graphs/ingest";
 const TAG: &str = "snapshot:code:repo";
 const TS: &str = "2026-11-11T00:00:00Z";
@@ -146,6 +149,7 @@ impl Fixture {
             owner_db: &self.owner,
             current: &self.current,
             next: &self.next,
+            graph_set: None,
             profile,
             operator: "pilot-operator",
             destination,

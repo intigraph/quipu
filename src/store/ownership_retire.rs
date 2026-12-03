@@ -58,6 +58,10 @@ const LEGACY_ROOT_TAG: &[u8] = b"quipu-legacy-root-native/v1\0";
 /// abandoned attempt is refused by the witness as a conflict, fail-closed.
 const ATTEMPT: u64 = 0;
 
+#[path = "ownership_retire_set.rs"]
+mod set;
+pub use set::SetRetirement;
+
 pub(crate) struct RetireRequest<'a, B: Objects> {
     /// The enrolled owner's journal (Active at the tuple being retired).
     pub(crate) journal_path: &'a Path,
@@ -67,6 +71,7 @@ pub(crate) struct RetireRequest<'a, B: Objects> {
     pub(crate) current: &'a Catalog,
     /// Operator-published catalog R+1, which must route none of them to it.
     pub(crate) next: &'a Catalog,
+    pub(crate) graph_set: Option<SetRetirement<'a>>,
     /// Profile named by the operator's configuration; must equal the witness.
     pub(crate) profile: &'a str,
     /// Operator principal, recorded verbatim; never minted here.
@@ -201,12 +206,15 @@ fn reversed_cut(
     if r.checked_add(1) != Some(req.next.revision()) {
         return Err(refused("catalogs must be revisions R and R+1"));
     }
-    let routed: Vec<(String, u64)> = req
+    let mut routed: Vec<(String, u64)> = req
         .current
         .routes()
         .filter(|route| route.store_id == source.store_id)
         .map(|route| (route.graph.clone(), route.generation))
         .collect();
+    if let Some(members) = set::members(req, source, lock)? {
+        routed = members;
+    }
     if routed.is_empty() {
         return Err(refused("catalog R routes no graph to this owner"));
     }
@@ -226,12 +234,21 @@ fn reversed_cut(
         .ok_or_else(|| refused("legacy path is not UTF-8"))?;
     let legacy = Store::open_read_only(legacy_path)?;
     for (graph, generation) in &routed {
-        let lifted = legacy.lifted_reverse(graph, (r, *generation))?;
-        let now = graph_multiset_sha256(graph, &lock.export_routed_graph(graph)?);
+        let lifted = legacy
+            .lifted_reverse(graph, (r, *generation))
+            .map_err(|e| set::member_error(req, graph, e))?;
+        let facts = lock
+            .export_routed_graph(graph)
+            .map_err(|e| set::member_error(req, graph, e))?;
+        let now = graph_multiset_sha256(graph, &facts);
         if now != lifted {
-            return Err(refused(format!(
-                "owner changed after reverse: graph {graph} differs from its Lifted reverse"
-            )));
+            return Err(set::member_error(
+                req,
+                graph,
+                refused(format!(
+                    "owner changed after reverse: graph {graph} differs from its Lifted reverse"
+                )),
+            ));
         }
     }
     let cut = lock.owner_cut()?;
@@ -257,7 +274,15 @@ fn preflight<B: Objects>(req: &RetireRequest<'_, B>) -> Result<(Journal, RetireP
         JournalState::Known(j) => *j,
         JournalState::Unknown(why) => return Err(refused(format!("journal is UNKNOWN: {why}"))),
     };
-    let request = plan(req, &journal)?;
+    let mut request = plan(req, &journal)?;
+    if let Some(evidence) = req.graph_set {
+        request.operation = format!(
+            "{}/set/{}/{}",
+            request.operation,
+            hex::encode(Sha256::digest(evidence.current)),
+            hex::encode(Sha256::digest(evidence.next))
+        );
+    }
     // A journal already past Active must hold exactly this request.
     let same = match &journal {
         Journal::Retiring { request: r } => *r == request,
