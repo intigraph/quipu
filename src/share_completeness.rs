@@ -64,6 +64,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // would forge a COMMIT/PUBLISHED decision or a fence for another store.
     ("participant_journal", Disposition::Excluded),
     ("participant_intents", Disposition::Excluded),
+    // Offline set preparation pins this physical candidate file and epoch.
+    // A reconstruction cannot inherit its recovery or admission evidence.
+    ("graph_set_prepare", Disposition::Excluded),
     ("dependency_pins", Disposition::Excluded),
     // Slice B: subclass-axiom pins are dependency pins for sh:class; the audit
     // rows are this participant's own post-commit judgement records.
