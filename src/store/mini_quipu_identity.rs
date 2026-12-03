@@ -52,7 +52,7 @@ impl MiniQuipu {
     pub fn open_recorded(path: &Path) -> Result<Self> {
         let path = path
             .to_str()
-            .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
+            .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::PathEncoding))?;
         let store = Store::open(path)?;
         let entry = recorded_entry(&store)?;
         check(&store, &entry)?;

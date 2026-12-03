@@ -78,9 +78,14 @@ pub(super) fn classify(error: &quipu::Error) -> Failure {
         Refusal::ShapePinDrift => 33,
         Refusal::DigestDrift => 32,
         Refusal::InvalidDecision => 37,
-        Refusal::CursorRange | Refusal::Invalid | Refusal::ConfinedPath => 64,
+        Refusal::CursorRange
+        | Refusal::Invalid
+        | Refusal::InvalidInput(_)
+        | Refusal::ConfinedPath => 64,
         Refusal::DestinationExists => 42,
         Refusal::CleanupUnknown => 75,
     };
-    Failure::new(exit, reason.code())
+    let mut failure = Failure::new(exit, reason.code());
+    failure.detail = reason.detail();
+    failure
 }
