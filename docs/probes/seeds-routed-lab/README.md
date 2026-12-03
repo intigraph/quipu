@@ -90,6 +90,10 @@ just --command python3 docs/probes/seeds-routed-lab/verify_current.py
 
 ## Historical blocked runs
 
+For the later ROOT snapshot fix and isolated publication-time comparison,
+see [the ROOT follow-up](root-isolated.md). The earlier observations below
+remain tied to their original pins.
+
 This is a disposable source qualification, with no production configuration or
 rollout. Acceptance remains **BLOCKED**. The two initial server failures are
 resolved; comment creation is acknowledged on both servers, but the composed

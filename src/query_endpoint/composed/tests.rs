@@ -531,11 +531,11 @@ async fn unsupported_composed_modes_and_unbounded_graph_variables_refuse() {
     );
 }
 #[tokio::test]
-// Deliberately occupy the borrowed legacy writer so strict capture must refuse.
-#[allow(clippy::await_holding_lock)]
 async fn unavailable_member_is_incomplete_not_empty_success() {
     let f = fx(false);
-    let _writer = f.state.writer.lock();
+    let owner = f._dir.path().join("application.db");
+    let missing = f._dir.path().join("application.unavailable");
+    std::fs::rename(&owner, &missing).unwrap();
     let (status, body) = request(
         f.state.clone(),
         json!({"query":"SELECT ?s ?p ?o WHERE { GRAPH <urn:app> {
@@ -549,6 +549,43 @@ async fn unavailable_member_is_incomplete_not_empty_success() {
         serde_json::from_slice::<JsonValue>(&body).unwrap()["outcome"],
         "incomplete-read"
     );
+    std::fs::rename(missing, owner).unwrap();
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn busy_root_writer_does_not_refuse_composed_vocabulary_read() {
+    let f = fx(false);
+    quipu::rdf::ingest_rdf_to_graph(
+        &mut f.state.writer.lock(),
+        &b"<urn:vocabulary> <urn:p> \"committed\" ."[..],
+        oxrdfio::RdfFormat::NTriples,
+        None,
+        "2026-01-01T00:00:00Z",
+        None,
+        None,
+        0,
+    )
+    .unwrap();
+    let _writer = f.state.writer.lock();
+    let input = json!({"query":
+        "SELECT ?o WHERE { <urn:vocabulary> <urn:p> ?o . GRAPH <urn:app> { ?s ?p ?v } }"});
+    let replies = futures::future::join_all(
+        (0..20).map(|_| request(f.state.clone(), input.clone(), "", Some("named_bearer"))),
+    )
+    .await;
+    for (status, body) in replies {
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let answer: JsonValue = serde_json::from_slice(&body).unwrap();
+        assert!(answer["count"].as_u64().unwrap() > 0);
+        assert!(
+            answer["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["o"] == "committed")
+        );
+    }
 }
 
 #[tokio::test]

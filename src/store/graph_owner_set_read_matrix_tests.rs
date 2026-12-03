@@ -872,3 +872,6 @@ fn central_default_graph_stays_root_while_routed_graphs_compose() {
 
 #[path = "composition_cut_tests.rs"]
 mod cut;
+
+#[path = "composition_root_tests.rs"]
+mod root_cut;

@@ -37,6 +37,15 @@ explicit dataset clauses for graph selection. SERVICE cannot join a composed
 read. An unavailable or stale member returns 503 with
 `"outcome": "incomplete-read"`; it never becomes an empty successful answer.
 
+A composed read can overlap a long ROOT publish: it reads ROOT at its last
+committed WAL snapshot and never waits for the uncommitted publish. Routed
+owners are fenced during capture, and the attached ROOT identity, epoch and
+transaction head must match the captured cut. A ROOT commit racing capture,
+or temporary pool/fence contention is retried only within the configured
+request deadline, releasing every partial capture before retrying. Exhaustion
+at the deadline or an unavailable member returns `503 incomplete-read`;
+no partial or weaker snapshot is returned.
+
 Absent Accept, `*/*`, and `application/json` keep the central bespoke rows JSON.
 Explicit standard Accept headers use the existing W3C serializers. Standard
 SPARQL protocol requests retain their standard default formats. Responses are

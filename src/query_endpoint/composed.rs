@@ -180,9 +180,6 @@ pub(crate) async fn answer(
         None => authenticate(&serving, &headers)?,
     };
     let deadline = Instant::now() + serving.timeout;
-    let Ok(permit) = serving.admission.try_reserve() else {
-        return Ok(unavailable_response());
-    };
     let accept = headers
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
@@ -201,7 +198,15 @@ pub(crate) async fn answer(
     query_blocking(false, false, None, move || {
         let names: Vec<_> = graphs.iter().map(String::as_str).collect();
         let expiry = quipu::time::epoch_secs() + serving.timeout.as_secs().max(1);
-        let result = serving
+        let result = loop {
+            if Instant::now() >= deadline {
+                return Ok(unavailable_response());
+            }
+            let Ok(permit) = serving.admission.try_reserve() else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            let result = serving
             .dataset
             .read_attached(&names, deadline, |reads, checkout| {
                 if require_substring {
@@ -234,6 +239,14 @@ pub(crate) async fn answer(
                     })?;
                 Ok(output)
             });
+            if result.as_ref().err().is_some_and(quipu::error::capture_contention::is_transient) && Instant::now() < deadline {
+                // Every failed capture released its partial fences, snapshots
+                // and reservation. Never wait while retaining another owner.
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            break result;
+        };
         let (output, truncated, inference) = match result {
             Ok(answer) => answer,
             Err(quipu::Error::PolicyDenied(message)) if message == "composed read denied" => {
