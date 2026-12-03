@@ -25,22 +25,6 @@ are generated from the versioned release records.
 - *(composed)* Read ROOT at its last committed cut during a long ROOT publish (#1452)([3a4717b](https://github.com/scbrown/quipu/commit/3a4717b47e68522e03b99540c283001b645e0958))
 - *(mini)* Expose bounded typed input refusal details (#1455)([a857c9f](https://github.com/scbrown/quipu/commit/a857c9fdfdf1845efc6bff8f4bb663882f2a4279))
 
-### Fixed
-
-- *(episode)* Validate referenced endpoint classes against the episode's
-  destination graph plus ROOT for inline, loaded reject, and emit shapes.
-  Edge-only endpoints no longer need to be re-listed as episode nodes to use
-  types already stored in that destination; unrelated graphs remain excluded.
-- Schema proposal risk excludes pre-existing violations, compares source shapes
-  with stable anonymous identities and document-local prefixes, and charges
-  queries only for changed existing terms and live graphs only for newly failing
-  instances. Additive vocabulary no longer inherits broad domain/range risk.
-
-### Added
-
-- *(server)* Admit v6 substring contracts on composed reads when every mounted
-  file proves its complete index at the captured current cut.
-
 ## [0.19.10] - 2026-12-02
 
 ### Added
@@ -56,17 +40,6 @@ are generated from the versioned release records.
 - *(governance)* Admit quiet-time hold operating points (#1436)([e95db3b](https://github.com/scbrown/quipu/commit/e95db3bf2c00423703621f41bad575b83ad3b91b))
 - *(pilot)* Owner reads authenticate against their own read registry (#1434)([91f4a29](https://github.com/scbrown/quipu/commit/91f4a2950ac9762e1bf454d0756c4a6b76224a87))
 - *(pilot)* An expired writer grant never refuses startup (#1435)([ef61c45](https://github.com/scbrown/quipu/commit/ef61c45feee7e1edb48647c19d95250cbfeebfff))
-
-### Fixed
-
-- *(server)* Central composed queries count the attach limit in physical owner
-  files, not logical graphs, so graphs sharing one owner file (Seeds' project and
-  ephemeral graphs) no longer refuse as over the limit. A separate logical bound
-  uses the catalog's `max_graphs`. (aegis-5yfe)
-- *(server)* A composed central `/query` authenticates the caller's bearer itself
-  when the auth middleware attached no identity (ordinary reads are classified
-  `NotRequired`). Named and legacy shared bearers now carry; anonymous and unknown
-  credentials stay 403. (aegis-5yfe)
 
 ## [0.19.9] - 2026-12-02
 
