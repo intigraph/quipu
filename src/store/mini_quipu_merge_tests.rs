@@ -149,7 +149,7 @@ fn same_store_plan(p: &Pair, res: Option<&ForkResolutions>, mode: Mode, share: b
 
 fn mini_plan(p: &Pair, res: Option<&ForkResolutions>, mode: Mode) -> String {
     let entry = mini_fork_entry(&p.home.legacy, "agent-a").unwrap().unwrap();
-    let theirs = open_theirs(&p.path, &entry).unwrap();
+    let theirs = open_theirs(&p.path, &entry, false).unwrap();
     let s = &p.home.legacy;
     let (_, _, m) = plan_member(
         s,
