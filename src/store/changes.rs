@@ -239,6 +239,19 @@ impl Store {
         graph: Option<i64>,
         scope: &TermScope,
     ) -> Result<ChangePage> {
+        self.with_change_snapshot(|store| {
+            store.changes_after_scoped_snapshot(since_tx, max_txs, capture, graph, scope)
+        })
+    }
+
+    fn changes_after_scoped_snapshot(
+        &self,
+        since_tx: i64,
+        max_txs: usize,
+        capture: Capture,
+        graph: Option<i64>,
+        scope: &TermScope,
+    ) -> Result<ChangePage> {
         // The page's transactions: those that wrote a row in scope. Retracts
         // insert an op=0 row at their own tx, so `tx > since` alone sees them.
         let (watermark_tx, watermark_timestamp) = self.latest_transaction()?;
@@ -257,6 +270,16 @@ impl Store {
                 .collect::<std::result::Result<_, _>>()?,
         };
 
+        let through = if graph.is_some() || tx_ids.len() < max_txs {
+            watermark_tx
+        } else {
+            tx_ids.last().copied().unwrap_or(since_tx)
+        };
+        self.check_member_migration_boundary(
+            since_tx,
+            through,
+            graph.as_ref().map(std::slice::from_ref),
+        )?;
         let mut records = Vec::new();
         for tx in &tx_ids {
             self.records_for_tx(
@@ -291,7 +314,20 @@ impl Store {
         capture: Capture,
         graphs: &[i64],
     ) -> Result<ChangePage> {
+        self.with_change_snapshot(|store| {
+            store.changes_in_graphs_snapshot(since_tx, max_txs, capture, graphs)
+        })
+    }
+
+    fn changes_in_graphs_snapshot(
+        &self,
+        since_tx: i64,
+        max_txs: usize,
+        capture: Capture,
+        graphs: &[i64],
+    ) -> Result<ChangePage> {
         let (watermark_tx, watermark_timestamp) = self.latest_transaction()?;
+        self.check_member_migration_boundary(since_tx, watermark_tx, Some(graphs))?;
         // Graph ids are integers, so they are written into the SQL directly.
         // `+g` keeps the graph test out of index selection (see `page_sql`).
         let sql = format!(
@@ -334,6 +370,7 @@ impl Store {
         max_txs: usize,
         graphs: &[i64],
     ) -> Result<Vec<(i64, u64)>> {
+        self.check_member_migration_boundary(since_tx, self.latest_tx_id()?, Some(graphs))?;
         let sql = format!(
             "SELECT tx, COUNT(*) FROM facts WHERE tx > ?1 AND +g IN ({}) \
              GROUP BY tx ORDER BY tx LIMIT ?2",

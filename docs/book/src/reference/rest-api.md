@@ -3420,6 +3420,22 @@ With `member`, one page walks at most 256 transactions: a page that reaches
 that bound returns what it kept (possibly no records) with `next_tx` at the
 last transaction walked, and the next page continues from there.
 
+A graph migration can introduce a durable **member migration boundary** without
+changing the file's `log_epoch`. A cursor before the crossing (or inside its
+transaction range) cannot resume that member graph. Pull returns HTTP 409 with
+`code: "member_migration_boundary"`, `graph`, `boundary_tx`, `member_generation`,
+`reason`, and `restart: {graph, since, member_generation}`. Rebootstrap that
+graph at the restart coordinate, then resume with `since` from the response;
+do not merely skip unapplied data. ROOT and unrelated graph scopes continue
+normally. Predicate, subject and membership filters do not bypass the boundary.
+An all-graphs page refuses only when its requested transaction interval spans
+a boundary and reports `all_graphs: true`.
+
+SSE and WebSocket resumes use the same check, including replay from the shared
+ring. They emit one terminal `quipu.error` frame whose data is the same JSON
+refusal; it carries no cursor ID and acknowledges nothing. A migration and its
+restart marker commit atomically, including a migration that writes no facts.
+
 ### `GET /entity/{iri}`
 
 Content-negotiated entity page: `Accept: application/ld+json` → JSON-LD,
