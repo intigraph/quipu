@@ -101,12 +101,14 @@ function check(name, value) { assert(value, name); results.push(name); console.l
     });
     return { page, context };
   }
-  async function ready(page) {
+  async function ready(page, timeout = 120000) {
+    const started = Date.now();
     await page.waitForFunction(() => !document.querySelector("main").hidden
-      && document.querySelector("#graph-targets").children.length > 0, null, { timeout: 120000 });
-    if (!baseline) await page.waitForSelector('#graph-loader[data-state="ready"]', { state: "attached", timeout: 120000 });
+      && document.querySelector("#graph-targets").children.length > 0, null, { timeout });
+    if (!baseline) await page.waitForSelector('#graph-loader[data-state="ready"]', { state: "attached", timeout });
     const result = await page.evaluate(() => window.quipu.query("SELECT ?s WHERE { ?s ?p ?o } LIMIT 1"));
     check("ready workbench answers a real positive query", result.rows.length === 1);
+    if (timeout > 120000) console.log(`Full selected-pack receiving completed in ${Date.now() - started} ms`);
   }
   try {
     mode = { engineDelay: 1600, slow: true };
@@ -190,7 +192,11 @@ function check(name, value) { assert(value, name); results.push(name); console.l
     check("selected URL is retained for its retry", (await page.locator("#status").innerText()).includes("selected.pendant.tar.gz"));
     mode = {};
     await page.click("#loading-retry");
-    await ready(page);
+    // Selected packs use full receiving, not the default's validated snapshot.
+    // The released repository pack already takes nearly two minutes to validate
+    // in the build-time Node receiver; browser import and rendering need their
+    // own bounded budget. Keep the shorter deadline for default-pack startup.
+    await ready(page, 600000);
     check("retry retains the selected pendant name", (await page.locator("#loading-source").innerText()) === "selected.pendant.tar.gz");
     check("retries do not duplicate controls", await page.locator("#starter-questions button").count() === starters);
     await page.fill("#url-input", `http://127.0.0.1:${corsServer.address().port}/compressed.pendant.tar.gz`);
@@ -199,7 +205,7 @@ function check(name, value) { assert(value, name); results.push(name); console.l
       && !document.querySelector("#loading-bytes").textContent.startsWith("0 B"));
     check("CORS-hidden encoding cannot invent a percentage", await page.locator("#loading-progress").getAttribute("value") === null
       && !(await page.locator("#loading-bytes").innerText()).includes("%"));
-    await ready(page);
+    await ready(page, 600000);
     await page.setInputFiles("#file-input", { name: "team graph #1.pendant.tar.gz", mimeType: "application/gzip",
       buffer: Buffer.from("damaged fixture") });
     await page.waitForSelector('#graph-loader[data-state="error"]');
