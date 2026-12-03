@@ -117,6 +117,11 @@ fn writable_private_store_refuses_leaks_and_preserves_pinned_reads() {
             let response = request(&server, token, method, path, body).unwrap();
             assert_eq!(response.0, 401, "{path}: {response:?}");
             assert_eq!(response.1["reason"], "missing_or_invalid_bearer_token");
+            let error = response.1["error"].as_str().unwrap_or_default();
+            assert!(
+                !error.contains("Read endpoints") && error.contains("for reads as well"),
+                "{path}: 401 claims reads are open: {error}"
+            );
         }
         assert_eq!(
             request(&server, own, method, path, body).unwrap().0,

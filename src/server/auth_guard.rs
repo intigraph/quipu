@@ -58,7 +58,7 @@ pub(crate) fn layer<S: Clone + Send + Sync + 'static>(
                     if !is_write && auth_policy.read_requires_credential
                         && auth::authorize_request(&req, &auth_policy, read_only).1.decision
                             != quipu::http_auth::AccessDecision::Allow {
-                        let mut response = auth_response::unauthorized(&path, "");
+                        let mut response = auth_response::unauthorized_private(&path);
                         response.extensions_mut().insert(quipu::request_usage::AuthOutcome::Unauthorized);
                         return response;
                     }
@@ -163,7 +163,11 @@ pub(crate) fn layer<S: Clone + Send + Sync + 'static>(
                             } else {
                                 ""
                             };
-                            let mut response = auth_response::unauthorized(&path, why);
+                            let mut response = if auth_policy.read_requires_credential {
+                                auth_response::unauthorized_private(&path)
+                            } else {
+                                auth_response::unauthorized(&path, why)
+                            };
                             response.extensions_mut().insert(
                                 quipu::request_usage::AuthOutcome::Unauthorized,
                             );
