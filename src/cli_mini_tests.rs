@@ -176,3 +176,28 @@ fn dotted_components_match_native_filename_confinement() {
         );
     }
 }
+
+#[test]
+fn invalid_input_details_are_typed_bounded_and_ignore_diagnostics() {
+    use quipu::mini_quipu_refusal::{InputCause as I, Refusal};
+    for cause in [
+        I::RequiredFields,
+        I::GraphSetBound,
+        I::DuplicateMember,
+        I::WritableRequired,
+        I::HomeMemberAbsent,
+        I::BoundedIntervals,
+        I::BlankSubject,
+        I::WalPresent,
+    ] {
+        let failure = Failure::native(quipu::Error::MiniQuipuRefused {
+            reason: Refusal::InvalidInput(cause),
+            message: "/private/path token=private-secret".into(),
+        });
+        assert_eq!(failure.exit, 64);
+        assert_eq!(failure.code, "invalid-mini-input");
+        assert_eq!(failure.error()["detail"], cause.detail());
+        assert!(cause.detail().len() <= 128);
+        assert!(!failure.error().to_string().contains("private"));
+    }
+}

@@ -35,7 +35,7 @@ pub(crate) fn open(path: &Path, entry: &MiniForkEntry, strict: bool) -> Result<S
     } else {
         let path = path
             .to_str()
-            .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
+            .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::PathEncoding))?;
         Store::open_read_only(path).map_err(|_| {
             refused(
                 MergeRefusal::ForeignEpoch,
@@ -46,11 +46,7 @@ pub(crate) fn open(path: &Path, entry: &MiniForkEntry, strict: bool) -> Result<S
     if strict {
         mini.conn
             .prepare("SELECT e, a, v, g, tx, valid_from, valid_to, retracted_tx FROM facts LIMIT 0")
-            .map_err(|_| {
-                invalid(
-                    "unsupported mini-Quipu schema; migrate with a writer before read-only status",
-                )
-            })?;
+            .map_err(|_| invalid(crate::mini_quipu_refusal::InputCause::StoreSchema))?;
     }
     let minted: Option<String> = if has_table(&mini, "mini_quipu_identity")? {
         mini.conn
@@ -80,7 +76,7 @@ pub(crate) fn open(path: &Path, entry: &MiniForkEntry, strict: bool) -> Result<S
             |r| r.get(0),
         )?;
         let mut recorded: MiniForkEntry = serde_json::from_str(&json)
-            .map_err(|_| invalid("unsupported mini-Quipu registry entry schema"))?;
+            .map_err(|_| invalid(crate::mini_quipu_refusal::InputCause::RegistrySchema))?;
         recorded.merged_head = entry.merged_head;
         recorded.last_merge = entry.last_merge.clone();
         if &recorded != entry {
@@ -95,19 +91,17 @@ pub(crate) fn open(path: &Path, entry: &MiniForkEntry, strict: bool) -> Result<S
 
 fn admit_path(path: &Path) -> Result<()> {
     let metadata = std::fs::symlink_metadata(path)
-        .map_err(|_| invalid("the mini-Quipu file is missing or unreadable"))?;
+        .map_err(|_| invalid(crate::mini_quipu_refusal::InputCause::FileUnreadable))?;
     if !metadata.file_type().is_file() {
         return Err(invalid(
-            "the mini-Quipu path must be a regular file, not a symlink",
+            crate::mini_quipu_refusal::InputCause::RegularFileRequired,
         ));
     }
     let mut wal = path.as_os_str().to_owned();
     wal.push("-wal");
     match std::fs::symlink_metadata(wal) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        _ => Err(invalid(
-            "the mini-Quipu has a WAL or unreadable WAL path; close its writer and checkpoint before read-only status",
-        )),
+        _ => Err(invalid(crate::mini_quipu_refusal::InputCause::WalPresent)),
     }
 }
 
@@ -119,7 +113,7 @@ pub(crate) fn open_strict(path: &Path, after_admission: impl FnOnce()) -> Result
     after_admission();
     let path_str = path
         .to_str()
-        .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
+        .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::PathEncoding))?;
     let escaped = path_str
         .replace('%', "%25")
         .replace('?', "%3f")
@@ -151,9 +145,7 @@ pub(super) fn mounted_file_unchanged(conn: &rusqlite::Connection) -> Result<()> 
         )
     };
     if rc != rusqlite::ffi::SQLITE_OK || moved != 0 {
-        return Err(invalid(
-            "the opened mini-Quipu file moved or cannot be verified",
-        ));
+        return Err(invalid(crate::mini_quipu_refusal::InputCause::FileMoved));
     }
     Ok(())
 }

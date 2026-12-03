@@ -72,8 +72,11 @@ fn refused(reason: MiniForkRefusal, detail: &str) -> Error {
     ))
 }
 
-fn invalid(detail: &str) -> Error {
-    classified(crate::mini_quipu_refusal::Refusal::Invalid, detail)
+fn invalid(cause: crate::mini_quipu_refusal::InputCause) -> Error {
+    classified(
+        crate::mini_quipu_refusal::Refusal::InvalidInput(cause),
+        cause.detail(),
+    )
 }
 
 fn classified(reason: crate::mini_quipu_refusal::Refusal, detail: &str) -> Error {
@@ -233,10 +236,14 @@ fn plan<'a>(catalog: &'a GraphSetCatalog, request: &MiniForkRequest) -> Result<P
     .iter()
     .any(|v| v.trim().is_empty())
     {
-        return Err(invalid("name, identity, epoch and timestamp are required"));
+        return Err(invalid(
+            crate::mini_quipu_refusal::InputCause::RequiredFields,
+        ));
     }
     if request.members.is_empty() || request.members.len() > MAX_MEMBERS {
-        return Err(invalid("graph set is empty or exceeds its bound"));
+        return Err(invalid(
+            crate::mini_quipu_refusal::InputCause::GraphSetBound,
+        ));
     }
     if let Some(m) = request.members.iter().find(|m| !exact(&m.iri)) {
         return Err(refused(
@@ -259,7 +266,9 @@ fn plan<'a>(catalog: &'a GraphSetCatalog, request: &MiniForkRequest) -> Result<P
     let (mut writable, mut references) = (Vec::new(), Vec::new());
     for member in &request.members {
         if !seen.insert(member.iri.as_str()) {
-            return Err(invalid("duplicate graph-set member"));
+            return Err(invalid(
+                crate::mini_quipu_refusal::InputCause::DuplicateMember,
+            ));
         }
         match member.role {
             MemberRole::Writable => writable.push(member.iri.clone()),
@@ -269,7 +278,9 @@ fn plan<'a>(catalog: &'a GraphSetCatalog, request: &MiniForkRequest) -> Result<P
     writable.sort();
     let selected: Vec<&str> = writable.iter().map(String::as_str).collect();
     if selected.is_empty() {
-        return Err(invalid("a fork needs at least one writable member"));
+        return Err(invalid(
+            crate::mini_quipu_refusal::InputCause::WritableRequired,
+        ));
     }
     let groups = catalog.plan_read(&selected).map_err(|_| {
         classified(
@@ -445,7 +456,9 @@ fn record(store: &mut Store, plan: &Plan<'_>, request: &MiniForkRequest) -> Resu
 fn forget(store: &mut Store, entry: &MiniForkEntry) -> Result<()> {
     store.ownership_operation(|store| {
         if !has_table(store, "mini_quipu_forks")? {
-            return Err(invalid("no registry entry to remove"));
+            return Err(invalid(
+                crate::mini_quipu_refusal::InputCause::RegistryAbsent,
+            ));
         }
         let removed = store.conn.execute(
             "DELETE FROM mini_quipu_forks WHERE name = ?1 AND store_id = ?2 AND status = 'open'",
@@ -453,7 +466,7 @@ fn forget(store: &mut Store, entry: &MiniForkEntry) -> Result<()> {
         )?;
         if removed != 1 {
             return Err(invalid(
-                "the registry entry to remove is absent or not open",
+                crate::mini_quipu_refusal::InputCause::RegistryNotOpen,
             ));
         }
         Ok(())
@@ -473,9 +486,7 @@ pub fn record_on_legacy(
 ) -> Result<MiniForkEntry> {
     let plan = plan(catalog, request)?;
     if plan.owner.graph != ROOT_GRAPH_IRI {
-        return Err(invalid(
-            "writable members are routed; record on their owner",
-        ));
+        return Err(invalid(crate::mini_quipu_refusal::InputCause::RoutedOwner));
     }
     record(legacy, &plan, request)
 }

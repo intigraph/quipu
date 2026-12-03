@@ -25,7 +25,7 @@ impl ReceiptKey {
     pub fn new(cursor: &StoreCursor, request: &MergeRequest<'_>) -> Result<Self> {
         if cursor.tx < 0 || cursor.store_id.is_empty() || cursor.log_epoch.is_empty() {
             return Err(super::super::invalid(
-                "invalid identity-qualified receipt cursor",
+                crate::mini_quipu_refusal::InputCause::ReceiptCursor,
             ));
         }
         Ok(Self {
@@ -132,7 +132,9 @@ pub fn lookup_on_legacy(
         let graphs: Vec<_> = entry.writable.iter().map(String::as_str).collect();
         let groups = catalog.plan_read(&graphs)?;
         if groups.len() != 1 || groups[0].owner.graph != crate::schema::ROOT_GRAPH_IRI {
-            return Err(super::super::invalid("receipt belongs to a routed owner"));
+            return Err(super::super::invalid(
+                crate::mini_quipu_refusal::InputCause::ReceiptOwner,
+            ));
         }
     }
     lookup(home, catalog, key)

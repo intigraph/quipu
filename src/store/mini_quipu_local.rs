@@ -160,9 +160,7 @@ fn copy_member(home: &Store, dest: &Store, cut: i64, iri: &str, tx: i64) -> Resu
     for row in journal.rows() {
         let quad = Statement::new(&row.triple, None).to_quad()?;
         let oxrdf::NamedOrBlankNode::NamedNode(subject) = &quad.subject else {
-            return Err(invalid(
-                "blank-node subjects are not copied into a mini-Quipu",
-            ));
+            return Err(invalid(crate::mini_quipu_refusal::InputCause::BlankSubject));
         };
         let value = crate::rdf::term_to_value(dest, &quad.object)?;
         dest.conn.execute(
@@ -359,7 +357,7 @@ impl MiniQuipu {
     pub fn open(path: &Path, entry: &MiniForkEntry) -> Result<Self> {
         let path = path
             .to_str()
-            .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
+            .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::PathEncoding))?;
         let store = Store::open(path)?;
         identity::check(&store, entry)?;
         Ok(Self {
