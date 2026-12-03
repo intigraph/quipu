@@ -1655,8 +1655,11 @@ Queries over 4096 UTF-8 bytes cannot supply usable context under this contract.
 Vector similarity search. Body: `embedding` (or `query`), optional `limit`,
 `valid_at`, `ranking`, and best-effort scoping by `group_ids` / `entity_type`.
 Optional `mode: "keyword"` selects the derived SQLite FTS5 index described below;
-omitted mode follows `[quipu.search] mode`, which defaults to `"auto"`: semantic
-when an embedding provider or query embedding is present, keyword otherwise.
+omitted mode follows `[quipu.search] mode`, which defaults to `"auto"`: hybrid
+for text queries when an embedding provider or query embedding is present and the
+enabled keyword index is complete. No `ranking` override is needed. If hybrid is
+disabled or the keyword index is unavailable, auto selects semantic when embeddings
+are available, keyword otherwise. Embedding-only requests select semantic.
 Explicit `mode: "semantic"` always requires embeddings; it never falls back.
 Automatic keyword responses include `search_mode: "keyword"` and
 `mode_reason: "no_embedding_provider"`. Explicit configured modes remain authoritative.
