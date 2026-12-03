@@ -385,6 +385,7 @@ pub(super) fn write_receipt(path: &Path, bytes: &[u8], nonce: &[u8; 32]) -> Resu
     Ok(())
 }
 
-#[cfg(test)]
+// Admission qualification uses Unix protected-file identity and flock controls.
+#[cfg(all(test, unix))]
 #[path = "ownership_admission_tests.rs"]
 mod tests;
