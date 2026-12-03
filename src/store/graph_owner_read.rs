@@ -58,7 +58,9 @@ impl Owner {
     /// participant batch is captured, not refused, and its `published_tx` is
     /// the pre-batch head until the batch's home journal says PUBLISHED. A
     /// missing, foreign or undecided home refuses: the old cut is unprovable.
-    /// Callers MUST bound every fact read by `published_tx`.
+    /// Callers MUST bound every fact read by `published_tx` and verify the
+    /// attached legacy snapshot matches its captured coordinate: ROOT is not
+    /// writer-fenced in this mode.
     pub(crate) fn read_strict_inner<T>(
         owners: &[&Self],
         deadline: Instant,
@@ -106,12 +108,18 @@ impl Owner {
         let mut writers = Vec::with_capacity(selected.len());
         for owner in &selected {
             check_deadline()?;
-            writers.push(
-                owner
-                    .writer
-                    .fence()
-                    .ok_or_else(|| refused("strict participant commit fence occupied"))?,
-            );
+            // ROOT never participates in a multi-file publication. For an
+            // attached cut its WAL snapshot can overlap an uncommitted ROOT
+            // write. The checkout must verify it captured the same committed
+            // ROOT head; routed owners remain fenced throughout both captures.
+            if !cut || owner.route.graph != crate::schema::ROOT_GRAPH_IRI {
+                writers.push(
+                    owner
+                        .writer
+                        .fence()
+                        .ok_or_else(|| refused("strict participant commit fence occupied"))?,
+                );
+            }
             owner.placement.verify()?;
         }
         let mut readers = Vec::with_capacity(selected.len());
@@ -124,10 +132,11 @@ impl Owner {
             readers.push(reader);
         }
 
-        // All selected commits are fenced before the first SQLite snapshot.
+        // All routed commits are fenced before the first SQLite snapshot.
         // Identity reads establish each deferred transaction's snapshot while
-        // that common barrier is held. RAII rolls every snapshot back on any
-        // later identity, deadline, head-read or callback failure.
+        // routed fences are held; the attached capture verifies ROOT's head.
+        // RAII rolls every snapshot back on any later identity, deadline,
+        // head-read or callback failure.
         let mut snapshots = Vec::with_capacity(selected.len());
         let mut captured = Vec::with_capacity(selected.len());
         for (owner, reader) in selected.iter().zip(&readers) {
@@ -148,7 +157,7 @@ impl Owner {
             });
         }
         if cut {
-            // Every selected fence is held: no batch can change state now.
+            // Every routed fence is held: no batch can change state now.
             // An unselected home is read at most once per batch: recovery
             // needs every participant fence, and this reader holds the
             // selected ones, so that home's decision cannot move under us.
