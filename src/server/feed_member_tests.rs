@@ -101,6 +101,7 @@ fn follow(
         let want = store_page(shared, cursor, graph, predicate, member);
         let case = format!("{graph:?} {predicate:?} {member:?} at {cursor}");
         let page = match hub.serve_filtered(cursor, &filter, &mut scanned) {
+            Serve::Refused(body) => panic!("unexpected boundary: {body}"),
             Serve::Page(page) => {
                 assert_eq!(stable(&page), stable(&want), "ring vs store: {case}");
                 page

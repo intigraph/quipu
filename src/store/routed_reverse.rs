@@ -388,6 +388,7 @@ impl Store {
         to_r: i64,
         to_g: i64,
     ) -> Result<()> {
+        let boundary_start = self.latest_tx_id()? + 1;
         let held = self.take_fence_rows(graph)?;
         // Recorded creation, so no later open has creator provenance to backfill
         // (a backfill would be a write to a fenced graph).
@@ -424,6 +425,7 @@ impl Store {
             ));
         }
         self.restore_fence_rows(&held, to_r, to_g)?;
+        self.record_member_migration_boundary(graph, boundary_start, to_g, "routed_reverse", at)?;
         self.conn.execute(
             &format!("UPDATE {JOURNAL} SET state = 'proven' WHERE iri = ?1"),
             [graph],

@@ -561,7 +561,20 @@ impl IntoResponse for AppError {
 }
 
 impl AppError {
+    pub(crate) fn member_boundary_refusal(&self) -> Option<JsonValue> {
+        match &self.0 {
+            quipu::Error::MemberMigrationBoundary {
+                boundary,
+                all_graphs,
+            } => Some(boundary.refusal(*all_graphs)),
+            _ => None,
+        }
+    }
+
     fn plain_response(self) -> axum::response::Response {
+        if let Some(body) = self.member_boundary_refusal() {
+            return (StatusCode::CONFLICT, axum::Json(body)).into_response();
+        }
         // A governance denial is an authorization outcome, not a malformed
         // request — surface it as 403 so callers can distinguish it.
         let status = match &self.0 {
