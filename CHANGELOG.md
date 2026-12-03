@@ -7,6 +7,24 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.11] - 2026-12-03
+
+### Added
+
+- *(metrics)* Attribute query outcomes and worker interrupts to declared agents (#1448)([c184343](https://github.com/scbrown/quipu/commit/c184343cff949847958e836bbb12c90bfe201974))
+- *(search)* Support substring contracts over routed graph sets (#1442)([2c96433](https://github.com/scbrown/quipu/commit/2c964331c5d2ec7335fa1b3a76c70ef257c01fc4))
+- *(history)* Qualify routed transactions and owner pins (#1446)([32afb92](https://github.com/scbrown/quipu/commit/32afb922bc566da6823bc4072845076d75f5b306))
+- *(server)* Require store credentials for opt-in private reads (#1453)([a05aa21](https://github.com/scbrown/quipu/commit/a05aa21fc023a27f7351b9ee8f250a152b158906))
+
+### Fixed
+
+- *(server)* Composed reads bound owner files and authenticate the bearer (#1440)([31e5631](https://github.com/scbrown/quipu/commit/31e5631dd418260461121626ff42ca8032df078e))
+- *(sparql)* Resolve routed-only object IRIs in composed reads (#1444)([b198efa](https://github.com/scbrown/quipu/commit/b198efa81ba78b0fbecabad755bd7d75433ffbe4))
+- *(episode)* Resolve SHACL context in the destination graph (#1445)([75b660b](https://github.com/scbrown/quipu/commit/75b660be0aa9c415de51e89ead6aacf9bbf2e5fd))
+- *(proposal)* Score schema risk from introduced impacts (#1447)([e29b529](https://github.com/scbrown/quipu/commit/e29b5299aedda89d7d5e372beca64704b6c2f8d4))
+- *(composed)* Read ROOT at its last committed cut during a long ROOT publish (#1452)([3a4717b](https://github.com/scbrown/quipu/commit/3a4717b47e68522e03b99540c283001b645e0958))
+- *(mini)* Expose bounded typed input refusal details (#1455)([a857c9f](https://github.com/scbrown/quipu/commit/a857c9fdfdf1845efc6bff8f4bb663882f2a4279))
+
 ### Fixed
 
 - *(episode)* Validate referenced endpoint classes against the episode's
