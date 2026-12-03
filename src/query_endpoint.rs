@@ -228,6 +228,12 @@ async fn answer_query(
     {
         return composed::answer(serving.clone(), headers, input, graphs).await;
     }
+    if input.get("tx").is_some_and(JsonValue::is_object) {
+        return Err(quipu::Error::InvalidValue(
+            "owner-qualified history requires central composed reads".into(),
+        )
+        .into());
+    }
     if input.get("execution_profile").and_then(JsonValue::as_bool) == Some(true)
         && (input.get("federated").and_then(JsonValue::as_bool) == Some(true)
             || input.get("_sparql_protocol").and_then(JsonValue::as_bool) == Some(true)

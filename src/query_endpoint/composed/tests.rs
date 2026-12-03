@@ -60,14 +60,26 @@ fn write_data(store: &mut Store, graph: &str, data: &str) {
     .unwrap();
 }
 fn fx(barrier: bool) -> Fx {
-    fx_indexed(barrier, None)
+    fx_with(barrier, false, None)
 }
+
+fn fx_with_history(barrier: bool, history: bool) -> Fx {
+    fx_with(barrier, history, None)
+}
+
 fn fx_indexed(barrier: bool, index: Option<u8>) -> Fx {
+    fx_with(barrier, false, index)
+}
+
+// #1446's second owner and #1442's substring index variants share this fixture.
+// The `other` owner mounts only for unindexed runs, exactly as on each branch.
+fn fx_with(barrier: bool, history: bool, index: Option<u8>) -> Fx {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let mut source = adopted(&root, "legacy");
     source.graph_create(GRAPH).unwrap();
     source.graph_create(ITEMS).unwrap();
+    source.graph_create("urn:other").unwrap();
     let mut routed = adopted(&root, "application");
     routed.graph_create(GRAPH).unwrap();
     write(&mut routed, GRAPH);
@@ -80,6 +92,20 @@ fn fx_indexed(barrier: bool, index: Option<u8>) -> Fx {
     std::fs::rename(tmp, &path).unwrap();
     Store::adopt(path.to_str().unwrap()).unwrap();
     let mut routed = Store::open(path.to_str().unwrap()).unwrap();
+    if history {
+        let graph = routed.committed_graph_id(GRAPH).unwrap().unwrap();
+        quipu::rdf::ingest_rdf_to_graph(
+            &mut routed,
+            FACT.replace("answer", "later").as_bytes(),
+            oxrdfio::RdfFormat::NTriples,
+            None,
+            "2026-01-02T00:00:00Z",
+            None,
+            None,
+            graph,
+        )
+        .unwrap();
+    }
     if index.is_some() {
         write(&mut source, quipu::schema::ROOT_GRAPH_IRI);
         write(&mut routed, "urn:ephemeral");
@@ -94,6 +120,8 @@ fn fx_indexed(barrier: bool, index: Option<u8>) -> Fx {
             }
         }
     }
+    let mut other = adopted(&root, "other");
+    write(&mut other, "urn:other");
     let pin = |store: &Store, file: &str, graph: &str| Route {
         graph: graph.into(),
         file_id: file.into(),
@@ -106,20 +134,29 @@ fn fx_indexed(barrier: bool, index: Option<u8>) -> Fx {
         GraphSetCatalog::new(
             1,
             &source.store_id().unwrap(),
-            vec![GraphSet {
-                owner: pin(&routed, "application", GRAPH),
-                graphs: if index.is_some() {
-                    vec![GRAPH.into(), ITEMS.into(), "urn:ephemeral".into()]
-                } else {
-                    vec![GRAPH.into(), ITEMS.into()]
-                },
-            }],
+            {
+                let mut sets = vec![GraphSet {
+                    owner: pin(&routed, "application", GRAPH),
+                    graphs: if index.is_some() {
+                        vec![GRAPH.into(), ITEMS.into(), "urn:ephemeral".into()]
+                    } else {
+                        vec![GRAPH.into(), ITEMS.into()]
+                    },
+                }];
+                if index.is_none() {
+                    sets.push(GraphSet {
+                        owner: pin(&other, "other", "urn:other"),
+                        graphs: vec!["urn:other".into()],
+                    });
+                }
+                sets
+            },
             Budget {
-                max_owners: 1,
+                max_owners: 2,
                 queued_per_owner: 1,
                 readers_per_owner: 1,
-                max_queued: 1,
-                max_connections: 3,
+                max_queued: 2,
+                max_connections: 8,
             },
             4,
         )
@@ -134,10 +171,12 @@ fn fx_indexed(barrier: bool, index: Option<u8>) -> Fx {
     source.fence_routed_graph(ITEMS, 1, 1).unwrap();
     if index.is_some() {
         source.fence_routed_graph("urn:ephemeral", 1, 1).unwrap();
+    } else {
+        source.fence_routed_graph("urn:other", 1, 1).unwrap();
     }
     let admission = ComposedReadAdmission::for_graph_sets(
         catalog.clone(),
-        512,
+        1024,
         3,
         1,
         ComposedReadReservation {
@@ -175,7 +214,21 @@ fn fx_indexed(barrier: bool, index: Option<u8>) -> Fx {
             })
             .unwrap();
     }
-    let router = GraphSetRouter::admit(catalog, &source, vec![owner]).unwrap();
+    let mut owners = vec![owner];
+    if index.is_none() {
+        owners.push(
+            GraphSetOwner::prepare(
+                catalog.clone(),
+                &root,
+                "urn:other",
+                other,
+                "policy-v1",
+                admission.allocation(),
+            )
+            .unwrap(),
+        );
+    }
+    let router = GraphSetRouter::admit(catalog, &source, owners).unwrap();
     let state = Arc::new(StoreHandle::writer_only(source));
     let dataset = GraphSetDataset::from_router(
         &router,
@@ -604,3 +657,6 @@ async fn composed_query_authenticates_bearer_when_middleware_attached_none() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{bearer:?}");
     }
 }
+
+#[path = "history_tests.rs"]
+mod history_tests;

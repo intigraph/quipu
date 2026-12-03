@@ -979,11 +979,13 @@ Manage persistent push subscriptions (create/list/delete). Creates may deliver e
 
 ## `quipu_transactions`
 
-Read bounded transaction metadata after since; does not change a cursor.
+Read bounded transaction metadata after since. On routed stores, qualified=true or cursor opts into owner-qualified history; cursor is the JSON-encoded next_cursor vector. Qualified mode refuses scalar since. Does not change a cursor.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
+| `cursor` | string | no |  |
 | `limit` | integer | no |  |
+| `qualified` | boolean | no |  |
 | `since` | integer | no |  |
 
 ## `quipu_unified_search`
