@@ -93,8 +93,13 @@ pub(crate) fn run(
         let mut response = semantic()?;
         let backends = backend_state(store)?;
         let degraded = backends.get("notice").is_some();
+        let mode = if response["ranking"] == "hybrid" {
+            "hybrid"
+        } else {
+            "semantic"
+        };
         response["retrieval"] = json!({
-            "mode": "semantic",
+            "mode": mode,
             "status": if degraded { "degraded" } else { "ok" },
             "embedding_source": "server",
             "backends": backends,
@@ -131,6 +136,11 @@ pub(crate) fn run(
         return lexical(store, input, vectors);
     }
     let mut response = semantic()?;
+    // Fusion already includes indexed lexical candidates and applies context
+    // admission. A second unindexed scan would replace that admitted response.
+    if response["ranking"] == "hybrid" {
+        return Ok(response);
+    }
     if response.get("context_results").is_none() && response["results"].is_array() {
         super::search_confidence::Policy::parse(input)?.annotate(input, &mut response)?;
     }

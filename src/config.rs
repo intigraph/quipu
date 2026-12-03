@@ -158,10 +158,11 @@ pub struct SearchConfig {
     pub keyword_explicit: bool,
     /// Explicit structured candidate filters. SQLite-only, default off.
     pub structured: bool,
-    /// Hybrid lexical/vector fusion. On by default; `auto` mode still selects
-    /// it only for content ranking with a complete lexical index.
+    /// Hybrid lexical/vector fusion. On by default; `auto` selects it for text
+    /// queries with embeddings and a complete, enabled lexical index.
     pub hybrid: bool,
-    /// Default mode: auto selects semantic with a provider, keyword otherwise.
+    /// Default mode: auto prefers hybrid with both backends ready, semantic
+    /// with embeddings only, and keyword without embeddings.
     pub mode: String,
     /// Semantic contribution, with exact pure-mode endpoints.
     pub alpha: f64,
