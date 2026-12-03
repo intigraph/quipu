@@ -52,6 +52,12 @@ pub use routed_reverse::{
 };
 #[cfg(unix)]
 mod writer_lease;
+#[cfg(windows)]
+#[path = "writer_lease_windows.rs"]
+mod writer_lease;
+#[cfg(all(test, unix))]
+#[path = "writer_lease_windows.rs"]
+mod writer_lease_windows_controls;
 // Dormant enrollment inventory: native identity fields, no startup wiring.
 mod ownership_admission;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -207,7 +213,7 @@ pub struct Store {
     ownership_fence: Option<Arc<ownership_fence::CommitFence>>,
     pub(crate) conn: Connection,
     // Release the writer connection before its native lifetime admission lease.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     writer_lease: Option<Arc<writer_lease::Lease>>,
     /// v1 verdict-signing identity (ed25519, host-file key). When set, the
     /// governance committed-tier evaluator signs verdicts (aegis-g1al / the

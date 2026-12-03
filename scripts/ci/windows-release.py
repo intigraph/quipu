@@ -55,8 +55,12 @@ def smoke(archive, name):
                    XDG_CONFIG_HOME=str(home))
 
         def run(command, **kwargs):
-            return subprocess.run(command, cwd=root, env=env, check=True,
-                                  capture_output=True, text=True, timeout=60, **kwargs)
+            result = subprocess.run(command, cwd=root, env=env,
+                                    capture_output=True, text=True, timeout=60, **kwargs)
+            if result.returncode:
+                raise RuntimeError(f'{command}: exit {result.returncode}\n'
+                                   f'stdout: {result.stdout}\nstderr: {result.stderr}')
+            return result
 
         for executable in (binary, server, binary.with_name('qp.exe')):
             run([str(executable), '--version'])
@@ -78,7 +82,7 @@ def smoke(archive, name):
         # Sending EOF with a queued call can cancel that call before its reply.
         responses = {}
         with tempfile.TemporaryFile(mode='w+') as log, concurrent.futures.ThreadPoolExecutor() as reader:
-            proc = subprocess.Popen([str(binary), 'mcp', '--db', str(db)],
+            proc = subprocess.Popen([str(server), '--mcp-stdio', '--db', str(db)],
                                     cwd=root, env=env, stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=log, text=True)
             try:
@@ -91,8 +95,23 @@ def smoke(archive, name):
                         response = json.loads(line)
                         assert response['id'] == message['id'], response
                         responses[response['id']] = response
+                        if message['id'] == 1:
+                            assert 'result' in response, response
+                            # Initialization proves the first writable Store is
+                            # live. A different process must fail on admission,
+                            # not merely fail later on a busy SQLite write.
+                            contender = subprocess.run(
+                                [str(binary), 'knot', str(turtle), '--db', str(db)],
+                                cwd=root, env=env, capture_output=True, text=True, timeout=60)
+                            require_lease_refusal(contender)
+                            assert proc.poll() is None, 'holder exited during the contention probe'
+                            print('Held writer: second writable open refused by native writer lease')
                 proc.stdin.close()
                 assert proc.wait(timeout=15) == 0
+            except BaseException:
+                log.seek(0)
+                print(log.read())
+                raise
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -105,7 +124,17 @@ def smoke(archive, name):
         assert not body.get('isError'), body
         data = json.loads(body['content'][0]['text'])
         assert data['count'] == 1 and data['rows'][0]['value'] == 'persisted', data
-        print('Extracted native Windows release: launch, record, restart, MCP recall passed')
+        # The same writable command refused above must succeed after the
+        # holding companion has exited and released its lifetime lease.
+        run([str(binary), 'knot', str(turtle), '--db', str(db)])
+        print('Released writer: new writable open succeeded')
+        print('Extracted native Windows release: launch, record, restart, MCP recall and lease passed')
+
+
+def require_lease_refusal(result):
+    assert result.returncode != 0, 'second writable open unexpectedly succeeded'
+    assert 'native writer lease:' in result.stderr, (
+        f'contender failed without the lease error: {result.stdout}\n{result.stderr}')
 
 
 def main():

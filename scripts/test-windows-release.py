@@ -6,6 +6,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('windows_release', ROOT / 'scripts/ci/windows-release.py')
@@ -14,6 +15,14 @@ spec.loader.exec_module(release)
 
 
 class WindowsReleaseTests(unittest.TestCase):
+    def test_contention_requires_a_lease_error_not_an_arbitrary_failure(self):
+        release.require_lease_refusal(SimpleNamespace(
+            returncode=1, stdout='', stderr='policy denied: native writer lease: active'))
+        for code, error in ((0, 'native writer lease: active'), (1, 'database is locked'),
+                            (1, 'invalid RDF base IRI')):
+            with self.subTest(code=code, error=error), self.assertRaises(AssertionError):
+                release.require_lease_refusal(SimpleNamespace(returncode=code, stdout='', stderr=error))
+
     def test_archive_contains_the_sibling_pair_alias_and_matching_checksum(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

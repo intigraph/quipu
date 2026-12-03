@@ -30,6 +30,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Package controls
         run: python scripts/test-windows-release.py
+      - name: Native writer lease controls
+        run: >-
+          cargo test --locked --no-default-features --target x86_64-pc-windows-msvc
+          --lib writer_lease:: -- --test-threads=1
       - name: Build the release feature bundle
         run: cargo build --release --locked --no-default-features --features full --target x86_64-pc-windows-msvc --bin quipu --bin quipu-server
       - name: Smoke extracted binaries and persisted MCP recall
