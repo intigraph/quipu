@@ -160,12 +160,15 @@ pub(crate) async fn answer(
     if input.get("tx").is_some_and(JsonValue::is_object) {
         return history::query(serving, headers, input, graphs).await;
     }
-    if headers.contains_key("x-quipu-require-substring") {
-        return Err(quipu::Error::InvalidValue(
-            "substring contract cannot join a composed read".into(),
-        )
-        .into());
-    }
+    let require_substring = match headers.get("x-quipu-require-substring") {
+        None => false,
+        Some(value) if value.as_bytes() == b"v6" => true,
+        Some(_) => {
+            return Err(
+                quipu::Error::InvalidValue("unsupported substring read contract".into()).into(),
+            );
+        }
+    };
     // Authenticate before physical capture; unavailable owners cannot mask a
     // denial. An ordinary /query read is classified NotRequired, so the auth
     // middleware attaches no identity: establish it from the bearer here.
@@ -201,6 +204,13 @@ pub(crate) async fn answer(
         let result = serving
             .dataset
             .read_attached(&names, deadline, |reads, checkout| {
+                if require_substring {
+                    checkout.require_substring()?;
+                    // A current-only index cannot describe a pre-publication cut.
+                    if reads.iter().any(|r| r.local_tx != r.published_tx) {
+                        return Err(quipu::Error::InvalidValue("supported complete substring index is not ready; explicit operator preparation is required".into()));
+                    }
+                }
                 let now = quipu::time::epoch_secs();
                 let authority =
                     AuthorizedRead::for_central_reader(&original, graphs.clone(), now, expiry)?;
@@ -243,6 +253,9 @@ pub(crate) async fn answer(
             header::CACHE_CONTROL,
             axum::http::HeaderValue::from_static("private, no-store"),
         );
+        if require_substring {
+            response_headers.insert("x-quipu-substring-index", axum::http::HeaderValue::from_static("v6"));
+        }
         if format.is_some() {
             response_headers.insert(
                 "x-quipu-truncated",

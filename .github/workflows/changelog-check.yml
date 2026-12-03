@@ -47,14 +47,8 @@ name: Changelog check
 # the correct delta and fails a release PR whose CHANGELOG section is missing
 # commits — so a bad changelog cannot be merged unnoticed (v0.3.5's was).
 #
-# SCOPE: release-plz PRs only (aegis-06px). The check was introduced in becf5a0d for
-# "gating release-plz's PRs", with "touches CHANGELOG.md" standing in for "is a
-# release PR". Since 2ef6dfa5 (2026-09-08) check-release-window.py tells ORDINARY
-# PRs to add a linked CHANGELOG entry, so ordinary PRs touch CHANGELOG.md too and
-# this check then failed them on their own branch commits plus main's Unreleased gap.
-# Same pattern as release-pr-freshness.yml: no job-level `if:` (a skipped check is
-# not provable by the merge gate); the first step decides scope and every later step
-# runs only in scope. An ordinary or fork PR ends green having checked nothing.
+# Only same-repository release-plz PRs may edit CHANGELOG.md. Ordinary PRs
+# carry release notes in conventional titles; git-cliff assembles them at release.
 on:
   pull_request:
     paths:
@@ -87,8 +81,8 @@ jobs:
           set -euo pipefail
           case "$IN_SCOPE" in
             true) echo "in_scope=true" >> "$GITHUB_OUTPUT" ;;
-            false) echo "in_scope=false" >> "$GITHUB_OUTPUT"
-                   echo "Not a same-repository release-plz PR; changelog completeness is not checked here." ;;
+            false) echo "::error::Ordinary PRs must not edit CHANGELOG.md. Revert that file and use a conventional PR title; git-cliff generates entries on the release PR."
+                   exit 1 ;;
             *) echo "::error::Unexpected scope value '$IN_SCOPE'."; exit 1 ;;
           esac
 

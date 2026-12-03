@@ -262,11 +262,6 @@ impl Metrics {
         h.observe(seconds);
     }
 
-    /// Count a completed `/query` by its DECLARED agent (aegis-ufw); see [`agents`].
-    pub fn observe_agent_query(&self, client: &str, ep: &str, agent: Option<&str>, secs: f64) {
-        self.agent_queries.observe(client, ep, agent, secs);
-    }
-
     /// Count a completed `/query` by its DECLARED operation (aegis-hg6); see [`operations`].
     pub fn observe_operation_query(&self, client: &str, ep: &str, op: &'static str, secs: f64) {
         self.operation_queries.observe(client, ep, op, secs);

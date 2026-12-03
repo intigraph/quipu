@@ -7,12 +7,21 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+### Fixed
+
+- *(episode)* Validate referenced endpoint classes against the episode's
+  destination graph plus ROOT for inline, loaded reject, and emit shapes.
+  Edge-only endpoints no longer need to be re-listed as episode nodes to use
+  types already stored in that destination; unrelated graphs remain excluded.
+- Schema proposal risk excludes pre-existing violations, compares source shapes
+  with stable anonymous identities and document-local prefixes, and charges
+  queries only for changed existing terms and live graphs only for newly failing
+  instances. Additive vocabulary no longer inherits broad domain/range risk.
+
 ### Added
 
-- Opt-in owner-qualified transaction pages (`qualified=true` or `cursor`) with
-  vector cursors on routed stores, preserving legacy feeds even with routing enabled, and
-  single-owner historical queries pinned by store identity, epoch and local transaction.
-  The native MCP transaction schema also exposes the qualified mode and cursor.
+- *(server)* Admit v6 substring contracts on composed reads when every mounted
+  file proves its complete index at the captured current cut.
 
 ## [0.19.10] - 2026-12-02
 
