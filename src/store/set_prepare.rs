@@ -1,0 +1,290 @@
+//! Offline graph-set preparation. Legacy remains authoritative throughout.
+//!
+//! The destination is a fresh, empty, explicitly adopted file whose identity
+//! already occurs in an unpublished planning catalog. A sealed intent commits
+//! before import; the whole set and its completion marker then commit together.
+//! Enrollment, delta catchup, catalog publication and retirement are separate
+//! barriers. This module cannot claim to have crossed any of them.
+use super::{GraphFact, Store, graph_multiset_sha256};
+use crate::{Error, Result, graph_catalog::GraphSetCatalog};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::os::unix::fs::MetadataExt;
+
+#[path = "set_prepare_io.rs"]
+mod io;
+#[cfg(test)]
+#[path = "set_prepare_tests.rs"]
+mod tests;
+
+const TABLE: &str = "graph_set_prepare";
+const MAX_BYTES: usize = 256 * 1024 * 1024;
+
+fn refused(message: impl std::fmt::Display) -> Error {
+    Error::PolicyDenied(format!("graph-set preparation: {message}"))
+}
+
+/// Physical file and log identity, independent of catalog route generation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilePin {
+    pub store_id: String,
+    pub log_epoch: String,
+    pub device: u64,
+    pub inode: u64,
+}
+
+impl FilePin {
+    fn read(store: &Store) -> Result<Self> {
+        let path = store
+            .conn
+            .path()
+            .ok_or_else(|| refused("disk file required"))?;
+        let meta = std::fs::symlink_metadata(path).map_err(refused)?;
+        if !meta.is_file() {
+            return Err(refused("regular disk file required"));
+        }
+        Ok(Self {
+            store_id: store.store_id()?,
+            log_epoch: store.log_epoch()?,
+            device: meta.dev(),
+            inode: meta.ino(),
+        })
+    }
+}
+
+/// Preparation stops before writable admission, never at a migration-done state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Phase {
+    Intent,
+    AwaitingAdmission,
+    Abandoned,
+}
+
+/// Current-state equality evidence for one exact member.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Member {
+    pub graph: String,
+    pub count: usize,
+    pub multiset_sha256: String,
+}
+
+/// Durable set-level evidence; route generation is deliberately separate
+/// from the actual source and destination ownership epochs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Status {
+    pub version: u32,
+    pub phase: Phase,
+    pub source: FilePin,
+    pub destination: FilePin,
+    pub source_transaction: i64,
+    pub prepared_at: String,
+    pub catalog_sha256: String,
+    pub catalog_revision: u64,
+    pub route_generation: u64,
+    pub members: Vec<Member>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fact {
+    source: Option<String>,
+    subject: String,
+    predicate: String,
+    // IRI or lossless typed bytes. File-local reference IDs never cross files.
+    object: std::result::Result<String, Vec<u8>>,
+    valid_from: String,
+}
+
+impl Fact {
+    fn seal(f: GraphFact) -> Self {
+        Self {
+            source: f.source,
+            subject: f.fact.subject,
+            predicate: f.fact.predicate,
+            object: f.fact.object.map_err(|v| v.to_bytes()),
+            valid_from: f.fact.valid_from,
+        }
+    }
+    fn unseal(&self) -> Result<GraphFact> {
+        let object = match &self.object {
+            Ok(iri) => Ok(iri.clone()),
+            Err(bytes) => {
+                let value = crate::Value::from_bytes(bytes)?;
+                if matches!(value, crate::Value::Ref(_)) {
+                    return Err(refused("sealed literal contains a file-local reference"));
+                }
+                Err(value)
+            }
+        };
+        Ok(GraphFact {
+            source: self.source.clone(),
+            fact: super::SliceFact {
+                subject: self.subject.clone(),
+                predicate: self.predicate.clone(),
+                object,
+                valid_from: self.valid_from.clone(),
+            },
+        })
+    }
+}
+
+/// Opaque sealed plan. Construct through `plan_graph_set_prepare`; callers
+/// cannot replace membership, payload or ownership pins independently.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    status: Status,
+    catalog: Vec<u8>,
+    facts: Vec<Vec<Fact>>,
+}
+
+impl Plan {
+    pub fn status(&self) -> &Status {
+        &self.status
+    }
+
+    fn verify(&self) -> Result<()> {
+        if self.status.catalog_sha256 != hex::encode(Sha256::digest(&self.catalog)) {
+            return Err(refused("sealed catalog digest mismatch"));
+        }
+        let catalog = GraphSetCatalog::from_json(&self.catalog)?;
+        let owner = catalog
+            .physical()
+            .routes()
+            .find(|r| {
+                r.store_id == self.status.destination.store_id
+                    && r.log_epoch == self.status.destination.log_epoch
+            })
+            .ok_or_else(|| refused("sealed catalog does not pin destination"))?;
+        let legacy = catalog
+            .physical()
+            .legacy_participant()
+            .ok_or_else(|| refused("sealed catalog lacks legacy pin"))?;
+        if catalog.owner_graphs(&owner.graph)?
+            != self
+                .status
+                .members
+                .iter()
+                .map(|m| m.graph.as_str())
+                .collect::<Vec<_>>()
+            || catalog.physical().revision() != self.status.catalog_revision
+            || owner.generation != self.status.route_generation
+            || legacy.store_id != self.status.source.store_id
+            || legacy.log_epoch != self.status.source.log_epoch
+        {
+            return Err(refused("journal does not contain the complete pinned set"));
+        }
+        if self.status.version != 1
+            || self.status.members.is_empty()
+            || self.status.members.len() != self.facts.len()
+        {
+            return Err(refused("invalid sealed set membership"));
+        }
+        let mut previous: Option<&str> = None;
+        for (member, rows) in self.status.members.iter().zip(&self.facts) {
+            if previous.is_some_and(|p| p >= member.graph.as_str()) {
+                return Err(refused("sealed membership is not exact and sorted"));
+            }
+            previous = Some(&member.graph);
+            let facts = rows.iter().map(Fact::unseal).collect::<Result<Vec<_>>>()?;
+            if rows.len() != member.count
+                || graph_multiset_sha256(&member.graph, &facts) != member.multiset_sha256
+            {
+                return Err(refused("sealed member digest mismatch"));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Store {
+    /// Capture all members from ONE source snapshot, without writing either
+    /// file. The planning catalog must pin both actual files and their epochs.
+    /// No explicit subset can be supplied: selecting any member selects its set.
+    pub fn plan_graph_set_prepare(
+        &self,
+        source: &Store,
+        catalog_bytes: &[u8],
+        graph: &str,
+    ) -> Result<Plan> {
+        let catalog = GraphSetCatalog::from_json(catalog_bytes)?;
+        if catalog.member_is_routed(graph) != Some(true) {
+            return Err(refused("select a routed graph-set member"));
+        }
+        let owner_key = catalog.owner_key(graph).unwrap();
+        let owner = catalog
+            .physical()
+            .routes()
+            .find(|r| r.graph == owner_key)
+            .unwrap();
+        self.prepare_empty()?;
+        source.conn.execute_batch("SAVEPOINT quipu_set_capture")?;
+        let captured = (|| {
+            let source_pin = FilePin::read(source)?;
+            let destination = FilePin::read(self)?;
+            let legacy = catalog
+                .physical()
+                .legacy_participant()
+                .ok_or_else(|| refused("explicit legacy pin required"))?;
+            if legacy.store_id != source_pin.store_id
+                || legacy.log_epoch != source_pin.log_epoch
+                || owner.store_id != destination.store_id
+                || owner.log_epoch != destination.log_epoch
+                || source_pin.store_id == destination.store_id
+                || (source_pin.device, source_pin.inode) == (destination.device, destination.inode)
+            {
+                return Err(refused(
+                    "planning catalog does not match distinct live file identities/epochs",
+                ));
+            }
+            let mut members = Vec::new();
+            let mut payload = Vec::new();
+            for graph in catalog.owner_graphs(graph)? {
+                let facts = source.export_routed_graph(graph)?;
+                members.push(Member {
+                    graph: graph.into(),
+                    count: facts.len(),
+                    multiset_sha256: graph_multiset_sha256(graph, &facts),
+                });
+                payload.push(facts.into_iter().map(Fact::seal).collect());
+            }
+            let plan = Plan {
+                catalog: catalog_bytes.to_vec(),
+                status: Status {
+                    version: 1,
+                    phase: Phase::Intent,
+                    source: source_pin,
+                    destination,
+                    source_transaction: source.latest_tx_id()?,
+                    prepared_at: crate::time::now_iso(),
+                    catalog_sha256: hex::encode(Sha256::digest(catalog_bytes)),
+                    catalog_revision: catalog.physical().revision(),
+                    route_generation: owner.generation,
+                    members,
+                },
+                facts: payload,
+            };
+            plan.verify()?;
+            Ok(plan)
+        })();
+        source.conn.execute_batch("RELEASE quipu_set_capture")?;
+        captured
+    }
+
+    fn prepare_empty(&self) -> Result<()> {
+        super::ownership_startup::require_unenrolled(&self.conn)?;
+        let any: bool = self
+            .conn
+            .query_row("SELECT EXISTS(SELECT 1 FROM facts)", [], |r| r.get(0))?;
+        if any || self.read_prepare()?.is_some() {
+            return Err(refused(
+                "destination must be fresh and empty; use set-recover for an existing intent",
+            ));
+        }
+        Ok(())
+    }
+}
