@@ -65,11 +65,13 @@ pub(crate) mod ownership_enroll;
 mod ownership_enroll_pilot;
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub use ownership_enroll_pilot::{
-    PilotEnroll, PilotRetire, enroll_pilot_owner, retire_pilot_owner,
+    PilotEnroll, PilotRetire, enroll_pilot_owner, retire_pilot_owner, retire_pilot_set_owner,
 };
 // Owner retirement to legacy ROOT (aegis-4qv.4): reserve -> retire, no activate.
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub(crate) mod ownership_retire;
+#[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+pub use ownership_retire::SetRetirement;
 // Protected per-lineage authority journal (aegis-s24.8 P1); native only.
 #[cfg(not(target_arch = "wasm32"))]
 mod ownership_journal;

@@ -113,3 +113,31 @@ this offline abort. Never restore an old pathname to roll back accepted writes.
 All three verbs use exact flag allow-lists and ignore environment/server
 configuration. They make no witness or server contact. Configured witness
 contact belongs only to the separate admission and retirement phases.
+
+## Set-aware retirement library preflight
+
+With `ownership-witness-s3`, `retire_pilot_set_owner` accepts a `PilotRetire`
+and a `SetRetirement` containing the exact current and successor graph-set
+catalog bytes. This is a library primitive for lifecycle tooling; the single-graph
+`pilot retire` CLI does not supply it and refuses a prepared set.
+
+The current catalog must match the preparation journal's digest, revision,
+physical owner pins, generation and complete sorted membership. Its successor
+must move exactly those members to the pinned legacy participant at revision
+R+1, preserving ROOT, unrelated memberships and unrelated routes. No repeated
+physical routes are added to the single-graph `Catalog` contract.
+
+While holding the owner exclusively, preflight validates the sealed preparation
+journal and file identities, then checks every member's reverse journal at
+exactly `(R, G) -> (R+1, G+1)`. Each reverse must be `Lifted`, unfenced, and
+match the member's current owner multiset. `Error::GraphSetRetirement` retains
+a typed `GraphSetRetireReason`; `UnprovenMember` names the first failing member
+in sorted order. A successful representative alone cannot retire the owner.
+
+Only a full proof hands the derived owner cut to the existing witness
+reserve/retire sequence. Both catalog digests are bound into its deterministic
+operation identifier. Recovery repeats the entire preflight under a fresh
+owner lock, including when the local authority journal is already `Retiring`;
+it never reuses a successful dry run as permission. Retirement does not rotate
+either file epoch or alter legacy data. The existing per-member reverse
+boundaries remain the change-feed restart points.

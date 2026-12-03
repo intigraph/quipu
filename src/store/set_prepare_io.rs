@@ -5,7 +5,7 @@ use crate::{Op, Value};
 use std::collections::BTreeMap;
 
 impl Store {
-    pub(super) fn read_prepare(&self) -> Result<Option<Plan>> {
+    pub(in crate::store) fn read_prepare(&self) -> Result<Option<Plan>> {
         let exists: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?1 COLLATE NOCASE)",
             [TABLE],
