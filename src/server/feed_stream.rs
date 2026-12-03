@@ -266,7 +266,7 @@ impl Cursor {
             };
             // A member page may start past the cursor, over transactions the
             // ring or an earlier walk proved hold nothing in scope.
-            let floor = self.offset;
+            let mut floor = self.offset;
             if let feed_hub::Serve::Refused(body) = &served {
                 self.terminal = true;
                 return Some(FeedFrame::error(&body.to_string()));
@@ -284,17 +284,19 @@ impl Cursor {
                     hub.catchup_reads
                         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
-                // Validate the delivered cursor on catch-up, rather than a
-                // scan hint that may have skipped a newly committed boundary.
+                if self.params.member.is_some() {
+                    floor = self.offset.max(self.scanned);
+                }
                 let params = serde_json::from_value(
                     json!({"since": floor, "limit": 1, "capture": "old_and_new_values", "graph": self.params.graph, "predicate": self.params.predicate, "subject": self.params.subject, "member": self.params.member}),
                 );
                 match params {
                     Ok(params) => {
-                        feed::changes_get(
+                        feed::changes_get_with_cursor(
                             State(self.store.clone()),
                             headers_for_feed(),
                             Query(params),
+                            Some(self.offset),
                         )
                         .await
                     }
