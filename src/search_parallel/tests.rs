@@ -275,3 +275,46 @@ fn resource_ceiling_is_visible_and_rollback_preserves_serial_search() {
     assert!(serial["search_scope"].get("execution").is_none());
     assert_eq!(serial["count"], 2);
 }
+
+#[test]
+#[ignore = "synthetic timing probe; run explicitly with --nocapture"]
+fn four_graph_hybrid_timing_probe() {
+    let (_dir, mut store) = fixture();
+    for graph in [
+        None,
+        Some("urn:memory:directives"),
+        Some("urn:memory:notes"),
+        Some("urn:memory:decisions"),
+    ] {
+        for index in 0..100 {
+            add(
+                &mut store,
+                graph,
+                &format!("urn:probe:{}:{index}", graph.unwrap_or("root")),
+                "dinosaur names synthetic directive",
+            );
+        }
+    }
+    while !store.backfill_lexical_batch(1000).unwrap().complete {}
+    let input = json!({"mode":"hybrid", "query":"dinosaur names", "embedding":[1.0,0.0], "all_graphs":true});
+    for parallel in [false, true] {
+        store.search_config_mut().parallel = parallel;
+        let mut timings = Vec::new();
+        for sample in 0..105 {
+            let start = std::time::Instant::now();
+            let out = crate::tool_search(&store, &input).unwrap();
+            assert!(out["count"].as_u64().unwrap() > 0);
+            if parallel {
+                assert_eq!(out["search_scope"]["partial"], false);
+            }
+            if sample >= 5 {
+                timings.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        timings.sort_by(f64::total_cmp);
+        eprintln!(
+            "four_graph_hybrid parallel={parallel} samples=100 p50_ms={:.3} p95_ms={:.3}",
+            timings[49], timings[94]
+        );
+    }
+}

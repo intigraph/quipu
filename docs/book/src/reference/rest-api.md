@@ -1669,11 +1669,10 @@ Automatic keyword responses include `search_mode: "keyword"` and
 Select one registered graph with `graph: "<IRI>"`, several with
 `graphs: ["<IRI>", "<IRI>"]`, or ROOT plus all named graphs with
 `all_graphs: true` (also `graph: "all"`). New stores default to ROOT plus all
-registered named graphs, minus `[quipu.search] exclude_graphs`. Parallel search
-also broadens legacy stores to ALL without a schema write. With `parallel = false`,
-legacy stores retain their persisted ROOT default. The response coverage reports
-the unchanged ROOT default for an unmigrated, read-only legacy schema; its writer
-must first perform the normal graph-registry migration. Coverage also reports
+registered named graphs, minus `[quipu.search] exclude_graphs`. Legacy stores
+retain their persisted ROOT default with either value of `parallel`. Parallel
+search changes execution only; broadening retrieval requires an explicit
+`default_graph_scope = "all"` or `default_graphs` configuration. Coverage reports
 the resolved `default` and its `default_source`. An explicit configuration
 overrides the stored choice. Set `default_graph_scope = "root"`, or pass
 `graph: "urn:quipu:graph:root"` for one ROOT search. Selectors
