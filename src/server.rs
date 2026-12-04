@@ -483,17 +483,12 @@ async fn main() {
     let app = process_pool::protect_worker(app);
 
     let digest_store = (!read_only && !is_relay).then(|| push_store_outer.clone());
-    if let Some(replica) = config.server.replica {
+    if let Some(replica) = config.server.replica.clone() {
         replica::start_metadata_reader(push_store_outer, replica);
     } else if let Some(relay) = relay {
         relay::start(push_store_outer, relay);
     } else {
-        background::start(
-            push_store_outer,
-            config.events.retention_days,
-            &config.embedding,
-            read_only,
-        );
+        background::start(push_store_outer, &config, read_only);
     }
 
     // Everything committed before this line is STARTUP in quipu_write_facts_total
