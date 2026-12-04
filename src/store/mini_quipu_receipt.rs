@@ -41,6 +41,21 @@ impl ReceiptKey {
         })
     }
 
+    /// Exact portable retry key. It remains usable after the plan changes or
+    /// the mini file is removed; no current-state decision remapping is needed.
+    pub fn with_decisions(
+        cursor: &StoreCursor,
+        request: &MergeRequest<'_>,
+        file: &super::decisions::DecisionFile,
+    ) -> Result<Self> {
+        super::decisions::check_request(request, file)?;
+        let mut key = Self::new(cursor, request)?;
+        let digest = file.digest()?;
+        key.decisions = format!("portable-v1:{digest}");
+        key.resolved = digest;
+        Ok(key)
+    }
+
     pub(super) fn parts(&self) -> [&str; 5] {
         [
             &self.name,

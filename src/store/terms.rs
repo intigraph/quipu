@@ -374,6 +374,20 @@ impl Store {
         Ok(found)
     }
 
+    /// Look up a persisted or already allocated query-local term without
+    /// creating either. Snapshot planners use this to target transient terms.
+    pub(crate) fn query_term_id(&self, iri: &str) -> Result<Option<i64>> {
+        if let Some(id) = self.lookup(iri)? {
+            return Ok(Some(id));
+        }
+        Ok(self
+            .term_cache
+            .borrow()
+            .transient_iri_to_id
+            .get(iri)
+            .copied())
+    }
+
     /// Represent an IRI in a read-only query result without mutating the term dictionary.
     ///
     /// Existing terms retain their persisted id so bindings join with local data.

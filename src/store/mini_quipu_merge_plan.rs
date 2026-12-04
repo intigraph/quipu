@@ -24,28 +24,35 @@ pub(super) fn open_theirs(path: &Path, entry: &MiniForkEntry, cold: bool) -> Res
     Ok(mini)
 }
 
-fn graph_of(store: &Store, iri: &str) -> Result<Option<i64>> {
+pub(super) fn graph_of(store: &Store, iri: &str) -> Result<Option<i64>> {
     if iri == ROOT_GRAPH_IRI {
         return Ok(Some(crate::schema::ROOT_GRAPH));
     }
     store.committed_graph_id(iri)
 }
 
+fn term(home: &Store, iri: &str, read_only: bool) -> Result<i64> {
+    if read_only {
+        home.query_ref(iri)
+    } else {
+        home.intern(iri)
+    }
+}
+
 /// A mini-Quipu value as the same RDF term in the home dictionary.
-fn carry(home: &Store, mini: &Store, v: &Value) -> Result<Value> {
+fn carry(home: &Store, mini: &Store, v: &Value, read_only: bool) -> Result<Value> {
     match v {
-        Value::Ref(id) => Ok(Value::Ref(home.intern(&mini.resolve(*id)?)?)),
-        Value::Triple(_) => crate::rdf::term_to_value(home, &crate::rdf::value_to_term(mini, v)?),
+        Value::Ref(id) => Ok(Value::Ref(term(home, &mini.resolve(*id)?, read_only)?)),
         other => Ok(other.clone()),
     }
 }
 
 /// Carry a mini-Quipu fact into home terms.
-fn carried(home: &Store, mini: &Store, f: Fact) -> Result<Fact> {
+pub(super) fn carried(home: &Store, mini: &Store, f: Fact, read_only: bool) -> Result<Fact> {
     Ok(Fact {
-        entity: home.intern(&mini.resolve(f.entity)?)?,
-        attribute: home.intern(&mini.resolve(f.attribute)?)?,
-        value: carry(home, mini, &f.value)?,
+        entity: term(home, &mini.resolve(f.entity)?, read_only)?,
+        attribute: term(home, &mini.resolve(f.attribute)?, read_only)?,
+        value: carry(home, mini, &f.value, read_only)?,
         ..f
     })
 }
@@ -62,6 +69,21 @@ pub(super) fn plan_member(
     mode: Mode,
     td: Option<&str>,
 ) -> Result<(i64, i64, ForkMerge)> {
+    plan_member_with(home, mini, graph, (base, cut), resolved, mode, td, false)
+}
+
+/// Lookup-only carry uses query-local negative IDs for terms absent at home.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn plan_member_with(
+    home: &Store,
+    mini: &Store,
+    graph: &str,
+    (base, cut): (&MergeBase, i64),
+    resolved: Option<&ForkResolutions>,
+    mode: Mode,
+    td: Option<&str>,
+    read_only: bool,
+) -> Result<(i64, i64, ForkMerge)> {
     let g = graph_of(home, graph)?.ok_or_else(|| {
         classified(
             crate::mini_quipu_refusal::Refusal::MembershipMismatch,
@@ -77,14 +99,14 @@ pub(super) fn plan_member(
     let theirs = mini
         .current_facts_in_graph(mg)?
         .into_iter()
-        .map(|f| carried(home, mini, f))
+        .map(|f| carried(home, mini, f, read_only))
         .collect::<Result<Vec<_>>>()?;
     let base = match base {
         MergeBase::Home => home.graph_facts_as_of(g, cut)?,
         MergeBase::Mini { head, .. } => mini
             .graph_facts_as_of(mg, *head)?
             .into_iter()
-            .map(|f| carried(home, mini, f))
+            .map(|f| carried(home, mini, f, read_only))
             .collect::<Result<Vec<_>>>()?,
     };
     let closes = |e: i64, a: i64| -> Result<BTreeMap<Vec<u8>, String>> {
@@ -103,7 +125,7 @@ pub(super) fn plan_member(
             .query_map(params![mg, me, ma], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         for (v, to) in rows {
-            let v = carry(home, mini, &Value::from_bytes(&v)?)?;
+            let v = carry(home, mini, &Value::from_bytes(&v)?, read_only)?;
             out.entry(v.term_key()).or_insert(to);
         }
         Ok(out)
