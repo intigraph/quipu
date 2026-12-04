@@ -135,6 +135,14 @@ replaces that description cohort for embedding, even when older assertions
 remain active; old transaction history is not concatenated into current text.
 Graph scope, predicate exclusions and deferred stale-text checks still apply.
 
+Type text uses the type's display label when available, falling back to its IRI
+local name. References through `runs_on` and `hosted_on` in the configured base
+namespace add their object display labels as location text. Label reads retain
+the entity text's graph scope and predicate exclusions. This is a single hop:
+host comments, other properties and further location edges are not included.
+Changing a referenced label does not automatically refresh its dependents;
+existing vectors require a separately admitted bounded refresh.
+
 This text-construction rule applies when a vector is created or refreshed. It
 does not rewrite existing vectors or change search confidence thresholds.
 Existing indexed text needs a separately admitted bounded refresh before it

@@ -845,12 +845,21 @@ fn comment_cohort_is_order_independent_and_new_transaction_replaces_it() {
     let id = store.lookup("urn:cohort").unwrap().unwrap();
     let mut facts = store.entity_facts(id).unwrap();
     let expected = "Fixture. alpha container. zulu service";
-    assert_eq!(text_from_facts(&store, &facts).unwrap(), expected);
+    assert_eq!(
+        text_from_facts(&store, &facts, Some(crate::schema::ROOT_GRAPH)).unwrap(),
+        expected
+    );
     facts.reverse();
-    assert_eq!(text_from_facts(&store, &facts).unwrap(), expected);
+    assert_eq!(
+        text_from_facts(&store, &facts, Some(crate::schema::ROOT_GRAPH)).unwrap(),
+        expected
+    );
     // Duplicate input facts cannot repeat corroboration or change text bytes.
     facts.extend(facts.clone());
-    assert_eq!(text_from_facts(&store, &facts).unwrap(), expected);
+    assert_eq!(
+        text_from_facts(&store, &facts, Some(crate::schema::ROOT_GRAPH)).unwrap(),
+        expected
+    );
     ingest(
         &mut store,
         "\"delta replacement\", \"beta replacement\"",
