@@ -69,7 +69,8 @@ commit that was tagged shipped those two PRs, but the section did not list them.
 2. **The cut is verified before it happens.** The `release-plz` job runs
    `verify-changelog.sh --version <v>` on the commit it is about to tag, and
    refuses to tag if anything is missing. To repair a refused version, correct
-   the unshipped section on the release PR:
+   the unshipped section on the release PR. If the release PR already merged,
+   submit a repair PR for that same untagged version on `main`:
 
    ```sh
    scripts/fix-changelog.sh --version <v>   # rewrites only the <v> section

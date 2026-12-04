@@ -30,6 +30,7 @@ are generated from the versioned release records.
 - *(server)* Preserve read-only commons attachment boundaries (#1472)([60bd215](https://github.com/scbrown/quipu/commit/60bd215583ba96b2231c70d67570662072b33d3d))
 - *(search)* Preserve answers when graph shards exceed deadlines (#1475)([9026bd0](https://github.com/scbrown/quipu/commit/9026bd0d131614ca821ba6cdde58b0f7c8c85230))
 - *(search)* Preserve single-graph candidate depth during fan-out (#1478)([18da97d](https://github.com/scbrown/quipu/commit/18da97dcb775b034509665979d2999b06905b0ad))
+- *(server)* Synchronize pooled readers across freeze and thaw (#1481)([a25f66e](https://github.com/scbrown/quipu/commit/a25f66e6b25749efd44afff52265435b3b2fdb6b))
 
 ### Miscellaneous
 
