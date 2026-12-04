@@ -94,7 +94,7 @@ const GRAPH: &str = "https://example.org/commons";
 const SEAT: &str = "FAKE_SEAT_BEARER";
 const COMMONS: &str = "FAKE_COMMONS_BEARER";
 
-fn call(server: &Server, token: &str, path: &str, body: Value) -> (u16, Value) {
+fn call(server: &Server, token: &str, path: &str, body: &Value) -> (u16, Value) {
     request(server, Some(token), "POST", path, &body.to_string()).unwrap()
 }
 
@@ -215,31 +215,31 @@ fn materialized_identity_serves_live_read_only_commons() {
     ready(&mut seat, &seat_dir);
     let query =
         json!({"query":format!("SELECT ?s FROM <{GRAPH}> WHERE {{ ?s ?p ?o }}"),"verbose":true});
-    let shared = call(&seat, SEAT, "/query", query.clone());
+    let shared = call(&seat, SEAT, "/query", &query);
     assert_eq!(shared.0, 200, "{shared:?}");
     assert_eq!(shared.1["count"], 1, "{shared:?}");
     let seed = call(
         &seat,
         SEAT,
         "/query",
-        json!({"query":"SELECT ?s WHERE { ?s <https://example.org/value> ?o }"}),
+        &json!({"query":"SELECT ?s WHERE { ?s <https://example.org/value> ?o }"}),
     );
     assert_eq!(seed.0, 200, "{seed:?}");
     assert_eq!(seed.1["count"], 1);
     let shapes = json!({"action":"load","name":"example","turtle":"@prefix sh: <http://www.w3.org/ns/shacl#> . <https://example.org/Shape> a sh:NodeShape ; sh:targetClass <https://example.org/Thing> ."});
-    assert_eq!(call(&seat, SEAT, "/shapes", shapes).0, 200);
+    assert_eq!(call(&seat, SEAT, "/shapes", &shapes).0, 200);
     let local =
         json!({"turtle":"<https://example.org/local> <https://example.org/value> \"local\" ."});
-    assert_eq!(call(&seat, SEAT, "/knot", local).0, 200);
+    assert_eq!(call(&seat, SEAT, "/knot", &local).0, 200);
     let written = call(
         &seat,
         SEAT,
         "/query",
-        json!({"query":"SELECT ?o WHERE { <https://example.org/local> <https://example.org/value> ?o }"}),
+        &json!({"query":"SELECT ?o WHERE { <https://example.org/local> <https://example.org/value> ?o }"}),
     );
     assert_eq!(written.1["count"], 1, "{written:?}");
     let search = json!({"query":"shared compass","embedding":[1.0,0.0],"mode":"hybrid","all_graphs":true,"verbose":true});
-    let found = call(&seat, SEAT, "/search", search.clone());
+    let found = call(&seat, SEAT, "/search", &search);
     assert_eq!(found.0, 200, "{found:?}");
     assert_eq!(found.1["search_scope"]["execution"], "parallel-graphs/v1");
     assert_eq!(found.1["search_scope"]["partial"], false, "{found:?}");
@@ -251,7 +251,7 @@ fn materialized_identity_serves_live_read_only_commons() {
         .unwrap();
     assert_eq!(hit["provenance"][0]["store"], "commons");
     assert_eq!(hit["provenance"][0]["graph"], GRAPH);
-    for (path, body) in [("/query", query.clone()), ("/search", search.clone())] {
+    for (path, body) in [("/query", &query), ("/search", &search)] {
         for token in [None, Some(COMMONS)] {
             assert_eq!(
                 request(&seat, token, "POST", path, &body.to_string())
@@ -268,14 +268,14 @@ fn materialized_identity_serves_live_read_only_commons() {
         &seat,
         SEAT,
         "/knot",
-        json!({"graph":GRAPH,"turtle":"<https://example.org/forbidden> <https://example.org/value> \"no\" ."}),
+        &json!({"graph":GRAPH,"turtle":"<https://example.org/forbidden> <https://example.org/value> \"no\" ."}),
     );
     assert!(refused.0 >= 400, "{refused:?}");
     assert!(
         refused.1.to_string().to_lowercase().contains("read-only"),
         "{refused:?}"
     );
-    assert_eq!(call(&seat, SEAT, "/query", query.clone()).1["count"], 1);
+    assert_eq!(call(&seat, SEAT, "/query", &query).1["count"], 1);
     // A mixed request must not commit its local prefix before refusing the attachment.
     let mixed = format!(
         "INSERT DATA {{ <https://example.org/partial> <https://example.org/value> \"no\" . GRAPH <{GRAPH}> {{ <https://example.org/forbidden> <https://example.org/value> \"no\" . }} }}"
@@ -284,12 +284,12 @@ fn materialized_identity_serves_live_read_only_commons() {
     assert!(rejected.0 >= 400, "{rejected:?}");
     assert!(rejected.1.to_string().contains("read-only"), "{rejected:?}");
     let partial = json!({"query":"SELECT ?o WHERE { <https://example.org/partial> ?p ?o }"});
-    assert_eq!(call(&seat, SEAT, "/query", partial).1["count"], 0);
+    assert_eq!(call(&seat, SEAT, "/query", &partial).1["count"], 0);
     let absent =
         json!({"query":"SELECT ?s WHERE { GRAPH ?g { <https://example.org/forbidden> ?p ?s } }"});
-    assert_eq!(call(&seat, SEAT, "/query", absent).1["count"], 0);
+    assert_eq!(call(&seat, SEAT, "/query", &absent).1["count"], 0);
     assert_eq!(
-        call(&commons, COMMONS, "/query", query.clone()).1["count"],
+        call(&commons, COMMONS, "/query", &query).1["count"],
         1
     );
     let connection = rusqlite::Connection::open_with_flags(
@@ -306,13 +306,13 @@ fn materialized_identity_serves_live_read_only_commons() {
         &commons,
         COMMONS,
         "/knot",
-        json!({"graph":GRAPH,"turtle":"<https://example.org/later> <http://www.w3.org/2000/01/rdf-schema#label> \"shared compass later\" ."}),
+        &json!({"graph":GRAPH,"turtle":"<https://example.org/later> <http://www.w3.org/2000/01/rdf-schema#label> \"shared compass later\" ."}),
     );
     assert_eq!(committed.0, 200, "{committed:?}");
     let started = Instant::now();
-    let visible = call(&seat, SEAT, "/query", query);
+    let visible = call(&seat, SEAT, "/query", &query);
     assert_eq!(visible.1["count"], 2, "{visible:?}");
-    let fresh = call(&seat, SEAT, "/search", search);
+    let fresh = call(&seat, SEAT, "/search", &search);
     assert_eq!(fresh.0, 200, "{fresh:?}");
     assert_eq!(fresh.1["search_scope"]["partial"], false, "{fresh:?}");
     assert!(

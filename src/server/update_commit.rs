@@ -37,11 +37,11 @@ pub(super) fn commit<'a>(
     // before preparing any batch, including mixed local/attached updates.
     let mut checked = HashSet::new();
     for q in removed.clone().chain(asserted.clone()) {
-        if let GraphName::NamedNode(g) = &q.graph_name {
-            if checked.insert(g.as_str()) {
-                for id in store.lookup_all(g.as_str())? {
-                    store.assert_graph_is_writable(id)?;
-                }
+        if let GraphName::NamedNode(g) = &q.graph_name
+            && checked.insert(g.as_str())
+        {
+            for id in store.lookup_all(g.as_str())? {
+                store.assert_graph_is_writable(id)?;
             }
         }
     }
