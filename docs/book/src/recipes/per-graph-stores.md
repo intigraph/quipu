@@ -56,6 +56,8 @@ Restart home once to mount the attachment. `/query` can then select it with
 select it with the `graph` field. Omitted-scope search includes mounted graph
 stores, even on a home with a legacy ROOT default or a configured default list;
 `search.exclude_graphs` still applies. Explicit scopes remain exact.
+When only one mounted graph is selected, its reader uses that resolved graph
+rather than applying the home's default list again.
 Hybrid search with parallel graph shards
 reads the graph store directly; enable its keyword index or embeddings as
 appropriate. Space collisions still refuse startup, including collisions

@@ -102,11 +102,16 @@ fn graph_store_mounts_query_search_live_writes_and_watermarks() {
     home.search_config_mut().exclude_graphs.clear();
     home.search_config_mut().default_graph_scope = None;
     home.search_config_mut().default_graphs = vec!["urn:not-registered".into()];
+    let out = search(&home);
     assert_eq!(
-        search(&home)["count"],
-        2,
+        out["count"], 2,
         "mounted owners survive an unregistered default list"
     );
+    assert_eq!(out["search_scope"]["partial"], false, "{out}");
+    let shards = out["search_scope"]["shards"].as_array().unwrap();
+    assert_eq!(shards.len(), 1, "{out}");
+    assert_eq!(shards[0]["graph"], GRAPH);
+    assert_eq!(shards[0]["as_of_tx"], source.latest_tx_id().unwrap());
 }
 
 #[test]

@@ -13,6 +13,12 @@ pub(super) fn run(
     crate::time::check_request_deadline()?;
     let mut request = input.clone();
     request["verbose"] = json!(true);
+    // The home already resolved defaults and exclusions. An independent
+    // reader must execute that selected shard, not resolve home defaults again.
+    let object = request.as_object_mut().expect("validated object");
+    object.remove("graphs");
+    object.remove("all_graphs");
+    object.insert("graph".into(), json!(shard.graph));
     // Attached graphs own their term spaces and indexes. Search their file,
     // rather than interpreting those identifiers through the home connection.
     let attached = if shard.source != "main" {
