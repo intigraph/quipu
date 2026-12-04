@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "parity_tests.rs"]
+mod parity;
+
 const AT: &str = "2026-11-30T00:00:00Z";
 const ROOT: &str = crate::schema::ROOT_GRAPH_IRI;
 
@@ -296,27 +299,37 @@ fn four_graph_hybrid_timing_probe() {
         }
     }
     while !store.backfill_lexical_batch(1000).unwrap().complete {}
-    let input = json!({"mode":"hybrid", "query":"dinosaur names", "embedding":[1.0,0.0], "all_graphs":true});
-    for parallel in [false, true] {
-        store.search_config_mut().parallel = parallel;
+    let mut p95 = Vec::new();
+    for graphs in [
+        vec![ROOT],
+        vec![
+            ROOT,
+            "urn:memory:directives",
+            "urn:memory:notes",
+            "urn:memory:decisions",
+        ],
+    ] {
+        let input = json!({"mode":"hybrid", "query":"dinosaur names", "embedding":[1.0,0.0], "graphs":graphs});
         let mut timings = Vec::new();
         for sample in 0..105 {
             let start = std::time::Instant::now();
             let out = crate::tool_search(&store, &input).unwrap();
             assert!(out["count"].as_u64().unwrap() > 0);
-            if parallel {
-                assert_eq!(out["search_scope"]["partial"], false);
-            }
+            assert_eq!(out["search_scope"]["partial"], false);
             if sample >= 5 {
                 timings.push(start.elapsed().as_secs_f64() * 1000.0);
             }
         }
         timings.sort_by(f64::total_cmp);
         eprintln!(
-            "four_graph_hybrid parallel={parallel} samples=100 p50_ms={:.3} p95_ms={:.3}",
-            timings[49], timings[94]
+            "four_graph_hybrid N={} samples=100 p50_ms={:.3} p95_ms={:.3}",
+            graphs.len(),
+            timings[49],
+            timings[94]
         );
+        p95.push(timings[94]);
     }
+    assert!(p95[1] <= p95[0] * 1.3, "N=1/N=4 p95_ms: {p95:?}");
 }
 
 #[test]

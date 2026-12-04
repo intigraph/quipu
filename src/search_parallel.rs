@@ -69,12 +69,9 @@ pub(crate) fn run(
     embed_once(store, &mut request)?;
     // Full IRIs are the identity contract between independently interned files.
     request["verbose"] = json!(true);
-    request["limit"] = json!(
-        config
-            .oversample(config.clamp_limit(input["limit"].as_u64()))
-            .min(config.max_limit)
-            .min(1000)
-    );
+    // Each shard must rank exactly the candidates a single-graph request sees.
+    // The backend already oversamples internally. Enlarging its result limit
+    // here oversamples twice, changing hybrid fusion and multiplying work.
     let (tx, rx) = mpsc::channel();
     let mut pending = BTreeMap::new();
     let mut coverage = Vec::new();
