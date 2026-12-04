@@ -1464,7 +1464,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --mini 'One relative filename under the configured private mini directory'
             cand --writable 'Exact writable graph IRI; repeatable'
             cand --reference 'Exact same-owner reference graph IRI; repeatable'
-            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1474,7 +1474,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --mini 'One relative filename under the configured private mini directory'
             cand --writable 'Exact writable graph IRI; repeatable'
             cand --reference 'Exact same-owner reference graph IRI; repeatable'
-            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1490,8 +1490,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
             cand --mode 'atomic (default), partial-entity or partial-slot'
-            cand --decisions 'Unsupported: refuses before opening a store'
-            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1500,8 +1499,8 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
             cand --mode 'atomic (default), partial-entity or partial-slot'
-            cand --decisions 'Unsupported: refuses before opening a store'
-            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
+            cand --decisions 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1511,6 +1510,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --merge-id 'Exact native merge ID; exclusive with incoming'
             cand --incoming 'Frozen STORE@EPOCH#TX cursor; exclusive with merge-id'
             cand --mode 'atomic (default), partial-entity or partial-slot'
+            cand --decisions 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1519,7 +1519,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
             cand --reason 'Required final-merge or abandoned retirement reason'
-            cand --timestamp 'Required RFC 3339 timestamp for a mutating request'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand -h 'Print help'
             cand --help 'Print help'
         }

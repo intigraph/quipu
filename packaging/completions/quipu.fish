@@ -920,14 +920,14 @@ complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcom
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l mini -d 'One relative filename under the configured private mini directory' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l writable -d 'Exact writable graph IRI; repeatable' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l reference -d 'Exact same-owner reference graph IRI; repeatable' -r
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l timestamp -d 'Required RFC 3339 timestamp for a mutating request' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l name -d 'Required confined fork name' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l mini -d 'One relative filename under the configured private mini directory' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l writable -d 'Exact writable graph IRI; repeatable' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l reference -d 'Exact same-owner reference graph IRI; repeatable' -r
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l timestamp -d 'Required RFC 3339 timestamp for a mutating request' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from status" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from status" -l name -d 'Required confined fork name' -r
@@ -937,27 +937,27 @@ complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcom
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -l name -d 'Required confined fork name' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -l mini -d 'One relative filename under the configured private mini directory' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -l mode -d 'atomic (default), partial-entity or partial-slot' -r
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -l decisions -d 'Unsupported: refuses before opening a store' -r
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -l timestamp -d 'Required RFC 3339 timestamp for a mutating request' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from merge" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from merge" -l name -d 'Required confined fork name' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from merge" -l mini -d 'One relative filename under the configured private mini directory' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from merge" -l mode -d 'atomic (default), partial-entity or partial-slot' -r
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from merge" -l decisions -d 'Unsupported: refuses before opening a store' -r
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from merge" -l timestamp -d 'Required RFC 3339 timestamp for a mutating request' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from merge" -l decisions -d 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from merge" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from merge" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l name -d 'Required confined fork name' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l merge-id -d 'Exact native merge ID; exclusive with incoming' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l incoming -d 'Frozen STORE@EPOCH#TX cursor; exclusive with merge-id' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l mode -d 'atomic (default), partial-entity or partial-slot' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l decisions -d 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from receipt" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from retire" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from retire" -l name -d 'Required confined fork name' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from retire" -l mini -d 'One relative filename under the configured private mini directory' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from retire" -l reason -d 'Required final-merge or abandoned retirement reason' -r
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from retire" -l timestamp -d 'Required RFC 3339 timestamp for a mutating request' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from retire" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from retire" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand fork; and not __fish_seen_subcommand_from list diff drop promote" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand fork; and not __fish_seen_subcommand_from list diff drop promote" -l name -d 'Name of the generated object' -r
