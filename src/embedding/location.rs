@@ -22,9 +22,8 @@ pub(super) fn display_label(
             if fact.attribute != predicate {
                 return None;
             }
-            let label = match fact.value {
-                Value::Str(label) | Value::Lang { lexical: label, .. } => label,
-                _ => return None,
+            let (Value::Str(label) | Value::Lang { lexical: label, .. }) = fact.value else {
+                return None;
             };
             (!label.trim().is_empty()).then_some((fact.tx, label))
         })
