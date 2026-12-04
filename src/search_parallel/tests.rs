@@ -404,3 +404,62 @@ fn storage_failure_still_returns_named_partial_coverage() {
             .any(|s| s["graph"] == ROOT && s["status"] == "error")
     );
 }
+
+#[test]
+fn allocated_writable_shard_hybrid_reads_new_terms_and_vectors_without_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let home_path = dir.path().join("home.db");
+    let graph_path = dir.path().join("library.db");
+    let mut home = Store::open(home_path.to_str().unwrap()).unwrap();
+    home.initialize_lexical_index().unwrap();
+    let space = home.allocate_term_space("library").unwrap();
+    let mut graph = Store::create_in_space(graph_path.to_str().unwrap(), space).unwrap();
+    graph.initialize_lexical_index().unwrap();
+    let iri = "https://example.org/graphs/library";
+    add(
+        &mut graph,
+        Some(iri),
+        "https://example.org/first",
+        "clockwork library",
+    );
+    graph.backfill_lexical_batch(100).unwrap();
+    drop(home);
+    let home = Store::open_with_attachments(
+        home_path.to_str().unwrap(),
+        &[crate::store::attach::Attachment::read_only(
+            "library",
+            graph_path.to_str().unwrap(),
+        )],
+    )
+    .unwrap();
+    let input = json!({"graph":iri,"query":"clockwork", "embedding":[1.0,0.0],
+        "mode":"hybrid","alpha":0.5,"verbose":true});
+    let first = crate::tool_search(&home, &input).unwrap();
+    assert_eq!(first["search_scope"]["execution"], "parallel-graphs/v1");
+    assert_eq!(first["count"], 1, "{first}");
+    add(
+        &mut graph,
+        Some(iri),
+        "https://example.org/later",
+        "clockwork later",
+    );
+    graph.backfill_lexical_batch(100).unwrap();
+    let later = crate::tool_search(&home, &input).unwrap();
+    assert_eq!(later["count"], 2, "{later}");
+    assert_eq!(later["search_scope"]["partial"], false, "{later}");
+    for name in ["first", "later"] {
+        let entity = format!("https://example.org/{name}");
+        let row = later["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["entity"] == entity)
+            .unwrap();
+        assert_eq!(row["provenance"][0]["store"], "library");
+        assert_eq!(row["provenance"][0]["graph"], iri);
+        assert_eq!(
+            graph.lookup(&entity).unwrap().unwrap() / crate::schema::SPACE_SIZE,
+            space
+        );
+    }
+}

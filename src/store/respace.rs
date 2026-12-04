@@ -6,6 +6,9 @@
 //! they are the primary key of the named-graph registry, and one of them is
 //! embedded inside an opaque `Value::Ref` BLOB that SQL cannot rewrite.
 //!
+//! Output is supported for read-only composition, not continued writes. Create
+//! writable graph stores in their allocated space with `Store::create_in_space`.
+//!
 //! # The failure this module is shaped around
 //!
 //! **A respace that misses a term-id-bearing column does not error.** It
