@@ -871,3 +871,15 @@ flag omitted is refused, just as at normal startup. Passing this check does not
 prove store health, free ports, model availability or successful service startup;
 retain deployment backup, restart observation and rollback. It does not enroll a
 signer, enable the store's attested-write switch, or authorize a deployment.
+
+### Attestation nonce retention
+
+Writable primary servers prune spent attestation nonces once per minute,
+starting immediately. Set `[quipu.server] attestation_nonce_prune_batch_size`
+to control the rows deleted per pass (default `2000`, hard cap `2000`); `0`
+disables the worker. Read-only primaries, replicas and relays do not run it.
+Only rows strictly older than the verifier's nonce horizon are eligible:
+twice the 300-second attestation clock-skew window, including its safety
+margin. Recent spent nonces remain recorded, so pruning preserves replay
+protection. A backlog drains over successive passes; deletion makes SQLite
+pages reusable but does not shrink the database file.

@@ -5,6 +5,7 @@ pub(crate) fn start(
     retention_days: u32,
     vectors: &quipu::EmbeddingConfig,
     read_only: bool,
+    nonce_prune_batch: usize,
 ) {
     // Event push P2: the delivery worker. A 2s tick over deliver_tick with the
     // real poster; each tick runs under spawn_blocking (SQLite + ureq are
@@ -56,6 +57,7 @@ pub(crate) fn start(
     if read_only {
         return;
     }
+    nonce_retention::spawn(&push_store_outer, nonce_prune_batch);
     spawn_vector_retention(&push_store_outer, vectors);
 
     // Event-log retention (quipu-9z9, aegis-jio5.5). `[quipu.events]
@@ -200,3 +202,6 @@ pub(crate) fn start_registry_digests(store: Option<SharedStore>) {
         registry_digests::spawn(store);
     }
 }
+
+#[path = "nonce_retention.rs"]
+mod nonce_retention;

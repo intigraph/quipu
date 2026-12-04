@@ -493,6 +493,7 @@ async fn main() {
             config.events.retention_days,
             &config.embedding,
             read_only,
+            config.server.attestation_nonce_prune_batch_size,
         );
     }
 

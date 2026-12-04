@@ -809,6 +809,9 @@ pub struct ServerConfig {
     /// Reject all write endpoints with 403 (hq-azs). Reads stay available.
     pub read_only: bool,
 
+    /// Nonce rows deleted per minute, capped at 2,000. Zero disables pruning.
+    pub attestation_nonce_prune_batch_size: usize,
+
     /// Opt-in follower serving: SQLite read-only opens, no writers, 503 on writes.
     pub replica: Option<ReplicaConfig>,
 
@@ -928,6 +931,7 @@ impl Default for ServerConfig {
             previous_auth_token: None,
             previous_auth_token_expires_at_epoch_secs: None,
             read_only: false,
+            attestation_nonce_prune_batch_size: 2_000,
             replica: None,
             relay: None,
             cors_allowed_origins: Vec::new(),
