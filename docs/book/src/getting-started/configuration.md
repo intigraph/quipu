@@ -100,9 +100,12 @@ stops being read.
 | `search.fusion` | `"rrf"` | Weighted reciprocal ranks or `"weighted"` min-max scores. |
 | `search.rrf_k` | `60.0` | Positive RRF denominator offset. |
 | `search.named_graphs` | `true` | Named-graph scope for semantic and hybrid search, and automatic named-only embedding text. Keyword search accepts named scope without it. On an existing store, named-only entities have no vector until bounded backfill prepares them, and new writes to named graphs are embedded automatically; set `false` to keep the previous refusal and avoid that embedding load. Disabling retains the ROOT exclusion for prepared vectors. |
-| `search.default_graph_scope` | unset (stored default) | New stores use `"all"`: ROOT plus registered named graphs, minus exclusions. Existing stores retain `"root"` until explicitly broadened. Set `"all"` or `"root"` to override; semantic named scope also requires prepared vectors and `named_graphs = true`. Does not change SPARQL datasets. |
+| `search.default_graph_scope` | unset | Stored default: ROOT plus registered named graphs for new stores, ROOT for legacy stores, minus exclusions. Independent of `parallel`. Set `"all"` or `"root"` to override; semantic named scope requires `named_graphs = true`. Does not change SPARQL datasets. |
 | `search.default_graphs` | `[]` | Omitted-scope search covers exactly these graph IRIs; name `urn:quipu:graph:root` to keep ROOT. Mutually exclusive with `default_graph_scope`. A listed graph that is not registered yet is skipped and reported in `search_scope.default_graphs_unregistered`; a list with no registered graph refuses. Explicit request selectors still override it. |
 | `search.exclude_graphs` | `[]` | Graph IRI exclusion list for all search selections, including explicit ones. Empty selections refuse. Retrieval policy, not authorization. |
+| `search.parallel` | `true` | Independent graph searches on read-only SQLite connections; disabled for in-memory stores, external vector backends, anchored and structured requests. |
+| `search.shard_timeout_ms` | `750` | Positive shared shard deadline in milliseconds. Late shards are named partial coverage. |
+| `search.max_search_shards` | `16` | Maximum graph readers per search handle, in 1..64. Excess graphs are named `capacity` in partial coverage. |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |

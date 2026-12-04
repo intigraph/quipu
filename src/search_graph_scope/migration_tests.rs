@@ -12,15 +12,34 @@ fn legacy_file() -> (tempfile::TempDir, std::path::PathBuf) {
 }
 
 #[test]
-fn legacy_store_without_scope_keeps_root_compatibility() {
+fn legacy_store_omitted_scope_is_identical_with_parallel_on_or_off() {
     let (_dir, path) = legacy_file();
     Store::adopt(path.to_str().unwrap()).unwrap();
-    let store = Store::open(path.to_str().unwrap()).unwrap();
+    let mut store = Store::open(path.to_str().unwrap()).unwrap();
     store.graph_create("urn:legacy:named").unwrap();
-    // The actual old schema, not a freshly-created candidate store, preserves
-    // its former semantic default until an operator explicitly broadens it.
-    let scope = GraphScope::parse(&store, &json!({})).unwrap();
-    assert_eq!(scope.ids, vec![0]);
+    for configured in [None, Some("root"), Some("all"), Some("list")] {
+        store.search_config_mut().default_graph_scope = configured
+            .filter(|value| *value != "list")
+            .map(str::to_owned);
+        store.search_config_mut().default_graphs = if configured == Some("list") {
+            vec!["urn:legacy:named".into()]
+        } else {
+            vec![]
+        };
+        let mut scopes = Vec::new();
+        for parallel in [false, true] {
+            store.search_config_mut().parallel = parallel;
+            let scope = GraphScope::parse(&store, &json!({})).unwrap();
+            scopes.push((
+                scope.ids.clone(),
+                serde_json::to_vec(&scope.coverage(&store, &json!({}))).unwrap(),
+            ));
+        }
+        assert_eq!(scopes[0], scopes[1], "configured scope: {configured:?}");
+        if configured.is_none() {
+            assert_eq!(scopes[0].0, vec![0]);
+        }
+    }
 }
 
 #[test]

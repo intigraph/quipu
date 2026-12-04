@@ -614,6 +614,8 @@ impl Store {
             resolution_config: ResolutionConfig::default(),
             resolution_cache: Default::default(),
             search_config: SearchConfig::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            search_readers: Default::default(),
             created_fact_schema: false,
             labels_config: crate::config::LabelsConfig::default(),
             import_policy_config: crate::config::ImportPolicyConfig::default(),
