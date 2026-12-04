@@ -10,6 +10,7 @@ use crate::search_graph_scope::GraphScope;
 use crate::{Error, Result, Store};
 
 mod merge;
+mod single;
 #[cfg(test)]
 mod tests;
 
@@ -53,11 +54,13 @@ pub(crate) fn run(
             "content ranking currently supports ROOT only".into(),
         ));
     }
-    let ms = crate::time::request_deadline().map_or(config.shard_timeout_ms, |d| {
-        d.remaining_millis().min(config.shard_timeout_ms)
-    });
-    let deadline = crate::time::Deadline::after_millis(ms);
     let shards = shards(store, &scope)?;
+    if shards.len() == 1 {
+        return single::run(store, input, search, &scope, &shards[0]);
+    }
+    let remaining = crate::time::request_deadline().map(|d| d.remaining_millis());
+    let ms = shard_budget(config.shard_timeout_ms, remaining);
+    let deadline = crate::time::Deadline::after_millis(ms);
     let mut request = input.clone();
     let automatic = config.mode == "auto"
         && input.get("mode").is_none()
@@ -213,6 +216,11 @@ pub(crate) fn run(
     }
     coverage.extend(pending.values().map(|s| status(s, "timeout", None)));
     coverage.sort_by(|a, b| a["graph"].as_str().cmp(&b["graph"].as_str()));
+    if responses.is_empty() && !coverage.is_empty() {
+        // No completed search means no evidence of absence. Surface a failure
+        // rather than merging missing answers into a successful empty result.
+        return Err(deadline.request_timeout());
+    }
     let partial = coverage.iter().any(|s| s["status"] != "complete");
     let mut response = merge::responses(store, input, responses.into_values().collect())?;
     response["search_scope"] = scope.coverage(store, input);
@@ -311,9 +319,9 @@ fn validate(config: &crate::SearchConfig, input: &Value) -> Result<()> {
             "search requires query text or embedding".into(),
         ));
     }
-    if config.shard_timeout_ms == 0 || !(1..=64).contains(&config.max_search_shards) {
+    if !(1..=64).contains(&config.max_search_shards) {
         return Err(Error::InvalidValue(
-            "shard_timeout_ms must be positive and max_search_shards in 1..64".into(),
+            "max_search_shards must be in 1..64".into(),
         ));
     }
     if input
@@ -372,4 +380,14 @@ fn validate(config: &crate::SearchConfig, input: &Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn shard_budget(configured: u64, remaining: Option<u64>) -> u64 {
+    let automatic = remaining.map_or(30_000, |ms| ms.saturating_mul(4) / 5);
+    let budget = if configured == 0 {
+        automatic
+    } else {
+        configured
+    };
+    remaining.map_or(budget, |ms| ms.min(budget))
 }
