@@ -31,7 +31,9 @@ are generated from the versioned release records.
 - *(search)* Preserve answers when graph shards exceed deadlines (#1475)([9026bd0](https://github.com/scbrown/quipu/commit/9026bd0d131614ca821ba6cdde58b0f7c8c85230))
 - *(search)* Preserve single-graph candidate depth during fan-out (#1478)([18da97d](https://github.com/scbrown/quipu/commit/18da97dcb775b034509665979d2999b06905b0ad))
 
+### Miscellaneous
 
+- Release v0.19.12 (#1477)([5e8f5a6](https://github.com/scbrown/quipu/commit/5e8f5a6e00fa071895710ef66c39528c277c7155))
 
 ### Testing
 
