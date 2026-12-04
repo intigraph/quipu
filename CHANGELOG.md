@@ -7,6 +7,39 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.12] - 2026-12-04
+
+### Added
+
+- *(feed)* Member-scoped migration boundaries for change cursors (#1460)([1f24a82](https://github.com/scbrown/quipu/commit/1f24a8291f42a4b890704b53bc2ff211715d7cf4))
+- *(pilot)* Prepare graph sets offline with recoverable intents (#1456)([8610797](https://github.com/scbrown/quipu/commit/8610797aa33c71223c8e59ec84deb2801f2cb4b7))
+- *(store)* Require complete graph-set retirement proofs (#1462)([36f95c7](https://github.com/scbrown/quipu/commit/36f95c72ee1c071f8f48d7ac4e7aed62e6c156cd))
+- *(search)* Search graph shards concurrently with partial coverage (#1468)([a9eeb75](https://github.com/scbrown/quipu/commit/a9eeb754a33ba50b23c0e2fdb4505c0305401df6))
+- *(store)* Allocate writable graph stores in home term spaces (#1474)([47db75f](https://github.com/scbrown/quipu/commit/47db75ff88286a0d09bd44b38c3225bf1a2f96a9))
+- *(store)* Mount graph stores as read-only home shards (#1476)([0f8ff8e](https://github.com/scbrown/quipu/commit/0f8ff8e47db2881fcdf33fe87f253112e619f431))
+
+### CI/CD
+
+- *(windows)* Build and smoke native release archives (#1463)([823f6fc](https://github.com/scbrown/quipu/commit/823f6fc0dd57fb88bffeb034c24d986c0e6c26c2))
+
+### Fixed
+
+- *(mini)* Bind and verify carried transaction declarations at merge (#1459)([36fe93c](https://github.com/scbrown/quipu/commit/36fe93ce401d2222119f9f5ed4b245e3b0d6710b))
+- *(query)* Preserve established prefix bindings across shape loads (#1464)([f4e12ae](https://github.com/scbrown/quipu/commit/f4e12aec33b251c240eab96c8959eb8b2827c046))
+- *(search)* Prefer hybrid for automatic text queries (#1466)([71c43c6](https://github.com/scbrown/quipu/commit/71c43c6fa038c293ac4994b13fc4e669967b13c1))
+- *(server)* Preserve read-only commons attachment boundaries (#1472)([60bd215](https://github.com/scbrown/quipu/commit/60bd215583ba96b2231c70d67570662072b33d3d))
+- *(search)* Preserve answers when graph shards exceed deadlines (#1475)([9026bd0](https://github.com/scbrown/quipu/commit/9026bd0d131614ca821ba6cdde58b0f7c8c85230))
+- *(search)* Preserve single-graph candidate depth during fan-out (#1478)([18da97d](https://github.com/scbrown/quipu/commit/18da97dcb775b034509665979d2999b06905b0ad))
+
+### Testing
+
+- *(mini)* Prove private main-store orchestrator conformance (#1473)([0ba210d](https://github.com/scbrown/quipu/commit/0ba210d76e5b2fec62c3e3fd8df876a51803fd4f))
+
+### Perf
+
+- *(search)* Use live indexes for graph membership (#1469)([0029e3f](https://github.com/scbrown/quipu/commit/0029e3f85b850d30007e6b2bca75824d636cb7ad))
+- *(query)* Memoize stable prefix bindings instead of replaying shape history per response (#1471)([0cbca51](https://github.com/scbrown/quipu/commit/0cbca514900177432f8d00abb34ae6b781bb7867))
+
 ## [0.19.11] - 2026-12-03
 
 ### Added
