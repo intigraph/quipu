@@ -10,7 +10,7 @@ pub(super) fn defs() -> Vec<JsonValue> {
     vec![
         serde_json::json!({
             "name": "quipu_search",
-            "description": "Search defaults to semantic when an embedding provider or query embedding is available, otherwise SQLite FTS5 keyword search. Explicit modes override automatic selection. Configurable lexical/vector hybrid fusion is opt-in. Keyword mode requires query text and an enabled, backfilled index; it needs no embedding provider. Ranked REST results are diagnostic candidates; native MCP renders admitted context only. Agent context uses context_results when insufficient_context is false under quipu-context/v1.",
+            "description": "Text search defaults to hybrid when embeddings are available and the enabled keyword index is complete; otherwise auto selects semantic with embeddings or SQLite FTS5 keyword search without them. Embedding-only requests use semantic search. Explicit modes override automatic selection; hybrid can be disabled in configuration. Keyword mode requires query text and an enabled, backfilled index; it needs no embedding provider. Ranked REST results are diagnostic candidates; native MCP renders admitted context only. Agent context uses context_results when insufficient_context is false under quipu-context/v1.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

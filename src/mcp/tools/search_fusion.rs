@@ -1,10 +1,12 @@
-//! Opt-in lexical/vector fusion, with unchanged pure-mode endpoints.
+//! Automatic lexical/vector fusion, with unchanged explicit pure-mode endpoints.
 use std::collections::BTreeMap;
 
 use serde_json::{Value as JsonValue, json};
 
 use crate::{Error, Result, Store};
 
+#[cfg(test)]
+mod auto_tests;
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +45,8 @@ pub(super) fn fusion_with_candidates(
     } else if config.mode == "auto" {
         if config.hybrid
             && config.keyword
-            && input["ranking"] == "content"
+            && input.get("mode").is_none()
+            && input.get("query").and_then(JsonValue::as_str).is_some()
             && (store.has_embedding_provider() || input.get("embedding").is_some())
             && store
                 .lexical_progress()?
