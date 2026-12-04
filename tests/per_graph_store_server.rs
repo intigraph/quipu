@@ -81,8 +81,8 @@ impl Server {
         let body = reply.split_once("\r\n\r\n").unwrap().1;
         Ok((status, serde_json::from_str(body).unwrap_or(Value::Null)))
     }
-    fn post(&self, path: &str, input: Value) -> Value {
-        let (status, out) = self.request(path, Some(TOKEN), &input).unwrap();
+    fn post(&self, path: &str, input: &Value) -> Value {
+        let (status, out) = self.request(path, Some(TOKEN), input).unwrap();
         assert_eq!(status, 200, "{path}: {out}");
         out
     }
@@ -150,13 +150,13 @@ fn allocated_graph_store_serves_authenticated_writes_and_live_home_reads() {
         graph.request("/knot", None, &write("denied")).unwrap().0,
         401
     );
-    let written = graph.post("/knot", write("first"));
-    let direct = graph.post("/query", json!({"query":format!("SELECT ?s ?p ?o FROM <{GRAPH}> WHERE {{ ?s ?p ?o }}"),"verbose":true}));
+    let written = graph.post("/knot", &write("first"));
+    let direct = graph.post("/query", &json!({"query":format!("SELECT ?s ?p ?o FROM <{GRAPH}> WHERE {{ ?s ?p ?o }}"),"verbose":true}));
     assert_eq!(direct["count"], 2, "write={written}; direct={direct}");
     configure(&home_root, Some(&g));
     let home = Server::start(&home_root, &h);
     let query = json!({"query":format!("SELECT ?s ?o FROM <{GRAPH}> WHERE {{ ?s <https://example.org/related> ?o }}"),"verbose":true});
-    let initial = home.post("/query", query.clone());
+    let initial = home.post("/query", &query);
     assert_eq!(
         initial["count"],
         1,
@@ -170,7 +170,7 @@ fn allocated_graph_store_serves_authenticated_writes_and_live_home_reads() {
     assert_eq!(initial["rows"][0]["o"], "https://example.org/catalog");
     let search =
         json!({"query":"clockwork", "mode":"hybrid", "alpha":0, "graph":GRAPH,"verbose":true});
-    let out = home.post("/search", search.clone());
+    let out = home.post("/search", &search);
     assert_eq!(
         out["search_scope"]["execution"], "parallel-graphs/v1",
         "{out}"
@@ -179,11 +179,11 @@ fn allocated_graph_store_serves_authenticated_writes_and_live_home_reads() {
     assert_eq!(out["results"][0]["entity"], "https://example.org/first");
     assert_eq!(out["results"][0]["provenance"][0]["store"], "library");
     // Warm both the query pool and shard reader before appending in G's WAL.
-    graph.post("/knot", write("later"));
+    graph.post("/knot", &write("later"));
     let until = Instant::now() + Duration::from_secs(5);
     loop {
-        let rows = home.post("/query", query.clone());
-        let hits = home.post("/search", search.clone());
+        let rows = home.post("/query", &query);
+        let hits = home.post("/search", &search);
         if rows["count"] == 2 && hits["count"] == 2 {
             assert!(
                 rows["rows"]
