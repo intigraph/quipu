@@ -58,7 +58,7 @@ pub(super) fn validate(config: &quipu::QuipuConfig, args: &[String]) {
         && (profile
             .validate(&config.server, &config.store_path)
             .is_err()
-            || !config.attachments.is_empty()
+            || (!config.attachments.is_empty() || !config.graph_stores.is_empty())
             || args.iter().any(|arg| arg == "--mcp-stdio"))
     {
         eprintln!("invalid scoped read profile; refusing startup");

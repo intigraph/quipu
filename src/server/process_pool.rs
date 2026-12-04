@@ -40,7 +40,7 @@ pub(crate) fn validate(config: &QuipuConfig, args: &[String]) -> Result<(), Stri
     if !cfg!(target_os = "linux") {
         return Err("reader processes currently require Linux parent-lifetime tracking".into());
     }
-    if !config.attachments.is_empty()
+    if (!config.attachments.is_empty() || !config.graph_stores.is_empty())
         || !matches!(config.vector.backend, VectorBackend::Sqlite)
         || !config.federation.remotes.is_empty()
     {

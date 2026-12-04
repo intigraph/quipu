@@ -5,7 +5,7 @@
 //! ordering, and the read-only accessors over what was mounted at open.
 
 use ring::rand::{SecureRandom, SystemRandom};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
 use super::{PoststateProfile, Store, TermCache, alias, attach, local_term_space, read_model};
 use crate::config::{
@@ -164,6 +164,7 @@ impl Store {
         self.namespace_settings
             .clone_from(&other.namespace_settings);
         self.search_config.clone_from(&other.search_config);
+        self.graph_stores.clone_from(&other.graph_stores);
         self.labels_config.clone_from(&other.labels_config);
         self.owl_config.clone_from(&other.owl_config);
         self.embedding_config.clone_from(&other.embedding_config);
@@ -558,58 +559,6 @@ impl Store {
             .collect()
     }
 
-    /// Refuse a write aimed at a graph that lives in an attached database.
-    ///
-    /// **This is the only mechanism covering this case** — it reads like a
-    /// third redundant layer and is not. `mode=ro` stops a write to the
-    /// attached FILE, and unqualified table names route writes to `main`; but
-    /// routing to `main` is precisely what makes this defect. Measured with
-    /// this check removed: the write succeeds, one row lands in `main.facts`
-    /// carrying the attached graph's id, the attached file is untouched, and
-    /// every composed query then reads a local fact as though the layer had
-    /// supplied it. Nothing errors anywhere.
-    ///
-    /// # Errors
-    /// [`Error::Store`] naming the graph and the attachment that owns it.
-    pub fn assert_graph_is_writable(&self, graph: i64) -> Result<()> {
-        if graph == crate::schema::ROOT_GRAPH {
-            return Ok(());
-        }
-        // Frozen first (deep freeze): a frozen graph's rows have been
-        // relocated into a read-only pack, and a local write tagged with its
-        // id would sit BESIDE the archive — read as if the archive supplied
-        // it, exactly the failure the attached-source check below stops.
-        // Checked unconditionally (not gated on attachments) so the refusal
-        // holds even mid-freeze or with the pack temporarily absent.
-        let row: Option<(Option<String>, Option<String>)> = self
-            .conn
-            .query_row(
-                "SELECT lifecycle, source FROM main.graphs WHERE g = ?1",
-                params![graph],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((lifecycle, source)) = row else {
-            return Ok(());
-        };
-        if lifecycle.as_deref() == Some("frozen") {
-            let iri = self.graph_display_name(graph);
-            return Err(Error::Store(format!(
-                "refusing to write to graph '{iri}': it is FROZEN — its rows \
-                 live in a read-only archive pack. Thaw it first: \
-                 `quipu graph thaw {iri}`."
-            )));
-        }
-        if let Some(alias) = source {
-            return Err(Error::Store(format!(
-                "refusing to write to graph {graph}: it belongs to the attached \
-                 database {alias:?}, which is mounted read-only and is another \
-                 owner's artifact. Write to a local graph instead."
-            )));
-        }
-        Ok(())
-    }
-
     /// Wrap an already-opened connection in a default-configured `Store`,
     /// running no DDL. Split out of `init` so `open_read_only` can share the
     /// struct construction without sharing the schema setup — the two must not
@@ -690,6 +639,7 @@ impl Store {
             ),
             affordability_counts: std::cell::RefCell::new(std::collections::HashMap::new()),
             attached_graphs: Vec::new(),
+            graph_stores: Vec::new(),
             composition_suspended: std::cell::Cell::new(false),
             #[cfg(feature = "reactive-reasoner")]
             observers: Vec::new(),
