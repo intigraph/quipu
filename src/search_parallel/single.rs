@@ -13,9 +13,30 @@ pub(super) fn run(
     crate::time::check_request_deadline()?;
     let mut request = input.clone();
     request["verbose"] = json!(true);
-    let snapshot = store.conn.unchecked_transaction()?;
-    let as_of_tx = store.latest_tx_id()?;
-    let mut result = search(store, &request)?;
+    // Attached graphs own their term spaces and indexes. Search their file,
+    // rather than interpreting those identifiers through the home connection.
+    let attached = if shard.source != "main" {
+        let mut reader = Store::open_read_only(&shard.path)?;
+        reader.search_config = store.search_config.clone();
+        reader.search_config.parallel = false;
+        reader.base_ns = store.base_ns.clone();
+        reader.namespace_settings = store.namespace_settings.clone();
+        reader.owl_config = store.owl_config.clone();
+        reader.labels_config = store.labels_config.clone();
+        reader.embedding_config = store.embedding_config.clone();
+        reader.embedding_provider = store.embedding_provider.clone();
+        if let Some(deadline) = crate::time::request_deadline() {
+            reader.set_busy_timeout(Duration::from_millis(deadline.remaining_millis()))?;
+        }
+        Some(reader)
+    } else {
+        None
+    };
+    let reader = attached.as_ref().unwrap_or(store);
+    crate::time::check_request_deadline()?;
+    let snapshot = reader.conn.unchecked_transaction()?;
+    let as_of_tx = reader.latest_tx_id()?;
+    let mut result = search(reader, &request)?;
     snapshot.rollback()?;
     crate::time::check_request_deadline()?;
     result["search_scope"]["as_of_tx"] = json!(as_of_tx);
