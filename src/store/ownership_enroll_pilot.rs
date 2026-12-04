@@ -137,6 +137,24 @@ pub fn retire_pilot_owner(
     config: &IngestPilotConfig,
     request: &PilotRetire<'_>,
 ) -> Result<serde_json::Value> {
+    retire_pilot(config, request, None)
+}
+
+/// Retire a prepared graph-set owner after proving every member. Both exact
+/// catalog documents are required again when resuming an interrupted retire.
+pub fn retire_pilot_set_owner(
+    config: &IngestPilotConfig,
+    request: &PilotRetire<'_>,
+    evidence: super::ownership_retire::SetRetirement<'_>,
+) -> Result<serde_json::Value> {
+    retire_pilot(config, request, Some(evidence))
+}
+
+fn retire_pilot(
+    config: &IngestPilotConfig,
+    request: &PilotRetire<'_>,
+    graph_set: Option<super::ownership_retire::SetRetirement<'_>>,
+) -> Result<serde_json::Value> {
     let backend = pilot_backend(config)?;
     let (_, legacy) = super::ownership_admission::database(request.legacy_db)?;
     let req = RetireRequest {
@@ -144,6 +162,7 @@ pub fn retire_pilot_owner(
         owner_db: request.owner_db,
         current: request.current,
         next: request.next,
+        graph_set,
         profile: &config.profile,
         operator: request.operator,
         destination: legacy_root_placement(request.root_principal, &legacy),

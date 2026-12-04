@@ -1,5 +1,6 @@
 //! Explicit graph selection shared by lexical and semantic search.
 use crate::{Error, Result, Store};
+use rusqlite::OptionalExtension;
 use serde_json::Value;
 
 pub(crate) struct GraphScope {
@@ -10,6 +11,8 @@ pub(crate) struct GraphScope {
 
 #[cfg(test)]
 mod default_tests;
+#[cfg(test)]
+mod membership_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod migration_tests;
 #[cfg(test)]
@@ -67,7 +70,7 @@ impl GraphScope {
             ids.extend(store.all_named_graph_ids()?);
         } else if default_list {
             ids = Self::configured_default(store)?.0;
-            if ids.is_empty() {
+            if ids.is_empty() && store.graph_stores.is_empty() {
                 return Err(Error::InvalidValue(
                     "no search.default_graphs entry is a registered graph; search refuses rather than searching ROOT".into(),
                 ));
@@ -95,15 +98,25 @@ impl GraphScope {
                     oxrdf::NamedNode::new(iri)
                         .map_err(|e| Error::InvalidValue(format!("invalid graph IRI: {e}")))?;
                     if iri == crate::schema::ROOT_GRAPH_IRI {
-                        return Ok(0);
+                        return Ok(vec![0]);
                     }
-                    store.registered_graph_id(iri)?.ok_or_else(|| {
-                        Error::InvalidValue(format!(
+                    let ids = Self::registered_ids(store, iri)?;
+                    if ids.is_empty() {
+                        return Err(Error::InvalidValue(format!(
                             "unknown graph: {iri}; search refuses rather than searching ROOT"
-                        ))
-                    })
+                        )));
+                    }
+                    Ok(ids)
                 })
-                .collect::<Result<_>>()?;
+                .collect::<Result<Vec<Vec<i64>>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
+        }
+        if !selected {
+            for owner in &store.graph_stores {
+                ids.extend(Self::registered_ids(store, &owner.graph)?);
+            }
         }
         ids.sort_unstable();
         ids.dedup();
@@ -122,6 +135,25 @@ impl GraphScope {
         Ok(Self { ids, explicit, all })
     }
 
+    // Search scopes are read composition scopes. Unlike write-side lookup,
+    // an IRI can name a registered graph in any attached dictionary.
+    fn registered_ids(store: &Store, iri: &str) -> Result<Vec<i64>> {
+        let mut ids = Vec::new();
+        for id in store.lookup_all(iri)? {
+            if store
+                .conn
+                .query_row("SELECT g FROM graphs WHERE g=?1", [id], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .optional()?
+                .is_some()
+            {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    }
+
     /// Registered ids for `[quipu.search] default_graphs`, plus the listed IRIs
     /// that are not registered yet. An unregistered graph holds no facts, so
     /// skipping it loses nothing; coverage names it instead of refusing every
@@ -133,10 +165,12 @@ impl GraphScope {
                 .map_err(|e| Error::InvalidValue(format!("invalid default graph IRI: {e}")))?;
             if iri == crate::schema::ROOT_GRAPH_IRI {
                 ids.push(0);
-            } else if let Some(id) = store.registered_graph_id(iri)? {
-                ids.push(id);
             } else {
-                unregistered.push(iri.clone());
+                let registered = Self::registered_ids(store, iri)?;
+                if registered.is_empty() {
+                    unregistered.push(iri.clone());
+                }
+                ids.extend(registered);
             }
         }
         Ok((ids, unregistered))
@@ -191,9 +225,23 @@ impl GraphScope {
     }
 
     fn has_fact(store: &Store, entity: i64, graph: i64, at: Option<&str>) -> Result<bool> {
-        Ok(store.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g=?2 AND op=1 AND ((?3 IS NULL AND valid_to IS NULL) OR (?3 IS NOT NULL AND valid_from<=?3 AND (valid_to IS NULL OR valid_to>?3))))",
-            rusqlite::params![entity, graph, at], |r| r.get(0))?)
+        // Keep current visibility literal so SQLite can use idx_current_gea.
+        // A parameterized current/as-of OR hides the partial-index predicate
+        // and visits every historical row, even for ordinary current search.
+        let sql = if at.is_some() {
+            "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g=?2 AND op=1 AND valid_from<=?3 AND (valid_to IS NULL OR valid_to>?3))"
+        } else {
+            "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g=?2 AND op=1 AND valid_to IS NULL)"
+        };
+        Ok(if let Some(at) = at {
+            store
+                .conn
+                .query_row(sql, rusqlite::params![entity, graph, at], |r| r.get(0))?
+        } else {
+            store
+                .conn
+                .query_row(sql, rusqlite::params![entity, graph], |r| r.get(0))?
+        })
     }
 
     pub fn entities(
@@ -203,8 +251,19 @@ impl GraphScope {
     ) -> Result<std::collections::HashSet<i64>> {
         let mut out = std::collections::HashSet::new();
         for id in &self.ids {
-            let mut stmt = store.conn.prepare("SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND ((?2 IS NULL AND valid_to IS NULL) OR (?2 IS NOT NULL AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2)))")?;
-            for entity in stmt.query_map(rusqlite::params![id, at], |r| r.get::<_, i64>(0))? {
+            let sql = if at.is_some() {
+                "SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2)"
+            } else {
+                "SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND valid_to IS NULL"
+            };
+            let mut stmt = store.conn.prepare(sql)?;
+            let read = |r: &rusqlite::Row<'_>| r.get::<_, i64>(0);
+            let rows = if let Some(at) = at {
+                stmt.query_map(rusqlite::params![id, at], read)?
+            } else {
+                stmt.query_map(rusqlite::params![id], read)?
+            };
+            for entity in rows {
                 out.insert(entity?);
             }
         }

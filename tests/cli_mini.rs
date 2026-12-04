@@ -13,6 +13,33 @@ use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::Path, p
 
 const TIME: &str = "2026-01-01T00:00:00Z";
 
+#[cfg(all(feature = "onnx", feature = "server"))]
+#[path = "support/mini_main_server.rs"]
+mod mini_main_server;
+
+#[test]
+fn merge_refuses_changed_declarations_without_home_or_receipt_effect() {
+    for graph in [quipu::schema::ROOT_GRAPH_IRI, "urn:mini-data"] {
+        let f = Fixture::new(graph);
+        f.create("register");
+        f.write();
+        let mini = Connection::open(f.root.path().join("minis/seat.db")).unwrap();
+        mini.execute(
+            "INSERT OR REPLACE INTO transaction_declarations (tx, declarations) \
+             SELECT id, ?1 FROM transactions WHERE actor='local-fixture'",
+            [r#"{"agent":"another-writer","session":"changed"}"#],
+        )
+        .unwrap();
+        drop(mini);
+        let before = f.snapshot();
+        let (exit, result) = f.call(&["merge", "--timestamp", TIME]);
+        assert_eq!(exit, 43, "{result}");
+        assert_eq!(result["error"]["code"], "declaration-binding-mismatch");
+        assert!(result["receipt"].is_null());
+        assert_eq!(f.snapshot(), before);
+    }
+}
+
 struct Fixture {
     root: tempfile::TempDir,
     graph: String,
@@ -28,7 +55,9 @@ impl Fixture {
             .unwrap();
         let home = root.path().join("home.db");
         let mut store = Store::open(home.to_str().unwrap()).unwrap();
-        store.graph_create(graph).unwrap();
+        if graph != quipu::schema::ROOT_GRAPH_IRI {
+            store.graph_create(graph).unwrap();
+        }
         if let Some(shapes) = shapes {
             store.load_shapes("fixture", shapes, TIME).unwrap();
         }
@@ -40,7 +69,11 @@ impl Fixture {
             valid_to: None,
             op: Op::Assert,
         };
-        let g = store.committed_graph_id(graph).unwrap().unwrap();
+        let g = if graph == quipu::schema::ROOT_GRAPH_IRI {
+            0
+        } else {
+            store.committed_graph_id(graph).unwrap().unwrap()
+        };
         store
             .transact_to_graph(&[seed], TIME, None, None, g)
             .unwrap();
@@ -56,10 +89,15 @@ impl Fixture {
         fs::create_dir(&minis).unwrap();
         fs::set_permissions(&minis, fs::Permissions::from_mode(0o700)).unwrap();
         let catalog = root.path().join("catalog.json");
+        let graphs = if graph == quipu::schema::ROOT_GRAPH_IRI {
+            vec![graph]
+        } else {
+            vec![quipu::schema::ROOT_GRAPH_IRI, graph]
+        };
         private_json(
             &catalog,
             &json!({"version":1,"revision":1,"legacy_store_id":pin["store_id"],
-            "max_graphs":8,"sets":[],"legacy":{"participant":pin,"graphs":[quipu::schema::ROOT_GRAPH_IRI,graph]},
+            "max_graphs":8,"sets":[],"legacy":{"participant":pin,"graphs":graphs},
             "budget":{"max_owners":1,"queued_per_owner":1,"readers_per_owner":1,"max_queued":1,"max_connections":8}}),
         );
         private_json(
@@ -412,3 +450,56 @@ fn dotted_creation_components_refuse_before_any_write() {
 
 #[path = "support/mini_cli_decisions.rs"]
 mod decisions;
+#[test]
+fn register_adopted_store_and_name_invalid_input_branches() {
+    let f = Fixture::new("urn:fixture:project");
+    let (exit, descriptor) = f.call_named(
+        &["register", "--writable", &f.graph, "--timestamp", TIME],
+        "agent-a",
+    );
+    assert_eq!(exit, 0, "{descriptor}");
+    assert_eq!(descriptor["outcome"], "OK");
+    assert_ne!(
+        descriptor["home"]["store_id"],
+        descriptor["mini"]["store_id"]
+    );
+    assert_ne!(
+        descriptor["home"]["log_epoch"],
+        descriptor["mini"]["log_epoch"]
+    );
+
+    let duplicate = Fixture::new("urn:fixture:project");
+    let value = duplicate.refuses(
+        &[
+            "register",
+            "--writable",
+            &duplicate.graph,
+            "--reference",
+            &duplicate.graph,
+            "--timestamp",
+            TIME,
+        ],
+        64,
+    );
+    assert_eq!(value["error"]["code"], "invalid-mini-input");
+    assert_eq!(value["error"]["detail"], "duplicate graph-set member");
+
+    // A catalog declaration alone does not create the member in the home.
+    let absent = Fixture::new("urn:fixture:project");
+    let conn = Connection::open(absent.root.path().join("home.db")).unwrap();
+    conn.execute(
+        "UPDATE terms SET iri='urn:other' WHERE iri=?1",
+        [&absent.graph],
+    )
+    .unwrap();
+    drop(conn);
+    let value = absent.refuses(
+        &["register", "--writable", &absent.graph, "--timestamp", TIME],
+        64,
+    );
+    assert_eq!(value["error"]["code"], "invalid-mini-input");
+    assert_eq!(
+        value["error"]["detail"],
+        "member graph is absent from the home owner"
+    );
+}

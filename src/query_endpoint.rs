@@ -228,6 +228,12 @@ async fn answer_query(
     {
         return composed::answer(serving.clone(), headers, input, graphs).await;
     }
+    if input.get("tx").is_some_and(JsonValue::is_object) {
+        return Err(quipu::Error::InvalidValue(
+            "owner-qualified history requires central composed reads".into(),
+        )
+        .into());
+    }
     if input.get("execution_profile").and_then(JsonValue::as_bool) == Some(true)
         && (input.get("federated").and_then(JsonValue::as_bool) == Some(true)
             || input.get("_sparql_protocol").and_then(JsonValue::as_bool) == Some(true)
@@ -257,6 +263,11 @@ async fn answer_query(
     // shared function is a stronger guarantee of agreement than one shared value
     // passed through two layers.
     let client = super::query_usage::client(&headers);
+    // Carry the same declared attribution into uncancellable worker accounting.
+    let declared_agent = headers
+        .get("x-quipu-agent")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let require_substring = match headers.get("x-quipu-require-substring") {
         None => false,
         Some(value) if value.as_bytes() == b"v6" => true,
@@ -557,6 +568,8 @@ async fn answer_query(
             .is_some_and(AppError::is_query_timeout)
         {
             quipu::metrics::metrics().observe_deadline_interrupt(&client);
+            quipu::metrics::metrics()
+                .observe_agent_deadline_interrupt(&client, declared_agent.as_deref());
         }
         // The request line above has method+status+duration; only a slow or
         // failed query earns its TEXT in the log — that is the one thing the

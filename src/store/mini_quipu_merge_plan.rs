@@ -16,8 +16,12 @@ use crate::{
     types::{Fact, Value},
 };
 /// The mini-Quipu file on a read-only connection, after step 1.
-pub(super) fn open_theirs(path: &Path, entry: &MiniForkEntry) -> Result<Store> {
-    super::super::local::read::open(path, entry, false)
+pub(super) fn open_theirs(path: &Path, entry: &MiniForkEntry, cold: bool) -> Result<Store> {
+    let mini = super::super::local::read::open(path, entry, cold)?;
+    // Verification and subsequent carriage reads share one SQLite snapshot.
+    mini.conn.execute_batch("BEGIN DEFERRED")?;
+    crate::mini_declaration_binding::verify(&mini.conn)?;
+    Ok(mini)
 }
 
 pub(super) fn graph_of(store: &Store, iri: &str) -> Result<Option<i64>> {

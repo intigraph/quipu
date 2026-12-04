@@ -3,6 +3,10 @@ use crate::store::graph_owner::mini_fork::{
     MiniForkRefusal, local::LocalRefusal, merge::MergeRefusal, retire::RetireRefusal,
 };
 
+#[path = "mini_quipu_input.rs"]
+mod input;
+pub use input::InputCause;
+
 /// Native refusal family. Unclassified diagnostics stay unclassified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
@@ -30,6 +34,8 @@ pub enum Refusal {
     CursorRange,
     /// Invalid native input without a more specific reason.
     Invalid,
+    /// Invalid native input with an exact, credential-free branch.
+    InvalidInput(InputCause),
     /// The requested destination or a sidecar already exists.
     DestinationExists,
     /// A path is outside the protected regular-file namespace.
@@ -53,10 +59,18 @@ impl Refusal {
             Self::DigestDrift => "digest-drift",
             Self::InvalidDecision => "invalid-decision-slot",
             Self::CursorRange => "cursor-range",
-            Self::Invalid => "invalid-mini-input",
+            Self::Invalid | Self::InvalidInput(_) => "invalid-mini-input",
             Self::DestinationExists => "destination-exists",
             Self::ConfinedPath => "confined-path",
             Self::CleanupUnknown => "cleanup-unknown",
+        }
+    }
+
+    /// Bounded explanation from typed native data, never parsed diagnostics.
+    pub fn detail(self) -> &'static str {
+        match self {
+            Self::InvalidInput(cause) => cause.detail(),
+            _ => self.code(),
         }
     }
 

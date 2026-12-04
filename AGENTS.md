@@ -279,3 +279,11 @@ bd prime                # Refresh Beads context
 
 **Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See <https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md> for details and anti-patterns.
 <!-- END BEADS CODEX SETUP -->
+
+## Generated changelog
+
+Ordinary PRs must not edit `CHANGELOG.md`. Use a conventional PR title
+(`type(scope): description`); git-cliff generates entries on the release PR.
+For immutable nonconventional history, add an exact subject correction to
+`cliff.toml`. Breaking changes require versioned records under `releases/`;
+`just breaking render --check` verifies the generated correction links.

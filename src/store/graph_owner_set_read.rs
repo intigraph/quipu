@@ -64,7 +64,8 @@ impl GraphSetDataset {
         &self.catalog
     }
 
-    /// Conservative logical selection bound, capped by SQLite's attach ceiling.
+    /// Physical owner files one composed read may select: routed owners,
+    /// capped by SQLite's attach ceiling, plus the legacy store.
     pub fn attach_limit(&self) -> usize {
         self.catalog.physical().budget().max_owners.min(10) + 1
     }
@@ -142,8 +143,9 @@ impl GraphSetDataset {
 
     /// Phase 2 read (seam A): like [`Self::read`], plus one composition
     /// connection that attaches exactly the selected routed files read-only
-    /// and begins its snapshot while every commit fence is held, so it reads
-    /// the same strict cut as the captured participants.
+    /// and begins its snapshot while routed commit fences are held. ROOT uses
+    /// its last committed WAL snapshot; matching its captured coordinate proves
+    /// the same strict cut without borrowing the legacy writer mutex.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn read_attached<T>(
         &self,
@@ -173,11 +175,12 @@ impl GraphSetDataset {
                             .into_owned(),
                     })
                     .collect::<Vec<_>>();
-                checkout
-                    .borrow_mut()
+                let mut checkout = checkout.borrow_mut();
+                let checkout = checkout
                     .as_mut()
-                    .ok_or_else(|| refused("composition checkout missing"))?
-                    .begin(&mounts)
+                    .ok_or_else(|| refused("composition checkout missing"))?;
+                checkout.begin(&mounts)?;
+                checkout.verify_legacy_cut(physical)
             },
             |selected| {
                 let checkout = checkout

@@ -247,3 +247,45 @@ fn terminal_status_reaches_the_client_outcome_counter_once() {
         assert!(lines[0].ends_with(" 1"));
     }
 }
+
+#[test]
+fn query_agent_outcome_preserves_actual_status_and_synthetic_cancellation_once() {
+    for (status, expected) in [
+        (Some(408), "timeout"),
+        (Some(503), "unavailable"),
+        (Some(200), "ok"),
+        (None, "client_closed"),
+    ] {
+        let metrics = quipu::metrics::Metrics::default();
+        let counters = Cancellations::default();
+        let mut guard = completion(&metrics, &counters, Arc::new(Mutex::new(Vec::new())));
+        guard.endpoint = "/query".into();
+        guard.declared_agent = Some("Worker".into());
+        if let Some(status) = status {
+            guard.finish(
+                status,
+                quipu::request_usage::AuthOutcome::Pending,
+                None,
+                false,
+            );
+            guard.finish(500, quipu::request_usage::AuthOutcome::Pending, None, false);
+        }
+        drop(guard);
+        let text = metrics.render(0, 0, 0, None);
+        let outcomes: Vec<_> = text
+            .lines()
+            .filter(|line| line.starts_with("quipu_http_agent_query_outcomes_total{"))
+            .collect();
+        assert_eq!(outcomes.len(), 6);
+        let nonzero: Vec<_> = outcomes
+            .iter()
+            .filter(|line| line.ends_with(" 1"))
+            .collect();
+        assert_eq!(nonzero.len(), 1);
+        assert!(nonzero[0].contains(&format!("agent=\"worker\",outcome=\"{expected}\"")));
+        assert!(text.contains(
+            "quipu_http_agent_query_requests_total{client=\"test-client\",agent=\"worker\"} 1\n"
+        ));
+        assert!(text.contains("quipu_query_agent_deadline_interrupts_total{client=\"test-client\",agent=\"worker\"} 0\n"));
+    }
+}

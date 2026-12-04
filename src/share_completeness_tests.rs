@@ -313,8 +313,21 @@ fn receiver_attempt_authority_is_never_carried() {
 
 #[test]
 fn participant_commit_decisions_and_fences_are_never_carried() {
-    for table in ["participant_journal", "participant_intents"] {
+    for table in [
+        "participant_journal",
+        "participant_intents",
+        "member_migration_boundaries",
+    ] {
         assert_eq!(disposition(table), Some(Disposition::Excluded), "{table}");
         assert!(!carried().contains(&table), "{table}");
     }
+}
+
+#[test]
+fn graph_set_preparation_recovery_is_never_carried() {
+    assert_eq!(
+        disposition("graph_set_prepare"),
+        Some(Disposition::Excluded)
+    );
+    assert!(!carried().contains(&"graph_set_prepare"));
 }

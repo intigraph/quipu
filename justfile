@@ -387,6 +387,8 @@ changelog-verify *args:
 # fail in only one, and passed a section holding 221 commits against 1 expected.
 changelog-verify-test:
     ./scripts/test-verify-changelog.sh
+    python3 scripts/test_release_window.py
+    python3 scripts/test_changelog_history.py
     python3 scripts/test_changelog_scrub.py
     python3 scripts/test_changelog_check_scope.py
 
@@ -493,6 +495,7 @@ ci command="test":
     set -euo pipefail
     case {{quote(command)}} in
         test)
+            python3 scripts/test-windows-release.py
             python3 scripts/test_ci_fanout.py
             python3 scripts/test_release_ci_gate.py
             python3 scripts/test_release_ci_gate_controls.py

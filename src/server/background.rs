@@ -1,11 +1,6 @@
 //! Writer jobs for the primary. Replica startup never calls this module.
 use super::{SharedStore, graph_metrics, wal_maintenance};
-pub(crate) fn start(
-    push_store_outer: SharedStore,
-    retention_days: u32,
-    vectors: &quipu::EmbeddingConfig,
-    read_only: bool,
-) {
+pub(crate) fn start(push_store_outer: SharedStore, config: &quipu::QuipuConfig, read_only: bool) {
     // Event push P2: the delivery worker. A 2s tick over deliver_tick with the
     // real poster; each tick runs under spawn_blocking (SQLite + ureq are
     // sync). Cursor semantics make every tick idempotent, so the loop needs no
@@ -56,12 +51,16 @@ pub(crate) fn start(
     if read_only {
         return;
     }
-    spawn_vector_retention(&push_store_outer, vectors);
+    nonce_retention::spawn(
+        &push_store_outer,
+        config.server.attestation_nonce_prune_batch_size,
+    );
+    spawn_vector_retention(&push_store_outer, &config.embedding);
 
     // Event-log retention (quipu-9z9, aegis-jio5.5). `[quipu.events]
     // retention_days`, default 30; `0` keeps every event and spawns nothing.
-    if retention_days > 0 {
-        spawn_event_retention(push_store_outer, retention_days);
+    if config.events.retention_days > 0 {
+        spawn_event_retention(push_store_outer, config.events.retention_days);
     }
 }
 
@@ -200,3 +199,6 @@ pub(crate) fn start_registry_digests(store: Option<SharedStore>) {
         registry_digests::spawn(store);
     }
 }
+
+#[path = "nonce_retention.rs"]
+mod nonce_retention;

@@ -15,7 +15,7 @@
 //! - **P2 no cross-query state.** A checkout wraps the connection in a FRESH
 //!   [`Store`], so no term, read-model or projection cache outlives one read.
 //! - **P3 one pin per checkout.** The snapshot begins in [`Checkout::begin`],
-//!   which the dataset calls while every participant's commit fence is held,
+//!   which the dataset calls while routed commit fences are held and ROOT is verified,
 //!   and it ends when the checkout returns.
 
 // Dormant like `GraphSetOwner::open_enrolled`: no production caller until the
@@ -31,6 +31,9 @@ use std::collections::BTreeMap;
 
 use super::Store;
 use super::attach::{self, Attachment, FACTS_COLUMNS};
+
+#[path = "composition_capture.rs"]
+mod capture;
 use super::graph_owner::CapturedRead;
 use crate::error::{Error, Result};
 use crate::read_authorization::mutants::{Mutant, active};
@@ -163,7 +166,11 @@ impl CompositionPool {
                     state.open += 1;
                     None
                 }
-                None => return Err(refused("composition connection pool occupied")),
+                None => {
+                    return Err(Error::PolicyDenied(
+                        crate::error::capture_contention::COMPOSITION_POOL.into(),
+                    ));
+                }
             }
         };
         let conn = match reused {
@@ -256,47 +263,18 @@ impl Checkout {
             .expect("checkout holds its store until drop")
     }
 
-    /// ATTACH the selected routed files and begin ONE read snapshot across
-    /// `main` and every attachment. The caller holds every participant's
-    /// commit fence, so this snapshot is the strict cut (P3).
-    pub(crate) fn begin(&mut self, mounts: &[Mount]) -> Result<()> {
-        if !self.aliases.is_empty() || !self.store().conn.is_autocommit() {
-            return Err(refused("checkout already began a snapshot"));
+    /// Prove every physically mounted file has the complete v6 schema in this cut.
+    /// Queries never initialize or backfill an index.
+    pub fn require_substring(&self) -> Result<()> {
+        if self.store().conn.is_autocommit() {
+            return Err(Error::InvalidValue(
+                "substring proof requires the captured cut".into(),
+            ));
         }
-        if mounts.len() > self.max_attached {
-            return Err(refused(&format!(
-                "selection needs {} attached files, over the attachment limit of {}",
-                mounts.len(),
-                self.max_attached
-            )));
-        }
-        let attachments: Vec<Attachment> = mounts
-            .iter()
-            .map(|m| Attachment::read_only(&m.alias, &m.path))
-            .collect();
-        // Record aliases first so a failed ATTACH is still detached on drop.
-        self.aliases = mounts.iter().map(|m| m.alias.clone()).collect();
-        self.files = mounts
-            .iter()
-            .map(|m| (m.store_id.clone(), m.alias.clone()))
-            .collect();
-        let conn = &self.store().conn;
-        attach::attach_all(conn, &attachments)?;
-        for alias in &self.aliases {
-            conn.execute_batch(&format!("PRAGMA {alias}.cache_size=-{ATTACHED_CACHE_KIB}"))?;
-        }
-        let local = super::local_term_space(conn)?;
-        attach::verify_attached_schema(conn, &attachments, local)?;
-        conn.execute_batch("BEGIN DEFERRED")?;
-        // Touching each schema starts its snapshot now, under the fences.
-        let mut schemas = vec!["main".to_owned()];
-        schemas.extend(self.aliases.iter().cloned());
-        for schema in &schemas {
-            conn.query_row(
-                &format!("SELECT count(*) FROM {schema}.terms WHERE id = 0"),
-                [],
-                |_| Ok(()),
-            )?;
+        for schema in std::iter::once("main").chain(self.aliases.iter().map(String::as_str)) {
+            if !crate::substring::schema_ready(&self.store().conn, schema).unwrap_or(false) {
+                return Err(Error::InvalidValue("supported complete substring index is not ready; explicit operator preparation is required".into()));
+            }
         }
         Ok(())
     }

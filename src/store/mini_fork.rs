@@ -72,8 +72,11 @@ fn refused(reason: MiniForkRefusal, detail: &str) -> Error {
     ))
 }
 
-fn invalid(detail: &str) -> Error {
-    classified(crate::mini_quipu_refusal::Refusal::Invalid, detail)
+fn invalid(cause: crate::mini_quipu_refusal::InputCause) -> Error {
+    classified(
+        crate::mini_quipu_refusal::Refusal::InvalidInput(cause),
+        cause.detail(),
+    )
 }
 
 fn classified(reason: crate::mini_quipu_refusal::Refusal, detail: &str) -> Error {
@@ -233,10 +236,14 @@ fn plan<'a>(catalog: &'a GraphSetCatalog, request: &MiniForkRequest) -> Result<P
     .iter()
     .any(|v| v.trim().is_empty())
     {
-        return Err(invalid("name, identity, epoch and timestamp are required"));
+        return Err(invalid(
+            crate::mini_quipu_refusal::InputCause::RequiredFields,
+        ));
     }
     if request.members.is_empty() || request.members.len() > MAX_MEMBERS {
-        return Err(invalid("graph set is empty or exceeds its bound"));
+        return Err(invalid(
+            crate::mini_quipu_refusal::InputCause::GraphSetBound,
+        ));
     }
     if let Some(m) = request.members.iter().find(|m| !exact(&m.iri)) {
         return Err(refused(
@@ -259,7 +266,9 @@ fn plan<'a>(catalog: &'a GraphSetCatalog, request: &MiniForkRequest) -> Result<P
     let (mut writable, mut references) = (Vec::new(), Vec::new());
     for member in &request.members {
         if !seen.insert(member.iri.as_str()) {
-            return Err(invalid("duplicate graph-set member"));
+            return Err(invalid(
+                crate::mini_quipu_refusal::InputCause::DuplicateMember,
+            ));
         }
         match member.role {
             MemberRole::Writable => writable.push(member.iri.clone()),
@@ -269,7 +278,9 @@ fn plan<'a>(catalog: &'a GraphSetCatalog, request: &MiniForkRequest) -> Result<P
     writable.sort();
     let selected: Vec<&str> = writable.iter().map(String::as_str).collect();
     if selected.is_empty() {
-        return Err(invalid("a fork needs at least one writable member"));
+        return Err(invalid(
+            crate::mini_quipu_refusal::InputCause::WritableRequired,
+        ));
     }
     let groups = catalog.plan_read(&selected).map_err(|_| {
         classified(
@@ -367,65 +378,81 @@ pub fn mini_fork_count(store: &Store) -> Result<i64> {
         .query_row("SELECT count(*) FROM mini_quipu_forks", [], |r| r.get(0))?)
 }
 
-fn record(store: &mut Store, plan: &Plan<'_>, request: &MiniForkRequest) -> Result<MiniForkEntry> {
-    store.ownership_operation(|store| {
-        let tx = store.conn.unchecked_transaction()?;
-        let home = store.store_id()?;
-        if is_mini_quipu(store)?
-            || (has_table(store, "mini_quipu_forks")?
-                && store
-                    .conn
-                    .prepare("SELECT 1 FROM mini_quipu_forks WHERE store_id = ?1")?
-                    .exists([&home])?)
-        {
-            return Err(refused(
-                MiniForkRefusal::X5NestedFork,
-                "the home owner is itself a mini-Quipu; a base is always a home cut",
-            ));
-        }
-        if home != plan.owner.store_id || store.log_epoch()? != plan.owner.log_epoch {
-            return Err(classified(crate::mini_quipu_refusal::Refusal::WrongOwner, "home owner identity or epoch differs from the catalog"));
-        }
-        if request.store_id == home {
-            return Err(refused(
-                MiniForkRefusal::X1RoutedWriter,
-                "the mini-Quipu identity is the home owner itself",
-            ));
-        }
-        store.conn.execute_batch(TABLE)?;
-        if store
+fn prepare_entry(
+    store: &Store,
+    plan: &Plan<'_>,
+    request: &MiniForkRequest,
+) -> Result<MiniForkEntry> {
+    let home = store.store_id()?;
+    if is_mini_quipu(store)?
+        || (has_table(store, "mini_quipu_forks")?
+            && store
+                .conn
+                .prepare("SELECT 1 FROM mini_quipu_forks WHERE store_id = ?1")?
+                .exists([&home])?)
+    {
+        return Err(refused(
+            MiniForkRefusal::X5NestedFork,
+            "the home owner is itself a mini-Quipu; a base is always a home cut",
+        ));
+    }
+    if home != plan.owner.store_id || store.log_epoch()? != plan.owner.log_epoch {
+        return Err(classified(
+            crate::mini_quipu_refusal::Refusal::WrongOwner,
+            "home owner identity or epoch differs from the catalog",
+        ));
+    }
+    if request.store_id == home {
+        return Err(refused(
+            MiniForkRefusal::X1RoutedWriter,
+            "the mini-Quipu identity is the home owner itself",
+        ));
+    }
+    if has_table(store, "mini_quipu_forks")?
+        && store
             .conn
             .prepare("SELECT 1 FROM mini_quipu_forks WHERE name = ?1 OR store_id = ?2")?
             .exists([&request.name, &request.store_id])?
-        {
-            return Err(classified(crate::mini_quipu_refusal::Refusal::DestinationExists, "fork name or mini-Quipu identity is already registered"));
-        }
-        let cut = store.latest_tx_id()?;
-        let journals = plan
-            .writable
-            .iter()
-            .map(|graph| member_journal(store, cut, graph))
-            .collect::<Result<Vec<_>>>()?;
-        let entry = MiniForkEntry {
-            name: request.name.clone(),
-            store_id: request.store_id.clone(),
-            log_epoch: request.log_epoch.clone(),
-            base: BaseCut {
-                store_id: home,
-                log_epoch: plan.owner.log_epoch.clone(),
-                local_tx: cut,
-                catalog_revision: plan.revision,
-                owner_generation: plan.owner.generation,
-                policy_revision: plan.owner.policy.clone(),
-            },
-            writable: plan.writable.clone(),
-            references: plan.references.clone(),
-            shapes_hash: shapes_hash(store, cut)?,
-            base_digest: base_digest(&journals)?,
-            created_at: request.created_at.clone(),
-            merged_head: None,
-            last_merge: None,
-        };
+    {
+        return Err(classified(
+            crate::mini_quipu_refusal::Refusal::DestinationExists,
+            "fork name or mini-Quipu identity is already registered",
+        ));
+    }
+    let cut = store.latest_tx_id()?;
+    let journals = plan
+        .writable
+        .iter()
+        .map(|graph| member_journal(store, cut, graph))
+        .collect::<Result<Vec<_>>>()?;
+    let entry = MiniForkEntry {
+        name: request.name.clone(),
+        store_id: request.store_id.clone(),
+        log_epoch: request.log_epoch.clone(),
+        base: BaseCut {
+            store_id: home,
+            log_epoch: plan.owner.log_epoch.clone(),
+            local_tx: cut,
+            catalog_revision: plan.revision,
+            owner_generation: plan.owner.generation,
+            policy_revision: plan.owner.policy.clone(),
+        },
+        writable: plan.writable.clone(),
+        references: plan.references.clone(),
+        shapes_hash: shapes_hash(store, cut)?,
+        base_digest: base_digest(&journals)?,
+        created_at: request.created_at.clone(),
+        merged_head: None,
+        last_merge: None,
+    };
+    Ok(entry)
+}
+
+fn record(store: &mut Store, plan: &Plan<'_>, request: &MiniForkRequest) -> Result<MiniForkEntry> {
+    store.ownership_operation(|store| {
+        let tx = store.conn.unchecked_transaction()?;
+        let entry = prepare_entry(store, plan, request)?;
+        store.conn.execute_batch(TABLE)?;
         store.conn.execute(
             "INSERT INTO mini_quipu_forks (name, store_id, status, entry) VALUES (?1, ?2, 'open', ?3)",
             rusqlite::params![
@@ -445,7 +472,9 @@ fn record(store: &mut Store, plan: &Plan<'_>, request: &MiniForkRequest) -> Resu
 fn forget(store: &mut Store, entry: &MiniForkEntry) -> Result<()> {
     store.ownership_operation(|store| {
         if !has_table(store, "mini_quipu_forks")? {
-            return Err(invalid("no registry entry to remove"));
+            return Err(invalid(
+                crate::mini_quipu_refusal::InputCause::RegistryAbsent,
+            ));
         }
         let removed = store.conn.execute(
             "DELETE FROM mini_quipu_forks WHERE name = ?1 AND store_id = ?2 AND status = 'open'",
@@ -453,7 +482,7 @@ fn forget(store: &mut Store, entry: &MiniForkEntry) -> Result<()> {
         )?;
         if removed != 1 {
             return Err(invalid(
-                "the registry entry to remove is absent or not open",
+                crate::mini_quipu_refusal::InputCause::RegistryNotOpen,
             ));
         }
         Ok(())
@@ -473,9 +502,7 @@ pub fn record_on_legacy(
 ) -> Result<MiniForkEntry> {
     let plan = plan(catalog, request)?;
     if plan.owner.graph != ROOT_GRAPH_IRI {
-        return Err(invalid(
-            "writable members are routed; record on their owner",
-        ));
+        return Err(invalid(crate::mini_quipu_refusal::InputCause::RoutedOwner));
     }
     record(legacy, &plan, request)
 }

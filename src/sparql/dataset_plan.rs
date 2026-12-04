@@ -50,8 +50,11 @@ pub enum PlanRefusal {
     UncomposableGraph(String),
     /// A composed query uses `SERVICE`.
     ServiceInComposedRead,
-    /// More graphs than one composed read may select.
+    /// More logical graphs than one composed read may select.
     TooManyGraphs { selected: usize, limit: usize },
+    /// More physical owner files (routed owners plus legacy) than one
+    /// composed read may attach.
+    TooManyOwners { selected: usize, limit: usize },
 }
 
 impl std::fmt::Display for PlanRefusal {
@@ -75,6 +78,12 @@ impl std::fmt::Display for PlanRefusal {
                     "composed read selects {selected} graphs; the limit is {limit}"
                 )
             }
+            Self::TooManyOwners { selected, limit } => {
+                write!(
+                    f,
+                    "composed read attaches {selected} owner files; the limit is {limit}"
+                )
+            }
         }
     }
 }
@@ -86,13 +95,33 @@ impl From<PlanRefusal> for Error {
 }
 
 /// Plan an already parsed query against the pinned catalog. `limit` bounds
-/// the composed selection (one read's attach budget).
+/// the physical owner files (routed owners plus legacy) one read may attach;
+/// the catalog's own `max_graphs` bounds the logical members.
 pub fn plan(
     query: &Query,
     catalog: &GraphSetCatalog,
     limit: usize,
 ) -> std::result::Result<DatasetPlan, PlanRefusal> {
-    if !catalog.has_routed_members() {
+    plan_inner(query, catalog, limit, false)
+}
+
+/// Resolve every scope for an owner-qualified historical query, including an
+/// entirely legacy selection. The caller must enforce a single owner.
+pub fn plan_owner_history(
+    query: &Query,
+    catalog: &GraphSetCatalog,
+    limit: usize,
+) -> std::result::Result<DatasetPlan, PlanRefusal> {
+    plan_inner(query, catalog, limit, true)
+}
+
+fn plan_inner(
+    query: &Query,
+    catalog: &GraphSetCatalog,
+    limit: usize,
+    history: bool,
+) -> std::result::Result<DatasetPlan, PlanRefusal> {
+    if !history && !catalog.has_routed_members() {
         return Ok(DatasetPlan::Legacy);
     }
     let dataset = match query {
@@ -133,7 +162,7 @@ pub fn plan(
     if variable_graph && from_named.is_none() {
         return Err(PlanRefusal::VariableGraphNeedsFromNamed);
     }
-    if !routed {
+    if !history && !routed {
         return Ok(DatasetPlan::Legacy);
     }
     if service {
@@ -145,9 +174,22 @@ pub fn plan(
     {
         return Err(PlanRefusal::UncomposableGraph(g.clone()));
     }
-    if graphs.len() > limit {
+    if graphs.len() > catalog.max_graphs() {
         return Err(PlanRefusal::TooManyGraphs {
             selected: graphs.len(),
+            limit: catalog.max_graphs(),
+        });
+    }
+    // Physical reservations count owner files, not logical members: graphs
+    // sharing one file need one attach (per-graph-writable-stores.md).
+    let owners = graphs
+        .iter()
+        .filter_map(|g| catalog.owner_key(g))
+        .collect::<BTreeSet<_>>()
+        .len();
+    if owners > limit {
+        return Err(PlanRefusal::TooManyOwners {
+            selected: owners,
             limit,
         });
     }

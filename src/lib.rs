@@ -113,6 +113,8 @@ pub mod replicate_wire;
 pub mod resolver_contract;
 mod search_graph_scope;
 pub mod search_outcome;
+#[cfg(not(target_arch = "wasm32"))]
+mod search_parallel;
 pub mod search_trace;
 /// Portable logical full-store replication values.
 pub mod store_replica;
@@ -418,3 +420,6 @@ pub mod pilot_writer_grant;
 /// Typed native mini lifecycle refusal transport.
 #[cfg(unix)]
 pub mod mini_quipu_refusal;
+
+#[cfg(unix)]
+mod mini_declaration_binding;

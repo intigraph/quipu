@@ -44,6 +44,8 @@ impl Drop for StoreTiming {
 pub(crate) struct TransactionParams {
     since: Option<i64>,
     limit: Option<i64>,
+    cursor: Option<String>,
+    qualified: Option<bool>,
 }
 
 /// Query parameters for the event-log pull API (event-log P1).
@@ -131,6 +133,17 @@ pub(crate) async fn changes_get(
     headers: HeaderMap,
     Query(p): Query<ChangeParams>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
+    changes_get_with_cursor(State(store), headers, Query(p), None).await
+}
+
+/// Catch-up may scan from a proven floor, but boundaries validate the original
+/// delivered cursor as well. This argument is internal, never a query option.
+pub(crate) async fn changes_get_with_cursor(
+    State(store): State<SharedStore>,
+    headers: HeaderMap,
+    Query(p): Query<ChangeParams>,
+    delivered: Option<i64>,
+) -> Result<axum::Json<JsonValue>, AppError> {
     let client = super::query_usage::client(&headers);
     blocking(move || {
         // READ POOL, not the writer (aegis-4cfnck). Every call below is a
@@ -168,21 +181,31 @@ pub(crate) async fn changes_get(
                 Some(store.member_condition(&spec)?)
             }
         };
-        let page = match member {
-            None => store.changes_after_scoped(since, limit, capture, graph, &scope)?,
-            Some(Some(member)) => {
-                store.changes_after_member(since, limit, capture, graph, &scope, &member)?
+        let page = store.with_change_snapshot(|store| {
+            if let Some(delivered) = delivered {
+                store.check_member_migration_boundary(
+                    delivered,
+                    since,
+                    graph.as_ref().map(std::slice::from_ref),
+                )?;
             }
-            // A predicate or IRI value the store has never seen: no subject
-            // satisfies the condition, so nothing matches.
-            Some(None) => {
-                let nothing = quipu::store::changes::TermScope {
-                    attributes: Some(Vec::new()),
-                    entities: None,
-                };
-                store.changes_after_scoped(since, limit, capture, graph, &nothing)?
-            }
-        };
+            let page = match member {
+                None => store.changes_after_scoped(since, limit, capture, graph, &scope)?,
+                Some(Some(member)) => {
+                    store.changes_after_member(since, limit, capture, graph, &scope, &member)?
+                }
+                // A predicate or IRI value the store has never seen: no subject
+                // satisfies the condition, so nothing matches.
+                Some(None) => {
+                    let nothing = quipu::store::changes::TermScope {
+                        attributes: Some(Vec::new()),
+                        entities: None,
+                    };
+                    store.changes_after_scoped(since, limit, capture, graph, &nothing)?
+                }
+            };
+            Ok(page)
+        })?;
         Ok(axum::Json(page.to_json()))
     })
     .await
@@ -381,7 +404,21 @@ pub(crate) async fn transactions(
     State(store): State<SharedStore>,
     headers: HeaderMap,
     Query(p): Query<TransactionParams>,
-) -> Result<axum::Json<JsonValue>, AppError> {
+) -> Result<axum::response::Response, AppError> {
+    use axum::response::IntoResponse;
+    #[cfg(unix)]
+    if (p.qualified == Some(true) || p.cursor.is_some())
+        && let Some(serving) = store.central_reads.get()
+    {
+        return crate::query_endpoint::composed::history::transactions(
+            serving.clone(),
+            headers,
+            p.since,
+            p.limit,
+            p.cursor,
+        )
+        .await;
+    }
     let client = super::query_usage::client(&headers);
     blocking(move || {
         // READ POOL (aegis-4cfnck): list_transactions* is SELECT-only.
@@ -410,9 +447,7 @@ pub(crate) async fn transactions(
                 )
             })
             .collect::<quipu::Result<_>>()?;
-        Ok(axum::Json(
-            json!({ "transactions": entries, "count": entries.len() }),
-        ))
+        Ok(axum::Json(json!({ "transactions": entries, "count": entries.len() })).into_response())
     })
     .await
 }

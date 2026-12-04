@@ -1,9 +1,13 @@
 # Embeddings and Semantic Search
 
 Fresh CLI and server stores support keyword search without a model. The default
-`[quipu.search] mode = "auto"` selects keyword search until a provider is
-configured, then semantic search. A supplied query embedding also selects
-semantic search. Explicit modes never fall back. `quipu doctor search` reports
+`[quipu.search] mode = "auto"` selects hybrid search for text queries when an
+embedding provider or query embedding is available and the enabled keyword index
+is complete. This includes lexical matches that have no vector, without requiring
+a ranking override. With hybrid disabled or the keyword index unavailable, auto
+uses semantic search when embeddings are available, and keyword otherwise.
+Embedding-only requests use semantic search. Explicit modes never fall back.
+`quipu doctor search` reports
 provider readiness, keyword index completion, and remediation. Existing stores
 need explicit `[quipu.search] keyword = true` opt-in and bounded keyword backfill
 before keyword search can return results. Opening an existing unindexed store
@@ -130,6 +134,14 @@ asserted together contribute evidence together. A later comment transaction
 replaces that description cohort for embedding, even when older assertions
 remain active; old transaction history is not concatenated into current text.
 Graph scope, predicate exclusions and deferred stale-text checks still apply.
+
+Type text uses the type's display label when available, falling back to its IRI
+local name. References through `runs_on` and `hosted_on` in the configured base
+namespace add their object display labels as location text. Label reads retain
+the entity text's graph scope and predicate exclusions. This is a single hop:
+host comments, other properties and further location edges are not included.
+Changing a referenced label does not automatically refresh its dependents;
+existing vectors require a separately admitted bounded refresh.
 
 This text-construction rule applies when a vector is created or refreshed. It
 does not rewrite existing vectors or change search confidence thresholds.

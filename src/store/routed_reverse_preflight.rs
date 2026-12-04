@@ -82,6 +82,14 @@ impl Drop for OwnerLock {
 }
 
 impl OwnerLock {
+    /// Original sealed set evidence, validated through the held connection.
+    #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+    pub(crate) fn prepared_set(&self) -> Result<Option<super::super::set_prepare::Status>> {
+        // Validate the sealed journal and live file identity, not the old
+        // preparation cut: admitted writes may legitimately have followed.
+        Ok(self.store.read_prepare()?.map(|plan| plan.status().clone()))
+    }
+
     /// Every current fact of the owner's named `graph`, read under the lock.
     pub fn export_routed_graph(&self, graph: &str) -> Result<Vec<GraphFact>> {
         self.store.export_routed_graph(graph)

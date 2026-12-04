@@ -279,6 +279,7 @@ fn a_fill_failure_after_record_leaves_no_file_no_entry_and_frees_the_name() {
     let err = materialize(
         &path,
         &members,
+        || legacy.borrow_mut().allocate_term_space("test"),
         |request| super::super::record_on_legacy(catalog, &mut legacy.borrow_mut(), request),
         |_dest, entry| {
             // The entry exists at this point: the failure is after `record`.
@@ -287,7 +288,7 @@ fn a_fill_failure_after_record_leaves_no_file_no_entry_and_frees_the_name() {
                     .unwrap()
                     .is_some()
             );
-            Err(super::super::invalid("injected fill failure"))
+            Err(crate::mini_quipu_refusal::Refusal::Invalid.error("injected fill failure"))
         },
         |entry| super::super::forget_on_legacy(&mut legacy.borrow_mut(), entry),
     )
@@ -735,4 +736,43 @@ fn recorded_open_refuses_home_and_byte_copy() {
             Some(crate::mini_quipu_refusal::Refusal::WrongOwner),
         );
     }
+}
+
+#[test]
+fn materializations_reserve_distinct_writable_spaces_in_the_home() {
+    let mut home = home();
+    legacy_write(&mut home, ROOT_GRAPH_IRI, "reference-at-cut");
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let mut members = spec(&[(LEG, Writable), (ROOT_GRAPH_IRI, Reference)]);
+    let first = materialize_on_legacy(
+        &home.catalog,
+        &mut home.legacy,
+        &members,
+        &dir.path().join("first.db"),
+    )
+    .unwrap();
+    members.name = "second".into();
+    let mut second = materialize_on_legacy(
+        &home.catalog,
+        &mut home.legacy,
+        &members,
+        &dir.path().join("second.db"),
+    )
+    .unwrap();
+    assert_eq!(home.legacy.local_term_space().unwrap(), 0);
+    assert_eq!(first.store().local_term_space().unwrap(), 1);
+    assert_eq!(second.store().local_term_space().unwrap(), 2);
+    let data = datum(
+        second.store(),
+        "urn:example:new",
+        Value::Ref(second.store().intern("urn:example:target").unwrap()),
+    );
+    second.transact(LEG, &[data], LATER, None).unwrap();
+    let id = second.store().lookup("urn:example:new").unwrap().unwrap();
+    assert_eq!(id / crate::schema::SPACE_SIZE, 2);
+    let path = dir.path().join("second.db");
+    drop(second);
+    let reopened = Store::open(path.to_str().unwrap()).unwrap();
+    assert_eq!(reopened.local_term_space().unwrap(), 2);
+    assert_eq!(reopened.lookup("urn:example:new").unwrap(), Some(id));
 }

@@ -19,10 +19,10 @@ pub fn member_journal(store: &Store, cut: i64, graph: &str) -> Result<BaseJourna
     } else {
         store
             .committed_graph_id(graph)?
-            .ok_or_else(|| invalid("member graph is absent from the home owner"))?
+            .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::HomeMemberAbsent))?
     };
     if store.fact_count_as_of(g, cut)? > MAX_ROWS {
-        return Err(invalid("base row budget exceeded"));
+        return Err(invalid(crate::mini_quipu_refusal::InputCause::BaseRowBound));
     }
     let as_of = crate::store::AsOf {
         tx: Some(cut),
@@ -47,7 +47,9 @@ pub fn member_journal(store: &Store, cut: i64, graph: &str) -> Result<BaseJourna
                     cut
                 ])?;
             if !closed_after {
-                return Err(invalid("bounded base intervals unsupported"));
+                return Err(invalid(
+                    crate::mini_quipu_refusal::InputCause::BoundedIntervals,
+                ));
             }
         }
         rows.push(BaseRow {
@@ -115,11 +117,11 @@ pub fn live_digest(store: &Store, cut: i64, writable: &[String]) -> Result<Strin
         } else {
             store
                 .committed_graph_id(graph)?
-                .ok_or_else(|| invalid("member graph is absent"))?
+                .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::MemberAbsent))?
         };
         let facts = store.graph_facts_as_of(g, cut)?;
         if facts.len() > MAX_ROWS {
-            return Err(invalid("base row budget exceeded"));
+            return Err(invalid(crate::mini_quipu_refusal::InputCause::BaseRowBound));
         }
         let rows = facts
             .iter()

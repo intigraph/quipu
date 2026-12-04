@@ -1,0 +1,186 @@
+{
+  "status": "PARTIAL_ACCEPTANCE",
+  "runtime_source_commit": "0fab390b5e327cce6cf87b3fbf1a4f2f79b2248e",
+  "server_sha256": "80acbee0fd3eaaffb147dfa13208b27305e608f96ee0ab3fc3fb9ff751de37ce",
+  "seeds_source_commit": "ab17b41a28cff68c3cfde6ed8328a59b52dce89d",
+  "seeds_sha256": "0bf6a44d2b2900ab9783a6edbe1284969d658b1a856ac55e88b75bcaa7cb7f75",
+  "before": {
+    "source_commit": "31e5631dd418260461121626ff42ca8032df078e",
+    "server_regression_utc": "2026-12-02T18:14:49Z",
+    "legacy_count": 6,
+    "routed_count": 0,
+    "routed_http_status": 200
+  },
+  "after": {
+    "comment_join_counts": [
+      6,
+      6
+    ],
+    "comments_list_queries": [
+      {
+        "query": "SELECT ?probe WHERE { { BIND(\"complete\" AS ?probe) } UNION { SELECT (\"main_legacy\" AS ?probe) WHERE { GRAPH <https://example.org/project/lab> { ?s <https://seeds.local/ontology/revision> ?r } } LIMIT 1 } UNION { SELECT (\"eph_legacy\" AS ?probe) WHERE { GRAPH <https://example.org/project/lab#seeds-ephemeral> { ?s <https://seeds.local/ontology/revision> ?r } } LIMIT 1 } UNION { SELECT (\"eph_present\" AS ?probe) WHERE { GRAPH <https://example.org/project/lab#seeds-ephemeral> { ?s ?p ?o } } LIMIT 1 } } LIMIT 5"
+      },
+      {
+        "query": "SELECT ?g ?s ?p ?o WHERE { { BIND(\"0\" AS ?g) BIND(<https://seeds.local/item/sd-w6lhqe9r6> AS ?s) GRAPH <https://example.org/project/lab> { <https://seeds.local/item/sd-w6lhqe9r6> ?p ?o } } UNION { BIND(\"0\" AS ?g) GRAPH <https://example.org/project/lab> { ?s <https://schema.org/parentItem> <https://seeds.local/item/sd-w6lhqe9r6> . ?s ?p ?o } } UNION { BIND(\"1\" AS ?g) BIND(<https://seeds.local/item/sd-w6lhqe9r6> AS ?s) GRAPH <https://example.org/project/lab#seeds-ephemeral> { <https://seeds.local/item/sd-w6lhqe9r6> ?p ?o } } UNION { BIND(\"1\" AS ?g) GRAPH <https://example.org/project/lab#seeds-ephemeral> { ?s <https://schema.org/parentItem> <https://seeds.local/item/sd-w6lhqe9r6> . ?s ?p ?o } } } LIMIT 10000"
+      }
+    ],
+    "comments": [
+      {
+        "operation": "comments",
+        "pass": true,
+        "legacy": [
+          {
+            "author": "lab",
+            "created_at": "2026-12-02T18:24:44Z",
+            "id": 1,
+            "issue_id": "sd-w6lhqe9r6",
+            "text": "Lab comment"
+          }
+        ],
+        "routed": [
+          {
+            "author": "lab",
+            "created_at": "2026-12-02T18:24:44Z",
+            "id": 1,
+            "issue_id": "sd-w6lhqe9r6",
+            "text": "Lab comment"
+          }
+        ]
+      }
+    ],
+    "matrix": [
+      {
+        "operation": "show_created",
+        "pass": true
+      },
+      {
+        "operation": "update",
+        "pass": true
+      },
+      {
+        "operation": "show_updated",
+        "pass": true
+      },
+      {
+        "operation": "comment",
+        "pass": true
+      },
+      {
+        "operation": "comments",
+        "pass": true
+      },
+      {
+        "operation": "create_blocker",
+        "pass": true
+      },
+      {
+        "operation": "dependency_add",
+        "pass": true
+      },
+      {
+        "operation": "ready_blocked",
+        "pass": true
+      },
+      {
+        "operation": "dependency_remove",
+        "pass": true
+      },
+      {
+        "operation": "ready_unblocked",
+        "pass": true
+      },
+      {
+        "operation": "list",
+        "pass": true
+      },
+      {
+        "operation": "show",
+        "pass": true
+      },
+      {
+        "operation": "claim_race",
+        "server": "legacy",
+        "exits": [
+          4,
+          0
+        ],
+        "pass": true
+      },
+      {
+        "operation": "claim_race",
+        "server": "routed",
+        "exits": [
+          4,
+          0
+        ],
+        "pass": true
+      },
+      {
+        "operation": "show_claimed",
+        "pass": true
+      },
+      {
+        "operation": "close",
+        "pass": true
+      },
+      {
+        "operation": "show_closed",
+        "pass": true
+      }
+    ],
+    "controls": {
+      "single_member": {
+        "status": 200,
+        "pass": true
+      },
+      "two_members": {
+        "status": 200,
+        "pass": true
+      },
+      "no_authority": {
+        "status": 403,
+        "pass": true
+      },
+      "unbounded_graph": {
+        "status": 400,
+        "pass": true
+      },
+      "unavailable_owner": {
+        "status": 503,
+        "pass": true
+      }
+    },
+    "history": [
+      {
+        "exit": 0,
+        "error": ""
+      },
+      {
+        "exit": 1,
+        "error": "sd: sd-w6lhqe9r6: no committed transaction covers the next version"
+      }
+    ],
+    "substring_refusal_rate": {
+      "legacy": 0.0,
+      "routed": 1.0
+    },
+    "timed_pair": {
+      "root_facts": 30000,
+      "legacy_first_loaded_update": "client timeout after 60 seconds",
+      "root_publication": "UNKNOWN: request did not complete before fixture cleanup",
+      "routed": "NOT RUN after legacy timeout"
+    }
+  },
+  "composed_plan": {
+    "comment_family": [
+      "urn:quipu:graph:root",
+      "https://example.org/project/lab",
+      "https://example.org/project/lab#seeds-ephemeral"
+    ],
+    "archive": [
+      "urn:quipu:graph:root",
+      "https://example.org/project/lab#seeds-archive"
+    ],
+    "owners": "one routed owner plus legacy ROOT; asserted by endpoint regression for one- and two-member selection"
+  }
+}

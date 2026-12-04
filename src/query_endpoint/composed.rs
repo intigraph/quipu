@@ -11,6 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod history;
+
 pub(crate) struct Serving {
     pub dataset: GraphSetDataset,
     pub admission: ComposedReadAdmission,
@@ -40,7 +42,12 @@ pub(crate) fn plan(
         )
         .into());
     }
-    match dataset_plan::plan(
+    let planner = if input.get("tx").is_some_and(JsonValue::is_object) {
+        dataset_plan::plan_owner_history
+    } else {
+        dataset_plan::plan
+    };
+    match planner(
         &parsed,
         serving.dataset.catalog(),
         serving.dataset.attach_limit(),
@@ -49,16 +56,10 @@ pub(crate) fn plan(
     {
         DatasetPlan::Legacy => Ok(None),
         DatasetPlan::Composed { graphs } => {
-            if [
-                "tx",
-                "valid_at",
-                "fork",
-                "graph",
-                "include_kinds",
-                "entailment",
-            ]
-            .iter()
-            .any(|k| input.get(*k).is_some())
+            if ["valid_at", "fork", "graph", "include_kinds", "entailment"]
+                .iter()
+                .any(|k| input.get(*k).is_some())
+                || input.get("tx").is_some_and(|tx| !tx.is_object())
                 || ["federated", "execution_profile"]
                     .iter()
                     .any(|k| input.get(*k).and_then(JsonValue::as_bool) == Some(true))
@@ -77,10 +78,11 @@ fn denied() -> quipu::Error {
     quipu::Error::PolicyDenied("composed read denied".into())
 }
 
-fn current(
+/// Authenticate the request's single bearer against the CURRENT credential
+/// configuration. Ruling B: only named and legacy shared bearers carry.
+fn authenticate(
     serving: &Serving,
     headers: &HeaderMap,
-    original: &quipu::transaction_auth::Identity,
 ) -> quipu::Result<quipu::transaction_auth::Identity> {
     use quipu::http_auth::{AuthGeneration, BearerPolicy, authorize_bearers};
     if headers.get_all(header::AUTHORIZATION).iter().count() != 1 {
@@ -122,6 +124,17 @@ fn current(
         }
         _ => return Err(denied()),
     };
+    Ok(identity)
+}
+
+/// The same reader, re-authenticated now: publication must not outlive a
+/// revoked or changed credential.
+fn current(
+    serving: &Serving,
+    headers: &HeaderMap,
+    original: &quipu::transaction_auth::Identity,
+) -> quipu::Result<quipu::transaction_auth::Identity> {
+    let identity = authenticate(serving, headers)?;
     if identity.principal != original.principal
         || identity.credential_id != original.credential_id
         || identity.auth_class != original.auth_class
@@ -144,19 +157,29 @@ pub(crate) async fn answer(
     input: JsonValue,
     graphs: BTreeSet<String>,
 ) -> Result<axum::response::Response, AppError> {
-    if headers.contains_key("x-quipu-require-substring") {
-        return Err(quipu::Error::InvalidValue(
-            "substring contract cannot join a composed read".into(),
-        )
-        .into());
+    if input.get("tx").is_some_and(JsonValue::is_object) {
+        return history::query(serving, headers, input, graphs).await;
     }
-    let original = crate::auth::request_identity().ok_or_else(denied)?;
-    // Authenticate before physical capture; unavailable owners cannot mask a denial.
-    current(&serving, &headers, &original)?;
-    let deadline = Instant::now() + serving.timeout;
-    let Ok(permit) = serving.admission.try_reserve() else {
-        return Ok(unavailable_response());
+    let require_substring = match headers.get("x-quipu-require-substring") {
+        None => false,
+        Some(value) if value.as_bytes() == b"v6" => true,
+        Some(_) => {
+            return Err(
+                quipu::Error::InvalidValue("unsupported substring read contract".into()).into(),
+            );
+        }
     };
+    // Authenticate before physical capture; unavailable owners cannot mask a
+    // denial. An ordinary /query read is classified NotRequired, so the auth
+    // middleware attaches no identity: establish it from the bearer here.
+    let original = match crate::auth::request_identity() {
+        Some(original) => {
+            current(&serving, &headers, &original)?;
+            original
+        }
+        None => authenticate(&serving, &headers)?,
+    };
+    let deadline = Instant::now() + serving.timeout;
     let accept = headers
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
@@ -175,9 +198,24 @@ pub(crate) async fn answer(
     query_blocking(false, false, None, move || {
         let names: Vec<_> = graphs.iter().map(String::as_str).collect();
         let expiry = quipu::time::epoch_secs() + serving.timeout.as_secs().max(1);
-        let result = serving
+        let result = loop {
+            if Instant::now() >= deadline {
+                return Ok(unavailable_response());
+            }
+            let Ok(permit) = serving.admission.try_reserve() else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            let result = serving
             .dataset
             .read_attached(&names, deadline, |reads, checkout| {
+                if require_substring {
+                    checkout.require_substring()?;
+                    // A current-only index cannot describe a pre-publication cut.
+                    if reads.iter().any(|r| r.local_tx != r.published_tx) {
+                        return Err(quipu::Error::InvalidValue("supported complete substring index is not ready; explicit operator preparation is required".into()));
+                    }
+                }
                 let now = quipu::time::epoch_secs();
                 let authority =
                     AuthorizedRead::for_central_reader(&original, graphs.clone(), now, expiry)?;
@@ -201,6 +239,14 @@ pub(crate) async fn answer(
                     })?;
                 Ok(output)
             });
+            if result.as_ref().err().is_some_and(quipu::error::capture_contention::is_transient) && Instant::now() < deadline {
+                // Every failed capture released its partial fences, snapshots
+                // and reservation. Never wait while retaining another owner.
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            break result;
+        };
         let (output, truncated, inference) = match result {
             Ok(answer) => answer,
             Err(quipu::Error::PolicyDenied(message)) if message == "composed read denied" => {
@@ -220,6 +266,9 @@ pub(crate) async fn answer(
             header::CACHE_CONTROL,
             axum::http::HeaderValue::from_static("private, no-store"),
         );
+        if require_substring {
+            response_headers.insert("x-quipu-substring-index", axum::http::HeaderValue::from_static("v6"));
+        }
         if format.is_some() {
             response_headers.insert(
                 "x-quipu-truncated",

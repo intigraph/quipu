@@ -267,6 +267,10 @@ impl Cursor {
             // A member page may start past the cursor, over transactions the
             // ring or an earlier walk proved hold nothing in scope.
             let mut floor = self.offset;
+            if let feed_hub::Serve::Refused(body) = &served {
+                self.terminal = true;
+                return Some(FeedFrame::error(&body.to_string()));
+            }
             let page = if let feed_hub::Serve::Page(body) = served {
                 Ok(axum::Json(body))
             } else if matches!(served, feed_hub::Serve::Wait) {
@@ -288,10 +292,11 @@ impl Cursor {
                 );
                 match params {
                     Ok(params) => {
-                        feed::changes_get(
+                        feed::changes_get_with_cursor(
                             State(self.store.clone()),
                             headers_for_feed(),
                             Query(params),
+                            Some(self.offset),
                         )
                         .await
                     }
@@ -324,8 +329,11 @@ impl Cursor {
             };
             let mut body = match page {
                 Ok(page) => page.0,
-                Err(_) => {
+                Err(error) => {
                     self.terminal = true;
+                    if let Some(body) = error.member_boundary_refusal() {
+                        return Some(FeedFrame::error(&body.to_string()));
+                    }
                     return Some(FeedFrame::error(
                         "feed read refused; reconnect from last applied cursor",
                     ));
@@ -574,3 +582,7 @@ fn headers_for_feed() -> HeaderMap {
 #[cfg(test)]
 #[path = "feed_stream_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "feed_boundary_tests.rs"]
+mod boundary_tests;

@@ -140,6 +140,7 @@ async fn a_ring_page_equals_the_filtered_store_page() {
                     break;
                 }
                 Serve::CatchUp => panic!("a cursor inside the ring must not catch up"),
+                Serve::Refused(body) => panic!("unexpected boundary: {body}"),
             }
         }
     }
@@ -377,6 +378,7 @@ async fn a_ring_page_equals_the_store_page_for_predicate_and_subject_filters() {
                     break;
                 }
                 Serve::CatchUp => panic!("a cursor inside the ring must not catch up"),
+                Serve::Refused(body) => panic!("unexpected boundary: {body}"),
             }
         }
         let expected_pages = match (graph, predicate, subject) {

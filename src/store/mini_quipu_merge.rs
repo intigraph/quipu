@@ -119,6 +119,10 @@ pub enum MergeRefusal {
     SecondMerge,
     /// The caller's decisions hash already names different resolutions.
     DecisionsHashReused,
+    /// The mini predates declaration bindings or a transaction lacks one.
+    DeclarationBindingMissing,
+    /// Stored declarations differ from their write-time binding.
+    DeclarationBindingMismatch,
 }
 
 impl MergeRefusal {
@@ -133,6 +137,8 @@ impl MergeRefusal {
             Self::RemainderPending => "remainder-pending",
             Self::SecondMerge => "second-merge",
             Self::DecisionsHashReused => "decisions-hash-reused",
+            Self::DeclarationBindingMissing => "declaration-binding-missing",
+            Self::DeclarationBindingMismatch => "declaration-binding-mismatch",
         }
     }
 }
@@ -261,11 +267,7 @@ fn admit(home: &Store, path: &Path, entry: &MiniForkEntry, cold: bool) -> Result
             "the home owner is not the identity and epoch of the base cut",
         ));
     }
-    let mini = if cold {
-        super::local::read::open(path, entry, true)?
-    } else {
-        open_theirs(path, entry)?
-    };
+    let mini = open_theirs(path, entry, cold)?;
     let cut = entry.base.local_tx;
     if cut < 0 || cut > home.latest_tx_id()? {
         return Err(refused(

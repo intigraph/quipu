@@ -21,6 +21,42 @@ const OTHER: &str = "urn:graph:other";
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn member_boundary_ws_refusal_has_restart_and_leaves_other_scopes_live() {
+    let (shared, url) = serve().await;
+    let old = shared.read().latest_tx_id().unwrap();
+    let boundary = shared
+        .lock()
+        .with_member_migration(BOARD, 1, "cutover", T, |_| Ok(()))
+        .unwrap()
+        .1;
+    let mut socket = connect(&url).await;
+    send(&mut socket, subscribe("member", old, BOARD)).await;
+    let frame = next(&mut socket, Duration::from_secs(3)).await.unwrap();
+    assert_eq!(frame["event"], "quipu.error");
+    assert_eq!(frame["last"], old);
+    assert!(frame.get("id").is_none());
+    let data: Json = serde_json::from_str(frame["data"].as_str().unwrap()).unwrap();
+    assert_eq!(data, boundary.refusal(false));
+
+    send(&mut socket, subscribe("other", old, OTHER)).await;
+    let other = write(&shared, OTHER, "urn:unaffected");
+    let frame = next(&mut socket, Duration::from_secs(3)).await.unwrap();
+    assert_eq!(frame["event"], "quipu.changes");
+    assert_eq!(frame["sub"], "other");
+    assert_eq!(frame["id"], other.to_string());
+
+    send(
+        &mut socket,
+        subscribe("restarted", boundary.restart_tx, BOARD),
+    )
+    .await;
+    let after = write(&shared, BOARD, "urn:restarted");
+    let frame = next(&mut socket, Duration::from_secs(3)).await.unwrap();
+    assert_eq!(frame["sub"], "restarted");
+    assert_eq!(frame["id"], after.to_string());
+}
+
 fn write(shared: &SharedStore, graph: &str, entity: &str) -> i64 {
     let mut store = shared.lock();
     let datum = Datum {

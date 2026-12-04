@@ -298,7 +298,7 @@ schema is the following object (types, not example JSON):
 | `plan` | Native `MergePreview` described above for plan; otherwise null |
 | `retirement` | Null or `{name: string, store_id: string, last_merge: string, fenced_head: integer}` |
 | `state` | `{registry: "open" or "retired" or "UNKNOWN", mini_fenced: boolean or null}` |
-| `error` | Null or `{code: string, message: string, writes: "NONE" or "UNKNOWN"}` |
+| `error` | Null or `{code: string, detail: string, message: string, writes: "NONE" or "UNKNOWN"}` |
 
 `MergeBase`, `MergeReceipt`, `MergeRow` and conflict record payloads retain
 their native serialized fields, without CLI renaming: see
@@ -365,6 +365,7 @@ the first refusal; never classify an unrecognized error as success.
 | 40 | Current authority/policy/fence refusal other than retirement |
 | 41 | Unmerged local writes on final retirement |
 | 42 | Duplicate name, identity or existing destination |
+| 43 | Declaration binding missing, unsupported or mismatched; re-fork from home |
 | 64 | Invalid argv, cursor range, local configuration or confined path |
 | 65 | Reserved for unsupported lifecycle capabilities |
 | 66 | Unsupported cross-owner reference pin (Q6) |
@@ -520,3 +521,26 @@ read-only lookup, history tampering, retirement without the mini file,
 existing sidecars, exclusive-create races, replacement before initialization
 and cleanup uncertainty. The native lifecycle and renamed-graph controls
 remain the behavioral oracle; this seam does not claim CLI acceptance.
+
+## Diagnosing invalid input
+
+Native refusals include `error.detail`, a fixed explanation selected by the
+native typed cause. It contains no caller values, paths or raw diagnostics;
+existing reason codes and exit codes remain unchanged. For example, duplicate
+writable/reference members return exit 64 with `invalid-mini-input` and
+`detail: "duplicate graph-set member"`. A catalog member missing from the home
+returns `detail: "member graph is absent from the home owner"`.
+
+Registration on an adopted disposable home uses:
+
+```sh
+quipu mini register --owner local --name agent-a --writable urn:fixture:project --timestamp 2026-01-01T00:00:00Z
+```
+
+The owner configuration must point to the adopted home and a catalog pinned to
+its **post-adoption** epoch. Create or ingest the committed member graph in that
+home before registering it; listing an IRI in the catalog does not create it.
+The CLI obtains a fresh mini identity and epoch from the new file; these are
+not argv options. The process regression `register_adopted_store_and_name_invalid_input_branches`
+proves this invocation succeeds and checks duplicate-member and absent-member
+refusals without changing the home on refusal.

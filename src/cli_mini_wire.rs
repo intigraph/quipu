@@ -66,6 +66,9 @@ pub(super) fn classify(error: &quipu::Error) -> Failure {
             MergeRefusal::RemainderPending => 35,
             MergeRefusal::SecondMerge => 36,
             MergeRefusal::DecisionsHashReused => 37,
+            MergeRefusal::DeclarationBindingMissing | MergeRefusal::DeclarationBindingMismatch => {
+                43
+            }
         },
         Refusal::Retire(r) => match r {
             RetireRefusal::NotRegistered | RetireRefusal::AlreadyRetired => 31,
@@ -78,9 +81,14 @@ pub(super) fn classify(error: &quipu::Error) -> Failure {
         Refusal::ShapePinDrift => 33,
         Refusal::DigestDrift => 32,
         Refusal::InvalidDecision => 37,
-        Refusal::CursorRange | Refusal::Invalid | Refusal::ConfinedPath => 64,
+        Refusal::CursorRange
+        | Refusal::Invalid
+        | Refusal::InvalidInput(_)
+        | Refusal::ConfinedPath => 64,
         Refusal::DestinationExists => 42,
         Refusal::CleanupUnknown => 75,
     };
-    Failure::new(exit, reason.code())
+    let mut failure = Failure::new(exit, reason.code());
+    failure.detail = reason.detail();
+    failure
 }

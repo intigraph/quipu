@@ -100,9 +100,12 @@ stops being read.
 | `search.fusion` | `"rrf"` | Weighted reciprocal ranks or `"weighted"` min-max scores. |
 | `search.rrf_k` | `60.0` | Positive RRF denominator offset. |
 | `search.named_graphs` | `true` | Named-graph scope for semantic and hybrid search, and automatic named-only embedding text. Keyword search accepts named scope without it. On an existing store, named-only entities have no vector until bounded backfill prepares them, and new writes to named graphs are embedded automatically; set `false` to keep the previous refusal and avoid that embedding load. Disabling retains the ROOT exclusion for prepared vectors. |
-| `search.default_graph_scope` | unset (stored default) | New stores use `"all"`: ROOT plus registered named graphs, minus exclusions. Existing stores retain `"root"` until explicitly broadened. Set `"all"` or `"root"` to override; semantic named scope also requires prepared vectors and `named_graphs = true`. Does not change SPARQL datasets. |
+| `search.default_graph_scope` | unset | Stored default: ROOT plus registered named graphs for new stores, ROOT for legacy stores, minus exclusions. Independent of `parallel`. Set `"all"` or `"root"` to override; semantic named scope requires `named_graphs = true`. Does not change SPARQL datasets. |
 | `search.default_graphs` | `[]` | Omitted-scope search covers exactly these graph IRIs; name `urn:quipu:graph:root` to keep ROOT. Mutually exclusive with `default_graph_scope`. A listed graph that is not registered yet is skipped and reported in `search_scope.default_graphs_unregistered`; a list with no registered graph refuses. Explicit request selectors still override it. |
 | `search.exclude_graphs` | `[]` | Graph IRI exclusion list for all search selections, including explicit ones. Empty selections refuse. Retrieval policy, not authorization. |
+| `search.parallel` | `true` | Independent graph searches on read-only SQLite connections; disabled for in-memory stores, external vector backends, anchored and structured requests. |
+| `search.shard_timeout_ms` | `0` | Multi-shard deadline: 0 uses 80% of remaining request time (30 seconds without a request deadline); positive values set milliseconds. Single-shard searches use only the request budget. |
+| `search.max_search_shards` | `16` | Maximum graph readers per search handle, in 1..64. Excess graphs are named `capacity` in partial coverage. |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |
@@ -128,6 +131,7 @@ stops being read.
 | `vector.backend` | `sqlite` | `sqlite` or `lancedb`; selects the store's vector backend at open (see below) |
 | `federation.remotes` | `[]` | Remote quipu endpoints (`{name, url, auth_token?, timeout_ms?}`); health-checked at startup, queried via `federated: true` |
 | `attachments` | `[]` | Read-only databases mounted alongside the store (`[[quipu.attachments]]` with `alias` and `path`); see below |
+| `graph_stores` | `[]` | Separate named-graph owners mounted read-only; each requires `graph`, `alias`, and `path`; see [Per-graph stores](../recipes/per-graph-stores.md) |
 | `ingest_pilot` | unset | One enrolled per-graph owner served at `/owner/knot` (`[quipu.ingest_pilot]`); unset is ordinary startup. Requires an `ownership-witness-s3` build; see below |
 | `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup currently validates and then refuses; see below |
 
@@ -867,3 +871,15 @@ flag omitted is refused, just as at normal startup. Passing this check does not
 prove store health, free ports, model availability or successful service startup;
 retain deployment backup, restart observation and rollback. It does not enroll a
 signer, enable the store's attested-write switch, or authorize a deployment.
+
+### Attestation nonce retention
+
+Writable primary servers prune spent attestation nonces once per minute,
+starting immediately. Set `[quipu.server] attestation_nonce_prune_batch_size`
+to control the rows deleted per pass (default `2000`, hard cap `2000`); `0`
+disables the worker. Read-only primaries, replicas and relays do not run it.
+Only rows strictly older than the verifier's nonce horizon are eligible:
+twice the 300-second attestation clock-skew window, including its safety
+margin. Recent spent nonces remain recorded, so pruning preserves replay
+protection. A backlog drains over successive passes; deletion makes SQLite
+pages reusable but does not shrink the database file.

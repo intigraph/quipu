@@ -280,3 +280,72 @@ fn a_bad_signature_is_refused_without_spending_the_nonce() {
          session it impersonated"
     );
 }
+
+#[test]
+fn nonce_prune_batch_preserves_replay_and_cutoff_boundary() {
+    let (store, key, binding) = bound_store();
+    let envelope = signed_envelope(&key, &binding, NONCE);
+    verify_binding(&store, &envelope, &share(), NOW, SKEW).unwrap();
+    let cutoff = NOW - nonce_horizon_secs(SKEW);
+    for (nonce, consumed) in [
+        ("old-a", cutoff - 1),
+        ("old-b", cutoff - 1),
+        ("edge", cutoff),
+    ] {
+        assert!(
+            store
+                .consume_nonce(&binding.session, nonce, consumed)
+                .unwrap()
+        );
+    }
+    assert_eq!(
+        store.attestation_prune_nonces_batch(NOW, SKEW, 0).unwrap(),
+        0
+    );
+    assert!(
+        store
+            .attestation_nonce_spent(&binding.session, "old-a")
+            .unwrap()
+    );
+    assert_eq!(
+        store.attestation_prune_nonces_batch(NOW, SKEW, 1).unwrap(),
+        1
+    );
+    assert_eq!(
+        store.attestation_prune_nonces_batch(NOW, SKEW, 1).unwrap(),
+        1
+    );
+    assert_eq!(
+        store.attestation_prune_nonces_batch(NOW, SKEW, 1).unwrap(),
+        0
+    );
+    assert!(
+        store
+            .attestation_nonce_spent(&binding.session, "edge")
+            .unwrap()
+    );
+    let err = verify_binding(&store, &envelope, &share(), NOW, SKEW).unwrap_err();
+    assert!(err.to_string().contains("nonce replay"), "{err}");
+}
+
+#[test]
+fn nonce_prune_has_a_hard_batch_cap() {
+    let (store, _, binding) = bound_store();
+    for n in 0..2_001 {
+        store
+            .consume_nonce(&binding.session, &format!("old-{n}"), 1)
+            .unwrap();
+    }
+    assert_eq!(
+        store
+            .attestation_prune_nonces_batch(NOW, SKEW, usize::MAX)
+            .unwrap(),
+        2_000
+    );
+    assert_eq!(
+        store
+            .attestation_prune_nonces_batch(NOW, SKEW, usize::MAX)
+            .unwrap(),
+        1
+    );
+}

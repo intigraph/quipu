@@ -3,6 +3,55 @@ use super::*;
 use crate::w3c::ResultFormat;
 use serde_json::Value;
 
+impl crate::read_authorization::ComposedReadPermit {
+    /// Serialize a caller-authorized owner operation under the query heap and
+    /// response-size budgets. The output retains its reservation until sent.
+    pub fn owner_json_response(
+        &self,
+        run: impl FnOnce() -> Result<Value>,
+    ) -> Result<crate::read_authorization::ComposedQueryOutput> {
+        let lease = self.reserve_query()?;
+        let mut output = crate::w3c::bounded_output::Output::new(self.max_response_bytes());
+        serde_json::to_writer(&mut output, &run()?)
+            .map_err(|e| crate::Error::Store(e.to_string()))?;
+        Ok(crate::read_authorization::ComposedQueryOutput::new(
+            ("application/json", output.into_bytes()),
+            lease,
+        ))
+    }
+
+    /// Evaluate against one already-authorized, fenced owner snapshot. Unlike
+    /// an attached current view, this preserves that file's historical log.
+    pub fn owner_query_response(
+        &self,
+        store: &crate::Store,
+        input: &Value,
+        format: Option<ResultFormat>,
+        annotate: impl FnOnce(Value) -> Value,
+    ) -> Result<crate::read_authorization::ComposedQueryOutput> {
+        let lease = self.reserve_query()?;
+        let standard = if let Some(format) = format {
+            let (result, _) = crate::query_result(store, input)?;
+            crate::w3c::serialize_bounded(store, &result, format, self.max_response_bytes())?
+        } else {
+            None
+        };
+        let response = match standard {
+            Some(response) => response,
+            None => {
+                let json = annotate(crate::tool_query(store, input)?);
+                let mut output = crate::w3c::bounded_output::Output::new(self.max_response_bytes());
+                serde_json::to_writer(&mut output, &json)
+                    .map_err(|e| crate::Error::Store(e.to_string()))?;
+                ("application/json", output.into_bytes())
+            }
+        };
+        Ok(crate::read_authorization::ComposedQueryOutput::new(
+            response, lease,
+        ))
+    }
+}
+
 impl ComposedReadView {
     /// Central's existing bespoke/W3C serializers, with a bounded body.
     /// The annotation callback receives JSON only, never a raw store.

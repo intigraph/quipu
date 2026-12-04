@@ -54,6 +54,12 @@ const CLASSES: &[(&str, &str, FenceClass)] = &[
     ("snapshot_uploads", "graph", FenceClass::WritesOnly),
     ("denial_quarantine", "graph", FenceClass::WritesOnly),
     ("dataset_members", "graph_iri", FenceClass::Reference),
+    // Lifecycle metadata, written atomically by the governed migration API.
+    (
+        "member_migration_boundaries",
+        "graph_iri",
+        FenceClass::Reference,
+    ),
     ("substring_facts", "g", FenceClass::Derived),
     ("lexical_fts", "graph_id", FenceClass::Derived),
 ];

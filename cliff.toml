@@ -64,6 +64,9 @@ commit_preprocessors = [
     { pattern = '(?m)^Revert "fix\(diagnostics\): explain query and vocabulary refusals \(#1138\)"$', replace = "revert(diagnostics): roll back query refusal guidance during an upstream build download outage (#1138)" },
     # Keep the signed-write compatibility rollback in generated release notes.
     { pattern = '(?m)^Revert "feat: require enrolled session keys with narrow onboarding reads \(#687\)"$', replace = "revert(auth): restore the previous signed-write contract (#687)" },
+    # Git's default revert subjects (including nested reverts) are release type
+    # revert only when the wrapped subject has a conventional prefix.
+    { pattern = '(?m)^(?:Revert ")+([a-zA-Z]+(?:\([^\r\n()]+\))?!?: [^\r\n]*?[^\r\n"])"+$', replace = "revert: $1" },
     # Preserve receiver-diagnostics commits without rewriting published history.
     { pattern = '(?m)^Log observed transport peer and request provenance gaps$', replace = "fix(server): log observed transport peer and request provenance gaps" },
     { pattern = '(?m)^Bind conformance ledgers to receiver diagnostics source$', replace = "docs(conformance): bind conformance ledgers to receiver diagnostics source" },

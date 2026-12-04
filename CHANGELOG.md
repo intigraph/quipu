@@ -7,13 +7,78 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.12] - 2026-12-04
+
 ### Added
 
-- *(mini)* Path-only `MiniQuipu::open_recorded` for local proposal mode, with
-  explicit identity provenance and home registry re-verification at merge/retirement.
+- *(feed)* Member-scoped migration boundaries for change cursors (#1460)([1f24a82](https://github.com/scbrown/quipu/commit/1f24a8291f42a4b890704b53bc2ff211715d7cf4))
+- *(pilot)* Prepare graph sets offline with recoverable intents (#1456)([8610797](https://github.com/scbrown/quipu/commit/8610797aa33c71223c8e59ec84deb2801f2cb4b7))
+- *(store)* Require complete graph-set retirement proofs (#1462)([36f95c7](https://github.com/scbrown/quipu/commit/36f95c72ee1c071f8f48d7ac4e7aed62e6c156cd))
+- *(search)* Search graph shards concurrently with partial coverage (#1468)([a9eeb75](https://github.com/scbrown/quipu/commit/a9eeb754a33ba50b23c0e2fdb4505c0305401df6))
+- *(store)* Allocate writable graph stores in home term spaces (#1474)([47db75f](https://github.com/scbrown/quipu/commit/47db75ff88286a0d09bd44b38c3225bf1a2f96a9))
+- *(store)* Mount graph stores as read-only home shards (#1476)([0f8ff8e](https://github.com/scbrown/quipu/commit/0f8ff8e47db2881fcdf33fe87f253112e619f431))
 
-- *(server)* Opt-in central composed queries over routed graph sets, carrying
-  central reader authority and preserving bespoke and standard response shapes.
+### CI/CD
+
+- *(windows)* Build and smoke native release archives (#1463)([823f6fc](https://github.com/scbrown/quipu/commit/823f6fc0dd57fb88bffeb034c24d986c0e6c26c2))
+
+### Fixed
+
+- *(mini)* Bind and verify carried transaction declarations at merge (#1459)([36fe93c](https://github.com/scbrown/quipu/commit/36fe93ce401d2222119f9f5ed4b245e3b0d6710b))
+- *(query)* Preserve established prefix bindings across shape loads (#1464)([f4e12ae](https://github.com/scbrown/quipu/commit/f4e12aec33b251c240eab96c8959eb8b2827c046))
+- *(search)* Prefer hybrid for automatic text queries (#1466)([71c43c6](https://github.com/scbrown/quipu/commit/71c43c6fa038c293ac4994b13fc4e669967b13c1))
+- *(server)* Preserve read-only commons attachment boundaries (#1472)([60bd215](https://github.com/scbrown/quipu/commit/60bd215583ba96b2231c70d67570662072b33d3d))
+- *(search)* Preserve answers when graph shards exceed deadlines (#1475)([9026bd0](https://github.com/scbrown/quipu/commit/9026bd0d131614ca821ba6cdde58b0f7c8c85230))
+- *(search)* Preserve single-graph candidate depth during fan-out (#1478)([18da97d](https://github.com/scbrown/quipu/commit/18da97dcb775b034509665979d2999b06905b0ad))
+- *(server)* Synchronize pooled readers across freeze and thaw (#1481)([a25f66e](https://github.com/scbrown/quipu/commit/a25f66e6b25749efd44afff52265435b3b2fdb6b))
+- *(attestation)* Prune expired nonces in bounded periodic batches (#1480)([bed4106](https://github.com/scbrown/quipu/commit/bed4106efb4961d9afa2619a1b03b3fb1fe7b84b))
+
+### Miscellaneous
+
+- Release v0.19.12 (#1477)([5e8f5a6](https://github.com/scbrown/quipu/commit/5e8f5a6e00fa071895710ef66c39528c277c7155))
+
+### Testing
+
+- *(mini)* Prove private main-store orchestrator conformance (#1473)([0ba210d](https://github.com/scbrown/quipu/commit/0ba210d76e5b2fec62c3e3fd8df876a51803fd4f))
+
+### Perf
+
+- *(search)* Use live indexes for graph membership (#1469)([0029e3f](https://github.com/scbrown/quipu/commit/0029e3f85b850d30007e6b2bca75824d636cb7ad))
+- *(query)* Memoize stable prefix bindings instead of replaying shape history per response (#1471)([0cbca51](https://github.com/scbrown/quipu/commit/0cbca514900177432f8d00abb34ae6b781bb7867))
+
+## [0.19.11] - 2026-12-03
+
+### Added
+
+- *(metrics)* Attribute query outcomes and worker interrupts to declared agents (#1448)([c184343](https://github.com/scbrown/quipu/commit/c184343cff949847958e836bbb12c90bfe201974))
+- *(search)* Support substring contracts over routed graph sets (#1442)([2c96433](https://github.com/scbrown/quipu/commit/2c964331c5d2ec7335fa1b3a76c70ef257c01fc4))
+- *(history)* Qualify routed transactions and owner pins (#1446)([32afb92](https://github.com/scbrown/quipu/commit/32afb922bc566da6823bc4072845076d75f5b306))
+- *(server)* Require store credentials for opt-in private reads (#1453)([a05aa21](https://github.com/scbrown/quipu/commit/a05aa21fc023a27f7351b9ee8f250a152b158906))
+
+### Fixed
+
+- *(server)* Composed reads bound owner files and authenticate the bearer (#1440)([31e5631](https://github.com/scbrown/quipu/commit/31e5631dd418260461121626ff42ca8032df078e))
+- *(sparql)* Resolve routed-only object IRIs in composed reads (#1444)([b198efa](https://github.com/scbrown/quipu/commit/b198efa81ba78b0fbecabad755bd7d75433ffbe4))
+- *(episode)* Resolve SHACL context in the destination graph (#1445)([75b660b](https://github.com/scbrown/quipu/commit/75b660be0aa9c415de51e89ead6aacf9bbf2e5fd))
+- *(proposal)* Score schema risk from introduced impacts (#1447)([e29b529](https://github.com/scbrown/quipu/commit/e29b5299aedda89d7d5e372beca64704b6c2f8d4))
+- *(composed)* Read ROOT at its last committed cut during a long ROOT publish (#1452)([3a4717b](https://github.com/scbrown/quipu/commit/3a4717b47e68522e03b99540c283001b645e0958))
+- *(mini)* Expose bounded typed input refusal details (#1455)([a857c9f](https://github.com/scbrown/quipu/commit/a857c9fdfdf1845efc6bff8f4bb663882f2a4279))
+
+## [0.19.10] - 2026-12-02
+
+### Added
+
+- *(server)* Compose central queries across routed graph sets (#1437)([dbeca72](https://github.com/scbrown/quipu/commit/dbeca728e7eb91876e337d6ee90a4e9e80855743))
+- *(mini)* Add owner-bound lifecycle CLI (#1426)([c29534c](https://github.com/scbrown/quipu/commit/c29534cf1bc441481de750db354f20402ed802e1))
+- *(mini)* Open recorded identity for local proposals (#1438)([d7717bc](https://github.com/scbrown/quipu/commit/d7717bc6971ecf95923bf11346f17400afe41ae3))
+
+
+
+### Fixed
+
+- *(governance)* Admit quiet-time hold operating points (#1436)([e95db3b](https://github.com/scbrown/quipu/commit/e95db3bf2c00423703621f41bad575b83ad3b91b))
+- *(pilot)* Owner reads authenticate against their own read registry (#1434)([91f4a29](https://github.com/scbrown/quipu/commit/91f4a2950ac9762e1bf454d0756c4a6b76224a87))
+- *(pilot)* An expired writer grant never refuses startup (#1435)([ef61c45](https://github.com/scbrown/quipu/commit/ef61c45feee7e1edb48647c19d95250cbfeebfff))
 
 ## [0.19.9] - 2026-12-02
 

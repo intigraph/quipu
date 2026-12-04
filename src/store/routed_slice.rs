@@ -135,6 +135,7 @@ impl Store {
     }
 }
 
-#[cfg(test)]
+// These integration controls construct the Unix-only graph owner.
+#[cfg(all(test, unix))]
 #[path = "routed_slice_tests.rs"]
 mod tests;

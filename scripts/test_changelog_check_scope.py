@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""Prove changelog-check.yml gates release-plz PRs only, and still fails a bad one.
-
-aegis-06px. The workflow triggers on any PR touching CHANGELOG.md, but it was
-introduced (becf5a0d) to gate release-plz's PRs. Since 2ef6dfa5 ordinary PRs are
-told to add a CHANGELOG entry, so the trigger alone no longer means "release PR".
-The Scope step restores the intent. This test reads the real workflow text:
-
-1. the trigger and the job are unchanged in shape (no job-level `if:`, since a
-   skipped check is not provable by the merge gate);
-2. the IN_SCOPE expression is true only for a same-repository `release-plz*` head;
-3. the Scope step's own bash writes in_scope true/false and refuses anything else;
-4. every later step is gated on that output;
-5. POSITIVE CONTROL: an in-scope release PR whose CHANGELOG misses a packaged
-   commit still FAILS the verifier; an ordinary PR runs no verifier step at all.
+"""Prove ordinary changelog edits fail and release PR completeness stays enforced.
 
 # arming: ci Verify the CI to Release contract; also agent-invoked.
 """
@@ -88,9 +75,11 @@ def run_scope(value):
         return done.returncode, Path(output.name).read_text()
 
 
-for value in ("true", "false"):
+for value in ("true",):
     rc, out = run_scope(value)
     check(f"Scope step writes in_scope={value}", rc == 0 and out == f"in_scope={value}\n", f"rc={rc} out={out!r}")
+rc, _ = run_scope("false")
+check("ordinary PR changelog edit is refused", rc == 1, f"rc={rc}")
 rc, _ = run_scope("maybe")
 check("Scope step refuses an unexpected value", rc == 1, f"rc={rc}")
 
@@ -127,6 +116,25 @@ else:
             git("commit", "-qm", message)
             if body == "a":
                 git("tag", "v1.0.0")
+        # Ordinary PRs need no hand-written section, even with stale release notes.
+        preflight = [sys.executable, "scripts/check-release-window.py", "--range", "v1.0.0..HEAD"]
+        done = subprocess.run(preflight, cwd=repo, capture_output=True, text=True)
+        check("ordinary PR without CHANGELOG passes generated preflight", done.returncode == 0,
+              done.stderr)
+        (repo / "src/lib.rs").write_text("bare subject\n")
+        git("add", "-A")
+        git("commit", "-qm", "Support bearer rotation with a restart-safe grace deadline (#202)")
+        done = subprocess.run(preflight, cwd=repo, capture_output=True, text=True)
+        check("immutable corrected bare subject needs no hand entry", done.returncode == 0,
+              done.stderr)
+        (repo / "src/lib.rs").write_text("uncorrected subject\n")
+        git("commit", "-qam", "An uncorrected bare subject")
+        done = subprocess.run(preflight, cwd=repo, capture_output=True, text=True)
+        check("uncorrected bare subject fails with generation guidance",
+              done.returncode == 1 and "cliff.toml" in done.stderr
+              and "Do not edit CHANGELOG.md" in done.stderr, done.stderr)
+        # Restore the conventional-only fixture for the independent release checks.
+        git("reset", "--hard", "HEAD~2")
         second = git("rev-parse", "--short=7", "HEAD~1")
         (repo / "CHANGELOG.md").write_text(
             "# Changelog\n\n## [1.1.0] - 2026-01-01\n\n"
@@ -135,7 +143,7 @@ else:
         def job_outcome(head_repo, head_ref):
             """Run the job as Actions would: Scope, then the gated verifier step."""
             if evaluate(head_repo, head_ref) != "true":
-                return 0, "verifier step skipped by scope"
+                return 1, "Ordinary PRs must not edit CHANGELOG.md"
             done = subprocess.run(["./scripts/verify-changelog.sh"], cwd=repo, capture_output=True, text=True)
             return done.returncode, done.stdout + done.stderr
 
@@ -143,8 +151,8 @@ else:
         check("release-plz PR missing a packaged commit still FAILS", rc == 1 and "is missing commits" in out,
               f"rc={rc}: {out[-300:]}")
         rc, out = job_outcome("intigraph/quipu", "ian/ordinary-change")
-        check("ordinary PR with the same CHANGELOG runs no verifier and passes",
-              rc == 0 and "skipped by scope" in out, f"rc={rc}: {out}")
+        check("ordinary PR with the same CHANGELOG is refused",
+              rc == 1 and "must not edit CHANGELOG.md" in out, f"rc={rc}: {out}")
 
 print(f"{'FAIL' if failures else 'OK'}: {len(failures)} failing check(s)")
 sys.exit(1 if failures else 0)

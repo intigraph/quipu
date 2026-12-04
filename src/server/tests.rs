@@ -1,5 +1,8 @@
 //! Tests for the server's lock discipline and handler wiring.
 
+#[path = "prefix_stability_tests.rs"]
+mod prefix_stability_tests;
+
 #[cfg(feature = "onnx")]
 #[path = "import_embedding_tests.rs"]
 mod import_embedding_tests;
@@ -9,6 +12,8 @@ mod acquisition_tests;
 
 #[path = "episode_two_phase_tests.rs"]
 mod episode_two_phase_tests;
+#[path = "freeze_pool_tests.rs"]
+mod freeze_pool_tests;
 #[path = "import_two_phase_tests.rs"]
 mod import_two_phase_tests;
 #[path = "point_read_tests.rs"]
@@ -2081,3 +2086,6 @@ async fn substring_contract_refuses_before_query_and_echoes_ready_snapshot() {
             .is_err()
     );
 }
+
+#[path = "query_agent_tests.rs"]
+mod query_agent_tests;

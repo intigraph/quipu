@@ -165,6 +165,30 @@ GET/HEAD paths. Other paths, wildcards and duplicates fail startup validation.
 Strict mode refuses OPTIONS outside CORS, requiring a same-origin client or an
 authenticated broker. This option is default OFF and performs no enrollment.
 
+### Require credentials for reads
+
+To keep a writable store private, opt in to bearer checks on reads:
+
+```toml
+[quipu.server]
+read_auth = "bearer" # default: "open"
+# Provision auth_token or crew_credentials_file through your credential system.
+read_auth_exempt_paths = ["/health", "/version"] # default; [] protects both
+```
+
+Anonymous reads and another store's bearer receive the existing JSON HTTP 401
+refusal. The current bearer, an unexpired previous bearer, or a registered named
+credential authenticates reads, including `/query` with a `tx` pin, `/watermark`,
+`/validate`, `/stats`, search, and entity reads. Write authorization is unchanged.
+A read-only server can also serve authenticated reads. Signed reads additionally
+need an accepted bearer when this profile is enabled; strict session-key policy
+continues to apply independently.
+
+Exemptions accept only unique exact `/health` and `/version` paths, for GET/HEAD
+only. CORS OPTIONS preflight bypasses the read bearer check. Invalid paths,
+duplicates, a missing credential authority, or combining this profile with
+scoped reads, a replica, or a relay refuse startup and `--check-config`.
+
 ### Provision a client credential
 
 The server administrator issues credentials through the deployment's approved
@@ -555,8 +579,13 @@ recorded separately as its `authenticated` principal. Without `actor` the
 transaction's actor is unknown (`null`); `source` defaults to `sparql-update`.
 
 Quipu's JSON extension compacts result IRIs to CURIEs by default using prefixes
-declared by the currently loaded shape sets; unknown namespaces remain full
-IRIs. Pass `"verbose": true` in a JSON request, or `?verbose=1` on GET, to
+established by retained shape history. Shape versions are replayed in insertion
+order, independent of their names or declared timestamps; the first binding reserves both its
+prefix and namespace. Later aliases or conflicting declarations cannot rename
+published terms, including after reload, removal, or restart. Aliases introduced
+in the same shape version use the shortest prefix, then lexical order. Only
+parsed Turtle declarations count, never comments or embedded SPARQL strings.
+Unknown namespaces remain full IRIs. Pass `"verbose": true` in a JSON request, or `?verbose=1` on GET, to
 return full IRIs. Standards result formats always retain their prescribed RDF
 term representation.
 
@@ -955,6 +984,13 @@ curl -s localhost:3030/unravel -X POST \
 ### `POST /episode`
 
 Ingest an episode.
+
+Episode SHACL validation resolves referenced nodes' types from ROOT and the
+episode's destination `graph`, matching `/knot`. A node used only as an edge
+endpoint can satisfy `sh:class` from those stored types without appearing in
+`nodes` or receiving new `prov:wasGeneratedBy` provenance. Types in unrelated
+graphs do not satisfy the constraint. This applies to inline shapes and loaded
+reject or emit shapes; omitting `graph` keeps ROOT validation.
 
 ```bash
 curl -s localhost:3030/episode -X POST \
@@ -1624,8 +1660,11 @@ Queries over 4096 UTF-8 bytes cannot supply usable context under this contract.
 Vector similarity search. Body: `embedding` (or `query`), optional `limit`,
 `valid_at`, `ranking`, and best-effort scoping by `group_ids` / `entity_type`.
 Optional `mode: "keyword"` selects the derived SQLite FTS5 index described below;
-omitted mode follows `[quipu.search] mode`, which defaults to `"auto"`: semantic
-when an embedding provider or query embedding is present, keyword otherwise.
+omitted mode follows `[quipu.search] mode`, which defaults to `"auto"`: hybrid
+for text queries when an embedding provider or query embedding is present and the
+enabled keyword index is complete. No `ranking` override is needed. If hybrid is
+disabled or the keyword index is unavailable, auto selects semantic when embeddings
+are available, keyword otherwise. Embedding-only requests select semantic.
 Explicit `mode: "semantic"` always requires embeddings; it never falls back.
 Automatic keyword responses include `search_mode: "keyword"` and
 `mode_reason: "no_embedding_provider"`. Explicit configured modes remain authoritative.
@@ -1633,10 +1672,10 @@ Automatic keyword responses include `search_mode: "keyword"` and
 Select one registered graph with `graph: "<IRI>"`, several with
 `graphs: ["<IRI>", "<IRI>"]`, or ROOT plus all named graphs with
 `all_graphs: true` (also `graph: "all"`). New stores default to ROOT plus all
-registered named graphs, minus `[quipu.search] exclude_graphs`. Existing stores
-retain ROOT until explicitly broadened with `default_graph_scope = "all"`.
-An unset configuration uses the persisted store default; read-only legacy
-stores resolve to ROOT without a schema write. The response coverage reports
+registered named graphs, minus `[quipu.search] exclude_graphs`. Legacy stores
+retain their persisted ROOT default with either value of `parallel`. Parallel
+search changes execution only; broadening retrieval requires an explicit
+`default_graph_scope = "all"` or `default_graphs` configuration. Coverage reports
 the resolved `default` and its `default_source`. An explicit configuration
 overrides the stored choice. Set `default_graph_scope = "root"`, or pass
 `graph: "urn:quipu:graph:root"` for one ROOT search. Selectors
@@ -1661,6 +1700,55 @@ including ROOT entities without vectors. Roll back exposure by setting `default_
 `named_graphs`; retain this binary's ROOT exclusion while named vectors exist.
 Reverting to a pre-scope binary after backfill can expose those vectors in
 unscoped search.
+
+#### Parallel graph search
+
+Ordinary file-backed SQLite searches run one independent read-only search per
+selected graph. Registered attachments are searched in their own database files.
+REST `/search` and native MCP `quipu_search` share this path; clients using
+`/search` receive the same ranked results and coverage.
+
+```toml
+[quipu.search]
+parallel = true             # default; false restores serial union search
+shard_timeout_ms = 0         # automatic: 80% of remaining request budget
+max_search_shards = 16       # 1..64; per search handle
+exclude_graphs = []          # applies even to explicit graph selectors
+```
+
+Coverage adds `search_scope.execution = "parallel-graphs/v1"`, `partial`, and
+`shards`: each entry names its `graph`, `store` alias, and `status` (`complete`,
+`timeout`, `busy`, `capacity`, `unavailable`, or `error`). A slow or unavailable
+shard produces an HTTP 200 partial answer when at least one shard completes.
+If none completes, search returns an explicit timeout error (HTTP 408).
+Single-shard scopes ignore the shard deadline and use the overall request budget.
+The automatic multi-shard deadline uses 80% of remaining request time, or
+30 seconds without a request deadline. Missing results under partial coverage do not establish
+absence. Admission and embedding work before shard execution still obey the
+server request budget. A subsequent request never queues behind an unfinished
+worker on the same shard reader; it reports `busy` instead.
+Invalid request values still return a validation error, rather than a successful
+partial response containing only failed shards. Automatic keyword fallback
+retains `search_mode` and `mode_reason = "no_embedding_provider"` when shared by
+all responding shards. Lexical-only responses retain their lexical retrieval
+contract and degraded status; unindexed literal fallback uses `ranking = "lexical"`.
+Per-shard retrieval details remain in coverage and hit provenance.
+
+Within each shard, existing keyword, semantic and hybrid ranking applies.
+Automatic text search uses hybrid fusion when that shard has a ready keyword
+index and a query embedding. A graph without vectors can therefore contribute
+keyword hits. The query is embedded once and shared across shards.
+Across shards, reciprocal rank fusion deduplicates full entity IRIs. Normalized
+shard scores break rank ties; final ties sort by IRI. Hits carry a `provenance`
+array with graph/store, original score, local rank and normalized score. The
+merged `score` is an RRF score; raw `similarity` remains cosine evidence.
+Context admission uses the underlying evidence after merging, and reports
+`context.coverage_partial`. Shard coverage retains backend readiness metadata.
+
+In-memory stores, external vector backends, anchored search and structured
+search retain their existing execution contracts. Fan-out does not migrate
+facts or write to attached databases. Moving directives into their own graph
+uses the existing governed storage and mini-store merge paths.
 
 A local `named_search_entities` origin cache is created when named vectors are
 prepared. It retains their exclusion from ROOT even if the named facts are
@@ -2008,6 +2096,13 @@ The deep-freeze surface — same inputs and outputs as the `quipu_graph_freeze`
 a read-only archive pack (kept addressable and composable at query time);
 thaw restores it. Both are write endpoints and honor bearer auth.
 
+Runtime freeze and thaw drain active pooled reads, then update the writer and
+every pooled connection before releasing readers. The reserved point reader
+participates in the same transition. Queries therefore retain their graph rows
+across relocation without a server restart. If a reader cannot synchronize its
+archive attachments, that request falls back to the composed writer connection
+instead of returning a successful empty result from an incomplete view.
+
 ```bash
 curl -s localhost:3030/graph/freeze -X POST -H "Content-Type: application/json" \
   -d '{"graph": "urn:app:shuttle/runs/2026-07", "timestamp": "2026-08-24T00:00:00Z"}'
@@ -2322,9 +2417,50 @@ declarations nor this receipt authenticate a physical host. This contract does
 not include comment-child entities automatically or certify that a reconstructed
 seed version is complete across archived providers.
 
+### Owner-qualified history on routed stores
+
+With central composed reads enabled, `GET /transactions?qualified=true` opts
+into listing the legacy owner and every routed owner. Entries carry `store_id`,
+`log_epoch` and `local_tx` instead of scalar `id`, plus the usual timestamp, actor, source and provenance.
+Owner logs merge by their next timestamp (ties use store identity), preserving
+each owner's commit order. Pages default to 1000; `limit` clamps to 1–10000.
+
+The response includes `next_cursor`: a vector of
+`{store_id, log_epoch, local_tx}` objects, one per physical owner. Send its JSON
+as the URL-encoded `cursor` parameter to resume after each coordinate; `cursor`
+alone also selects qualified mode. Use `qualified=true` without a cursor for the
+first page. In qualified mode, scalar `since`, unknown owners, stale epochs,
+duplicate, negative or future coordinates and incomplete vectors return an
+explicit 400.
+
+The native MCP tool `quipu_transactions` exposes the same `qualified` boolean
+and `cursor` string; pass the JSON-encoded `next_cursor` vector as that string.
+
+For a single-owner historical `POST /query`, use an explicit dataset and a
+qualified `tx` object:
+
+```json
+{
+  "query": "SELECT ?s FROM <urn:project> WHERE { ?s ?p ?o }",
+  "tx": {"store_id": "owner-id", "log_epoch": "epoch-id", "local_tx": 4}
+}
+```
+
+Every graph read must belong to that owner. Cross-owner pins, unknown owners,
+stale epochs and future transactions return an explicit 400. Only that owner's
+file is captured and queried. The same current bearer authority as central
+queries is required and rechecked before publication. Unavailable owners return
+503, never an empty log. Non-composed feeds and scalar historical queries retain
+their existing response bytes and semantics.
+
 ### `GET /transactions`
 
-List transactions in the store, oldest first.
+List transactions in the legacy store, oldest first. The parameters and response
+below remain unchanged even with central composed reads enabled: no parameters,
+`since`, `limit`, or `qualified=false` keep the legacy log and response bytes.
+Only an explicit `cursor` or `qualified=true` selects the owner-qualified API
+above on routed stores. A cursor selects qualified mode even with
+`qualified=false`; combining qualified mode with `since` is refused.
 
 | Param | Effect |
 |---|---|
@@ -2352,8 +2488,9 @@ retained declarations, including older stores. An empty object means the
 request context existed but supplied no accepted values. These declarations
 commit or roll back with the fact transaction; they are never authenticated
 host or session evidence. Verified agent/session credit does not invent missing
-header values. A transaction ID remains local to its store: this endpoint does
-not establish a composed-history cursor or repair named-graph entity history.
+header values. A scalar transaction ID remains local to its store. Named-graph
+entity history is a separate API; the composed cursor above qualifies each
+owner's local position without inventing a cross-owner historical snapshot.
 
 ### `POST /embed_backfill`
 
@@ -2520,6 +2657,25 @@ dimension, so the series count stays at most clients x 32:
 - `quipu_http_agent_query_requests_total{client,agent}` — completed `/query`
   requests (including dropped futures, like the client counter);
 - `quipu_http_agent_query_seconds_total{client,agent}` — their wall time.
+- `quipu_http_agent_query_outcomes_total{client,agent,outcome}` — the same
+  completions partitioned into the six terminal outcome classes above;
+- `quipu_query_agent_deadline_interrupts_total{client,agent}` — actual query
+  worker deadline interrupts, including after the HTTP future was dropped.
+
+All four families share one process-local budget of 32 clients and 32 agents
+(31 named values plus `other` on each axis), at most 1,024 identity pairs.
+The six outcome buckets and interrupt counter add at most 7,168 series.
+Each known pair emits all six outcome buckets and the interrupt counter,
+including zeros. Counters reset on process restart; new declarations after
+budget exhaustion fold into `other`. These labels remain caller declarations,
+not authenticated identities.
+
+For example, `sum by (agent) (increase(quipu_query_agent_deadline_interrupts_total{client="seeds"}[15m]))`
+attributes worker interrupts to declared agents. Use
+`sum by (agent, outcome) (increase(quipu_http_agent_query_outcomes_total{client="seeds"}[15m]))`
+for HTTP completions. An abandoned request can complete as synthetic `499`
+(`client_closed`) and later interrupt its worker; those are separate events.
+A worker interrupt alone does not manufacture a completed HTTP request.
 
 `/query` load is also counted by the caller's DECLARED `X-Quipu-Operation`, so
 a reader can say why it read: for example a read that follows a pushed change
@@ -3328,6 +3484,24 @@ With `member`, one page walks at most 256 transactions: a page that reaches
 that bound returns what it kept (possibly no records) with `next_tx` at the
 last transaction walked, and the next page continues from there.
 
+A graph migration can introduce a durable **member migration boundary** without
+changing the file's `log_epoch`. A cursor before the crossing (or inside its
+transaction range) cannot resume that member graph. Pull returns HTTP 409 with
+`code: "member_migration_boundary"`, `graph`, `boundary_tx`, `member_generation`,
+`reason`, and `restart: {graph, since, member_generation}`. Rebootstrap that
+graph at the restart coordinate, then resume with `since` from the response;
+do not merely skip unapplied data. ROOT and unrelated graph scopes continue
+normally. Predicate, subject and membership filters do not bypass the boundary.
+An all-graphs page refuses only when its requested transaction interval spans
+a boundary and reports `all_graphs: true`.
+
+SSE and WebSocket resumes use the same check, including replay from the shared
+ring. They emit one terminal `quipu.error` frame whose data is the same JSON
+refusal; it carries no cursor ID and acknowledges nothing. A migration and its
+restart marker commit atomically, including a migration that writes no facts.
+These boundaries are local to the file's history and are excluded from
+reconstruction shares, whose fresh log epoch requires readers to bootstrap.
+
 ### `GET /entity/{iri}`
 
 Content-negotiated entity page: `Accept: application/ld+json` → JSON-LD,
@@ -3337,7 +3511,7 @@ entity. `GET /entity/{iri}/json`, `GET /entity/{iri}/ttl` and
 For a full IRI containing path separators or a fragment, use the equivalent
 query form: `GET /entity?iri=https%3A%2F%2Fexample.org%2Fresource%231`.
 JSON-LD is compacted by default with a generated `@context` derived from the
-loaded shape prefixes. Add `?expanded=1` for full IRIs and no compact
+stable shape-history prefix bindings described under `/query`. Add `?expanded=1` for full IRIs and no compact
 context.
 
 ### `POST /spotlight`

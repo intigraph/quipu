@@ -53,6 +53,7 @@ struct Entry {
 }
 
 struct Ring {
+    boundaries: Vec<quipu::store::member_boundary::MemberMigrationBoundary>,
     /// False until the reader's first read: every subscriber catches up.
     ready: bool,
     floor: i64,
@@ -65,6 +66,8 @@ struct Ring {
 
 /// What the hub can do for a subscriber at its cursor.
 pub(crate) enum Serve {
+    /// A durable migration boundary invalidates this subscriber's cursor.
+    Refused(Value),
     /// The next page, built from the ring.
     Page(Value),
     /// Nothing in scope after the cursor yet; wait for the head to move.
@@ -126,6 +129,7 @@ impl Hub {
             .get_or_init(|| {
                 let hub = Arc::new(Self {
                     ring: Mutex::new(Ring {
+                        boundaries: Vec::new(),
                         ready: false,
                         floor: 0,
                         head: 0,
@@ -232,6 +236,18 @@ impl Hub {
         let from = cursor.max(*scanned);
         if !ring.ready || from < ring.floor {
             return Serve::CatchUp;
+        }
+        let graphs = filter.graph.map(|g| [g]);
+        if let Err(quipu::Error::MemberMigrationBoundary {
+            boundary,
+            all_graphs,
+        }) = quipu::store::member_boundary::check_boundaries(
+            &ring.boundaries,
+            cursor,
+            ring.head,
+            graphs.as_ref().map(<[&str; 1]>::as_slice),
+        ) {
+            return Serve::Refused(boundary.refusal(all_graphs));
         }
         for entry in ring.entries.iter().filter(|e| e.tx > from) {
             let records: Vec<Value> = if filter.is_unfiltered() {
@@ -362,6 +378,7 @@ async fn read_loop(store: Weak<StoreHandle>, hub: Arc<Hub>) {
 
 /// Read every transaction after the ring's head into the ring.
 fn read_new(read: &quipu::Store, hub: &Hub, observed_at: f64) -> quipu::Result<()> {
+    let boundaries = read.member_migration_boundaries()?;
     let Ok(source) = read.store_id().and_then(|id| Ok((id, read.log_epoch()?))) else {
         return Err(quipu::Error::InvalidValue(
             "change observation incomplete".into(),
@@ -378,7 +395,7 @@ fn read_new(read: &quipu::Store, hub: &Hub, observed_at: f64) -> quipu::Result<(
         // In-flight pages may move the ring head before the snapshot is fully
         // scanned. Never pair that partial head with the previous timestamp.
         ring.observed_at = None;
-        if !ring.ready || ring.source != source {
+        if !ring.ready || ring.source != source || ring.boundaries != boundaries {
             // First read, or a different history: start empty at the head.
             let Ok(head) = read.latest_tx_id() else {
                 return Err(quipu::Error::InvalidValue(
@@ -390,6 +407,7 @@ fn read_new(read: &quipu::Store, hub: &Hub, observed_at: f64) -> quipu::Result<(
             ring.floor = head;
             ring.head = head;
             ring.source = source.clone();
+            ring.boundaries = boundaries;
             ring.ready = true;
             moved = true;
         }

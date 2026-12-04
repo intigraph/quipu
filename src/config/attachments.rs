@@ -96,8 +96,10 @@ pub fn open_with_configured_attachments(
     db_path: &str,
     config: &crate::config::QuipuConfig,
 ) -> Result<crate::store::Store> {
-    let mounts = resolve_attachments(&config.attachments)?;
+    let mut mounts = resolve_attachments(&config.attachments)?;
+    super::graph_stores::resolve(&config.graph_stores, &mut mounts)?;
     let mut store = crate::store::Store::open_with_attachments(db_path, &mounts)?;
+    store.configure_graph_stores(&config.graph_stores)?;
     crate::entity_namespaces::configure(&mut store, config)?;
     Ok(store)
 }

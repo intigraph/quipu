@@ -16,6 +16,7 @@ mod wire;
 struct Failure {
     exit: i32,
     code: &'static str,
+    detail: &'static str,
     unknown: bool,
 }
 
@@ -24,6 +25,7 @@ impl Failure {
         Self {
             exit,
             code,
+            detail: code,
             unknown: exit == 75,
         }
     }
@@ -37,7 +39,7 @@ impl Failure {
         Self::from(error)
     }
     fn error(&self) -> Value {
-        json!({"code": self.code, "message": "mini command did not complete",
+        json!({"code": self.code, "detail": self.detail, "message": "mini command did not complete",
                "writes": if self.unknown { "UNKNOWN" } else { "NONE" }})
     }
 }

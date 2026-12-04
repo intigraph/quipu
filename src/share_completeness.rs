@@ -64,6 +64,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // would forge a COMMIT/PUBLISHED decision or a fence for another store.
     ("participant_journal", Disposition::Excluded),
     ("participant_intents", Disposition::Excluded),
+    // Offline set preparation pins this physical candidate file and epoch.
+    // A reconstruction cannot inherit its recovery or admission evidence.
+    ("graph_set_prepare", Disposition::Excluded),
     ("dependency_pins", Disposition::Excluded),
     // Slice B: subclass-axiom pins are dependency pins for sh:class; the audit
     // rows are this participant's own post-commit judgement records.
@@ -205,6 +208,10 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // store mints its own on first open, and a follower holding a cursor into
     // the original sees the epoch change and re-bootstraps (local-sync-mode §5).
     ("log_epoch", Disposition::Excluded),
+    // Migration restart coordinates and generations belong to this copy's
+    // change-feed history. Reconstruction mints a new epoch and bootstraps
+    // readers; it must not import another copy's migration cursor fences.
+    ("member_migration_boundaries", Disposition::Excluded),
     // Local sticky authority must not travel as a restored placement grant.
     ("ownership_enforcement", Disposition::Excluded),
     // Mini-Quipu fork registry entries pin base cuts (store_id, log_epoch,

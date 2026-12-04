@@ -6,6 +6,9 @@
 //! they are the primary key of the named-graph registry, and one of them is
 //! embedded inside an opaque `Value::Ref` BLOB that SQL cannot rewrite.
 //!
+//! Output is supported for read-only composition, not continued writes. Create
+//! writable graph stores in their allocated space with `Store::create_in_space`.
+//!
 //! # The failure this module is shaped around
 //!
 //! **A respace that misses a term-id-bearing column does not error.** It
@@ -151,7 +154,7 @@ pub(super) fn classify_live_schema(conn: &Connection) -> Result<Vec<ClassifiedCo
     Ok(classified)
 }
 
-/// Artifact-only tables are absent from an ordinary store, so putting them in
+/// Artifact-only columns are absent from an ordinary store, so putting them in
 /// `COLUMN_CLASSIFICATION` would break its exact-schema invariant. They still
 /// get a closed vocabulary here: a future added column refuses until named.
 fn classify_optional_column(table: &str, column: &str) -> Option<TermIdKind> {
@@ -169,7 +172,6 @@ fn classify_optional_column(table: &str, column: &str) -> Option<TermIdKind> {
         // Carries "outward"/"internal", never a term id (aegis-9f899e).
         "destination",
     ];
-    // Forward compatibility before the review producer creates its table.
     // Closed column vocabulary: future term-ID columns must still refuse.
     const IMPORT_REVIEWS: &[&str] = &[
         "share_id",
@@ -221,7 +223,8 @@ fn classify_optional_column(table: &str, column: &str) -> Option<TermIdKind> {
             ],
         ),
     ];
-    ((table == "pack_manifest" && PACK_MANIFEST.contains(&column))
+    ((table == "transactions" && column == "mini_declarations_digest")
+        || (table == "pack_manifest" && PACK_MANIFEST.contains(&column))
         || (table == "import_reviews" && IMPORT_REVIEWS.contains(&column))
         || (table == "ownership_enforcement" && OWNERSHIP.contains(&column))
         || LEXICAL_COLUMNS

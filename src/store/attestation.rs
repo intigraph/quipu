@@ -217,11 +217,26 @@ impl Store {
         now_epoch: u64,
         allowed_skew_secs: u64,
     ) -> Result<usize> {
+        self.attestation_prune_nonces_batch(now_epoch, allowed_skew_secs, 2_000)
+    }
+
+    /// Delete at most `limit` expired nonces. Zero disables pruning; every
+    /// caller is capped at 2,000 rows, including unusually large config values.
+    pub fn attestation_prune_nonces_batch(
+        &self,
+        now_epoch: u64,
+        allowed_skew_secs: u64,
+        limit: usize,
+    ) -> Result<usize> {
+        let limit = limit.min(2_000) as i64;
         let horizon = nonce_horizon_secs(allowed_skew_secs);
         let cutoff = i64::try_from(now_epoch.saturating_sub(horizon)).unwrap_or(i64::MAX);
         Ok(self.conn.execute(
-            "DELETE FROM attestation_nonces WHERE consumed_at_epoch < ?1",
-            params![cutoff],
+            "DELETE FROM attestation_nonces WHERE rowid IN (
+                SELECT rowid FROM attestation_nonces
+                WHERE consumed_at_epoch < ?1 ORDER BY consumed_at_epoch LIMIT ?2
+             )",
+            params![cutoff, limit],
         )?)
     }
 }

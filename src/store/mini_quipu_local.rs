@@ -38,7 +38,8 @@ const PINNED_SHAPES: &str = "mini-quipu-pinned-home-shapes";
 const IDENTITY: &str = "CREATE TABLE IF NOT EXISTS mini_quipu_identity (
     id       INTEGER PRIMARY KEY CHECK (id = 1),
     store_id TEXT NOT NULL,
-    entry    TEXT NOT NULL
+    entry    TEXT NOT NULL,
+    declaration_binding_version INTEGER NOT NULL CHECK (declaration_binding_version = 1)
 );
 CREATE TABLE IF NOT EXISTS mini_quipu_references (g INTEGER PRIMARY KEY);
 CREATE TRIGGER IF NOT EXISTS mini_quipu_x6_insert BEFORE INSERT ON facts
@@ -160,9 +161,7 @@ fn copy_member(home: &Store, dest: &Store, cut: i64, iri: &str, tx: i64) -> Resu
     for row in journal.rows() {
         let quad = Statement::new(&row.triple, None).to_quad()?;
         let oxrdf::NamedOrBlankNode::NamedNode(subject) = &quad.subject else {
-            return Err(invalid(
-                "blank-node subjects are not copied into a mini-Quipu",
-            ));
+            return Err(invalid(crate::mini_quipu_refusal::InputCause::BlankSubject));
         };
         let value = crate::rdf::term_to_value(dest, &quad.object)?;
         dest.conn.execute(
@@ -220,12 +219,14 @@ fn fill(home: &Store, dest: &mut Store, entry: &MiniForkEntry) -> Result<()> {
         )?;
     }
     dest.conn.execute(
-        "INSERT INTO mini_quipu_identity (id, store_id, entry) VALUES (1, ?1, ?2)",
+        "INSERT INTO mini_quipu_identity (id, store_id, entry, declaration_binding_version) \
+         VALUES (1, ?1, ?2, 1)",
         rusqlite::params![
             entry.store_id,
             serde_json::to_string(entry).map_err(|e| Error::Serialization(e.to_string()))?
         ],
     )?;
+    crate::mini_declaration_binding::initialize(&dest.conn)?;
     tx.commit()?;
     super::mark_mini_quipu(dest, &entry.base.store_id)?;
     let head = dest.latest_tx_id()?;
@@ -245,20 +246,25 @@ fn fill(home: &Store, dest: &mut Store, entry: &MiniForkEntry) -> Result<()> {
 
 /// Create the fresh file, let `record` write the home registry entry under
 /// the file's own minted identity, then let `fill` copy at the cut. Any
-/// failure removes the new file; a home refusal (X1-X5) writes nothing. A
+/// failure removes the new file; a home refusal (X1-X5) records no fork. A
 /// failure after `record` also removes that entry through `forget`, so the
 /// fork name is free for a retry; if that removal fails, the error says so.
+/// Term-space reservations are retained even on failure and never reused.
 fn materialize(
     path: &Path,
     spec: &MaterializeSpec,
+    allocate: impl FnOnce() -> Result<i64>,
     record: impl FnOnce(&MiniForkRequest) -> Result<MiniForkEntry>,
     fill: impl FnOnce(&mut Store, &MiniForkEntry) -> Result<()>,
     forget: impl FnOnce(&MiniForkEntry) -> Result<()>,
 ) -> Result<MiniQuipu> {
     let mut fresh = file::Fresh::admit(path)?;
     let mut recorded = None;
+    let mut reserved = false;
     let result = (|| {
-        let mut store = fresh.open()?;
+        let space = allocate()?;
+        reserved = true;
+        let mut store = fresh.open_in_space(space)?;
         let request = MiniForkRequest {
             name: spec.name.clone(),
             store_id: store.store_id()?,
@@ -280,7 +286,7 @@ fn materialize(
     };
     let cleanup = fresh.cleanup();
     let forgotten = recorded.as_ref().map_or(Ok(()), forget);
-    if cleanup.is_err() || forgotten.is_err() || recorded.is_some() {
+    if cleanup.is_err() || forgotten.is_err() || recorded.is_some() || reserved {
         return Err(
             crate::mini_quipu_refusal::Refusal::CleanupUnknown.error(format!(
                 "{error}; mini-quipu home rollback unproved (candidate removed: {}, registry forgotten: {})",
@@ -290,6 +296,26 @@ fn materialize(
         );
     }
     Err(error)
+}
+
+// Validate every home refusal before reserving a space. The real record repeats
+// these checks under its transaction; a subsequent race/failure is UNKNOWN.
+fn preflight(
+    catalog: &crate::graph_catalog::GraphSetCatalog,
+    home: &Store,
+    spec: &MaterializeSpec,
+) -> Result<()> {
+    let seed = Store::open_in_memory()?;
+    let request = MiniForkRequest {
+        name: spec.name.clone(),
+        store_id: seed.store_id()?,
+        log_epoch: seed.log_epoch()?,
+        members: spec.members.clone(),
+        created_at: spec.created_at.clone(),
+    };
+    let plan = super::plan(catalog, &request)?;
+    super::prepare_entry(home, &plan, &request)?;
+    Ok(())
 }
 
 /// Materialize a mini-Quipu whose writable members are on the legacy file.
@@ -305,6 +331,10 @@ pub fn materialize_on_legacy(
     materialize(
         path,
         spec,
+        || {
+            preflight(catalog, &home.borrow(), spec)?;
+            home.borrow_mut().allocate_term_space(&spec.name)
+        },
         |request| super::record_on_legacy(catalog, &mut home.borrow_mut(), request),
         |dest, entry| fill(&home.borrow(), dest, entry),
         |entry| super::forget_on_legacy(&mut home.borrow_mut(), entry),
@@ -328,6 +358,16 @@ pub fn materialize_confined_on_legacy(
 }
 
 impl super::GraphSetOwner {
+    fn allocate_mini_term_space(&self, spec: &MaterializeSpec) -> Result<i64> {
+        let _admission = self.owner.admit()?;
+        let mut store = self.owner.writer.owned()?;
+        self.owner.placement.verify()?;
+        crate::store::graph_owner::Owner::check_identity(self.owner.catalog_route(), &store)?;
+        crate::store::graph_owner::participant::check_write_fence(&store)?;
+        preflight(&self.catalog, &store, spec)?;
+        store.allocate_term_space(&spec.name)
+    }
+
     /// Materialize using one filename under the configured protected directory.
     pub fn materialize_mini_quipu_confined(
         &self,
@@ -345,6 +385,7 @@ impl super::GraphSetOwner {
         materialize(
             path,
             spec,
+            || self.allocate_mini_term_space(spec),
             |request| self.record_mini_fork(request),
             |dest, entry| self.owner.read(|home| fill(home, dest, entry)),
             |entry| self.forget_mini_fork(entry),
@@ -359,7 +400,7 @@ impl MiniQuipu {
     pub fn open(path: &Path, entry: &MiniForkEntry) -> Result<Self> {
         let path = path
             .to_str()
-            .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
+            .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::PathEncoding))?;
         let store = Store::open(path)?;
         identity::check(&store, entry)?;
         Ok(Self {

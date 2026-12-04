@@ -115,11 +115,16 @@ complete -c quipu -n "__fish_quipu_using_subcommand competency; and not __fish_s
 complete -c quipu -n "__fish_quipu_using_subcommand competency; and not __fish_seen_subcommand_from lint" -f -a "lint" -d 'Validate competency.toml schema and query/command syntax offline; execute nothing'
 complete -c quipu -n "__fish_quipu_using_subcommand competency; and __fish_seen_subcommand_from lint" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand competency; and __fish_seen_subcommand_from lint" -s h -l help -d 'Print help'
-complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -s h -l help -d 'Print help'
-complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -f -a "status" -d 'Report inactive or enforced native store ownership without adopting'
-complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -f -a "adopt" -d 'Bind an existing native store to this host and path with a fresh epoch'
-complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -f -a "restore" -d 'Restore a SQLite snapshot to a new path and explicitly adopt it'
+complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -s h -l help -d 'Print help'
+complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "init" -d 'Create a writable store in an explicit or home-allocated term space'
+complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "status" -d 'Report inactive or enforced native store ownership without adopting'
+complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "adopt" -d 'Bind an existing native store to this host and path with a fresh epoch'
+complete -c quipu -n "__fish_quipu_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "restore" -d 'Restore a SQLite snapshot to a new path and explicitly adopt it'
+complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from init" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from init" -l space -d 'Term space for this new writable store (default 0)' -r
+complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from init" -l home -d 'Existing home database that reserves the next free term space' -r
+complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from init" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from status" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand store; and __fish_seen_subcommand_from adopt" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r

@@ -122,6 +122,17 @@ pub(super) fn graphs_using(
     Ok((graphs.into_iter().collect(), snapshots))
 }
 
+/// Live named graphs containing a subject with a newly introduced violation.
+/// Use the full set, never the bounded report sample. GRAPH ?g preserves the
+/// store's live/attachment semantics and excludes ROOT and metadata.
+pub(super) fn graphs_containing(store: &Store, nodes: &BTreeSet<String>) -> Result<Vec<String>> {
+    let patterns = nodes
+        .iter()
+        .map(|n| format!("<{n}> ?p ?o"))
+        .collect::<Vec<_>>();
+    Ok(sparql_graphs_using(store, &patterns)?.into_iter().collect())
+}
+
 /// The whole-store SPARQL scan, kept for stores with attached layers.
 fn sparql_graphs_using(store: &Store, patterns: &[String]) -> Result<BTreeSet<String>> {
     let mut graphs = BTreeSet::new();

@@ -28,7 +28,8 @@ use crate::store::graph_owner::CapturedRead;
 
 impl AuthorizedRead {
     /// Seam A composed read over one pooled read-only ATTACH connection whose
-    /// snapshot was begun under every participant's commit fence. Proves the
+    /// snapshot matches the captured strict cut (routed fences and a verified
+    /// legacy WAL coordinate). Proves the
     /// term-space preconditions first; copies no fact and opens no scratch.
     /// The owner pilot keeps `open_composed_cut` unchanged.
     pub fn open_attached_cut(

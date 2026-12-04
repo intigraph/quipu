@@ -84,7 +84,11 @@ jobs:
       - name: Bound the private pre-1.0 semver exception
         run: python3 scripts/check-semver-policy.py
 
-      - name: Require coverage for nonconventional commits in the release window
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: git-cliff
+
+      - name: Require generated coverage for nonconventional commits in the release window
         run: python3 scripts/check-release-window.py
 
       # release-plz checks optional features too, including Lance's protobuf
