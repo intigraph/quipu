@@ -163,7 +163,7 @@ fn allocated_graph_store_serves_authenticated_writes_and_live_home_reads() {
         "write={written}; direct={direct}; home={initial}; graphs={}",
         home.post(
             "/query",
-            json!({"query":"SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } }","verbose":true})
+            &json!({"query":"SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } }","verbose":true})
         )
     );
     assert_eq!(initial["rows"][0]["s"], "https://example.org/first");
