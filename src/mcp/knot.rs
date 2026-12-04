@@ -44,6 +44,12 @@ fn resolve_committed_graph(store: &Store, graph: Option<&str>) -> Result<i64> {
     let Some(iri) = graph.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(0);
     };
+    // A graph can exist only in an attachment's term space. Refuse that
+    // destination explicitly before the local-only write lookup calls it
+    // unknown and incorrectly recommends creating a local graph with its IRI.
+    for g in store.lookup_all(iri)? {
+        store.assert_graph_is_writable(g)?;
+    }
     let Some(g) = store.lookup(iri)? else {
         return Err(Error::InvalidValue(format!(
             "unknown graph: {iri} — create it with quipu_graph_create {{\"graph\":\"{iri}\"}} (MCP) or quipu graph create '{iri}' --db <path> (CLI)"

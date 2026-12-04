@@ -433,6 +433,12 @@ impl ReadPool {
     pub(crate) fn open(db_path: &str, store: &quipu::Store, want: usize) -> Self {
         if db_path == ":memory:" {
             ReadPool::empty()
+        } else if store.has_attachments() {
+            // Plain read-only opens do not mount configured attachments. Until
+            // pool readers can preserve that topology, use the composed writer
+            // connection rather than silently answering from main alone.
+            eprintln!("read pool: DISABLED — attachments require the composed store connection");
+            ReadPool::empty()
         } else if store.has_vector_delegate() || store.has_local_vector_backend() {
             // FAIL SAFE, not fail silent. The vector backends are boxed trait
             // objects and are not `Clone`, so `adopt_read_config_from` cannot carry
