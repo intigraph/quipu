@@ -35,6 +35,12 @@ pub(super) fn responses(
     };
     let mode_reason = common("mode_reason");
     let search_mode = common("search_mode");
+    let retrieval = common("retrieval").or_else(|| {
+        responses
+            .iter()
+            .any(|(_, response)| response.get("retrieval").is_some())
+            .then(|| json!({"mode":"parallel","status":"ok"}))
+    });
     let lexical = !responses.is_empty()
         && responses
             .iter()
@@ -145,6 +151,9 @@ pub(super) fn responses(
     }
     if let Some(mode) = search_mode {
         response["search_mode"] = mode;
+    }
+    if let Some(retrieval) = retrieval {
+        response["retrieval"] = retrieval;
     }
     if lexical {
         response["retrieval"] = json!({"contract":"quipu-lexical-results/v1",

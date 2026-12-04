@@ -144,6 +144,19 @@ pub(crate) fn run(
                         prepare_automatic(reader, &mut request)?;
                     }
                     let mut result = search(reader, &request)?;
+                    // Automatic hybrid selection adds an explicit mode, which
+                    // bypasses the single-reader backend metadata wrapper.
+                    if automatic
+                        && request[crate::SERVER_DERIVED_EMBEDDING] == true
+                        && result.get("retrieval").is_none()
+                    {
+                        let backends = crate::mcp::tools::fresh_search::backend_state(reader)?;
+                        result["retrieval"] = json!({
+                            "mode": result["ranking"], "embedding_source":"server",
+                            "status": if backends.get("notice").is_some() { "degraded" } else { "ok" },
+                            "backends":backends,
+                        });
+                    }
                     result["search_scope"]["as_of_tx"] = json!(as_of_tx);
                     snapshot.rollback()?;
                     crate::time::check_request_deadline()?;
@@ -207,10 +220,10 @@ pub(crate) fn run(
     response["search_scope"]["shards"] = json!(coverage);
     response["search_scope"]["partial"] = json!(partial);
     response["search_scope"]["shard_timeout_ms"] = json!(ms);
-    if response.get("retrieval").is_none() {
-        response["retrieval"] = json!({"mode":"parallel", "status":"ok"});
-    }
     if partial {
+        if response.get("retrieval").is_none() {
+            response["retrieval"] = json!({"mode":"parallel"});
+        }
         response["retrieval"]["status"] = json!("partial");
     }
     Ok(Some(response))

@@ -32,6 +32,11 @@ merge, using the existing lexical/cosine evidence rules rather than comparing
 RRF scores with cosine thresholds. REST and native MCP use the same library
 entry point; remote recall/search clients inherit the REST behavior.
 
+Identical shard retrieval metadata is preserved at the response level, including
+server-derived embedding markers and degraded backend notices. Differing backend
+metadata remains in shard provenance; caller-supplied vectors do not acquire a
+server-derived marker. Incomplete coverage reports a partial retrieval status.
+
 The default `shard_timeout_ms = 750` bounds shard work including reader preparation.
 The effective shard budget is the smaller of this value and the remaining
 `request_timeout_ms` budget. Embedding, merge, hydration and context admission
