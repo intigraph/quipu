@@ -145,7 +145,11 @@ pub(super) fn preview(
         )
     })?;
     let mini = admit(home, path, &entry, cold)?;
-    let _mini_snapshot = mini.conn.unchecked_transaction()?;
+    let _mini_snapshot = if mini.conn.is_autocommit() {
+        Some(mini.conn.unchecked_transaction()?)
+    } else {
+        None
+    };
     home.ensure_ownership_writable()?;
     x4(catalog, &entry)?;
     build(home, &mini, &entry, req)
