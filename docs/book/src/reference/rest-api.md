@@ -1711,7 +1711,7 @@ REST `/search` and native MCP `quipu_search` share this path; clients using
 ```toml
 [quipu.search]
 parallel = true             # default; false restores serial union search
-shard_timeout_ms = 750       # positive shared shard deadline, including preparation
+shard_timeout_ms = 0         # automatic: 80% of remaining request budget
 max_search_shards = 16       # 1..64; per search handle
 exclude_graphs = []          # applies even to explicit graph selectors
 ```
@@ -1719,8 +1719,11 @@ exclude_graphs = []          # applies even to explicit graph selectors
 Coverage adds `search_scope.execution = "parallel-graphs/v1"`, `partial`, and
 `shards`: each entry names its `graph`, `store` alias, and `status` (`complete`,
 `timeout`, `busy`, `capacity`, `unavailable`, or `error`). A slow or unavailable
-shard produces an HTTP 200 partial answer with healthy shards' results rather
-than a global 408. Missing results under partial coverage do not establish
+shard produces an HTTP 200 partial answer when at least one shard completes.
+If none completes, search returns an explicit timeout error (HTTP 408).
+Single-shard scopes ignore the shard deadline and use the overall request budget.
+The automatic multi-shard deadline uses 80% of remaining request time, or
+30 seconds without a request deadline. Missing results under partial coverage do not establish
 absence. Admission and embedding work before shard execution still obey the
 server request budget. A subsequent request never queues behind an unfinished
 worker on the same shard reader; it reports `busy` instead.

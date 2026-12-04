@@ -37,14 +37,14 @@ server-derived embedding markers and degraded backend notices. Differing backend
 metadata remains in shard provenance; caller-supplied vectors do not acquire a
 server-derived marker. Incomplete coverage reports a partial retrieval status.
 
-The default `shard_timeout_ms = 750` bounds shard work including reader preparation.
-The effective shard budget is the smaller of this value and the remaining
-`request_timeout_ms` budget. Embedding, merge, hydration and context admission
-also consume request time; the shard deadline does not reserve time for them.
-Configure the request budget above the shard budget with measured headroom for
-those stages (for example, 1000 ms versus 750 ms is a starting point, not a
-latency guarantee). A shard finishing at 749 ms still needs that headroom; a
-shorter request budget can expire during response processing.
+The default `shard_timeout_ms = 0` derives the multi-shard deadline from 80% of
+remaining request time, reserving headroom for merging and admission. Without a
+request deadline it uses 30 seconds. A positive value explicitly caps shard work
+including reader preparation, bounded by the remaining request time.
+Single-shard scopes ignore this cap and run within the overall request budget.
+If no selected shard completes, search returns an explicit timeout error rather
+than a successful empty response. Partial results remain allowed when at least
+one shard completes, even if that completed search has no matches.
 
 Roll back execution with `parallel = false`. Scope remains unchanged; use an
 explicit `default_graph_scope = "root"` only when ROOT retrieval is intended.
