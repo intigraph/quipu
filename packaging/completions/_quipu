@@ -2115,7 +2115,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
 '*--writable=[Exact writable graph IRI; repeatable]:VALUE:_default' \
 '*--reference=[Exact same-owner reference graph IRI; repeatable]:VALUE:_default' \
-'*--timestamp=[Required RFC 3339 timestamp for a mutating request]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -2127,7 +2127,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
 '*--writable=[Exact writable graph IRI; repeatable]:VALUE:_default' \
 '*--reference=[Exact same-owner reference graph IRI; repeatable]:VALUE:_default' \
-'*--timestamp=[Required RFC 3339 timestamp for a mutating request]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -2147,8 +2147,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--name=[Required confined fork name]:VALUE:_default' \
 '*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
 '*--mode=[atomic (default), partial-entity or partial-slot]:VALUE:_default' \
-'*--decisions=[Unsupported\: refuses before opening a store]:VALUE:_default' \
-'*--timestamp=[Required RFC 3339 timestamp for a mutating request]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -2159,8 +2158,8 @@ _arguments "${_arguments_options[@]}" : \
 '*--name=[Required confined fork name]:VALUE:_default' \
 '*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
 '*--mode=[atomic (default), partial-entity or partial-slot]:VALUE:_default' \
-'*--decisions=[Unsupported\: refuses before opening a store]:VALUE:_default' \
-'*--timestamp=[Required RFC 3339 timestamp for a mutating request]:VALUE:_default' \
+'*--decisions=[Portable JSON decisions bound to plan_digest (merge or incoming receipt)]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -2172,6 +2171,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--merge-id=[Exact native merge ID; exclusive with incoming]:VALUE:_default' \
 '*--incoming=[Frozen STORE@EPOCH#TX cursor; exclusive with merge-id]:VALUE:_default' \
 '*--mode=[atomic (default), partial-entity or partial-slot]:VALUE:_default' \
+'*--decisions=[Portable JSON decisions bound to plan_digest (merge or incoming receipt)]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -2182,7 +2182,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--name=[Required confined fork name]:VALUE:_default' \
 '*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
 '*--reason=[Required final-merge or abandoned retirement reason]:VALUE:_default' \
-'*--timestamp=[Required RFC 3339 timestamp for a mutating request]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0

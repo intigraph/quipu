@@ -610,3 +610,6 @@ mod later;
 
 #[path = "mini_quipu_merge_carriage_tests.rs"]
 mod carriage;
+
+#[path = "mini_quipu_preview_tests.rs"]
+mod preview_tests;

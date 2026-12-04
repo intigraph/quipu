@@ -8,9 +8,11 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
             "mini" => Some("One relative filename under the configured private mini directory"),
             "writable" => Some("Exact writable graph IRI; repeatable"),
             "reference" => Some("Exact same-owner reference graph IRI; repeatable"),
-            "timestamp" => Some("Required RFC 3339 timestamp for a mutating request"),
+            "timestamp" => Some("Required RFC 3339 timestamp; keep identical for plan and merge"),
             "mode" => Some("atomic (default), partial-entity or partial-slot"),
-            "decisions" => Some("Unsupported: refuses before opening a store"),
+            "decisions" => {
+                Some("Portable JSON decisions bound to plan_digest (merge or incoming receipt)")
+            }
             "merge-id" => Some("Exact native merge ID; exclusive with incoming"),
             "incoming" => Some("Frozen STORE@EPOCH#TX cursor; exclusive with merge-id"),
             "reason" => Some("Required final-merge or abandoned retirement reason"),

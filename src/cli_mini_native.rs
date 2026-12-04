@@ -139,6 +139,7 @@ fn observe(
 }
 
 pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i32, Failure> {
+    let decisions = decision_file(a)?;
     c.validate()?;
     let catalog = c.catalog()?;
     let path = c.mini_directory.join(&a.file);
@@ -160,8 +161,11 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
                 return Err(Failure::new(27, "X8 foreign-cursor"));
             }
             let request = merge_request(a, c, "");
-            let key =
-                merge::receipt::ReceiptKey::new(&cursor, &request).map_err(Failure::native)?;
+            let key = match &decisions {
+                Some(file) => merge::receipt::ReceiptKey::with_decisions(&cursor, &request, file),
+                None => merge::receipt::ReceiptKey::new(&cursor, &request),
+            }
+            .map_err(Failure::native)?;
             match &read {
                 Home::Legacy(home) => merge::receipt::lookup_on_legacy(&catalog, home, &key),
                 Home::Routed(owner) => owner.lookup_mini_receipt(&key),
@@ -189,14 +193,34 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
         out["outcome"] = json!("OK");
         return Ok(0);
     }
+    if a.verb == "plan" {
+        let request = merge_request(a, c, a.get("--timestamp").ok_or_else(Failure::argv)?);
+        let preview = match &read {
+            Home::Legacy(home) => merge::preview_cold_on_legacy(&catalog, home, &path, &request),
+            Home::Routed(owner) => owner.preview_mini_quipu_cold(&path, &request),
+        }
+        .map_err(Failure::native)?;
+        out["holds"] = json!(preview.conflicts);
+        out["plan"] = json!(preview);
+        out["outcome"] = json!("OK");
+        return Ok(0);
+    }
     drop(read);
     let mut home = Home::open(c, catalog.clone(), true)?;
     let timestamp = a.get("--timestamp").ok_or_else(Failure::argv)?;
     if a.verb == "merge" {
         let request = merge_request(a, c, timestamp);
         let result = match &mut home {
-            Home::Legacy(store) => merge::merge_cold_on_legacy(&catalog, store, &path, &request),
-            Home::Routed(owner) => owner.merge_mini_quipu_cold(&path, &request),
+            Home::Legacy(store) => match &decisions {
+                Some(file) => merge::merge_cold_with_decisions_on_legacy(
+                    &catalog, store, &path, &request, file,
+                ),
+                None => merge::merge_cold_on_legacy(&catalog, store, &path, &request),
+            },
+            Home::Routed(owner) => match &decisions {
+                Some(file) => owner.merge_mini_quipu_cold_with_decisions(&path, &request, file),
+                None => owner.merge_mini_quipu_cold(&path, &request),
+            },
         }
         .map_err(Failure::native)?;
         let (receipt, already) = match result {
@@ -310,4 +334,24 @@ fn create(
         ),
     );
     Ok(0)
+}
+
+fn decision_file(a: &Args) -> Result<Option<merge::decisions::DecisionFile>, Failure> {
+    use std::io::Read;
+    let Some(path) = a.get("--decisions") else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(|_| Failure::new(37, "invalid-decision-file"))?
+        .take(1_048_577)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Failure::new(37, "invalid-decision-file"))?;
+    if bytes.len() > 1_048_576 {
+        return Err(Failure::new(37, "invalid-decision-file"));
+    }
+    let file: merge::decisions::DecisionFile =
+        serde_json::from_slice(&bytes).map_err(|_| Failure::new(37, "invalid-decision-file"))?;
+    file.digest().map_err(Failure::native)?;
+    Ok(Some(file))
 }
