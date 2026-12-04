@@ -13,6 +13,7 @@ const HYBRID_RULE: &str = "hybrid-ranked-terms/v1";
 /// rank + subject + identifier + term-coverage rule as fused results, so a
 /// lexical hit is never compared with the cosine floor (aegis-k4uz).
 const KEYWORD_RULE: &str = "keyword-ranked-terms/v1";
+const PARALLEL_RULE: &str = "parallel-ranked-evidence/v1";
 const HYBRID_RANK_LIMIT: u64 = 20;
 /// Long natural-language questions need corroboration, not half the sentence.
 /// Without this cap a nine-term question rejected a 0.745-similarity row that
@@ -62,10 +63,14 @@ impl Policy {
         } else {
             Vec::new()
         };
-        let rule = match response["ranking"].as_str() {
-            Some("hybrid") => Some(HYBRID_RULE),
-            Some("keyword") => Some(KEYWORD_RULE),
-            _ => None,
+        let rule = if response["shard_fusion"] == "rrf" {
+            Some(PARALLEL_RULE)
+        } else {
+            match response["ranking"].as_str() {
+                Some("hybrid") => Some(HYBRID_RULE),
+                Some("keyword") => Some(KEYWORD_RULE),
+                _ => None,
+            }
         };
         let evaluations: Vec<_> = rows
             .iter()
@@ -143,6 +148,9 @@ impl Policy {
             covered as f64 / terms.len() as f64
         };
         let reason = match similarity {
+            _ if rule == Some(PARALLEL_RULE) && !valid_parallel_evidence(row, self.floor) => {
+                "invalid_parallel_rank_or_evidence"
+            }
             _ if rule == Some(HYBRID_RULE) && !valid_fused_score(row) => {
                 "invalid_fused_rank_or_score"
             }
@@ -182,10 +190,28 @@ fn valid_keyword_score(row: &Value) -> bool {
             .is_some_and(|score| score.is_finite() && score >= 0.0)
 }
 
+fn valid_parallel_evidence(row: &Value, floor: f64) -> bool {
+    let mut evidence = row.clone();
+    evidence["score"] = row["evidence_score"].clone();
+    row["shard_rank"]
+        .as_u64()
+        .is_some_and(|rank| (1..=HYBRID_RANK_LIMIT).contains(&rank))
+        && match row["ranking_reason"].as_str() {
+            Some("keyword") => valid_keyword_score(&evidence),
+            Some("hybrid") => valid_fused_score(&evidence),
+            Some("literal_substring") => {
+                row["evidence_mode"] == "lexical" && row.get("similarity").is_none()
+            }
+            _ => row["similarity"]
+                .as_f64()
+                .is_some_and(|s| s.is_finite() && (floor..=1.0).contains(&s)),
+        }
+}
+
 /// Shared admission validation for projection and logical outcome accounting.
 pub(crate) fn valid_admitted_row(context: &Value, row: &Value) -> bool {
     if context.get("admission").is_some() {
-        let Some(rule) = [HYBRID_RULE, KEYWORD_RULE]
+        let Some(rule) = [HYBRID_RULE, KEYWORD_RULE, PARALLEL_RULE]
             .into_iter()
             .find(|rule| context["admission"] == *rule)
         else {
@@ -209,7 +235,10 @@ pub(crate) fn valid_admitted_row(context: &Value, row: &Value) -> bool {
         };
         return !terms.is_empty()
             && Policy {
-                floor: DEFAULT_FLOOR,
+                floor: context["similarity_floor"]
+                    .as_f64()
+                    .unwrap_or(DEFAULT_FLOOR)
+                    .max(DEFAULT_FLOOR),
             }
             .evaluate(row, &terms, &ids, Some(rule))
             .reason

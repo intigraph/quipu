@@ -17,6 +17,7 @@ pub use graph_sets::GraphSetsConfig;
 pub(crate) mod ingest_pilot;
 pub use ingest_pilot::{IngestPilotConfig, PilotReadsConfig};
 mod query_capture;
+mod search_defaults;
 mod vector_backend;
 pub use attachments::{
     AttachmentConfig, describe_attachments, open_with_configured_attachments, resolve_attachments,
@@ -186,6 +187,12 @@ pub struct SearchConfig {
     /// Graph IRIs excluded from search, including explicit selections.
     /// This is retrieval policy, not a read authorization boundary.
     pub exclude_graphs: Vec<String>,
+    /// Fan out ordinary file-backed SQLite search across graph readers.
+    pub parallel: bool,
+    /// Shared per-shard wall-clock ceiling, including queueing (default 750 ms).
+    pub shard_timeout_ms: u64,
+    /// Maximum concurrent graph readers per search handle (default 16).
+    pub max_search_shards: usize,
 }
 
 // Preserve the distinction between an omitted default and an operator opt-in.
@@ -232,37 +239,12 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             named_graphs,
             default_graph_scope,
             default_graphs,
-            exclude_graphs
+            exclude_graphs,
+            parallel,
+            shard_timeout_ms,
+            max_search_shards
         );
         Ok(config)
-    }
-}
-
-impl Default for SearchConfig {
-    fn default() -> Self {
-        Self {
-            default_limit: 10,
-            max_limit: 1000,
-            oversample_factor: DEFAULT_OVERSAMPLE_FACTOR,
-            max_sparql_rows: 10_000,
-            query_timeout_ms: 30_000,
-            request_timeout_ms: 0,
-            episode_request_timeout_ms: 0,
-            max_join_rows: 1_000_000,
-            anchored: false,
-            keyword: true,
-            keyword_explicit: false,
-            structured: false,
-            hybrid: true,
-            mode: "auto".into(),
-            alpha: 0.5,
-            fusion: "rrf".into(),
-            rrf_k: 60.0,
-            named_graphs: true,
-            default_graph_scope: None,
-            default_graphs: Vec::new(),
-            exclude_graphs: Vec::new(),
-        }
     }
 }
 

@@ -838,7 +838,7 @@ Search defaults to semantic when an embedding provider or query embedding is ava
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `all_graphs` | boolean | no | Search ROOT and all registered named graphs, excluding metadata and configured search.exclude_graphs. New stores default to ALL; existing stores retain ROOT until explicitly broadened. Configuration overrides the stored default. |
+| `all_graphs` | boolean | no | Search ROOT and all registered named graphs, excluding metadata, inferred companions and configured search.exclude_graphs. Omitted scope retains the stored default independently of parallel execution. Explicit configuration overrides it. |
 | `alpha` | number | no | Semantic weight. Hybrid alpha=1 preserves semantic results exactly, alpha=0 returns keyword results. |
 | `anchor` | string | no | Root the search on ONE entity (IRI, CURIE or exact label; ambiguity is refused, never guessed) and rank by hop distance from it. Requires [quipu.search] anchored = true on the server. |
 | `anchor_mode` | string: `decay`, `sort`, `filter` | no | decay (default): score x decay^hops; sort: hops first; filter: only reachable results. |
@@ -850,7 +850,7 @@ Search defaults to semantic when an embedding provider or query embedding is ava
 | `explain` | boolean | no | Return score components, matched lexical fields, applied filters and highlighted snippets; anchored search also returns a shortest path. |
 | `filters` | object | no | Equivalent strict AST: {term:string}, {not:expr}, {and:[expr,expr]}, {or:[expr,expr]}. Mutually exclusive with structured_query. |
 | `fusion` | string: `weighted`, `rrf` | no | Min-max score blend or weighted reciprocal rank fusion. |
-| `graph` | string | no | Search one registered graph IRI, or all. Unknown IRIs are refused. Omitted scope uses the stored default (ALL for new stores, ROOT for existing stores), unless configuration overrides it. |
+| `graph` | string | no | Search one registered graph IRI, or all. Unknown IRIs are refused. Omitted scope uses the stored default (ALL for new stores, ROOT for legacy stores); configuration overrides it regardless of parallel execution. File-backed SQLite shards run concurrently and report partial coverage on deadline. |
 | `graphs` | array | no | Search the union of these registered graph IRIs. Mutually exclusive with graph/all_graphs. |
 | `group_ids` | array | no | Optional: best-effort filter to entities from these provenance groups (episode-scoped label, NOT an isolation boundary; `/knot` facts are ungrouped and dropped from a group scope) |
 | `infer_types` | boolean | no | Keyword mode only: type scope includes subclass inference when true; defaults false (asserted full-IRI types only). Type tokens are always asserted; response marks both choices. |

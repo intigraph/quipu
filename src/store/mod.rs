@@ -231,6 +231,8 @@ pub struct Store {
     /// these from `[quipu.search]` at startup so callers can't request
     /// unbounded result sets (hq-gkd).
     pub(crate) search_config: SearchConfig,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) search_readers: std::cell::RefCell<crate::search_parallel::Readers>,
     pub(crate) created_fact_schema: bool,
     pub(crate) labels_config: crate::config::LabelsConfig,
     pub(crate) import_policy_config: crate::config::ImportPolicyConfig,
