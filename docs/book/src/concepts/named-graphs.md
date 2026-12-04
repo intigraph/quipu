@@ -74,10 +74,11 @@ exports one named graph's facts instead of ROOT.
 
 ### Search has a broader default than SPARQL
 
-On a new store, `POST /search` and `quipu_search` default to ROOT plus registered
-named graphs. Existing stores retain ROOT until explicitly broadened with
-`[quipu.search] default_graph_scope = "all"`. When that setting is omitted, the
-store persists its default; read-only legacy stores use ROOT without migration.
+New stores' `POST /search` and `quipu_search` default to ROOT plus registered
+named graphs. Legacy stores retain their persisted ROOT default regardless of
+`parallel`. Broaden retrieval explicitly with
+`[quipu.search] default_graph_scope = "all"` or `default_graphs`; `parallel` controls
+execution only.
 Coverage reports the effective default and its source. This policy is local to
 the receiving store: importing a share does not replace it with the sender's
 choice. A whole-file backup retains the store's policy.
