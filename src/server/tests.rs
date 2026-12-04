@@ -12,6 +12,8 @@ mod acquisition_tests;
 
 #[path = "episode_two_phase_tests.rs"]
 mod episode_two_phase_tests;
+#[path = "freeze_pool_tests.rs"]
+mod freeze_pool_tests;
 #[path = "import_two_phase_tests.rs"]
 mod import_two_phase_tests;
 #[path = "point_read_tests.rs"]

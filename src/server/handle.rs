@@ -156,6 +156,19 @@ impl ReadPool {
     pub(crate) fn ordinary_len(&self) -> usize {
         self.len() - usize::from(self.point_reserve)
     }
+
+    /// Drain readers before changing attachments. Hold these through reader
+    /// reconciliation. Lock order is pool order, then writer.
+    pub(crate) fn lock_topology(
+        &self,
+        enabled: bool,
+    ) -> Vec<parking_lot::FairMutexGuard<'_, quipu::Store>> {
+        self.conns
+            .iter()
+            .filter(|_| enabled)
+            .map(FairMutex::lock)
+            .collect()
+    }
 }
 
 impl StoreHandle {
@@ -365,7 +378,7 @@ impl StoreHandle {
                 % readers.len();
             readers[i].lock()
         };
-        Self::sync_reader(guard)
+        self.sync_reader(guard)
     }
 
     /// The reserved connection is never borrowed by ordinary readers. Keeping
@@ -373,29 +386,26 @@ impl StoreHandle {
     /// recreating the expensive backlog in front of a point request.
     pub(crate) fn point_read(&self) -> parking_lot::FairMutexGuard<'_, quipu::Store> {
         if self.readers.point_reserve {
-            Self::sync_reader(self.readers.conns[0].lock())
+            self.sync_reader(self.readers.conns[0].lock())
         } else {
             self.read()
         }
     }
 
-    fn sync_reader(
-        mut guard: parking_lot::FairMutexGuard<'_, quipu::Store>,
-    ) -> parking_lot::FairMutexGuard<'_, quipu::Store> {
-        // Deep freeze: a pooled reader opened before a freeze has no pack
-        // attached, and its `facts_source` is plain "facts" — a query over
-        // the frozen graph would silently read zero rows. Sync against the
-        // frozen-pack registry on every acquisition (one indexed SELECT when
-        // nothing changed). A failed sync is reported on stderr and the read
-        // proceeds against main only — the archive graphs then read as
-        // absent from THIS request, which the frozen registry rows at least
-        // make diagnosable, and refusing every read for one bad pack file
-        // would take the whole store down with it.
+    fn sync_reader<'a>(
+        &'a self,
+        mut guard: parking_lot::FairMutexGuard<'a, quipu::Store>,
+    ) -> parking_lot::FairMutexGuard<'a, quipu::Store> {
+        // A failed sync cannot serve an incomplete composition. Release the
+        // pool guard BEFORE waiting for the composed writer, preserving the
+        // topology transition's pool-then-writer lock order.
         if let Err(e) = guard.sync_frozen_attachments() {
             eprintln!(
                 "{} read-pool frozen-pack sync failed: {e}",
                 quipu::time::now_iso()
             );
+            drop(guard);
+            return self.writer.lock();
         }
         guard
     }

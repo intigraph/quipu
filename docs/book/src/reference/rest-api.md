@@ -2096,6 +2096,13 @@ The deep-freeze surface — same inputs and outputs as the `quipu_graph_freeze`
 a read-only archive pack (kept addressable and composable at query time);
 thaw restores it. Both are write endpoints and honor bearer auth.
 
+Runtime freeze and thaw drain active pooled reads, then update the writer and
+every pooled connection before releasing readers. The reserved point reader
+participates in the same transition. Queries therefore retain their graph rows
+across relocation without a server restart. If a reader cannot synchronize its
+archive attachments, that request falls back to the composed writer connection
+instead of returning a successful empty result from an incomplete view.
+
 ```bash
 curl -s localhost:3030/graph/freeze -X POST -H "Content-Type: application/json" \
   -d '{"graph": "urn:app:shuttle/runs/2026-07", "timestamp": "2026-08-24T00:00:00Z"}'
