@@ -99,7 +99,26 @@ async fn freeze_pool_transition_waits_for_active_readers() {
     }
     let handle = Arc::new(handle);
     for freezing in [true, false] {
-        let reader = handle.point_read();
+        let holding = handle.clone();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let reader = holding.point_read();
+            ready_tx.send(()).unwrap();
+            release_rx
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+            quipu::tool_query(
+                &reader,
+                &json!({"query": format!(
+                    "SELECT ?s FROM <{GRAPH}> WHERE {{ ?s <urn:example:value> ?o }}"
+                )}),
+            )
+            .unwrap()
+        });
+        ready_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
         let state = handle.clone();
         let out = dir.path().to_str().unwrap().to_owned();
         let mut transition = tokio::spawn(async move {
@@ -112,14 +131,8 @@ async fn freeze_pool_transition_waits_for_active_readers() {
             }
         });
         let early = tokio::time::timeout(std::time::Duration::from_secs(2), &mut transition).await;
-        let result = quipu::tool_query(
-            &reader,
-            &json!({"query": format!(
-                "SELECT ?s FROM <{GRAPH}> WHERE {{ ?s <urn:example:value> ?o }}"
-            )}),
-        )
-        .unwrap();
-        drop(reader);
+        release_tx.send(()).unwrap();
+        let result = holder.join().unwrap();
         assert_eq!(
             result["count"], 1,
             "an acquired reader must keep its rows: {result}"
