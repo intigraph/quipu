@@ -202,6 +202,7 @@ jobs:
       - name: Self-test the guard (both directions)
         run: |
           ./scripts/test-verify-changelog.sh
+          python3 scripts/test_release_window.py
           python3 scripts/test_changelog_history.py
 
       # Main can accumulate new commits while its populated Unreleased draft

@@ -3,6 +3,10 @@
 Only release PRs edit `CHANGELOG.md`; ordinary PRs supply conventional titles.
 The existing git-cliff generator assembles entries without per-PR hand edits.
 Exact subject corrections in `cliff.toml` preserve immutable bare history.
+Git's default `Revert "<subject>"` form is accepted when the wrapped subject is
+conventional, including nested reverts. The generator classifies these as
+`revert` entries in the **Reverted** section. Reverts of nonconventional subjects
+still require an exact correction and release-note coverage.
 Versioned records under `releases/` generate `releases/BREAKING-CHANGES.md`;
 the git-cliff header preserves its link, verified by `just breaking render --check`.
 
