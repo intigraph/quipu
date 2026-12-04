@@ -288,10 +288,7 @@ fn materialized_identity_serves_live_read_only_commons() {
     let absent =
         json!({"query":"SELECT ?s WHERE { GRAPH ?g { <https://example.org/forbidden> ?p ?s } }"});
     assert_eq!(call(&seat, SEAT, "/query", &absent).1["count"], 0);
-    assert_eq!(
-        call(&commons, COMMONS, "/query", &query).1["count"],
-        1
-    );
+    assert_eq!(call(&commons, COMMONS, "/query", &query).1["count"], 1);
     let connection = rusqlite::Connection::open_with_flags(
         &commons_db,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
