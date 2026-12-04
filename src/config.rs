@@ -190,7 +190,9 @@ pub struct SearchConfig {
     pub exclude_graphs: Vec<String>,
     /// Fan out ordinary file-backed SQLite search across graph readers.
     pub parallel: bool,
-    /// Shared per-shard wall-clock ceiling, including queueing (default 750 ms).
+    /// Shared multi-shard ceiling; 0 (default) uses 80% of the remaining
+    /// request budget, or 30 seconds without a request deadline.
+    /// Single-shard scopes use only the overall request budget.
     pub shard_timeout_ms: u64,
     /// Maximum concurrent graph readers per search handle (default 16).
     pub max_search_shards: usize,

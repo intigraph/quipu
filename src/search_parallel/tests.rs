@@ -463,3 +463,89 @@ fn allocated_writable_shard_hybrid_reads_new_terms_and_vectors_without_restart()
         );
     }
 }
+
+#[test]
+fn regression_single_root_waits_past_shard_budget_on_real_search_path() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (_dir, mut store) = fixture();
+    search(&store); // Also delay the independent ROOT reader used by the old path.
+    for ((_, graph), reader) in store.search_readers.borrow().iter() {
+        if graph == ROOT {
+            let once = AtomicBool::new(false);
+            reader
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .conn
+                .progress_handler(
+                    1,
+                    Some(move || {
+                        if !once.swap(true, Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(40));
+                        }
+                        false
+                    }),
+                )
+                .unwrap();
+        }
+    }
+    store.search_config_mut().shard_timeout_ms = 5;
+    let delayed = Arc::new(AtomicBool::new(false));
+    let observed = delayed.clone();
+    // Deterministic proxy for large-store reader/search work: delay the real
+    // SQLite path once instead of relying on machine-dependent fixture timing.
+    store
+        .conn
+        .progress_handler(
+            1,
+            Some(move || {
+                if !observed.swap(true, Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+                false
+            }),
+        )
+        .unwrap();
+    let _budget =
+        crate::time::set_request_deadline(Some(crate::time::Deadline::after_millis(2000)));
+    let started = std::time::Instant::now();
+    let out = crate::tool_search(
+        &store,
+        &json!({
+            "mode":"keyword", "query":"dinosaur names", "graph":ROOT
+        }),
+    )
+    .unwrap();
+    assert!(delayed.load(Ordering::SeqCst));
+    assert!(started.elapsed() >= Duration::from_millis(40));
+    assert_eq!(out["count"], 1, "{out}");
+    assert_eq!(out["search_scope"]["partial"], false);
+    assert_eq!(out["search_scope"]["shards"][0]["status"], "complete");
+    assert!(out["results"][0]["provenance"].is_array());
+}
+
+#[test]
+fn regression_all_slow_shards_return_explicit_timeout_instead_of_empty_success() {
+    let (_dir, mut store) = fixture();
+    store.search_config_mut().shard_timeout_ms = 5;
+    let error = run(
+        &store,
+        &json!({"mode":"keyword","query":"dinosaur names"}),
+        |reader, input| {
+            std::thread::sleep(Duration::from_millis(40));
+            crate::tool_search(reader, input)
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(error, Error::RequestTimeout { .. }), "{error}");
+}
+
+#[test]
+fn automatic_shard_budget_tracks_request_budget() {
+    assert_eq!(crate::SearchConfig::default().shard_timeout_ms, 0);
+    assert_eq!(shard_budget(0, Some(10_000)), 8_000);
+    assert_eq!(shard_budget(0, None), 30_000);
+    assert_eq!(shard_budget(750, Some(10_000)), 750);
+    assert_eq!(shard_budget(750, Some(100)), 100);
+}
