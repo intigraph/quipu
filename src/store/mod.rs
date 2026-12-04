@@ -259,6 +259,9 @@ pub struct Store {
     /// memoized against `PRAGMA schema_version` (aegis-ek4): a correlated
     /// named-graph leaf asks once per outer row.
     pub(crate) current_g_index: std::cell::Cell<Option<(i64, bool)>>,
+    /// Stable prefix bindings memoized against the append-only `shapes`
+    /// history; see [`crate::compact::PrefixMap::from_store`].
+    pub(crate) prefix_cache: std::cell::RefCell<Option<crate::compact::PrefixCache>>,
     /// OWL write-time constraint policy (aegis-bmqup).
     pub(crate) owl_config: OwlConfig,
     /// Ontology built from the stored ontologies, cached because the write gate
