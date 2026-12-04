@@ -420,3 +420,57 @@ async fn http_search_reports_live_backends_without_notice() {
     );
     assert!(retrieval["backends"].get("notice").is_none(), "{out}");
 }
+
+#[tokio::test]
+async fn default_http_search_admits_a_lexical_only_match_with_a_provider() {
+    use quipu::KnowledgeVectorStore as _;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hybrid.db");
+    let path = db.to_str().unwrap();
+    let mut store = Store::open(path).unwrap();
+    super::super::base::apply_search(&mut store, &quipu::SearchConfig::default());
+    quipu::ingest_rdf(
+        &mut store,
+        br#"<https://example.org/lexical> <http://www.w3.org/2000/01/rdf-schema#label> "Clockwork orchid" .
+            <https://example.org/vector> <http://www.w3.org/2000/01/rdf-schema#label> "Distant topic" ."#.as_slice(),
+        oxrdfio::RdfFormat::Turtle,
+        None,
+        "2026-01-01T00:00:00Z",
+        None,
+        None,
+    ).unwrap();
+    let entity = store.lookup("https://example.org/vector").unwrap().unwrap();
+    store
+        .embed_entity(entity, "Distant topic", &[1., 0.], "2026-01-01T00:00:00Z")
+        .unwrap();
+    store.set_embedding_provider(Arc::new(FixedEmbed));
+    let readers = super::super::ReadPool::open(path, &store, 1);
+    let shared = Arc::new(super::super::StoreHandle::serving(
+        store,
+        readers,
+        path,
+        Default::default(),
+    ));
+    let search = |body| super::super::tools::search(State(shared.clone()), axum::Json(body));
+    let semantic = search(json!({"query":"Clockwork orchid","mode":"semantic"}))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(semantic["context"]["outcome"], "NO CONTEXT");
+    let automatic = search(json!({"query":"Clockwork orchid","verbose":true}))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(automatic["ranking"], "hybrid");
+    assert_eq!(automatic["retrieval"]["mode"], "hybrid");
+    assert_eq!(automatic["context"]["outcome"], "CONTEXT");
+    assert!(
+        automatic["context_results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(
+                |row| row["entity"] == "https://example.org/lexical" && row["similarity"].is_null()
+            )
+    );
+}
