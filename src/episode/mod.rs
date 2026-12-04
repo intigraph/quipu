@@ -32,9 +32,10 @@ mod near_duplicate_tests;
 mod properties;
 #[cfg(feature = "shacl")]
 mod refusals;
+#[cfg(all(test, feature = "shacl"))]
+mod scaling_tests;
 mod validation;
 mod write;
-
 pub use commit::ingest_episode_resolved;
 
 /// Wire capability required before a client sends explicit node/class addresses.
