@@ -44,7 +44,10 @@ def main():
     bare = []
     for row in git("log", "--no-merges", "--format=%H%x09%s", window).splitlines():
         sha, subject = row.split("\t", 1)
-        if not prefix.match(subject):
+        inner = subject
+        while inner.startswith('Revert "') and inner.endswith('"'):
+            inner = inner[len('Revert "'):-1]
+        if not prefix.match(inner):
             bare.append((sha[:7], subject))
     missing = [(sha, subject) for sha, subject in bare if sha not in documented]
     if missing:

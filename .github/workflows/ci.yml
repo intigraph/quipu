@@ -972,6 +972,7 @@ jobs:
       - name: Prove the changelog guard, pre-cut gate and freshness check
         run: |
           ./scripts/test-verify-changelog.sh
+          python3 scripts/test_release_window.py
           python3 scripts/test_changelog_history.py
       - name: Prove changelog-check scope (release-plz PRs only; still fails a bad one)
         run: python3 scripts/test_changelog_check_scope.py
