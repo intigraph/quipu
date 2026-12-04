@@ -12,19 +12,75 @@ use crate::store::Store;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrefixMap(BTreeMap<String, String>);
 
+/// [`PrefixMap::from_store`]'s memo: the bindings and the committed shape
+/// history they were replayed from.
+#[derive(Debug, Clone)]
+pub struct PrefixCache {
+    count: i64,
+    max_rowid: i64,
+    prefixes: PrefixMap,
+}
+
 impl PrefixMap {
     /// Replay retained shape history in load order. Both prefix names and
     /// namespaces are first-established: later sets may only add new bindings.
     /// Closed versions participate so reloads, removals and restarts do not
     /// silently rename previously published terms.
+    ///
+    /// Result surfaces call this on every response, so the replay is memoized
+    /// on the store. `shapes` is append-only (a load closes the prior row and
+    /// inserts a new one; a removal only closes), so the committed history is
+    /// identified by its row count and highest rowid. An unchanged history
+    /// costs one aggregate read; appended rows are replayed incrementally,
+    /// which is exact because bindings are first-established in rowid order.
+    /// Anything else (fewer rows, or a gap below the cached high-water mark)
+    /// replays the whole history. The memo is only stored outside an open
+    /// transaction, so it never records rows a rollback could discard.
     pub fn from_store(store: &Store) -> Result<Self> {
+        let (count, max_rowid): (i64, i64) = store.conn.query_row(
+            "SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM shapes",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let cached = store.prefix_cache.borrow().clone();
+        let (mut prefixes, after, replayed_base) = match cached {
+            Some(cache) if cache.count == count && cache.max_rowid == max_rowid => {
+                return Ok(cache.prefixes);
+            }
+            Some(cache) if count > cache.count && max_rowid > cache.max_rowid => {
+                (cache.prefixes, cache.max_rowid, cache.count)
+            }
+            _ => (Self::default(), 0, 0),
+        };
+        let replayed = prefixes.replay_after(store, after)?;
+        if after > 0 && replayed_base + replayed != count {
+            // A row below the high-water mark changed; start over.
+            prefixes = Self::default();
+            prefixes.replay_after(store, 0)?;
+        }
+        if store.conn.is_autocommit() {
+            *store.prefix_cache.borrow_mut() = Some(PrefixCache {
+                count,
+                max_rowid,
+                prefixes: prefixes.clone(),
+            });
+        }
+        Ok(prefixes)
+    }
+
+    /// Apply the declarations of every shape row after `rowid`, in load
+    /// order, returning how many rows were read.
+    fn replay_after(&mut self, store: &Store, rowid: i64) -> Result<i64> {
         let mut statement = store
             .conn
-            .prepare("SELECT turtle FROM shapes ORDER BY rowid")?;
-        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
-        let mut prefixes = Self::default();
+            .prepare("SELECT turtle FROM shapes WHERE rowid > ?1 ORDER BY rowid")?;
+        let rows = statement.query_map([rowid], |row| row.get::<_, String>(0))?;
+        let mut read = 0;
         for row in rows {
             let turtle = row?;
+            read += 1;
+            #[cfg(test)]
+            REPLAYED_ROWS.with(|n| n.set(n.get() + 1));
             let mut parser = oxttl::TurtleParser::new().for_slice(turtle.as_bytes());
             // Only actual Turtle declarations count; comments and SHACL's
             // embedded SPARQL literals are deliberately opaque to this parser.
@@ -36,14 +92,13 @@ impl PrefixMap {
             // established together, independent of the parser's map order.
             declarations.sort_by_key(|(prefix, _)| (prefix.len(), *prefix));
             for (prefix, namespace) in declarations {
-                if !prefixes.0.contains_key(prefix)
-                    && !prefixes.0.values().any(|bound| bound == namespace)
+                if !self.0.contains_key(prefix) && !self.0.values().any(|bound| bound == namespace)
                 {
-                    prefixes.0.insert(prefix.into(), namespace.into());
+                    self.0.insert(prefix.into(), namespace.into());
                 }
             }
         }
-        Ok(prefixes)
+        Ok(read)
     }
 
     /// Compact an IRI when a loaded prefix matches; unknown namespaces stay full.
@@ -82,6 +137,12 @@ impl PrefixMap {
             .and_then(|(prefix, local)| self.0.get(prefix).map(|ns| format!("{ns}{local}")))
             .unwrap_or_else(|| value.to_string())
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Shape rows parsed by [`PrefixMap::replay_after`] on this thread.
+    static REPLAYED_ROWS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 fn is_safe_local(local: &str) -> bool {
