@@ -13,7 +13,9 @@ use serde::Deserialize;
 mod attachments;
 mod federation;
 mod graph_sets;
+mod graph_stores;
 pub use graph_sets::GraphSetsConfig;
+pub use graph_stores::GraphStoreConfig;
 pub(crate) mod ingest_pilot;
 pub use ingest_pilot::{IngestPilotConfig, PilotReadsConfig};
 mod query_capture;
@@ -635,6 +637,9 @@ pub struct QuipuConfig {
     /// to any query's result.
     pub attachments: Vec<AttachmentConfig>,
 
+    /// Separate owners mounted read-only with `[[quipu.graph_stores]]`.
+    pub graph_stores: Vec<GraphStoreConfig>,
+
     /// `[quipu.ingest_pilot]` (aegis-4qv): one enrolled per-graph owner.
     /// None (default) is byte-identical startup; see [`IngestPilotConfig`].
     pub ingest_pilot: Option<IngestPilotConfig>,
@@ -706,6 +711,7 @@ impl Default for QuipuConfig {
             events: EventsConfig::default(),
             import_policy: ImportPolicyConfig::default(),
             attachments: Vec::new(),
+            graph_stores: Vec::new(),
             ingest_pilot: None,
             graph_sets: None,
             current_projections: Vec::new(),

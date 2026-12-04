@@ -12,6 +12,10 @@ use oxigraph::model::{GraphName, Quad};
 use super::{Attribution, update_gates, update_observe::UpdateTimes};
 use crate::base::AppError;
 
+#[cfg(test)]
+#[path = "graph_store_mounts_tests.rs"]
+mod graph_store_mounts_tests;
+
 /// Per-graph datums, ROOT first, and the `(graph, tx)` each batch committed as.
 pub(crate) type Committed = (Vec<(i64, Vec<quipu::store::Datum>)>, Vec<(i64, i64)>);
 

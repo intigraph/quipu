@@ -40,6 +40,7 @@ impl Store {
     /// import. Committed graphs are self-rooted (`parent_branch` NULL), like
     /// ROOT and the label meta-graph.
     pub fn graph_create(&self, graph_iri: &str) -> Result<i64> {
+        self.assert_graph_store_writable(graph_iri)?;
         let g = self.intern(graph_iri)?;
         if self.committed_graph_registered(g)? {
             return Ok(g);

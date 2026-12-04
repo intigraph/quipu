@@ -70,7 +70,7 @@ impl GraphScope {
             ids.extend(store.all_named_graph_ids()?);
         } else if default_list {
             ids = Self::configured_default(store)?.0;
-            if ids.is_empty() {
+            if ids.is_empty() && store.graph_stores.is_empty() {
                 return Err(Error::InvalidValue(
                     "no search.default_graphs entry is a registered graph; search refuses rather than searching ROOT".into(),
                 ));
@@ -112,6 +112,11 @@ impl GraphScope {
                 .into_iter()
                 .flatten()
                 .collect();
+        }
+        if !selected {
+            for owner in &store.graph_stores {
+                ids.extend(Self::registered_ids(store, &owner.graph)?);
+            }
         }
         ids.sort_unstable();
         ids.dedup();

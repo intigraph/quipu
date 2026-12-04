@@ -192,7 +192,9 @@ pub(crate) fn run(
                         coverage.push(complete);
                         responses.insert(index, (shard, response));
                     }
-                    Err(error @ Error::InvalidValue(_)) => {
+                    Err(error @ Error::InvalidValue(_))
+                        if !store.graph_stores.iter().any(|s| s.alias == shard.source) =>
+                    {
                         validation_error = Some(error);
                     }
                     Err(error) => {

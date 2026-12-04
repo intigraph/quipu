@@ -26,6 +26,7 @@ pub mod graph_owner;
 /// Pilot write router over the catalog, legacy writer and owners.
 #[cfg(unix)]
 pub mod graph_router;
+mod graph_store_mounts;
 /// Durable, native receiver completion evidence; no replay API.
 pub mod knot_completion;
 pub mod member_boundary;
@@ -418,6 +419,8 @@ pub struct Store {
     /// [`read_model::AFFORDABILITY_COUNT_TTL`].
     pub(crate) affordability_counts:
         std::cell::RefCell<std::collections::HashMap<i64, (crate::time::Stopwatch, usize)>>,
+    /// Explicit graph-store owners for write refusal and default search.
+    pub(crate) graph_stores: Vec<crate::config::GraphStoreConfig>,
     /// Graph ids the attachments contribute, as registered in `main.graphs`
     /// (aegis-xacr). Recomputed wherever `facts_source` is, so the two cannot
     /// disagree. Empty on an unattached store.
