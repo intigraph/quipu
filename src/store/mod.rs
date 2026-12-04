@@ -133,6 +133,8 @@ mod mapping_writes;
 mod migrate;
 mod named_graphs;
 mod open;
+mod read_composed;
+mod term_space;
 pub(crate) use open::open_file_immutable;
 mod graph_creation;
 mod graph_creators;

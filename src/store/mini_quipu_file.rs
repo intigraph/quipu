@@ -127,11 +127,25 @@ impl Fresh {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn open(&mut self) -> Result<Store> {
-        self.open_after_create(|| {})
+        self.open_in_space(0)
     }
 
+    pub(super) fn open_in_space(&mut self, space: i64) -> Result<Store> {
+        self.open_after_create_in_space(space, || {})
+    }
+
+    #[cfg(test)]
     fn open_after_create(&mut self, after_create: impl FnOnce()) -> Result<Store> {
+        self.open_after_create_in_space(0, after_create)
+    }
+
+    fn open_after_create_in_space(
+        &mut self,
+        space: i64,
+        after_create: impl FnOnce(),
+    ) -> Result<Store> {
         self.check_root()?;
         let name = self.path.file_name().ok_or_else(denied)?;
         let fd = rustix::fs::openat(
@@ -165,7 +179,7 @@ impl Fresh {
         )?;
         self.check_file()?;
         super::read::mounted_file_unchanged(&conn)?;
-        Store::init(conn)
+        Store::init_fresh_in_space(conn, space)
     }
 
     pub(super) fn cleanup(&self) -> Result<()> {

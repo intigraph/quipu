@@ -1,5 +1,39 @@
 //! Explicit local disk-store ownership operations; never invoked on ordinary open.
 pub fn run(args: &[String], destination: &str) {
+    if args.get(2).map(String::as_str) == Some("init") {
+        let space = crate::cli::flag_value(args, "--space");
+        let home = crate::cli::flag_value(args, "--home");
+        let result = (|| -> quipu::Result<quipu::Store> {
+            if space.is_some() && home.is_some() {
+                return Err(quipu::Error::Store("choose --space or --home".into()));
+            }
+            let space = match (space, home) {
+                (Some(value), _) => value
+                    .parse::<i64>()
+                    .map_err(|_| quipu::Error::Store("invalid term space".into()))?,
+                (_, Some(home)) => {
+                    // A typo must not create a new allocation domain.
+                    if !std::path::Path::new(home).is_file() {
+                        return Err(quipu::Error::Store("home store does not exist".into()));
+                    }
+                    quipu::Store::open(home)?.allocate_term_space(destination)?
+                }
+                _ => 0,
+            };
+            quipu::Store::create_in_space(destination, space)
+        })();
+        match result {
+            Ok(store) => println!(
+                "{}",
+                serde_json::json!({"space":store.local_term_space().unwrap(), "store_id":store.store_id().unwrap()})
+            ),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.get(2).map(String::as_str) == Some("status") {
         match quipu::Store::open_read_only(destination).and_then(|s| s.ownership_state()) {
             Ok(state) => println!("{}", serde_json::json!({"ownership":state})),

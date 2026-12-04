@@ -85,6 +85,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("store", "Inspect native ownership, or explicitly adopt or restore a disk store"),
     ("databook export", "Write one graph, current or as of a past point, as a DataBook"),
     ("databook import", "Load a DataBook's graph blocks in one write; never runs its queries"),
+    ("store init", "Create a writable store in an explicit or home-allocated term space"),
     ("store status", "Report inactive or enforced native store ownership without adopting"),
     ("store adopt", "Bind an existing native store to this host and path with a fresh epoch"),
     ("store restore", "Restore a SQLite snapshot to a new path and explicitly adopt it"),

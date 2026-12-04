@@ -18,6 +18,10 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         };
     }
     match (path, name) {
+        ("store init", "space") => Some("Term space for this new writable store (default 0)"),
+        ("store init", "home") => {
+            Some("Existing home database that reserves the next free term space")
+        }
         ("fluent append" | "fluent current", "server") => {
             Some("HTTP(S) server origin without credentials, query or path")
         }
