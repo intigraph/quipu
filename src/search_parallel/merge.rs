@@ -19,6 +19,26 @@ pub(super) fn responses(
         .unwrap_or(store.search_config().rrf_k);
     let mut hits: BTreeMap<String, Hit> = BTreeMap::new();
     let mut rankings = std::collections::BTreeSet::new();
+    // Only promote metadata shared by every responding shard. Per-shard
+    // retrieval details remain available even when the merged modes differ.
+    let common = |key: &str| {
+        responses.first().and_then(|(_, first)| {
+            first
+                .get(key)
+                .filter(|value| {
+                    responses
+                        .iter()
+                        .all(|(_, response)| response.get(key) == Some(*value))
+                })
+                .cloned()
+        })
+    };
+    let mode_reason = common("mode_reason");
+    let search_mode = common("search_mode");
+    let lexical = !responses.is_empty()
+        && responses
+            .iter()
+            .all(|(_, response)| response["retrieval"]["mode"] == "lexical");
     for (shard, response) in responses {
         rankings.insert(
             response["ranking"]
@@ -109,13 +129,26 @@ pub(super) fn responses(
     // semantic-only search still requires raw cosine, never the new RRF score.
     let ranking = if rankings.iter().all(|r| r == "keyword") && !rankings.is_empty() {
         "keyword"
+    } else if rankings.contains("lexical")
+        && rankings.iter().all(|r| r == "lexical" || r == "keyword")
+    {
+        "lexical"
     } else if rankings.contains("hybrid") {
         "hybrid"
     } else {
         "semantic"
     };
-    Ok(
-        json!({"results":rows,"count":rows.len(),"scoped":true,"ranking":ranking,
-        "shard_fusion":"rrf","rrf_k":k,"normalization":"per-shard-min-max-tiebreak"}),
-    )
+    let mut response = json!({"results":rows,"count":rows.len(),"scoped":true,"ranking":ranking,
+        "shard_fusion":"rrf","rrf_k":k,"normalization":"per-shard-min-max-tiebreak"});
+    if let Some(reason) = mode_reason {
+        response["mode_reason"] = reason;
+    }
+    if let Some(mode) = search_mode {
+        response["search_mode"] = mode;
+    }
+    if lexical {
+        response["retrieval"] = json!({"contract":"quipu-lexical-results/v1",
+            "mode":"lexical","status":"degraded","reason":"literal_matching_not_semantic"});
+    }
+    Ok(response)
 }

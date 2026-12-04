@@ -166,6 +166,7 @@ pub(crate) fn run(
     drop(readers);
     drop(tx);
     let mut responses = BTreeMap::new();
+    let mut validation_error = None;
     while !pending.is_empty() {
         match rx.recv_timeout(Duration::from_millis(deadline.remaining_millis())) {
             Ok((index, result)) => {
@@ -177,6 +178,9 @@ pub(crate) fn run(
                         complete["as_of_tx"] = response["search_scope"]["as_of_tx"].clone();
                         coverage.push(complete);
                         responses.insert(index, (shard, response));
+                    }
+                    Err(error @ Error::InvalidValue(_)) => {
+                        validation_error = Some(error);
                     }
                     Err(error) => {
                         let state = if deadline.passed() {
@@ -191,6 +195,9 @@ pub(crate) fn run(
             Err(_) => break,
         }
     }
+    if let Some(error) = validation_error {
+        return Err(error);
+    }
     coverage.extend(pending.values().map(|s| status(s, "timeout", None)));
     coverage.sort_by(|a, b| a["graph"].as_str().cmp(&b["graph"].as_str()));
     let partial = coverage.iter().any(|s| s["status"] != "complete");
@@ -200,7 +207,12 @@ pub(crate) fn run(
     response["search_scope"]["shards"] = json!(coverage);
     response["search_scope"]["partial"] = json!(partial);
     response["search_scope"]["shard_timeout_ms"] = json!(ms);
-    response["retrieval"] = json!({"mode":"parallel", "status":if partial {"partial"} else {"ok"}});
+    if response.get("retrieval").is_none() {
+        response["retrieval"] = json!({"mode":"parallel", "status":"ok"});
+    }
+    if partial {
+        response["retrieval"]["status"] = json!("partial");
+    }
     Ok(Some(response))
 }
 
@@ -262,11 +274,11 @@ fn embed_once(store: &Store, input: &mut Value) -> Result<()> {
 
 fn prepare_automatic(reader: &Store, input: &mut Value) -> Result<()> {
     let config = reader.search_config();
+    // Leave text-only automatic requests implicit so the single-shard path
+    // retains its fallback reason, lexical contract and readiness checks.
     let keyword_ready = config.keyword && reader.lexical_progress()?.is_some_and(|p| p.complete);
     if keyword_ready && config.hybrid && input.get("embedding").is_some() {
         input["mode"] = json!("hybrid");
-    } else if keyword_ready && input.get("embedding").is_none() {
-        input["mode"] = json!("keyword");
     } else if input[crate::SERVER_DERIVED_EMBEDDING] == true
         && reader.vector_store().vector_count()? == 0
     {

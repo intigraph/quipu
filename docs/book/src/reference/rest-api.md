@@ -1721,6 +1721,12 @@ than a global 408. Missing results under partial coverage do not establish
 absence. Admission and embedding work before shard execution still obey the
 server request budget. A subsequent request never queues behind an unfinished
 worker on the same shard reader; it reports `busy` instead.
+Invalid request values still return a validation error, rather than a successful
+partial response containing only failed shards. Automatic keyword fallback
+retains `search_mode` and `mode_reason = "no_embedding_provider"` when shared by
+all responding shards. Lexical-only responses retain their lexical retrieval
+contract and degraded status; unindexed literal fallback uses `ranking = "lexical"`.
+Per-shard retrieval details remain in coverage and hit provenance.
 
 Within each shard, existing keyword, semantic and hybrid ranking applies.
 Automatic text search uses hybrid fusion when that shard has a ready keyword

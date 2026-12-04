@@ -318,3 +318,89 @@ fn four_graph_hybrid_timing_probe() {
         );
     }
 }
+
+#[test]
+fn automatic_keyword_fanout_preserves_fallback_reason() {
+    let (_dir, store) = fixture();
+    let out = crate::tool_search(&store, &json!({"query":"dinosaur names"})).unwrap();
+    assert_eq!(out["ranking"], "keyword");
+    assert_eq!(out["search_mode"], "keyword");
+    assert_eq!(out["mode_reason"], "no_embedding_provider");
+    assert_eq!(out["retrieval"]["mode"], "lexical");
+    assert_eq!(out["retrieval"]["status"], "degraded");
+    assert_eq!(out["search_scope"]["partial"], false);
+    assert!(
+        out["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r.get("similarity").is_none())
+    );
+}
+
+#[test]
+fn unindexed_fanout_reports_lexical_evidence_and_contract() {
+    let (_dir, mut store) = fixture();
+    store.search_config_mut().keyword = false;
+    let out = crate::tool_search(&store, &json!({"query":"dinosaur names"})).unwrap();
+    assert_eq!(out["ranking"], "lexical");
+    assert_eq!(out["retrieval"]["contract"], "quipu-lexical-results/v1");
+    assert_eq!(out["retrieval"]["status"], "degraded");
+    assert!(out["count"].as_u64().unwrap() > 0);
+    assert!(
+        out["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r.get("similarity").is_none())
+    );
+}
+
+#[test]
+fn explicit_validation_errors_are_not_partial_successes() {
+    let (_dir, store) = fixture();
+    for (input, message) in [
+        (
+            json!({"mode":"semantic","query":"dinosaur names"}),
+            "no embedding provider",
+        ),
+        (
+            json!({"mode":"keyword","query":"dinosaur names","embedding":[1.0,0.0]}),
+            "does not accept embedding",
+        ),
+        (
+            json!({"mode":"keyword","query":"dinosaur names","infer_types":"yes"}),
+            "infer_types must be boolean",
+        ),
+    ] {
+        let error = crate::tool_search(&store, &input).unwrap_err();
+        assert!(error.to_string().contains(message), "{input}: {error}");
+    }
+}
+
+#[test]
+fn storage_failure_still_returns_named_partial_coverage() {
+    let (_dir, store) = fixture();
+    let out = run(
+        &store,
+        &json!({"mode":"keyword","query":"dinosaur names"}),
+        |reader, input| {
+            if input["graph"] == ROOT {
+                return Err(Error::Store("synthetic unavailable reader".into()));
+            }
+            crate::tool_search(reader, input)
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(out["search_scope"]["partial"], true);
+    assert_eq!(out["retrieval"]["status"], "partial");
+    assert!(out["count"].as_u64().unwrap() > 0);
+    assert!(
+        out["search_scope"]["shards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["graph"] == ROOT && s["status"] == "error")
+    );
+}
