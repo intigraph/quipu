@@ -13,6 +13,10 @@ use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::Path, p
 
 const TIME: &str = "2026-01-01T00:00:00Z";
 
+#[cfg(all(feature = "onnx", feature = "server"))]
+#[path = "support/mini_main_server.rs"]
+mod mini_main_server;
+
 #[test]
 fn merge_refuses_changed_declarations_without_home_or_receipt_effect() {
     for graph in [quipu::schema::ROOT_GRAPH_IRI, "urn:mini-data"] {

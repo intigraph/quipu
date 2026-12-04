@@ -28,3 +28,24 @@ to stored declarations relative to those records. They do not authenticate a
 writer or protect against replacement of both declarations and bindings by
 someone with unrestricted write access to the entire database. Continue to
 protect mini files and use the normal home admission gates.
+
+## Private main-store HTTP conformance
+
+The process-level conformance test materializes two disposable minis through
+`quipu mini materialize` and serves each as a server's main database with
+`read_auth = "bearer"` and distinct synthetic bearers. It checks `/knot`,
+`/knot/status`, `/validate`, transaction-pinned `/query`, and `/watermark`;
+anonymous requests and the other store's bearer receive 401, while `/health`
+and `/version` remain public.
+
+A retained `X-Quipu-Write-Id` is a no-replay fence: a repeated write returns
+400 without advancing the watermark. Recover a lost answer using
+[`/knot/status`](../reference/rest-api.md#completion-evidence-after-a-lost-response) with the original
+request and write ID. The test also verifies that a pinned read stays unchanged
+after a later write while the current read and watermark advance.
+
+Run the focused test with:
+
+```sh
+just test --locked --test cli_mini --no-default-features --features shacl,onnx,server materialized_mini_main_supports_private_orchestrator_surface
+```
