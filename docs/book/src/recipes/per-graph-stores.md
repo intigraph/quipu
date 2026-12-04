@@ -42,20 +42,43 @@ Configure `[quipu.server].auth_token` on that server and supply its bearer on
 write requests. For example, write Turtle with `/knot` and the `graph` field
 set to `https://example.org/graphs/library`.
 
-On home, configure the existing read-only attachment surface:
+On home, declare the graph's owner:
 
 ```toml
-[[quipu.attachments]]
+[[quipu.graph_stores]]
+graph = "https://example.org/graphs/library"
 alias = "library"
 path = "library.db"
 ```
 
 Restart home once to mount the attachment. `/query` can then select it with
 `FROM <https://example.org/graphs/library>` or `GRAPH`, and `/search` can
-select it with the `graph` field. Hybrid search with parallel graph shards
+select it with the `graph` field. Omitted-scope search includes mounted graph
+stores, even on a home with a legacy ROOT default or a configured default list;
+`search.exclude_graphs` still applies. Explicit scopes remain exact.
+When only one mounted graph is selected, its reader uses that resolved graph
+rather than applying the home's default list again.
+Hybrid search with parallel graph shards
 reads the graph store directly; enable its keyword index or embeddings as
 appropriate. Space collisions still refuse startup, including collisions
 between two explicitly assigned nonzero spaces.
+
+Each declaration requires a unique graph IRI and attachment alias. The source
+must already exist and supply that named graph; home never initializes or
+migrates it. Invalid declarations refuse startup, including a source with
+other ordinary named graphs (use `attachments` for multi-graph packs).
+Home refuses writes to an owned graph with
+`graph <IRI> is owned by graph store <alias>`. Write through the graph store's
+own server instead. Mixed local/owned updates refuse before committing any
+graph's delta.
+
+Parallel search reports each store under `search_scope.shards`, with its graph,
+alias (`store`), status and snapshot watermark (`as_of_tx`). Watermarks belong
+to each source's transaction sequence and are not a global snapshot. A source
+that becomes unavailable, times out, or lacks a ready search index produces
+partial coverage while healthy shards still return results. A failed shard
+has no certified watermark. Keep parallel search enabled for this isolation;
+serial and specialized search paths retain their existing execution contracts.
 
 Keep the graph file and its WAL sidecars together. Later committed writes to
 an already mounted graph are visible through ordinary WAL readers without
