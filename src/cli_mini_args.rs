@@ -20,8 +20,9 @@ impl Args {
         let extra: &[&str] = match verb.as_str() {
             "register" | "materialize" => &["--writable", "--reference", "--timestamp"],
             "status" => &[],
-            "plan" | "merge" => &["--mode", "--decisions", "--timestamp"],
-            "receipt" => &["--merge-id", "--incoming", "--mode"],
+            "plan" => &["--mode", "--timestamp"],
+            "merge" => &["--mode", "--decisions", "--timestamp"],
+            "receipt" => &["--merge-id", "--incoming", "--mode", "--decisions"],
             "retire" => &["--reason", "--timestamp"],
             _ => return Err(Failure::argv()),
         };
@@ -77,7 +78,8 @@ impl Args {
         }
         if verb == "receipt"
             && (values.contains_key("--merge-id") == values.contains_key("--incoming")
-                || values.contains_key("--merge-id") && values.contains_key("--mode"))
+                || values.contains_key("--merge-id")
+                    && (values.contains_key("--mode") || values.contains_key("--decisions")))
         {
             return Err(Failure::argv());
         }

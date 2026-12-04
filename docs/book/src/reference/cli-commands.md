@@ -2134,7 +2134,7 @@ qp mini register
 
 - `--reference <VALUE>`: Exact same-owner reference graph IRI; repeatable.
 
-- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
 ### `qp mini materialize`
 
@@ -2154,7 +2154,7 @@ qp mini materialize
 
 - `--reference <VALUE>`: Exact same-owner reference graph IRI; repeatable.
 
-- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
 ### `qp mini status`
 
@@ -2186,9 +2186,7 @@ qp mini plan
 
 - `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
 
-- `--decisions <VALUE>`: Unsupported: refuses before opening a store.
-
-- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
 ### `qp mini merge`
 
@@ -2206,9 +2204,9 @@ qp mini merge
 
 - `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
 
-- `--decisions <VALUE>`: Unsupported: refuses before opening a store.
+- `--decisions <VALUE>`: Portable JSON decisions bound to plan_digest (merge or incoming receipt).
 
-- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
 ### `qp mini receipt`
 
@@ -2228,6 +2226,8 @@ qp mini receipt
 
 - `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
 
+- `--decisions <VALUE>`: Portable JSON decisions bound to plan_digest (merge or incoming receipt).
+
 ### `qp mini retire`
 
 Fence and retire a mini with an explicit reason; never delete its file.
@@ -2244,7 +2244,7 @@ qp mini retire
 
 - `--reason <VALUE>`: Required final-merge or abandoned retirement reason.
 
-- `--timestamp <VALUE>`: Required RFC 3339 timestamp for a mutating request.
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
 ### `qp fork list`
 
