@@ -17,6 +17,7 @@ use crate::store::Store;
 use crate::types::{Op, Value};
 
 use super::store::Datum;
+mod text_facts;
 
 /// Trait for pluggable embedding backends.
 ///
@@ -92,15 +93,15 @@ fn build_entity_text_with_named(store: &Store, entity_id: i64, named: bool) -> R
     // entity's vector changes. An entity that exists only in named graphs used
     // to build no text and was never embedded, which hid whole graphs from
     // search (aegis-rcz5ib.10); fall back to its named-graph facts.
-    let mut facts = store.entity_facts(entity_id)?;
+    let mut facts = text_facts::load(store, entity_id, Some(0))?;
     if facts.is_empty() && named && store.entity_is_named_graph_only(entity_id)? {
-        facts = store.entity_facts_in_named_graphs(entity_id)?;
+        facts = text_facts::load(store, entity_id, None)?;
     }
     text_from_facts(store, &facts)
 }
 
 pub(crate) fn build_entity_text_in_graph(store: &Store, entity: i64, graph: i64) -> Result<String> {
-    text_from_facts(store, &store.entity_facts_in_graph(entity, graph)?)
+    text_from_facts(store, &text_facts::load(store, entity, Some(graph))?)
 }
 
 fn text_from_facts(store: &Store, facts: &[crate::types::Fact]) -> Result<String> {
