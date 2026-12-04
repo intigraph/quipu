@@ -19,6 +19,7 @@
 - [The Temporal Model](concepts/temporal-model.md)
 - [Named Graphs, Overlays & Datasets](concepts/named-graphs.md)
 - [Named graph MCP recipe](recipes/named-graph-mcp.md)
+- [Per-graph stores](recipes/per-graph-stores.md)
   - [Pack composition](concepts/pack-composition.md)
 - [Graph Labels & the Trust Lattice](concepts/graph-labels.md)
 - [Graph Kinds & Deep Freeze](concepts/graph-kinds.md)

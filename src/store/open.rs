@@ -233,6 +233,20 @@ impl Store {
         Self::init_with_attachments(conn, &[])
     }
 
+    pub(crate) fn init_fresh_in_space(conn: Connection, space: i64) -> Result<Self> {
+        super::term_space::validate(space)?;
+        super::ownership_startup::require_unenrolled(&conn)?;
+        if conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })? != 0
+        {
+            return Err(Error::Store(
+                "term space selection requires an empty new store".into(),
+            ));
+        }
+        Self::init_after_admission_checks(conn, &[], Some(space))
+    }
+
     pub(super) fn init_with_attachments(
         conn: Connection,
         attachments: &[attach::Attachment],
@@ -242,7 +256,7 @@ impl Store {
         super::ownership_startup::require_unenrolled(&conn)?;
         let inspected = Self::with_connection(conn);
         inspected.ownership_state()?;
-        Self::init_after_admission_checks(inspected.conn, attachments)
+        Self::init_after_admission_checks(inspected.conn, attachments, None)
     }
 
     /// S1 enrolled writable open (docs/design/ownership-startup-boundary.md,
@@ -260,7 +274,7 @@ impl Store {
         let admission = super::ownership_admission::admit(std::path::Path::new(path), config)?;
         let conn = Connection::open(admission.database_path())?;
         admission.same_file_as_admitted()?;
-        let store = Self::init_after_admission_checks(conn, &[])?;
+        let store = Self::init_after_admission_checks(conn, &[], None)?;
         let fence = store.ownership_fence.clone().ok_or_else(|| {
             crate::error::Error::PolicyDenied(
                 "store handoff: enrolled startup needs a native commit fence".into(),
@@ -276,6 +290,7 @@ impl Store {
     fn init_after_admission_checks(
         conn: Connection,
         attachments: &[attach::Attachment],
+        space: Option<i64>,
     ) -> Result<Self> {
         // Every writable route takes native admission before migrations or
         // any other initializing write: shared on Unix so a graph Owner's
@@ -339,6 +354,12 @@ impl Store {
         // BEFORE `migrate_graph_labels`, which interns the meta-graph IRI: that
         // intern must know the store's space, or on a non-zero-space store it
         // allocates the reserved graph OUTSIDE the space that owns it.
+        if let Some(space) = space {
+            conn.execute(
+                "INSERT INTO term_spaces (space, db, local) VALUES (?1, 'main', 1)",
+                [space],
+            )?;
+        }
         Self::migrate_term_spaces(&conn)?;
         Self::migrate_graph_labels(&conn)?;
         Self::migrate_datasets(&conn)?;

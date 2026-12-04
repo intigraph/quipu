@@ -1,5 +1,6 @@
 //! Explicit graph selection shared by lexical and semantic search.
 use crate::{Error, Result, Store};
+use rusqlite::OptionalExtension;
 use serde_json::Value;
 
 pub(crate) struct GraphScope {
@@ -97,15 +98,20 @@ impl GraphScope {
                     oxrdf::NamedNode::new(iri)
                         .map_err(|e| Error::InvalidValue(format!("invalid graph IRI: {e}")))?;
                     if iri == crate::schema::ROOT_GRAPH_IRI {
-                        return Ok(0);
+                        return Ok(vec![0]);
                     }
-                    store.registered_graph_id(iri)?.ok_or_else(|| {
-                        Error::InvalidValue(format!(
+                    let ids = Self::registered_ids(store, iri)?;
+                    if ids.is_empty() {
+                        return Err(Error::InvalidValue(format!(
                             "unknown graph: {iri}; search refuses rather than searching ROOT"
-                        ))
-                    })
+                        )));
+                    }
+                    Ok(ids)
                 })
-                .collect::<Result<_>>()?;
+                .collect::<Result<Vec<Vec<i64>>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
         }
         ids.sort_unstable();
         ids.dedup();
@@ -124,6 +130,25 @@ impl GraphScope {
         Ok(Self { ids, explicit, all })
     }
 
+    // Search scopes are read composition scopes. Unlike write-side lookup,
+    // an IRI can name a registered graph in any attached dictionary.
+    fn registered_ids(store: &Store, iri: &str) -> Result<Vec<i64>> {
+        let mut ids = Vec::new();
+        for id in store.lookup_all(iri)? {
+            if store
+                .conn
+                .query_row("SELECT g FROM graphs WHERE g=?1", [id], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .optional()?
+                .is_some()
+            {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    }
+
     /// Registered ids for `[quipu.search] default_graphs`, plus the listed IRIs
     /// that are not registered yet. An unregistered graph holds no facts, so
     /// skipping it loses nothing; coverage names it instead of refusing every
@@ -135,10 +160,12 @@ impl GraphScope {
                 .map_err(|e| Error::InvalidValue(format!("invalid default graph IRI: {e}")))?;
             if iri == crate::schema::ROOT_GRAPH_IRI {
                 ids.push(0);
-            } else if let Some(id) = store.registered_graph_id(iri)? {
-                ids.push(id);
             } else {
-                unregistered.push(iri.clone());
+                let registered = Self::registered_ids(store, iri)?;
+                if registered.is_empty() {
+                    unregistered.push(iri.clone());
+                }
+                ids.extend(registered);
             }
         }
         Ok((ids, unregistered))
