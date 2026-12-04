@@ -386,6 +386,8 @@ changelog-verify *args:
 # Prove changelog-verify can still fail in BOTH directions. It shipped able to
 # fail in only one, and passed a section holding 221 commits against 1 expected.
 changelog-verify-test:
+    python3 scripts/test_report_untagged_release.py
+    python3 scripts/release_commit_guard.py --self-test
     ./scripts/test-verify-changelog.sh
     python3 scripts/test_release_window.py
     python3 scripts/test_changelog_history.py

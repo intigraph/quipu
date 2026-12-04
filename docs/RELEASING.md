@@ -246,3 +246,19 @@ Verify by the registry, not by the workflow:
 curl -s 'https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.intigraph/quipu' \
   | jq -r '.servers[].server.version'
 ```
+
+### Changelog boundaries after a release merge
+
+On main, `just changelog-verify --main` checks the package version section up
+through its release commit, using the tag when present or the first-parent
+commit that set the version in `Cargo.toml` otherwise. It checks subsequent
+packaged commits separately under `[Unreleased]`. A pending release PR still
+checks its own version section through its version transition. Explicit
+`--range` remains available for a single-window investigation.
+
+If a release merge remains untagged, Release reports `release vX merged at
+<sha> but untagged:` with the failed job and step from that commit's Release
+run. Pending retries and unavailable run details are identified explicitly.
+Later pushes do not tag their own HEAD with the stranded version: repair and
+rerun the Release workflow for the original release commit, preserving the
+release boundary. A missing tag alone does not imply missing changelog entries.

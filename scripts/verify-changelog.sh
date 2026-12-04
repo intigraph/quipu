@@ -13,6 +13,7 @@
 #
 # Usage:
 #   scripts/verify-changelog.sh                 # verify HEAD's CHANGELOG newest section
+#   scripts/verify-changelog.sh --main          # release boundary + Unreleased on main
 #   scripts/verify-changelog.sh --version X.Y.Z # target the pending release
 #   scripts/verify-changelog.sh --at <ref>      # verify CHANGELOG.md as of <ref> (for tests)
 #   scripts/verify-changelog.sh --range A..B    # override the git-cliff range explicitly
@@ -27,10 +28,12 @@ CLIFF_CONFIG="${CLIFF_CONFIG:-cliff.toml}"
 AT_REF=""
 RANGE_OVERRIDE=""
 TARGET_VERSION=""
+CHECK_MAIN=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --main) CHECK_MAIN=true; shift ;;
     --version)
-      [[ $# -ge 2 && "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: --version requires x.y.z" >&2; exit 2; }
+      [[ $# -ge 2 && "$2" =~ ^([0-9]+\.[0-9]+\.[0-9]+|Unreleased)$ ]] || { echo "ERROR: --version requires x.y.z or Unreleased" >&2; exit 2; }
       TARGET_VERSION="$2"; shift 2 ;;
     --at) AT_REF="$2"; shift 2 ;;
     --range) RANGE_OVERRIDE="$2"; shift 2 ;;
@@ -50,6 +53,15 @@ else
   head_ref="HEAD"
 fi
 
+if $CHECK_MAIN; then
+  if [[ -n "$AT_REF" ]]; then
+    manifest="$(git show "${head_ref}:Cargo.toml")"
+  else
+    manifest="$(cat Cargo.toml)"
+  fi
+  TARGET_VERSION="$(printf '%s' "$manifest" | python3 -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["package"]["version"])')"
+fi
+
 # Newest version section = from the first `## [x]` heading to the next one.
 # Ignore an empty Unreleased placeholder; populated pending notes stay first.
 newest_ver="$(awk '
@@ -66,6 +78,11 @@ newest_ver="$(awk '
 ' <<<"$changelog_content")"
 newest_ver="${TARGET_VERSION:-$newest_ver}"
 [[ -n "$newest_ver" ]] || { echo "ERROR: no release or Unreleased section found in CHANGELOG.md" >&2; exit 2; }
+# An absent Unreleased section is an empty claim, so packaged later commits
+# still fail coverage instead of escaping verification.
+if [[ "$TARGET_VERSION" == Unreleased ]] && ! grep -q '^## \[Unreleased\]' <<<"$changelog_content"; then
+  changelog_content="$(printf '## [Unreleased]\n\n%s' "$changelog_content")"
+fi
 newest_section="$(printf '%s\n' "$changelog_content" | awk -v heading="## [${newest_ver}]" '
   /^## \[/ { active = index($0, heading) == 1; if (active) count++ }
   active { print }
@@ -89,6 +106,34 @@ else
       break
     fi
   done
+  # A merged release can remain untagged after a failed Release run. Bound
+  # its section at the first-parent version transition, never at a later push.
+  if [[ "$rel_head" == "$head_ref" && "$newest_ver" != Unreleased ]]; then
+    release_commit="$(python3 - "$head_ref" "$newest_ver" <<'PYBOUNDARY'
+import subprocess
+import sys
+import tomllib
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
+
+
+def version(rev):
+    try:
+        return tomllib.loads(git("show", f"{rev}:Cargo.toml")).get("package", {}).get("version")
+    except subprocess.CalledProcessError:
+        return None
+
+
+for sha in git("log", "--first-parent", "--format=%H", sys.argv[1], "--", "Cargo.toml").split():
+    if version(sha) == sys.argv[2] and version(f"{sha}^") != sys.argv[2]:
+        print(sha)
+        break
+PYBOUNDARY
+)"
+    rel_head="${release_commit:-$head_ref}"
+  fi
   prev_tag="$(git tag --list 'quipu-ai-v[0-9]*' --sort=-v:refname \
     | grep -vx "quipu-ai-v${newest_ver}" \
     | while read -r t; do git merge-base --is-ancestor "$t" "$rel_head" 2>/dev/null && { echo "$t"; break; }; done \
@@ -241,3 +286,10 @@ if [[ "$rc" -ne 0 ]]; then
   exit 1
 fi
 echo "OK — the ${newest_ver} section matches git-cliff exactly (${exp_n} commit(s), none missing, none extra)."
+
+# Main checks both claims independently: the frozen release and the subsequent
+# development window. Explicit range overrides remain a single-window tool.
+if $CHECK_MAIN && [[ -z "$RANGE_OVERRIDE" ]]; then
+  later_range="${rel_head}..${head_ref}"
+  bash "$0" --version Unreleased --range "$later_range" ${AT_REF:+--at "$AT_REF"}
+fi
