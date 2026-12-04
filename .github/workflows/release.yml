@@ -169,7 +169,7 @@ jobs:
       # Publication keeps its existing credential and artifact outputs.
       - uses: MarcoIeni/release-plz-action@v0.5
         id: release
-        if: steps.guard.outputs.state != 'defer'
+        if: steps.guard.outputs.state != 'defer' && steps.guard.outputs.state != 'untagged'
         with:
           command: release
         env:
@@ -187,10 +187,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0   # full history + tags: the verifier ranges over v<prev>..HEAD
+          fetch-depth: 0   # full history + tags: resolve the release commit and both windows
 
       - uses: taiki-e/install-action@v2
         with:
@@ -201,43 +202,20 @@ jobs:
       # fail reads exactly like a check that passed.
       - name: Self-test the guard (both directions)
         run: |
+          python3 scripts/test_report_untagged_release.py
           ./scripts/test-verify-changelog.sh
           python3 scripts/test_release_window.py
           python3 scripts/test_changelog_history.py
 
-      # Main can accumulate new commits while its populated Unreleased draft
-      # still describes an earlier window. Verify the package artifact: a tagged
-      # version uses its release boundary; a new version still checks through HEAD.
-      # The pending release PR below remains independently checked in full.
-      #
-      # Only the run that cuts a version (or would have) verifies it. Once the
-      # tag exists, its section is shipped history: re-verifying it on every
-      # later push can only repeat a verdict nothing in this lane can repair,
-      # and a red main hides real failures (aegis-3xv: 0.16.4 failed every push
-      # for a day). A deferred run leaves the check to the release commit's run.
-      - name: Verify package version on main
+      # Verify the frozen release and the independent post-release window.
+      - name: Report a merged release without its tag
+        if: always()
         env:
-          STATE: ${{ needs.release-plz.outputs.version_state }}
-          CREATED: ${{ needs.release-plz.outputs.releases_created }}
-        run: |
-          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
-          if [ "$STATE" = "defer" ]; then
-            echo "${VERSION} is cut by its release commit's own run; nothing to verify here." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if [ "$STATE" = "released" ] && [ "$CREATED" != "true" ]; then
-            echo "${VERSION} was already released (tag quipu-ai-v${VERSION}); its section was verified by the run that cut it." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          # No state at all: release-plz did not run (CI correctness failed, or a
-          # step before the guard did), so this run cut nothing. A tagged version
-          # is still shipped history; only an untagged one is worth checking.
-          # Seen on 861ac848, which re-failed the shipped 0.16.4 section (aegis-0zr).
-          if [ -z "$STATE" ] && git rev-parse -q --verify "refs/tags/quipu-ai-v${VERSION}" >/dev/null; then
-            echo "${VERSION} was already released (tag quipu-ai-v${VERSION}) and this run cut nothing; not re-verifying shipped history." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          ./scripts/verify-changelog.sh --version "$VERSION"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/report_untagged_release.py
+
+      - name: Verify package version on main
+        run: ./scripts/verify-changelog.sh --main
 
       # The pending release PR is the artifact that actually gets merged, and it is
       # generated daily. Check its own release boundary without rewriting it

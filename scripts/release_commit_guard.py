@@ -14,8 +14,9 @@ Outputs, written to $GITHUB_OUTPUT when set and printed either way:
 
   state=released   the version's tag already exists. Nothing to cut, and the
                    shipped section is history: the run that cut it verified it.
-  state=release    HEAD is the release commit, or no run for the release commit
-                   is still pending. This run may cut the release.
+  state=release    HEAD is the release commit. This run may cut the release.
+  state=untagged   a later push found a completed run without a release tag.
+                   Report the failed run; never tag the later push.
   state=defer      the version is not yet tagged, HEAD is a later commit, and the
                    release commit's own Release run is still queued or running.
                    Let it cut the release so the tag matches the changelog.
@@ -74,9 +75,9 @@ def release_run_pending(repo: str, sha: str) -> bool:
 def decide(*, tagged: bool, head: str, rel: str | None, rel_pending: bool) -> str:
     if tagged:
         return "released"
-    if rel is None or rel == head or not rel_pending:
+    if rel is None or rel == head:
         return "release"
-    return "defer"
+    return "defer" if rel_pending else "untagged"
 
 
 def self_test() -> None:
@@ -85,9 +86,8 @@ def self_test() -> None:
     # The 0.16.4 race: a later push must not cut the release while the
     # release commit's own run is still alive.
     assert decide(tagged=False, head="b", rel="a", rel_pending=True) == "defer"
-    # A stranded release commit (its run finished without tagging) must not
-    # leave the version unreleased forever.
-    assert decide(tagged=False, head="b", rel="a", rel_pending=False) == "release"
+    # A failed release must be recovered at its own commit, never a later HEAD.
+    assert decide(tagged=False, head="b", rel="a", rel_pending=False) == "untagged"
     assert decide(tagged=False, head="b", rel=None, rel_pending=False) == "release"
     print("release_commit_guard self-test: ok")
 

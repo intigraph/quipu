@@ -377,3 +377,12 @@ assert "needs.crates.result != 'success'" in missing_crate["if"]
 assert "releases_created == 'true'" in missing_crate["if"]
 
 print("release CI gate contract: ok")
+
+# A failed release keeps its original boundary and exposes its missing tag.
+verify = release_jobs["verify-changelog"]
+assert verify["permissions"]["actions"] == "read"
+assert any(s.get("run") == "./scripts/verify-changelog.sh --main" for s in verify["steps"])
+diagnostic = next(s for s in verify["steps"] if s.get("run") == "python3 scripts/report_untagged_release.py")
+assert diagnostic["if"] == "always()"
+release_action = next(s for s in steps if "release-plz-action@" in s.get("uses", ""))
+assert "steps.guard.outputs.state != 'untagged'" in release_action["if"]
