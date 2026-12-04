@@ -52,7 +52,19 @@ qp competency lint <pendant>
 
 Inspect native ownership, or explicitly adopt or restore a disk store.
 
-Subcommands: `store status`, `store adopt`, `store restore`.
+Subcommands: `store init`, `store status`, `store adopt`, `store restore`.
+
+### `qp store init`
+
+Create a writable store in an explicit or home-allocated term space.
+
+```text
+qp store init
+```
+
+- `--space <VALUE>`: Term space for this new writable store (default 0).
+
+- `--home <VALUE>`: Existing home database that reserves the next free term space.
 
 ### `qp store status`
 

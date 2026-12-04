@@ -586,6 +586,9 @@ _quipu() {
             quipu__subcmd__store,adopt)
                 cmd="quipu__subcmd__store__subcmd__adopt"
                 ;;
+            quipu__subcmd__store,init)
+                cmd="quipu__subcmd__store__subcmd__init"
+                ;;
             quipu__subcmd__store,restore)
                 cmd="quipu__subcmd__store__subcmd__restore"
                 ;;
@@ -5348,7 +5351,7 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__store)
-            opts="-h --db --help status adopt restore"
+            opts="-h --db --help init status adopt restore"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -5373,6 +5376,32 @@ _quipu() {
             fi
             case "${prev}" in
                 --db)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        quipu__subcmd__store__subcmd__init)
+            opts="-h --db --space --home --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --db)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --space)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --home)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
