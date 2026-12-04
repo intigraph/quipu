@@ -36,6 +36,14 @@ embeddings, returning the top-N matches ranked by score. For larger
 datasets, the [LanceDB backend](lancedb.md) provides ANN search with
 predicate pushdown.
 
+Explicit graph scopes prepare membership before selecting vector results.
+Current searches use the existing live-fact partial index for membership;
+closed assertion history does not need to be scanned. Searches with `valid_at`
+use a separate historical predicate, retaining the exclusive `valid_to`
+boundary. This applies to ROOT, named graphs and explicit unions without an
+index rebuild or backfill. Vector scoring still scans the SQLite vectors;
+this optimization only removes historical fact reads from graph membership.
+
 ## Storing Embeddings
 
 ```rust
