@@ -1,5 +1,28 @@
 use super::*;
 
+#[test]
+fn parallel_rrf_scores_never_substitute_for_cosine_or_lexical_evidence() {
+    for (similarity, floor, accepted) in [(0.1, 0.52, false), (0.8, 0.52, true), (0.8, 0.9, false)]
+    {
+        let mut row = candidate("dinosaur names directive", similarity);
+        row["score"] = json!(0.99);
+        row["shard_rank"] = json!(1);
+        let input = json!({"query":"dinosaur names", "context_similarity_floor":floor});
+        let mut out = json!({"shard_fusion":"rrf","results":[row]});
+        Policy::parse(&input)
+            .unwrap()
+            .annotate(&input, &mut out)
+            .unwrap();
+        assert_eq!(out["insufficient_context"], !accepted);
+        if accepted {
+            assert!(valid_admitted_row(
+                &out["context"],
+                &out["context_results"][0]
+            ));
+        }
+    }
+}
+
 fn candidate(text: &str, similarity: f64) -> Value {
     json!({"entity":"urn:fixture","text":text,"similarity":similarity,"score":similarity,
         "source":"knowledge","valid_from":"2026-01-01","valid_to":null})

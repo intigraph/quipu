@@ -1,0 +1,320 @@
+use super::*;
+
+const AT: &str = "2026-11-30T00:00:00Z";
+const ROOT: &str = crate::schema::ROOT_GRAPH_IRI;
+
+fn add(store: &mut Store, graph: Option<&str>, entity: &str, text: &str) {
+    let data = format!("<{entity}> <http://www.w3.org/2000/01/rdf-schema#label> {text:?} .");
+    let id = graph.map_or(0, |g| store.graph_create(g).unwrap());
+    crate::rdf::ingest_rdf_to_graph(
+        store,
+        data.as_bytes(),
+        oxrdfio::RdfFormat::Turtle,
+        None,
+        AT,
+        None,
+        None,
+        id,
+    )
+    .unwrap();
+    let id = store.lookup(entity).unwrap().unwrap();
+    store
+        .vector_store()
+        .embed_entity(id, text, &[1.0, 0.0], AT)
+        .unwrap();
+}
+
+fn fixture() -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("main.db").to_str().unwrap()).unwrap();
+    store.initialize_lexical_index().unwrap();
+    add(
+        &mut store,
+        None,
+        "urn:shared",
+        "dinosaur names root directive",
+    );
+    add(
+        &mut store,
+        Some("urn:memory:directives"),
+        "urn:directive:20261130",
+        "dinosaur names November directive",
+    );
+    add(
+        &mut store,
+        Some("urn:memory:directives"),
+        "urn:shared",
+        "dinosaur names shared directive",
+    );
+    store.backfill_lexical_batch(100).unwrap();
+    (dir, store)
+}
+
+fn search(store: &Store) -> Value {
+    crate::tool_search(
+        store,
+        &json!({"mode":"keyword","query":"dinosaur names","verbose":true}),
+    )
+    .unwrap()
+}
+
+#[test]
+fn default_fanout_recalls_directive_and_deduplicates_full_iris() {
+    let (_dir, store) = fixture();
+    let out = search(&store);
+    assert_eq!(out["search_scope"]["execution"], "parallel-graphs/v1");
+    assert_eq!(out["search_scope"]["partial"], false, "{out}");
+    assert_eq!(out["count"], 2);
+    let rows = out["results"].as_array().unwrap();
+    assert!(rows.iter().any(|r| r["entity"] == "urn:directive:20261130"));
+    let shared = rows.iter().find(|r| r["entity"] == "urn:shared").unwrap();
+    assert_eq!(shared["provenance"].as_array().unwrap().len(), 2);
+    assert!(shared["provenance"].as_array().unwrap().iter().all(|p| {
+        p["normalized_score"]
+            .as_f64()
+            .is_some_and(|n| (0.0..=1.0).contains(&n))
+    }));
+    assert!(
+        out["context_results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["entity"] == "urn:directive:20261130")
+    );
+    let again = search(&store);
+    assert_eq!(
+        out["results"], again["results"],
+        "completion order must not change ranking"
+    );
+    for reader in store.search_readers.borrow().values() {
+        let mut guard = reader.lock().unwrap();
+        let reader = guard.as_mut().unwrap();
+        assert!(reader.conn.execute("DELETE FROM facts", []).is_err());
+    }
+}
+
+#[test]
+fn explicit_scope_exclusions_and_invalid_selectors_are_preserved() {
+    let (_dir, mut store) = fixture();
+    let root = crate::tool_search(
+        &store,
+        &json!({"query":"dinosaur names","mode":"keyword","graph":ROOT}),
+    )
+    .unwrap();
+    assert_eq!(root["count"], 1);
+    assert_eq!(root["search_scope"]["shards"].as_array().unwrap().len(), 1);
+    store
+        .search_config_mut()
+        .exclude_graphs
+        .push("urn:memory:directives".into());
+    assert_eq!(search(&store)["count"], 1);
+    for input in [
+        json!({"query":"x","mode":"bogus"}),
+        json!({"query":"x","graph":"urn:unknown"}),
+        json!({"query":"x","graph":ROOT,"all_graphs":true}),
+        json!({"query":"x","rrf_k":0}),
+    ] {
+        assert!(crate::tool_search(&store, &input).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn automatic_search_embeds_once_and_finds_a_directive_without_vectors() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Provider(Arc<AtomicUsize>);
+    impl crate::EmbeddingProvider for Provider {
+        fn embed_text(&self, _: &str) -> Result<Vec<f32>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![1.0, 0.0])
+        }
+        fn dimension(&self) -> usize {
+            2
+        }
+    }
+    let (_dir, mut store) = fixture();
+    let directive = store.lookup("urn:directive:20261130").unwrap().unwrap();
+    store
+        .conn
+        .execute("DELETE FROM vectors WHERE entity_id=?1", [directive])
+        .unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    store.set_embedding_provider(Arc::new(Provider(count.clone())));
+    let out =
+        crate::tool_search(&store, &json!({"query":"dinosaur names","verbose":true})).unwrap();
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert_eq!(out["search_scope"]["partial"], false, "{out}");
+    assert!(
+        out["context_results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["entity"] == "urn:directive:20261130"),
+        "{out}"
+    );
+    for row in out["context_results"].as_array().unwrap() {
+        assert!(crate::mcp::tools::search_confidence::valid_admitted_row(
+            &out["context"],
+            row
+        ));
+    }
+}
+
+#[test]
+fn attached_directive_database_is_searched_and_identified() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join("main.db");
+    let raw = dir.path().join("raw.db");
+    let attachment = dir.path().join("directives.db");
+    {
+        let mut store = Store::open(main.to_str().unwrap()).unwrap();
+        store.initialize_lexical_index().unwrap();
+        add(&mut store, None, "urn:root", "dinosaur names root");
+        store.backfill_lexical_batch(100).unwrap();
+        let mut store = Store::open(raw.to_str().unwrap()).unwrap();
+        store.initialize_lexical_index().unwrap();
+        add(
+            &mut store,
+            Some("urn:memory:directives"),
+            "urn:directive:20261130",
+            "dinosaur names November directive",
+        );
+        store.backfill_lexical_batch(100).unwrap();
+    }
+    crate::store::respace::respace_file(&raw, &attachment, 3).unwrap();
+    let store = Store::open_with_attachments(
+        main.to_str().unwrap(),
+        &[crate::store::attach::Attachment::read_only(
+            "directives",
+            attachment.to_str().unwrap(),
+        )],
+    )
+    .unwrap();
+    let out = search(&store);
+    assert_eq!(out["search_scope"]["partial"], false, "{out}");
+    let row = out["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["entity"] == "urn:directive:20261130")
+        .unwrap();
+    assert_eq!(row["provenance"][0]["store"], "directives");
+    assert_eq!(row["provenance"][0]["graph"], "urn:memory:directives");
+}
+
+#[test]
+fn a_slow_shard_returns_partial_without_waiting_for_its_worker() {
+    let (_dir, mut store) = fixture();
+    search(&store); // Warm both independent readers.
+    let reader = store
+        .search_readers
+        .borrow()
+        .iter()
+        .find(|((_, graph), _)| graph == "urn:memory:directives")
+        .unwrap()
+        .1
+        .clone();
+    {
+        let guard = reader.lock().unwrap();
+        guard
+            .as_ref()
+            .unwrap()
+            .conn
+            .progress_handler(
+                1,
+                Some(|| {
+                    std::thread::sleep(Duration::from_millis(250));
+                    true
+                }),
+            )
+            .unwrap();
+    }
+    // The extra test reference must not itself label the worker busy.
+    drop(reader);
+    store.search_config_mut().shard_timeout_ms = 60;
+    let started = std::time::Instant::now();
+    let out = crate::tool_search(
+        &store,
+        &json!({"query":"dinosaur names","embedding":[1.0,0.0],"mode":"semantic","verbose":true}),
+    )
+    .unwrap();
+    assert!(started.elapsed() < Duration::from_millis(200), "{out}");
+    assert_eq!(out["search_scope"]["partial"], true, "{out}");
+    assert_eq!(out["count"], 1, "healthy ROOT shard must survive: {out}");
+    let coverage = out["search_scope"]["shards"].as_array().unwrap();
+    assert!(
+        coverage
+            .iter()
+            .any(|s| s["graph"] == "urn:memory:directives" && s["status"] == "timeout")
+    );
+    // No synchronous join on the sleeper: next request reports busy as partial.
+    let out = search(&store);
+    assert!(
+        out["search_scope"]["shards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["status"] == "busy")
+    );
+}
+
+#[test]
+fn resource_ceiling_is_visible_and_rollback_preserves_serial_search() {
+    let (_dir, mut store) = fixture();
+    store.search_config_mut().max_search_shards = 1;
+    let out = search(&store);
+    assert_eq!(out["search_scope"]["partial"], true);
+    assert!(
+        out["search_scope"]["shards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["status"] == "capacity")
+    );
+    store.search_config_mut().parallel = false;
+    let serial = search(&store);
+    assert!(serial["search_scope"].get("execution").is_none());
+    assert_eq!(serial["count"], 2);
+}
+
+#[test]
+#[ignore = "synthetic timing probe; run explicitly with --nocapture"]
+fn four_graph_hybrid_timing_probe() {
+    let (_dir, mut store) = fixture();
+    for graph in [
+        None,
+        Some("urn:memory:directives"),
+        Some("urn:memory:notes"),
+        Some("urn:memory:decisions"),
+    ] {
+        for index in 0..100 {
+            add(
+                &mut store,
+                graph,
+                &format!("urn:probe:{}:{index}", graph.unwrap_or("root")),
+                "dinosaur names synthetic directive",
+            );
+        }
+    }
+    while !store.backfill_lexical_batch(1000).unwrap().complete {}
+    let input = json!({"mode":"hybrid", "query":"dinosaur names", "embedding":[1.0,0.0], "all_graphs":true});
+    for parallel in [false, true] {
+        store.search_config_mut().parallel = parallel;
+        let mut timings = Vec::new();
+        for sample in 0..105 {
+            let start = std::time::Instant::now();
+            let out = crate::tool_search(&store, &input).unwrap();
+            assert!(out["count"].as_u64().unwrap() > 0);
+            if parallel {
+                assert_eq!(out["search_scope"]["partial"], false);
+            }
+            if sample >= 5 {
+                timings.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        timings.sort_by(f64::total_cmp);
+        eprintln!(
+            "four_graph_hybrid parallel={parallel} samples=100 p50_ms={:.3} p95_ms={:.3}",
+            timings[49], timings[94]
+        );
+    }
+}

@@ -150,7 +150,7 @@ fn local_tokens(iri: &str) -> String {
 
 /// Literal terms and double-quoted phrases, never caller-supplied FTS syntax.
 /// Fielded/boolean expressions belong to the later structured-query stage.
-fn match_expression(query: &str) -> Result<String> {
+pub(crate) fn match_expression(query: &str) -> Result<String> {
     if query.len() > 16_384 {
         return Err(Error::InvalidValue(
             "keyword query exceeds 16384 bytes".into(),

@@ -113,6 +113,8 @@ pub mod replicate_wire;
 pub mod resolver_contract;
 mod search_graph_scope;
 pub mod search_outcome;
+#[cfg(not(target_arch = "wasm32"))]
+mod search_parallel;
 pub mod search_trace;
 /// Portable logical full-store replication values.
 pub mod store_replica;

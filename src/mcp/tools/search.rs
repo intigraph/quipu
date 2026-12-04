@@ -15,8 +15,20 @@ use crate::types::Value;
 /// `EmbeddingProvider` is used to embed the text automatically.
 pub fn tool_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     crate::search_outcome::observation::run(crate::search_outcome::Operation::Search, input, || {
-        super::fresh_search::run(store, input, || search(store, input))
+        #[cfg(not(target_arch = "wasm32"))]
+        let confidence = super::search_confidence::Policy::parse(input)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(mut response) = crate::search_parallel::run(store, input, single_search)? {
+            confidence.annotate(input, &mut response)?;
+            response["context"]["coverage_partial"] = response["search_scope"]["partial"].clone();
+            return Ok(response);
+        }
+        single_search(store, input)
     })
+}
+
+fn single_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
+    super::fresh_search::run(store, input, || search(store, input))
 }
 
 fn search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
