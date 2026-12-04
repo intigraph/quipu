@@ -73,8 +73,9 @@ See docs/book/src/concepts/embeddings.md.";
 /// Text is constructed in priority order:
 /// 1. `rdfs:label` — the entity's display name
 /// 2. `rdfs:comment` — descriptive text
-/// 3. `rdf:type` — resolved type IRI(s)
-/// 4. Other literal properties (strings, ints, floats, bools)
+/// 3. `rdf:type` — type display labels, falling back to IRI local names
+/// 4. One-hop `runs_on` / `hosted_on` object display labels
+/// 5. Other literal properties (strings, ints, floats, bools)
 ///
 /// Returns an empty string if the entity has no facts (fully retracted).
 pub fn build_entity_text(store: &Store, entity_id: i64) -> Result<String> {
@@ -88,22 +89,32 @@ pub fn build_entity_text_for_graph_backfill(store: &Store, entity_id: i64) -> Re
 }
 
 fn build_entity_text_with_named(store: &Store, entity_id: i64, named: bool) -> Result<String> {
-    // ROOT facts define the text of any entity that has them, so no ROOT
-    // entity's vector changes. An entity that exists only in named graphs used
+    // ROOT facts define the text of any entity that has them. An entity
+    // that exists only in named graphs used
     // to build no text and was never embedded, which hid whole graphs from
     // search (aegis-rcz5ib.10); fall back to its named-graph facts.
     let mut facts = store.entity_facts(entity_id)?;
+    let mut graph = Some(crate::schema::ROOT_GRAPH);
     if facts.is_empty() && named && store.entity_is_named_graph_only(entity_id)? {
         facts = store.entity_facts_in_named_graphs(entity_id)?;
+        graph = None;
     }
-    text_from_facts(store, &facts)
+    text_from_facts(store, &facts, graph)
 }
 
 pub(crate) fn build_entity_text_in_graph(store: &Store, entity: i64, graph: i64) -> Result<String> {
-    text_from_facts(store, &store.entity_facts_in_graph(entity, graph)?)
+    text_from_facts(
+        store,
+        &store.entity_facts_in_graph(entity, graph)?,
+        Some(graph),
+    )
 }
 
-fn text_from_facts(store: &Store, facts: &[crate::types::Fact]) -> Result<String> {
+fn text_from_facts(
+    store: &Store,
+    facts: &[crate::types::Fact],
+    graph: Option<i64>,
+) -> Result<String> {
     if facts.is_empty() {
         return Ok(String::new());
     }
@@ -116,6 +127,12 @@ fn text_from_facts(store: &Store, facts: &[crate::types::Fact]) -> Result<String
     let mut comments: Option<(i64, BTreeSet<String>)> = None;
     let mut types = Vec::new();
     let mut literals = Vec::new();
+    let mut locations = BTreeSet::new();
+    let location_predicates =
+        ["runs_on", "hosted_on"].map(|name| store.lookup(&format!("{}{name}", store.base_ns())));
+    let location_predicates = location_predicates
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
 
     let rdfs_label = store.lookup(&format!("{}label", namespace::RDFS))?;
     let rdfs_comment = store.lookup(&format!("{}comment", namespace::RDFS))?;
@@ -162,7 +179,19 @@ fn text_from_facts(store: &Store, facts: &[crate::types::Fact]) -> Result<String
                     .rsplit_once('/')
                     .or_else(|| iri.rsplit_once('#'))
                     .map_or(iri.as_str(), |(_, local)| local);
-                types.push(local.to_string());
+                types.push(
+                    location::display_label(store, *type_id, graph, rdfs_label, &excluded)?
+                        .unwrap_or_else(|| local.to_string()),
+                );
+            }
+        } else if location_predicates.contains(&Some(fact.attribute))
+            && matches!(fact.value, Value::Ref(_))
+        {
+            if let Value::Ref(id) = &fact.value
+                && let Some(label) =
+                    location::display_label(store, *id, graph, rdfs_label, &excluded)?
+            {
+                locations.insert(label);
             }
         } else {
             match &fact.value {
@@ -189,6 +218,12 @@ fn text_from_facts(store: &Store, facts: &[crate::types::Fact]) -> Result<String
     }
     if !types.is_empty() {
         parts.push(format!("type: {}", types.join(", ")));
+    }
+    if !locations.is_empty() {
+        parts.push(format!(
+            "location: {}",
+            locations.into_iter().collect::<Vec<_>>().join(", ")
+        ));
     }
     for lit in literals {
         parts.push(lit);
@@ -405,4 +440,8 @@ pub(crate) fn auto_embed_entities(
 }
 
 #[cfg(test)]
+mod location_tests;
+#[cfg(test)]
 mod tests;
+
+mod location;
