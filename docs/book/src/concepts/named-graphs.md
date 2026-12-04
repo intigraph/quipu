@@ -118,6 +118,12 @@ and the fact that index completeness is not certified. Result graph provenance
 does not promote a fact or make its source authoritative. Similarity and context
 admission still apply; an empty search does not prove a graph contains no facts.
 
+Parallel search passes the original result limit to every graph. Each graph
+uses the same candidate depth and keyword/vector fusion as a single-graph
+request; backend oversampling happens once. The merge deduplicates full entity
+IRIs with reciprocal rank fusion. Repeated evidence across graphs can outrank
+a hit from only one graph, so merged order can differ from any individual graph.
+
 Semantic retrieval uses one vector per entity. An entity with ROOT text keeps
 that representation; a named-only entity combines its named-graph facts.
 Selecting a graph filters membership, not the vector's text provenance. For
