@@ -4,7 +4,7 @@
 //! (whose change-set is already a ground delete/insert pair), so a change-set
 //! faces exactly the gates every SPARQL update faces (aegis-4mk).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use oxigraph::model::{GraphName, Quad};
@@ -31,6 +31,20 @@ pub(super) fn commit<'a>(
         *slot = phase.elapsed().as_secs_f64();
         phase = Instant::now();
     };
+    // Resolve across every term space before interning local graph names.
+    // Otherwise an attached-only IRI becomes a new writable local graph,
+    // bypassing the attached graph's read-only guard. Check the entire delta
+    // before preparing any batch, including mixed local/attached updates.
+    let mut checked = HashSet::new();
+    for q in removed.clone().chain(asserted.clone()) {
+        if let GraphName::NamedNode(g) = &q.graph_name
+            && checked.insert(g.as_str())
+        {
+            for id in store.lookup_all(g.as_str())? {
+                store.assert_graph_is_writable(id)?;
+            }
+        }
+    }
     if quipu::writer_scope::is_scoped_request() {
         for q in removed.clone().chain(asserted.clone()) {
             let GraphName::NamedNode(g) = &q.graph_name else {

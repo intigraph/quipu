@@ -33,6 +33,10 @@
 - [Four-valued rule answers](concepts/rule-answers.md)
 - [Embeddings and Semantic Search](concepts/embeddings.md)
 
+# Guides
+
+- [Per-identity stores with a shared read-only commons](guides/identity-commons.md)
+
 # Tutorials
 
 - [SPARQL from Zero](tutorials/sparql.md)
