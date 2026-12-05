@@ -92,8 +92,14 @@ impl ComposedReadView {
         let limit = self._permit.max_response_bytes();
         let mut truncated = false;
         let mut inference = None;
+        let mut result_size = None;
         let standard = if let Some(format) = format {
             let (result, cut) = crate::query_result(store, input)?;
+            result_size = Some(match &result {
+                crate::QueryResult::Select { rows, .. } => rows.len(),
+                crate::QueryResult::Graph(triples) => triples.len(),
+                crate::QueryResult::Ask(_) => 1,
+            });
             truncated = cut;
             inference = crate::inference_header(&crate::query_inference(store, input)?);
             crate::w3c::serialize_bounded(store, &result, format, limit)?
@@ -104,6 +110,7 @@ impl ComposedReadView {
             Some(response) => response,
             None => {
                 let json = annotate(crate::tool_query(store, input)?);
+                result_size = Some(crate::request_usage::json_result_size(&json));
                 truncated = json
                     .get("truncated")
                     .and_then(Value::as_bool)
@@ -117,10 +124,8 @@ impl ComposedReadView {
         if Instant::now() >= self.deadline {
             return Err(denied());
         }
-        Ok((
-            crate::read_authorization::ComposedQueryOutput::new(response, lease),
-            truncated,
-            inference,
-        ))
+        let mut output = crate::read_authorization::ComposedQueryOutput::new(response, lease);
+        output.result_size = result_size;
+        Ok((output, truncated, inference))
     }
 }

@@ -3624,6 +3624,15 @@ vocabulary alone creates no mapping, replica, scoped view, or grant.
 
 ### Graph-set query refusals
 
+For central `/query` composed reads, each request emits the query start line
+and a correlated query observation. Successful responses record the query shape
+and logical result count; failed responses retain the shape with an unknown
+result size. Member capture failures, changed publication bindings and exhausted
+composition admission return HTTP 503 with `outcome: "incomplete-read"`.
+Evaluation, response-size and view refusals retain the ordinary query error
+status (400, or 403 for policy denial); expired deadlines return 408 and query
+complexity limits return 422.
+
 When configured, `POST /graph-sets/query` checks the query's `GRAPH`, dataset
 and `SERVICE` scopes against the authorized selection before physical owner
 capture. A scope denial returns HTTP 403 with only

@@ -52,6 +52,7 @@ pub(super) struct HeapLease(Arc<Shared>, u64);
 /// dropped, until the last owned output is consumed. Copies made by consumers
 /// require their own accounting; the raw Vec cannot be extracted here.
 pub struct ComposedQueryOutput {
+    pub(super) result_size: Option<usize>,
     bytes: Vec<u8>,
     content_type: &'static str,
     _lease: HeapLease,
@@ -60,6 +61,7 @@ pub struct ComposedQueryOutput {
 impl ComposedQueryOutput {
     pub(super) fn new(response: (&'static str, Vec<u8>), lease: HeapLease) -> Self {
         Self {
+            result_size: None,
             content_type: response.0,
             bytes: response.1,
             _lease: lease,
@@ -72,6 +74,10 @@ impl ComposedQueryOutput {
     /// Serializer-selected media type; adapters must not sniff response bytes.
     pub fn content_type(&self) -> &'static str {
         self.content_type
+    }
+    /// Logical rows, triples or ASK result count supplied by the evaluator.
+    pub fn result_size(&self) -> Option<usize> {
+        self.result_size
     }
 }
 impl std::ops::Deref for ComposedQueryOutput {

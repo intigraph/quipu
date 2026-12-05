@@ -1,0 +1,160 @@
+use super::*;
+
+const QUERY: &str = "SELECT ?o WHERE { GRAPH <urn:app> { <urn:s> <urn:p> ?o } }";
+
+#[test]
+fn changed_binding_is_incomplete() {
+    let response = evaluation_error(EvaluationFailure::BindingChanged).unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let response = evaluation_error(quipu::Error::CannotVerify("evaluation failure".into()).into())
+        .unwrap_err()
+        .into_response();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+async fn direct(f: &Fx, input: JsonValue) -> axum::response::Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(header::AUTHORIZATION, "Bearer test-shared".parse().unwrap());
+    answer(
+        f.state.central_reads.get().unwrap().clone(),
+        headers,
+        input,
+        BTreeSet::from([GRAPH.to_string()]),
+    )
+    .await
+    .unwrap_or_else(IntoResponse::into_response)
+}
+
+fn usage(response: &axum::response::Response, size: Option<usize>) {
+    let usage = response
+        .extensions()
+        .get::<quipu::request_usage::RequestUsage>()
+        .unwrap();
+    assert_eq!(usage.query_shape, quipu::request_usage::QueryShape::Select);
+    assert_eq!(usage.result_size, size);
+}
+
+#[tokio::test]
+async fn composed_query_logs_start_and_one_observation() {
+    const CHILD: &str = "COMPOSED_OBSERVATION_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "query_endpoint::composed::tests::acceptance_tests::composed_query_logs_start_and_one_observation", "--nocapture"])
+            .env(CHILD, "1")
+            .output().unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{stderr}");
+        assert_eq!(
+            stderr.matches(&format!("query start: {QUERY}")).count(),
+            1,
+            "{stderr}"
+        );
+        let records: Vec<JsonValue> = stderr
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect();
+        let events: Vec<_> = records
+            .iter()
+            .filter(|r| {
+                r["event"] == "query_observation_start" || r["event"] == "query_observation_end"
+            })
+            .collect();
+        assert_eq!(events.len(), 2, "{stderr}");
+        assert_eq!(events[0]["event"], "query_observation_start");
+        let end = events[1];
+        assert_eq!(end["worker_outcome"], "ok");
+        for field in [
+            "dispatch_ms",
+            "admission_ms",
+            "store_wait_ms",
+            "store_held_ms",
+        ] {
+            assert!(end[field].is_number(), "{field}: {stderr}");
+        }
+        return;
+    }
+    let f = fx_configured(false, false, None, 1 << 20, Duration::from_secs(10), true);
+    let response = direct(&f, json!({"query": QUERY})).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    usage(&response, Some(1));
+}
+
+#[tokio::test]
+async fn composed_evaluation_error_keeps_legacy_status() {
+    let f = fx(false);
+    let input = json!({"query": QUERY, "tx": -1});
+    let expected = request(f.legacy.clone(), input.clone(), "", Some("named_bearer")).await;
+    assert_eq!(expected.0, StatusCode::BAD_REQUEST);
+    let response = direct(&f, input).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    usage(&response, None);
+}
+
+#[tokio::test]
+async fn composed_response_byte_cap_keeps_legacy_status() {
+    let f = fx_bounded(false, false, None, 1);
+    let response = direct(&f, json!({"query": QUERY})).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    usage(&response, None);
+}
+
+#[tokio::test]
+async fn composed_view_refusal_keeps_legacy_status() {
+    let f = fx(false);
+    let response = direct(
+        &f,
+        json!({"query": format!("{QUERY} #{}", "x".repeat(65_536))}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    usage(&response, None);
+}
+
+#[tokio::test]
+async fn composed_deadline_keeps_legacy_status() {
+    let f = fx_configured(false, false, None, 1 << 20, Duration::ZERO, false);
+    let response = direct(&f, json!({"query": QUERY})).await;
+    assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+    usage(&response, None);
+}
+
+#[tokio::test]
+async fn composed_admission_exhaustion_is_incomplete() {
+    let f = fx_configured(
+        false,
+        false,
+        None,
+        1 << 20,
+        Duration::from_millis(50),
+        false,
+    );
+    let _permit = f
+        .state
+        .central_reads
+        .get()
+        .unwrap()
+        .admission
+        .try_reserve()
+        .unwrap();
+    let response = direct(&f, json!({"query": QUERY})).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    usage(&response, None);
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    assert_eq!(
+        serde_json::from_slice::<JsonValue>(&body).unwrap()["outcome"],
+        "incomplete-read"
+    );
+}
+
+#[tokio::test]
+async fn session_attested_caller_cannot_compose() {
+    let f = fx(false);
+    let (status, _) = request(
+        f.state,
+        json!({"query": QUERY}),
+        "",
+        Some("attested_session"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
