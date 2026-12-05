@@ -80,7 +80,7 @@ pub struct Report {
 #[derive(Debug)]
 pub enum Read {
     /// One owned private record, still requiring committed-receipt checking.
-    Capture(Capture),
+    Capture(Box<Capture>),
     /// The queue was read and is empty.
     Empty,
     /// Busy or poisoned queue.
@@ -139,7 +139,9 @@ impl Observer {
     #[must_use]
     pub fn try_take_native(&self) -> Read {
         match self.native.rows.try_lock() {
-            Ok(mut rows) => rows.pop_front().map_or(Read::Empty, Read::Capture),
+            Ok(mut rows) => rows
+                .pop_front()
+                .map_or(Read::Empty, |row| Read::Capture(Box::new(row))),
             Err(_) => Read::Unavailable,
         }
     }

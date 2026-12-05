@@ -30,7 +30,7 @@ fn take(observer: &Observer) -> Capture {
     assert_eq!(report["unclassified_reason"], "preimage-not-materialized");
     assert_eq!(report["base_unknown"], true);
     assert_eq!(report["profile_unknown"], true);
-    capture
+    *capture
 }
 
 fn committed() -> (Store, Capture) {
@@ -214,7 +214,7 @@ fn actual_native_capture_preserves_exact_sql_bindings_and_return_bytes() {
             .conn
             .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
             .unwrap();
-        let mut store = Store::open(&path).unwrap();
+        let mut store = Store::open(path.to_str().unwrap()).unwrap();
         store.set_base_ns(crate::namespace::DEFAULT_BASE_NS.into());
         let observer = Arc::new(Observer::prepare_native_capture(&store, 1).unwrap());
         let _guard = armed.then(|| Armed::new(observer.clone()));
