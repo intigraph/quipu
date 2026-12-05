@@ -168,7 +168,12 @@ with tempfile.TemporaryDirectory(prefix='quipu-native-mcp-') as directory:
             fallback = json.loads(text_search['content'][0]['text'])
             assert fallback['retrieval']['mode'] == 'lexical', fallback
             assert fallback['retrieval']['status'] == 'degraded', fallback
-            assert 'context' not in fallback
+            # Empty lexical fallback still carries the explicit context contract.
+            context = fallback['context']
+            assert context['outcome'] == 'NO CONTEXT', fallback
+            assert context['reason'] == 'no_candidates', fallback
+            assert context['candidate_count'] == context['admitted_count'] == 0, fallback
+            assert fallback['results'] == fallback['context_results'] == [], fallback
             explicit = unpack(call('quipu_search', {'query': 'fixture', 'mode': 'semantic'}))
             assert explicit.get('isError') is True, explicit
             assert 'no embedding provider' in explicit['content'][0]['text'], explicit
@@ -178,12 +183,13 @@ with tempfile.TemporaryDirectory(prefix='quipu-native-mcp-') as directory:
             assert code == 200 and raw['count'] >= 1, raw
             assert raw['ranking'] == 'keyword' and 'similarity' not in raw['results'][0], raw
             projected = tool_body(call('quipu_search', {'query': 'fixture', 'mode': 'keyword'}))
-            # Keyword-only results are admitted by rank and terms (#1325,
-            # keyword-ranked-terms/v1), never by the cosine floor.
+            # Default graph fanout admits keyword evidence through the parallel
+            # rank contract, never by the cosine floor.
             context = projected['context']
             assert context['candidate_count'] >= 1, projected
             assert context['outcome'] == 'CONTEXT', projected
-            assert context['admission'] == 'keyword-ranked-terms/v1', projected
+            assert projected['search_scope']['execution'] == 'parallel-graphs/v1', projected
+            assert context['admission'] == 'parallel-ranked-evidence/v1', projected
             assert context['admitted_count'] >= 1, projected
             assert context.get('reason') != 'similarity_unavailable', projected
             admitted = projected['context_results']
@@ -202,7 +208,9 @@ with tempfile.TemporaryDirectory(prefix='quipu-native-mcp-') as directory:
             assert lexical['count'] >= 1, lexical
             assert lexical['retrieval']['mode'] == 'lexical', lexical
             assert lexical['retrieval']['status'] == 'degraded', lexical
-            assert 'context' not in lexical, lexical
+            assert lexical['context']['outcome'] == 'CONTEXT', lexical
+            assert lexical['context']['admission'] == 'parallel-ranked-evidence/v1', lexical
+            assert lexical['context']['admitted_count'] == len(lexical['context_results']) > 0, lexical
         turtle = {'turtle': '<urn:fixture> <urn:p> "fixture" .', 'actor': 'urn:spoof'}
         assert unpack(call('quipu_knot', turtle)).get('isError') is True
         assert unpack(call('quipu_knot', turtle, 'invalid')).get('isError') is True
