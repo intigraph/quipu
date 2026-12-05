@@ -4,6 +4,8 @@
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
+#[path = "replication_reader.rs"]
+mod replication_reader;
 #[path = "resolution_cache.rs"]
 pub(crate) mod resolution_cache;
 #[path = "writer_timing.rs"]
@@ -130,6 +132,7 @@ impl quipu::store::graph_owner::LegacyWriterFence for StoreHandle {
 /// different, empty database — a pool there would not be slow, it would be
 /// wrong.
 pub(crate) struct ReadPool {
+    pub(crate) replication: Option<replication_reader::Lane>,
     pub(crate) conns: Vec<FairMutex<quipu::Store>>,
     pub(crate) next: std::sync::atomic::AtomicUsize,
     pub(crate) point_reserve: bool,
@@ -138,6 +141,7 @@ pub(crate) struct ReadPool {
 impl ReadPool {
     pub(crate) fn empty() -> Self {
         Self {
+            replication: None,
             conns: Vec::new(),
             next: std::sync::atomic::AtomicUsize::new(0),
             point_reserve: false,
@@ -157,14 +161,21 @@ impl ReadPool {
         self.len() - usize::from(self.point_reserve)
     }
 
+    pub(crate) fn connections(&self) -> impl Iterator<Item = &FairMutex<quipu::Store>> {
+        self.conns.iter().chain(
+            self.replication
+                .iter()
+                .map(replication_reader::Lane::reader),
+        )
+    }
+
     /// Drain readers before changing attachments. Hold these through reader
     /// reconciliation. Lock order is pool order, then writer.
     pub(crate) fn lock_topology(
         &self,
         enabled: bool,
     ) -> Vec<parking_lot::FairMutexGuard<'_, quipu::Store>> {
-        self.conns
-            .iter()
+        self.connections()
             .filter(|_| enabled)
             .map(FairMutex::lock)
             .collect()
@@ -470,8 +481,8 @@ impl ReadPool {
             );
             ReadPool::empty()
         } else {
-            let mut conns = Vec::with_capacity(want);
-            for i in 0..want {
+            let mut conns = Vec::with_capacity(want.saturating_add(1));
+            for i in 0..want.saturating_add(1) {
                 match quipu::Store::open_read_only_with_attachments(db_path, store.attachments()) {
                     Ok(mut r) => {
                         r.adopt_read_config_from(store);
@@ -486,7 +497,9 @@ impl ReadPool {
                     }
                 }
             }
+            let replication = conns.pop().map(replication_reader::Lane::new);
             ReadPool {
+                replication,
                 conns,
                 next: std::sync::atomic::AtomicUsize::new(0),
                 point_reserve: false,

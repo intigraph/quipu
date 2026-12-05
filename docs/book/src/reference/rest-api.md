@@ -3405,6 +3405,21 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 - Answers: `202` when the challenge is delivered; `404` for an unknown or ended session; `400` for a nonce that is not 16 bytes; `429` when 8 challenges are already unanswered.
 - The route is write-class, like the stream.
 
+File-backed sources use one additional read-only WAL connection reserved for
+replication polling. Its single async permit bounds blocking work independently
+of query admission; ordinary query readers never borrow it. A challenge can
+therefore read the committed head while query admission, ordinary readers, and
+the writer are busy. Replication sessions still share this lane and retain
+their bounded frame queues and catch-up pages.
+Stores without an independent reader retain the ordinary admission and writer
+fallback, including in-memory stores and configurations with attachments or
+external vector backends.
+
+`quipu_replicate_challenge_seconds{stage="answer"}` measures acceptance to
+producer channel enqueue. It does not measure network flush or follower
+receipt, so it cannot establish a network delivery latency bound. Deployment
+acceptance requires a timestamped challenge/answer measurement at the follower.
+
 ### `POST /events/commit`
 
 `{"consumer_id", "offset"}` — durably record a ROOT consumer's cursor. Any
