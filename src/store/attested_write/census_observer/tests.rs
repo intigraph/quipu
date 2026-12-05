@@ -13,7 +13,7 @@ thread_local! {
     static SELECT_MUTANT: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(super) fn fixed_clock() -> bool {
+pub(in crate::store::attested_write) fn fixed_clock() -> bool {
     FIXED.with(Cell::get)
 }
 
