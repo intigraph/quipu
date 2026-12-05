@@ -74,6 +74,28 @@ fn fx_indexed(barrier: bool, index: Option<u8>) -> Fx {
 // #1446's second owner and #1442's substring index variants share this fixture.
 // The `other` owner mounts only for unindexed runs, exactly as on each branch.
 fn fx_with(barrier: bool, history: bool, index: Option<u8>) -> Fx {
+    fx_bounded(barrier, history, index, 1 << 20)
+}
+
+fn fx_bounded(barrier: bool, history: bool, index: Option<u8>, max_response_bytes: usize) -> Fx {
+    fx_configured(
+        barrier,
+        history,
+        index,
+        max_response_bytes,
+        Duration::from_secs(10),
+        false,
+    )
+}
+
+fn fx_configured(
+    barrier: bool,
+    history: bool,
+    index: Option<u8>,
+    max_response_bytes: usize,
+    timeout: Duration,
+    log_query_admission: bool,
+) -> Fx {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let mut source = adopted(&root, "legacy");
@@ -183,7 +205,7 @@ fn fx_with(barrier: bool, history: bool, index: Option<u8>) -> Fx {
             runtime_bytes: 16 << 20,
             view_bytes: 16 << 20,
             query_bytes: 32 << 20,
-            max_response_bytes: 1 << 20,
+            max_response_bytes,
         },
     )
     .unwrap();
@@ -243,13 +265,14 @@ fn fx_with(barrier: bool, history: bool, index: Option<u8>) -> Fx {
     let auth = quipu::config::ServerConfig {
         crew_credentials_file: Some(registry_path.to_string_lossy().into()),
         auth_token: Some("test-shared".into()),
+        log_query_admission,
         ..Default::default()
     };
     let revoke_path = registry_path.clone();
     let serving = Serving {
         dataset,
         admission,
-        timeout: Duration::from_secs(10),
+        timeout,
         auth,
         before_recheck: barrier.then(|| {
             Arc::new(move || {
@@ -697,3 +720,6 @@ async fn composed_query_authenticates_bearer_when_middleware_attached_none() {
 
 #[path = "history_tests.rs"]
 mod history_tests;
+
+#[path = "acceptance_tests.rs"]
+mod acceptance_tests;

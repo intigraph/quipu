@@ -157,6 +157,41 @@ pub(crate) async fn answer(
     input: JsonValue,
     graphs: BTreeSet<String>,
 ) -> Result<axum::response::Response, AppError> {
+    let shape =
+        quipu::request_usage::classify_query(input.get("query").and_then(JsonValue::as_str));
+    let observation = crate::query_usage::Observation::new(
+        &input,
+        crate::request_middleware::request_id(),
+        serving.auth.log_query_admission,
+    );
+    let text = crate::query_usage::query_text(&input);
+    eprintln!("{} query start: {text}", quipu::time::now_iso());
+    let result = answer_observed(serving, headers, input, graphs, observation).await;
+    let usage = quipu::request_usage::RequestUsage {
+        query_shape: shape,
+        result_size: None,
+    };
+    result
+        .map(|mut response| {
+            if response
+                .extensions()
+                .get::<quipu::request_usage::RequestUsage>()
+                .is_none()
+            {
+                response.extensions_mut().insert(usage);
+            }
+            response
+        })
+        .map_err(|error| error.with_usage(usage))
+}
+
+async fn answer_observed(
+    serving: Arc<Serving>,
+    headers: HeaderMap,
+    input: JsonValue,
+    graphs: BTreeSet<String>,
+    mut observation: crate::query_usage::Observation,
+) -> Result<axum::response::Response, AppError> {
     if input.get("tx").is_some_and(JsonValue::is_object) {
         return history::query(serving, headers, input, graphs).await;
     }
@@ -195,25 +230,38 @@ pub(crate) async fn answer(
             }
         })
     });
-    query_blocking(false, false, None, move || {
+    let stamp = observation.admission_stamp();
+    query_blocking(false, false, stamp, move || {
+        observation.dispatched();
+        observation.waiting();
+        let result: Result<axum::response::Response, AppError> = (|| {
         let names: Vec<_> = graphs.iter().map(String::as_str).collect();
         let expiry = quipu::time::epoch_secs() + serving.timeout.as_secs().max(1);
+        let mut waiting_for_permit = false;
         let result = loop {
             if Instant::now() >= deadline {
-                return Ok(unavailable_response());
+                if waiting_for_permit {
+                    return Ok(unavailable_response());
+                }
+                return Err(deadline_error(serving.timeout).into());
             }
             let Ok(permit) = serving.admission.try_reserve() else {
+                waiting_for_permit = true;
                 std::thread::sleep(Duration::from_millis(5));
                 continue;
             };
+            waiting_for_permit = false;
             let result = serving
             .dataset
             .read_attached(&names, deadline, |reads, checkout| {
+                observation.acquired();
+                // Preserve view and evaluator errors separately from capture.
+                Ok((|| {
                 if require_substring {
                     checkout.require_substring()?;
                     // A current-only index cannot describe a pre-publication cut.
                     if reads.iter().any(|r| r.local_tx != r.published_tx) {
-                        return Err(quipu::Error::InvalidValue("supported complete substring index is not ready; explicit operator preparation is required".into()));
+                        return Err(quipu::Error::InvalidValue("supported complete substring index is not ready; explicit operator preparation is required".into()).into());
                     }
                 }
                 let now = quipu::time::epoch_secs();
@@ -233,11 +281,13 @@ pub(crate) async fn answer(
                     barrier();
                 }
                 let identity = current(&serving, &headers, &original)?;
+                if Instant::now() >= deadline {
+                    return Err(EvaluationFailure::Query(deadline_error(serving.timeout)));
+                }
                 view.recheck_central(Some(&identity), reads, quipu::time::epoch_secs())
-                    .map_err(|_| {
-                        quipu::Error::CannotVerify("composed binding or deadline changed".into())
-                    })?;
+                    .map_err(|_| EvaluationFailure::BindingChanged)?;
                 Ok(output)
+                })())
             });
             if result.as_ref().err().is_some_and(quipu::error::capture_contention::is_transient) && Instant::now() < deadline {
                 // Every failed capture released its partial fences, snapshots
@@ -245,17 +295,17 @@ pub(crate) async fn answer(
                 std::thread::sleep(Duration::from_millis(5));
                 continue;
             }
-            break result;
+            if Instant::now() >= deadline {
+                return Err(deadline_error(serving.timeout).into());
+            }
+            break match result {
+                Ok(result) => result,
+                Err(error) => return capture_error(error),
+            };
         };
         let (output, truncated, inference) = match result {
             Ok(answer) => answer,
-            Err(quipu::Error::PolicyDenied(message)) if message == "composed read denied" => {
-                return Err(denied().into());
-            }
-            Err(quipu::Error::InvalidValue(message)) => {
-                return Err(quipu::Error::InvalidValue(message).into());
-            }
-            Err(_) => return Ok(unavailable_response()),
+            Err(error) => return evaluation_error(error),
         };
         let mut response_headers = HeaderMap::new();
         response_headers.insert(
@@ -279,13 +329,63 @@ pub(crate) async fn answer(
                 response_headers.insert("x-quipu-inference", inference);
             }
         }
-        Ok((
+        let usage = quipu::request_usage::RequestUsage {
+            query_shape: quipu::request_usage::classify_query(input.get("query").and_then(JsonValue::as_str)),
+            result_size: output.result_size(),
+        };
+        let mut response = (
             response_headers,
             axum::body::Body::from(Bytes::from_owner(Output(output))),
         )
-            .into_response())
+            .into_response();
+        response.extensions_mut().insert(usage);
+        Ok(response)
+        })();
+        observation.finished(result.as_ref().is_ok_and(|response| response.status().is_success()));
+        result
     })
     .await
+}
+
+fn deadline_error(timeout: Duration) -> quipu::Error {
+    quipu::Error::RequestTimeout {
+        elapsed_ms: timeout.as_millis(),
+        limit_ms: timeout.as_millis(),
+    }
+}
+
+fn capture_error(error: quipu::Error) -> Result<axum::response::Response, AppError> {
+    let unavailable = match &error {
+        quipu::Error::Sqlite(_) => true,
+        quipu::Error::PolicyDenied(message) => {
+            message.starts_with("graph owner:")
+                || quipu::error::capture_contention::is_transient(&error)
+        }
+        _ => false,
+    };
+    if unavailable {
+        Ok(unavailable_response())
+    } else {
+        Err(error.into())
+    }
+}
+
+enum EvaluationFailure {
+    Query(quipu::Error),
+    BindingChanged,
+}
+
+impl From<quipu::Error> for EvaluationFailure {
+    fn from(error: quipu::Error) -> Self {
+        Self::Query(error)
+    }
+}
+
+fn evaluation_error(error: EvaluationFailure) -> Result<axum::response::Response, AppError> {
+    match error {
+        EvaluationFailure::BindingChanged => Ok(unavailable_response()),
+        EvaluationFailure::Query(error) => Err(error.into()),
+    }
 }
 
 fn unavailable_response() -> axum::response::Response {
