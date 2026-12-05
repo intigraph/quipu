@@ -254,6 +254,7 @@ pub(crate) async fn version() -> impl IntoResponse {
         "git_sha": env!("QUIPU_GIT_SHA"),
         "git_dirty": env!("QUIPU_GIT_DIRTY") == "true",
         "read_contracts": [
+            quipu::rdf_terms_v2::CONTRACT,
             "quipu-acquisition/v1",
             "quipu-acquisition/composed-v1",
             quipu::acquisition::eligibility::CONTRACT,

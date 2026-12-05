@@ -57,6 +57,7 @@
 - [DataBooks](reference/databooks.md)
 - [Render graph data into files](reference/render.md)
 - [REST API](reference/rest-api.md)
+- [Strict RDF Term Responses (v2)](reference/rdf-terms-v2.md)
 - [Scoped machine writers](reference/scoped-writers.md)
   - [Scoped current reads](reference/scoped-reads.md)
   - [Central composed reads](reference/central-composed-reads.md)

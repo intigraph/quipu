@@ -2,6 +2,53 @@ use super::*;
 
 const QUERY: &str = "SELECT ?o WHERE { GRAPH <urn:app> { <urn:s> <urn:p> ?o } }";
 
+#[tokio::test]
+async fn rdf_terms_v2_composed_matches_direct_without_widening_authority() {
+    let f = fx(false);
+    let input = json!({"query":"SELECT ?iri ?literal ?unbound FROM <urn:app> WHERE { VALUES (?iri ?literal) { (<urn:s> \"urn:s\") } }"});
+    let expected = contract_request(
+        f.legacy.clone(),
+        input.clone(),
+        quipu::rdf_terms_v2::MEDIA_TYPE,
+        Some("named_bearer"),
+        None,
+    )
+    .await;
+    let actual = contract_request(
+        f.state.clone(),
+        input.clone(),
+        quipu::rdf_terms_v2::MEDIA_TYPE,
+        Some("named_bearer"),
+        None,
+    )
+    .await;
+    assert_eq!(actual.0, StatusCode::OK);
+    assert_eq!(actual.1["content-type"], quipu::rdf_terms_v2::MEDIA_TYPE);
+    assert_eq!(actual.1["x-quipu-truncated"], "false");
+    assert_eq!(actual.2, expected.2);
+    let value: JsonValue = serde_json::from_slice(&actual.2).unwrap();
+    assert_eq!(value["rows"][0]["iri"]["type"], "uri");
+    assert_eq!(value["rows"][0]["literal"]["type"], "literal");
+    let denied = request(
+        f.state.clone(),
+        input,
+        quipu::rdf_terms_v2::MEDIA_TYPE,
+        None,
+    )
+    .await;
+    assert_eq!(denied.0, StatusCode::FORBIDDEN);
+    let f = fx_bounded(false, false, None, 1);
+    let (status, body) = request(
+        f.state,
+        json!({"query":QUERY}),
+        quipu::rdf_terms_v2::MEDIA_TYPE,
+        Some("named_bearer"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(String::from_utf8_lossy(&body).contains("response-limit"));
+}
+
 #[test]
 fn changed_binding_is_incomplete() {
     let response = evaluation_error(EvaluationFailure::BindingChanged).unwrap();

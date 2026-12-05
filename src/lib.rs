@@ -237,6 +237,7 @@ pub mod share_diff;
 // The PR-review report over two pack versions: facts, introduced SHACL
 // violations, merge decisions, alias caveat (aegis-fxpbys.1, M2).
 pub mod promotion_control;
+pub mod rdf_terms_v2;
 pub mod shape_mapping;
 pub mod share_alignments;
 /// Opaque fluent proof transport, separate from native admission authority.

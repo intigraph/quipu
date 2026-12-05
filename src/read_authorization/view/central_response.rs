@@ -66,6 +66,34 @@ impl ComposedReadView {
         bool,
         Option<String>,
     )> {
+        self.central_response_inner(input, format, now, annotate, false)
+    }
+
+    /// Strict RDF-terms v2 over the same authorized cut and response reservation.
+    pub fn central_response_terms_v2(
+        &self,
+        input: &Value,
+        now: u64,
+    ) -> Result<(
+        crate::read_authorization::ComposedQueryOutput,
+        bool,
+        Option<String>,
+    )> {
+        self.central_response_inner(input, None, now, |v| v, true)
+    }
+
+    fn central_response_inner(
+        &self,
+        input: &Value,
+        format: Option<ResultFormat>,
+        now: u64,
+        annotate: impl FnOnce(Value) -> Value,
+        strict: bool,
+    ) -> Result<(
+        crate::read_authorization::ComposedQueryOutput,
+        bool,
+        Option<String>,
+    )> {
         let text = input
             .get("query")
             .and_then(Value::as_str)
@@ -93,8 +121,12 @@ impl ComposedReadView {
         let mut truncated = false;
         let mut inference = None;
         let mut result_size = None;
-        let standard = if let Some(format) = format {
-            let (result, cut) = crate::query_result(store, input)?;
+        let standard = if strict || format.is_some() {
+            let (result, cut) = if strict {
+                crate::rdf_terms_v2::evaluate(|| crate::query_result(store, input))?
+            } else {
+                crate::query_result(store, input)?
+            };
             result_size = Some(match &result {
                 crate::QueryResult::Select { rows, .. } => rows.len(),
                 crate::QueryResult::Graph(triples) => triples.len(),
@@ -102,7 +134,14 @@ impl ComposedReadView {
             });
             truncated = cut;
             inference = crate::inference_header(&crate::query_inference(store, input)?);
-            crate::w3c::serialize_bounded(store, &result, format, limit)?
+            if strict {
+                Some((
+                    crate::rdf_terms_v2::MEDIA_TYPE,
+                    crate::rdf_terms_v2::serialize_bounded(store, &result, cut, limit)?,
+                ))
+            } else {
+                crate::w3c::serialize_bounded(store, &result, format.unwrap(), limit)?
+            }
         } else {
             None
         };

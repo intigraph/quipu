@@ -452,6 +452,9 @@ fn eval_pattern_seeded_inner(
             inner,
             silent,
         } => {
+            if crate::rdf_terms_v2::reject("unsupported-kind") {
+                return Err(crate::rdf_terms_v2::refusal("unsupported-kind"));
+            }
             let endpoint = match name {
                 NamedNodePattern::NamedNode(iri) => iri.as_str(),
                 NamedNodePattern::Variable(_) => {

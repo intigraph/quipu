@@ -230,6 +230,7 @@ async fn answer_observed(
             }
         })
     });
+    let strict = quipu::rdf_terms_v2::accepts(accept);
     let stamp = observation.admission_stamp();
     query_blocking(false, false, stamp, move || {
         observation.dispatched();
@@ -273,9 +274,13 @@ async fn answer_observed(
                 } else {
                     view
                 };
-                let output = view.central_response(&input, format, now, |json| {
-                    crate::input_fields::annotate_query(&input, json)
-                })?;
+                let output = if strict {
+                    view.central_response_terms_v2(&input, now)?
+                } else {
+                    view.central_response(&input, format, now, |json| {
+                        crate::input_fields::annotate_query(&input, json)
+                    })?
+                };
                 #[cfg(test)]
                 if let Some(barrier) = &serving.before_recheck {
                     barrier();
@@ -319,7 +324,7 @@ async fn answer_observed(
         if require_substring {
             response_headers.insert("x-quipu-substring-index", axum::http::HeaderValue::from_static("v6"));
         }
-        if format.is_some() {
+        if strict || format.is_some() {
             response_headers.insert(
                 "x-quipu-truncated",
                 axum::http::HeaderValue::from_static(if truncated { "true" } else { "false" }),
