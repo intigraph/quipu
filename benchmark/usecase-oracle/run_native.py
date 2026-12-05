@@ -11,7 +11,7 @@ import json, subprocess, sys, copy
 ORACLE_DIR, BIN = sys.argv[1], sys.argv[2]
 PATH = sys.argv[4] if len(sys.argv) > 4 else "fork-promote"
 sys.path.insert(0, ORACLE_DIR)
-import oracle, temporal_cases as tc, asof_cases
+import oracle, temporal_cases as tc, asof_cases, share_receipt_case
 
 T0, TO, TT, TR, TD = tc.T0, tc.TO, tc.TT, tc.TR, tc.TD
 
@@ -20,9 +20,9 @@ def step(at, before, after, start):
     rows += [{"value": v, "from": start, "to": None, "op": "assert"} for v in after if v not in before]
     return [{"at": at, "rows": rows}] if rows else []
 
-def recipe(case):
+def recipe(case, given=None):
     base, ours, theirs = case["base"], case["ours"], case["theirs"]
-    given = tc.INPUTS[case["case"]]  # explicit operator inputs only
+    given = tc.INPUTS[case["case"]] if given is None else given  # inputs only
     dec = given["decision"]
     r = {"schema": "quipu-native-input/v1", "case": case["case"], "path": "fork-promote",
          "max_count": 1 if case["card"] == "one" else None,
@@ -77,6 +77,11 @@ def judge(case, rec):
 rows = []
 for case in tc.CASES:
     v, why, cap = judge(case, recipe(case))
+    rows.append({"case": case["case"], "verdict": v, "why": why, "capture": cap})
+# A separate contract case; historical generic fixtures and results stay intact.
+if PATH == "share":
+    case = share_receipt_case.CASE
+    v, why, cap = judge(case, recipe(case, share_receipt_case.INPUT))
     rows.append({"case": case["case"], "verdict": v, "why": why, "capture": cap})
 # as-of case uses the committed input recipe (probes at receive/decide pins)
 asof_in = json.load(open(ORACLE_DIR + "/native-c4-input.json"))
