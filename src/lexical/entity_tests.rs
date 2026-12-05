@@ -39,6 +39,7 @@ fn fixture() -> (Store, i64) {
     s.search_config_mut().hybrid = true;
     s.embedding_config_mut().auto_embed = false;
     s.initialize_lexical_index().unwrap();
+    s.backfill_lexical_batch(1).unwrap();
     let mut ttl = String::from(
         r#"@prefix ex: <https://example.org/> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
