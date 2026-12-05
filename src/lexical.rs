@@ -226,7 +226,7 @@ impl Store {
         let current = exists && self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress') WHERE name='scope_version')", [], |r| r.get::<_,bool>(0))?;
         if current {
-            return Ok(());
+            return entity::initialize(self);
         }
         if exists {
             // Preserve ROOT documents; invalidate completeness and revisit fact
@@ -243,7 +243,8 @@ impl Store {
                     .execute_batch("ROLLBACK TO lexical_scope_upgrade")?;
             }
             crate::store::release::release(&self.conn, "lexical_scope_upgrade")?;
-            return outcome;
+            outcome?;
+            return entity::initialize(self);
         }
         register(&self.conn)?;
         self.conn.execute_batch("SAVEPOINT lexical_setup")?;
@@ -254,7 +255,7 @@ impl Store {
             crate::store::release::release(&self.conn, "lexical_setup")?;
         }
         outcome?;
-        Ok(())
+        entity::initialize(self)
     }
 
     pub fn lexical_progress(&self) -> Result<Option<LexicalProgress>> {
@@ -318,6 +319,18 @@ impl Store {
             self.conn.execute(&format!(
                 "INSERT OR REPLACE INTO lexical_fts(rowid,{COLUMNS}) SELECT fact_id,{COLUMNS} FROM lexical_source WHERE fact_id>?1 AND fact_id<=?2"),
                 params![cursor,end])?;
+            let pairs = {
+                let mut stmt = self
+                    .conn
+                    .prepare("SELECT DISTINCT e,g FROM facts WHERE rowid>?1 AND rowid<=?2")?;
+                stmt.query_map(params![cursor, end], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            for (eid, graph) in pairs {
+                self.refresh_entity_lexical_in_graph(eid, graph, false)?;
+            }
             self.conn.execute(
                 "UPDATE lexical_progress SET cursor=?1, complete=(?1>=highwater), documents=documents+?2-?3 WHERE id=1",
                 params![end,replacement,previous],
@@ -337,6 +350,7 @@ impl Store {
     /// Derived data only; removes triggers before dropping their target.
     pub fn drop_lexical_index(&self) -> Result<()> {
         self.conn.execute_batch("SAVEPOINT lexical_drop")?;
+        entity::drop_index(self)?;
         let dropped = self.conn.execute_batch("DROP TRIGGER IF EXISTS lexical_insert; DROP TRIGGER IF EXISTS lexical_update; DROP TRIGGER IF EXISTS lexical_delete; DROP VIEW IF EXISTS lexical_source; DROP TABLE IF EXISTS lexical_fts; DROP TABLE IF EXISTS lexical_progress;");
         if dropped.is_err() {
             crate::store::release::rollback_release(&self.conn, "lexical_drop")?;
@@ -345,146 +359,13 @@ impl Store {
         crate::store::release::release(&self.conn, "lexical_drop")?;
         Ok(())
     }
-
-    pub fn keyword_search(
-        &self,
-        query: &str,
-        limit: usize,
-        valid_at: Option<&str>,
-        allowed: Option<&std::collections::HashSet<String>>,
-    ) -> Result<Vec<VectorMatch>> {
-        Ok(self
-            .keyword_search_hits(query, limit, valid_at, allowed)?
-            .into_iter()
-            .map(|h| h.matched)
-            .collect())
-    }
-
-    pub fn keyword_search_hits(
-        &self,
-        query: &str,
-        limit: usize,
-        valid_at: Option<&str>,
-        allowed: Option<&std::collections::HashSet<String>>,
-    ) -> Result<Vec<LexicalMatch>> {
-        self.keyword_search_hits_in_graphs(query, limit, valid_at, allowed, &[0])
-    }
-
-    pub fn keyword_search_hits_in_graphs(
-        &self,
-        query: &str,
-        limit: usize,
-        valid_at: Option<&str>,
-        allowed: Option<&std::collections::HashSet<String>>,
-        graphs: &[i64],
-    ) -> Result<Vec<LexicalMatch>> {
-        let started = crate::time::Stopwatch::start();
-        let deadline = crate::time::request_deadline().or_else(|| {
-            let ms = self.search_config().query_timeout_ms;
-            (ms > 0).then(|| crate::time::Deadline::after_millis(ms))
-        });
-        let _guard = deadline
-            .map(|d| crate::sparql::ProgressGuard::install(&self.conn, d))
-            .transpose()?;
-        let result = self.keyword_search_inner(query, limit, valid_at, allowed, graphs);
-        match result {
-            Err(_) if deadline.is_some_and(|d| d.passed()) => Err(Error::QueryTimeout {
-                elapsed_ms: started.elapsed_ms(),
-                limit_ms: deadline.map_or_else(Default::default, |d| d.millis_from(&started)),
-            }),
-            other => other,
-        }
-    }
-
-    fn keyword_search_inner(
-        &self,
-        query: &str,
-        limit: usize,
-        valid_at: Option<&str>,
-        allowed: Option<&std::collections::HashSet<String>>,
-        graphs: &[i64],
-    ) -> Result<Vec<LexicalMatch>> {
-        if !self.search_config().keyword {
-            return Err(Error::InvalidValue(
-                "keyword search is disabled ([quipu.search] keyword = false)".into(),
-            ));
-        }
-        // Cheap state check: never count the index on a search request.
-        let state: Option<bool> = if self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='lexical_progress')",
-            [],
-            |r| r.get::<_, bool>(0),
-        )? {
-            self.conn
-                .query_row(
-                    "SELECT complete FROM lexical_progress WHERE id=1",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?
-        } else {
-            None
-        };
-        if state != Some(true) {
-            return Err(Error::InvalidValue(
-                "keyword index is not ready; run bounded lexical backfill batches".into(),
-            ));
-        }
-        if graphs.iter().any(|g| *g != 0) && !self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress') WHERE name='scope_version')", [], |r| r.get::<_, bool>(0))? {
-            return Err(Error::InvalidValue("named-graph keyword index needs an explicit bounded backfill upgrade".into()));
-        }
-        let expr = match_expression(query)?;
-        let sql = "SELECT f.e, coalesce(nullif(label,''),nullif(alt_label,''),nullif(description,''),nullif(attributes,''),nullif(type_names,''),iri_tokens), -bm25(lexical_fts), f.valid_from, f.valid_to, language, datatype, type_iri, f.g, CASE WHEN highlight(lexical_fts,0,char(30),char(31)) != label THEN 'label,' ELSE '' END || CASE WHEN highlight(lexical_fts,1,char(30),char(31)) != alt_label THEN 'alt_label,' ELSE '' END || CASE WHEN highlight(lexical_fts,2,char(30),char(31)) != description THEN 'description,' ELSE '' END || CASE WHEN highlight(lexical_fts,3,char(30),char(31)) != attributes THEN 'attributes,' ELSE '' END || CASE WHEN highlight(lexical_fts,4,char(30),char(31)) != type_names THEN 'type_names,' ELSE '' END || CASE WHEN highlight(lexical_fts,5,char(30),char(31)) != iri_tokens THEN 'iri_tokens,' ELSE '' END, snippet(lexical_fts,-1,char(30),char(31),'…',32)
-            FROM lexical_fts JOIN facts f ON f.rowid=lexical_fts.rowid
-            WHERE lexical_fts MATCH ?1 AND f.g IN (SELECT value FROM json_each(?3)) AND f.op=1
-            AND ((?2 IS NULL AND f.valid_to IS NULL) OR (?2 IS NOT NULL AND f.valid_from<=?2 AND (f.valid_to IS NULL OR f.valid_to>?2)))
-            ORDER BY bm25(lexical_fts), f.e, f.rowid";
-        let mut stmt = self.conn.prepare(sql)?;
-        let mut rows = stmt.query(params![
-            expr,
-            valid_at,
-            serde_json::to_string(graphs).map_err(|e| Error::InvalidValue(e.to_string()))?
-        ])?;
-        let mut seen = std::collections::HashSet::new();
-        let mut out = Vec::new();
-        while let Some(r) = rows.next()? {
-            let entity_id: i64 = r.get(0)?;
-            if let Some(scope) = allowed
-                && !scope.contains(&self.resolve(entity_id)?)
-            {
-                continue;
-            }
-            if !seen.insert(entity_id) {
-                continue;
-            }
-            out.push(LexicalMatch {
-                snippet: r.get(10)?,
-                matched_fields: r
-                    .get::<_, String>(9)?
-                    .split(',')
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_string)
-                    .collect(),
-                matched: VectorMatch {
-                    entity_id,
-                    text: r.get(1)?,
-                    score: r.get(2)?,
-                    valid_from: r.get(3)?,
-                    valid_to: r.get(4)?,
-                },
-                language: r.get(5)?,
-                datatype: r.get(6)?,
-                type_iri: r.get(7)?,
-                graph_id: r.get(8)?,
-            });
-            if out.len() >= limit {
-                break;
-            }
-        }
-        Ok(out)
-    }
 }
+
+mod entity;
+mod search;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod entity_tests;

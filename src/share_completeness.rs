@@ -142,6 +142,7 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Derived ROOT fact text. Rebuild with the pinned FTS5 projection and
     // bounded search-index backfill, never carry SQLite physical rowids.
     ("lexical_fts", Disposition::Regenerated),
+    ("entity_lexical_documents", Disposition::Regenerated),
     ("lexical_fts_data", Disposition::Regenerated),
     ("lexical_fts_idx", Disposition::Regenerated),
     ("lexical_fts_content", Disposition::Regenerated),

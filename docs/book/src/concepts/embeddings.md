@@ -122,18 +122,39 @@ bounded `POST /embed_backfill_graph` operations when needed.
 
 When the text builder itself changes, vectors that already exist can be stale
 without any fact having changed. `POST /embed_refresh` re-embeds only those
-whose stored text differs from the rebuilt text, a bounded page per call with
+whose stored text differs from the rebuilt text, or whose current entity keyword
+document needs rebuilding. Both are refreshed for the selected entities, a bounded page per call with
 a resumable cursor, and dry-run by default so the affected count can be read
 before anything is written. See the REST reference for its body and response.
 
 ## Entity description text
 
-Native entity text includes the label and every distinct `rdfs:comment` from
-its newest comment transaction, in stable lexical order. Several comments
+Native entity text starts with a structured prefix:
+`label | type: type labels | located in: location labels`. Missing fields are
+omitted. Type and location labels are sorted and deduplicated. Comments follow
+the prefix, then other literal values; this description suffix is bounded to
+512 Unicode characters so lengthy prose cannot push the identifying prefix
+out of the model's input window.
+
+The description includes distinct `rdfs:comment` values from
+its newest comment transaction, in stable lexical order, within that bound. Several comments
 asserted together contribute evidence together. A later comment transaction
 replaces that description cohort for embedding, even when older assertions
 remain active; old transaction history is not concatenated into current text.
 Graph scope, predicate exclusions and deferred stale-text checks still apply.
+
+Current entity keyword documents use this same text builder, in each graph's
+own scope. They supplement the full assertion index, which retains full literal
+bodies, language/datatype metadata, and historical search. This allows a keyword
+query to match a label, type, and one-hop location together. Label, type, and
+location fields receive higher keyword weight than prose. When the entity
+document covers the query, current search uses it in preference to individual
+plain assertion rows; full-body and literal metadata matches remain available. Entity writes rebuild
+their current document; changes to referenced type/location labels require
+refreshing the referring entities, just as vectors do. Existing keyword indexes
+install the additional derived schema on explicit index initialization/backfill;
+no search request builds an index. Bounded lexical backfill builds entity
+keyword documents without requiring an embedding provider.
 
 Type text uses the type's display label when available, falling back to its IRI
 local name. References through `runs_on` and `hosted_on` in the configured base

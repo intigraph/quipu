@@ -1,0 +1,151 @@
+use super::*;
+
+impl Store {
+    pub fn keyword_search(
+        &self,
+        query: &str,
+        limit: usize,
+        valid_at: Option<&str>,
+        allowed: Option<&std::collections::HashSet<String>>,
+    ) -> Result<Vec<VectorMatch>> {
+        Ok(self
+            .keyword_search_hits(query, limit, valid_at, allowed)?
+            .into_iter()
+            .map(|h| h.matched)
+            .collect())
+    }
+
+    pub fn keyword_search_hits(
+        &self,
+        query: &str,
+        limit: usize,
+        valid_at: Option<&str>,
+        allowed: Option<&std::collections::HashSet<String>>,
+    ) -> Result<Vec<LexicalMatch>> {
+        self.keyword_search_hits_in_graphs(query, limit, valid_at, allowed, &[0])
+    }
+
+    pub fn keyword_search_hits_in_graphs(
+        &self,
+        query: &str,
+        limit: usize,
+        valid_at: Option<&str>,
+        allowed: Option<&std::collections::HashSet<String>>,
+        graphs: &[i64],
+    ) -> Result<Vec<LexicalMatch>> {
+        let started = crate::time::Stopwatch::start();
+        let deadline = crate::time::request_deadline().or_else(|| {
+            let ms = self.search_config().query_timeout_ms;
+            (ms > 0).then(|| crate::time::Deadline::after_millis(ms))
+        });
+        let _guard = deadline
+            .map(|d| crate::sparql::ProgressGuard::install(&self.conn, d))
+            .transpose()?;
+        let result = self.keyword_search_inner(query, limit, valid_at, allowed, graphs);
+        match result {
+            Err(_) if deadline.is_some_and(|d| d.passed()) => Err(Error::QueryTimeout {
+                elapsed_ms: started.elapsed_ms(),
+                limit_ms: deadline.map_or_else(Default::default, |d| d.millis_from(&started)),
+            }),
+            other => other,
+        }
+    }
+
+    fn keyword_search_inner(
+        &self,
+        query: &str,
+        limit: usize,
+        valid_at: Option<&str>,
+        allowed: Option<&std::collections::HashSet<String>>,
+        graphs: &[i64],
+    ) -> Result<Vec<LexicalMatch>> {
+        if !self.search_config().keyword {
+            return Err(Error::InvalidValue(
+                "keyword search is disabled ([quipu.search] keyword = false)".into(),
+            ));
+        }
+        // Cheap state check: never count the index on a search request.
+        let state: Option<bool> = if self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='lexical_progress')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            self.conn
+                .query_row(
+                    "SELECT complete FROM lexical_progress WHERE id=1",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?
+        } else {
+            None
+        };
+        if state != Some(true) {
+            return Err(Error::InvalidValue(
+                "keyword index is not ready; run bounded lexical backfill batches".into(),
+            ));
+        }
+        if graphs.iter().any(|g| *g != 0) && !self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress') WHERE name='scope_version')", [], |r| r.get::<_, bool>(0))? {
+            return Err(Error::InvalidValue("named-graph keyword index needs an explicit bounded backfill upgrade".into()));
+        }
+        let expr = match_expression(query)?;
+        let sql = "SELECT f.e, CASE WHEN lexical_fts.rowid<0 THEN description ELSE coalesce(nullif(label,''),nullif(alt_label,''),nullif(description,''),nullif(attributes,''),nullif(type_names,''),iri_tokens) END, -bm25(lexical_fts,8.0,1.0,1.0,8.0,8.0,1.0), f.valid_from, f.valid_to, language, datatype, type_iri, f.g, CASE WHEN highlight(lexical_fts,0,char(30),char(31)) != label THEN 'label,' ELSE '' END || CASE WHEN highlight(lexical_fts,1,char(30),char(31)) != alt_label THEN 'alt_label,' ELSE '' END || CASE WHEN highlight(lexical_fts,2,char(30),char(31)) != description THEN 'description,' ELSE '' END || CASE WHEN highlight(lexical_fts,3,char(30),char(31)) != attributes THEN 'attributes,' ELSE '' END || CASE WHEN highlight(lexical_fts,4,char(30),char(31)) != type_names THEN 'type_names,' ELSE '' END || CASE WHEN highlight(lexical_fts,5,char(30),char(31)) != iri_tokens THEN 'iri_tokens,' ELSE '' END, snippet(lexical_fts,-1,char(30),char(31),'…',32)
+            FROM lexical_fts JOIN facts f ON f.rowid=abs(lexical_fts.rowid)
+            WHERE lexical_fts MATCH ?1 AND (?2 IS NULL OR lexical_fts.rowid>0) AND f.g IN (SELECT value FROM json_each(?3)) AND f.op=1
+            AND ((?2 IS NULL AND f.valid_to IS NULL) OR (?2 IS NOT NULL AND f.valid_from<=?2 AND (f.valid_to IS NULL OR f.valid_to>?2)))
+            ORDER BY bm25(lexical_fts,8.0,1.0,1.0,8.0,8.0,1.0), f.e, f.rowid";
+        // Prefer the canonical entity document when it covers the query.
+        // Assertion rows remain the fallback for full bodies beyond the suffix
+        // bound, and for historical and language/datatype-specific evidence.
+        let sql = if valid_at.is_none() && self.entity_lexical_ready()? {
+            format!("WITH entity_matches AS MATERIALIZED (SELECT m.entity_id,m.graph_id FROM lexical_fts JOIN entity_lexical_documents m ON lexical_fts.rowid=-m.fact_id WHERE lexical_fts MATCH ?1 AND m.graph_id IN (SELECT value FROM json_each(?3))) {}",
+                sql.replace("WHERE lexical_fts MATCH ?1 AND", "WHERE lexical_fts MATCH ?1 AND (lexical_fts.rowid<0 OR language IS NOT NULL OR datatype IS NOT NULL OR NOT EXISTS(SELECT 1 FROM entity_matches em WHERE em.entity_id=f.e AND em.graph_id=f.g)) AND"))
+        } else {
+            sql.to_owned()
+        };
+        let mut out = Vec::new();
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut rows = stmt.query(params![
+            expr,
+            valid_at,
+            serde_json::to_string(graphs).map_err(|e| Error::InvalidValue(e.to_string()))?
+        ])?;
+        let mut seen = std::collections::HashSet::new();
+        while let Some(r) = rows.next()? {
+            let entity_id: i64 = r.get(0)?;
+            if let Some(scope) = allowed
+                && !scope.contains(&self.resolve(entity_id)?)
+            {
+                continue;
+            }
+            if !seen.insert(entity_id) {
+                continue;
+            }
+            out.push(LexicalMatch {
+                snippet: r.get(10)?,
+                matched_fields: r
+                    .get::<_, String>(9)?
+                    .split(',')
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+                    .collect(),
+                matched: VectorMatch {
+                    entity_id,
+                    text: r.get(1)?,
+                    score: r.get(2)?,
+                    valid_from: r.get(3)?,
+                    valid_to: r.get(4)?,
+                },
+                language: r.get(5)?,
+                datatype: r.get(6)?,
+                type_iri: r.get(7)?,
+                graph_id: r.get(8)?,
+            });
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(out)
+    }
+}
