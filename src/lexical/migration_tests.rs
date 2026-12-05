@@ -70,8 +70,7 @@ fn actual_older_release_store_reopens() {
     let db = std::env::var("QUIPU_MIGRATION_DB").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let copy = std::env::var_os("QUIPU_MIGRATION_OUTPUT")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| dir.path().join("legacy.db"));
+        .map_or_else(|| dir.path().join("legacy.db"), std::path::PathBuf::from);
     std::fs::copy(db, &copy).unwrap();
     let s = Store::open(copy.to_str().unwrap()).unwrap();
     assert!(s.lexical_progress().unwrap().unwrap().complete);
