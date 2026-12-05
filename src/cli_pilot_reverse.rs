@@ -47,6 +47,7 @@ pub(super) fn reverse(rest: &[String]) -> Out {
             "--generation",
             "--catalog",
             "--next-catalog",
+            "--journal",
         ],
         &["--execute"],
     )?;
@@ -73,12 +74,15 @@ pub(super) fn reverse(rest: &[String]) -> Out {
     let facts = lock
         .export_routed_graph(plan.graph)
         .map_err(|e| e.to_string())?;
-    let result = if execute {
+    let mut result = if execute {
         open_rw(&db)?.reverse_routed_graph(&plan, &facts, &quipu::time::now_iso(), true)
     } else {
         open_ro(&db)?.reverse_receipt(&plan, &facts)
     }
     .map_err(|e| e.to_string())?;
+    if let Ok(journal) = flags.get("--journal") {
+        result = result.with_owner_journal(&lock, Path::new(journal));
+    }
     drop(lock);
     let after = json!({"legacy": identity(Path::new(&db)), "owner": identity(Path::new(&owner))});
     Ok(receipt(

@@ -220,8 +220,27 @@ fn reversed_pilot_owner_reads_back_retired_not_active_unretired() {
         "cut derived from the owner file"
     );
 
+    let reverse_receipt = |journal: &Path| {
+        let lock = lock_owner_file(f.owner.to_str().unwrap()).unwrap();
+        let facts = lock.export_routed_graph(GRAPH).unwrap();
+        Store::open_read_only(f.legacy.to_str().unwrap())
+            .unwrap()
+            .reverse_receipt(&PLAN, &facts)
+            .unwrap()
+            .with_owner_journal(&lock, journal)
+    };
+    assert_eq!(reverse_receipt(&f.journal).witness_state, "UNKNOWN");
     let receipt = retire_owner(&f.ok()).expect("retired");
     f.assert_retired(&receipt);
+    assert_eq!(reverse_receipt(&f.journal).witness_state, "retired");
+    let missing = f.journal.with_extension("missing");
+    assert_eq!(reverse_receipt(&missing).witness_state, "UNKNOWN");
+    let malformed = f.journal.with_extension("malformed");
+    std::fs::write(&malformed, b"unreadable retirement evidence").unwrap();
+    assert_eq!(reverse_receipt(&malformed).witness_state, "UNKNOWN");
+    let other = Fixture::new(3);
+    retire_owner(&other.ok()).unwrap();
+    assert_eq!(reverse_receipt(&other.journal).witness_state, "UNKNOWN");
     assert_eq!(
         f.listing(),
         vec![

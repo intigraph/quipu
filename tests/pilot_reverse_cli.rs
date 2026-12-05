@@ -131,6 +131,15 @@ fn dry_run_and_refusals_leave_both_files_byte_identical() {
     assert_eq!(dry["mode"], "dry-run");
     assert_eq!(dry["reverse"]["state"], "planned");
     assert_eq!(dry["reverse"]["owner_facts"], 4);
+    assert_eq!(dry["reverse"]["witness_state"], "UNKNOWN");
+    let missing = lab.ok(&[
+        "--next-catalog",
+        "cat8.json",
+        "--journal",
+        "missing.journal",
+    ]);
+    assert_eq!(missing["reverse"]["witness_state"], "UNKNOWN");
+    assert_eq!(missing["before"], missing["after"]);
     assert_eq!(dry["before"], dry["after"]);
     for (extra, why) in [
         (vec!["--next-catalog", "cat8-routed.json"], "back to legacy"),
@@ -164,7 +173,7 @@ fn execute_reverses_every_accepted_write_and_reruns_identically() {
     assert_eq!(reverse["state"], "lifted");
     assert_eq!(reverse["to"]["generation"], 5);
     assert_eq!(reverse["to"]["catalog_revision"], 8);
-    assert_eq!(reverse["witness_state"], "active_unretired");
+    assert_eq!(reverse["witness_state"], "UNKNOWN");
     assert_eq!(reverse["sources"][TAG], 2);
     assert_eq!(lab.bytes().1, owner_before, "the owner file is only read");
     let legacy = Store::open_read_only(&lab.s("legacy.db")).unwrap();
