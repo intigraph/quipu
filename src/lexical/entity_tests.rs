@@ -5,6 +5,37 @@ use std::sync::Arc;
 
 const AT: &str = "2026-01-01T00:00:00Z";
 
+#[test]
+fn entity_matches_probe_representative_facts_instead_of_restarting_fts() {
+    let (s, _) = fixture();
+    let sql = super::search::ENTITY_MATCHES;
+    let old = "SELECT m.entity_id,m.graph_id FROM lexical_fts JOIN entity_lexical_documents m ON lexical_fts.rowid=-m.fact_id WHERE lexical_fts MATCH ?1 AND m.graph_id IN (SELECT value FROM json_each(?3))";
+    let read = |sql: &str| {
+        let mut statement = s.conn.prepare(sql).unwrap();
+        let mut rows = statement
+            .query_map(params!["automation", None::<String>, "[0]"], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        rows.sort_unstable();
+        (
+            rows,
+            statement.get_status(rusqlite::StatementStatus::FullscanStep),
+        )
+    };
+    let (before, scans_before) = read(old);
+    let (after, scans_after) = read(sql);
+    assert!(
+        before.len() >= 65,
+        "positive control must cover many documents"
+    );
+    assert_eq!(before, after);
+    assert!(scans_before >= 64, "control must scan the mapping");
+    assert_eq!(scans_after, 0, "MATCH must drive indexed fact rowid probes");
+}
+
 // A deterministic position-sensitive encoder tests the text/search pipeline
 // without downloading a model. This is not a model-quality benchmark.
 struct PrefixEncoder;
