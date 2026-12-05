@@ -137,3 +137,38 @@ abort. Memory/disk sampling was 250 ms, not an exact transient allocation peak.
 The HOME guard reported command failure with no detected HOME escape. Raw
 samples and supervisor receipt are retained privately; their immutable hashes
 belong in the work-item/knowledge receipt rather than value-bearing public labels.
+
+## Admitted replacement: bounded fixture numerical checks passed
+
+Dearing admitted exactly one replacement after the timer correction, preserving
+the first failure. Source `91ccb24384f4feead5501967a139aea9679b1a92` completed
+all four representable cases, 1000 samples per arm/case, with all eight exact
+SQL/binding/return parity controls. These results do not erase the first failure
+or qualify the unmeasured cases. Shared-host variance prevents interpreting
+negative overhead as an optimization.
+
+Each cell below is OFF / ON. Latencies are milliseconds.
+
+| Case | p50 | p95 | p99 | max | Timed completions/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| success | 10.640226 / 10.699708 | 17.981655 / 17.522777 | 23.398399 / 22.208381 | 70.724112 / 26.821905 | 74.394 / 75.241 |
+| refusal | 8.695559 / 7.182901 | 13.591839 / 12.374722 | 18.079025 / 16.184883 | 60.506601 / 22.841470 | 60.727 / 72.440 |
+| no-data | 0.068403 / 0.067854 | 0.100991 / 0.087305 | 0.133336 / 0.136397 | 0.296281 / 0.174912 | 6546.975 / 6724.315 |
+| queue-contention | 10.748925 / 10.118999 | 17.895288 / 16.999607 | 24.024328 / 21.730931 | 71.207069 / 31.791794 | 73.812 / 78.488 |
+
+All replacement p99 deltas and throughput deltas meet the admitted numerical
+limits. The contention case deliberately drops exactly 1000 native captures
+in the ON arm; other arms have zero drops. A dropped capture has no drained
+payload to count: its raw copied-byte field is unmeasured, not zero copy work.
+The recorded payload lengths describe drained captures, not allocation traffic.
+
+The replacement took 87.09 seconds; sampled peak RSS
+was 72,892,416 bytes and shared-filesystem allocation delta was
+142,397,440 bytes, with no supervisor resource abort.
+
+Private raw JSONL SHA256:
+`8fd07aea1a9d2371c4089cd92c2896d3b9f6767d5ea0239ff19b0edbc6ab85fc`.
+
+The disposition remains **NO GO**: first-attempt failure stands, missing
+qualification and live identity/custody fields above remain open, and only a
+separate recorded operator GO can authorize any future activation.
