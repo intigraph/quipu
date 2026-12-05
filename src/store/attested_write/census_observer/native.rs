@@ -9,10 +9,16 @@ use crate::store::attested_write::{Receipt, SOURCE};
 use crate::types::Value;
 use crate::{Error, Result, Store};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+pub(in crate::store::attested_write) mod input;
+use input::{Input, Prepared};
 use std::sync::atomic::AtomicU64;
 
 pub mod durable;
+
+#[cfg(test)]
+mod reduced_cost;
 
 /// Evidence tier of every record emitted by this process-only domain.
 pub const EVIDENCE_TIER: &str = "capture-observed";
@@ -56,7 +62,7 @@ pub struct Capture {
     content_hash: String,
     graph: String,
     principal: Option<crate::transaction_auth::Identity>,
-    incoming: Vec<Datum>,
+    incoming: Arc<Vec<Datum>>,
     completion: Completion,
 }
 
@@ -70,7 +76,7 @@ pub struct Report {
     pub evidence_tier: &'static str,
     /// Missing preimages remain an explicit gap, never an empty value set.
     pub unclassified_reason: &'static str,
-    /// Number of copied native input datums, not a complete slot denominator.
+    /// Number of owned native input datums, not a complete slot denominator.
     pub incoming_datums: usize,
     /// No authenticated exact historical base was available to this route.
     pub base_unknown: bool,
@@ -150,19 +156,25 @@ impl Observer {
 }
 
 /// Called only with receipt and datums already materialized by native admission.
-/// Budget checks precede every value-bearing clone. No SQL, callback or wait.
+/// Budget checks precede header clones. The native input is moved, not copied.
+/// No SQL, callback, allocation of a payload holder or wait enters this handoff.
 pub(in crate::store::attested_write) fn capture(
     receipt: &Receipt,
-    datums: &[Datum],
-) -> Option<Pending> {
-    let observer = super::current()?;
-    let scope = observer.native.scope.as_ref()?;
+    datums: Vec<Datum>,
+    prepared: &mut Prepared,
+) -> (Input, Option<Pending>) {
+    let Some(observer) = super::current() else {
+        return (Input::Owned(datums), None);
+    };
+    let Some(scope) = observer.native.scope.as_ref() else {
+        return (Input::Owned(datums), None);
+    };
     // Stage owns the existing datum-count drop counter.
     if datums.len() > 64 {
-        return None;
+        return (Input::Owned(datums), None);
     }
     let mut size = 0usize;
-    for d in datums {
+    for d in &datums {
         size = size
             .saturating_add(value_bytes(&d.value))
             .saturating_add(d.valid_from.len())
@@ -185,9 +197,23 @@ pub(in crate::store::attested_write) fn capture(
         }));
     if scope.store != receipt.challenge.audience || size > 4 * 1024 * 1024 || metadata > 4096 {
         increment(&observer.dropped);
-        return None;
+        return (Input::Owned(datums), None);
     }
-    Some(Pending(Capture {
+    let incoming = match prepared.share(datums) {
+        Ok(incoming) => incoming,
+        Err(datums) => {
+            increment(&observer.dropped);
+            return (Input::Owned(datums), None);
+        }
+    };
+    let write = Input::Shared(Arc::clone(&incoming));
+    #[cfg(test)]
+    let incoming = if input::COPY_INPUT.with(std::cell::Cell::get) {
+        Arc::new(incoming.as_ref().clone())
+    } else {
+        incoming
+    };
+    let pending = Pending(Capture {
         store: receipt.challenge.audience.clone(),
         epoch: scope.epoch.clone(),
         generation: scope.generation,
@@ -195,9 +221,10 @@ pub(in crate::store::attested_write) fn capture(
         content_hash: receipt.content_hash.clone(),
         graph: receipt.challenge.proposal.graph.clone(),
         principal,
-        incoming: datums.to_vec(),
+        incoming,
         completion: Completion::Unknown,
-    }))
+    });
+    (write, Some(pending))
 }
 
 impl Queue {

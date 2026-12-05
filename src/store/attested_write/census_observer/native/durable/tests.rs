@@ -121,7 +121,8 @@ fn changed_native_payload_is_quarantined_without_cursor_or_aggregate_change() {
     let mut sink = Ledger::open(&dir.path().join("sink.db"), binding(&store)).unwrap();
     sink.consume(&store, &[&captures[0]]).unwrap();
     let position = sink.position().unwrap();
-    captures[0].incoming[0].value = crate::types::Value::Str("tampered private bytes".into());
+    Arc::make_mut(&mut captures[0].incoming)[0].value =
+        crate::types::Value::Str("tampered private bytes".into());
     assert_eq!(
         sink.consume(&store, &[&captures[0]]).unwrap(),
         Outcome::Quarantined

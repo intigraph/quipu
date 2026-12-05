@@ -116,7 +116,7 @@ impl Store {
         {
             return Err(refuse("invalid nonce or oversized assertion"));
         }
-        self.attest_atomic_captured(|store, ts| {
+        self.attest_atomic_captured(|store, ts, prepared| {
             if !store.attest_enabled()? {
                 return Err(refuse("disabled"));
             }
@@ -206,7 +206,7 @@ impl Store {
             store.attest_gateway_consume(gateway.as_ref(), nonce)?;
             let datums = store.attest_datums(&receipt, nonce, ts)?;
             let graph = receipt.challenge.proposal.graph.clone();
-            let capture = census_observer::native::capture(&receipt, &datums);
+            let (datums, capture) = census_observer::native::capture(&receipt, datums, prepared);
             Ok((
                 receipt,
                 Some((graph, signer.actor, datums)),
