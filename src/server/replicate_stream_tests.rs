@@ -265,7 +265,7 @@ async fn a_challenge_through_the_route_bounds_freshness() {
 /// aegis-awpw: a challenge that arrives while a hinted commit is still holding
 /// the writer lock is answered from the committed head, not after the write.
 /// Before the fix the producer awaited `writer.lock()` inline after every hint,
-/// so this proof only came once the 3 s write released the lock.
+/// so this proof only came once the write released the lock.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_challenge_is_answered_while_a_hinted_write_holds_the_writer() {
     let (shared, key, _temp) = pooled_source();
@@ -278,17 +278,21 @@ async fn a_challenge_is_answered_while_a_hinted_write_holds_the_writer() {
         )
         .await
         .unwrap();
-    // A write in flight: hold the real writer lock for 3 s, then hint a commit.
-    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    // The challenge starts only after acquisition, and the lock remains held
+    // until the proof is checked. Both handshakes are bounded on failure.
+    let (held_tx, held_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
     let writer = shared.clone();
     let holder = std::thread::spawn(move || {
         let _write = writer.writer.lock();
         held_tx.send(()).unwrap();
-        std::thread::sleep(Duration::from_secs(3));
+        let _ = release_rx.recv_timeout(Duration::from_secs(10));
     });
-    held_rx.recv().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), held_rx)
+        .await
+        .expect("writer lock was not acquired within 5 s")
+        .expect("writer lock holder exited before signalling acquisition");
     shared.commit_wake.send_modify(|_| ());
-    tokio::time::sleep(Duration::from_millis(100)).await; // the producer is now waiting on the write
     let session = follower.applier.session().unwrap().to_string();
     let nonce = [0x6b; 16];
     let sent = follower.now();
@@ -315,6 +319,9 @@ async fn a_challenge_is_answered_while_a_hinted_write_holds_the_writer() {
         !holder.is_finished(),
         "the write must still be in flight when the proof lands"
     );
+    release_tx
+        .send(())
+        .expect("writer lock holder exited early");
     holder.join().unwrap();
 }
 
