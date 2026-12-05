@@ -164,7 +164,11 @@ pub(in crate::store::attested_write) fn capture(
             .saturating_add(d.valid_from.len())
             .saturating_add(d.valid_to.as_ref().map_or(0, String::len));
     }
-    let principal = crate::transaction_auth::current_identity();
+    let mut principal = crate::transaction_auth::current_identity();
+    if let Some(identity) = principal.as_mut() {
+        // Retain provenance strings, never a live nonce-settlement capability.
+        identity.attestation = Default::default();
+    }
     let metadata = scope
         .store
         .len()
