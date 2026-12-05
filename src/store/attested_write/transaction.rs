@@ -31,6 +31,24 @@ impl Store {
             Option<crate::attest_gateway::Grant>,
         )>,
     ) -> Result<T> {
+        self.attest_atomic_captured(|store, ts| {
+            let (value, write, gateway) = body(store, ts)?;
+            Ok((value, write, gateway, None))
+        })
+    }
+
+    pub(super) fn attest_atomic_captured<T>(
+        &mut self,
+        body: impl FnOnce(
+            &mut Self,
+            &str,
+        ) -> Result<(
+            T,
+            Option<(String, String, Vec<Datum>)>,
+            Option<crate::attest_gateway::Grant>,
+            Option<census_observer::native::Pending>,
+        )>,
+    ) -> Result<T> {
         // Refuse nesting: observers must not witness a tentative write inside
         // speculate() or an unrelated caller transaction.
         if !self.conn.is_autocommit() {
@@ -49,13 +67,16 @@ impl Store {
             // Acquire SQLite writer ownership BEFORE any state is read.
             self.conn
                 .execute("UPDATE attest_switch SET enabled=enabled WHERE id=1", [])?;
-            let (value, write, gateway) = body(self, &ts)?;
+            let (value, write, gateway, capture) = body(self, &ts)?;
             #[cfg(test)]
             census_observer::tests::maybe_select(self);
             observation = Some(Stage::capture(
                 census_observer::current(),
                 write.as_ref().map_or(0, |(_, _, datums)| datums.len()),
             ));
+            if let Some(stage) = observation.as_mut() {
+                stage.attach(capture);
+            }
             #[cfg(test)]
             super::census_fixture::capture(self, write.is_some(), &ts)?;
             let Some((graph_iri, actor, datums)) = write else {

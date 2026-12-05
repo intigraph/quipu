@@ -213,6 +213,10 @@ fn decode<T: for<'a> Deserialize<'a>>(bytes: &[u8]) -> Result<T> {
 }
 
 fn now() -> Result<i64> {
+    #[cfg(test)]
+    if census_observer::tests::fixed_clock() {
+        return Ok(1767225600);
+    }
     i64::try_from(crate::time::epoch_secs()).map_err(|_| refuse("invalid server clock"))
 }
 

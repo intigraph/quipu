@@ -47,6 +47,34 @@ of extra work to a busy crew member. Source child items carry staffing separatel
 
 ## Evidence captured at the native boundary
 
+### Process-only capture provenance
+
+The native writer now has a separate sealed in-process capture domain. Its
+records and value-free reports carry the exact tier `capture-observed`; they
+never assert store-verified preimages. Client-signed declaration evidence remains
+separate and cannot construct a native capture. There is no deserialization or
+cross-process import of this provenance and no new signing key.
+
+An unattached observer can prepare one explicit attested-write generation and
+store/epoch scope outside a transaction. Only disposable tests attach it to a
+writer; production remains unarmed. The producer copies only already materialized
+incoming datums and receipt identity under the existing reservation, subject to
+64 datums, 4MiB of owned values/times and 4KiB of metadata. Busy/full queues drop
+without waiting and increment the loss counter. Successful native RELEASE
+finishes the capture before fallible post-commit hooks.
+
+Outside the writer, a separate point-read snapshot checks the exact committed
+transaction, receipt content hash, store/epoch, graph, principal provenance and
+expected generation. This authenticates receipt identity only. Staging does not
+enumerate complete slot preimages, including bulk functional supersession, and
+does not supply an exact historical base or loaded mapping-generation witness.
+These captures therefore report `preimage-not-materialized`, with base and
+profile explicitly unknown. They do not call the merge planner with invented
+empty inputs or guessed bounds. The later consumer owns durable gap accounting;
+this bounded volatile handoff cannot establish completeness or durable enrollment.
+
+### Complete classification envelope
+
 The future versioned envelope binds store identity, log epoch, exact source
 revision, route, enrollment generation, receipt locator, authenticated principal
 provenance, base witness, profile digest, immutable touched-slot inputs and native
