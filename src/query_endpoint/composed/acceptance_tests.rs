@@ -153,7 +153,7 @@ async fn session_attested_caller_cannot_compose() {
         f.state,
         json!({"query": QUERY}),
         "",
-        Some("session_attested"),
+        Some("attested_session"),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
