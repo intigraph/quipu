@@ -52,7 +52,7 @@ fn coordinator_can_observe_completed_phases_before_a_worker_finishes() {
             let _phase = crate::search_trace::phase(crate::search_trace::Phase::Semantic);
             ready.send(()).unwrap();
             wait.recv().unwrap();
-        })
+        });
     });
     received.recv().unwrap();
     let mut coverage = json!({"status":"timeout"});
