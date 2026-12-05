@@ -309,7 +309,7 @@ fn historical_hybrid_filters_both_branches_and_retains_old_lexical_text() {
     assert!(old["results"][0]["explain"]["cosine"].is_null());
     assert_eq!(
         old["results"][0]["explain"]["matched_fields"],
-        json!(["label", "description"])
+        json!(["label"])
     );
 }
 

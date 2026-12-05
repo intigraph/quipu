@@ -234,7 +234,7 @@ fn document_from_facts(
     }
 
     let mut parts = Vec::new();
-    let label = label.map(|(_, value)| value).unwrap_or_default();
+    let label = label.map_or_else(String::new, |(_, value)| value);
     if !label.is_empty() {
         parts.push(label.clone());
     }
