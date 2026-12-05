@@ -206,7 +206,7 @@ fn capture_digest(capture: &Capture) -> Result<String> {
     hash.update((identity.len() as u64).to_le_bytes());
     hash.update(identity);
     hash.update((capture.incoming.len() as u64).to_le_bytes());
-    for datum in &capture.incoming {
+    for datum in capture.incoming.iter() {
         hash.update(datum.entity.to_le_bytes());
         hash.update(datum.attribute.to_le_bytes());
         for bytes in [
