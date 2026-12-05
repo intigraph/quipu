@@ -213,3 +213,50 @@ source/sink I/O, allocation or migration receipt certifies production corpus
 scale, durable enrollment, complete coverage or a live journal peak. A timed-out
 or partial run remains unqualified. The draft PR stays a draft until its parent
 lands; no live activation is authorized by any benchmark result.
+
+## Expanded one-run receipt: resource stop, qualification incomplete
+
+Source `99606396407dce16890531fbe13b623e50f34381` passed 54 observer controls
+and all repository checks before this separately admitted single run. The
+supervisor stopped it after 132.42 seconds when the conservative shared-filesystem
+allocation delta reached 2,191,163,392 bytes, above the 2 GiB ceiling. The retained
+owned namespace measured 2,084,130,816 allocated bytes just after stopping. These
+are different observations; the remaining shared delta is not attributed to this
+run. Sampled peak RSS was 222,646,272 bytes. No retry was performed.
+
+The maximum capture-sized case completed 1000 measured writes per arm after 64
+warm-up writes discarded, with exact SQL/binding/return parity and zero drops:
+
+| Reservation proxy | OFF | ON |
+| --- | ---: | ---: |
+| p50 | 40.059660 ms | 45.298178 ms |
+| p95 | 58.166979 ms | 61.692516 ms |
+| p99 | 79.089307 ms | 81.356128 ms |
+| max | 120.368997 ms | 161.791166 ms |
+| Timed completions/s | 19.343032 | 18.111329 |
+
+The observed p99 delta is **+2.266821 ms**, above +2 ms; throughput delta is
+-6.367685%. This is a failed single-case numerical check, not a causal attribution
+or a completed variance verdict. The run stopped during the next case's warm-up.
+True SQLite contention, the measured allocation windows, source/sink I/O, index
+cost and all three variance repetitions were **not reached**. The standalone
+37-byte profiler control passed; it does not replace the missing allocation run.
+Overall overhead remains **UNQUALIFIED**, activation **NO GO**.
+
+Raw partial JSONL SHA256:
+`7dc425ca10a2afe2832c1bb6619b308c38b2cf53dbdac93558b1d4812c891e92`.
+The partial summary explicitly records `complete: false` and
+`qualified_fixture_limits: false`; it must not be used as a successful report.
+The command was terminated by the supervisor, and the HOME guard reported
+command failure with no detected HOME escape. Failed fixtures and raw receipts
+are retained privately.
+
+The completed case retained three database copies of about 650 MB each; the
+next phase could not fit with that retention layout. Before any newly admitted
+attempt, redesign the disposable layout to reuse the completed ON store and
+release successful paired copies after preserving their receipts. This would
+reduce fixture storage, not the observed native writer delta. The measured large
+case also consumed about 110 seconds of timed writes alone; the remaining full
+matrix's time fit must be demonstrated within the original ceiling, or the lead
+must admit separate bounded slices. No ceiling is widened by this proposal, and
+no new measurement or source optimization is authorized by this failed receipt.
