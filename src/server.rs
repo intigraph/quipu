@@ -90,6 +90,9 @@ mod query_capture;
 mod query_endpoint;
 #[path = "server/query_usage.rs"]
 mod query_usage;
+#[cfg(test)]
+#[path = "server/rdf_terms_v2_tests.rs"]
+mod rdf_terms_v2_tests;
 #[path = "server/reason.rs"]
 mod reason;
 #[path = "server/relay.rs"]

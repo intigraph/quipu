@@ -4,6 +4,7 @@
 pub(crate) mod composed;
 mod routes;
 pub(crate) mod singleflight;
+mod terms_v2;
 pub(crate) use routes::routes;
 
 use axum::{
@@ -222,6 +223,7 @@ async fn answer_query(
     query_shape: quipu::request_usage::QueryShape,
     proof: Option<std::sync::Arc<singleflight::Proof>>,
 ) -> Result<axum::response::Response, AppError> {
+    terms_v2::validate_request(&headers, &input)?;
     #[cfg(unix)]
     if let Some(serving) = store.central_reads.get()
         && let Some(graphs) = composed::plan(serving, &input)?
@@ -247,10 +249,7 @@ async fn answer_query(
         )
         .into());
     }
-    // Content negotiation (aegis-u7ag): an explicit standard Accept header opts
-    // into the W3C SPARQL 1.1 results/RDF shape; absent / */* / application/json
-    // keeps the default bespoke rows shape byte-for-byte, so existing callers are
-    // unaffected.
+    // Existing content negotiation is unchanged; strict v2 is a separate opt-in.
     let accept = headers
         .get(axum::http::header::ACCEPT)
         .and_then(|v| v.to_str().ok())
@@ -442,6 +441,16 @@ async fn answer_query(
                 ));
             }
 
+            if quipu::rdf_terms_v2::accepts(&accept) {
+                let (result, truncated) = quipu::rdf_terms_v2::evaluate(|| {
+                    quipu::query_result_with_federation(
+                        store,
+                        &input,
+                        Some(std::sync::Arc::new(federation.clone())),
+                    )
+                })?;
+                return terms_v2::response(store, &input, &result, truncated, query_shape);
+            }
             let format = quipu::w3c::negotiate(&accept).or({
                 input
                     .get("_sparql_protocol")
