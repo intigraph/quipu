@@ -106,3 +106,34 @@ path: none is invented by this packet. Preserve sink records, receipt history,
 quarantine, cursor and gaps. Use the exact normal source inverse/prior binary
 only if its separate deploy admission requires it. Never rewind the database,
 delete to reset counters, reconstruct missing preimages live, or auto-reenable.
+
+## First admitted attempt: failed partial qualification
+
+Disposable source `b9ca481d546e88be0f9410efcedc3cfc48e31c1e` completed the
+success case's two counterbalanced blocks: 1000 samples per arm, matching
+ordered SQL/bindings and returned receipt bytes in both blocks, zero drops.
+The process then stopped at the first authority-refusal sample because the
+reservation timer did not recognize the rollback-path RELEASE callback.
+The complete-run report must refuse this partial JSONL; other cases have no
+qualified measurements. A new attempt needs a new admission.
+
+| Success-case measurement | OFF | ON |
+| --- | ---: | ---: |
+| Reservation proxy p50 | 9.908213 ms | 9.862748 ms |
+| Reservation proxy p95 | 13.958389 ms | 14.765667 ms |
+| Reservation proxy p99 | 16.662857 ms | 21.042932 ms |
+| Reservation proxy max | 24.115449 ms | 50.759447 ms |
+| Timed completions/s | 88.881969 | 86.400718 |
+
+ON minus OFF p99 is **+4.380075 ms**, exceeding the admitted +2 ms ceiling:
+**FAIL**. Throughput delta is -2.791624%, within its separate -10% ceiling.
+These are observed deltas, not attribution of the tail change to copy cost.
+Sampling noise, filesystem/cache effects and uncontrolled shared-host load
+remain limitations. Do not average away the failed p99 or substitute throughput.
+
+The one attempt took 24.28 seconds, sampled peak RSS 72,372,224 bytes and
+shared-filesystem allocation delta 48,730,112 bytes, with no supervisor resource
+abort. Memory/disk sampling was 250 ms, not an exact transient allocation peak.
+The HOME guard reported command failure with no detected HOME escape. Raw
+samples and supervisor receipt are retained privately; their immutable hashes
+belong in the work-item/knowledge receipt rather than value-bearing public labels.

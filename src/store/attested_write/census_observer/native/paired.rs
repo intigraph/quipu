@@ -51,7 +51,7 @@ fn trace(event: TraceEvent<'_>) {
             }
             TraceEvent::Profile(statement, _) => {
                 let sql = statement.sql();
-                if sql.starts_with("RELEASE") && sql.contains("quipu_attest") {
+                if sql.trim().eq_ignore_ascii_case("RELEASE quipu_attest") {
                     state.reservation_ns = state.start.map(|start| start.elapsed().as_nanos());
                 }
             }
@@ -92,6 +92,7 @@ fn paired_writer_measurement() {
         "coverage":"capture-observed only; no complete enrollment or classification",
         "before":system_receipt()})).unwrap();
     for case in ["success", "refusal", "no-data", "queue-contention"] {
+        let mut timings: [Vec<(u128, u128)>; 2] = std::array::from_fn(|_| Vec::new());
         for block in 0..2 {
             assert!(begin.elapsed().as_secs() < 300, "five-minute run ceiling");
             let dir = tempfile::tempdir().unwrap();
@@ -162,6 +163,7 @@ fn paired_writer_measurement() {
                             state.reservation_ns.expect("reservation end observed"),
                         )
                     });
+                    timings[usize::from(armed)].push((reservation, elapsed));
                     outcomes.push((
                         digest.clone(),
                         format!("{:x}", Sha256::digest(&result_bytes)),
@@ -222,9 +224,53 @@ fn paired_writer_measurement() {
             )
             .unwrap();
         }
+        let mut tails = [0u128; 2];
+        let mut walls = [0u128; 2];
+        for (arm, times) in timings.iter_mut().enumerate() {
+            assert_eq!(times.len(), 1000);
+            times.sort_unstable();
+            tails[arm] = times[989].0;
+            walls[arm] = times.iter().map(|(_, wall)| wall).sum();
+        }
+        let pass = tails[1].saturating_sub(tails[0]) <= 2_000_000 && walls[1] * 9 <= walls[0] * 10;
+        writeln!(
+            out,
+            "{}",
+            json!({"kind":"case_disposition", "case":case,
+            "off_p99_ns":tails[0], "on_p99_ns":tails[1], "numerical_pass":pass})
+        )
+        .unwrap();
+        out.sync_all().unwrap();
+        assert!(
+            pass,
+            "admitted numerical ceiling exceeded; no wider threshold"
+        );
     }
     FIXED.with(|s| s.set(false));
     writeln!(out, "{}", json!({"kind":"complete", "elapsed_seconds":begin.elapsed().as_secs_f64(),
         "after":system_receipt(),"incomplete":["cold OS cache", "maximum-size writer", "concurrent SQLite writer", "allocated bytes and isolated copy duration", "separate source-read and durable-sink IO", "pre-index versus indexed migration cost"]})).unwrap();
     out.sync_all().unwrap();
+}
+
+#[test]
+fn refusal_timer_observes_the_outer_rollback_release() {
+    let auth = Authenticator::es256();
+    let mut store = ready(&auth);
+    let challenge = store
+        .attest_challenge(&proposal("refused fixture"))
+        .unwrap();
+    store.governance_config_mut().enforce_authority = true;
+    store.set_principal_chain(vec!["nobody".into()]);
+    TRACE.with(|s| *s.borrow_mut() = Trace::default());
+    store.conn.trace_v2(
+        TraceEventCodes::SQLITE_TRACE_STMT | TraceEventCodes::SQLITE_TRACE_PROFILE,
+        Some(trace),
+    );
+    assert!(
+        store
+            .attest_commit(&challenge.nonce, &sign(&auth, &challenge, 1).as_assertion())
+            .is_err()
+    );
+    store.conn.trace_v2(TraceEventCodes::empty(), None);
+    assert!(TRACE.with(|s| s.borrow().reservation_ns.is_some()));
 }

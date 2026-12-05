@@ -39,13 +39,13 @@ def summarize(rows):
                 "n": len(group), "reservation_ns": {
                     "p50": percentile(times, 0.50), "p95": percentile(times, 0.95),
                     "p99": percentile(times, 0.99), "max": max(times)},
-                "commits_per_second": len(group) * 1e9 / wall,
+                "completions_per_second": len(group) * 1e9 / wall,
                 "drops": sum(r["drops"] for r in arms[case, on]),
                 "copied_value_time_bytes": sum(r["copied_value_time_bytes"] for r in group),
             }
         off, on = summary["off"], summary["on"]
         hold_delta = on["reservation_ns"]["p99"] - off["reservation_ns"]["p99"]
-        throughput_delta = 100 * (on["commits_per_second"] / off["commits_per_second"] - 1)
+        throughput_delta = 100 * (on["completions_per_second"] / off["completions_per_second"] - 1)
         summary.update(p99_hold_delta_ns=hold_delta,
                        throughput_delta_percent=throughput_delta,
                        numerical_pass=hold_delta <= 2_000_000 and throughput_delta >= -10)
