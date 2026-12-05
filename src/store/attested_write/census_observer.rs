@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 pub(super) mod tests;
 
 pub mod evidence;
+pub mod native;
 
 const CAPACITY: usize = 64;
 
@@ -74,6 +75,7 @@ pub struct Observer {
     dropped: AtomicU64,
     abandoned: AtomicU64,
     before_handoff: AtomicU64,
+    native: native::Queue,
 }
 
 fn increment(value: &AtomicU64) {
@@ -123,6 +125,7 @@ impl Observer {
 /// No Store, Connection, SQL callback, terms or request strings can enter it.
 pub(super) struct Stage {
     observer: Option<Arc<Observer>>,
+    native: Option<native::Pending>,
 }
 
 impl Stage {
@@ -137,7 +140,14 @@ impl Stage {
                 true
             }
         });
-        Self { observer }
+        Self {
+            observer,
+            native: None,
+        }
+    }
+
+    pub(super) fn attach(&mut self, pending: Option<native::Pending>) {
+        self.native = pending;
     }
 
     pub(super) fn finish(mut self, completion: Completion) {
@@ -146,6 +156,11 @@ impl Stage {
                 Completion::NativeRelease(tx) if tx <= 0 => Completion::Unknown,
                 other => other,
             };
+            if let Some(pending) = self.native.take() {
+                observer
+                    .native
+                    .finish(pending, completion, &observer.dropped);
+            }
             observer.record(Observation {
                 completion,
                 preimages_unknown: true,
