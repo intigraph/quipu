@@ -151,10 +151,20 @@ location fields receive higher keyword weight than prose. When the entity
 document covers the query, current search uses it in preference to individual
 plain assertion rows; full-body and literal metadata matches remain available. Entity writes rebuild
 their current document; changes to referenced type/location labels require
-refreshing the referring entities, just as vectors do. Existing keyword indexes
-install the additional derived schema on explicit index initialization/backfill;
-no search request builds an index. Bounded lexical backfill builds entity
-keyword documents without requiring an embedding provider.
+refreshing the referring entities, just as vectors do. Startup and keyword index
+initialization preserve existing assertion indexes without installing entity
+tables or triggers. Only explicit bounded lexical backfill activates entity
+documents, without requiring an embedding provider. Its first batch resets the
+assertion cursor so completed older indexes are revisited in bounded ranges.
+Schema, triggers, documents and progress for that batch commit together; a
+failure rolls them back together. No search request builds an index.
+
+Before this activation, stores remain compatible with binaries that predate
+entity documents. After activation, those binaries can refuse the new derived
+table during graph-fence inventory. Before downgrading, use the current binary's
+`quipu search-index drop --kind keyword --db store.db` to remove the derived
+keyword index and its triggers. Facts remain intact; rebuild the keyword index
+with the chosen binary's bounded backfill command when needed.
 
 Type text uses the type's display label when available, falling back to its IRI
 local name. References through `runs_on` and `hosted_on` in the configured base

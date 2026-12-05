@@ -135,6 +135,8 @@ fn pure_endpoints_are_exact_and_explain_has_real_lexical_fields() {
         None,
     )
     .unwrap();
+    // Entity documents are created only by the explicit bounded backfill.
+    while !store.backfill_lexical_batch(100).unwrap().complete {}
     let entity = store.lookup("https://example.org/a").unwrap().unwrap();
     store
         .embed_entity(entity, "Memory Beads", &[1., 0.], "2026-01-01T00:00:00Z")
