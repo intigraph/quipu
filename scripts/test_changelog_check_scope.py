@@ -90,6 +90,16 @@ check("three steps follow Scope", len(steps) == 3, f"{len(steps)} steps")
 for step in steps:
     check(f"gated: {step.splitlines()[0].strip()}", gate in step, step)
 
+check("PR verifier uses strict release and advisory development windows",
+      "run: ./scripts/verify-changelog.sh --main" in workflow)
+
+release_workflow = (root / ".github/workflows/release.yml").read_text()
+cut = release_workflow.index("- name: Refuse to cut a version whose section misses packaged commits")
+publish = release_workflow.index("- uses: MarcoIeni/release-plz-action")
+check("strict version verification precedes the tagging action",
+      cut < publish and './scripts/verify-changelog.sh --version "$VERSION"'
+      in release_workflow[cut:publish])
+
 # 5. Positive control on a hermetic release fixture.
 cliff = shutil.which("git-cliff")
 if cliff is None:
@@ -140,11 +150,14 @@ else:
             "# Changelog\n\n## [1.1.0] - 2026-01-01\n\n"
             f"- Some change([{second}](https://example.invalid/commit/{second}))\n")
 
+        manifest = repo / "Cargo.toml"
+        manifest.write_text(manifest.read_text().replace('version="1.0.0"', 'version="1.1.0"'))
+
         def job_outcome(head_repo, head_ref):
             """Run the job as Actions would: Scope, then the gated verifier step."""
             if evaluate(head_repo, head_ref) != "true":
                 return 1, "Ordinary PRs must not edit CHANGELOG.md"
-            done = subprocess.run(["./scripts/verify-changelog.sh"], cwd=repo, capture_output=True, text=True)
+            done = subprocess.run(["./scripts/verify-changelog.sh", "--main"], cwd=repo, capture_output=True, text=True)
             return done.returncode, done.stdout + done.stderr
 
         rc, out = job_outcome("intigraph/quipu", "release-plz-2026-11-11")

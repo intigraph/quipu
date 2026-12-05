@@ -13,7 +13,7 @@
 #
 # Usage:
 #   scripts/verify-changelog.sh                 # verify HEAD's CHANGELOG newest section
-#   scripts/verify-changelog.sh --main          # release boundary + Unreleased on main
+#   scripts/verify-changelog.sh --main          # strict release boundary; advisory Unreleased
 #   scripts/verify-changelog.sh --version X.Y.Z # target the pending release
 #   scripts/verify-changelog.sh --at <ref>      # verify CHANGELOG.md as of <ref> (for tests)
 #   scripts/verify-changelog.sh --range A..B    # override the git-cliff range explicitly
@@ -287,9 +287,19 @@ if [[ "$rc" -ne 0 ]]; then
 fi
 echo "OK — the ${newest_ver} section matches git-cliff exactly (${exp_n} commit(s), none missing, none extra)."
 
-# Main checks both claims independently: the frozen release and the subsequent
-# development window. Explicit range overrides remain a single-window tool.
+# Release sections stay strict. Unreleased is generated during release preparation,
+# so a later merge can legitimately be absent from the draft. Environment errors
+# still fail closed; only coverage discrepancies in this development window are
+# informational. Explicit version/range checks remain strict release tools.
 if $CHECK_MAIN && [[ -z "$RANGE_OVERRIDE" ]]; then
   later_range="${rel_head}..${head_ref}"
-  bash "$0" --version Unreleased --range "$later_range" ${AT_REF:+--at "$AT_REF"}
+  status=0
+  report="$(bash "$0" --version Unreleased --range "$later_range" ${AT_REF:+--at "$AT_REF"} 2>&1)" || status=$?
+  if [[ "$status" -eq 1 ]]; then
+    echo "::notice title=Unreleased draft::Unreleased differs from ${later_range}; entries are generated on the release PR."
+    printf '%s\n' "$report" | sed -e 's/^FAIL/NOTICE/' -e '/^Fix:/,$d'
+  else
+    printf '%s\n' "$report"
+    exit "$status"
+  fi
 fi

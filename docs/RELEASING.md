@@ -252,7 +252,10 @@ curl -s 'https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.
 On main, `just changelog-verify --main` checks the package version section up
 through its release commit, using the tag when present or the first-parent
 commit that set the version in `Cargo.toml` otherwise. It checks subsequent
-packaged commits separately under `[Unreleased]`. A pending release PR still
+packaged commits separately under `[Unreleased]` as an informational notice,
+including the missing commit hashes. Unreleased is generated at release time by
+git-cliff during release PR preparation; it is not hand-maintained per merge.
+Frozen release sections remain strict on main and PRs. A pending release PR still
 checks its own version section through its version transition. Explicit
 `--range` remains available for a single-window investigation.
 

@@ -98,4 +98,4 @@ jobs:
 
       - name: Verify newest CHANGELOG section is complete
         if: steps.scope.outputs.in_scope == 'true'
-        run: ./scripts/verify-changelog.sh
+        run: ./scripts/verify-changelog.sh --main
