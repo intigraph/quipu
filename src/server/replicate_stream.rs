@@ -201,13 +201,16 @@ async fn produce(
         let requested = Instant::now();
         let polled = {
             let store = store.clone();
-            crate::admission::read_blocking(move || {
+            let poll = move |read: &quipu::Store| {
                 let admitted = Instant::now();
-                let read = store.read();
-                let result = session.poll(&read, POLL_TXS, nonce).map_err(AppError::from);
+                let result = session.poll(read, POLL_TXS, nonce).map_err(AppError::from);
                 Ok((session, result, admitted, admitted.elapsed()))
-            })
-            .await
+            };
+            if let Some(lane) = &store.readers.replication {
+                lane.run(poll).await
+            } else {
+                crate::admission::read_blocking(move || poll(&store.read())).await
+            }
         };
         let Ok((returned, result, admitted, polling)) = polled else {
             return;

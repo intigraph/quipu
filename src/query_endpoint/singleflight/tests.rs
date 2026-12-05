@@ -297,6 +297,7 @@ async fn identical_read_burst_ab() {
             })
             .collect();
         let pool = crate::ReadPool {
+            replication: None,
             conns,
             next: std::sync::atomic::AtomicUsize::new(0),
             point_reserve: false,

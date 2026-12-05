@@ -4,9 +4,11 @@
 //! - `inbox`: 202 until the session producer takes the challenge. Includes the
 //!   producer being busy elsewhere: waiting for an in-flight write, or still
 //!   sending full catch-up pages.
-//! - `admission`: wait for a read permit by a poll that carries a nonce.
+//! - `admission`: scheduling and reader acquisition for a nonce-bearing poll,
+//!   on the reserved replication lane when available.
 //! - `poll`: run time of that poll.
-//! - `answer`: 202 until the answering frame is handed to the stream.
+//! - `answer`: 202 until the answering frame is enqueued for the stream;
+//!   this is not a network-flush acknowledgement.
 //!
 //! Stages are a fixed server-owned set; no client or session label, so the
 //! series count is constant.

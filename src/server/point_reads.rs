@@ -25,7 +25,11 @@ pub(crate) fn open_pool(
     if let Some(allocation) = quipu::memory_budget::MemoryAllocation::for_server(config)
         .expect("memory budget validated before opening the store")
     {
-        for connection in &read_pool.conns {
+        for connection in read_pool
+            .conns
+            .iter()
+            .chain(read_pool.replication.iter().map(|lane| lane.reader()))
+        {
             connection
                 .lock()
                 .apply_memory_allocation(allocation)
@@ -33,7 +37,11 @@ pub(crate) fn open_pool(
         }
     }
     if config.replica.is_some() {
-        for connection in &read_pool.conns {
+        for connection in read_pool
+            .conns
+            .iter()
+            .chain(read_pool.replication.iter().map(|lane| lane.reader()))
+        {
             connection
                 .lock()
                 .set_busy_timeout(std::time::Duration::from_secs(1))
@@ -41,7 +49,11 @@ pub(crate) fn open_pool(
         }
     }
     if config.log_query_phases {
-        for connection in &read_pool.conns {
+        for connection in read_pool
+            .conns
+            .iter()
+            .chain(read_pool.replication.iter().map(|lane| lane.reader()))
+        {
             connection.lock().enable_statement_profile();
         }
     }

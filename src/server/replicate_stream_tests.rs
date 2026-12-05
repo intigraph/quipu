@@ -326,6 +326,58 @@ async fn a_challenge_is_answered_while_a_hinted_write_holds_the_writer() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_challenge_is_answered_while_query_readers_and_admission_are_saturated() {
+    let (shared, key, _temp) = pooled_source();
+    assert!(shared.readers.replication.is_some());
+    let mut follower = Follower::connect(&shared, &key).await;
+    let head = shared.read().latest_tx_id().unwrap();
+    follower
+        .until(
+            Duration::from_secs(5),
+            |o| matches!(o, Outcome::CoverageAdvanced { watermark } if *watermark == head),
+        )
+        .await
+        .unwrap();
+    let (held_tx, held_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let readers = shared.clone();
+    let holder = std::thread::spawn(move || {
+        let _guards: Vec<_> = readers.readers.conns.iter().map(|r| r.lock()).collect();
+        let _writer = readers.writer.lock();
+        held_tx.send(()).unwrap();
+        let _ = release_rx.recv_timeout(Duration::from_secs(10));
+    });
+    held_rx.await.unwrap();
+    let admission = crate::admission::read_admission_for_test();
+    let permits = u32::try_from(admission.available_permits()).unwrap();
+    let _held_admission = admission.acquire_many(permits).await.unwrap();
+    assert_eq!(admission.available_permits(), 0);
+    let session = follower.applier.session().unwrap().to_string();
+    let nonce = [0x7c; 16];
+    let sent = follower.now();
+    follower.applier.challenge(&session, nonce, sent).unwrap();
+    assert_eq!(
+        challenge(axum::Json(ChallengeRequest {
+            session,
+            nonce: hex::encode(nonce),
+        }))
+        .await
+        .status(),
+        StatusCode::ACCEPTED
+    );
+    let proof = follower
+        .until(Duration::from_millis(250), |o| {
+            matches!(o, Outcome::ProofAccepted { .. })
+        })
+        .await;
+    let still_held = !holder.is_finished();
+    let _ = release_tx.send(());
+    holder.join().unwrap();
+    assert!(still_held);
+    assert_eq!(proof, Some(Outcome::ProofAccepted { t_send_ms: sent }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_answered_challenge_records_every_stage() {
     // aegis-awpw: the histogram is process-wide and other tests also answer
     // challenges, so assert growth, never exact totals.
