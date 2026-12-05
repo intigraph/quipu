@@ -172,3 +172,44 @@ Private raw JSONL SHA256:
 The disposition remains **NO GO**: first-attempt failure stands, missing
 qualification and live identity/custody fields above remain open, and only a
 separate recorded operator GO can authorize any future activation.
+
+## Expanded qualification protocol: variance remains unqualified
+
+The earlier attempts disagree. Their numerical outcomes are receipts, not an
+operational overhead verdict. A separately admitted single expanded run uses
+three success repetitions, each with 64 committed warm-up writes per arm discarded
+and 1000 measured writes per arm. Each repetition has independent identical
+seed snapshots; ten 100-write blocks interleave OFF/ON in entropy-seeded random
+order. The raw receipt retains the seed and each block order. Report every
+repetition's p99 delta and spread; the worst repetition must be within +2 ms.
+The separate throughput floor still applies. Never pool repetitions to hide one
+that exceeds the ceiling.
+
+The same run also measures:
+
+- Maximum accepted 32,768-byte challenges at 64 proposal datums: native provenance
+  makes the capture exceed 64 datums, so ON drops the whole capture explicitly.
+- Maximum capture-sized native writes: 55 proposal datums on one subject plus
+  provenance yield exactly 64 native datums, again with 32,768-byte challenges.
+- True local SQLite contention: a second connection holds `BEGIN IMMEDIATE`
+  for four milliseconds. Busy callback counts prove which offered samples
+  actually encountered contention; a scheduled offer alone is insufficient.
+- Isolated capture allocation traffic and copy duration, OFF versus ON, in 1000
+  windows per arm. A standalone Linux/glibc `LD_PRELOAD` test profiler counts
+  requested malloc/calloc/realloc/aligned-allocation bytes and calls only between
+  test-thread markers. It is never linked into the library or used on a service.
+  The profiler has a known 37-byte allocation control. Counts are gross requested
+  allocation traffic, not retained heap or SQLite memory attribution.
+- Bounded receipt-read and separate sink-commit phases over 1064 captured fixture
+  receipts. Process I/O counters bracket each phase; the source transaction must
+  be closed before sink work. Warm-cache zero physical reads remain warm-cache
+  observations, not absence of read cost. `rchar` includes the counter sampler.
+- Index construction on 1064 existing receipts, then 1000 measured writes per
+  arm comparing index absent/present with the observer OFF in both arms. This
+  isolates the receipt index's normal write cost from capture cost.
+
+All phases remain disposable under the original finite resource ceilings. No
+source/sink I/O, allocation or migration receipt certifies production corpus
+scale, durable enrollment, complete coverage or a live journal peak. A timed-out
+or partial run remains unqualified. The draft PR stays a draft until its parent
+lands; no live activation is authorized by any benchmark result.

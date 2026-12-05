@@ -274,3 +274,5 @@ fn refusal_timer_observes_the_outer_rollback_release() {
     store.conn.trace_v2(TraceEventCodes::empty(), None);
     assert!(TRACE.with(|s| s.borrow().reservation_ns.is_some()));
 }
+
+mod expanded;
