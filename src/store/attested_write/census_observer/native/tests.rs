@@ -215,7 +215,7 @@ fn actual_native_capture_preserves_exact_sql_bindings_and_return_bytes() {
             .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
             .unwrap();
         let mut store = Store::open(path.to_str().unwrap()).unwrap();
-        store.set_base_ns(crate::namespace::DEFAULT_BASE_NS.into());
+        store.set_base_ns(crate::namespace::DEFAULT_BASE_NS);
         let observer = Arc::new(Observer::prepare_native_capture(&store, 1).unwrap());
         let _guard = armed.then(|| Armed::new(observer.clone()));
         FIXED.with(|s| s.set(true));
