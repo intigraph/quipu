@@ -18,6 +18,8 @@ impl Store {
                nonce TEXT PRIMARY KEY, data BLOB NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE IF NOT EXISTS attest_receipts (
                nonce TEXT PRIMARY KEY, data BLOB NOT NULL, tx INTEGER);
+             CREATE INDEX IF NOT EXISTS attest_receipts_source_order
+               ON attest_receipts(tx,nonce);
              CREATE TABLE IF NOT EXISTS attest_gateway_grants (
                id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
                principal TEXT NOT NULL, credential_id TEXT NOT NULL,

@@ -377,3 +377,48 @@ its profile remained current after registry changes. Those witnesses and the
 native route receipt must still be joined under their exact identity before
 classification or export; source slice 1 remains open. No production caller or
 live permission is added by this tranche.
+
+## Separate fixture receipt ledger
+
+`native::durable::Ledger` is a separately opened private SQLite sink. No runtime
+producer setter, enrollment endpoint or background consumer is installed. The
+caller supplies an expected store/epoch, finite capture generation and exact
+source revision. These are fixture scope declarations, not an authenticated
+operator enrollment manifest. The native handoff still has no complete
+preimages, historical base or loaded mapping witness, so every verified capture
+remains `capture-observed`, unclassified for `preimage-not-materialized`.
+There is no second merge algorithm and no call to the planner with invented
+empty values. Complete classification still requires the admitted witnesses.
+
+The source migration adds `attest_receipts_source_order(tx, nonce)`. The reader
+requires that exact index and uses a positive-data `(tx, nonce)` range, never a
+rowid/full-scan fallback. One read snapshot pins the upper pair, verifies at
+most 64 receipts under a 4 MiB receipt-byte and five-second deadline, and closes
+before any sink transaction. Supplied native captures are checked against that
+same snapshot, including committed receipt, principal and generation. A missing
+cursor receipt, scope drift, bad signature, missing index or overflow refuses the
+whole page. Normal index-maintenance cost belongs in the separate paired
+qualification slice; source migration is not live-capture permission.
+
+One sink transaction commits canonical value-free records, explicit ambiguous
+missing-capture dispositions, cursor and aggregate deltas. The private dedupe key
+is the bound store/epoch/generation plus receipt nonce. Canonical records include
+source revision, proposal hash, full canonical receipt digest, exact position,
+evidence digest and tiered report;
+raw incoming values are hashed, not persisted. Equal-byte replay after lost ack
+or reopen does not increment totals. Changed bytes are quarantined by digest
+without overwriting the original or advancing the cursor. Captures are borrowed,
+so capacity or I/O failure does not consume the caller's only copy. The sink uses
+full synchronous rollback-journal transactions and a 64 MiB database-page ceiling;
+no pruning or automatic retention extension is provided. Private directory,
+journal and backing-filesystem custody remain the fixture owner's responsibility.
+
+The durable cursor is only an accounted-for scan position. Missing capture does
+not authenticate enrollment membership: its disposition is ambiguous, not a
+precise missing-enrolled receipt or a reconstructed preimage. NULL-tx settlements,
+pre-handoff refusals and unenrolled attempts are outside this source population.
+This API does not certify retained-history completeness or append ordering under
+external mutation/pruning. It must not support a complete-prefix or complete
+attempt denominator, retroactively enroll a generation, or widen a live scope.
+A future authenticated enrollment adapter and source-retention/ordering admission
+remain prerequisites for those claims.

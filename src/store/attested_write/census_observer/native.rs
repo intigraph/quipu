@@ -12,6 +12,8 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 
+pub mod durable;
+
 /// Evidence tier of every record emitted by this process-only domain.
 pub const EVIDENCE_TIER: &str = "capture-observed";
 /// No native route currently supplies complete immediately-before preimages.
@@ -268,10 +270,19 @@ impl Capture {
         if !store.conn.is_autocommit() || generation == 0 || generation != self.generation {
             return Err(refuse());
         }
+        let snapshot = store.conn.unchecked_transaction()?;
+        self.verify_in_snapshot(store, generation)?;
+        snapshot.commit()?;
+        Ok(())
+    }
+
+    fn verify_in_snapshot(&self, store: &Store, generation: u64) -> Result<()> {
         let Completion::NativeRelease(tx) = self.completion else {
             return Err(refuse());
         };
-        let snapshot = store.conn.unchecked_transaction()?;
+        if store.conn.is_autocommit() || generation == 0 || generation != self.generation {
+            return Err(refuse());
+        }
         if tx <= 0 || store.store_id()? != self.store || store.log_epoch()? != self.epoch {
             return Err(refuse());
         }
@@ -288,7 +299,6 @@ impl Capture {
         {
             return Err(refuse());
         }
-        snapshot.commit()?;
         Ok(())
     }
 }
