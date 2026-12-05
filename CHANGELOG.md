@@ -7,6 +7,10 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+### Features
+
+- *(mini)* Preview merges and apply portable decisions (#1488)([9f23f1b](https://github.com/scbrown/quipu/commit/9f23f1bc0e24ba65b4ea8973a06af941e543c511))
+
 ### Fixed
 
 - *(server)* Synchronize pooled readers across freeze and thaw (#1481)([a25f66e](https://github.com/scbrown/quipu/commit/a25f66e6b25749efd44afff52265435b3b2fdb6b))
