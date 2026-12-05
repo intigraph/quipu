@@ -167,7 +167,7 @@ fn pure_endpoints_are_exact_and_explain_has_real_lexical_fields() {
     );
     assert_eq!(
         fused["results"][0]["explain"]["matched_fields"],
-        json!(["label"])
+        json!(["label", "description"])
     );
     let s = json!({"embedding":[1.,0.],"limit":1});
     let mut h = s.clone();
@@ -189,7 +189,7 @@ fn pure_endpoints_are_exact_and_explain_has_real_lexical_fields() {
     let explained = dispatch_search_fusion(&store, &h).unwrap();
     assert_eq!(
         explained["results"][0]["explain"]["matched_fields"],
-        json!(["label"])
+        json!(["label", "description"])
     );
     assert_eq!(
         explained["results"][0]["snippet"],
@@ -309,7 +309,7 @@ fn historical_hybrid_filters_both_branches_and_retains_old_lexical_text() {
     assert!(old["results"][0]["explain"]["cosine"].is_null());
     assert_eq!(
         old["results"][0]["explain"]["matched_fields"],
-        json!(["label"])
+        json!(["label", "description"])
     );
 }
 
