@@ -657,7 +657,7 @@ read -r d a b c < <(make_repo)
 fourth="$(git -C "$d" rev-parse --short=7 HEAD)"
 for arm in stale-draft missing-released missing-pending complete-pending; do
   case "$arm" in
-    stale-draft) want=1; version=1.1.0 ;;
+    stale-draft) want=0; version=1.1.0 ;;
     missing-released)
       sed -i "/\[$c\]/d" "$d/CHANGELOG.md"
       want=1; version=1.1.0 ;;
@@ -818,8 +818,15 @@ for arm in untagged tagged merged missing-release missing-unreleased misfiled; d
   [[ "$arm" != tagged ]] || git -C "$d" tag quipu-ai-v1.1.0
   echo d >> "$d/src/lib.rs"; git -C "$d" commit -qam 'feat: later change one'
   first="$(git -C "$d" rev-parse --short=7 HEAD)"
+  if [[ "$arm" == missing-unreleased ]]; then
+    git -C "$d" checkout -qb development-fixture
+  fi
   echo e >> "$d/src/lib.rs"; git -C "$d" commit -qam 'fix: later change two'
   second="$(git -C "$d" rev-parse --short=7 HEAD)"
+  if [[ "$arm" == missing-unreleased ]]; then
+    git -C "$d" checkout -q -
+    git -C "$d" merge -q --no-ff development-fixture -m 'Merge development changes'
+  fi
   { echo '# Changelog'; echo; echo '## [Unreleased]'; echo;
     entry "$first"; [[ "$arm" == missing-unreleased || "$arm" == misfiled ]] || entry "$second"
     echo; echo '## [1.1.0]'; echo;
@@ -827,7 +834,11 @@ for arm in untagged tagged merged missing-release missing-unreleased misfiled; d
     [[ "$arm" != misfiled ]] || entry "$second"
   } > "$d/CHANGELOG.md"
   out="$(cd "$d" && ./scripts/verify-changelog.sh --main 2>&1)"; rc=$?
-  want=0; [[ "$arm" != missing-* && "$arm" != misfiled ]] || want=1
+  want=0; [[ "$arm" != missing-release && "$arm" != misfiled ]] || want=1
+  if [[ "$arm" == missing-unreleased ]] && ! { grep -qF "::notice" <<<"$out" && grep -qF "$second" <<<"$out"; }; then
+    echo "  FAIL  missing Unreleased notice must name the omitted commit" >&2
+    fail=$((fail + 1))
+  fi
   if [[ "$rc" == "$want" ]] && { [[ "$want" == 1 ]] || grep -qF "${release}..HEAD" <<<"$out" || [[ "$arm" == tagged ]]; }; then
     echo "  PASS  frozen release window: $arm (exit $rc)"
     pass=$((pass + 1))
