@@ -324,3 +324,6 @@ fn private_file(path: &Path) -> Result<bool> {
         Err(_) => Err(refuse("private file creation")),
     }
 }
+
+#[cfg(test)]
+pub(super) mod qualification;
