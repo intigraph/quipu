@@ -1734,6 +1734,16 @@ all responding shards. Lexical-only responses retain their lexical retrieval
 contract and degraded status; unindexed literal fallback uses `ranking = "lexical"`.
 Per-shard retrieval details remain in coverage and hit provenance.
 
+With `explain: true`, each coverage entry also includes `phase_ms`: completed
+semantic, lexical and fusion work, graph-membership preparation, and SQLite
+scan/decode/scoring, sort and survivor metadata durations. These observations
+belong to that shard's thread, including completed phases from a failed or
+timed-out shard. A phase that did not finish before the coverage snapshot, or
+was not executed, is `null`; zero means it completed in less than one millisecond.
+Semantic time includes graph membership and the SQLite phases, so these values
+must not be added together. The shared query embedding happens before fan-out
+and is not included in shard timings. Requests without `explain` omit this field.
+
 Within each shard, existing keyword, semantic and hybrid ranking applies.
 Automatic text search uses hybrid fusion when that shard has a ready keyword
 index and a query embedding. A graph without vectors can therefore contribute
@@ -2785,6 +2795,7 @@ Completed `/search`, `/hybrid-search`, and `/search-query` pipelines exceeding 5
 `search_phase_slow`. This anonymous record reports `pipeline_ms`, combined
 `admission_dispatch_ms`, and `phase_ms` for embedding, reader acquisition,
 tool execution, SQLite scan/decode/scoring, sorting, and survivor metadata.
+The phase vocabulary also includes semantic, lexical, fusion and graph membership.
 Tool time contains the SQLite phases; these overlapping values must not be
 summed. Admission includes the asynchronous permit wait and blocking-pool
 dispatch, which this record cannot separate. The pipeline excludes HTTP body

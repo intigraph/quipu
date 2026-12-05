@@ -81,6 +81,14 @@ shadow-census mode="test" *args="":
 test *args="":
     cargo test {{args}}
 
+# Focused shard diagnostics controls and an explicit offline scale probe.
+search-phases command="test":
+    @case "{{command}}" in \
+        test) cargo test --lib search_parallel::tests::phases && cargo test --lib search_trace::tests ;; \
+        bench) cargo test --lib large_records_phase_probe -- --ignored --nocapture ;; \
+        *) echo 'Use: just search-phases test|bench' >&2; exit 2 ;; \
+    esac
+
 # Explicit offline comparison against the frozen pre-change SQLite scan.
 vector-scan command:
     #!/usr/bin/env bash

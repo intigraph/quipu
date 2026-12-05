@@ -42,11 +42,13 @@ pub(super) fn run(
     crate::time::check_request_deadline()?;
     let snapshot = reader.conn.unchecked_transaction()?;
     let as_of_tx = reader.latest_tx_id()?;
-    let mut result = search(reader, &request)?;
+    let trace = crate::search_trace::shard::Trace::new(input);
+    let mut result = trace.run(|| search(reader, &request))?;
     snapshot.rollback()?;
     crate::time::check_request_deadline()?;
     result["search_scope"]["as_of_tx"] = json!(as_of_tx);
     let mut complete = status(shard, "complete", None);
+    trace.annotate(&mut complete);
     complete["retrieval"] = result["retrieval"].clone();
     complete["as_of_tx"] = result["search_scope"]["as_of_tx"].clone();
     let mut response = merge::responses(store, input, vec![(shard.clone(), result)])?;
