@@ -72,9 +72,10 @@ apply them.
   output target (store or pendant file). Merge logic never differs by path.
 - **R2 Convergent is flagged.** A convergent slot (ours == theirs != base,
   including both sides deleting) produces a report row of kind `convergent` with
-  default decision `continue`. `continue` writes nothing, because ROOT already
-  holds the value. It never blocks an apply. The operator may override with
-  `base` or `value`, which are then ordinary decisions (R5).
+  default decision `continue`. `continue` changes no fact rows, because ROOT
+  already holds the value; the share application receipt in R3 is separate.
+  It never blocks an apply. The operator may override with `base` or `value`,
+  which are then ordinary decisions (R5).
 - **R3 Sequenced decisions.** A decided conflict is written as up to two
   transactions in this order, all or nothing (§3.2):
   1. `receive`: the clean part of the merge, plus every incoming value of a
@@ -89,8 +90,16 @@ apply them.
   incoming values as open assertions and retracted the losers in `decide`.
   The per-transaction write gate refuses that, and exempting the receive step
   from the gate was rejected.)
-  An empty step is not written. A clean merge with no decided slot is one
-  `receive` transaction.
+  Empty fact-changing steps are not written. A clean merge with incoming
+  changes and no decided slot writes one `receive` transaction. There is one
+  share-only exception: the first successful application with no fact changes
+  still writes **one empty application receipt transaction**, with no asserted
+  or retracted facts. It is observed as `receive` and preserves the share's
+  merge identity for receipt replay (R7). It is not an incoming fact receipt
+  `[Td, Td)`: no fact row is added. Re-applying that share returns the original
+  receipt and writes no new transaction. Fork promotion with no fact changes
+  keeps its zero-transaction behaviour. A refused or unresolved atomic merge
+  writes nothing, including no application receipt.
 - **R4 Cardinality from the shape.** `card: one` (maxCount 1) is decided as a
   whole slot. `card: many(n)` is a set: union, duplicates impossible, and a
   conflict only when the merged set exceeds `n`. That holds for a one-side
@@ -216,17 +225,25 @@ Slot `card: one`, base `a@T0`.
 | # | ours | theirs | CUR | VT | TXS | Today |
 |---|---|---|---|---|---|---|
 | C1a | `a` (unchanged) | `c@Tt` | `{c}` | `a:[T0,Tt)`, `c:[Tt,-)` | 1 `receive`: assert `c@Tt`, retract `a` closing at `Tt` | fork MATCH. **DIFF** share: asserts `c` and closes `a` at merge time `Td` |
-| C1b | `b@To` | `a` (unchanged) | `{b}` | unchanged | none (nothing to write) | MATCH |
+| C1b | `b@To` | `a` (unchanged) | `{b}` | unchanged | fork: none; share: one empty application receipt (R3) | MATCH |
 | C1c | `a` | `∅`, closed at `Tt` | `{}` | `a:[T0,Tt)` | 1 `receive`: retract `a` closing at `Tt` | fork MATCH. **DIFF** share closes at `Td` |
 
 For share, `Tt` is the incoming share's `created_at` (§3.1).
+
+The executable generic fixtures for C1b, C2a, C2b and C5b-ours retain their
+frozen historical no-transaction expectations, including the four measured
+share failures. Those expectations still match fork no-ops; they do not define
+the current share application contract in R3. The separately named
+`C1b-share-receipt` case asserts exactly one empty `receive` transaction on a
+first no-op share application. The generic fixtures and their historical
+results remain unchanged.
 
 ### C2. Convergent change
 
 | # | card | base | ours | theirs | CUR | TXS | REPORT | Today |
 |---|---|---|---|---|---|---|---|---|
-| C2a | one | `a` | `c@To` | `c@Tt` | `{c}`; `VT(c)=[To,-)` (ROOT's row stands) | none | `convergent`, `continue` | **DIFF**: no row, taken silently (`merge3.rs:85`) |
-| C2b | one | `a` | `∅` | `∅` | `{}` | none | `convergent`, `continue` | **DIFF** |
+| C2a | one | `a` | `c@To` | `c@Tt` | `{c}`; `VT(c)=[To,-)` (ROOT's row stands) | fork: none; share: empty application receipt | `convergent`, `continue` | **DIFF**: no row, taken silently (`merge3.rs:85`) |
+| C2b | one | `a` | `∅` | `∅` | `{}` | fork: none; share: empty application receipt | `convergent`, `continue` | **DIFF** |
 | C2c | one | `a` | `c@To` | `c@Tt`, override `value d` | `{d}`; `c:[To,Td)`, `d:[Td,-)` | 1 `decide`: retract `c@Td`, assert `d@Td` | `convergent`, `value` | **DIFF** (new) |
 
 A convergent row never blocks an apply, in atomic mode too. Counts:
@@ -280,7 +297,7 @@ assertion with `valid_to = valid_from` as never current.
 | # | card | base | ours | theirs | Outcome | Today |
 |---|---|---|---|---|---|---|
 | C5a | one | `a` | `∅` (closed `To`) | `c@Tt` | conflict, kind `delete-replace`. `ours`: `CUR {}`, receipt `c:[Td,Td)`. `theirs`: `CUR {c}`, `c: [Td,Td), [Td,-)`. `base`: `CUR {a}`, `a:[T0,To),[Td,-)`, receipt `c:[Td,Td)` | MATCH (detection); **DIFF** sequencing |
-| C5b | one | `a` | `c@To` | `∅` (closed `Tt`) | conflict, `delete-replace`. `ours`: `CUR {c}`, no `receive` (nothing incoming). `theirs`: `CUR {}`, `c:[To,Td)` (R5: closed at `Td`, not `Tt`) | MATCH (detection); **DIFF** sequencing |
+| C5b | one | `a` | `c@To` | `∅` (closed `Tt`) | conflict, `delete-replace`. `ours`: `CUR {c}`, no incoming fact rows; fork: no transaction, share: empty application receipt (R3). `theirs`: `CUR {}`, `c:[To,Td)` (R5: closed at `Td`, not `Tt`) | MATCH (detection); **DIFF** sequencing |
 | C5c | many | `{a}` | `{}` | `{c}` | no conflict: `CUR {c}`, `c:[Tt,-)` | MATCH (value set) |
 
 ### C6. List-shaped property
