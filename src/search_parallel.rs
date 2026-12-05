@@ -79,7 +79,7 @@ pub(crate) fn run(
         .iter()
         .map(|s| {
             (
-                s.graph.clone(),
+                (s.source.clone(), s.graph.clone()),
                 crate::search_trace::shard::Trace::new(input),
             )
         })
@@ -123,7 +123,7 @@ pub(crate) fn run(
         let labels = store.labels_config.clone();
         let embedding = store.embedding_config.clone();
         let provider = store.embedding_provider.clone();
-        let trace = traces[&shard.graph].clone();
+        let trace = traces[&(shard.source.clone(), shard.graph.clone())].clone();
         // Each worker owns one connection. No shared &Store crosses threads.
         let spawned = std::thread::Builder::new()
             .name("quipu-search-shard".into())
@@ -225,7 +225,11 @@ pub(crate) fn run(
     }
     coverage.extend(pending.values().map(|s| status(s, "timeout", None)));
     for entry in &mut coverage {
-        traces[entry["graph"].as_str().expect("shard graph")].annotate(entry);
+        traces[&(
+            entry["store"].as_str().expect("shard store").to_owned(),
+            entry["graph"].as_str().expect("shard graph").to_owned(),
+        )]
+            .annotate(entry);
     }
     coverage.sort_by(|a, b| a["graph"].as_str().cmp(&b["graph"].as_str()));
     if responses.is_empty() && !coverage.is_empty() {
