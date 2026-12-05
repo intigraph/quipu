@@ -4,6 +4,11 @@ Status: preparation only. **NO GO.** No production enrollment setter or consumer
 launcher exists in the qualified source. This document does not enable either.
 The disposable paired measurement is separate from operator activation.
 
+Current lead disposition: **FAILED qualification**. Measuring is stopped, no
+rerun or wider ceiling is authorized, and PR #1505 remains a draft with this
+failed packet. The next source-only proposal is
+[native hold reduction](native-shadow-hold-reduction.md).
+
 ## Source and qualification
 
 The producer and bounded fixture consumer are prerequisites. Pin the exact
@@ -241,7 +246,8 @@ or a completed variance verdict. The run stopped during the next case's warm-up.
 True SQLite contention, the measured allocation windows, source/sink I/O, index
 cost and all three variance repetitions were **not reached**. The standalone
 37-byte profiler control passed; it does not replace the missing allocation run.
-Overall overhead remains **UNQUALIFIED**, activation **NO GO**.
+At the resource-stop report, overhead was unqualified; Dearing subsequently
+dispositioned qualification **FAILED**. Activation remains **NO GO**.
 
 Raw partial JSONL SHA256:
 `7dc425ca10a2afe2832c1bb6619b308c38b2cf53dbdac93558b1d4812c891e92`.
