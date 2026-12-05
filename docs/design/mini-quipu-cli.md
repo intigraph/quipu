@@ -113,26 +113,58 @@ Do not claim the current public `open` alone proves read-only status.
 ### plan
 
 ```text
-quipu mini plan --owner OWNER --name NAME [--mini FILE] [--mode atomic|partial-entity|partial-slot] [--decisions FILE] --timestamp TIME
+quipu mini plan --owner OWNER --name NAME [--mini FILE] [--mode atomic|partial-entity|partial-slot] --timestamp TIME
 ```
 
-Default mode is `atomic`; decisions are optional. Intended native path:
-`src/store/mini_quipu_merge_plan.rs::open_theirs`, `later_base`,
-`plan_member`, ultimately `src/store/forks_merge.rs::Store::fork_merge` and
-the shared merge core. Home admission/base/catalog checks must match merge.
+Default mode is `atomic`. Q3 uses a public read-only snapshot planner:
+`merge::preview_cold_on_legacy` or `GraphSetOwner::preview_mini_quipu_cold`.
+The owner checks registry, identities, base, current ownership fence and
+catalog placement, then runs the shared fork planner. Existing term IDs are
+looked up; new terms receive transient in-memory IDs and are reported in
+`new_terms`. No dictionary rows, registry rows, facts or sidecars are written.
+The routed owner uses its dedicated read pool, never its home writer.
 
-Q3: there is **no public owner-bound mini preview API**. `plan_member` is
-private and interns terms at home. Exposing it under a rollback boundary
-with the same admission checks is an API question, not permission for the
-CLI to copy the algorithm or run merge and undo a commit. Until resolved,
-`plan` returns `unsupported-plan` (exit 65), no writes, and null plan fields.
-No successful preview contract is claimed for the current public API.
+`plan` returns `plan_digest`, identity-qualified `incoming`, `mode`,
+graph-qualified `conflicts`, `receive_count`, `decide_count`, `held` and
+`new_terms` under `plan`. Counts describe datums in the shared planner's two
+steps. An atomic conflict makes both counts zero across all writable members.
+`held` counts slots withheld by partial selection; atomic conflicts are listed
+in `conflicts`, with `held` zero. A successful preview is not authorization or
+a promise that a later merge passes the current home write and shape gates.
 
-Q4: native decisions use home term IDs (`ForkResolutions`) plus a decisions
-hash and reviewer. The portable, graph-qualified decision-file encoding and
-its binding to exact preview inputs need owner/consumer agreement. Until
-agreed, `--decisions` returns `unsupported-decisions` (65), before mutation.
-No new conflict-resolution or timestamp-wins policy is implied.
+Q4 uses this portable JSON decision file (absolute graph/subject/predicate IRIs,
+without angle brackets; blank-node subjects cannot be decided portably):
+
+```json
+{
+  "version": 1,
+  "plan_digest": "<copy plan.plan_digest verbatim>",
+  "reviewer": "reviewer-name",
+  "decisions": [
+    {
+      "graph": "urn:work",
+      "subject": "urn:item",
+      "predicate": "urn:value",
+      "choice": "theirs"
+    }
+  ]
+}
+```
+
+`choice` is exactly `ours` or `theirs`. Duplicate slots, unknown fields or
+versions, an empty reviewer and malformed IRIs refuse. Each row must name an
+actual conflict in that graph. A partial file leaves other conflicts held
+according to the selected mode. There is no new resolution policy.
+
+The digest binds the registry/base, incoming identity and head, mini member
+content, home transaction head and shapes, mode, and supplied timestamp.
+Keep the same `--timestamp` for plan and merge. Any home transaction (even
+outside the selected members) conservatively makes an uncommitted plan stale.
+Merge checks the binding and all decision slots inside its rollback boundary
+before applying anything, then maps each graph's choices into native home IDs.
+A stale digest or non-conflict decision refuses with exit 37 and no writes.
+Reviewer is claimed provenance, never additional write authority. Decision files
+are limited to 1 MiB by the CLI.
 
 ### merge
 
@@ -167,10 +199,8 @@ verification checks every nonzero receive/decide transaction's merge tag;
 it is not merely a successful JSON decode. An absent ID returns UNKNOWN
 (75), not permission to resend or proof that a timed-out merge failed.
 
-Q5: a lost reply before learning the derived merge ID requires reconciliation
-by frozen incoming/mode/decisions; the native public receipt reader returns
-receipts but not all stored key columns. Agree a read-only exact-key lookup
-before exposing automatic retry. Do not guess an ID from an unavailable plan.
+For a lost reply before learning the merge ID, use the exact incoming variant
+below. Never guess an ID or resend a merge to discover its outcome.
 
 ### retire
 
@@ -265,7 +295,7 @@ schema is the following object (types, not example JSON):
 | `merge_id` | Native derived ID, or null |
 | `receipt` | Native `MergeReceipt`, or null |
 | `receipts` | Verified native receipt array for retirement, otherwise null |
-| `plan` | Null pending Q3; never a guessed preview |
+| `plan` | Native `MergePreview` described above for plan; otherwise null |
 | `retirement` | Null or `{name: string, store_id: string, last_merge: string, fenced_head: integer}` |
 | `state` | `{registry: "open" or "retired" or "UNKNOWN", mini_fenced: boolean or null}` |
 | `error` | Null or `{code: string, detail: string, message: string, writes: "NONE" or "UNKNOWN"}` |
@@ -337,7 +367,7 @@ the first refusal; never classify an unrecognized error as success.
 | 42 | Duplicate name, identity or existing destination |
 | 43 | Declaration binding missing, unsupported or mismatched; re-fork from home |
 | 64 | Invalid argv, cursor range, local configuration or confined path |
-| 65 | Unsupported preview/decision encoding (Q3/Q4) |
+| 65 | Reserved for unsupported lifecycle capabilities |
 | 66 | Unsupported cross-owner reference pin (Q6) |
 | 74 | Known pre-mutation I/O failure |
 | 75 | UNKNOWN: lost reply, incomplete cleanup, uncertain write, unverifiable receipt |
@@ -390,8 +420,9 @@ from activation, deployment and release.
 The phase 2 source implements `register` as an alias for `materialize` (Q1).
 Both perform the same confined native creation and emit one descriptor.
 `status` uses the native identity-checked read-only mini open (Q2). Preview
-and decision encoding remain unsupported (Q3/Q4); cross-owner references
-still refuse before creation (Q6).
+and portable decision encoding use the native snapshot and merge paths
+described above (Q3/Q4); cross-owner references still refuse before creation
+(Q6).
 
 The local owner process sets `QUIPU_MINI_OWNERS` to an existing protected JSON
 file. Version 1 has `version: 1` and an `owners` object keyed by opaque owner
@@ -421,15 +452,22 @@ the home file, adopts it, enrolls it, or changes its catalog.
 Q5's read-only native seam also supports the following receipt variant:
 
 ```text
-quipu mini receipt --owner OWNER --name NAME --incoming STORE@EPOCH#TX [--mode atomic|partial-entity|partial-slot]
+quipu mini receipt --owner OWNER --name NAME --incoming STORE@EPOCH#TX [--mode atomic|partial-entity|partial-slot] [--decisions FILE]
 ```
 
 Supply exactly one of `--incoming` and `--merge-id`. Freeze incoming and mode
-before submission. The variant builds the same native `ReceiptKey` as merge
-with no decisions, then performs the authorized exact-key lookup. It neither
-derives a merge ID nor resends a merge. An absent receipt stays UNKNOWN.
-This works without the mini file, including after retirement. Decisions
-remain unsupported, so this variant does not accept a decisions digest.
+before submission. If merge used `--decisions`, retain and supply that exact
+file too. The variant builds the same native `ReceiptKey` as merge, then
+performs the authorized exact-key lookup. It neither derives a merge ID nor
+resends a merge. An absent receipt stays UNKNOWN. This works without the mini
+file, including after retirement; it does not revalidate the old plan against
+current home. `--decisions` is exclusive with `--merge-id`.
+
+The portable key uses a canonical decision digest (sorted graph-qualified rows,
+including reviewer and plan digest), independent of JSON whitespace and row
+order. It has a separate namespace from native ID-based decisions. A repeat
+merge checks that exact key before stale-plan validation and returns the
+original `AlreadyApplied` receipt without new transactions.
 
 The disposable acceptance covers both explicit legacy ownership and an
 enrolled owner with a verified TLS witness. It also repeats the lifecycle

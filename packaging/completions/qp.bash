@@ -3499,7 +3499,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__mini__subcmd__plan)
-            opts="-h --owner --name --mini --mode --decisions --timestamp --help"
+            opts="-h --owner --name --mini --mode --timestamp --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3521,10 +3521,6 @@ _qp() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
-                --decisions)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --timestamp)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -3537,7 +3533,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__mini__subcmd__receipt)
-            opts="-h --owner --name --merge-id --incoming --mode --help"
+            opts="-h --owner --name --merge-id --incoming --mode --decisions --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3560,6 +3556,10 @@ _qp() {
                     return 0
                     ;;
                 --mode)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --decisions)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
