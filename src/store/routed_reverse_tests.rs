@@ -85,7 +85,7 @@ fn round_trip_moves_every_accepted_write_back_to_legacy() {
     drop(lock);
     assert_eq!(receipt.state, ReverseState::Lifted);
     assert_eq!((receipt.from, receipt.to), ((7, 4), (8, 5)));
-    assert_eq!(receipt.witness_state, "active_unretired");
+    assert_eq!(receipt.witness_state, "UNKNOWN");
     assert_eq!(legacy.log_epoch().unwrap(), epoch);
     let boundaries = legacy.member_migration_boundaries().unwrap();
     assert_eq!(boundaries.len(), 1);

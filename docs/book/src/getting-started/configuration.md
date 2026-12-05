@@ -517,10 +517,14 @@ an uninterrupted run's, `at` timestamp included. A dry run reports the current
 state (`planned`, `reconciling`, `proven` or `lifted`) and writes nothing. The
 owner file is only ever read, and it is kept.
 
-Every reverse receipt carries `witness_state: active_unretired`. The reverse
-itself does not retire the owner's ownership witness. No catalog route points
-at the owner any more, so a restarted owner gets no writes, but its witness is
-still active until the owner is retired.
+Reverse receipts report `witness_state: UNKNOWN` by default: reversing the
+facts does not establish the owner's current witness state. Pass `--journal J`
+with the protected owner journal from trusted configuration to read completed
+retirement evidence. A valid `Retired` journal matching the locked owner's
+store identity and log epoch reports `witness_state: retired`. Missing,
+unreadable, malformed, incomplete or unrelated journals report `UNKNOWN`;
+no active witness state is inferred. Receipt reads never modify that journal.
+The journal must remain outside transferable database files and backups.
 
 ### Retiring the reversed owner
 

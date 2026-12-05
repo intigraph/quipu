@@ -32,8 +32,8 @@ use std::collections::BTreeMap;
 
 const JOURNAL: &str = "routed_graph_reconcile";
 const SAVEPOINT: &str = "quipu_routed_reverse";
-/// Recorded in every receipt until owner witness retirement (aegis-4qv.4).
-pub const WITNESS_STATE: &str = "active_unretired";
+/// Receipt spelling when no readable owner retirement evidence is available.
+pub const WITNESS_STATE: &str = "UNKNOWN";
 
 const GRAPH_FACTS_SQL: &str = "SELECT f.e, f.a, f.v, f.valid_from, t.source \
      FROM facts f JOIN transactions t ON f.tx = t.id \
@@ -155,7 +155,7 @@ pub struct ReverseReceipt {
     pub multiset_sha256: String,
     /// The timestamp recorded at step 2 and used for every imported fact.
     pub at: Option<String>,
-    /// Owner witness state; always [`WITNESS_STATE`] until aegis-4qv.4.
+    /// Owner witness state: `retired` with matching retirement evidence, else `UNKNOWN`.
     pub witness_state: &'static str,
 }
 

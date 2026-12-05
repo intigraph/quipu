@@ -81,6 +81,32 @@ impl Drop for OwnerLock {
     }
 }
 
+impl super::ReverseReceipt {
+    /// Read completed retirement evidence from the protected owner journal.
+    /// Missing, unreadable, incomplete or unrelated evidence remains `UNKNOWN`.
+    /// The caller supplies the journal from the owner's trusted configuration;
+    /// it must be outside transferable database files and backups.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn with_owner_journal(mut self, owner: &OwnerLock, journal: &std::path::Path) -> Self {
+        use crate::ownership_handoff_model::Journal;
+        use crate::store::ownership_journal::{self, JournalState};
+
+        self.witness_state = super::WITNESS_STATE;
+        if let JournalState::Known(record) = ownership_journal::read(journal)
+            && let Journal::Retired { certificate } = *record
+        {
+            let source = &certificate.request.source;
+            if owner.store.store_id().ok().as_ref() == Some(&source.store_id)
+                && owner.store.log_epoch().ok().as_ref() == Some(&source.epoch)
+            {
+                self.witness_state = "retired";
+            }
+        }
+        self
+    }
+}
+
 impl OwnerLock {
     /// Original sealed set evidence, validated through the held connection.
     #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
