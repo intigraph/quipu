@@ -226,7 +226,7 @@ impl Store {
         let current = exists && self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress') WHERE name='scope_version')", [], |r| r.get::<_,bool>(0))?;
         if current {
-            return entity::initialize(self);
+            return Ok(());
         }
         if exists {
             // Preserve ROOT documents; invalidate completeness and revisit fact
@@ -243,8 +243,7 @@ impl Store {
                     .execute_batch("ROLLBACK TO lexical_scope_upgrade")?;
             }
             crate::store::release::release(&self.conn, "lexical_scope_upgrade")?;
-            outcome?;
-            return entity::initialize(self);
+            return outcome;
         }
         register(&self.conn)?;
         self.conn.execute_batch("SAVEPOINT lexical_setup")?;
@@ -255,7 +254,7 @@ impl Store {
             crate::store::release::release(&self.conn, "lexical_setup")?;
         }
         outcome?;
-        entity::initialize(self)
+        Ok(())
     }
 
     pub fn lexical_progress(&self) -> Result<Option<LexicalProgress>> {
@@ -296,6 +295,13 @@ impl Store {
         self.initialize_lexical_index()?;
         self.conn.execute_batch("SAVEPOINT lexical_backfill")?;
         let outcome = (|| -> Result<()> {
+            let activate_entities = !self.entity_lexical_ready()?;
+            entity::initialize(self)?;
+            if activate_entities {
+                // Revisit an already-completed assertion index in bounded
+                // ranges, only after explicit backfill activation.
+                self.conn.execute_batch("UPDATE lexical_progress SET cursor=0,highwater=(SELECT coalesce(max(rowid),0) FROM facts),complete=0 WHERE id=1;")?;
+            }
             let (cursor, highwater): (i64, i64) = self.conn.query_row(
                 "SELECT cursor,highwater FROM lexical_progress WHERE id=1",
                 [],
@@ -369,3 +375,6 @@ mod tests;
 
 #[cfg(test)]
 mod entity_tests;
+
+#[cfg(test)]
+mod migration_tests;

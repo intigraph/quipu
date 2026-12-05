@@ -7,7 +7,8 @@
 use super::*;
 
 pub(super) fn initialize(s: &Store) -> Result<()> {
-    s.conn.execute_batch(
+    s.conn.execute_batch("SAVEPOINT entity_lexical_setup")?;
+    let outcome = s.conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS entity_lexical_documents (entity_id INTEGER NOT NULL, graph_id INTEGER NOT NULL, fact_id INTEGER NOT NULL, PRIMARY KEY(entity_id,graph_id));
         CREATE TRIGGER IF NOT EXISTS entity_lexical_insert AFTER INSERT ON facts BEGIN
             DELETE FROM lexical_fts WHERE rowid IN
@@ -24,8 +25,13 @@ pub(super) fn initialize(s: &Store) -> Result<()> {
                 (SELECT -fact_id FROM entity_lexical_documents WHERE (entity_id=OLD.e AND graph_id=OLD.g) OR (entity_id=NEW.e AND graph_id=NEW.g));
             DELETE FROM entity_lexical_documents WHERE (entity_id=OLD.e AND graph_id=OLD.g) OR (entity_id=NEW.e AND graph_id=NEW.g);
         END;",
-    )?;
-    Ok(())
+    );
+    if outcome.is_err() {
+        crate::store::release::rollback_release(&s.conn, "entity_lexical_setup")?;
+    } else {
+        crate::store::release::release(&s.conn, "entity_lexical_setup")?;
+    }
+    Ok(outcome?)
 }
 
 pub(super) fn drop_index(s: &Store) -> Result<()> {

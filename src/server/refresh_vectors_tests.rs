@@ -136,6 +136,7 @@ fn refresh_repairs_keyword_document_even_when_vector_text_is_current() {
     {
         let s = shared.lock();
         s.initialize_lexical_index().unwrap();
+        s.backfill_lexical_batch(1).unwrap();
     }
     let selection = Selection::Entities(vec![fresh]);
     let before = current_text(&shared, fresh);
