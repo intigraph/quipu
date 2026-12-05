@@ -2514,10 +2514,15 @@ are searchable with `quipu_search` `graph=<IRI>`; unscoped search stays ROOT.
 
 ### `POST /embed_refresh`
 
+For each selected entity with an existing vector, refresh also rebuilds its
+current entity keyword documents when the keyword index is initialized.
+`would_change` / `changed` count entities needing either vector text or keyword
+document repair. A dry run performs neither inference nor index writes.
+
 Re-embed EXISTING vectors whose stored text no longer matches what the current
 entity text builder produces, for example after a builder change such as
 keeping every comment of the newest comment transaction. Entities whose vector
-text already matches are left alone, and entities with no current vector are
+text and keyword documents already match are left alone; entities with no current vector are
 skipped (the backfill routes fill those). Body, one selection form:
 
 - `{"entities": ["<IRI>", ...]}` examines exactly these (at most 256; a longer

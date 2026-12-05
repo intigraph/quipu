@@ -73,10 +73,9 @@ See docs/book/src/concepts/embeddings.md.";
 ///
 /// Text is constructed in priority order:
 /// 1. `rdfs:label` — the entity's display name
-/// 2. `rdfs:comment` — descriptive text
-/// 3. `rdf:type` — type display labels, falling back to IRI local names
-/// 4. One-hop `runs_on` / `hosted_on` object display labels
-/// 5. Other literal properties (strings, ints, floats, bools)
+/// 2. `rdf:type` — type display labels, falling back to IRI local names
+/// 3. One-hop `runs_on` / `hosted_on` object display labels
+/// 4. Comments and other literal properties, bounded to 512 characters
 ///
 /// Returns an empty string if the entity has no facts (fully retracted).
 pub fn build_entity_text(store: &Store, entity_id: i64) -> Result<String> {
@@ -104,7 +103,23 @@ fn build_entity_text_with_named(store: &Store, entity_id: i64, named: bool) -> R
 }
 
 pub(crate) fn build_entity_text_in_graph(store: &Store, entity: i64, graph: i64) -> Result<String> {
-    text_from_facts(
+    Ok(build_entity_document_in_graph(store, entity, graph)?.text)
+}
+
+#[derive(Default)]
+pub(crate) struct EntityDocument {
+    pub text: String,
+    pub label: String,
+    pub types: String,
+    pub locations: String,
+}
+
+pub(crate) fn build_entity_document_in_graph(
+    store: &Store,
+    entity: i64,
+    graph: i64,
+) -> Result<EntityDocument> {
+    document_from_facts(
         store,
         &text_facts::load(store, entity, Some(graph))?,
         Some(graph),
@@ -116,8 +131,16 @@ fn text_from_facts(
     facts: &[crate::types::Fact],
     graph: Option<i64>,
 ) -> Result<String> {
+    Ok(document_from_facts(store, facts, graph)?.text)
+}
+
+fn document_from_facts(
+    store: &Store,
+    facts: &[crate::types::Fact],
+    graph: Option<i64>,
+) -> Result<EntityDocument> {
     if facts.is_empty() {
-        return Ok(String::new());
+        return Ok(EntityDocument::default());
     }
 
     // The newest transaction wins, excluding superseded plain assertions
@@ -211,26 +234,40 @@ fn text_from_facts(
     }
 
     let mut parts = Vec::new();
-    if let Some((_, l)) = label {
-        parts.push(l);
+    let label = label.map_or_else(String::new, |(_, value)| value);
+    if !label.is_empty() {
+        parts.push(label.clone());
     }
-    if let Some((_, values)) = comments {
-        parts.extend(values);
-    }
+    types.sort();
+    types.dedup();
+    let types = types.join(", ");
     if !types.is_empty() {
-        parts.push(format!("type: {}", types.join(", ")));
+        parts.push(format!("type: {types}"));
     }
+    let locations = locations.into_iter().collect::<Vec<_>>().join(", ");
     if !locations.is_empty() {
-        parts.push(format!(
-            "location: {}",
-            locations.into_iter().collect::<Vec<_>>().join(", ")
-        ));
+        parts.push(format!("located in: {locations}"));
     }
-    for lit in literals {
-        parts.push(lit);
+    let prefix = parts.join(" | ");
+    let mut details = Vec::new();
+    if let Some((_, values)) = comments {
+        details.extend(values);
     }
-
-    Ok(parts.join(". "))
+    details.extend(literals);
+    let details: String = details.join(". ").chars().take(512).collect();
+    let text = if details.is_empty() {
+        prefix
+    } else if prefix.is_empty() {
+        details
+    } else {
+        format!("{prefix}. {details}")
+    };
+    Ok(EntityDocument {
+        text,
+        label,
+        types,
+        locations,
+    })
 }
 
 /// Collect unique entity IDs touched in a set of datums.

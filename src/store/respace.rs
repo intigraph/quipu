@@ -223,6 +223,10 @@ fn classify_optional_column(table: &str, column: &str) -> Option<TermIdKind> {
             ],
         ),
     ];
+    if table == "entity_lexical_documents" && ["entity_id", "graph_id", "fact_id"].contains(&column)
+    {
+        return Some(TermIdKind::None);
+    }
     ((table == "transactions" && column == "mini_declarations_digest")
         || (table == "pack_manifest" && PACK_MANIFEST.contains(&column))
         || (table == "import_reviews" && IMPORT_REVIEWS.contains(&column))

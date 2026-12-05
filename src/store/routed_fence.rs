@@ -62,6 +62,7 @@ const CLASSES: &[(&str, &str, FenceClass)] = &[
     ),
     ("substring_facts", "g", FenceClass::Derived),
     ("lexical_fts", "graph_id", FenceClass::Derived),
+    ("entity_lexical_documents", "graph_id", FenceClass::Derived),
 ];
 
 /// Tables created on demand by a reviewed derivation (projections).
