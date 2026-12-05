@@ -161,22 +161,23 @@ impl ReadPool {
         self.len() - usize::from(self.point_reserve)
     }
 
+    pub(crate) fn connections(&self) -> impl Iterator<Item = &FairMutex<quipu::Store>> {
+        self.conns.iter().chain(
+            self.replication
+                .iter()
+                .map(replication_reader::Lane::reader),
+        )
+    }
+
     /// Drain readers before changing attachments. Hold these through reader
     /// reconciliation. Lock order is pool order, then writer.
     pub(crate) fn lock_topology(
         &self,
         enabled: bool,
     ) -> Vec<parking_lot::FairMutexGuard<'_, quipu::Store>> {
-        self.conns
-            .iter()
+        self.connections()
             .filter(|_| enabled)
             .map(FairMutex::lock)
-            .chain(
-                self.replication
-                    .iter()
-                    .filter(|_| enabled)
-                    .map(|lane| lane.lock()),
-            )
             .collect()
     }
 }

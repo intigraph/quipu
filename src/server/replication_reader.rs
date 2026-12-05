@@ -39,8 +39,4 @@ impl Lane {
         })
         .await
     }
-
-    pub(crate) fn lock(&self) -> parking_lot::FairMutexGuard<'_, quipu::Store> {
-        self.reader.lock()
-    }
 }
