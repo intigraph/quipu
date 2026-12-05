@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 
 use crate::time::Stopwatch;
 
+pub(crate) mod shard;
+
 /// Search handlers sharing the embedding and retrieval pipeline.
 #[derive(Clone, Copy)]
 pub enum Endpoint {
@@ -48,6 +50,14 @@ pub enum Phase {
     Sort,
     /// Loading survivor text and temporal metadata.
     Metadata,
+    /// Graph subject membership preparation.
+    GraphMembership,
+    /// Complete semantic branch, including scope and hydration.
+    Semantic,
+    /// Complete lexical branch.
+    Lexical,
+    /// Combining already retrieved branch candidates.
+    Fusion,
 }
 
 impl Phase {
@@ -59,17 +69,25 @@ impl Phase {
             Self::Scan => "sqlite_scan_decode_score",
             Self::Sort => "sqlite_sort",
             Self::Metadata => "sqlite_metadata",
+            Self::GraphMembership => "graph_membership",
+            Self::Semantic => "semantic",
+            Self::Lexical => "lexical",
+            Self::Fusion => "fusion",
         }
     }
 }
 
-const PHASES: [Phase; 6] = [
+const PHASES: [Phase; 10] = [
     Phase::Embedding,
     Phase::Reader,
     Phase::Tool,
     Phase::Scan,
     Phase::Sort,
     Phase::Metadata,
+    Phase::GraphMembership,
+    Phase::Semantic,
+    Phase::Lexical,
+    Phase::Fusion,
 ];
 
 type State = Arc<Mutex<[Option<u128>; PHASES.len()]>>;

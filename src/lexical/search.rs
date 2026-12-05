@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) const ENTITY_MATCHES: &str = "SELECT f.e AS entity_id,f.g AS graph_id FROM lexical_fts JOIN facts f ON f.rowid=-lexical_fts.rowid WHERE lexical_fts MATCH ?1 AND lexical_fts.rowid<0 AND f.g IN (SELECT value FROM json_each(?3))";
+
 impl Store {
     pub fn keyword_search(
         &self,
@@ -99,7 +101,10 @@ impl Store {
         // Assertion rows remain the fallback for full bodies beyond the suffix
         // bound, and for historical and language/datatype-specific evidence.
         let sql = if valid_at.is_none() && self.entity_lexical_ready()? {
-            format!("WITH entity_matches AS MATERIALIZED (SELECT m.entity_id,m.graph_id FROM lexical_fts JOIN entity_lexical_documents m ON lexical_fts.rowid=-m.fact_id WHERE lexical_fts MATCH ?1 AND m.graph_id IN (SELECT value FROM json_each(?3))) {}",
+            // Negative FTS rowids already identify the representative fact.
+            // Drive from MATCH and probe that fact's rowid; joining the mapping
+            // by -fact_id otherwise restarts FTS once per mapped document.
+            format!("WITH entity_matches AS MATERIALIZED ({ENTITY_MATCHES}) {}",
                 sql.replace("WHERE lexical_fts MATCH ?1 AND", "WHERE lexical_fts MATCH ?1 AND (lexical_fts.rowid<0 OR language IS NOT NULL OR datatype IS NOT NULL OR NOT EXISTS(SELECT 1 FROM entity_matches em WHERE em.entity_id=f.e AND em.graph_id=f.g)) AND"))
         } else {
             sql.to_owned()

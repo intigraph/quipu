@@ -96,6 +96,7 @@ pub(super) fn fusion_with_candidates(
     // No candidate enlargement, normalization, reranking, or lexical dependency
     // at alpha=1. Even scores and tie order retain their original representation.
     if mode == "semantic" || (mode == "hybrid" && alpha == 1.0) {
+        let _trace = crate::search_trace::phase(crate::search_trace::Phase::Semantic);
         let mut response =
             super::search_anchor_mix::anchor_text_candidates(store, input, neighbours, true)?;
         if explain {
@@ -104,6 +105,7 @@ pub(super) fn fusion_with_candidates(
         return Ok(response);
     }
     if mode == "keyword" || alpha == 0.0 {
+        let _trace = crate::search_trace::phase(crate::search_trace::Phase::Lexical);
         let mut response =
             super::search_anchor_mix::anchor_text_candidates(store, input, neighbours, false)?;
         if explain {
@@ -146,16 +148,21 @@ pub(super) fn fusion_with_candidates(
         .max(limit);
     request["limit"] = json!(pool);
     request["mode"] = json!("semantic");
+    let semantic_trace = crate::search_trace::phase(crate::search_trace::Phase::Semantic);
     let semantic =
         super::search_anchor_mix::anchor_text_candidates(store, &request, neighbours, true)?;
+    drop(semantic_trace);
     request["mode"] = json!("keyword");
     request.as_object_mut().unwrap().remove("embedding");
     // Content demotion belongs only to the vector leg. Standalone keyword
     // requests still reject content ranking; fusion passes a lexical request.
     request.as_object_mut().unwrap().remove("ranking");
     request["explain"] = json!(explain);
+    let lexical_trace = crate::search_trace::phase(crate::search_trace::Phase::Lexical);
     let keyword =
         super::search_anchor_mix::anchor_text_candidates(store, &request, neighbours, false)?;
+    drop(lexical_trace);
+    let _fusion_trace = crate::search_trace::phase(crate::search_trace::Phase::Fusion);
     let rows = fuse(
         semantic["results"].as_array().unwrap(),
         keyword["results"].as_array().unwrap(),

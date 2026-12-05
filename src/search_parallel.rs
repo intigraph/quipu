@@ -75,6 +75,15 @@ pub(crate) fn run(
     let (tx, rx) = mpsc::channel();
     let mut pending = BTreeMap::new();
     let mut coverage = Vec::new();
+    let traces: BTreeMap<_, _> = shards
+        .iter()
+        .map(|s| {
+            (
+                (s.source.clone(), s.graph.clone()),
+                crate::search_trace::shard::Trace::new(input),
+            )
+        })
+        .collect();
     let mut readers = store.search_readers.borrow_mut();
     // Do not retain idle connections to graphs no longer selected/registered.
     readers.retain(|key, reader| {
@@ -114,12 +123,13 @@ pub(crate) fn run(
         let labels = store.labels_config.clone();
         let embedding = store.embedding_config.clone();
         let provider = store.embedding_provider.clone();
+        let trace = traces[&(shard.source.clone(), shard.graph.clone())].clone();
         // Each worker owns one connection. No shared &Store crosses threads.
         let spawned = std::thread::Builder::new()
             .name("quipu-search-shard".into())
             .spawn(move || {
                 let _budget = crate::time::set_request_deadline(Some(deadline));
-                let out: Result<Value> = (|| {
+                let out: Result<Value> = trace.run(|| {
                     crate::time::check_request_deadline()?;
                     let mut guard = reader
                         .lock()
@@ -161,7 +171,7 @@ pub(crate) fn run(
                     snapshot.rollback()?;
                     crate::time::check_request_deadline()?;
                     Ok(result)
-                })();
+                });
                 drop(reader);
                 let _ = tx.send((index, out));
             });
@@ -214,6 +224,13 @@ pub(crate) fn run(
         return Err(error);
     }
     coverage.extend(pending.values().map(|s| status(s, "timeout", None)));
+    for entry in &mut coverage {
+        traces[&(
+            entry["store"].as_str().expect("shard store").to_owned(),
+            entry["graph"].as_str().expect("shard graph").to_owned(),
+        )]
+            .annotate(entry);
+    }
     coverage.sort_by(|a, b| a["graph"].as_str().cmp(&b["graph"].as_str()));
     if responses.is_empty() && !coverage.is_empty() {
         // No completed search means no evidence of absence. Surface a failure

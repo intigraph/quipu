@@ -249,6 +249,7 @@ impl GraphScope {
         store: &Store,
         at: Option<&str>,
     ) -> Result<std::collections::HashSet<i64>> {
+        let _trace = crate::search_trace::phase(crate::search_trace::Phase::GraphMembership);
         let mut out = std::collections::HashSet::new();
         for id in &self.ids {
             let sql = if at.is_some() {
