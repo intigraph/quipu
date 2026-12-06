@@ -410,6 +410,7 @@ fn storage_failure_still_returns_named_partial_coverage() {
     .unwrap();
     assert_eq!(out["search_scope"]["partial"], true);
     assert_eq!(out["retrieval"]["status"], "partial");
+    assert_eq!(out["complete"], false);
     assert!(out["count"].as_u64().unwrap() > 0);
     assert!(
         out["search_scope"]["shards"]
