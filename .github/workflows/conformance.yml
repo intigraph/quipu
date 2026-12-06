@@ -116,9 +116,9 @@ jobs:
       - uses: extractions/setup-just@v3
       - uses: Swatinem/rust-cache@v2
       - run: just shacl12 test
-      - run: just shacl12 checkout "$RUNNER_TEMP/shacl12-suite"
+      - run: just shacl12 checkout "${{ runner.temp }}/shacl12-suite"
       - run: just shacl12 build
-      - run: just shacl12 measure "$RUNNER_TEMP/shacl12-suite"
+      - run: just shacl12 measure "${{ runner.temp }}/shacl12-suite"
       - name: Enforce committed passes and require new passes in this PR
         env:
           PREVIOUS_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}

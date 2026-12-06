@@ -106,13 +106,9 @@ class WorkflowContract(unittest.TestCase):
         commands = '\n'.join(step.get('run', '') for step in steps)
         for command in ['test', 'checkout', 'build', 'measure', 'check', 'control']:
             self.assertIn('just shacl12 ' + command, commands)
-        # Suite sources must stay outside target, which rust-cache restores
-        # without the nested repository metadata needed for a fresh clone.
-        for command in ['checkout', 'measure']:
-            step = next(step for step in steps
-                        if step.get('run', '').startswith('just shacl12 ' + command))
-            self.assertEqual(step['run'],
-                             f'just shacl12 {command} "$RUNNER_TEMP/shacl12-suite"')
+        suite = '${{ runner.temp }}/shacl12-suite'
+        self.assertIn(f'just shacl12 checkout "{suite}"', commands)
+        self.assertIn(f'just shacl12 measure "{suite}"', commands)
         self.assertIn('--previous-ref "$PREVIOUS_REF"', commands)
         check = next(step for step in steps if 'PREVIOUS_REF' in step.get('env', {}))
         self.assertIn('pull_request.base.sha', check['env']['PREVIOUS_REF'])
