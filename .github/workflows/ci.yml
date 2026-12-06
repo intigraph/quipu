@@ -232,6 +232,17 @@ jobs:
           grep -Fx 'test graph_sets_startup::read::tests::t5_a_cut_behind_head_refuses_409_naming_requested_and_head ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
           grep -Fx 'test graph_sets_startup::read::tests::s5_authority_changed_between_open_and_recheck_refuses_the_read ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
           grep -Fx 'test graph_sets_startup::read::tests::w1_the_mounted_reads_sit_behind_the_real_auth_layer ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
+      - name: Mini CLI declaration and carried-shape integrity refusals
+        if: runner.os == 'Linux'
+        env:
+          CARGO_BUILD_JOBS: 2
+          CARGO_PROFILE_TEST_DEBUG: 0
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --no-default-features --features shacl --test cli_mini merge_refuses_changed -- --test-threads=2 --color never | tee "$RUNNER_TEMP/mini-integrity-tests.txt"
+          grep -Fx 'test merge_refuses_changed_declarations_without_home_or_receipt_effect ... ok' "$RUNNER_TEMP/mini-integrity-tests.txt"
+          grep -Fx 'test shape_drift::merge_refuses_changed_carried_shapes_without_home_or_receipt_effect ... ok' "$RUNNER_TEMP/mini-integrity-tests.txt"
       # aegis-4qv.1: the `quipu pilot` operator verbs, driven through the binary.
       - name: Pilot operator CLI refusals, lab sequence and import-slice --into
         if: runner.os == 'Linux'

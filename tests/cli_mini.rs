@@ -17,6 +17,9 @@ const TIME: &str = "2026-01-01T00:00:00Z";
 #[path = "support/mini_main_server.rs"]
 mod mini_main_server;
 
+#[path = "support/mini_cli_shape_drift.rs"]
+mod shape_drift;
+
 #[test]
 fn merge_refuses_changed_declarations_without_home_or_receipt_effect() {
     for graph in [quipu::schema::ROOT_GRAPH_IRI, "urn:mini-data"] {
