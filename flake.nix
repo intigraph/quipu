@@ -26,14 +26,14 @@
             # Remove these overrides when the pinned crates are on crates.io.
             # All crates share the same fetched rudof workspace source.
             outputHashes = {
-              "prefixmap-0.3.40" = pkgs.lib.fakeHash;
-              "rudof_config-0.3.40" = pkgs.lib.fakeHash;
-              "rudof_iri-0.3.40" = pkgs.lib.fakeHash;
-              "rudof_rdf-0.3.40" = pkgs.lib.fakeHash;
-              "rudof_rdf_sink-0.3.40" = pkgs.lib.fakeHash;
-              "rudof_typing-0.3.40" = pkgs.lib.fakeHash;
-              "rudof_viz-0.3.40" = pkgs.lib.fakeHash;
-              "shacl-0.3.40" = pkgs.lib.fakeHash;
+              "prefixmap-0.3.40" = "sha256-gRtJM5dNdo/skzPRHnpNjU7LrcTeFhMlIQWJY+1ZidY=";
+              "rudof_config-0.3.40" = "sha256-gRtJM5dNdo/skzPRHnpNjU7LrcTeFhMlIQWJY+1ZidY=";
+              "rudof_iri-0.3.40" = "sha256-gRtJM5dNdo/skzPRHnpNjU7LrcTeFhMlIQWJY+1ZidY=";
+              "rudof_rdf-0.3.40" = "sha256-gRtJM5dNdo/skzPRHnpNjU7LrcTeFhMlIQWJY+1ZidY=";
+              "rudof_rdf_sink-0.3.40" = "sha256-gRtJM5dNdo/skzPRHnpNjU7LrcTeFhMlIQWJY+1ZidY=";
+              "rudof_typing-0.3.40" = "sha256-gRtJM5dNdo/skzPRHnpNjU7LrcTeFhMlIQWJY+1ZidY=";
+              "rudof_viz-0.3.40" = "sha256-gRtJM5dNdo/skzPRHnpNjU7LrcTeFhMlIQWJY+1ZidY=";
+              "shacl-0.3.40" = "sha256-gRtJM5dNdo/skzPRHnpNjU7LrcTeFhMlIQWJY+1ZidY=";
             };
           };
 
