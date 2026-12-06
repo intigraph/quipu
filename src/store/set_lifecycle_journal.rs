@@ -49,11 +49,21 @@ pub(crate) struct Journal {
 impl Journal {
     // Called only after authentication and complete preflight, while both
     // exclusive file leases are held. A torn line refuses; it is never guessed.
+    #[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
     pub fn open(path: &Path, binding: &Binding) -> Result<Self> {
+        Self::open_mode(path, binding, true, true)
+    }
+
+    /// Reverse requires existing admission evidence, including for preview.
+    pub fn existing(path: &Path, binding: &Binding, execute: bool) -> Result<Self> {
+        Self::open_mode(path, binding, false, execute)
+    }
+
+    fn open_mode(path: &Path, binding: &Binding, create: bool, execute: bool) -> Result<Self> {
         let mut file = OpenOptions::new()
             .read(true)
-            .append(true)
-            .create(true)
+            .append(execute)
+            .create(create)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW)
             .open(path)
@@ -83,6 +93,9 @@ impl Journal {
             .map_err(refused)?;
         let mut records = Vec::new();
         if bytes.is_empty() {
+            if !create {
+                return Err(refused("existing journal binding required"));
+            }
             Self::write(&mut file, binding)?;
             File::open(
                 path.parent()

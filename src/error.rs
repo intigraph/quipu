@@ -5,6 +5,9 @@ pub mod capture_contention;
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// Retained legacy state changed after the forward fence was sealed.
+    #[error("graph-set fence breach for {graph}: retained state differs from the sealed digest")]
+    GraphSetFenceBreach { graph: String },
     /// A complete-set declaration or retained-state seal failed admission.
     #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
     #[error("graph-set admission {reason:?}")]

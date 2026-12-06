@@ -59,6 +59,7 @@ pub fn init_start_time() {
     let _ = START_UNIX.set(crate::time::epoch_secs() as f64);
 }
 
+mod caller_retention;
 mod labels;
 pub use labels::{normalize_client, normalize_task};
 
@@ -142,6 +143,7 @@ fn request_key<V>(
 
 #[derive(Default)]
 pub struct Metrics {
+    caller_retention: Mutex<caller_retention::Retention>,
     search_outcomes: search::SearchMetrics,
     attestation: attestation::AttestationMetrics,
     writes: writes::WriteMetrics,
@@ -283,25 +285,7 @@ impl Metrics {
         status: u16,
         seconds: f64,
     ) {
-        let mut map = self.clients.lock().unwrap();
-        // `MAX_CLIENTS - 1`, not `MAX_CLIENTS`: the `other` bucket needs a slot
-        // of its own, or the cap is silently one higher than the constant says.
-        // The reserved value makes the maximum 31 named callers plus `other`.
-        // Endpoint series do not consume this identity budget: route templates
-        // are bounded independently, and counting pairs caused real callers to
-        // fold after a few multi-endpoint clients (aegis-vxl81).
-        let key = request_key(&map, client, task, endpoint);
-        let histogram_key = (key.0.clone(), key.2.clone());
-        let e = map.entry(key).or_insert(([0; 6], 0.0));
-        e.0[outcomes::classify(status)] += 1;
-        e.1 += seconds;
-        drop(map);
-        self.client_durations
-            .lock()
-            .unwrap()
-            .entry(histogram_key)
-            .or_default()
-            .observe(seconds);
+        self.observe_retained_client(client, task, endpoint, status, seconds);
     }
 
     /// Attribute store-lock WAIT and HELD seconds to a caller (`aegis-vxl81`).

@@ -324,7 +324,7 @@ fn authentication_and_busy_owner_refuse_before_any_fence_or_coordinator_record()
     };
     assert!(run(&l.request(), &l.bytes, &config, &config, None).is_err());
     assert!(!l.journal.exists());
-    let lock = super::super::lock_owner_file(l.owner.to_str().unwrap()).unwrap();
+    let lock = crate::store::lock_owner_file(l.owner.to_str().unwrap()).unwrap();
     assert!(l.run(None).is_err());
     assert!(!l.journal.exists());
     assert!(l.ro().routed_graphs_fenced().unwrap().is_empty());
