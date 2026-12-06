@@ -1282,7 +1282,13 @@ An operator separately enrolls a one-shot native proposal grant with
 `grant` and, for an active grant, its full `proposal`. The grant binds the
 principal and credential ID, enrolled signer, canonical proposal SHA-256,
 answer graph instance, optional closed `pattern`, sorted unique instances for every other precondition
-graph, and a validity interval of at most 900 seconds. Term types and datum
+graph, and a validity interval capped by
+`[quipu.server] attest_gateway_max_lifetime_secs` (default 900 seconds).
+The configured cap must be between 1 and 604800 seconds (seven days). Both the
+owner CLI and server must use the same configuration; library stores default to
+900 and can set their connection's cap with `set_attest_gateway_max_lifetime_secs`.
+The cap is checked at apply, challenge, commit and release. A pattern grant must
+also end no later than the pinned manifest's `expiresAt`. Term types and datum
 and precondition order remain significant. Changing the request revision,
 destination or proposal requires fresh admission. Graph pins are native owner
 observations; never derive them from graph names or numeric graph IDs.
@@ -1302,7 +1308,13 @@ digest or normalized terms. The literal manifest is read again under the same
 writer barrier, including before release; changing content at the same numeric
 revision invalidates the old grant.
 
-One identity may have one active grant. Its revision reserves exactly one
+One identity may have concurrent pattern grants for different request IRI and
+revision pairs. At most one active grant may bind the same identity and request
+pair. Exact-proposal grants retain one active grant per identity and cannot
+coexist with an active pattern grant for that identity. Challenge and commit
+select by the request revision precondition in the proposal, using an additive
+expression index over retained payloads; migration does not rewrite grant rows.
+Each grant revision reserves exactly one
 challenge across all admitted alternatives. Concurrent or duplicate challenges
 refuse without inserting another nonce. A failed or expired commit retains the
 reservation; it does not release authority for a second send. An operator must
@@ -1314,10 +1326,17 @@ The native transaction checks scope before challenge insertion and again
 against the stored proposal before consuming its nonce. Validity, revocation
 and graph instances are rechecked before transaction release. A refusal rolls
 back the nonce, counter, answer and receipt together. Ambiguous active grants
-refuse. Grant lookup is indexed and bounded to two matches.
+refuse. Each request lookup is indexed and bounded to two matches, with the number of
+lookups bounded by the native proposal expectation limit. Two rows for the same
+request refuse as ambiguous.
 
 Grant revisions strictly increase. To withdraw, apply a higher revision with
 `revoked: true`; withdrawal still works after expiry or graph replacement.
+Grant apply, replacement and revocation and `signer enable` / `signer disable`
+are read from the live store under the writer barrier and take effect without a
+server restart. Changing the configured lifetime cap requires a server restart;
+the CLI loads configuration on each invocation. The `gateway_live_server`
+integration test proves live CLI changes against a disposable running server.
 Enrollment does not enable signing or protect any graph. A gateway deployment
 must separately enforce exact origin, methods and paths, verified upstream
 TLS, body and time limits, challenge rate limits, private server-side secret

@@ -238,6 +238,8 @@ pub struct Store {
     /// unbounded result sets (hq-gkd).
     pub(crate) search_config: SearchConfig,
     #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) attest_gateway_max_lifetime_secs: u64,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) search_readers: std::cell::RefCell<crate::search_parallel::Readers>,
     pub(crate) created_fact_schema: bool,
     pub(crate) labels_config: crate::config::LabelsConfig,

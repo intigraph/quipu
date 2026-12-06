@@ -126,6 +126,11 @@ impl Pattern {
         Ok(format!("{:x}", hash.finalize()))
     }
 
+    /// Absolute expiry from the validated, pinned request manifest.
+    pub fn expires_at(&self) -> Result<u64> {
+        Ok(self.request.snapshot()?.expires_at)
+    }
+
     pub fn unexpired(&self, now: u64) -> Result<()> {
         if now >= self.request.snapshot()?.expires_at {
             return Err(denied());
