@@ -12,5 +12,8 @@ EXPLORER_SNAPSHOT_PACK=/path/to/repository.pendant.tar.gz just wasm verified-sna
 ```
 
 It checks 50 consecutive snapshots and restores the retained bytes after freeing
-the original Explorer. Rust panics are logged to the console before trapping;
+the original Explorer. It also transfers the retained buffer to a new worker and
+restores it in a fresh Wasm engine, checking both its digest and query result.
+This covers a reload without relying on the producer's remaining heap space.
+Rust panics are logged to the console before trapping;
 allocation failures may still trap without invoking the panic hook.
