@@ -23,6 +23,14 @@ impl Hist {
         self.total += 1;
     }
 
+    pub(super) fn merge(&mut self, other: Self) {
+        for (count, added) in self.counts.iter_mut().zip(other.counts) {
+            *count += added;
+        }
+        self.sum += other.sum;
+        self.total += other.total;
+    }
+
     /// Labels are escaped by the caller, just like the counter labels.
     pub(super) fn render(&self, out: &mut String, name: &str, labels: &str) {
         let mut cumulative = 0;
