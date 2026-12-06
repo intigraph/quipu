@@ -98,6 +98,22 @@ class WorkflowContract(unittest.TestCase):
                              "github.event_name == 'workflow_dispatch')) && "
                              f"needs.classify.outputs.{key} == 'true' }}}}")
 
+    def test_shacl12_ratchet_runs_real_suite_and_positive_control(self):
+        job = workflow('conformance.yml')['jobs']['shacl12-ratchet']
+        self.assertNotIn('rederive', job.get('if', ''))
+        self.assertNotIn('continue-on-error', json.dumps(job))
+        steps = job['steps']
+        commands = '\n'.join(step.get('run', '') for step in steps)
+        for command in ['test', 'checkout', 'build', 'measure', 'check', 'control']:
+            self.assertIn('just shacl12 ' + command, commands)
+        self.assertIn('--previous-ref "$PREVIOUS_REF"', commands)
+        check = next(step for step in steps if 'PREVIOUS_REF' in step.get('env', {}))
+        self.assertIn('pull_request.base.sha', check['env']['PREVIOUS_REF'])
+        self.assertIn('merge_group.base_sha', check['env']['PREVIOUS_REF'])
+        artifact = next(step for step in steps if 'upload-artifact' in step.get('uses', ''))
+        self.assertEqual(artifact['if'], 'always()')
+        self.assertIn('target/shacl12-results.json', artifact['with']['path'])
+
     def test_path_specific_checks(self):
         for file, included, excluded in [
             ('python-bindings.yml', ['python/**', 'bindings/python/**'], ['src/**', 'Cargo.toml']),
