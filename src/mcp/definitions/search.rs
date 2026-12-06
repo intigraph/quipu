@@ -14,6 +14,8 @@ pub(super) fn defs() -> Vec<JsonValue> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "fields": { "type":"array", "minItems":1, "items":{"type":"string", "enum":["title","label","description"]}, "description":"Plain keyword mode only. Restrict matching to original assertion fields; title aliases label (RDFS/SKOS labels, schema:name, DC title). Omitted fields retain all-field entity search." },
+                    "require_complete": { "type":"boolean", "description":"Plain keyword mode only. Refuse truncated or partial results rather than returning an incomplete successful answer." },
                     "structured_query": { "type": "string", "description": "Explicit boolean field/phrase/prefix candidate expression. Requires structured=true and SQLite. Candidate selection precedes ranking; default off." },
                     "filters": { "type": "object", "description": "Equivalent strict AST: {term:string}, {not:expr}, {and:[expr,expr]}, {or:[expr,expr]}. Mutually exclusive with structured_query." },
                     "query": { "type": "string", "description": "Natural language search query (auto-embedded when EmbeddingProvider is attached)" },

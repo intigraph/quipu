@@ -47,6 +47,8 @@ pub(super) fn responses(
         && responses
             .iter()
             .all(|(_, response)| response["retrieval"]["mode"] == "lexical");
+    let complete = !responses.is_empty() && responses.iter().all(|(_, r)| r["complete"] == true);
+    let shard_truncated = responses.iter().any(|(_, r)| r["truncated"] == true);
     for (shard, response) in responses {
         rankings.insert(
             response["ranking"]
@@ -112,6 +114,8 @@ pub(super) fn responses(
             .then_with(|| b.normalized.total_cmp(&a.normalized))
             .then_with(|| ai.cmp(bi))
     });
+    let truncated =
+        shard_truncated || hits.len() > store.search_config().clamp_limit(input["limit"].as_u64());
     hits.truncate(store.search_config().clamp_limit(input["limit"].as_u64()));
     let prefixes = (input["verbose"] != true)
         .then(|| crate::compact::PrefixMap::from_store(store))
@@ -148,6 +152,10 @@ pub(super) fn responses(
     };
     let mut response = json!({"results":rows,"count":rows.len(),"scoped":true,"ranking":ranking,
         "shard_fusion":"rrf","rrf_k":k,"normalization":"per-shard-min-max-tiebreak"});
+    if ranking == "keyword" {
+        response["complete"] = json!(complete && !truncated);
+        response["truncated"] = json!(truncated);
+    }
     if let Some(reason) = mode_reason {
         response["mode_reason"] = reason;
     }
