@@ -383,6 +383,10 @@ conformance-check:
     python3 benchmark/public/expected_results.py --results-dir benchmark/public/results
     python3 -m unittest discover -s benchmark/public -p 'test_*.py'
 
+# Pinned SHACL 1.2 suite and passing-ID ratchet (see benchmark/public/README.md).
+shacl12 command="test" *args:
+    @bash scripts/shacl12.sh {{command}} {{args}}
+
 # === Release ===
 
 # Verify the newest CHANGELOG.md section matches git-cliff EXACTLY — no commit

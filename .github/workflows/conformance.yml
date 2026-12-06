@@ -98,3 +98,45 @@ jobs:
         with:
           name: release-conformance-report
           path: /tmp/conformance-report.tar.gz*
+
+  shacl12-ratchet:
+    name: SHACL 1.2 passing-ID ratchet
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-shacl12-ratchet-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: extractions/setup-just@v3
+      - uses: Swatinem/rust-cache@v2
+      - run: just shacl12 test
+      - run: just shacl12 checkout
+      - run: just shacl12 build
+      - run: just shacl12 measure
+      - name: Enforce committed passes and require new passes in this PR
+        env:
+          PREVIOUS_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$PREVIOUS_REF" && ! "$PREVIOUS_REF" =~ ^0+$ ]]; then
+            just shacl12 check --previous-ref "$PREVIOUS_REF"
+          else
+            just shacl12 check
+          fi
+      - name: Positive control - planted lost pass must turn the check red
+        run: just shacl12 control
+      - name: Retain all measured outcomes including unsupported inference
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shacl12-results-${{ github.sha }}
+          path: |
+            target/shacl12-results.json
+            target/shacl12-results.ttl
+          if-no-files-found: warn
