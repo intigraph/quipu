@@ -24,8 +24,19 @@ impl Store {
     /// [`crate::Error::Sqlite`] if serialization fails (OOM, or a database
     /// name that does not exist).
     pub fn serialize_db(&self) -> Result<Vec<u8>> {
+        self.with_serialized_db(<[u8]>::to_vec)
+    }
+
+    /// Consume the SQLite image while its serialization buffer is alive.
+    ///
+    /// Unlike [`Self::serialize_db`], this does not allocate a second Rust copy
+    /// of the database. The callback cannot retain the borrowed image.
+    ///
+    /// # Errors
+    /// Returns the SQLite serialization error if the image cannot be produced.
+    pub fn with_serialized_db<T>(&self, consume: impl FnOnce(&[u8]) -> T) -> Result<T> {
         let data = self.conn.serialize(rusqlite::MAIN_DB)?;
-        Ok(data.to_vec())
+        Ok(consume(&data))
     }
 
     /// Open a store from the bytes of a `.db` file (`sqlite3_deserialize`).
@@ -103,6 +114,22 @@ mod tests {
         )
         .unwrap();
         store
+    }
+
+    #[test]
+    fn borrowed_image_roundtrips_and_releases_the_connection() {
+        let store = seeded_store();
+        let want = count_facts(&store);
+        let reopened = store
+            .with_serialized_db(Store::open_from_bytes)
+            .unwrap()
+            .unwrap();
+        assert_eq!(count_facts(&reopened), want);
+        assert_eq!(
+            store.with_serialized_db(<[u8]>::len).unwrap(),
+            store.serialize_db().unwrap().len()
+        );
+        assert_eq!(count_facts(&store), want);
     }
 
     #[test]
