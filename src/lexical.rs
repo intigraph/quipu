@@ -378,3 +378,6 @@ mod entity_tests;
 
 #[cfg(test)]
 mod migration_tests;
+
+#[cfg(test)]
+mod field_tests;

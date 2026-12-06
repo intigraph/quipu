@@ -245,6 +245,9 @@ pub(crate) fn run(
     response["search_scope"]["partial"] = json!(partial);
     response["search_scope"]["shard_timeout_ms"] = json!(ms);
     if partial {
+        if response["ranking"] == "keyword" {
+            response["complete"] = json!(false);
+        }
         if response.get("retrieval").is_none() {
             response["retrieval"] = json!({"mode":"parallel"});
         }
