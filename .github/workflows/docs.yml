@@ -154,6 +154,9 @@ jobs:
       - name: Require the validated default store and build-pinned proof
         run: node scripts/prepare-explorer-default.mjs docs/book/src/explore
 
+      - name: Verify repeated snapshots and independent byte ownership
+        run: node scripts/test-verified-explorer-snapshot.cjs wasm/explorer/pkg-node docs/book/src/explore/repository.pendant.tar.gz
+
       - name: Stage the latest release conformance report
         id: conformance
         if: github.event_name != 'pull_request'

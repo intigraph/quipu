@@ -9,14 +9,18 @@ impl Explorer {
     /// # Errors
     /// Refuses edits, blocking findings, or an incomplete receiving decision.
     #[wasm_bindgen(js_name = verifiedSnapshot)]
-    pub fn verified_snapshot(&self) -> Result<Vec<u8>, JsValue> {
+    pub fn verified_snapshot(&self) -> Result<js_sys::Uint8Array, JsValue> {
         if !self.edits.is_empty() {
             return Err(JsValue::from_str(
                 "edited stores are not default-pack snapshots",
             ));
         }
         check_report(&self.load_report)?;
-        self.store.serialize_db().map_err(err_js)
+        // Copy directly from SQLite into JS-owned memory. Returning Vec<u8>
+        // would first duplicate the entire image inside the wasm32 heap.
+        self.store
+            .with_serialized_db(|bytes| js_sys::Uint8Array::from(bytes))
+            .map_err(err_js)
     }
 
     /// Restore a producer-validated default store, not an arbitrary imported DB.

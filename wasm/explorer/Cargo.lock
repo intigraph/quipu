@@ -1737,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "quipu-ai"
-version = "0.19.6"
+version = "0.19.13"
 dependencies = [
  "base64 0.22.1",
  "bigdecimal",
@@ -1777,6 +1777,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "toml 0.8.23",
+ "url",
  "yaml-rust2",
 ]
 
