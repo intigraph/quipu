@@ -13,6 +13,9 @@ use super::Validator;
 use crate::{Error, Result};
 
 pub(crate) struct CardinalityPlan {
+    /// These dependencies have no sound incremental context/ownership plan.
+    /// They can be checked on a complete fresh graph, but not a later write.
+    pub(crate) requires_atomic_graph: bool,
     /// Rendered result path to its forward/inverse ownership keys, derived
     /// from the compiled path rather than reparsing an IRI-containing string.
     pub(crate) value_set_paths: BTreeMap<String, BTreeSet<String>>,
@@ -52,6 +55,7 @@ impl Validator {
             .collect();
         let mut seen = HashSet::new();
         let mut plan = CardinalityPlan {
+            requires_atomic_graph: false,
             value_set_paths: BTreeMap::new(),
             has_value_set_constraint: false,
             has_value_constraint: false,
@@ -83,8 +87,19 @@ impl Validator {
             {
                 continue;
             }
+            if shape.reifier_info().is_some()
+                || shape
+                    .deactivated()
+                    .is_some_and(|expr| expr.as_constant().is_none())
+            {
+                plan.requires_atomic_graph = true;
+            }
             for target in shape.targets() {
                 match target {
+                    Target::Where(_) => {
+                        plan.requires_atomic_graph = true;
+                        plan.subject_context_bounded = false;
+                    }
                     Target::ObjectsOf(predicate) => {
                         plan.incoming_predicates
                             .insert(predicate.as_str().to_owned());
@@ -106,6 +121,12 @@ impl Validator {
             }
             pending.extend(shape.property_shapes().iter().copied());
             for component in shape.components() {
+                if matches!(
+                    component,
+                    IRComponent::Expression(_) | IRComponent::NodeByExpression(_)
+                ) {
+                    plan.requires_atomic_graph = true;
+                }
                 if matches!(
                     component,
                     IRComponent::Datatype(_)

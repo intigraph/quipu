@@ -113,6 +113,14 @@ separate full-store or explicitly scoped validation for stored SHACL
 conformance; incremental acceptance alone does not establish it. Neither
 this documentation nor the tests enable a gate or change its runtime policy.
 
+SHACL 1.2 graph-dependent targets, node-expression constraints, reifier shapes
+and dynamic deactivation require a complete document in a fresh destination
+graph. Subsequent writes using these shapes return `CannotVerify`: their
+dependencies are outside the incremental context plan. The transaction rolls
+back; this refusal is distinct from a SHACL violation. Whole-graph validation
+remains available. The SHACL 1.2 suite gate measures complete-document parity
+and records independent-split limitations separately.
+
 Library applications with an explicit multi-graph dataset may scope referenced
 type lookup to that dataset for one operation:
 

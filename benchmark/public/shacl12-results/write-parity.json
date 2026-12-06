@@ -1,0 +1,791 @@
+{
+  "schema": "quipu-shacl12-write-parity/v1",
+  "suite_revision": "bbd8296379a019802b014ccf8d8597089bf8354d",
+  "contract": "Boolean parity for every completed atomic split of every whole-graph passing Validate case; exact documented independent-split limitations.",
+  "baseline": {
+    "source": "bfe17704",
+    "independent_divergences": 54,
+    "divergent_cases": 15
+  },
+  "after": {
+    "independent_divergences": 37,
+    "divergent_cases": 10,
+    "atomic_divergences": 0,
+    "new_capability_refusals": 52,
+    "existing_path_refusals": 6
+  },
+  "whole_graph_passes": [
+    "core/complex/personexample",
+    "core/complex/shacl-shacl",
+    "core/misc/deactivated-001",
+    "core/misc/deactivated-002",
+    "core/misc/deactivated-004",
+    "core/misc/message-001",
+    "core/misc/message-002",
+    "core/misc/message-003",
+    "core/misc/severity-001",
+    "core/misc/severity-002",
+    "core/misc/severity-003",
+    "core/misc/severity-006",
+    "core/node/and-001",
+    "core/node/and-002",
+    "core/node/class-001",
+    "core/node/class-002",
+    "core/node/class-003",
+    "core/node/closed-001",
+    "core/node/closed-002",
+    "core/node/closed-005",
+    "core/node/datatype-001",
+    "core/node/datatype-002",
+    "core/node/disjoint-001",
+    "core/node/equals-001",
+    "core/node/hasValue-001",
+    "core/node/in-001",
+    "core/node/in-002",
+    "core/node/in-004",
+    "core/node/languageIn-001",
+    "core/node/maxExclusive-001",
+    "core/node/maxInclusive-001",
+    "core/node/maxLength-001",
+    "core/node/minExclusive-001",
+    "core/node/minInclusive-001",
+    "core/node/minInclusive-002",
+    "core/node/minInclusive-003",
+    "core/node/minLength-001",
+    "core/node/minLength-002",
+    "core/node/node-001",
+    "core/node/nodeKind-001",
+    "core/node/not-001",
+    "core/node/not-002",
+    "core/node/or-001",
+    "core/node/pattern-001",
+    "core/node/pattern-002",
+    "core/node/qualified-001",
+    "core/node/subsetOf-001",
+    "core/node/uniqueValuesFor-004",
+    "core/node/xone-001",
+    "core/node/xone-002",
+    "core/node/xone-duplicate",
+    "core/path/path-alternative-001",
+    "core/path/path-complex-001",
+    "core/path/path-complex-002",
+    "core/path/path-inverse-001",
+    "core/path/path-oneOrMore-001",
+    "core/path/path-oneOrMore-002",
+    "core/path/path-sequence-001",
+    "core/path/path-sequence-002",
+    "core/path/path-sequence-003",
+    "core/path/path-sequence-duplicate-001",
+    "core/path/path-unused-001",
+    "core/path/path-zeroOrMore-001",
+    "core/path/path-zeroOrMore-002",
+    "core/path/path-zeroOrOne-001",
+    "core/property/and-001",
+    "core/property/class-001",
+    "core/property/class-002",
+    "core/property/closed-001",
+    "core/property/datatype-001",
+    "core/property/datatype-002",
+    "core/property/datatype-003",
+    "core/property/datatype-ill-formed",
+    "core/property/defaultValue-001",
+    "core/property/disjoint-001",
+    "core/property/equals-001",
+    "core/property/hasValue-001",
+    "core/property/in-001",
+    "core/property/languageIn-001",
+    "core/property/lessThan-001",
+    "core/property/lessThan-002",
+    "core/property/lessThanOrEquals-001",
+    "core/property/maxCount-001",
+    "core/property/maxCount-002",
+    "core/property/maxExclusive-001",
+    "core/property/maxInclusive-001",
+    "core/property/maxLength-001",
+    "core/property/minCount-001",
+    "core/property/minCount-002",
+    "core/property/minExclusive-001",
+    "core/property/minExclusive-002",
+    "core/property/minLength-001",
+    "core/property/node-001",
+    "core/property/node-002",
+    "core/property/node-003",
+    "core/property/nodeKind-001",
+    "core/property/not-001",
+    "core/property/or-001",
+    "core/property/or-datatypes-001",
+    "core/property/pattern-001",
+    "core/property/pattern-002",
+    "core/property/property-001",
+    "core/property/qualifiedMaxCount-001",
+    "core/property/qualifiedMinCountDisjoint-001",
+    "core/property/qualifiedValueShape-001",
+    "core/property/qualifiedValueShapesDisjoint-001",
+    "core/property/reifierShape-001",
+    "core/property/reifierShape-002",
+    "core/property/reifierShape-003",
+    "core/property/subsetOf-001",
+    "core/property/subsetOf-002",
+    "core/property/uniqueLang-001",
+    "core/property/uniqueLang-002",
+    "core/property/uniqueLang-003",
+    "core/property/values-001",
+    "core/targets/multipleTargets-001",
+    "core/targets/targetClass-001",
+    "core/targets/targetClass-002",
+    "core/targets/targetClassImplicit-001",
+    "core/targets/targetNode-001",
+    "core/targets/targetObjectsOf-001",
+    "core/targets/targetSubjectsOf-001",
+    "core/targets/targetSubjectsOf-002",
+    "core/targets/targetWhere-001",
+    "core/validation-reports/conformance-disallows-002",
+    "core/validation-reports/shared",
+    "node-expr/constraints/expression-001",
+    "node-expr/constraints/expression-002",
+    "node-expr/constraints/expression-003",
+    "node-expr/constraints/nodeByExpression-001",
+    "node-expr/constraints/nodeByExpression-002",
+    "node-expr/constraints/nodeByExpression-003",
+    "node-expr/constraints/nodeByExpression-004",
+    "node-expr/constraints/nodeByExpression-005",
+    "sparql/property/property-sparqlExpr-001",
+    "sparql/scope-interactions/complex-sequence-inverse-path/complex-sequence-inverse-path"
+  ],
+  "differences": [
+    [
+      "core/complex/shacl-shacl",
+      "independent",
+      "per_subject",
+      false,
+      true
+    ],
+    [
+      "core/complex/shacl-shacl",
+      "independent",
+      "per_subject_reversed",
+      false,
+      true
+    ],
+    [
+      "core/complex/shacl-shacl",
+      "independent",
+      "per_triple",
+      false,
+      true
+    ],
+    [
+      "core/complex/shacl-shacl",
+      "independent",
+      "per_triple_reversed",
+      false,
+      true
+    ],
+    [
+      "core/complex/shacl-shacl",
+      "independent",
+      "subject_halves",
+      false,
+      true
+    ],
+    [
+      "core/complex/shacl-shacl",
+      "independent",
+      "subject_halves_reversed",
+      false,
+      true
+    ],
+    [
+      "core/path/path-complex-002",
+      "independent",
+      "per_subject",
+      true,
+      false
+    ],
+    [
+      "core/path/path-complex-002",
+      "independent",
+      "per_subject_reversed",
+      true,
+      false
+    ],
+    [
+      "core/path/path-complex-002",
+      "independent",
+      "per_triple",
+      true,
+      false
+    ],
+    [
+      "core/path/path-complex-002",
+      "independent",
+      "per_triple_reversed",
+      true,
+      false
+    ],
+    [
+      "core/path/path-sequence-003",
+      "independent",
+      "per_subject",
+      true,
+      false
+    ],
+    [
+      "core/path/path-sequence-003",
+      "independent",
+      "per_triple",
+      true,
+      false
+    ],
+    [
+      "core/property/property-001",
+      "independent",
+      "per_subject",
+      true,
+      false
+    ],
+    [
+      "core/property/property-001",
+      "independent",
+      "per_subject_reversed",
+      true,
+      false
+    ],
+    [
+      "core/property/property-001",
+      "independent",
+      "per_triple",
+      true,
+      false
+    ],
+    [
+      "core/property/property-001",
+      "independent",
+      "per_triple_reversed",
+      true,
+      false
+    ],
+    [
+      "core/property/qualifiedMaxCount-001",
+      "independent",
+      "per_subject",
+      true,
+      false
+    ],
+    [
+      "core/property/qualifiedMaxCount-001",
+      "independent",
+      "per_subject_reversed",
+      true,
+      false
+    ],
+    [
+      "core/property/qualifiedMaxCount-001",
+      "independent",
+      "per_triple",
+      true,
+      false
+    ],
+    [
+      "core/property/qualifiedMaxCount-001",
+      "independent",
+      "per_triple_reversed",
+      true,
+      false
+    ],
+    [
+      "core/targets/targetClass-002",
+      "independent",
+      "per_subject",
+      true,
+      false
+    ],
+    [
+      "core/targets/targetClass-002",
+      "independent",
+      "per_subject_reversed",
+      true,
+      false
+    ],
+    [
+      "core/targets/targetClass-002",
+      "independent",
+      "per_triple_reversed",
+      true,
+      false
+    ],
+    [
+      "core/targets/targetClassImplicit-001",
+      "independent",
+      "per_subject",
+      true,
+      false
+    ],
+    [
+      "core/targets/targetClassImplicit-001",
+      "independent",
+      "per_triple",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/conformance-disallows-001",
+      "independent",
+      "per_triple",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/conformance-disallows-001",
+      "independent",
+      "per_triple_reversed",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/conformance-disallows-001",
+      "independent",
+      "subject_halves_reversed",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/conformance-disallows-002",
+      "independent",
+      "per_triple",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/conformance-disallows-002",
+      "independent",
+      "per_triple_reversed",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/conformance-disallows-002",
+      "independent",
+      "subject_halves_reversed",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/shared",
+      "independent",
+      "per_subject",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/shared",
+      "independent",
+      "per_subject_reversed",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/shared",
+      "independent",
+      "per_triple",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/shared",
+      "independent",
+      "per_triple_reversed",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/shared",
+      "independent",
+      "subject_halves",
+      true,
+      false
+    ],
+    [
+      "core/validation-reports/shared",
+      "independent",
+      "subject_halves_reversed",
+      true,
+      false
+    ]
+  ],
+  "refusals": [
+    [
+      "core/path/path-sequence-duplicate-001",
+      "independent",
+      "per_subject",
+      "cannot verify: post-state value-set constraints (sh:maxCount, sh:uniqueLang, sh:disjoint, sh:lessThan, sh:lessThanOrEquals) need a predicate, inverse predicate, or an alternative of those as their path; (http://example.com/ns#p1 / http://example.com/ns#p2) is not one"
+    ],
+    [
+      "core/path/path-sequence-duplicate-001",
+      "independent",
+      "per_subject_reversed",
+      "cannot verify: post-state value-set constraints (sh:maxCount, sh:uniqueLang, sh:disjoint, sh:lessThan, sh:lessThanOrEquals) need a predicate, inverse predicate, or an alternative of those as their path; (http://example.com/ns#p1 / http://example.com/ns#p2) is not one"
+    ],
+    [
+      "core/path/path-sequence-duplicate-001",
+      "independent",
+      "per_triple",
+      "cannot verify: post-state value-set constraints (sh:maxCount, sh:uniqueLang, sh:disjoint, sh:lessThan, sh:lessThanOrEquals) need a predicate, inverse predicate, or an alternative of those as their path; (http://example.com/ns#p1 / http://example.com/ns#p2) is not one"
+    ],
+    [
+      "core/path/path-sequence-duplicate-001",
+      "independent",
+      "per_triple_reversed",
+      "cannot verify: post-state value-set constraints (sh:maxCount, sh:uniqueLang, sh:disjoint, sh:lessThan, sh:lessThanOrEquals) need a predicate, inverse predicate, or an alternative of those as their path; (http://example.com/ns#p1 / http://example.com/ns#p2) is not one"
+    ],
+    [
+      "core/path/path-sequence-duplicate-001",
+      "independent",
+      "subject_halves",
+      "cannot verify: post-state value-set constraints (sh:maxCount, sh:uniqueLang, sh:disjoint, sh:lessThan, sh:lessThanOrEquals) need a predicate, inverse predicate, or an alternative of those as their path; (http://example.com/ns#p1 / http://example.com/ns#p2) is not one"
+    ],
+    [
+      "core/path/path-sequence-duplicate-001",
+      "independent",
+      "subject_halves_reversed",
+      "cannot verify: post-state value-set constraints (sh:maxCount, sh:uniqueLang, sh:disjoint, sh:lessThan, sh:lessThanOrEquals) need a predicate, inverse predicate, or an alternative of those as their path; (http://example.com/ns#p1 / http://example.com/ns#p2) is not one"
+    ],
+    [
+      "core/property/reifierShape-001",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-001",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-001",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-001",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-002",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-002",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-002",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-002",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-003",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-003",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-003",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/property/reifierShape-003",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/targets/targetWhere-001",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/targets/targetWhere-001",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/targets/targetWhere-001",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "core/targets/targetWhere-001",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-001",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-001",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-001",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-001",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-002",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-002",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-002",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-002",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-003",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-003",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-003",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/expression-003",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-001",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-001",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-001",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-001",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-002",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-002",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-002",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-002",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-003",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-003",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-003",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-003",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-003",
+      "independent",
+      "subject_halves",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-003",
+      "independent",
+      "subject_halves_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-004",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-004",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-004",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-004",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-005",
+      "independent",
+      "per_subject",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-005",
+      "independent",
+      "per_subject_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-005",
+      "independent",
+      "per_triple",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-005",
+      "independent",
+      "per_triple_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-005",
+      "independent",
+      "subject_halves",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ],
+    [
+      "node-expr/constraints/nodeByExpression-005",
+      "independent",
+      "subject_halves_reversed",
+      "incremental SHACL targetWhere, node expressions or reifiers require a complete graph"
+    ]
+  ],
+  "limitations": {
+    "core/complex/shacl-shacl": "Independent prefixes of the self-validating shapes/list document are invalid. Refuse independent-prefix parity; stage the complete document for one atomic write.",
+    "core/path/path-complex-002": "Refuse incremental parity for a complex path whose dependent stored nodes are outside the current context/ownership plan. Use complete-document validation.",
+    "core/path/path-sequence-003": "Refuse incremental parity for a sequence path changed through separate subjects; incoming sequence dependencies are not revalidated. Use complete-document validation.",
+    "core/path/path-sequence-duplicate-001": "The existing value-set planner explicitly refuses a sequence cardinality path. No SHACL write verdict is claimed for these splits.",
+    "core/property/property-001": "Refuse incremental parity for nested property-shape dependencies split across subjects. The incremental lane does not reconstruct this complete dependency closure.",
+    "core/property/qualifiedMaxCount-001": "Refuse incremental parity for qualified counts whose nested value shapes change across writes; qualified count dependencies are not part of the incremental cardinality plan.",
+    "core/targets/targetClass-002": "Refuse incremental parity when subclass triples written separately activate existing targets. The gate does not revalidate every incoming class dependency.",
+    "core/targets/targetClassImplicit-001": "Refuse incremental parity for implicit class targets activated by separately written subclass structure; use complete-document validation.",
+    "core/validation-reports/conformance-disallows-001": "Refuse independent-split parity for report conformance/admission semantics involving sh:conformanceDisallows. The whole-graph boolean itself disagrees with the suite; Warning/Info admission is not strict report certification.",
+    "core/validation-reports/conformance-disallows-002": "Refuse independent-split parity for sh:conformanceDisallows and nonblocking severity results. Write admission does not certify strict whole-graph report conformance.",
+    "core/validation-reports/shared": "Refuse independent-split parity for shared blank-node report/shape structures whose dependent facts arrive in different commits. Use one complete atomic document.",
+    "core/property/reifierShape-001": "Incremental reifier-shape dependencies are explicitly refused with CannotVerify. Submit the complete document to a fresh graph; no split conformance verdict is claimed.",
+    "core/property/reifierShape-002": "Incremental reifier-shape dependencies are explicitly refused with CannotVerify. Submit the complete document to a fresh graph; no split conformance verdict is claimed.",
+    "core/property/reifierShape-003": "Incremental reifier-shape dependencies are explicitly refused with CannotVerify. Submit the complete document to a fresh graph; no split conformance verdict is claimed.",
+    "core/targets/targetWhere-001": "Incremental targetWhere dependencies are explicitly refused with CannotVerify. Target membership can change through stored facts; submit the complete document to a fresh graph.",
+    "node-expr/constraints/expression-001": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph.",
+    "node-expr/constraints/expression-002": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph.",
+    "node-expr/constraints/expression-003": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph.",
+    "node-expr/constraints/nodeByExpression-001": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph.",
+    "node-expr/constraints/nodeByExpression-002": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph.",
+    "node-expr/constraints/nodeByExpression-003": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph.",
+    "node-expr/constraints/nodeByExpression-004": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph.",
+    "node-expr/constraints/nodeByExpression-005": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph."
+  }
+}

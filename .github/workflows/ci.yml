@@ -1255,6 +1255,7 @@ jobs:
           set -o pipefail
           python3 -m unittest -v benchmark/public/test_shacl_write_path.py 2>&1 | tee /tmp/write-path-unit.log
           grep -q '^Ran [1-9]' /tmp/write-path-unit.log || { echo "no gate unit test ran" >&2; exit 2; }
+          python3 -m unittest discover -s benchmark/public -p 'test_shacl12*.py'
       - name: Adapter unit tests (verdict versus operational error)
         run: |
           set -o pipefail
@@ -1274,11 +1275,23 @@ jobs:
             --quipu target/debug/quipu-shacl-conformance \
             --output /tmp/shacl-write-path.json \
             --ledger benchmark/public/results/shacl-write-path.json
+      - name: SHACL 1.2 whole-graph and split write parity
+        run: |
+          rev="$(python3 -c 'import sys; sys.path.insert(0, "benchmark/public"); import shacl12; print(shacl12.SUITE_REVISION)')"
+          git -C /tmp/data-shapes sparse-checkout set shacl12-test-suite
+          git -C /tmp/data-shapes checkout --quiet "$rev"
+          python3 benchmark/public/shacl12_parity.py \
+            --suite /tmp/data-shapes/shacl12-test-suite/tests \
+            --adapter target/debug/quipu-shacl-conformance \
+            --output /tmp/shacl12-write-parity.json \
+            --ledger benchmark/public/shacl12-results/write-parity.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: shacl-write-path
-          path: /tmp/shacl-write-path.json
+          path: |
+            /tmp/shacl-write-path.json
+            /tmp/shacl12-write-parity.json
           if-no-files-found: warn
 
   conformance:
