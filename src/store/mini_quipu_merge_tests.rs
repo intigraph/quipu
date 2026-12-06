@@ -613,3 +613,6 @@ mod carriage;
 
 #[path = "mini_quipu_preview_tests.rs"]
 mod preview_tests;
+
+#[path = "mini_quipu_shape_pin_tests.rs"]
+mod shape_pin_tests;
