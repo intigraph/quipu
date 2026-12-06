@@ -13,6 +13,9 @@ use oxrdf::Triple;
 use oxrdfio::{RdfFormat, RdfParser};
 use serde_json::{Value, json};
 
+#[path = "shacl_conformance/rdf.rs"]
+mod rdf;
+
 fn fail(message: impl std::fmt::Display) -> ! {
     eprintln!("{message}");
     std::process::exit(2);
@@ -155,26 +158,48 @@ fn write_path(shapes: &str, data: &str, base: &str, atomic_document: bool) -> Va
 fn main() {
     let mut args = env::args().skip(1);
     let (mut shapes, mut data, mut base, mut write, mut atomic) = (None, None, None, false, false);
+    let (mut inspect, mut shapes_base) = (None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--shapes" => shapes = args.next(),
             "--data" => data = args.next(),
             "--base" => base = args.next(),
+            "--shapes-base" => shapes_base = args.next(),
+            "--inspect" => inspect = args.next(),
             "--write-path" => write = true,
             "--atomic-document" => atomic = true,
             _ => fail(format!("unknown argument: {arg}")),
         }
     }
+    if let Some(path) = inspect {
+        let text = fs::read_to_string(&path).unwrap_or_else(|e| fail(format!("read: {e}")));
+        let base = base.unwrap_or_else(|| format!("file://{path}"));
+        println!("{}", rdf::inspect(&text, &base));
+        return;
+    }
     let (Some(shapes), Some(data)) = (shapes, data) else {
         fail(
             "usage: quipu-shacl-conformance --shapes <ttl> --data <ttl> \
-             [--write-path [--base <iri>]]",
+             [--base <iri> --shapes-base <iri>] [--write-path [--atomic-document]] \
+             | --inspect <ttl> --base <iri>",
         );
     };
+    let normalize = base.is_some();
     let base = base.unwrap_or_else(|| format!("file://{data}"));
     let shapes =
         fs::read_to_string(shapes).unwrap_or_else(|e| fail(format!("shapes read error: {e}")));
     let data = fs::read_to_string(data).unwrap_or_else(|e| fail(format!("data read error: {e}")));
+    // Explicit fixture bases apply to both paths and to separate shapes files.
+    let (shapes, data) = if normalize {
+        let s = triples(&shapes, shapes_base.as_deref().unwrap_or(&base));
+        let d = triples(&data, &base);
+        (
+            ntriples(&s.iter().collect::<Vec<_>>()),
+            ntriples(&d.iter().collect::<Vec<_>>()),
+        )
+    } else {
+        (shapes, data)
+    };
     if write {
         println!("{}", write_path(&shapes, &data, &base, atomic));
         return;
