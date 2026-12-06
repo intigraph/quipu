@@ -34,12 +34,27 @@ IRIs in their respective documents before either validation path runs.
 
 ## Reading the results
 
-JSON `passed` means agreement with the expected **boolean verdict only**.
-It does not establish matching validation results, source shapes, messages,
-paths, literal datatypes or blank-node identity. The draft EARL therefore maps
-boolean matches to `earl:cantTell`, mismatches to `earl:failed`, and tests without
-an execution API to `earl:untested`. Do not submit this draft as a full
-implementation report.
+The current runner compares whole-graph results as complete RDF report graphs,
+including result cardinality, source shapes, typed values, paths, messages and
+nested details. Blank report structure nodes are compared up to a shared bijection. Reports
+referencing blank or triple terms in the input remain unjudged until their
+fixture-scoped identity can be compared.
+This is a **strict** comparison: additional engine-generated messages or details
+also differ. Only a complete match emits `earl:passed`; boolean-only write
+matches still emit `earl:cantTell`. Errors and timeouts remain `cantTell`.
+
+Direct `EvalNodeExpr` actions invoke the pinned engine's parser, compiler and
+native evaluator. The expected RDF list is compared with the returned terms,
+preserving order unless `sht:ignoreOrder` permits a multiset comparison;
+cardinality, datatypes and language tags remain significant. Expected results
+never supply the evaluator's answer. Blank-node or triple-term expression
+outputs remain unjudged pending fixture-scoped identity comparison.
+
+Use `--batch-only` to measure reports and expressions without independent write
+probes. The inventory remains all 592 approved tests; disabled write probes are
+explicitly untested. `--report-rdf` on the adapter exposes the complete report
+from the same processor used by `Validator::validate`; it is available only in
+the existing `dev-tools` build. Production feedback and admission are unchanged.
 
 The write score uses the `single` complete-document mode. Every other mode is
 also recorded, with every judged disagreement against whole-graph validation,
@@ -54,10 +69,12 @@ is therefore unknown, even if whole-graph validation returns `conforms: true`.
 The committed ledgers below are historical measurements from before this empty
 write safeguard; their recorded counts have not been remeasured with it.
 
-Direct `EvalNodeExpr` and `Infer` actions have no execution API in this adapter;
-they are unsupported by the measurement route. This is not a claim that the
-underlying engine lacks these features. Validation tests using node expressions
-or new targets still run through both real validation paths.
+`Infer` actions still have no execution API: neither the pinned engine nor the
+inspected 0.3.40 engine supplies an inference-rule processor. These 42 cases
+remain explicitly unsupported, including expected failure cases. A processor
+implementation or a separately selected dependency is required before the
+harness can compare inferred triples. Running ordinary validation and calling
+an empty graph an inference result would give false evidence.
 
 ## Engine comparison
 
@@ -67,8 +84,8 @@ The production pins remain at 0.3.36. The 0.3.40 experiment uses the clean upstr
 `shacl`) must come from that same tag. Restore both Cargo files after measuring;
 the engine upgrade is a separate production change.
 
-A complete W3C pass count still requires report-term comparison and dedicated
-execution of direct node-expression and inference actions. Boolean agreement is
+A complete W3C pass count still requires inference execution and fixture-scoped
+identity comparison for blank-node expression outputs. Boolean agreement is
 useful gap evidence but cannot replace those checks.
 
 ## Measured verdicts
@@ -122,3 +139,23 @@ in both engines.
 Next: add complete report comparison and direct expression/inference execution,
 then upgrade the engine separately with SHACL 1.0 regression and memory/latency
 measurements. Keep split-parity fixes and public report submission separate.
+
+## Report and expression probe
+
+With the production 0.3.36 dependency, a batch-only run at the suite revision
+above discovers 592 cases and executes all 276 direct expression actions.
+Strict report matches are deliberately separate from the historical boolean
+matches above.
+
+| Action | Cases | Complete matches | Differences | Unjudged | Unsupported |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Validate | 274 | 12 | 128 | 134 | 0 |
+| EvalNodeExpr | 276 | 109 | 0 | 167 | 0 |
+| Infer | 42 | 0 | 0 | 0 | 42 |
+
+These are strict harness results, not an official W3C implementation report.
+The unjudged expression cases include engine refusals and expected failures;
+arbitrary process errors do not establish a normative SHACL failure. Validation
+unjudged cases include 32 reports needing fixture-scoped reference identity.
+Extra generated report messages/details count as differences under the strict
+comparison policy. No inference support is claimed by these measurements.
