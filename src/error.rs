@@ -5,6 +5,12 @@ pub mod capture_contention;
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// A complete-set declaration or retained-state seal failed admission.
+    #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+    #[error("graph-set admission {reason:?}")]
+    GraphSetAdmission {
+        reason: crate::store::set_lifecycle::AdmissionRefusal,
+    },
     /// Set retirement failed before any witness transition.
     #[error("graph-set retirement {reason}: {detail}")]
     GraphSetRetirement {

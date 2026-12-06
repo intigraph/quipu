@@ -38,6 +38,8 @@ mod retire;
 mod reverse;
 #[path = "cli_pilot_set.rs"]
 mod set;
+#[path = "cli_pilot_set_admit.rs"]
+mod set_admit;
 
 type Out = Result<Json, String>;
 
@@ -55,6 +57,7 @@ pub fn run(args: &[String]) {
         "retire" => retire::retire(rest),
         "read-policy" => read_policy::apply(rest),
         "set-prepare" | "set-status" | "set-recover" => set::run(verb, rest),
+        "set-admit" => set_admit::run(rest),
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(if verb == "--help" || verb == "-h" {
@@ -85,6 +88,7 @@ usage: quipu pilot <verb> [--execute]   (dry run unless --execute)
   pilot set-prepare --db LEGACY --owner-file EMPTY --graph-set PLAN --graph MEMBER [--execute]
   pilot set-status --owner-file OWNER
   pilot set-recover --owner-file OWNER --graph-set PLAN [--abort] [--execute]
+  pilot set-admit --db LEGACY --owner-file OWNER --graph-set PLAN --graph MEMBER --members FILE --journal J --legacy-inventory FILE --owner-inventory FILE --legacy-witness-config FILE --owner-witness-config FILE [--execute]
   pilot read-policy --file POLICY --owner IRI --grant-file INPUT --source PROVENANCE [--execute]
   pilot enroll --db DB --journal J --unit full-store --principal P --witness-config F [--execute]
   pilot reverse --db LEGACY --owner-file OWNER --graph IRI --revision R --generation G --catalog CAT_R --next-catalog CAT_R1 [--journal J] [--execute]
