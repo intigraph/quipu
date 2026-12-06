@@ -16,6 +16,7 @@
 //! Deliberate differences: the read model is dropped rather than patched
 //! (conservative), and per-commit write-count telemetry is not recorded.
 
+use super::census_observer::native::input::{Input, Prepared};
 use super::census_observer::{Completion, Stage};
 use super::*;
 
@@ -31,9 +32,14 @@ impl Store {
             Option<crate::attest_gateway::Grant>,
         )>,
     ) -> Result<T> {
-        self.attest_atomic_captured(|store, ts| {
+        self.attest_atomic_captured(|store, ts, _prepared| {
             let (value, write, gateway) = body(store, ts)?;
-            Ok((value, write, gateway, None))
+            Ok((
+                value,
+                write.map(|(graph, actor, datums)| (graph, actor, Input::Owned(datums))),
+                gateway,
+                None,
+            ))
         })
     }
 
@@ -42,9 +48,10 @@ impl Store {
         body: impl FnOnce(
             &mut Self,
             &str,
+            &mut Prepared,
         ) -> Result<(
             T,
-            Option<(String, String, Vec<Datum>)>,
+            Option<(String, String, Input)>,
             Option<crate::attest_gateway::Grant>,
             Option<census_observer::native::Pending>,
         )>,
@@ -55,6 +62,7 @@ impl Store {
             return Err(refuse("requires an independent writer transaction"));
         }
         self.ensure_ownership_writable()?;
+        let mut prepared = Prepared::new();
         self.conn.execute_batch("SAVEPOINT quipu_attest")?;
         let ts = census_observer::write_time();
         self.set_write_in_progress(true);
@@ -67,16 +75,18 @@ impl Store {
             // Acquire SQLite writer ownership BEFORE any state is read.
             self.conn
                 .execute("UPDATE attest_switch SET enabled=enabled WHERE id=1", [])?;
-            let (value, write, gateway, capture) = body(self, &ts)?;
-            #[cfg(test)]
-            census_observer::tests::maybe_select(self);
+            let (value, write, gateway, capture) = body(self, &ts, &mut prepared)?;
             observation = Some(Stage::capture(
                 census_observer::current(),
-                write.as_ref().map_or(0, |(_, _, datums)| datums.len()),
+                write
+                    .as_ref()
+                    .map_or(0, |(_, _, datums)| datums.as_ref().len()),
             ));
             if let Some(stage) = observation.as_mut() {
                 stage.attach(capture);
             }
+            #[cfg(test)]
+            census_observer::tests::maybe_select(self);
             #[cfg(test)]
             super::census_fixture::capture(self, write.is_some(), &ts)?;
             let Some((graph_iri, actor, datums)) = write else {
@@ -87,17 +97,23 @@ impl Store {
             self.assert_graph_is_writable(graph)?;
             audit = Some((graph, actor.clone()));
             self.enforce_graph_authority(graph)
-                .map_err(|e| self.stash_refusal("authority", e, datums.len()))?;
-            let staged =
-                self.stage_and_guard(&datums, &ts, Some(&actor), Some(SOURCE), graph, None)?;
+                .map_err(|e| self.stash_refusal("authority", e, datums.as_ref().len()))?;
+            let staged = self.stage_and_guard(
+                datums.as_ref(),
+                &ts,
+                Some(&actor),
+                Some(SOURCE),
+                graph,
+                None,
+            )?;
             // The same SHACL post-state admission as every ordinary write,
             // inside the savepoint and before RELEASE. Attested writes always
             // admit against the loaded shapes, as conditional writes do.
             // `stage_and_guard` opened this write's transaction; it is the latest.
             let tx = self.latest_tx_id()?;
             native_tx = Some(tx);
-            self.enforce_shacl_poststate(&datums, graph, tx, true)
-                .map_err(|e| self.stash_refusal("shacl", e, datums.len()))?;
+            self.enforce_shacl_poststate(datums.as_ref(), graph, tx, true)
+                .map_err(|e| self.stash_refusal("shacl", e, datums.as_ref().len()))?;
             crate::promotion_control::claim_commit(Some(SOURCE))?;
             self.conn
                 .execute("UPDATE attest_receipts SET tx=?1 WHERE tx IS NULL", [tx])?;
@@ -123,10 +139,10 @@ impl Store {
                     self.invalidate_read_model();
                     // A post-commit hook error is indeterminate to the caller;
                     // the receipt lookup recovers the committed write.
-                    self.after_commit_hooks(&datums, staged, &ts, Some(SOURCE), graph)?;
+                    self.after_commit_hooks(datums.as_ref(), staged, &ts, Some(SOURCE), graph)?;
                     // A write that defined or amended a policy makes the cached
                     // registry stale.
-                    self.invalidate_policy_registry_if_governance(&datums)?;
+                    self.invalidate_policy_registry_if_governance(datums.as_ref())?;
                     // Outside the savepoint, as for an ordinary accepted write.
                     self.flush_pending_verdicts(&ts, Some(&actor));
                 }

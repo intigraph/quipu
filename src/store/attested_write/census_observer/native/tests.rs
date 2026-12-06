@@ -16,6 +16,7 @@ impl Drop for Armed {
     fn drop(&mut self) {
         TEST_OBSERVER.with(|s| s.replace(None));
         FIXED.with(|s| s.set(false));
+        input::COPY_INPUT.with(|s| s.set(false));
     }
 }
 
@@ -166,8 +167,15 @@ fn owned_values_survive_caller_mutation_and_byte_overflow_counts_a_gap() {
     let (receipt, _) = store.attest_receipt(&original.nonce).unwrap().unwrap();
     let observer = Arc::new(Observer::prepare_native_capture(&store, 7).unwrap());
     let _armed = Armed::new(observer.clone());
-    let mut datums = original.incoming.clone();
-    let pending = capture(&receipt, &datums).unwrap();
+    let mut datums = original.incoming.as_ref().clone();
+    let mut prepared = Prepared::new();
+    let (write, pending) = capture(&receipt, datums.clone(), &mut prepared);
+    let pending = pending.unwrap();
+    assert_eq!(write.as_ref().as_ptr(), pending.0.incoming().as_ptr());
+    assert_eq!(
+        format!("{:?}", write.as_ref()),
+        format!("{:?}", original.incoming())
+    );
     for d in &mut datums {
         d.value = Value::Str("changed caller buffer".into());
     }
@@ -182,7 +190,7 @@ fn owned_values_survive_caller_mutation_and_byte_overflow_counts_a_gap() {
             .any(|d| matches!(&d.value, Value::Str(s) if s == "owned-value"))
     );
     datums[0].value = Value::Bytes(vec![0; 4 * 1024 * 1024]);
-    assert!(capture(&receipt, &datums).is_none());
+    assert!(capture(&receipt, datums, &mut Prepared::new()).1.is_none());
     assert_eq!(observer.health().dropped, 1);
     assert!(matches!(observer.try_take_native(), Read::Empty));
 }
@@ -208,8 +216,11 @@ fn actual_native_capture_preserves_exact_sql_bindings_and_return_bytes() {
     let signed = sign(&auth, &challenge, 1);
     let dir = tempfile::tempdir().unwrap();
     let mut results = Vec::new();
-    for armed in [false, true] {
-        let path = dir.path().join(if armed { "on.db" } else { "off.db" });
+    let mut captures = Vec::new();
+    for mode in [0, 1, 2] {
+        let armed = mode != 0;
+        input::COPY_INPUT.with(|s| s.set(mode == 1));
+        let path = dir.path().join(format!("mode-{mode}.db"));
         original
             .conn
             .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
@@ -235,7 +246,9 @@ fn actual_native_capture_preserves_exact_sql_bindings_and_return_bytes() {
             serde_json::to_vec(&receipt).unwrap(),
         ));
         if armed {
-            take(&observer).verify_receipt(&store, 1).unwrap();
+            let capture = take(&observer);
+            capture.verify_receipt(&store, 1).unwrap();
+            captures.push(capture_bytes(&capture));
         } else {
             assert!(matches!(observer.try_take_native(), Read::Empty));
         }
@@ -243,4 +256,37 @@ fn actual_native_capture_preserves_exact_sql_bindings_and_return_bytes() {
     FIXED.with(|s| s.set(false));
     assert!(!results[0].0.is_empty());
     assert_eq!(results[0], results[1]);
+    assert_eq!(results[0], results[2]);
+    assert_eq!(captures[0], captures[1]);
+}
+
+// Exact native input bytes plus identity and completion, independent of Arc/Vec
+// ownership representation. The control compares old deep-copy and shared paths.
+fn capture_bytes(capture: &Capture) -> Vec<u8> {
+    let datums: Vec<_> = capture
+        .incoming()
+        .iter()
+        .map(|d| {
+            (
+                d.entity,
+                d.attribute,
+                d.value.to_bytes(),
+                &d.valid_from,
+                &d.valid_to,
+                d.op as i32,
+            )
+        })
+        .collect();
+    serde_json::to_vec(&(
+        &capture.store,
+        &capture.epoch,
+        capture.generation,
+        &capture.nonce,
+        &capture.content_hash,
+        &capture.graph,
+        &capture.principal,
+        format!("{:?}", capture.completion),
+        datums,
+    ))
+    .unwrap()
 }
