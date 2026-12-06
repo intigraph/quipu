@@ -64,6 +64,7 @@ impl Store {
         source: Option<&str>,
         window: Option<super::source_claims::ClaimWindow>,
     ) -> Result<()> {
+        let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
         #[cfg(feature = "shacl")]
         {
             use crate::types::Op;

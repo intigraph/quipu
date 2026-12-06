@@ -39,6 +39,7 @@ mod entity_key_guard;
 pub mod entity_namespaces;
 pub mod entity_reference;
 pub mod episode;
+pub mod episode_profile;
 pub mod error;
 pub mod governance;
 pub mod graph;

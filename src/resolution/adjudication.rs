@@ -83,6 +83,7 @@ pub(super) fn refusal(
     base: &str,
     threshold: f64,
 ) -> Result<Option<String>> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::NearDuplicate);
     let index = LabelIndex::build(store)?;
     for (position, node) in nodes
         .iter()

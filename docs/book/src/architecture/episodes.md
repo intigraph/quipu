@@ -192,6 +192,18 @@ quipu episode deploy.json --db my.db
 echo '{"name": "test", "nodes": [...]}' | quipu episode - --db my.db
 ```
 
+## Writer timing
+
+The server exports `quipu_episode_phase_seconds{client,phase}` histograms for
+work inside `/episode` writer windows, summed once per attempted episode.
+This includes reacquisitions to apply deferred embeddings. Fixed phases separate resolution,
+near-duplicate checks, SHACL, insertion, index maintenance, provenance and commit.
+Nested phases pause their parents, so their sums are additive. Client labels
+use the existing normalization and bounded client budget. Failed attempts and
+no-ops are included; reader preparation, lock wait and post-unlock inference
+are excluded. These observations help identify the live bottleneck without
+changing write behavior. See the [phase definitions and PromQL examples](../../../development/episode-phase-metrics.md).
+
 ## Batch Ingestion
 
 Multiple episodes can be ingested sequentially. Processing stops on the

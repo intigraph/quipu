@@ -37,6 +37,7 @@ impl Store {
         source: Option<&str>,
         _graph: i64,
     ) -> Result<()> {
+        let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::IndexMaintenance);
         if self.entity_lexical_ready()? {
             for entity in embedding::touched_entity_ids(datums) {
                 self.refresh_entity_lexical_in_graph(entity, _graph, false)?;

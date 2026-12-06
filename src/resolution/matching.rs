@@ -184,6 +184,7 @@ pub fn resolve_episode_nodes(
     base_ns: &str,
     opts: &crate::episode::IngestResolutionOpts,
 ) -> Result<EpisodeResolution> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Resolution);
     crate::episode::address::validate_nodes(nodes, base_ns)?;
     let queries: Vec<NodeQuery<'_>> = nodes
         .iter()
@@ -256,6 +257,7 @@ pub fn revalidate_episode_resolution(
     read_at: &ResolutionGeneration,
     resolved: EpisodeResolution,
 ) -> Result<Option<EpisodeResolution>> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Resolution);
     let now = ResolutionGeneration::of(store)?;
     if now == *read_at {
         return Ok(Some(resolved));
