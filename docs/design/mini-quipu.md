@@ -167,8 +167,9 @@ unchanged:
 1. The registry entry is open. The mini-Quipu `store_id` and `log_epoch` match
    it. The home owner's `store_id` and `log_epoch` match the base cut
    (`foreign-epoch` otherwise). Preview and merge recompute the mini's current
-   shapes hash and compare it with the registry pin in the same read snapshot
-   used for declaration verification, planning and carriage. A mismatch refuses
+   active shapes hash directly from the live registry, including removals and
+   rows beyond the data head, and compare it with the registry pin in the same
+   read snapshot used for declaration verification, planning and carriage. A mismatch refuses
    with typed `ShapePinDrift` (`shape-pin-drift`), before any home write or
    receive/decide receipt. Cold files must remain frozen throughout the read.
 2. Home can rebuild the base as of the cut (`base-unavailable` otherwise, for

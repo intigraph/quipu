@@ -30,7 +30,10 @@ pub(super) fn open_theirs_with(
     let mini = super::super::local::read::open(path, entry, cold)?;
     // Pin verification, planning and carriage must read one SQLite snapshot.
     mini.conn.execute_batch("BEGIN DEFERRED")?;
-    if super::super::base::shapes_hash(&mini, mini.latest_tx_id()?)? != entry.shapes_hash {
+    // Admission checks the live registry, including removals and rows whose
+    // recorded transaction lies beyond the data head.
+    let shapes = mini.get_combined_shapes()?.unwrap_or_default();
+    if crate::client_changeset::digest(shapes.as_bytes()) != entry.shapes_hash {
         return Err(classified(
             crate::mini_quipu_refusal::Refusal::ShapePinDrift,
             "current mini-Quipu shapes differ from the recorded shapes revision",
