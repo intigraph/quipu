@@ -341,6 +341,7 @@ pub(crate) fn collect_embed_work(
     timestamp: &str,
     datums: &[Datum],
 ) -> Result<DeferredEmbed> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Embedding);
     // Route vector writes through the configured backend (LanceDB, delegate,
     // or built-in SQLite) so auto-embed works with any vector backend.
     let vs = store.vector_store();
@@ -402,6 +403,7 @@ pub(crate) fn apply_deferred_embed(
     work: &DeferredEmbed,
     embeddings: &[Vec<f32>],
 ) -> Result<usize> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Embedding);
     let vs = store.vector_store();
     let mut written = 0;
     let dimension = store.embedding_provider().map(|p| p.dimension());
@@ -457,6 +459,7 @@ pub(crate) fn auto_embed_entities(
     batch_size: usize,
     datums: &[Datum],
 ) -> Result<usize> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Embedding);
     let work = collect_embed_work(store, entity_ids, timestamp, datums)?;
     let vs = store.vector_store();
 

@@ -264,6 +264,7 @@ pub fn ingest_episode_outcome(
     timestamp: &str,
     base_ns: &str,
 ) -> Result<(i64, usize, IngestOutcome)> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ProvenanceAndGraph);
     crate::namespace::require_base_ns(base_ns)?;
     // One payload may mention a node name exactly once. Repeating it used to
     // look like the documented way to dual-type an entity, but each entry also

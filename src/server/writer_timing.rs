@@ -91,6 +91,7 @@ fn labels() -> Key {
 /// Early returns and unwinds report holds too; acquisition wait is excluded.
 pub(crate) struct StoreGuard<'a> {
     guard: Option<parking_lot::FairMutexGuard<'a, quipu::Store>>,
+    episode_window: Option<quipu::episode_profile::WriterWindow>,
     started: Instant,
     key: Key,
     site: &'static std::panic::Location<'static>,
@@ -101,6 +102,7 @@ impl<'a> StoreGuard<'a> {
         let started = Instant::now();
         Self {
             guard: Some(guard),
+            episode_window: Some(quipu::episode_profile::writer_window()),
             started,
             key: labels(),
             site: std::panic::Location::caller(),
@@ -122,6 +124,7 @@ impl StoreGuard<'_> {
     fn release(&mut self) -> Option<serde_json::Value> {
         let guard = self.guard.take()?;
         let seconds = self.started.elapsed().as_secs_f64();
+        drop(self.episode_window.take());
         drop(guard);
         // Attribution is static source location, not a new metric dimension.
         // Unlock FIRST: logging must never extend the hold it diagnoses.

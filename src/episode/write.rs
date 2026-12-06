@@ -13,6 +13,7 @@ pub(super) fn commit(
     actor: Option<&str>,
     graph: i64,
 ) -> Result<(i64, usize)> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ProvenanceAndGraph);
     store.with_write_shapes(episode.shapes.as_deref(), |store| {
         let mut assertions = crate::rdf::parse_rdf(
             store,

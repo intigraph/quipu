@@ -12,6 +12,7 @@ pub(super) fn validate_episode(
     data: &str,
     timestamp: &str,
 ) -> Result<()> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
     // Resolve without interning or registering a graph before admission.
     // An unknown destination has no stored facts, so only ROOT can repair it.
     let graph = match &episode.graph {
