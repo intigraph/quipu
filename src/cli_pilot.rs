@@ -38,6 +38,8 @@ mod retire;
 mod reverse;
 #[path = "cli_pilot_set.rs"]
 mod set;
+#[path = "cli_pilot_set_cutover.rs"]
+mod set_cutover;
 
 type Out = Result<Json, String>;
 
@@ -55,6 +57,7 @@ pub fn run(args: &[String]) {
         "retire" => retire::retire(rest),
         "read-policy" => read_policy::apply(rest),
         "set-prepare" | "set-status" | "set-recover" => set::run(verb, rest),
+        "set-cutover" | "set-cutover-status" => set_cutover::run(verb, rest),
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(if verb == "--help" || verb == "-h" {
@@ -85,6 +88,8 @@ usage: quipu pilot <verb> [--execute]   (dry run unless --execute)
   pilot set-prepare --db LEGACY --owner-file EMPTY --graph-set PLAN --graph MEMBER [--execute]
   pilot set-status --owner-file OWNER
   pilot set-recover --owner-file OWNER --graph-set PLAN [--abort] [--execute]
+  pilot set-cutover --db LEGACY --owner-file OWNER --graph-set PLAN --journal J --publish-catalog NEW --legacy-inventory LI --owner-inventory OI --legacy-witness-config LC --owner-witness-config OC [--execute]
+  pilot set-cutover-status (same file/config flags as set-cutover, read-only)
   pilot read-policy --file POLICY --owner IRI --grant-file INPUT --source PROVENANCE [--execute]
   pilot enroll --db DB --journal J --unit full-store --principal P --witness-config F [--execute]
   pilot reverse --db LEGACY --owner-file OWNER --graph IRI --revision R --generation G --catalog CAT_R --next-catalog CAT_R1 [--journal J] [--execute]
