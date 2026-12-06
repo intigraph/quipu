@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 mod attachments;
+mod attest_gateway_lifetime;
 mod federation;
 mod graph_sets;
 mod graph_stores;
@@ -791,6 +792,9 @@ pub struct ServerConfig {
     /// Dedicated verifier-only transport for native passkey challenge/commit.
     /// No ordinary write authority and no default registry.
     pub attest_gateway_credentials_file: Option<String>,
+    /// Maximum owner grant lifetime in seconds, from 1 through 604800.
+    #[serde(deserialize_with = "attest_gateway_lifetime::deserialize")]
+    pub attest_gateway_max_lifetime_secs: u64,
 
     /// Verifier-only full-store replication identities. This is a distinct
     /// registry, never a source of graph-write or scoped-read grants.
@@ -927,6 +931,7 @@ impl Default for ServerConfig {
             crew_credentials_file: None,
             scoped_writer_credentials_file: None,
             attest_gateway_credentials_file: None,
+            attest_gateway_max_lifetime_secs: 900,
             replication_credentials_file: None,
             previous_auth_token: None,
             previous_auth_token_expires_at_epoch_secs: None,

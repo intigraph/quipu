@@ -31,6 +31,8 @@ bind = "127.0.0.1:3030"
 # Requires native attest_http, separately enrolled exact-proposal grants,
 # and a qualified server-side gateway. Never put a bearer in browser assets.
 # attest_gateway_credentials_file = "/secure/path/gateway-verifiers.json"
+# Maximum grant lifetime in seconds (1..=604800); restart after changing.
+attest_gateway_max_lifetime_secs = 900
 # During a credential rotation only, accept the old bearer for at most 24h.
 # Use an absolute deadline so restarting cannot renew the old bearer.
 # previous_auth_token = "old-token"

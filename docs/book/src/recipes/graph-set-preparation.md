@@ -13,8 +13,8 @@ Preparation is the first of four separate operator phases:
    publish one catalog generation.
 4. Retire the old writer through the witness, retaining its readable data.
 
-Only phase 1 is implemented here. Admission, set-wide cutover, witnessed
-retirement and the reverse sequence require further operator tooling. Do not
+Preparation and witnessed admission are implemented here. Set-wide cutover,
+witnessed retirement and the reverse sequence require further operator tooling. Do not
 publish the planning catalog or use the single-graph reverse/retire verbs to
 complete this set workflow. A route generation is never an ownership epoch.
 
@@ -93,9 +93,8 @@ no facts or transactions. A changed catalog, replaced file, stale epoch,
 partial journal or unexpected candidate writes refuses.
 
 At `awaiting-admission`, `next_command` is null and `next_barrier` explicitly
-names separate witnessed admission. This preparatory release cannot safely
-construct the later set-aware admission command. It never reports migration
-done, and offline recovery refuses after an enrollment marker appears.
+names separate witnessed admission. Preparation never reports migration done,
+and offline preparation recovery refuses after an enrollment marker appears.
 
 Before enrollment, abandon with:
 
@@ -113,6 +112,64 @@ this offline abort. Never restore an old pathname to roll back accepted writes.
 All three verbs use exact flag allow-lists and ignore environment/server
 configuration. They make no witness or server contact. Configured witness
 contact belongs only to the separate admission and retirement phases.
+
+## Offline witnessed set admission
+
+Builds with `ownership-witness-s3` provide `pilot set-admit`. First prepare the
+candidate as above and enroll both existing files through the normal witnessed
+enrollment procedure. Keep both writers stopped throughout admission. The
+command takes exclusive native writer leases without waiting; an active writer
+refuses, while ordinary snapshot readers remain usable. Budget an offline window for two witness
+startup checks plus one fence transaction and one durable journal append per
+member; measure this window on disposable copies before scheduling a migration.
+
+Write `members.json` as a JSON array containing **every** exact member IRI from
+the selected set in `plan.json`. Missing, extra, foreign or duplicate members
+produce a typed `MembershipMismatch` refusal before credentials or writable
+startup. The selected member chooses one physical set; it never expands a
+prefix. Put the coordinator journal beside the planning catalog, distinct from
+the enrollment journals and inventories. Database sidecars are refused even
+when database paths use relative components or directory aliases:
+
+```sh
+quipu pilot set-admit --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --graph urn:example:member --members members.json \
+  --journal coordinator.jsonl \
+  --legacy-inventory legacy.inventory --owner-inventory candidate.inventory \
+  --legacy-witness-config legacy-witness.toml \
+  --owner-witness-config candidate-witness.toml
+```
+
+The default is a read-only plan. It validates preparation, complete membership
+and file identities but does **not** claim authenticated admission or contact a
+witness. Add `--execute` to authenticate both enrolled files through S1, verify
+their installed policies, and fence legacy members. Witness credentials come
+from the protected files named by each configuration, never argv or environment.
+The command contacts the configured witness, never a Quipu server.
+
+The owner-only, append-only JSON Lines journal begins with a binding to the
+exact catalog and sealed preparation. Each member then has `Admitted` followed
+by `Fenced`. The latter seals its current legacy digest, owner file epoch and
+transaction boundary. Each complete record is fsync'd; initial creation also
+syncs the parent directory. The digest sorts canonical N-Quads with explicit
+valid-time, exact native literal identity and source annotations. It excludes
+local term IDs and transaction IDs and preserves fact multiplicity. Blank-node
+identities are retained; this is not graph-isomorphism canonicalization.
+
+Resume by repeating the identical command. It reauthenticates and rechecks file
+identities, catalog, preparation and every recorded fence and digest. An
+interruption between a fence commit and its journal append safely repeats the
+same fence before sealing. Completed records are not duplicated. A changed
+sealed legacy state or removed fence produces typed `FenceBreach`; a torn or
+malformed journal refuses and requires operator investigation. Never edit or
+truncate the journal to force recovery.
+
+Admission preserves legacy facts, history, ROOT and unrelated graphs. It leaves
+the planning catalog unpublished and the prepared candidate unchanged. A
+successful receipt means **admitted and fenced**, not migrated or cut over.
+Member catch-up, one-generation catalog publication and witnessed reverse are
+separate lifecycle barriers. Keep writers stopped until those barriers are
+completed by qualified tooling; do not publish the planning catalog manually.
 
 ## Set-aware retirement library preflight
 
@@ -166,14 +223,18 @@ An enrolled legacy file additionally requires `--legacy-witness-config`; there
 is no fallback around failed admission. An unenrolled legacy file uses its
 ordinary native writer checks.
 
-The protected append-only journal must exist beside the live catalog. Forward
+The protected append-only admission journal must exist beside the live catalog.
+Its first line binds the format version, owner store ID, exact planning catalog
+bytes and sealed preparation. Reverse verifies that binding during preview and
+execution; it never creates or initializes missing admission evidence. Forward
 tooling records `Fenced` with `Store::member_current_digest`, then `Published`,
 for every member. Records contain `set_id` (the owner store ID),
 `member_graph_iri`, `step`, `legacy_current_digest`, `owner_file_epoch`, `tx_id`
 and `ts`. Reverse preserves the seal in appended `Reconciling` and `Reversed`
 records. Missing, partial, changed-epoch or unfinished-forward evidence refuses.
-The shared digest sorts canonical N-Quads with comments sealing exact native
-literal bytes, valid times and source attribution; duplicate claims are retained.
+Admission and reverse share the versioned, length-delimited current-state digest
+described above, including exact native literal bytes, valid times and source
+attribution; duplicate claims are retained.
 
 Before changing any member, reverse checks every retained legacy digest against
 its forward fence seal. A mismatch returns `Error::GraphSetFenceBreach` with the

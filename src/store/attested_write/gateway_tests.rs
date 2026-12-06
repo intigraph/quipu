@@ -313,3 +313,6 @@ fn gateway_lost_context_and_worker_reuse_never_fall_through() {
 
 #[path = "gateway_races.rs"]
 mod races;
+
+#[path = "gateway_requests.rs"]
+mod requests;

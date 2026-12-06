@@ -87,12 +87,17 @@ impl Lab {
         for graph in GRAPHS {
             let seal = legacy.member_current_digest(graph).unwrap();
             legacy.fence_routed_graph(graph, 3, 7).unwrap();
-            for step in [Step::Fenced, Step::Forwarded, Step::Published] {
+            for step in [
+                Step::Admitted,
+                Step::Fenced,
+                Step::Forwarded,
+                Step::Published,
+            ] {
                 records.push(Record {
                     set_id: owner.store_id().unwrap(),
                     member_graph_iri: graph.into(),
                     step,
-                    legacy_current_digest: seal.clone(),
+                    legacy_current_digest: (step != Step::Admitted).then(|| seal.clone()),
                     owner_file_epoch: owner.log_epoch().unwrap(),
                     tx_id: legacy.latest_tx_id().unwrap(),
                     ts: AT.into(),
@@ -128,7 +133,16 @@ impl Lab {
             );
         }
         let journal = dir.path().join("set.journal");
-        let mut bytes = Vec::new();
+        let binding = Binding {
+            version: 1,
+            set_id: owner.store_id().unwrap(),
+            catalog_sha256: hex::encode(Sha256::digest(&current)),
+            preparation_sha256: hex::encode(Sha256::digest(
+                serde_json::to_vec(&owner.read_prepare().unwrap().unwrap().status()).unwrap(),
+            )),
+        };
+        let mut bytes = serde_json::to_vec(&binding).unwrap();
+        bytes.push(b'\n');
         for record in records {
             bytes.extend(serde_json::to_vec(&record).unwrap());
             bytes.push(b'\n');
@@ -405,4 +419,58 @@ fn retained_difference_preserves_unchanged_producer_claims() {
         .retained_reverse_step(&plan, &owner, &sealed, "2026-11-03T00:00:00Z")
         .unwrap();
     assert_eq!(legacy.latest_tx_id().unwrap(), head);
+}
+
+#[test]
+fn changed_binding_refuses_before_advancing_any_member() {
+    for field in ["version", "set_id", "catalog_sha256", "preparation_sha256"] {
+        let mut lab = Lab::new();
+        let lock = lab.lock();
+        let path = lab.dir.path().join("set.journal");
+        let bytes = std::fs::read(&path).unwrap();
+        let newline = bytes.iter().position(|b| *b == b'\n').unwrap();
+        let mut binding: serde_json::Value = serde_json::from_slice(&bytes[..newline]).unwrap();
+        binding[field] = if field == "version" {
+            json!(2)
+        } else {
+            json!("changed")
+        };
+        let mut changed = serde_json::to_vec(&binding).unwrap();
+        changed.extend_from_slice(&bytes[newline..]);
+        std::fs::write(&path, &changed).unwrap();
+        let head = lab.legacy.latest_tx_id().unwrap();
+        for execute in [false, true] {
+            assert!(
+                lab.run(&lock, execute)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("binding changed"),
+                "{field}"
+            );
+            assert_eq!(lab.legacy.latest_tx_id().unwrap(), head);
+            assert_eq!(std::fs::read(&path).unwrap(), changed);
+            assert_eq!(
+                std::fs::read(lab.dir.path().join("catalog.json")).unwrap(),
+                lab.current
+            );
+        }
+    }
+}
+
+#[test]
+fn missing_or_empty_admission_journal_is_never_created_or_initialized() {
+    let mut lab = Lab::new();
+    let lock = lab.lock();
+    let path = lab.dir.path().join("set.journal");
+    std::fs::remove_file(&path).unwrap();
+    for execute in [false, true] {
+        assert!(lab.run(&lock, execute).is_err());
+        assert!(!path.exists());
+    }
+    std::fs::write(&path, []).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    for execute in [false, true] {
+        assert!(lab.run(&lock, execute).is_err());
+        assert!(std::fs::read(&path).unwrap().is_empty());
+    }
 }

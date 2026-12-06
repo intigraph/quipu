@@ -406,9 +406,9 @@ fn write_marker(p: &Prepared) -> Result<()> {
     Ok(())
 }
 
-struct VerifySource<'a, B: Objects> {
-    profile: &'a str,
-    witness: ObjectWitness<&'a B>,
+pub(super) struct VerifySource<'a, B: Objects> {
+    pub(super) profile: &'a str,
+    pub(super) witness: ObjectWitness<&'a B>,
 }
 
 impl<B: Objects> WitnessSource for VerifySource<'_, B> {

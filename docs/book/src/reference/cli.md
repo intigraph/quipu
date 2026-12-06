@@ -1352,7 +1352,9 @@ packet must be a bounded regular Unix file owned by the invoker or root,
 without symbolic links, hard links or group/other write permission. Malformed
 packets refuse before opening a store. Active grants require an enrolled
 signer and exact graph-instance observations. Their lifetime is at most
-15 minutes; a higher revoked revision withdraws the grant, including after
+15 minutes by default, configurable with `attest_gateway_max_lifetime_secs` in `[quipu.server]`
+up to seven days. Pattern grants also cannot
+outlive their request manifest. A higher revoked revision withdraws the grant live, including after
 expiry. The command grants no ordinary graph write authority and changes
 neither signer enrollment nor the signing switch. See the
 [attestation gateway contract](rest-api.md#dedicated-attestation-gateway-credentials).

@@ -45,7 +45,7 @@ pub use routed_slice::{SliceFact, slice_multiset};
 /// Fenced reverse reconciliation of a routed graph back to legacy (pilot).
 mod routed_reverse;
 #[cfg(unix)]
-pub(crate) mod set_lifecycle;
+pub mod set_lifecycle;
 /// Offline, pre-enrollment graph-set preparation; never publishes a route.
 #[cfg(unix)]
 pub mod set_prepare;
@@ -238,6 +238,8 @@ pub struct Store {
     /// these from `[quipu.search]` at startup so callers can't request
     /// unbounded result sets (hq-gkd).
     pub(crate) search_config: SearchConfig,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) attest_gateway_max_lifetime_secs: u64,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) search_readers: std::cell::RefCell<crate::search_parallel::Readers>,
     pub(crate) created_fact_schema: bool,

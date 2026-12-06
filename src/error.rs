@@ -8,6 +8,12 @@ pub enum Error {
     /// Retained legacy state changed after the forward fence was sealed.
     #[error("graph-set fence breach for {graph}: retained state differs from the sealed digest")]
     GraphSetFenceBreach { graph: String },
+    /// A complete-set declaration or retained-state seal failed admission.
+    #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+    #[error("graph-set admission {reason:?}")]
+    GraphSetAdmission {
+        reason: crate::store::set_lifecycle::AdmissionRefusal,
+    },
     /// Set retirement failed before any witness transition.
     #[error("graph-set retirement {reason}: {detail}")]
     GraphSetRetirement {

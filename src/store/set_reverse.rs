@@ -1,5 +1,8 @@
 //! Offline retained-state reverse of one complete prepared graph set.
-use super::set_lifecycle::{Journal, Record, Step, refused};
+use super::set_lifecycle::{
+    journal::{Binding, Journal, Record, Step},
+    refused,
+};
 use super::set_prepare::{FilePin, Phase};
 use super::{GraphFact, OwnerLock, ReversePlan, ReverseState, Store};
 use crate::{Result, graph_catalog::GraphSetCatalog};
@@ -197,7 +200,15 @@ impl Store {
         if live != req.graph_set && live != req.next_catalog {
             return Err(refused("live catalog differs from both pinned documents"));
         }
-        let mut journal = Journal::open(req.journal, req.execute)?;
+        let binding = Binding {
+            version: 1,
+            set_id: route.store_id.clone(),
+            catalog_sha256: hex::encode(Sha256::digest(req.graph_set)),
+            preparation_sha256: hex::encode(Sha256::digest(
+                serde_json::to_vec(&prepared).map_err(refused)?,
+            )),
+        };
+        let mut journal = Journal::existing(req.journal, &binding, req.execute)?;
         let mut members = Vec::new();
         for prepared_member in &prepared.members {
             let graph = &prepared_member.graph;
@@ -225,13 +236,17 @@ impl Store {
                     "member journal has a changed seal, epoch or unfinished forward crossing",
                 ));
             }
+            let sealed = seal
+                .legacy_current_digest
+                .as_deref()
+                .ok_or_else(|| refused("missing forward fence digest"))?;
             let facts = owner.export_routed_graph(graph)?;
             let plan = ReversePlan {
                 graph,
                 catalog_revision: current.physical().revision(),
                 generation: route.generation,
             };
-            let state = self.retained_reverse_state(&plan, &facts, &seal.legacy_current_digest)?;
+            let state = self.retained_reverse_state(&plan, &facts, sealed)?;
             if matches!(state, ReverseState::Proven | ReverseState::Lifted)
                 && self.member_current_digest(graph)?
                     != self.member_current_digest_of(graph, &facts)?
@@ -245,7 +260,7 @@ impl Store {
             }
             members.push(Member {
                 graph: graph.clone(),
-                sealed: seal.legacy_current_digest.clone(),
+                sealed: sealed.into(),
                 facts,
                 last: (*last).clone(),
             });
