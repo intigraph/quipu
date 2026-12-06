@@ -49,6 +49,7 @@ pub(crate) struct Journal {
 impl Journal {
     // Called only after authentication and complete preflight, while both
     // exclusive file leases are held. A torn line refuses; it is never guessed.
+    #[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
     pub fn open(path: &Path, binding: &Binding) -> Result<Self> {
         Self::open_mode(path, binding, true, true)
     }
