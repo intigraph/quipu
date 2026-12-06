@@ -2661,6 +2661,27 @@ folds into `other` rather than creating unbounded Prometheus cardinality:
   store connection;
 - `quipu_store_held_seconds_total{client,endpoint}` — store capacity consumed.
 
+HTTP request counters, summed request durations, and caller duration histograms
+reserve 31 named callers plus `other`. When a new caller arrives at capacity,
+the least recently observed holder idle for at least 30 minutes yields its slot.
+Its accumulated observations move to `other`, preserving totals while removing
+the retired series. Transfers appear as increases in `other`; use
+`quipu_http_requests_total` for traffic rates across eviction boundaries rather
+than summing increases of retired and overflow series. A returning caller starts
+a new named counter baseline.
+This is a bound on currently exported identities; historical names can remain
+in the scraping server's retention. Store-lock and other attribution registries
+retain their independent budgets and do not use this idle eviction policy.
+
+When a terminal HTTP request folds into `other`, stderr emits a structured
+`http_client_overflow` event with `client` (the normalized declared name),
+`bucket`, and `timestamp`. Diagnostics retain at most 64 names, emit each name
+at most once per minute, and emit at most 64 events in any rolling minute.
+Names beyond that diagnostic budget are suppressed until capacity returns.
+The existing `request_complete` logs also retain the normalized caller for each
+request, independently of the metric bucket. Caller headers are cooperative
+attribution, never authenticated identities.
+
 The request counter's `outcome` has six fixed classes: `ok` (1xx–3xx,
 including protocol upgrades and redirects), `timeout` (408), `client_closed`
 (499, including dropped request futures), `client_error` (other 4xx),
