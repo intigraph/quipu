@@ -18,7 +18,10 @@ are generated from the versioned release records.
 - *(embedding)* Include type and one-hop location labels (#1483)([5a09f8c](https://github.com/scbrown/quipu/commit/5a09f8ce31fb42dd8b7a45baaabdfd8422a88d68))
 - *(embedding)* Bound text reads across provenance fanout (#1486)([5cd3c4e](https://github.com/scbrown/quipu/commit/5cd3c4e489ad13df423b634e9748acc894c1f2e2))
 
-## [0.19.12] - 2026-12-04
+## [0.19.13] - 2026-12-04
+
+Version 0.19.12 was merged at `5e8f5a6e` but never tagged or published;
+its changes are included in this release.
 
 ### Added
 
@@ -28,10 +31,18 @@ are generated from the versioned release records.
 - *(search)* Search graph shards concurrently with partial coverage (#1468)([a9eeb75](https://github.com/scbrown/quipu/commit/a9eeb754a33ba50b23c0e2fdb4505c0305401df6))
 - *(store)* Allocate writable graph stores in home term spaces (#1474)([47db75f](https://github.com/scbrown/quipu/commit/47db75ff88286a0d09bd44b38c3225bf1a2f96a9))
 - *(store)* Mount graph stores as read-only home shards (#1476)([0f8ff8e](https://github.com/scbrown/quipu/commit/0f8ff8e47db2881fcdf33fe87f253112e619f431))
+- *(mini)* Preview merges and apply portable decisions (#1488)([9f23f1b](https://github.com/scbrown/quipu/commit/9f23f1bc0e24ba65b4ea8973a06af941e543c511))
+- *(census)* Capture bounded native writer provenance (#1501)([2d910e7](https://github.com/scbrown/quipu/commit/2d910e7c1680e55112d871a02d84f19c2bc937ea))
+- *(query)* Add opt-in strict RDF term responses (#1502)([3f41e58](https://github.com/scbrown/quipu/commit/3f41e589b977d59b0d1dfe769a7a84dc1d4b043b))
+- *(census)* Add bounded durable native receipt ledger (#1504)([d88a6ac](https://github.com/scbrown/quipu/commit/d88a6acfa5b925018bfa139623883cb4355362b7))
 
 ### CI/CD
 
 - *(windows)* Build and smoke native release archives (#1463)([823f6fc](https://github.com/scbrown/quipu/commit/823f6fc0dd57fb88bffeb034c24d986c0e6c26c2))
+
+### Documentation
+
+- *(merge)* Define empty share application receipts (#1493)([0a44a5f](https://github.com/scbrown/quipu/commit/0a44a5f851e7b32ec2fa82afd5590272b082f863))
 
 ### Fixed
 
@@ -41,6 +52,15 @@ are generated from the versioned release records.
 - *(server)* Preserve read-only commons attachment boundaries (#1472)([60bd215](https://github.com/scbrown/quipu/commit/60bd215583ba96b2231c70d67570662072b33d3d))
 - *(search)* Preserve answers when graph shards exceed deadlines (#1475)([9026bd0](https://github.com/scbrown/quipu/commit/9026bd0d131614ca821ba6cdde58b0f7c8c85230))
 - *(search)* Preserve single-graph candidate depth during fan-out (#1478)([18da97d](https://github.com/scbrown/quipu/commit/18da97dcb775b034509665979d2999b06905b0ad))
+- *(server)* Synchronize pooled readers across freeze and thaw (#1481)([a25f66e](https://github.com/scbrown/quipu/commit/a25f66e6b25749efd44afff52265435b3b2fdb6b))
+- *(attestation)* Prune expired nonces in bounded periodic batches (#1480)([bed4106](https://github.com/scbrown/quipu/commit/bed4106efb4961d9afa2619a1b03b3fb1fe7b84b))
+- *(embedding)* Include type and one-hop location labels (#1483)([5a09f8c](https://github.com/scbrown/quipu/commit/5a09f8ce31fb42dd8b7a45baaabdfd8422a88d68))
+- *(embedding)* Bound text reads across provenance fanout (#1486)([5cd3c4e](https://github.com/scbrown/quipu/commit/5cd3c4e489ad13df423b634e9748acc894c1f2e2))
+- *(query)* Observe composed reads and preserve error status (#1491)([c063f21](https://github.com/scbrown/quipu/commit/c063f21672a99c0ff4cfe21bc703c74bf358bd51))
+- *(search)* Share label-first entity text across indexes (#1495)([cc1416e](https://github.com/scbrown/quipu/commit/cc1416ebbb354aa12bc69394941dd894324de53c))
+- *(search)* Make entity keyword activation atomic and explicit (#1498)([0e45fb5](https://github.com/scbrown/quipu/commit/0e45fb55ed1b387c2cbd22e041f6c9a4b7806019))
+- *(replication)* Isolate stream polling from query readers (#1499)([764ae8c](https://github.com/scbrown/quipu/commit/764ae8c80400ba7eb4cfac77341382a7cbcc537c))
+- *(store)* Report owner retirement evidence in reverse receipts (#1500)([671c7f5](https://github.com/scbrown/quipu/commit/671c7f541263292edfb378e11712c4d6ef1eb2cf))
 
 ### Miscellaneous
 
@@ -49,11 +69,14 @@ are generated from the versioned release records.
 ### Testing
 
 - *(mini)* Prove private main-store orchestrator conformance (#1473)([0ba210d](https://github.com/scbrown/quipu/commit/0ba210d76e5b2fec62c3e3fd8df876a51803fd4f))
+- *(replication)* Make writer contention test deterministic (#1494)([f66e8a8](https://github.com/scbrown/quipu/commit/f66e8a837f39028f7c1fc8e4236b7c75f21a5afa))
+- *(census)* Retain failed qualification and design input copy reduction (#1505)([09b9efc](https://github.com/scbrown/quipu/commit/09b9efcfa260543be285e956dee619eb82627623))
 
 ### Perf
 
 - *(search)* Use live indexes for graph membership (#1469)([0029e3f](https://github.com/scbrown/quipu/commit/0029e3f85b850d30007e6b2bca75824d636cb7ad))
 - *(query)* Memoize stable prefix bindings instead of replaying shape history per response (#1471)([0cbca51](https://github.com/scbrown/quipu/commit/0cbca514900177432f8d00abb34ae6b781bb7867))
+- *(search)* Avoid repeated FTS scans and expose shard timings (#1503)([e0447e0](https://github.com/scbrown/quipu/commit/e0447e016f47aee077c861ecaa7167b5e503d5ed))
 
 ## [0.19.11] - 2026-12-03
 
