@@ -93,9 +93,8 @@ no facts or transactions. A changed catalog, replaced file, stale epoch,
 partial journal or unexpected candidate writes refuses.
 
 At `awaiting-admission`, `next_command` is null and `next_barrier` explicitly
-names separate witnessed admission. This preparatory release cannot safely
-construct the later set-aware admission command. It never reports migration
-done, and offline recovery refuses after an enrollment marker appears.
+names separate witnessed admission. Preparation never reports migration done,
+and offline preparation recovery refuses after an enrollment marker appears.
 
 Before enrollment, abandon with:
 
@@ -113,6 +112,63 @@ this offline abort. Never restore an old pathname to roll back accepted writes.
 All three verbs use exact flag allow-lists and ignore environment/server
 configuration. They make no witness or server contact. Configured witness
 contact belongs only to the separate admission and retirement phases.
+
+## Offline witnessed set admission
+
+Builds with `ownership-witness-s3` provide `pilot set-admit`. First prepare the
+candidate as above and enroll both existing files through the normal witnessed
+enrollment procedure. Keep both writers stopped throughout admission. The
+command takes exclusive native writer leases without waiting; an active writer
+refuses, while ordinary snapshot readers remain usable. Budget an offline window for two witness
+startup checks plus one fence transaction and one durable journal append per
+member; measure this window on disposable copies before scheduling a migration.
+
+Write `members.json` as a JSON array containing **every** exact member IRI from
+the selected set in `plan.json`. Missing, extra, foreign or duplicate members
+produce a typed `MembershipMismatch` refusal before credentials or writable
+startup. The selected member chooses one physical set; it never expands a
+prefix. Put the coordinator journal beside the planning catalog, distinct from
+the enrollment journals and inventories:
+
+```sh
+quipu pilot set-admit --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --graph urn:example:member --members members.json \
+  --journal coordinator.jsonl \
+  --legacy-inventory legacy.inventory --owner-inventory candidate.inventory \
+  --legacy-witness-config legacy-witness.toml \
+  --owner-witness-config candidate-witness.toml
+```
+
+The default is a read-only plan. It validates preparation, complete membership
+and file identities but does **not** claim authenticated admission or contact a
+witness. Add `--execute` to authenticate both enrolled files through S1, verify
+their installed policies, and fence legacy members. Witness credentials come
+from the protected files named by each configuration, never argv or environment.
+The command contacts the configured witness, never a Quipu server.
+
+The owner-only, append-only JSON Lines journal begins with a binding to the
+exact catalog and sealed preparation. Each member then has `Admitted` followed
+by `Fenced`. The latter seals its current legacy digest, owner file epoch and
+transaction boundary. Each complete record is fsync'd; initial creation also
+syncs the parent directory. The digest sorts canonical N-Quads with explicit
+valid-time, exact native literal identity and source annotations. It excludes
+local term IDs and transaction IDs and preserves fact multiplicity. Blank-node
+identities are retained; this is not graph-isomorphism canonicalization.
+
+Resume by repeating the identical command. It reauthenticates and rechecks file
+identities, catalog, preparation and every recorded fence and digest. An
+interruption between a fence commit and its journal append safely repeats the
+same fence before sealing. Completed records are not duplicated. A changed
+sealed legacy state or removed fence produces typed `FenceBreach`; a torn or
+malformed journal refuses and requires operator investigation. Never edit or
+truncate the journal to force recovery.
+
+Admission preserves legacy facts, history, ROOT and unrelated graphs. It leaves
+the planning catalog unpublished and the prepared candidate unchanged. A
+successful receipt means **admitted and fenced**, not migrated or cut over.
+Member catch-up, one-generation catalog publication and witnessed reverse are
+separate lifecycle barriers. Keep writers stopped until those barriers are
+completed by qualified tooling; do not publish the planning catalog manually.
 
 ## Set-aware retirement library preflight
 

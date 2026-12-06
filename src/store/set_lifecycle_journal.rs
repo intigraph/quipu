@@ -1,0 +1,122 @@
+//! Protected append-only coordinator evidence; never an ownership capability.
+use super::set_lifecycle::refused;
+use crate::Result;
+use serde::{Deserialize, Serialize};
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::Path;
+
+const MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Binding {
+    pub version: u32,
+    pub set_id: String,
+    pub catalog_sha256: String,
+    pub preparation_sha256: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Step {
+    Admitted,
+    Fenced,
+    Forwarded,
+    Published,
+    Reconciling,
+    Reversed,
+    Retired,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Record {
+    pub set_id: String,
+    pub member_graph_iri: String,
+    pub step: Step,
+    pub legacy_current_digest: Option<String>,
+    pub owner_file_epoch: String,
+    pub tx_id: i64,
+    pub ts: String,
+}
+
+pub(crate) struct Journal {
+    file: File,
+    pub records: Vec<Record>,
+}
+
+impl Journal {
+    // Called only after authentication and complete preflight, while both
+    // exclusive file leases are held. A torn line refuses; it is never guessed.
+    pub fn open(path: &Path, binding: &Binding) -> Result<Self> {
+        let mut file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)
+            .map_err(refused)?;
+        rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+            .map_err(refused)?;
+        let meta = file.metadata().map_err(refused)?;
+        if !meta.is_file()
+            || meta.permissions().mode() & 0o077 != 0
+            || meta.len() > MAX_BYTES
+            || meta.nlink() != 1
+        {
+            return Err(refused("journal must be a bounded owner-only regular file"));
+        }
+        let checked =
+            super::ownership_admission::owner_only_regular(path, "coordinator journal", 0o077)?;
+        if (checked.dev(), checked.ino()) != (meta.dev(), meta.ino()) {
+            return Err(refused("journal path changed"));
+        }
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(MAX_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(refused)?;
+        let mut records = Vec::new();
+        if bytes.is_empty() {
+            Self::write(&mut file, binding)?;
+            File::open(
+                path.parent()
+                    .ok_or_else(|| refused("journal parent required"))?,
+            )
+            .and_then(|d| d.sync_all())
+            .map_err(refused)?;
+        } else {
+            if bytes.len() as u64 > MAX_BYTES || !bytes.ends_with(b"\n") {
+                return Err(refused("journal is oversized or has a torn record"));
+            }
+            let mut lines = bytes[..bytes.len() - 1].split(|b| *b == b'\n');
+            let have: Binding = serde_json::from_slice(lines.next().unwrap()).map_err(refused)?;
+            if &have != binding {
+                return Err(refused("journal binding changed"));
+            }
+            for line in lines {
+                records.push(serde_json::from_slice(line).map_err(refused)?);
+            }
+        }
+        Ok(Self { file, records })
+    }
+
+    fn write(file: &mut File, value: &impl Serialize) -> Result<()> {
+        let mut bytes = serde_json::to_vec(value).map_err(refused)?;
+        bytes.push(b'\n');
+        if file.metadata().map_err(refused)?.len() + bytes.len() as u64 > MAX_BYTES {
+            return Err(refused("journal byte bound exceeded"));
+        }
+        file.write_all(&bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(refused)
+    }
+
+    pub fn append(&mut self, record: Record) -> Result<()> {
+        Self::write(&mut self.file, &record)?;
+        self.records.push(record);
+        Ok(())
+    }
+}
