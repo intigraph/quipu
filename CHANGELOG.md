@@ -7,16 +7,39 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
-### Features
+## [0.19.14] - 2026-12-06
 
-- *(mini)* Preview merges and apply portable decisions (#1488)([9f23f1b](https://github.com/scbrown/quipu/commit/9f23f1bc0e24ba65b4ea8973a06af941e543c511))
+### Added
+
+- *(storage)* Admit complete offline graph sets (#1510)([70b5daf](https://github.com/scbrown/quipu/commit/70b5dafe99bb66e485456b01eb9df61f9e927609))
+- *(attest)* Support per-request gateway grants (#1514)([22719fc](https://github.com/scbrown/quipu/commit/22719fce054e7a0273e86048a4cfe16581247fdc))
+- *(conformance)* Measure SHACL 1.2 validation paths (#1516)([3311d92](https://github.com/scbrown/quipu/commit/3311d92a3cbd4af4adb55f298e511cf0fa9d834e))
+- *(store)* Reconcile retained graph sets during offline reverse (#1511)([bfcfc02](https://github.com/scbrown/quipu/commit/bfcfc02a663aa9807b85d884cc9d9065c566eb55))
+- *(conformance)* Compare SHACL reports and execute node expressions (#1518)([5196d56](https://github.com/scbrown/quipu/commit/5196d56974f2164d5cd1581452f0b5aaa2a0b2cc))
+- *(metrics)* Expose episode writer phase durations (#1525)([43051f5](https://github.com/scbrown/quipu/commit/43051f503d9a8a9005327a1ab4970d5471f60067))
+- *(store)* Offline set cutover with atomic catalog publication (#1512)([f08ce03](https://github.com/scbrown/quipu/commit/f08ce037416891255641fae060c7a912b6235b35))
+
+
 
 ### Fixed
 
-- *(server)* Synchronize pooled readers across freeze and thaw (#1481)([a25f66e](https://github.com/scbrown/quipu/commit/a25f66e6b25749efd44afff52265435b3b2fdb6b))
-- *(attestation)* Prune expired nonces in bounded periodic batches (#1480)([bed4106](https://github.com/scbrown/quipu/commit/bed4106efb4961d9afa2619a1b03b3fb1fe7b84b))
-- *(embedding)* Include type and one-hop location labels (#1483)([5a09f8c](https://github.com/scbrown/quipu/commit/5a09f8ce31fb42dd8b7a45baaabdfd8422a88d68))
-- *(embedding)* Bound text reads across provenance fanout (#1486)([5cd3c4e](https://github.com/scbrown/quipu/commit/5cd3c4e489ad13df423b634e9748acc894c1f2e2))
+- *(mini)* Refuse shape pin drift before merge planning (#1515)([fc0b4db](https://github.com/scbrown/quipu/commit/fc0b4db4020863669b88474dc841f686b833249f))
+- *(shacl)* Pin rudof 0.3.40 and qualify validation compatibility (#1517)([e940d20](https://github.com/scbrown/quipu/commit/e940d208d1455e78bbac163fe03f07f63fa7128b))
+- *(metrics)* Reclaim idle caller slots and identify overflow (#1519)([c51969c](https://github.com/scbrown/quipu/commit/c51969c80ddc30f262b5afbc25af8a56b626a7a5))
+- *(wasm)* Avoid duplicating snapshot images in linear memory (#1522)([b26e04c](https://github.com/scbrown/quipu/commit/b26e04c56c8cc6fd6c1385c502797e60dbfc5918))
+- *(shacl)* Refuse unsupported incremental graph dependencies (#1524)([725e863](https://github.com/scbrown/quipu/commit/725e8639efa6cec58791265b48b618b7f9fc4561))
+- *(mini)* Reject live carried-shape drift during admission (#1526)([0972d8b](https://github.com/scbrown/quipu/commit/0972d8bb638084e1ae5ade275ad5b385428a89b3))
+- *(ci)* Keep SHACL suite outside the Rust cache (#1527)([ace2a0e](https://github.com/scbrown/quipu/commit/ace2a0eae8cffdbb91ba6ea9d943227ed8e5ab4f))
+
+
+
+### Testing
+
+- *(shacl)* Ratchet strict SHACL 1.2 suite passes in CI (#1523)([51c3846](https://github.com/scbrown/quipu/commit/51c38468092ee6695a218022f4c775e0d0728bc9))
+
+### Perf
+
+- *(resolution)* Accelerate short ASCII label matching (#1521)([bfe1770](https://github.com/scbrown/quipu/commit/bfe1770401b5a3c08023c107b9c85e660c7e19af))
 
 ## [0.19.13] - 2026-12-04
 
