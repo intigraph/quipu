@@ -187,7 +187,8 @@ fn complete_set_admits_and_seals_each_member_without_publishing_or_changing_fact
     let l = Lab::new();
     let before = l.ro();
     let tx = before.latest_tx_id().unwrap();
-    let root = digest::current_state_digest(&before, crate::schema::ROOT_GRAPH_IRI).unwrap();
+    let root = format!("{:?}", before.current_facts().unwrap());
+    assert_eq!(before.current_facts().unwrap().len(), 1);
     let seals: Vec<_> = MEMBERS
         .iter()
         .map(|g| digest::current_state_digest(&before, g).unwrap())
@@ -200,10 +201,7 @@ fn complete_set_admits_and_seals_each_member_without_publishing_or_changing_fact
     let after = l.ro();
     assert_eq!(after.latest_tx_id().unwrap(), tx);
     assert_eq!(after.routed_graphs_fenced().unwrap(), MEMBERS);
-    assert_eq!(
-        digest::current_state_digest(&after, crate::schema::ROOT_GRAPH_IRI).unwrap(),
-        root
-    );
+    assert_eq!(format!("{:?}", after.current_facts().unwrap()), root);
     for (i, g) in MEMBERS.iter().enumerate() {
         assert_eq!(
             result["records"][i * 2 + 1]["legacy_current_digest"],
@@ -238,6 +236,26 @@ fn incomplete_extra_foreign_and_duplicate_members_refuse_without_state_changes()
         assert!(!l.journal.exists());
         assert!(l.ro().routed_graphs_fenced().unwrap().is_empty());
         assert_eq!(std::fs::read(&l.legacy).unwrap(), before);
+    }
+}
+
+#[test]
+fn journal_sidecars_refuse_with_noncanonical_database_paths() {
+    let l = Lab::new();
+    let alias = l
+        .dir
+        .path()
+        .join("..")
+        .join(l.dir.path().file_name().unwrap());
+    let legacy = alias.join("legacy.db");
+    let owner = alias.join("owner.db");
+    for name in ["legacy.db-wal", "owner.db-shm", "legacy.db.writer-lease"] {
+        let journal = l.dir.path().join(name);
+        let mut request = l.request();
+        request.legacy = &legacy;
+        request.owner = &owner;
+        request.journal = &journal;
+        assert!(check_journal_path(&request).is_err(), "{name}");
     }
 }
 

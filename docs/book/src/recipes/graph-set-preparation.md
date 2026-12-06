@@ -13,8 +13,8 @@ Preparation is the first of four separate operator phases:
    publish one catalog generation.
 4. Retire the old writer through the witness, retaining its readable data.
 
-Only phase 1 is implemented here. Admission, set-wide cutover, witnessed
-retirement and the reverse sequence require further operator tooling. Do not
+Preparation and witnessed admission are implemented here. Set-wide cutover,
+witnessed retirement and the reverse sequence require further operator tooling. Do not
 publish the planning catalog or use the single-graph reverse/retire verbs to
 complete this set workflow. A route generation is never an ownership epoch.
 
@@ -128,7 +128,8 @@ the selected set in `plan.json`. Missing, extra, foreign or duplicate members
 produce a typed `MembershipMismatch` refusal before credentials or writable
 startup. The selected member chooses one physical set; it never expands a
 prefix. Put the coordinator journal beside the planning catalog, distinct from
-the enrollment journals and inventories:
+the enrollment journals and inventories. Database sidecars are refused even
+when database paths use relative components or directory aliases:
 
 ```sh
 quipu pilot set-admit --db legacy.db --owner-file candidate.db \

@@ -128,11 +128,12 @@ fn check_journal_path(r: &Admit<'_>) -> Result<()> {
         r.legacy_inventory,
         r.owner_inventory,
     ] {
+        let database = [r.legacy, r.owner].contains(&protected);
         let protected = normalized(protected)?;
         if journal == protected {
             return Err(refused("journal aliases a protected input"));
         }
-        if [r.legacy, r.owner].contains(&protected.as_path()) {
+        if database {
             let mut prefix = protected.as_os_str().to_owned();
             prefix.push(".");
             let mut sqlite_prefix = protected.as_os_str().to_owned();
