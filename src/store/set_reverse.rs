@@ -146,84 +146,90 @@ fn run(
             .ok_or_else(|| refused("missing writer lease"))?
             .claim_exclusive()?;
     }
-    let apply = |legacy: &mut Store| -> Result<serde_json::Value> {
-    let mut receipts = Vec::new();
-    // Validate every member before the first mutation, including on resume.
-    for ((graph, facts), cut) in graphs.iter().zip(&owner).zip(&cuts) {
-        legacy.reverse_state_retained(
-            &ReversePlan {
+    let mut apply = |legacy: &mut Store| -> Result<serde_json::Value> {
+        let mut receipts = Vec::new();
+        // Validate every member before the first mutation, including on resume.
+        for ((graph, facts), cut) in graphs.iter().zip(&owner).zip(&cuts) {
+            legacy.reverse_state_retained(
+                &ReversePlan {
+                    graph,
+                    catalog_revision: prepared.catalog_revision,
+                    generation: prepared.route_generation,
+                },
+                facts,
+                Some(cut),
+            )?;
+        }
+        for ((graph, facts), cut) in graphs.iter().zip(&owner).zip(&cuts) {
+            let plan = ReversePlan {
                 graph,
                 catalog_revision: prepared.catalog_revision,
                 generation: prepared.route_generation,
-            },
-            facts,
-            Some(cut),
-        )?;
-    }
-    for ((graph, facts), cut) in graphs.iter().zip(&owner).zip(&cuts) {
-        let plan = ReversePlan {
-            graph,
-            catalog_revision: prepared.catalog_revision,
-            generation: prepared.route_generation,
-        };
-        let at = crate::time::now_iso();
-        let mut state = legacy.reverse_state_retained(&plan, facts, Some(cut))?.0;
-        if req.execute {
-            if !journal.records.iter().any(|r| {
-                r.set_id == set_id && r.member_graph_iri == *graph && r.step == Step::Reconciling
-            }) {
-                journal.append(Record {
-                    set_id: set_id.clone(),
-                    member_graph_iri: (*graph).into(),
-                    step: Step::Reconciling,
-                    legacy_current_digest: cut.clone(),
-                    owner_file_epoch: prepared.destination.log_epoch.clone(),
-                    tx_id: legacy.latest_tx_id()?,
-                    ts: at.clone(),
-                })?;
-                checkpoint()?;
+            };
+            let at = crate::time::now_iso();
+            let mut state = legacy.reverse_state_retained(&plan, facts, Some(cut))?.0;
+            if req.execute {
+                if !journal.records.iter().any(|r| {
+                    r.set_id == set_id
+                        && r.member_graph_iri == *graph
+                        && r.step == Step::Reconciling
+                }) {
+                    journal.append(Record {
+                        set_id: set_id.clone(),
+                        member_graph_iri: (*graph).into(),
+                        step: Step::Reconciling,
+                        legacy_current_digest: cut.clone(),
+                        owner_file_epoch: prepared.destination.log_epoch.clone(),
+                        tx_id: legacy.latest_tx_id()?,
+                        ts: at.clone(),
+                    })?;
+                    checkpoint()?;
+                }
+                while state != ReverseState::Lifted {
+                    state = legacy.reverse_step_retained(&plan, facts, &at, Some(cut))?;
+                    checkpoint()?;
+                }
+                if !journal.records.iter().any(|r| {
+                    r.set_id == set_id && r.member_graph_iri == *graph && r.step == Step::Reversed
+                }) {
+                    journal.append(Record {
+                        set_id: set_id.clone(),
+                        member_graph_iri: (*graph).into(),
+                        step: Step::Reversed,
+                        legacy_current_digest: cut.clone(),
+                        owner_file_epoch: prepared.destination.log_epoch.clone(),
+                        tx_id: legacy.latest_tx_id()?,
+                        ts: at.clone(),
+                    })?;
+                    checkpoint()?;
+                }
             }
-            while state != ReverseState::Lifted {
-                state = legacy.reverse_step_retained(&plan, facts, &at, Some(cut))?;
-                checkpoint()?;
-            }
-            if !journal.records.iter().any(|r| {
-                r.set_id == set_id && r.member_graph_iri == *graph && r.step == Step::Reversed
-            }) {
-                journal.append(Record {
-                    set_id: set_id.clone(),
-                    member_graph_iri: (*graph).into(),
-                    step: Step::Reversed,
-                    legacy_current_digest: cut.clone(),
-                    owner_file_epoch: prepared.destination.log_epoch.clone(),
-                    tx_id: legacy.latest_tx_id()?,
-                    ts: at.clone(),
-                })?;
-                checkpoint()?;
-            }
-        }
-        receipts.push(serde_json::json!({"graph":graph,"state":state.as_str(),
+            receipts.push(serde_json::json!({"graph":graph,"state":state.as_str(),
             "owner_digest":graph_multiset_sha256(graph,facts)}));
-    }
-    if req.execute {
-        for (graph, facts) in graphs.iter().zip(&owner) {
-            if graph_multiset_sha256(graph, &legacy.export_routed_graph(graph)?)
-                != graph_multiset_sha256(graph, facts)
-            {
-                return Err(refused("member equality lost before publication"));
+        }
+        if req.execute {
+            for (graph, facts) in graphs.iter().zip(&owner) {
+                if graph_multiset_sha256(graph, &legacy.export_routed_graph(graph)?)
+                    != graph_multiset_sha256(graph, facts)
+                {
+                    return Err(refused("member equality lost before publication"));
+                }
+            }
+            if bytes != req.next_catalog {
+                catalog::publish(req.catalog, &bytes, req.next_catalog)?;
+                checkpoint()?;
             }
         }
-        if bytes != req.next_catalog {
-            catalog::publish(req.catalog, &bytes, req.next_catalog)?;
-            checkpoint()?;
-        }
-    }
-    Ok(
-        serde_json::json!({"members":receipts,"catalog_published":req.execute,
+        Ok(
+            serde_json::json!({"members":receipts,"catalog_published":req.execute,
         "next_barrier":"separate set-aware witnessed retirement","file_epoch_unchanged":true}),
-    )
+        )
     };
-    if req.execute { legacy.ownership_operation(apply) } else { apply(&mut legacy) }
+    if req.execute {
+        legacy.ownership_operation(apply)
+    } else {
+        apply(&mut legacy)
+    }
 }
 
 #[cfg(test)]
