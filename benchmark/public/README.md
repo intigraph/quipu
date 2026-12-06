@@ -57,7 +57,9 @@ just shacl12 control
 ```
 
 Checkout creates `target/shacl12-suite` once; subsequent measurements reuse the
-clean pinned checkout. Results and EARL are written under `target/` and retained
+clean pinned checkout. CI passes a suite path under the runner's temporary
+directory to both checkout and measurement, keeping it outside the restored
+Rust target cache. Results and EARL are written under `target/` and retained
 as CI artifacts. The measurement skips independent write-path probes because
 this ratchet covers the batch suite actions. The runner uses two workers and a
 30-second per-invocation timeout; timeout outcomes cannot satisfy the baseline.
