@@ -13,10 +13,9 @@ Preparation is the first of four separate operator phases:
    publish one catalog generation.
 4. Retire the old writer through the witness, retaining its readable data.
 
-Preparation and witnessed admission are implemented here. Set-wide cutover,
-witnessed retirement and the reverse sequence require further operator tooling. Do not
-publish the planning catalog or use the single-graph reverse/retire verbs to
-complete this set workflow. A route generation is never an ownership epoch.
+Preparation, witnessed admission and set-wide cutover are implemented here.
+Witnessed retirement and reverse retain their separate operator barriers.
+A route generation is never an ownership epoch.
 
 The routed lab in `docs/probes/seeds-routed-lab/probe.py` creates three fresh,
 independent stores, then adopts and enrolls them. It demonstrates routing; it
@@ -170,6 +169,75 @@ successful receipt means **admitted and fenced**, not migrated or cut over.
 Member catch-up, one-generation catalog publication and witnessed reverse are
 separate lifecycle barriers. Keep writers stopped until those barriers are
 completed by qualified tooling; do not publish the planning catalog manually.
+
+## Cut over an admitted and fenced set
+
+`pilot set-cutover` consumes the completed preparation journal plus the
+admission/fencing coordinator's protected journal. It does not enroll files,
+create admission evidence, lift fences or retire an owner. Both database files
+must already be enrolled and authenticated against their configured witness.
+Stop their writers for the whole operation; execution takes exclusive native
+writer leases and refuses a competing writer. Keep them stopped through catalog
+configuration. The window includes both authenticated opens, member catch-up,
+all equality proofs and catalog publication; rehearse that window on copies.
+
+```sh
+quipu pilot set-cutover --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --journal coordinator.jsonl \
+  --publish-catalog generation.json \
+  --legacy-inventory legacy.inventory --owner-inventory candidate.inventory \
+  --legacy-witness-config legacy.toml --owner-witness-config candidate.toml
+```
+
+The default is authenticated, read-only inspection. Add `--execute` to forward
+and publish. `pilot set-cutover-status` takes the same file/config flags and
+always inspects without writes. It refuses `--execute`. These verbs read no
+environment or server configuration. They contact only the explicitly
+configured ownership witnesses for admission; credentials retain the existing
+protected-file contract and never appear in receipts.
+
+The complete membership and exact planning catalog bytes come from preparation,
+never from a subset flag. Every member must have durable `Admitted` then
+`Fenced` records, the correct owner epoch, a matching legacy fence at the
+catalog revision/generation and the sealed current-state digest. All members
+are checked before the first crossing. An incomplete or changed packet refuses.
+
+Catch-up preserves source claims, exact literal identity and valid times.
+Current prepared claims are closed with normal retractions when replacement
+is needed; assertion history is retained. Each owner's member crossing and its
+member-only change-feed boundary commit together. Legacy retains its current
+facts and a member-only boundary. Neither file's log epoch changes. A cursor
+crossing a member boundary must rebootstrap that member and resume after the
+receipt's restart transaction; ROOT and unrelated graph cursors remain valid.
+
+Each member receives a durable `Forwarded` record only after both boundary
+commits. Only after every member is forwarded and proven equal does one atomic,
+non-replacing rename publish the exact planning catalog as a new immutable
+generation file. `Published` records follow publication. This creates the
+catalog artifact; configuring it and restarting the stopped services is a
+separate operator action. An existing target must contain exactly the same
+catalog bytes. An unrelated target is never overwritten.
+
+Repeat the same command after interruption. A committed boundary proves a
+crossing that outran its coordinator record, so recovery does not duplicate
+imports or boundaries. A catalog published just before interruption is checked
+against whole-set forwarding evidence before completing `Published` records.
+Retain both databases, their SQLite sidecars, preparation evidence, witness
+inventories, coordinator journal and exact catalog bytes.
+
+### Shared coordinator format
+
+Cutover consumes the same protected, append-only JSON Lines journal as
+admission. Its Binding header pins the exact catalog and serialized sealed
+preparation. The set ID is the owner store ID. Each member retains its sealed
+`Fenced` digest through `Forwarded` and `Published`; forwarded transaction IDs
+name owner restart coordinates. Every appended record is fsync'd while the
+journal's exclusive file lock is held. Torn or malformed journals refuse.
+
+The shared versioned digest uses sorted, length-prefixed canonical N-Quads with
+exact native literal identity, valid-from and source annotations. Dictionary
+and transaction IDs do not cross files. Keep the journal directory protected;
+this protocol provides crash durability, not protection against whole-host rollback.
 
 ## Set-aware retirement library preflight
 
