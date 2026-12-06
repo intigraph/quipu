@@ -49,6 +49,11 @@ by itself prove a gate defect. Empty writes, missing verdicts, parser failures,
 unsupported-feature refusals, timeouts and expected SHACL failure tests remain
 unjudged rather than counting as correct rejection.
 
+An empty data document produces no writes in any split mode. Its write verdict
+is therefore unknown, even if whole-graph validation returns `conforms: true`.
+The committed ledgers below are historical measurements from before this empty
+write safeguard; their recorded counts have not been remeasured with it.
+
 Direct `EvalNodeExpr` and `Infer` actions have no execution API in this adapter;
 they are unsupported by the measurement route. This is not a claim that the
 underlying engine lacks these features. Validation tests using node expressions

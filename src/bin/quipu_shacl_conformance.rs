@@ -68,9 +68,9 @@ fn knot(store: &mut quipu::Store, shapes: &str, turtle: &str) -> Value {
     }
 }
 
-/// A split's verdict: null when any write got no SHACL judgement.
+/// A split's verdict: null without at least one actual SHACL judgement.
 fn mode_verdict(writes: &[Value]) -> Value {
-    if writes.iter().any(|w| w["accepted"].is_null()) {
+    if writes.is_empty() || writes.iter().any(|w| w["accepted"].is_null()) {
         Value::Null
     } else {
         json!(writes.iter().all(|w| w["accepted"] == json!(true)))
@@ -311,5 +311,15 @@ mod tests {
         assert_eq!(mode_verdict(&[ok.clone(), rejected.clone()]), json!(false));
         assert!(mode_verdict(&[rejected, unjudged.clone()]).is_null());
         assert!(mode_verdict(&[ok, unjudged]).is_null());
+    }
+
+    #[test]
+    fn an_empty_fixture_does_not_claim_write_gate_conformance() {
+        let result = write_path(SHAPES, "", "https://example.org/empty.ttl", false);
+        assert_eq!(result["batch"]["conforms"], json!(true));
+        for mode in result["modes"].as_object().unwrap().values() {
+            assert_eq!(mode["writes"], json!([]));
+            assert!(mode["conforms"].is_null(), "{mode}");
+        }
     }
 }
