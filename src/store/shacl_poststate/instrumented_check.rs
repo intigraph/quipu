@@ -22,6 +22,15 @@ impl Store {
         let planning = Stopwatch::start();
         let plan = crate::shacl::cached_validator(shapes)?.cardinality_plan()?;
         self.poststate_profile.plan += planning.elapsed();
+        if plan.requires_atomic_graph && !datums.is_empty() {
+            if self.graph_is_new(graph, tx_id)? {
+                return self.check_new_graph_in_batch(shapes, graph);
+            }
+            return Err(Error::CannotVerify(
+                "incremental SHACL targetWhere, node expressions or reifiers require a complete graph; \
+                 submit one complete document to a fresh graph instead".into(),
+            ));
+        }
         if !(plan.has_value_set_constraint || plan.has_value_constraint) || datums.is_empty() {
             return Ok(());
         }
