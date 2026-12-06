@@ -38,6 +38,19 @@ def package(root, binaries, tag, dist):
     return name, archive
 
 
+def verify_download(archive, name):
+    """Verify the published bytes and required executable members after download."""
+    checksum = archive.with_name(archive.name + '.sha256').read_text(encoding='ascii')
+    expected = f'{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n'
+    if checksum != expected:
+        raise ValueError('published archive checksum does not match')
+    with tarfile.open(archive) as source:
+        for binary in ('quipu.exe', 'quipu-server.exe', 'qp.exe'):
+            member = source.getmember(f'{name}/{binary}')
+            if not member.isfile() or member.size == 0:
+                raise ValueError(f'published archive lacks executable: {binary}')
+
+
 def smoke(archive, name):
     with tempfile.TemporaryDirectory(prefix='quipu-windows-') as temporary:
         root = Path(temporary)
@@ -140,7 +153,13 @@ def require_lease_refusal(result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tag', required=True)
+    parser.add_argument('--verify-download', type=Path)
     args = parser.parse_args()
+    if args.verify_download:
+        name = f'quipu-{args.tag}-{TARGET}'
+        verify_download(args.verify_download / f'{name}.tar.gz', name)
+        print('Published Windows archive checksum and executable members verified')
+        return
     root = Path(__file__).resolve().parents[2]
     name, archive = package(root, root / 'target' / TARGET / 'release', args.tag, root / 'dist')
     smoke(archive, name)
