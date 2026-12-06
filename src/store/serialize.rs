@@ -126,7 +126,7 @@ mod tests {
             .unwrap();
         assert_eq!(count_facts(&reopened), want);
         assert_eq!(
-            store.with_serialized_db(|bytes| bytes.len()).unwrap(),
+            store.with_serialized_db(<[u8]>::len).unwrap(),
             store.serialize_db().unwrap().len()
         );
         assert_eq!(count_facts(&store), want);
