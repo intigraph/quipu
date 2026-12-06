@@ -145,8 +145,8 @@ fn run(
             .as_ref()
             .ok_or_else(|| refused("missing writer lease"))?
             .claim_exclusive()?;
-
     }
+    let apply = |legacy: &mut Store| -> Result<serde_json::Value> {
     let mut receipts = Vec::new();
     // Validate every member before the first mutation, including on resume.
     for ((graph, facts), cut) in graphs.iter().zip(&owner).zip(&cuts) {
@@ -222,6 +222,8 @@ fn run(
         serde_json::json!({"members":receipts,"catalog_published":req.execute,
         "next_barrier":"separate set-aware witnessed retirement","file_epoch_unchanged":true}),
     )
+    };
+    if req.execute { legacy.ownership_operation(apply) } else { apply(&mut legacy) }
 }
 
 #[cfg(test)]

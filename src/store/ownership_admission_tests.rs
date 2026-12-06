@@ -620,3 +620,18 @@ fn enrolled_handle_takes_the_native_writer_lease() {
 
 #[path = "ownership_admission_owner_tests.rs"]
 mod graph_owner_startup;
+
+#[cfg(all(unix, feature = "ownership-witness-s3"))]
+#[test]
+fn reverse_offline_enrolled_startup_retains_authenticated_commit_scope() {
+    let f = Fixture::new();
+    let mut store = Store::open_enrolled_offline(f.db.to_str().unwrap(), &f.config()).unwrap();
+    store.ownership_operation(|s| write(s, "offline-reverse")).unwrap();
+    let other = Connection::open(&f.db).unwrap();
+    other.busy_timeout(std::time::Duration::ZERO).unwrap();
+    assert!(other.query_row("SELECT count(*) FROM facts", [], |r| r.get::<_, i64>(0)).is_err());
+    drop(other);
+    drop(store);
+    let mut reopened = Store::open_enrolled_offline(f.db.to_str().unwrap(), &f.config()).unwrap();
+    reopened.ownership_operation(|s| write(s, "resumed-reverse")).unwrap();
+}

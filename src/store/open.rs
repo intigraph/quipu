@@ -275,7 +275,7 @@ impl Store {
         Self::open_enrolled_mode(path, config, false)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
     pub(crate) fn open_enrolled_offline(
         path: &str,
         config: &super::ownership_admission::EnrolledStartup<'_>,
