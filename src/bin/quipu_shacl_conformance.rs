@@ -13,6 +13,8 @@ use oxrdf::Triple;
 use oxrdfio::{RdfFormat, RdfParser};
 use serde_json::{Value, json};
 
+#[path = "shacl_conformance/expression.rs"]
+mod expression;
 #[path = "shacl_conformance/rdf.rs"]
 mod rdf;
 
@@ -158,7 +160,8 @@ fn write_path(shapes: &str, data: &str, base: &str, atomic_document: bool) -> Va
 fn main() {
     let mut args = env::args().skip(1);
     let (mut shapes, mut data, mut base, mut write, mut atomic) = (None, None, None, false, false);
-    let (mut inspect, mut shapes_base) = (None, None);
+    let (mut inspect, mut shapes_base, mut expression_case) = (None, None, None);
+    let mut full_report = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--shapes" => shapes = args.next(),
@@ -166,10 +169,22 @@ fn main() {
             "--base" => base = args.next(),
             "--shapes-base" => shapes_base = args.next(),
             "--inspect" => inspect = args.next(),
+            "--eval-node-expr" => expression_case = args.next(),
+            "--report-rdf" => full_report = true,
             "--write-path" => write = true,
             "--atomic-document" => atomic = true,
             _ => fail(format!("unknown argument: {arg}")),
         }
+    }
+    if let Some(entry) = expression_case {
+        let path = data.unwrap_or_else(|| fail("--eval-node-expr requires --data"));
+        let text = fs::read_to_string(&path).unwrap_or_else(|e| fail(e));
+        let base = base.unwrap_or_else(|| format!("file://{path}"));
+        match expression::evaluate(&text, &base, &entry) {
+            Ok(value) => println!("{value}"),
+            Err(error) => fail(error),
+        }
+        return;
     }
     if let Some(path) = inspect {
         let text = fs::read_to_string(&path).unwrap_or_else(|e| fail(format!("read: {e}")));
@@ -202,6 +217,13 @@ fn main() {
     };
     if write {
         println!("{}", write_path(&shapes, &data, &base, atomic));
+        return;
+    }
+    if full_report {
+        let report = quipu::Validator::from_turtle(&shapes)
+            .and_then(|v| v.validate_report_turtle(data.as_bytes()))
+            .unwrap_or_else(|e| fail(e));
+        println!("{}", rdf::inspect(&report, &base));
         return;
     }
     match quipu::validate_shapes(&shapes, &data) {

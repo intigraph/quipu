@@ -53,16 +53,21 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(h.verdict("false", False)["status"], "error")
         self.assertEqual(h.verdict(False, False)["status"], "passed")
 
-    def test_node_expression_is_untested_without_execution_api(self):
-        with patch.object(h, "invoke") as invoke:
-            row = h.measure({"id": "urn:test", "action": "EvalNodeExpr"}, Path("adapter"), 1)
-        invoke.assert_not_called()
-        self.assertEqual(row["batch"]["status"], "unsupported")
+    def test_node_expression_uses_engine_result_and_earl_passes_only_compared_terms(self):
+        case = {"id": "urn:test", "entry": "urn:test", "action": "EvalNodeExpr",
+                "fixture_path": Path("/tmp/fixture"), "expected_nodes": [iri("urn:node")],
+                "ignore_order": False}
+        with patch.object(h, "invoke", return_value=({"nodes": [iri("urn:node")]}, "")) as invoke:
+            row = h.measure(case, Path("adapter"), 1)
+        self.assertIn("--eval-node-expr", invoke.call_args.args)
+        self.assertEqual(row["batch"]["status"], "passed")
+        self.assertIn("earl:passed", h.earl([row], "urn:subject", "revision"))
+        self.assertEqual(row["write"]["status"], "unsupported")
 
     def test_divergence_is_recorded_even_when_batch_is_wrong(self):
         case = {"id": "urn:test", "action": "Validate", "expected": False,
-                "data": Path("/tmp/data"), "shapes": Path("/tmp/shapes")}
-        with patch.object(h, "invoke", side_effect=[({"conforms": True}, ""),
+                "data": Path("/tmp/data"), "shapes": Path("/tmp/shapes"), "expected_report": []}
+        with patch.object(h, "invoke", side_effect=[({"conforms": True}, ""), ({"triples": []}, ""),
                           ({"modes": {mode: {"conforms": False, "writes": []}
                                       for mode in h.MODES}}, "")]):
             row = h.measure(case, Path("adapter"), 1)
@@ -75,7 +80,7 @@ class HarnessTests(unittest.TestCase):
 
     def test_normal_report_does_not_satisfy_expected_failure(self):
         case = {"id": "urn:test", "action": "Validate", "expected": "failure",
-                "data": Path("/tmp/data"), "shapes": Path("/tmp/shapes")}
+                "data": Path("/tmp/data"), "shapes": Path("/tmp/shapes"), "expected_report": []}
         with patch.object(h, "invoke", side_effect=[({"conforms": True}, ""),
                           (None, "unavailable")]):
             row = h.measure(case, Path("adapter"), 1)

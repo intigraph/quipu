@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""Measure SHACL 1.2 validation verdicts on whole graphs and real writes.
-
-EARL is deliberately conservative: matching sh:conforms alone does not prove
-the expected validation report, so matches are cantTell, never earl:passed.
-The JSON ledger reports verdict agreement separately from full conformance.
-"""
+"""Measure SHACL 1.2 reports, expression results and real write verdicts."""
 from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from shacl12_compare import compare_nodes, compare_reports, report_graph, needs_fixture_identity
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -108,8 +104,18 @@ def discover(root, adapter):
                                  if t["value"].startswith(SHT)), "unknown")
                     relative = path.relative_to(root)
                     category = "/".join(relative.parts[:2]) if len(relative.parts) > 2 else relative.parts[0]
-                    case = {"id": identifier, "fixture": str(relative),
+                    case = {"id": identifier, "entry": entry["value"], "fixture_path": path, "fixture": str(relative),
                             "category": category, "action": kind}
+                    if kind == "EvalNodeExpr":
+                        result = graph.objects(entry, MF + "result")
+                        if result and (key(result[0]) == ("iri", SHT + "Failure") or
+                                       result[0].get("value") == "failure"):
+                            case["expected_failure"] = True
+                            case["expected_nodes"] = []
+                        else:
+                            case["expected_nodes"] = list(graph.items(result[0])) if result else []
+                        case["ignore_order"] = any(v["value"] in ("true", "1")
+                            for v in graph.objects(action, SHT + "ignoreOrder"))
                     if kind == "Validate":
                         result = graph.one(entry, MF + "result")
                         if (result["kind"] == "literal" and result["value"] == "failure"
@@ -123,6 +129,7 @@ def discover(root, adapter):
                             if conforms["kind"] != "literal" or conforms["value"] not in ("true", "false", "1", "0"):
                                 raise ValueError(f"invalid sh:conforms: {identifier}")
                             case["expected"] = conforms["value"] in ("true", "1")
+                            case["expected_report"] = report_graph(graph.rows, result, SH)
                         for name in ("data", "shapes"):
                             case[name] = local_path(graph.one(action, SHT + name + "Graph")["value"], root)
                     cases[identifier] = case
@@ -139,8 +146,26 @@ def verdict(actual, expected, error=""):
     return {"status": "passed" if actual is expected else "failed", "conforms": actual}
 
 
-def measure(case, adapter, timeout):
-    row = {k: v for k, v in case.items() if k not in ("data", "shapes")}
+def measure(case, adapter, timeout, batch_only=False):
+    row = {k: v for k, v in case.items() if k not in ("data", "shapes", "fixture_path", "entry", "expected_report", "expected_nodes")}
+    if case["action"] == "EvalNodeExpr":
+        fixture = case["fixture_path"]
+        actual, error = invoke(adapter, "--eval-node-expr", case["entry"],
+                               "--data", fixture, "--base", fixture.as_uri(), timeout=timeout)
+        if case.get("expected_failure"):
+            row["batch"] = {"status": "error" if error else "failed",
+                            "reason": error or "expected SHACL failure, got expression nodes"}
+        elif error or not isinstance((actual or {}).get("nodes"), list):
+            row["batch"] = {"status": "error", "reason": error or "missing expression nodes"}
+        elif any(node["kind"] in ("blank", "triple") for node in case["expected_nodes"] + actual["nodes"]):
+            row["batch"] = {"status": "error", "reason": "expression output needs fixture-scoped blank/triple identity comparison"}
+        else:
+            passed = compare_nodes(case["expected_nodes"], actual["nodes"], case["ignore_order"])
+            row["batch"] = {"status": "passed" if passed else "failed", "comparison": "nodes",
+                            "nodes": actual["nodes"]}
+        row["write"] = {"status": "unsupported", "reason": "direct expression action has no write verdict"}
+        row["modes"] = {}
+        return row
     if case["action"] != "Validate":
         row["batch"] = row["write"] = {"status": "unsupported", "reason":
             f"Quipu adapter has no {case['action']} execution API"}
@@ -150,11 +175,27 @@ def measure(case, adapter, timeout):
             "--base", case["data"].as_uri(), "--shapes-base", case["shapes"].as_uri()]
     batch, error = invoke(adapter, *args, timeout=timeout)
     row["batch"] = verdict((batch or {}).get("conforms"), case["expected"], error)
+    if not error and case["expected"] != "failure":
+        report, report_error = invoke(adapter, *args, "--report-rdf", timeout=timeout)
+        if report_error or not isinstance((report or {}).get("triples"), list):
+            row["batch"] = {"status": "error", "reason": report_error or "missing RDF report"}
+        else:
+            if needs_fixture_identity(case["expected_report"], SH) or needs_fixture_identity(
+                    [(s, {"kind": "iri", "value": p}, o) for s, p, o in report["triples"]], SH):
+                row["batch"] = {"status": "error", "reason": "report references need fixture-scoped blank/triple identity comparison"}
+            else:
+                passed = compare_reports(case["expected_report"], report["triples"], SH)
+                row["batch"] = {"status": "passed" if passed else "failed", "comparison": "report",
+                                "conforms": batch.get("conforms")}
     # Expected failure is not satisfied by an arbitrary panic, parse error,
     # unsupported feature refusal or timeout. Preserve it as unjudged.
     if case["expected"] == "failure":
         row["batch"] = {"status": "error" if error else "failed",
                         "reason": error or "expected SHACL failure, got a report"}
+    if batch_only:
+        row["write"] = {"status": "unsupported", "reason": "write measurement disabled"}
+        row["modes"] = {}
+        return row
     write, error = invoke(adapter, *args, "--write-path", timeout=timeout)
     if error:
         row["write"] = {"status": "error", "reason": error}
@@ -180,7 +221,7 @@ def measure(case, adapter, timeout):
 
 
 def earl(rows, subject, revision):
-    """Draft verdict-only EARL; never claim complete SHACL report conformance."""
+    """Promote only executed, completely compared results to earl:passed."""
     lines = ['@prefix earl: <http://www.w3.org/ns/earl#> .',
              '@prefix doap: <http://usefulinc.com/ns/doap#> .',
              '@prefix dct: <http://purl.org/dc/terms/> .',
@@ -192,10 +233,9 @@ def earl(rows, subject, revision):
     for row in rows:
         for path in ("batch", "write"):
             status = row[path]["status"]
-            outcome = {"passed": "cantTell", "failed": "failed", "error": "cantTell",
+            outcome = {"passed": "passed" if row[path].get("comparison") in ("nodes", "report") else "cantTell", "failed": "failed", "error": "cantTell",
                        "unsupported": "untested"}[status]
-            info = (f"{path}: {status}. sh:conforms verdict only; validation report terms, "
-                    "node-expression results and inferred triples are not compared.")
+            info = f"{path}: {status}. Comparison: {row[path].get('comparison', 'boolean verdict only or unjudged')}."
             lines += [f'[] a earl:Assertion ; earl:assertedBy <urn:quipu:shacl12:harness> ;',
                       f'  earl:subject <{subject}:{path}> ; earl:test <{row["id"]}> ;',
                       '  earl:mode earl:automatic ; earl:result [ a earl:TestResult ;',
@@ -222,6 +262,7 @@ def main():
     parser.add_argument("--earl", required=True, type=Path)
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--batch-only", action="store_true", help="skip the independent write probes")
     args = parser.parse_args()
     root, adapter = args.suite.resolve(), args.adapter.resolve()
     checkout = root
@@ -240,11 +281,11 @@ def main():
     if args.jobs < 1 or args.jobs > 8:
         parser.error("--jobs must be between 1 and 8")
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        rows = list(pool.map(lambda case: measure(case, adapter, args.timeout), cases))
-    report = {"schema": "quipu-shacl12-verdicts/v1", "suite_revision": args.suite_revision,
+        rows = list(pool.map(lambda case: measure(case, adapter, args.timeout, args.batch_only), cases))
+    report = {"schema": "quipu-shacl12-results/v2", "suite_revision": args.suite_revision,
               "revision": args.revision, "adapter_sha256": hashlib.sha256(adapter.read_bytes()).hexdigest(),
               "timeout_seconds": args.timeout, "jobs": args.jobs,
-              "scope": "sh:conforms only; passed is verdict agreement, not full report conformance",
+              "scope": "batch: strict complete RDF reports and ordered expression terms; write: boolean verdict only; inference unsupported",
               "cases": len(cases), "summary": summary(rows), "results": rows}
     encoded = json.dumps(report, indent=2).replace(root.as_uri() + "/", SUITE_BASE)
     encoded = encoded.replace(str(root), "$SUITE").replace(str(Path.cwd()), "$REPO")

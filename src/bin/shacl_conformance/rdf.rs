@@ -3,7 +3,7 @@
 use oxrdf::{NamedOrBlankNode, Term};
 use serde_json::{Value, json};
 
-fn term(term: &Term) -> Value {
+pub(super) fn term(term: &Term) -> Value {
     match term {
         Term::NamedNode(node) => json!({"kind": "iri", "value": node.as_str()}),
         Term::BlankNode(node) => json!({"kind": "blank", "value": node.as_str()}),
@@ -12,7 +12,13 @@ fn term(term: &Term) -> Value {
             "datatype": literal.datatype().as_str(), "language": literal.language(),
             "display": literal.to_string(),
         }),
-        _ => json!({"kind": "triple", "value": term.to_string()}),
+        Term::Triple(triple) => {
+            let subject: Term = triple.subject.clone().into();
+            json!({"kind": "triple", "value": term.to_string(),
+                "subject": self::term(&subject),
+                "predicate": self::term(&Term::NamedNode(triple.predicate.clone())),
+                "object": self::term(&triple.object)})
+        }
     }
 }
 
@@ -50,6 +56,25 @@ mod tests {
         assert_eq!(
             out["triples"][0][2]["datatype"],
             "http://www.w3.org/2001/XMLSchema#integer"
+        );
+    }
+
+    #[test]
+    fn complete_report_preserves_typed_values() {
+        let shapes = "@prefix sh: <http://www.w3.org/ns/shacl#> . <urn:S> a sh:NodeShape ; sh:targetNode <urn:n> ; sh:property [ sh:path <urn:p> ; sh:maxInclusive 1 ] .";
+        let validator = quipu::Validator::from_turtle(shapes).unwrap();
+        let report = validator
+            .validate_report_turtle(b"<urn:n> <urn:p> 42 .")
+            .unwrap();
+        let graph = inspect(&report, "https://example.org/test");
+        assert!(
+            graph["triples"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row[1] == "http://www.w3.org/ns/shacl#value"
+                    && row[2]["value"] == "42"
+                    && row[2]["datatype"] == "http://www.w3.org/2001/XMLSchema#integer")
         );
     }
 
