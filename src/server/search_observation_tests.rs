@@ -118,3 +118,39 @@ async fn refused_and_malformed_requests_never_become_zeros() {
         Summary::unavailable(Outcome::Error)
     );
 }
+
+#[tokio::test]
+async fn http_search_records_final_json_serialization_and_retrieval_phases() {
+    let counts = || {
+        let text = quipu::metrics::metrics().render_with_graph_counts(None, None);
+        ["vector", "ranking", "hydration", "serialization"].map(|phase| {
+            let prefix = format!("quipu_search_phase_seconds_count{{phase=\"{phase}\"}} ");
+            text.lines()
+                .find_map(|line| line.strip_prefix(&prefix))
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+        })
+    };
+    let before = counts();
+    let request = Request::builder()
+        .method("POST")
+        .uri("/search")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({"query":"memory scheduler allocation","embedding":[1.0,0.0]}).to_string(),
+        ))
+        .unwrap();
+    let response = app().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "application/json");
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["count"], 1);
+    assert_eq!(body["results"][0]["similarity"], 1.0);
+    for (before, after) in before.into_iter().zip(counts()) {
+        assert!(after > before);
+    }
+}

@@ -57,8 +57,8 @@ async fn structured_http_defaultoff_and_pooled_candidate_positive_zero_controls(
     let before = on.read().latest_tx_id().unwrap();
     let positive = super::super::tools::search(State(on.clone()), axum::Json(input.clone()))
         .await
-        .unwrap()
-        .0;
+        .unwrap();
+    let positive = body_json(positive).await;
     assert_eq!(positive["count"], 1);
     assert!(positive.get("ignored_fields").is_none());
     assert_eq!(positive["structured"]["complete"], true);
@@ -66,9 +66,17 @@ async fn structured_http_defaultoff_and_pooled_candidate_positive_zero_controls(
     zero["structured_query"] = json!("<https://example.org/status>:missing");
     let zero = super::super::tools::search(State(on.clone()), axum::Json(zero))
         .await
-        .unwrap()
-        .0;
+        .unwrap();
+    let zero = body_json(zero).await;
     assert_eq!(zero["count"], 0);
     assert!(zero.get("ignored_fields").is_none());
     assert_eq!(on.read().latest_tx_id().unwrap(), before);
+}
+
+async fn body_json(response: axum::response::Response) -> serde_json::Value {
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
 }
