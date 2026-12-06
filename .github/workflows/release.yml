@@ -766,6 +766,19 @@ jobs:
           gh release upload "$TAG" \
             "dist/${NAME}.tar.gz" "dist/${NAME}.tar.gz.sha256" --clobber
 
+      - name: Read back published Windows binaries and checksum
+        if: runner.os == 'Windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          NAME: ${{ steps.package.outputs.name }}
+        run: |
+          set -euo pipefail
+          DOWNLOAD="$(mktemp -d)"
+          gh release download "$TAG" --dir "$DOWNLOAD" \
+            --pattern "${NAME}.tar.gz" --pattern "${NAME}.tar.gz.sha256"
+          python scripts/ci/windows-release.py --tag "$TAG" --verify-download "$DOWNLOAD"
+
       # The trusted repository share is checked by its own job below
       # (repository-share), so a missing share cannot fail this job.
       - name: Record deferred repository share publication
