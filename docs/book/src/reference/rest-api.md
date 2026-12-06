@@ -2596,6 +2596,41 @@ background task scans the live root graph at startup and again five minutes
 after each refresh completes. Scrapes neither acquire database connections nor
 trigger scans. WAL size still comes from a current filesystem metadata read.
 
+Search phase costs are exported as `quipu_search_phase_seconds{phase}` with
+exactly six labels: `embedding`, `vector`, `keyword`, `ranking`, `hydration`,
+and `serialization`. Each HTTP `/search` accumulates one observation per phase
+that ran, including early errors. Repeated work and parallel shard work are
+summed within the request; these are work durations, not an additive wall-clock
+breakdown. Samples appear when all owned work finishes, including shard workers
+that outlive a timeout. Skipped phases have no sample; zero-count series are
+exported from startup. Library/CLI calls and other HTTP endpoints are excluded.
+
+The boundaries are provider embedding; vector lookup with candidate filtering
+and vector metadata; full-text lookup with lexical filtering; deduplication,
+content ranking and fusion; surviving-hit graph reads and result construction;
+and final HTTP JSON encoding. Scope preparation, reader acquisition, admission
+wait and network transmission are outside these six phases. Retrieval backends
+may hydrate their own candidate metadata inside lookup; the `hydration` phase
+covers the subsequent result-building graph reads. No query, entity, graph,
+client or request identifier becomes a label.
+
+Use a one-hour window at low traffic. Compare total phase work first to identify
+the dominant cost, then inspect its per-request p95:
+
+```promql
+sum by (phase) (increase(quipu_search_phase_seconds_sum[1h]))
+
+histogram_quantile(0.95,
+  sum by (phase, le) (rate(quipu_search_phase_seconds_bucket[1h])))
+```
+
+The existing endpoint histogram remains the end-to-end latency measure:
+
+```promql
+histogram_quantile(0.95,
+  sum by (le) (rate(quipu_http_request_duration_seconds_bucket{endpoint="/search"}[1h])))
+```
+
 Resolution label-cache counters distinguish full scans from snapshot reuse:
 
 - `quipu_resolution_label_index_total{outcome}`: `hit`, `catch_up`,
