@@ -134,7 +134,8 @@ impl Lab {
 fn set_reverse_resumes_after_every_durable_checkpoint_and_publication() {
     for crash in 1..=16 {
         let l = Lab::new();
-        assert!(l.run(true, Some(crash)).is_err(), "checkpoint {crash}");
+        let error = l.run(true, Some(crash)).unwrap_err();
+        assert!(error.to_string().contains("injected coordinator interruption"), "checkpoint {crash}: {error}");
         l.run(true, None).unwrap();
         let db = l.dir.path().join("legacy.db");
         let store = Store::open_read_only(db.to_str().unwrap()).unwrap();

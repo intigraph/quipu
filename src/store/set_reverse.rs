@@ -43,7 +43,7 @@ pub fn reverse_graph_set(
                 profile: &config.profile,
                 witness: ObjectWitness::attach(prepared.source.store_id.clone(), &backend),
             };
-            Store::open_enrolled(
+            Store::open_enrolled_offline(
                 path,
                 &super::ownership_admission::EnrolledStartup {
                     inventory: &config.inventory,
@@ -145,11 +145,7 @@ fn run(
             .as_ref()
             .ok_or_else(|| refused("missing writer lease"))?
             .claim_exclusive()?;
-        legacy.conn.busy_timeout(std::time::Duration::ZERO)?;
-        legacy
-            .conn
-            .execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;")
-            .map_err(|_| refused("legacy file is in use; stop all participants"))?;
+
     }
     let mut receipts = Vec::new();
     // Validate every member before the first mutation, including on resume.

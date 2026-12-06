@@ -272,9 +272,31 @@ impl Store {
         path: &str,
         config: &super::ownership_admission::EnrolledStartup<'_>,
     ) -> Result<Self> {
+        Self::open_enrolled_mode(path, config, false)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn open_enrolled_offline(
+        path: &str,
+        config: &super::ownership_admission::EnrolledStartup<'_>,
+    ) -> Result<Self> {
+        Self::open_enrolled_mode(path, config, true)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_enrolled_mode(
+        path: &str,
+        config: &super::ownership_admission::EnrolledStartup<'_>,
+        offline: bool,
+    ) -> Result<Self> {
         let admission = super::ownership_admission::admit(std::path::Path::new(path), config)?;
         let conn = Connection::open(admission.database_path())?;
         admission.same_file_as_admitted()?;
+        if offline {
+            // WAL exclusivity must precede this connection's first access.
+            conn.busy_timeout(std::time::Duration::ZERO)?;
+            conn.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;")?;
+        }
         let store = Self::init_after_admission_checks(conn, &[], None)?;
         let fence = store.ownership_fence.clone().ok_or_else(|| {
             crate::error::Error::PolicyDenied(
