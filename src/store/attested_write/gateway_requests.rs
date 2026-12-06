@@ -17,7 +17,7 @@ fn second_request(
         let value = match e.o.as_ref().unwrap() {
             TypedValue::Int(i) => Value::Int(*i),
             TypedValue::Str(s) => Value::Str(s.clone()),
-            _ => unreachable!(),
+            TypedValue::Iri(_) => unreachable!(),
         };
         set(store, &e.graph, &e.s, &e.p, None, value);
     }
