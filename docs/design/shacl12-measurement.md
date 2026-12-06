@@ -71,8 +71,8 @@ useful gap evidence but cannot replace those checks.
 The baseline is source revision `4a5574d8d1669fabf32a87eb592718995deaf245`
 with the adapter instrumentation above. The comparison uses upstream tag 0.3.40
 at `c39aceb8d84c1c459d15f1865370dfea96fcebfb`. Separate executable copies were
-used for both runs. The [baseline ledger](../../benchmark/public/results/shacl12-rudof-0.3.36.json)
-and [comparison ledger](../../benchmark/public/results/shacl12-rudof-0.3.40.json)
+used for both runs. The [baseline ledger](../../benchmark/public/shacl12-results/shacl12-rudof-0.3.36.json)
+and [comparison ledger](../../benchmark/public/shacl12-results/shacl12-rudof-0.3.40.json)
 retain every test identity, verdict, unjudged case and split disagreement.
 Repetitive per-write diagnostics are omitted from the committed snapshots.
 
