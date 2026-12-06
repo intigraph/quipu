@@ -41,14 +41,21 @@ fn allocation(out: &mut std::fs::File, material: &Material, root: &Path) {
     for on in [false, true] {
         let _armed = on.then(|| Armed::new(observer.clone()));
         for sample in 0..1000 {
+            let owned = datums.to_vec();
+            let original = owned.as_ptr();
+            let mut prepared = Prepared::new();
             // External Linux/glibc profiler arms only this test thread at the
             // marker open. Marker I/O is outside the isolated copy timer.
             std::fs::File::create(&start_marker).unwrap();
             let start = Instant::now();
-            let pending = capture(&receipt, datums);
+            let (input, pending) = capture(&receipt, owned, &mut prepared);
             let ns = start.elapsed().as_nanos();
             std::fs::File::create(&stop_marker).unwrap();
             assert_eq!(pending.is_some(), on);
+            assert_eq!(input.as_ref().as_ptr(), original);
+            if let Some(pending) = &pending {
+                assert_eq!(pending.0.incoming().as_ptr(), original);
+            }
             emit(
                 out,
                 &json!({"kind":"allocation_copy", "on":on,"sample":sample,

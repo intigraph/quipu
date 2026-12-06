@@ -160,6 +160,12 @@ String allocations and the duplicate vector are eliminated. The preparatory
 holder is not credited as being outside that outer guard unless its caller
 placement proves it.
 
+The expanded allocation control prepares its owned input and holder before the
+profiler start marker. Its isolated window measures the capture handoff and
+checks that both the pipeline input and pending capture retain the original
+buffer. The historical `allocation_copy` and `copy_ns` output keys remain for
+report compatibility; they now describe this handoff rather than a deep copy.
+
 At 1000 maximum captured observations this eliminates about 60.646 MB of
 String-content duplication and 77,000 net allocation requests. These are
 source-derived work estimates, not measured allocator counts or a throughput
