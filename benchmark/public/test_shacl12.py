@@ -73,6 +73,15 @@ class HarnessTests(unittest.TestCase):
         with patch.object(h.subprocess, "run", side_effect=subprocess.TimeoutExpired("adapter", 1)):
             self.assertEqual(h.invoke(Path("adapter")), (None, "timeout"))
 
+    def test_normal_report_does_not_satisfy_expected_failure(self):
+        case = {"id": "urn:test", "action": "Validate", "expected": "failure",
+                "data": Path("/tmp/data"), "shapes": Path("/tmp/shapes")}
+        with patch.object(h, "invoke", side_effect=[({"conforms": True}, ""),
+                          (None, "unavailable")]):
+            row = h.measure(case, Path("adapter"), 1)
+        self.assertEqual(row["batch"]["status"], "failed")
+        self.assertEqual(row["write"]["status"], "error")
+
     def test_earl_does_not_promote_boolean_matches_to_full_conformance(self):
         row = {"id": "https://example.org/test", "batch": {"status": "passed"},
                "write": {"status": "unsupported"}}

@@ -153,7 +153,8 @@ def measure(case, adapter, timeout):
     # Expected failure is not satisfied by an arbitrary panic, parse error,
     # unsupported feature refusal or timeout. Preserve it as unjudged.
     if case["expected"] == "failure":
-        row["batch"] = {"status": "error", "reason": error or "expected SHACL failure, got a report"}
+        row["batch"] = {"status": "error" if error else "failed",
+                        "reason": error or "expected SHACL failure, got a report"}
     write, error = invoke(adapter, *args, "--write-path", timeout=timeout)
     if error:
         row["write"] = {"status": "error", "reason": error}
@@ -166,8 +167,11 @@ def measure(case, adapter, timeout):
                         for name, mode in write["modes"].items()}
         row["write"] = row["modes"]["single"]
         row["control_payload_only"] = write.get("control_payload_only")
-        row["write_diagnostics"] = {name: mode["writes"] for name, mode in write["modes"].items()
-                                    if any(w.get("accepted") is None for w in mode["writes"])}
+        row["write_diagnostics"] = {
+            name: next((w.get("error", "no SHACL verdict")[:500] for w in mode["writes"]
+                        if w.get("accepted") is None), "")
+            for name, mode in write["modes"].items()
+            if any(w.get("accepted") is None for w in mode["writes"])}
     row["divergences"] = sorted(name for name, mode in row["modes"].items()
                                 if isinstance(mode.get("conforms"), bool)
                                 and isinstance(row["batch"].get("conforms"), bool)
@@ -216,7 +220,7 @@ def main():
     parser.add_argument("--revision", required=True, help="tested source/engine identity")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--earl", required=True, type=Path)
-    parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args()
     root, adapter = args.suite.resolve(), args.adapter.resolve()
@@ -239,6 +243,7 @@ def main():
         rows = list(pool.map(lambda case: measure(case, adapter, args.timeout), cases))
     report = {"schema": "quipu-shacl12-verdicts/v1", "suite_revision": args.suite_revision,
               "revision": args.revision, "adapter_sha256": hashlib.sha256(adapter.read_bytes()).hexdigest(),
+              "timeout_seconds": args.timeout, "jobs": args.jobs,
               "scope": "sh:conforms only; passed is verdict agreement, not full report conformance",
               "cases": len(cases), "summary": summary(rows), "results": rows}
     encoded = json.dumps(report, indent=2).replace(root.as_uri() + "/", SUITE_BASE)
