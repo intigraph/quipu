@@ -5,6 +5,13 @@ pub mod capture_contention;
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// Offline set admission refused before proceeding to another durable edge.
+    #[cfg(unix)]
+    #[error("graph-set admission {reason}: {detail}")]
+    GraphSetAdmission {
+        reason: crate::store::set_admission::Refusal,
+        detail: String,
+    },
     /// Set retirement failed before any witness transition.
     #[error("graph-set retirement {reason}: {detail}")]
     GraphSetRetirement {

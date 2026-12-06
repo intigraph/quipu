@@ -44,6 +44,9 @@ mod routed_slice;
 pub use routed_slice::{SliceFact, slice_multiset};
 /// Fenced reverse reconciliation of a routed graph back to legacy (pilot).
 mod routed_reverse;
+/// Offline authenticated graph-set admission and recovery evidence.
+#[cfg(unix)]
+pub mod set_admission;
 /// Offline, pre-enrollment graph-set preparation; never publishes a route.
 #[cfg(unix)]
 pub mod set_prepare;
@@ -208,11 +211,8 @@ use std::sync::Arc;
 
 /// The core fact log store backed by `SQLite`.
 pub struct Store {
-    /// One admission pin and nonblocking check latch for this writer. Replacing
-    /// SQLite's single commit callback must never create a fresh admission.
-    /// Drop this reference before `conn`: its callback then owns the last
-    /// reader reference and releases it before the writer closes, preserving
-    /// SQLite's last-writer WAL/SHM cleanup.
+    /// Native commit pin; replacing SQLite's callback grants no admission.
+    /// Drop before `conn` so its callback releases the last reader before writer WAL/SHM cleanup.
     ownership_fence: Option<Arc<ownership_fence::CommitFence>>,
     pub(crate) conn: Connection,
     // Release the writer connection before its native lifetime admission lease.

@@ -13,8 +13,9 @@ Preparation is the first of four separate operator phases:
    publish one catalog generation.
 4. Retire the old writer through the witness, retaining its readable data.
 
-Only phase 1 is implemented here. Admission, set-wide cutover, witnessed
-retirement and the reverse sequence require further operator tooling. Do not
+Preparation and authenticated admission with legacy fences are implemented.
+Set-wide cutover, witnessed retirement and the reverse sequence require further
+operator tooling. Do not
 publish the planning catalog or use the single-graph reverse/retire verbs to
 complete this set workflow. A route generation is never an ownership epoch.
 
@@ -110,9 +111,63 @@ only the new, unadmitted candidate and its sidecars; retain legacy and its
 history. An enrolled candidate requires the witnessed lifecycle rather than
 this offline abort. Never restore an old pathname to roll back accepted writes.
 
-All three verbs use exact flag allow-lists and ignore environment/server
+The three preparation verbs use exact flag allow-lists and ignore environment/server
 configuration. They make no witness or server contact. Configured witness
 contact belongs only to the separate admission and retirement phases.
+
+## Authenticate and fence the complete set
+
+After preparation, enroll the candidate with the existing `pilot enroll`
+procedure. The legacy file must also be enrolled. Stop both serving writers
+for the operator packet's declared maintenance window before admission.
+`set-admit` authenticates **both** files through enrolled startup and takes
+exclusive native writer leases. Missing witness evidence, an active writer,
+a stale epoch or an unprepared candidate refuses; there is no ordinary-open
+fallback. Keep both files offline until the next separately supported phase.
+
+```sh
+quipu pilot set-admit --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --graph urn:example:project \
+  --members '["urn:example:project","urn:example:ephemeral","urn:example:provenance"]' \
+  --journal set-admission.jsonl --witness-config legacy-witness.toml \
+  --owner-witness-config candidate-witness.toml
+```
+
+Each witness configuration uses the existing `pilot enroll` TOML format and
+pins that file's inventory, profile, policy and witness location. Credentials
+come only from its protected credentials file. The declared JSON member list
+must equal the catalog's complete membership exactly: missing, extra, duplicate
+and foreign members produce a typed `GraphSetAdmission` membership refusal
+before writable opens. The journal must be a separate owner-only regular file
+beside the catalog; retain it with the exact catalog bytes and both databases.
+
+Without `--execute`, admission validates the packet and existing journal,
+authenticates both files and prints a JSON receipt with file/WAL identities.
+It creates no coordinator journal or fence. Authenticated startup can refresh
+its ordinary audit receipt. Add `--execute` to persist all `Admitted` member
+records, fence each legacy member, and append its `Fenced` record with the
+sealed current-state digest. Each appended record is fsync'd; file creation
+also syncs the parent directory. ROOT, unrelated graphs, facts, history and
+file epochs remain unchanged.
+
+Repeat the identical command to recover. A crash after any complete record,
+including between installing a fence and recording it, resumes without
+duplicate records. Existing fences must match catalog revision/generation;
+sealed digests must still match legacy. A missing fence or changed sealed
+state produces a typed fence-breach refusal. An incomplete journal tail
+refuses for operator investigation; recovery never truncates evidence.
+
+The shared `current_state_digest` function hashes sorted canonical N-Quads
+paired with exact valid-from strings using JSON tuple encoding. Current facts
+have no valid-to. Literal lexical form, datatype, language, graph and blank-node
+identity are preserved; duplicates count. Physical term IDs and transaction IDs
+do not contribute. Raw non-RDF byte values refuse. The digest is versioned and
+independent of the preparation multiset digest. The crate-internal append-only
+journal reserves subsequent `Forwarded`, `Published`, `Reconciling`, `Reversed`
+and `Retired` steps for the remaining lifecycle tooling.
+
+Successful admission ends at the fenced barrier. It does not catch up member
+deltas, publish the planning catalog, retire either writer or complete migration.
 
 ## Set-aware retirement library preflight
 
