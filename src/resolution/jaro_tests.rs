@@ -1,4 +1,4 @@
-use super::Matcher;
+use super::{Matcher, ascii};
 use crate::resolution::LabelProfile;
 use proptest::prelude::*;
 
@@ -17,6 +17,19 @@ fn pair(a: &str, b: &str) {
         "prefix bound lost {a:?}/{b:?}: {upper}/{expected}"
     );
     let mut matcher = Matcher::new(&a);
+    if a.is_ascii()
+        && b.is_ascii()
+        && !a.is_empty()
+        && !b.is_empty()
+        && a.len() <= 64
+        && b.len() <= 64
+    {
+        assert_eq!(
+            ascii::score(&a.chars().collect::<Vec<_>>(), b.as_bytes()).to_bits(),
+            expected.to_bits(),
+            "bitmap {a:?}/{b:?}"
+        );
+    }
     for threshold in [0.0, 0.7, 0.85, expected, 1.0] {
         let actual = matcher.score(&b, threshold);
         if expected >= threshold {
@@ -47,6 +60,11 @@ fn exact_boundaries_unicode_transpositions_and_buffer_reuse() {
         pair(a, b);
     }
     pair(&"a".repeat(300), &format!("{}b", "a".repeat(299)));
+    for a in [1, 2, 31, 32, 63, 64, 65] {
+        for b in [1, 2, 31, 32, 63, 64, 65] {
+            pair(&"ab".repeat(a)[..a], &"ba".repeat(b)[..b]);
+        }
+    }
     let mut matcher = Matcher::new("abcd");
     for b in ["abdc", "", "zzzzzzzzzzzz", "abcd", "a", "abdc"] {
         assert_eq!(
@@ -62,5 +80,11 @@ proptest! {
     fn retained_scores_and_prefix_bounds_match_strsim(
         a in "[a-zA-Z0-9À-ÿΩΣ _/-]{0,80}",
         b in "[a-zA-Z0-9À-ÿΩΣ _/-]{0,80}",
+    ) { pair(&a, &b); }
+
+    #[test]
+    fn ascii_bitmap_matches_strsim(
+        a in "[a-zA-Z0-9 _/.-]{1,64}",
+        b in "[a-zA-Z0-9 _/.-]{1,64}",
     ) { pair(&a, &b); }
 }
