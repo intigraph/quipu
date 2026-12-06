@@ -44,6 +44,8 @@ mod routed_slice;
 pub use routed_slice::{SliceFact, slice_multiset};
 /// Fenced reverse reconciliation of a routed graph back to legacy (pilot).
 mod routed_reverse;
+#[cfg(all(unix, feature = "ownership-witness-s3"))]
+pub mod set_cutover;
 #[cfg(unix)]
 pub mod set_lifecycle;
 /// Offline, pre-enrollment graph-set preparation; never publishes a route.
@@ -67,18 +69,16 @@ mod writer_lease_windows_controls;
 mod ownership_admission;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod ownership_admission_fixture;
-#[cfg(not(target_arch = "wasm32"))]
-mod ownership_inventory;
-// Owner enrollment library API (aegis-4qv.2): S3 witness genesis, inventory, marker.
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub(crate) mod ownership_enroll;
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 mod ownership_enroll_pilot;
+#[cfg(not(target_arch = "wasm32"))]
+mod ownership_inventory;
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub use ownership_enroll_pilot::{
     PilotEnroll, PilotRetire, enroll_pilot_owner, retire_pilot_owner, retire_pilot_set_owner,
 };
-// Owner retirement to legacy ROOT (aegis-4qv.4): reserve -> retire, no activate.
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub(crate) mod ownership_retire;
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
