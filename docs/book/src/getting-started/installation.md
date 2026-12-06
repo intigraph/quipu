@@ -86,6 +86,9 @@ uses the directory. Do not remove the whole `~/.local` directory.
 
 ## Release archive
 
+The Windows release job downloads its published archive and checksum again,
+verifies the SHA-256 digest, and checks that both executables and the alias are present.
+
 Windows x64 release archives use the target `x86_64-pc-windows-msvc` and
 contain `quipu.exe`, `qp.exe` and `quipu-server.exe` together. Keep the server
 beside the CLI for `quipu mcp`. The Windows release CI builds the `full`
