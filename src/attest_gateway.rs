@@ -60,8 +60,18 @@ fn instance(value: &GraphInstance) -> bool {
         && digest(&value.generation)
 }
 
+/// Default lifetime cap, preserving the original fifteen-minute policy.
+pub const DEFAULT_MAX_LIFETIME_SECS: u64 = 900;
+/// Maximum configurable lifetime cap (seven days).
+pub const MAX_LIFETIME_SECS: u64 = 7 * 24 * 60 * 60;
+
 impl Grant {
     pub fn validate(&self) -> crate::Result<()> {
+        self.validate_with_cap(DEFAULT_MAX_LIFETIME_SECS)
+    }
+
+    /// Validate policy structure and lifetime against an owner-selected cap.
+    pub fn validate_with_cap(&self, cap: u64) -> crate::Result<()> {
         let signer = crate::verdict_schemes::b64url_decode(&self.signer).map_err(|_| denied())?;
         if self.version != 1
             || !identifier(&self.id)
@@ -78,7 +88,8 @@ impl Grant {
             || self.context.len() > 16
             || self.valid_from >= self.valid_until
             || self.valid_until > i64::MAX as u64
-            || self.valid_until - self.valid_from > 900
+            || !(1..=MAX_LIFETIME_SECS).contains(&cap)
+            || self.valid_until - self.valid_from > cap
             || self.context.iter().any(|p| {
                 !instance(p) || p.store_id != self.answer.store_id || p.graph == self.answer.graph
             })
@@ -87,7 +98,9 @@ impl Grant {
             return Err(denied());
         }
         if let Some(pattern) = &self.pattern {
-            if pattern.digest()? != self.proposal_sha256 {
+            if pattern.digest()? != self.proposal_sha256
+                || self.valid_until > pattern.expires_at()?
+            {
                 return Err(denied());
             }
             let pinned: BTreeSet<_> = self.context.iter().map(|p| p.graph.as_str()).collect();
@@ -118,7 +131,18 @@ impl Grant {
         actual: &BTreeMap<String, GraphInstance>,
         now: u64,
     ) -> crate::Result<()> {
-        self.validate()?;
+        self.check_common_with_cap(identity, actual, now, DEFAULT_MAX_LIFETIME_SECS)
+    }
+
+    /// Check live identity and graph observations with the configured cap.
+    pub fn check_common_with_cap(
+        &self,
+        identity: &crate::crew_credentials::CrewPrincipal,
+        actual: &BTreeMap<String, GraphInstance>,
+        now: u64,
+        cap: u64,
+    ) -> crate::Result<()> {
+        self.validate_with_cap(cap)?;
         if let Some(pattern) = &self.pattern {
             pattern.unexpired(now)?;
         }
@@ -143,7 +167,19 @@ impl Grant {
         actual: &BTreeMap<String, GraphInstance>,
         now: u64,
     ) -> crate::Result<()> {
-        self.check_common(identity, actual, now)?;
+        self.check_with_cap(identity, proposal, actual, now, DEFAULT_MAX_LIFETIME_SECS)
+    }
+
+    /// Check an exact proposal under the configured lifetime policy.
+    pub fn check_with_cap(
+        &self,
+        identity: &crate::crew_credentials::CrewPrincipal,
+        proposal: &Proposal,
+        actual: &BTreeMap<String, GraphInstance>,
+        now: u64,
+        cap: u64,
+    ) -> crate::Result<()> {
+        self.check_common_with_cap(identity, actual, now, cap)?;
         if proposal.signer != self.signer || proposal.graph != self.answer.graph {
             return Err(denied());
         }

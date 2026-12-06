@@ -118,6 +118,7 @@ impl Store {
         fluent: Option<crate::fluent::writer::NativeWrite<'_>>,
     ) -> Result<Staged> {
         let atomic_graphs = matches!(shared_tx, Some(SharedTransaction::AtomicGraphs(_)));
+        let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Guards);
         let existing_tx = shared_tx.map(|intent| match intent {
             SharedTransaction::Mapping(tx) | SharedTransaction::AtomicGraphs(tx) => tx,
         });

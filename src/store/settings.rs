@@ -376,7 +376,12 @@ impl Store {
     /// than requiring callers to supply pre-computed vectors.
     pub fn embed_query(&self, text: &str) -> Result<Option<Vec<f32>>> {
         match &self.embedding_provider {
-            Some(provider) => Ok(Some(provider.embed_text(text)?)),
+            Some(provider) => {
+                let _timer = crate::metrics::search_phases::phase(
+                    crate::metrics::search_phases::Phase::Embedding,
+                );
+                Ok(Some(provider.embed_text(text)?))
+            }
             None => Ok(None),
         }
     }

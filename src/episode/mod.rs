@@ -27,6 +27,8 @@ use edge_predicate::resolve_edge_predicate;
 pub(crate) mod node_type;
 use node_type::validate_node_type;
 pub(crate) use node_type::{QUECHUA_TYPE_PREFIX, node_type_iri};
+#[cfg(all(test, feature = "shacl"))]
+mod github_scaling_tests;
 #[cfg(test)]
 mod near_duplicate_tests;
 mod properties;
@@ -262,6 +264,7 @@ pub fn ingest_episode_outcome(
     timestamp: &str,
     base_ns: &str,
 ) -> Result<(i64, usize, IngestOutcome)> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ProvenanceAndGraph);
     crate::namespace::require_base_ns(base_ns)?;
     // One payload may mention a node name exactly once. Repeating it used to
     // look like the documented way to dual-type an entity, but each entry also

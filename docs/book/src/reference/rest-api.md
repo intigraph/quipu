@@ -1282,7 +1282,13 @@ An operator separately enrolls a one-shot native proposal grant with
 `grant` and, for an active grant, its full `proposal`. The grant binds the
 principal and credential ID, enrolled signer, canonical proposal SHA-256,
 answer graph instance, optional closed `pattern`, sorted unique instances for every other precondition
-graph, and a validity interval of at most 900 seconds. Term types and datum
+graph, and a validity interval capped by
+`[quipu.server] attest_gateway_max_lifetime_secs` (default 900 seconds).
+The configured cap must be between 1 and 604800 seconds (seven days). Both the
+owner CLI and server must use the same configuration; library stores default to
+900 and can set their connection's cap with `set_attest_gateway_max_lifetime_secs`.
+The cap is checked at apply, challenge, commit and release. A pattern grant must
+also end no later than the pinned manifest's `expiresAt`. Term types and datum
 and precondition order remain significant. Changing the request revision,
 destination or proposal requires fresh admission. Graph pins are native owner
 observations; never derive them from graph names or numeric graph IDs.
@@ -1302,7 +1308,13 @@ digest or normalized terms. The literal manifest is read again under the same
 writer barrier, including before release; changing content at the same numeric
 revision invalidates the old grant.
 
-One identity may have one active grant. Its revision reserves exactly one
+One identity may have concurrent pattern grants for different request IRI and
+revision pairs. At most one active grant may bind the same identity and request
+pair. Exact-proposal grants retain one active grant per identity and cannot
+coexist with an active pattern grant for that identity. Challenge and commit
+select by the request revision precondition in the proposal, using an additive
+expression index over retained payloads; migration does not rewrite grant rows.
+Each grant revision reserves exactly one
 challenge across all admitted alternatives. Concurrent or duplicate challenges
 refuse without inserting another nonce. A failed or expired commit retains the
 reservation; it does not release authority for a second send. An operator must
@@ -1314,10 +1326,17 @@ The native transaction checks scope before challenge insertion and again
 against the stored proposal before consuming its nonce. Validity, revocation
 and graph instances are rechecked before transaction release. A refusal rolls
 back the nonce, counter, answer and receipt together. Ambiguous active grants
-refuse. Grant lookup is indexed and bounded to two matches.
+refuse. Each request lookup is indexed and bounded to two matches, with the number of
+lookups bounded by the native proposal expectation limit. Two rows for the same
+request refuse as ambiguous.
 
 Grant revisions strictly increase. To withdraw, apply a higher revision with
 `revoked: true`; withdrawal still works after expiry or graph replacement.
+Grant apply, replacement and revocation and `signer enable` / `signer disable`
+are read from the live store under the writer barrier and take effect without a
+server restart. Changing the configured lifetime cap requires a server restart;
+the CLI loads configuration on each invocation. The `gateway_live_server`
+integration test proves live CLI changes against a disposable running server.
 Enrollment does not enable signing or protect any graph. A gateway deployment
 must separately enforce exact origin, methods and paths, verified upstream
 TLS, body and time limits, challenge rate limits, private server-side secret
@@ -2577,6 +2596,41 @@ background task scans the live root graph at startup and again five minutes
 after each refresh completes. Scrapes neither acquire database connections nor
 trigger scans. WAL size still comes from a current filesystem metadata read.
 
+Search phase costs are exported as `quipu_search_phase_seconds{phase}` with
+exactly six labels: `embedding`, `vector`, `keyword`, `ranking`, `hydration`,
+and `serialization`. Each HTTP `/search` accumulates one observation per phase
+that ran, including early errors. Repeated work and parallel shard work are
+summed within the request; these are work durations, not an additive wall-clock
+breakdown. Samples appear when all owned work finishes, including shard workers
+that outlive a timeout. Skipped phases have no sample; zero-count series are
+exported from startup. Library/CLI calls and other HTTP endpoints are excluded.
+
+The boundaries are provider embedding; vector lookup with candidate filtering
+and vector metadata; full-text lookup with lexical filtering; deduplication,
+content ranking and fusion; surviving-hit graph reads and result construction;
+and final HTTP JSON encoding. Scope preparation, reader acquisition, admission
+wait and network transmission are outside these six phases. Retrieval backends
+may hydrate their own candidate metadata inside lookup; the `hydration` phase
+covers the subsequent result-building graph reads. No query, entity, graph,
+client or request identifier becomes a label.
+
+Use a one-hour window at low traffic. Compare total phase work first to identify
+the dominant cost, then inspect its per-request p95:
+
+```promql
+sum by (phase) (increase(quipu_search_phase_seconds_sum[1h]))
+
+histogram_quantile(0.95,
+  sum by (phase, le) (rate(quipu_search_phase_seconds_bucket[1h])))
+```
+
+The existing endpoint histogram remains the end-to-end latency measure:
+
+```promql
+histogram_quantile(0.95,
+  sum by (le) (rate(quipu_http_request_duration_seconds_bucket{endpoint="/search"}[1h])))
+```
+
 Resolution label-cache counters distinguish full scans from snapshot reuse:
 
 - `quipu_resolution_label_index_total{outcome}`: `hit`, `catch_up`,
@@ -2641,6 +2695,27 @@ folds into `other` rather than creating unbounded Prometheus cardinality:
 - `quipu_store_wait_seconds_total{client,endpoint}` — time waiting to acquire a
   store connection;
 - `quipu_store_held_seconds_total{client,endpoint}` — store capacity consumed.
+
+HTTP request counters, summed request durations, and caller duration histograms
+reserve 31 named callers plus `other`. When a new caller arrives at capacity,
+the least recently observed holder idle for at least 30 minutes yields its slot.
+Its accumulated observations move to `other`, preserving totals while removing
+the retired series. Transfers appear as increases in `other`; use
+`quipu_http_requests_total` for traffic rates across eviction boundaries rather
+than summing increases of retired and overflow series. A returning caller starts
+a new named counter baseline.
+This is a bound on currently exported identities; historical names can remain
+in the scraping server's retention. Store-lock and other attribution registries
+retain their independent budgets and do not use this idle eviction policy.
+
+When a terminal HTTP request folds into `other`, stderr emits a structured
+`http_client_overflow` event with `client` (the normalized declared name),
+`bucket`, and `timestamp`. Diagnostics retain at most 64 names, emit each name
+at most once per minute, and emit at most 64 events in any rolling minute.
+Names beyond that diagnostic budget are suppressed until capacity returns.
+The existing `request_complete` logs also retain the normalized caller for each
+request, independently of the metric bucket. Caller headers are cooperative
+attribution, never authenticated identities.
 
 The request counter's `outcome` has six fixed classes: `ok` (1xx–3xx,
 including protocol upgrades and redirects), `timeout` (408), `client_closed`

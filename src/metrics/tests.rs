@@ -281,6 +281,8 @@ fn counters_histogram_and_gauges_render_in_exposition_format() {
     assert!(text.contains("quipu_policy_check_total{outcome=\"satisfied\"} 1"));
     assert!(text.contains("quipu_policy_check_total{outcome=\"unknown\"} 1"));
     assert!(text.contains("quipu_graph_facts 200"));
+    assert!(text.contains("# TYPE quipu_search_phase_seconds histogram"));
+    assert!(text.contains("# TYPE quipu_episode_phase_seconds histogram"));
 }
 
 #[test]

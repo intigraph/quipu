@@ -17,9 +17,29 @@ use crate::{
 };
 /// The mini-Quipu file on a read-only connection, after step 1.
 pub(super) fn open_theirs(path: &Path, entry: &MiniForkEntry, cold: bool) -> Result<Store> {
+    open_theirs_with(path, entry, cold, || {})
+}
+
+/// The hook controls a concurrent commit after the pin check in snapshot tests.
+pub(super) fn open_theirs_with(
+    path: &Path,
+    entry: &MiniForkEntry,
+    cold: bool,
+    after_pin: impl FnOnce(),
+) -> Result<Store> {
     let mini = super::super::local::read::open(path, entry, cold)?;
-    // Verification and subsequent carriage reads share one SQLite snapshot.
+    // Pin verification, planning and carriage must read one SQLite snapshot.
     mini.conn.execute_batch("BEGIN DEFERRED")?;
+    // Admission checks the live registry, including removals and rows whose
+    // recorded transaction lies beyond the data head.
+    let shapes = mini.get_combined_shapes()?.unwrap_or_default();
+    if crate::client_changeset::digest(shapes.as_bytes()) != entry.shapes_hash {
+        return Err(classified(
+            crate::mini_quipu_refusal::Refusal::ShapePinDrift,
+            "current mini-Quipu shapes differ from the recorded shapes revision",
+        ));
+    }
+    after_pin();
     crate::mini_declaration_binding::verify(&mini.conn)?;
     Ok(mini)
 }

@@ -159,6 +159,7 @@ impl Store {
 /// Called after RELEASE and after nested commit hooks. Unknown effects, aliases,
 /// topology changes and outer savepoints invalidate instead of guessing.
 pub(crate) fn maintain(store: &Store, effective: Option<&[Datum]>, tx: i64) {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::IndexMaintenance);
     if let Err(error) = maintain_checked(store, effective, tx) {
         *store.resolution_cache.lock() = None;
         count::cleared(Cleared::Error);

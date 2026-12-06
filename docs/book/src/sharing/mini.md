@@ -29,6 +29,21 @@ writer or protect against replacement of both declarations and bindings by
 someone with unrestricted write access to the entire database. Continue to
 protect mini files and use the normal home admission gates.
 
+## Carried-shape integrity
+
+`quipu mini plan` and `quipu mini merge` compare the mini's current active
+shapes with the revision pinned at materialization. Edited, added or removed
+shapes refuse with `shape-pin-drift` before a home transaction or receipt is
+written. The check reads the live registry in the same snapshot as planning;
+shape rows beyond the latest data transaction cannot hide from admission.
+Preserve a changed mini for inspection and create a fresh fork from home.
+
+Run both process-level integrity controls with:
+
+```sh
+just test --locked --no-default-features --features shacl --test cli_mini merge_refuses_changed
+```
+
 ## Private main-store HTTP conformance
 
 The process-level conformance test materializes two disposable minis through

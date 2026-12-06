@@ -170,7 +170,7 @@ macro_rules! embed_handler {
         pub(crate) async fn $name(
             State(s): State<SharedStore>,
             axum::Json(i): axum::Json<JsonValue>,
-        ) -> Result<axum::Json<JsonValue>, AppError> {
+        ) -> Result<axum::response::Response, AppError> {
             super::search_observation::input(&i);
             let queued = quipu::time::Stopwatch::start();
             let endpoint = match stringify!($name) {
@@ -222,8 +222,12 @@ macro_rules! embed_handler {
                                 let embedding_trace = quipu::search_trace::phase(
                                     quipu::search_trace::Phase::Embedding,
                                 );
+                                let embedding_metric = quipu::metrics::search_phases::phase(
+                                    quipu::metrics::search_phases::Phase::Embedding,
+                                );
                                 let vec = provider.embed_text(&text)?; // CPU work, LOCK-FREE
                                 drop(embedding_trace);
+                                drop(embedding_metric);
                                 if let Some(obj) = i.as_object_mut() {
                                     obj.insert("embedding".to_string(), serde_json::json!(vec));
                                     if stringify!($name) == "search" {
@@ -243,11 +247,15 @@ macro_rules! embed_handler {
                     let tool_trace = quipu::search_trace::phase(quipu::search_trace::Phase::Tool);
                     let out = $tool(&store, &i)?;
                     drop(tool_trace);
-                    Ok(axum::Json(super::input_fields::annotate(
+                    let response = axum::Json(super::input_fields::annotate(
                         stringify!($tool),
                         &original,
                         out,
-                    )))
+                    ));
+                    let _serialization = quipu::metrics::search_phases::phase(
+                        quipu::metrics::search_phases::Phase::Serialization,
+                    );
+                    Ok(axum::response::IntoResponse::into_response(response))
                 })
             })
             .await

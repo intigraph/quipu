@@ -1,0 +1,156 @@
+//! Exercise instrumentation at the real HTTP/middleware/blocking boundary.
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode},
+    middleware,
+    routing::post,
+};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+struct InferenceBoundary {
+    calls: std::sync::atomic::AtomicUsize,
+}
+impl quipu::EmbeddingProvider for InferenceBoundary {
+    fn embed_text(&self, _: &str) -> quipu::Result<Vec<f32>> {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // The first inference is pooled-reader resolution. All later calls
+        // are deferred embedding; the sample waits for the whole continuation.
+        assert_eq!(metric("episode-phase-pool", "insert", "count"), 0.);
+        Ok(vec![1., 0., 0.])
+    }
+    fn dimension(&self) -> usize {
+        3
+    }
+}
+
+#[tokio::test]
+async fn episode_phase_reader_preparation_and_deferred_inference_are_outside_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("phase.db");
+    let path = path.to_str().unwrap();
+    let mut store = quipu::Store::open(path).unwrap();
+    store.set_base_ns("https://example.org/");
+    store.resolution_config_mut().enabled = true;
+    store.embedding_config_mut().auto_embed = true;
+    store.set_defer_auto_embed(true);
+    let provider = Arc::new(InferenceBoundary {
+        calls: Default::default(),
+    });
+    store.set_embedding_provider(provider.clone());
+    let readers = crate::ReadPool::open(path, &store, 1);
+    let state = Arc::new(crate::StoreHandle::serving(
+        store,
+        readers,
+        path,
+        Default::default(),
+    ));
+    assert!(state.resolves_off_writer());
+    let app = Router::new()
+        .route("/episode", post(super::episode))
+        .with_state(state)
+        .layer(middleware::from_fn(crate::request_middleware::log_request));
+    assert_eq!(
+        call(
+            &app,
+            "episode-phase-pool",
+            json!({"name":"pooled-phase",
+        "nodes":[{"name":"pooled-document", "type":"Document"}]})
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert!(provider.calls.load(std::sync::atomic::Ordering::SeqCst) > 1);
+    assert_eq!(metric("episode-phase-pool", "insert", "count"), 1.);
+    assert_eq!(metric("episode-phase-pool", "near_duplicate", "sum"), 0.);
+    assert!(metric("episode-phase-pool", "embedding", "sum") > 0.);
+}
+
+fn metric(client: &str, phase: &str, suffix: &str) -> f64 {
+    let prefix =
+        format!("quipu_episode_phase_seconds_{suffix}{{client=\"{client}\",phase=\"{phase}\"}} ");
+    quipu::metrics::metrics()
+        .render(0, 0, 0, None)
+        .lines()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .map_or(0., |v| v.parse().unwrap())
+}
+
+async fn call(app: &Router, client: &str, payload: Value) -> StatusCode {
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/episode")
+                .header("content-type", "application/json")
+                .header("x-quipu-client", client)
+                .body(Body::from(payload.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
+}
+
+#[tokio::test]
+async fn episode_phase_http_success_noop_refusal_and_unrelated_write() {
+    let client = "episode-phase-http";
+    let mut store = quipu::Store::open_in_memory().unwrap();
+    store.set_base_ns("https://example.org/");
+    store.resolution_config_mut().enabled = true;
+    store
+        .load_shapes(
+            "fixture",
+            r#"
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        @prefix ex: <https://example.org/> .
+        ex:Shape a sh:NodeShape ; sh:targetClass ex:Document ;
+          sh:property [ sh:path ex:status ; sh:in ("good") ] .
+    "#,
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
+    store.shacl_config_mut().validate_on_write = true;
+    let state = Arc::new(crate::StoreHandle::writer_only(store));
+    let app = Router::new()
+        .route("/episode", post(super::episode))
+        .with_state(state.clone())
+        .layer(middleware::from_fn(crate::request_middleware::log_request));
+    let payload = json!({"name":"phase-fixture", "graph":"urn:test:phase-graph",
+        "nodes":[{"name":"phase-document", "type":"Document", "properties":{"status":"good"}}]});
+    assert_eq!(metric(client, "insert", "count"), 0.);
+    assert_eq!(call(&app, client, payload.clone()).await, StatusCode::OK);
+    for phase in [
+        "resolution",
+        "near_duplicate",
+        "shacl_validation",
+        "insert",
+        "index_maintenance",
+        "provenance_and_graph",
+        "commit",
+        "guards",
+        "bookkeeping",
+    ] {
+        assert_eq!(metric(client, phase, "count"), 1., "{phase}");
+        assert!(metric(client, phase, "sum") > 0., "{phase}");
+    }
+    let inserted = metric(client, "insert", "sum");
+    assert_eq!(call(&app, client, payload.clone()).await, StatusCode::OK);
+    assert_eq!(metric(client, "insert", "count"), 2.);
+    assert_eq!(metric(client, "insert", "sum"), inserted);
+    let mut invalid = payload;
+    invalid["name"] = json!("phase-refusal");
+    invalid["nodes"][0]["properties"]["status"] = json!("bad");
+    assert_eq!(call(&app, client, invalid).await, StatusCode::BAD_REQUEST);
+    assert_eq!(metric(client, "shacl_validation", "count"), 3.);
+    let before = metric(client, "insert", "sum");
+    quipu::tool_knot(
+        &mut state.lock(),
+        &json!({"turtle":"<urn:unrelated> <urn:p> 1 ."}),
+    )
+    .unwrap();
+    assert_eq!(metric(client, "insert", "count"), 3.);
+    assert_eq!(metric(client, "insert", "sum"), before);
+}

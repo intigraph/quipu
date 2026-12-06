@@ -213,7 +213,7 @@ pub fn run<T, E>(
     let previous = ACTIVE.with(|active| active.replace(Some(Arc::clone(&state))));
     let _scope = Scope(previous);
     let before = ThreadIo::read();
-    let result = work();
+    let result = crate::metrics::search_phases::run(matches!(endpoint, Endpoint::Search), work);
     let elapsed = queued.elapsed_ms();
     if elapsed > 500 {
         let io = ThreadIo::read().and_then(|after| after.delta(before?));

@@ -26,12 +26,14 @@ use std::sync::{Mutex, OnceLock};
 
 pub mod agents;
 pub(crate) mod attestation;
+mod episode;
 mod histogram;
 pub mod inflight;
 pub mod operations;
 mod outcomes;
 mod pilot_writer_grant;
 mod search;
+pub mod search_phases;
 use histogram::Hist;
 pub(crate) mod refusals;
 mod vector_retention;
@@ -59,6 +61,7 @@ pub fn init_start_time() {
     let _ = START_UNIX.set(crate::time::epoch_secs() as f64);
 }
 
+mod caller_retention;
 mod labels;
 pub use labels::{normalize_client, normalize_task};
 
@@ -142,7 +145,10 @@ fn request_key<V>(
 
 #[derive(Default)]
 pub struct Metrics {
+    episode_phases: episode::EpisodeMetrics,
+    caller_retention: Mutex<caller_retention::Retention>,
     search_outcomes: search::SearchMetrics,
+    search_phases: std::sync::Arc<search_phases::Registry>,
     attestation: attestation::AttestationMetrics,
     writes: writes::WriteMetrics,
     refusals: refusals::RefusalMetrics,
@@ -283,25 +289,7 @@ impl Metrics {
         status: u16,
         seconds: f64,
     ) {
-        let mut map = self.clients.lock().unwrap();
-        // `MAX_CLIENTS - 1`, not `MAX_CLIENTS`: the `other` bucket needs a slot
-        // of its own, or the cap is silently one higher than the constant says.
-        // The reserved value makes the maximum 31 named callers plus `other`.
-        // Endpoint series do not consume this identity budget: route templates
-        // are bounded independently, and counting pairs caused real callers to
-        // fold after a few multi-endpoint clients (aegis-vxl81).
-        let key = request_key(&map, client, task, endpoint);
-        let histogram_key = (key.0.clone(), key.2.clone());
-        let e = map.entry(key).or_insert(([0; 6], 0.0));
-        e.0[outcomes::classify(status)] += 1;
-        e.1 += seconds;
-        drop(map);
-        self.client_durations
-            .lock()
-            .unwrap()
-            .entry(histogram_key)
-            .or_default()
-            .observe(seconds);
+        self.observe_retained_client(client, task, endpoint, status, seconds);
     }
 
     /// Attribute store-lock WAIT and HELD seconds to a caller (`aegis-vxl81`).
@@ -428,6 +416,8 @@ impl Metrics {
     ) -> String {
         let mut out = String::new();
         self.search_outcomes.render(&mut out);
+        self.search_phases.render(&mut out);
+        self.episode_phases.render(&mut out);
         crate::search_outcome::render_capture_health(&mut out);
         crate::search_outcome::render_counter_health(&mut out);
         crate::search_outcome::render_counter_aggregate(&mut out);

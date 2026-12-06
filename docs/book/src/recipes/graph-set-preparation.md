@@ -13,10 +13,9 @@ Preparation is the first of four separate operator phases:
    publish one catalog generation.
 4. Retire the old writer through the witness, retaining its readable data.
 
-Only phase 1 is implemented here. Admission, set-wide cutover, witnessed
-retirement and the reverse sequence require further operator tooling. Do not
-publish the planning catalog or use the single-graph reverse/retire verbs to
-complete this set workflow. A route generation is never an ownership epoch.
+Preparation, witnessed admission and set-wide cutover are implemented here.
+Witnessed retirement and reverse retain their separate operator barriers.
+A route generation is never an ownership epoch.
 
 The routed lab in `docs/probes/seeds-routed-lab/probe.py` creates three fresh,
 independent stores, then adopts and enrolls them. It demonstrates routing; it
@@ -93,9 +92,8 @@ no facts or transactions. A changed catalog, replaced file, stale epoch,
 partial journal or unexpected candidate writes refuses.
 
 At `awaiting-admission`, `next_command` is null and `next_barrier` explicitly
-names separate witnessed admission. This preparatory release cannot safely
-construct the later set-aware admission command. It never reports migration
-done, and offline recovery refuses after an enrollment marker appears.
+names separate witnessed admission. Preparation never reports migration done,
+and offline preparation recovery refuses after an enrollment marker appears.
 
 Before enrollment, abandon with:
 
@@ -113,6 +111,133 @@ this offline abort. Never restore an old pathname to roll back accepted writes.
 All three verbs use exact flag allow-lists and ignore environment/server
 configuration. They make no witness or server contact. Configured witness
 contact belongs only to the separate admission and retirement phases.
+
+## Offline witnessed set admission
+
+Builds with `ownership-witness-s3` provide `pilot set-admit`. First prepare the
+candidate as above and enroll both existing files through the normal witnessed
+enrollment procedure. Keep both writers stopped throughout admission. The
+command takes exclusive native writer leases without waiting; an active writer
+refuses, while ordinary snapshot readers remain usable. Budget an offline window for two witness
+startup checks plus one fence transaction and one durable journal append per
+member; measure this window on disposable copies before scheduling a migration.
+
+Write `members.json` as a JSON array containing **every** exact member IRI from
+the selected set in `plan.json`. Missing, extra, foreign or duplicate members
+produce a typed `MembershipMismatch` refusal before credentials or writable
+startup. The selected member chooses one physical set; it never expands a
+prefix. Put the coordinator journal beside the planning catalog, distinct from
+the enrollment journals and inventories. Database sidecars are refused even
+when database paths use relative components or directory aliases:
+
+```sh
+quipu pilot set-admit --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --graph urn:example:member --members members.json \
+  --journal coordinator.jsonl \
+  --legacy-inventory legacy.inventory --owner-inventory candidate.inventory \
+  --legacy-witness-config legacy-witness.toml \
+  --owner-witness-config candidate-witness.toml
+```
+
+The default is a read-only plan. It validates preparation, complete membership
+and file identities but does **not** claim authenticated admission or contact a
+witness. Add `--execute` to authenticate both enrolled files through S1, verify
+their installed policies, and fence legacy members. Witness credentials come
+from the protected files named by each configuration, never argv or environment.
+The command contacts the configured witness, never a Quipu server.
+
+The owner-only, append-only JSON Lines journal begins with a binding to the
+exact catalog and sealed preparation. Each member then has `Admitted` followed
+by `Fenced`. The latter seals its current legacy digest, owner file epoch and
+transaction boundary. Each complete record is fsync'd; initial creation also
+syncs the parent directory. The digest sorts canonical N-Quads with explicit
+valid-time, exact native literal identity and source annotations. It excludes
+local term IDs and transaction IDs and preserves fact multiplicity. Blank-node
+identities are retained; this is not graph-isomorphism canonicalization.
+
+Resume by repeating the identical command. It reauthenticates and rechecks file
+identities, catalog, preparation and every recorded fence and digest. An
+interruption between a fence commit and its journal append safely repeats the
+same fence before sealing. Completed records are not duplicated. A changed
+sealed legacy state or removed fence produces typed `FenceBreach`; a torn or
+malformed journal refuses and requires operator investigation. Never edit or
+truncate the journal to force recovery.
+
+Admission preserves legacy facts, history, ROOT and unrelated graphs. It leaves
+the planning catalog unpublished and the prepared candidate unchanged. A
+successful receipt means **admitted and fenced**, not migrated or cut over.
+Member catch-up, one-generation catalog publication and witnessed reverse are
+separate lifecycle barriers. Keep writers stopped until those barriers are
+completed by qualified tooling; do not publish the planning catalog manually.
+
+## Cut over an admitted and fenced set
+
+`pilot set-cutover` consumes the completed preparation journal plus the
+admission/fencing coordinator's protected journal. It does not enroll files,
+create admission evidence, lift fences or retire an owner. Both database files
+must already be enrolled and authenticated against their configured witness.
+Stop their writers for the whole operation; execution takes exclusive native
+writer leases and refuses a competing writer. Keep them stopped through catalog
+configuration. The window includes both authenticated opens, member catch-up,
+all equality proofs and catalog publication; rehearse that window on copies.
+
+```sh
+quipu pilot set-cutover --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --journal coordinator.jsonl \
+  --publish-catalog generation.json \
+  --legacy-inventory legacy.inventory --owner-inventory candidate.inventory \
+  --legacy-witness-config legacy.toml --owner-witness-config candidate.toml
+```
+
+The default is authenticated, read-only inspection. Add `--execute` to forward
+and publish. `pilot set-cutover-status` takes the same file/config flags and
+always inspects without writes. It refuses `--execute`. These verbs read no
+environment or server configuration. They contact only the explicitly
+configured ownership witnesses for admission; credentials retain the existing
+protected-file contract and never appear in receipts.
+
+The complete membership and exact planning catalog bytes come from preparation,
+never from a subset flag. Every member must have durable `Admitted` then
+`Fenced` records, the correct owner epoch, a matching legacy fence at the
+catalog revision/generation and the sealed current-state digest. All members
+are checked before the first crossing. An incomplete or changed packet refuses.
+
+Catch-up preserves source claims, exact literal identity and valid times.
+Current prepared claims are closed with normal retractions when replacement
+is needed; assertion history is retained. Each owner's member crossing and its
+member-only change-feed boundary commit together. Legacy retains its current
+facts and a member-only boundary. Neither file's log epoch changes. A cursor
+crossing a member boundary must rebootstrap that member and resume after the
+receipt's restart transaction; ROOT and unrelated graph cursors remain valid.
+
+Each member receives a durable `Forwarded` record only after both boundary
+commits. Only after every member is forwarded and proven equal does one atomic,
+non-replacing rename publish the exact planning catalog as a new immutable
+generation file. `Published` records follow publication. This creates the
+catalog artifact; configuring it and restarting the stopped services is a
+separate operator action. An existing target must contain exactly the same
+catalog bytes. An unrelated target is never overwritten.
+
+Repeat the same command after interruption. A committed boundary proves a
+crossing that outran its coordinator record, so recovery does not duplicate
+imports or boundaries. A catalog published just before interruption is checked
+against whole-set forwarding evidence before completing `Published` records.
+Retain both databases, their SQLite sidecars, preparation evidence, witness
+inventories, coordinator journal and exact catalog bytes.
+
+### Shared coordinator format
+
+Cutover consumes the same protected, append-only JSON Lines journal as
+admission. Its Binding header pins the exact catalog and serialized sealed
+preparation. The set ID is the owner store ID. Each member retains its sealed
+`Fenced` digest through `Forwarded` and `Published`; forwarded transaction IDs
+name owner restart coordinates. Every appended record is fsync'd while the
+journal's exclusive file lock is held. Torn or malformed journals refuse.
+
+The shared versioned digest uses sorted, length-prefixed canonical N-Quads with
+exact native literal identity, valid-from and source annotations. Dictionary
+and transaction IDs do not cross files. Keep the journal directory protected;
+this protocol provides crash durability, not protection against whole-host rollback.
 
 ## Set-aware retirement library preflight
 
@@ -141,3 +266,57 @@ owner lock, including when the local authority journal is already `Retiring`;
 it never reuses a successful dry run as permission. Retirement does not rotate
 either file epoch or alter legacy data. The existing per-member reverse
 boundaries remain the change-feed restart points.
+
+## Retained-state set reverse
+
+`pilot set-reverse` reconciles every member of a prepared set back into the
+retained legacy file. Stop both writers first. Keep the original planning
+catalog and the successor document separate from the live catalog, so a retry
+can supply the same bytes after publication:
+
+```sh
+quipu pilot set-reverse --db legacy.db --owner-file candidate.db \
+  --graph urn:example:member --graph-set plan.json \
+  --catalog catalog.json --next-catalog legacy-next.json \
+  --set-journal catalog.journal --witness-config owner.toml
+```
+
+The default is a preview; add `--execute` to reconcile and publish. The JSON
+receipt includes before/after identities, every member's state and current-state
+digest, and whether the successor catalog has been published. The owner is
+opened through authenticated enrolled startup and held exclusively throughout.
+Witness contact is limited to that startup admission; no running server is
+contacted. S1 may record its normal admission evidence even during a preview.
+An enrolled legacy file additionally requires `--legacy-witness-config`; there
+is no fallback around failed admission. An unenrolled legacy file uses its
+ordinary native writer checks.
+
+The protected append-only admission journal must exist beside the live catalog.
+Its first line binds the format version, owner store ID, exact planning catalog
+bytes and sealed preparation. Reverse verifies that binding during preview and
+execution; it never creates or initializes missing admission evidence. Forward
+tooling records `Fenced` with `Store::member_current_digest`, then `Published`,
+for every member. Records contain `set_id` (the owner store ID),
+`member_graph_iri`, `step`, `legacy_current_digest`, `owner_file_epoch`, `tx_id`
+and `ts`. Reverse preserves the seal in appended `Reconciling` and `Reversed`
+records. Missing, partial, changed-epoch or unfinished-forward evidence refuses.
+Admission and reverse share the versioned, length-delimited current-state digest
+described above, including exact native literal bytes, valid times and source
+attribution; duplicate claims are retained.
+
+Before changing any member, reverse checks every retained legacy digest against
+its forward fence seal. A mismatch returns `Error::GraphSetFenceBreach` with the
+member IRI; reverse never merges a fence breach. Each exact owner-versus-legacy
+difference is applied as ordinary retraction and assertion transactions, including
+both operations for modified literals. Unchanged claims retain their original
+transactions. No history is physically deleted, and neither file epoch rotates.
+
+Each member progresses through the existing durable reconciliation, proof and
+fence-lift steps. A failed import rolls back its changes and remains fenced.
+Rerun the identical command after interruption: SQLite's member journal prevents
+double application, while the external journal catches up after a committed
+member step. A torn external record refuses rather than guessing its contents.
+Only after all members equal the owner does reverse atomically replace and fsync
+the live catalog with revision R+1. ROOT, unrelated routes, facts and graph-local
+cursors remain unchanged. Member cursors crossing the reverse boundary require
+member rebootstrap; witness retirement remains a separate subsequent step.

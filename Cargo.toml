@@ -1,6 +1,6 @@
 [package]
 name = "quipu-ai"
-version = "0.19.12"
+version = "0.19.13"
 edition = "2024"
 description = "AI-native knowledge graph with strict ontology enforcement — Bobbin's knowledge module"
 authors = ["Steve Brown"]
@@ -165,9 +165,11 @@ spargebra = "0.4"
 oxsdatatypes = "=0.2.2"
 regex = "1"
 glob = "0.3"
-rudof_rdf = { version = "=0.3.36", default-features = false, optional = true }
-rudof_iri = { version = "=0.3.36", default-features = false, optional = true }
-shacl_engine = { package = "shacl", version = "=0.3.36", default-features = false, optional = true }
+# Keep the native engine and its RDF types on the same 0.3.40 revision until
+# the matching shacl release is available on crates.io.
+rudof_rdf = { git = "https://github.com/rudof-project/rudof", rev = "c39aceb8d84c1c459d15f1865370dfea96fcebfb", default-features = false, optional = true }
+rudof_iri = { git = "https://github.com/rudof-project/rudof", rev = "c39aceb8d84c1c459d15f1865370dfea96fcebfb", default-features = false, optional = true }
+shacl_engine = { package = "shacl", git = "https://github.com/rudof-project/rudof", rev = "c39aceb8d84c1c459d15f1865370dfea96fcebfb", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # DataBook frontmatter (src/databook.rs). Pure Rust, MIT/Apache-2.0.

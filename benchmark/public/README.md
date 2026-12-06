@@ -34,6 +34,44 @@ workflow. Deployment still must retire the old bot, its cron and helper
 admission exceptions through the normal reviewed paths. A source change alone
 does not prove that retirement or the required seven days without chore PRs.
 
+## SHACL 1.2 passing-ID ratchet
+
+The required Conformance workflow measures all 592 approved, manifest-reachable
+Validate, EvalNodeExpr and Infer entries at the suite revision pinned in
+`shacl12.py`. `shacl12-baseline.json` commits only the strictly compared passing
+IDs and the ID/action inventory fingerprint. It counts complete RDF reports and
+ordered expression terms, never boolean-only matches, panics or timeouts.
+Infer currently has no execution API and remains explicitly unsupported in the
+run artifact; it contributes no passes. This baseline is partial coverage,
+not a claim of full SHACL 1.2 conformance.
+
+Reproduce CI with:
+
+```sh
+just shacl12 test
+just shacl12 checkout
+just shacl12 build
+just shacl12 measure
+just shacl12 check --previous-ref origin/main
+just shacl12 control
+```
+
+Checkout creates `target/shacl12-suite` once; subsequent measurements reuse the
+clean pinned checkout. Results and EARL are written under `target/` and retained
+as CI artifacts. CI checks out the suite under the runner's temporary directory
+and passes that path to measurement, keeping it outside the restored Rust cache.
+The measurement skips independent write-path probes because
+this ratchet covers the batch suite actions. The runner uses two workers and a
+30-second per-invocation timeout; timeout outcomes cannot satisfy the baseline.
+
+Every baseline ID must still pass: an equal-count replacement fails. New passes
+also fail until the author runs `just shacl12 update` and commits the baseline
+in the same PR. Updating refuses to drop old passes; CI additionally checks the
+target branch's baseline to prevent deleting an expectation to conceal a loss.
+The positive-control command first requires a green real measurement, then
+plants one failed baseline test in a temporary copy and requires the actual
+check command to exit 1 naming that ID. CI runs this control on every run.
+
 ## SPARQL 1.1 syntax
 
 The first executable slice scores the W3C RDF Tests SPARQL 1.1 query-syntax

@@ -244,8 +244,12 @@ impl Store {
                 for graph in ids {
                     crate::writer_scope::check(self, graph)?;
                 }
-                crate::store::release::settle(&self.conn, self.conn.execute_batch("COMMIT"))
-                    .map_err(Error::from)?;
+                {
+                    let _phase =
+                        crate::episode_profile::phase(crate::episode_profile::Phase::Commit);
+                    crate::store::release::settle(&self.conn, self.conn.execute_batch("COMMIT"))
+                        .map_err(Error::from)?;
+                }
                 Ok(result)
             })
         }));

@@ -66,6 +66,7 @@ impl Store {
         tx_id: i64,
         conditional: bool,
     ) -> Result<()> {
+        let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
         let observation = self.begin_validator_observation(graph, tx_id, conditional);
         let result = self.enforce_shacl_poststate_observed(datums, graph, tx_id, conditional);
         self.finish_validator_observation(observation, &result);
