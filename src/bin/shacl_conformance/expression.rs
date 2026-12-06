@@ -24,7 +24,7 @@ fn run(text: &str, base: &str, entry: &str) -> Result<Value, Box<dyn std::error:
     )?;
     let entry: Term = NamedNode::new(entry)?.into();
     let one = |subject: &Term, predicate: &str| -> Result<Term, Box<dyn std::error::Error>> {
-        let values = graph.objects_for(subject, &NamedNode::new(predicate)?.into())?;
+        let values = graph.objects_for(subject, &NamedNode::new(predicate)?)?;
         if values.len() != 1 {
             return Err(format!("expected one {predicate}").into());
         }
@@ -36,7 +36,7 @@ fn run(text: &str, base: &str, entry: &str) -> Result<Value, Box<dyn std::error:
     )?;
     let expression = one(&action, &format!("{SHT}nodeExpr"))?;
     let focus = graph
-        .objects_for(&action, &NamedNode::new(format!("{SHT}focusNode"))?.into())?
+        .objects_for(&action, &NamedNode::new(format!("{SHT}focusNode"))?)?
         .into_iter()
         .next()
         .unwrap_or_else(|| NamedNode::new_unchecked("urn:quipu:no-focus-node").into());
