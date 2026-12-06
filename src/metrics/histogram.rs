@@ -23,7 +23,7 @@ impl Hist {
         self.total += 1;
     }
 
-    pub(super) fn merge(&mut self, other: Self) {
+    pub(super) fn merge(&mut self, other: &Self) {
         for (count, added) in self.counts.iter_mut().zip(other.counts) {
             *count += added;
         }

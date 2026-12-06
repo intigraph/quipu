@@ -106,7 +106,7 @@ impl Metrics {
                 histograms
                     .entry(("other".into(), key.1))
                     .or_default()
-                    .merge(histogram);
+                    .merge(&histogram);
             }
         }
         let key = request_key(&map, client, task, endpoint);
