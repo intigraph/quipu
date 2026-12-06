@@ -17,6 +17,9 @@ const TIME: &str = "2026-01-01T00:00:00Z";
 #[path = "support/mini_main_server.rs"]
 mod mini_main_server;
 
+#[path = "support/mini_cli_budget.rs"]
+mod budget;
+
 #[path = "support/mini_cli_shape_drift.rs"]
 mod shape_drift;
 
@@ -52,6 +55,9 @@ impl Fixture {
         Self::with_shapes(graph, None)
     }
     fn with_shapes(graph: &str, shapes: Option<&str>) -> Self {
+        Self::with_count(graph, shapes, 1)
+    }
+    fn with_count(graph: &str, shapes: Option<&str>, count: usize) -> Self {
         let root = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
@@ -77,9 +83,15 @@ impl Fixture {
         } else {
             store.committed_graph_id(graph).unwrap().unwrap()
         };
-        store
-            .transact_to_graph(&[seed], TIME, None, None, g)
-            .unwrap();
+        let mut rows = Vec::new();
+        for i in 0..count {
+            let mut row = seed.clone();
+            if i > 0 {
+                row.entity = store.intern(&format!("urn:seed:{i}")).unwrap();
+            }
+            rows.push(row);
+        }
+        store.transact_to_graph(&rows, TIME, None, None, g).unwrap();
         drop(store);
         Store::adopt(home.to_str().unwrap()).unwrap();
         // Adoption rotates the epoch. Publish the catalog only afterward.
@@ -273,6 +285,7 @@ fn native_legacy_fixture_matches_the_adapter_oracle() {
         &catalog,
         &mut home,
         &MaterializeSpec {
+            base_row_budget: 10_000,
             name: "seat".into(),
             created_at: TIME.into(),
             members: vec![MiniForkMember {

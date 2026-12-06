@@ -1644,6 +1644,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('--writable', '--writable', [CompletionResultType]::ParameterName, 'Exact writable graph IRI; repeatable')
             [CompletionResult]::new('--reference', '--reference', [CompletionResultType]::ParameterName, 'Exact same-owner reference graph IRI; repeatable')
             [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
+            [CompletionResult]::new('--base-row-budget', '--base-row-budget', [CompletionResultType]::ParameterName, 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -1655,6 +1656,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('--writable', '--writable', [CompletionResultType]::ParameterName, 'Exact writable graph IRI; repeatable')
             [CompletionResult]::new('--reference', '--reference', [CompletionResultType]::ParameterName, 'Exact same-owner reference graph IRI; repeatable')
             [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
+            [CompletionResult]::new('--base-row-budget', '--base-row-budget', [CompletionResultType]::ParameterName, 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break

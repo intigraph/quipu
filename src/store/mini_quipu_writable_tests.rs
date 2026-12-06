@@ -37,6 +37,7 @@ fn replacement_at_retirement_open_never_initializes_or_follows_the_replacement()
             &home.catalog,
             &mut home.legacy,
             &MaterializeSpec {
+                base_row_budget: 10_000,
                 name: "cold-seat".into(),
                 members: vec![MiniForkMember {
                     iri: ROOT_GRAPH_IRI.into(),
@@ -101,6 +102,7 @@ fn cold_retirement_fences_the_valid_existing_mini() {
         &home.catalog,
         &mut home.legacy,
         &MaterializeSpec {
+            base_row_budget: 10_000,
             name: "cold-seat".into(),
             members: vec![MiniForkMember {
                 iri: ROOT_GRAPH_IRI.into(),

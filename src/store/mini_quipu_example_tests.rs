@@ -108,6 +108,7 @@ fn renamed_home(graphs: [&str; 3]) -> Home {
 
 fn spec(name: &str, graphs: &[&str]) -> MaterializeSpec {
     MaterializeSpec {
+        base_row_budget: 10_000,
         name: name.into(),
         members: graphs
             .iter()

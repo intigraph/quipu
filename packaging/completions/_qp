@@ -2125,6 +2125,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--writable=[Exact writable graph IRI; repeatable]:VALUE:_default' \
 '*--reference=[Exact same-owner reference graph IRI; repeatable]:VALUE:_default' \
 '*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
+'*--base-row-budget=[Maximum transaction-visible rows per member; overrides owner configuration (default 10000)]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -2137,6 +2138,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--writable=[Exact writable graph IRI; repeatable]:VALUE:_default' \
 '*--reference=[Exact same-owner reference graph IRI; repeatable]:VALUE:_default' \
 '*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
+'*--base-row-budget=[Maximum transaction-visible rows per member; overrides owner configuration (default 10000)]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0

@@ -18,8 +18,8 @@ use std::path::Path;
 use rusqlite::{OptionalExtension, params};
 
 use super::{
-    GraphSetOwner, LastMerge, MergeBase, MiniForkEntry, Owner, base_digest, live_digest,
-    member_journal,
+    GraphSetOwner, LastMerge, MergeBase, MiniForkEntry, Owner, base_digest,
+    live_digest_with_budget, member_journal_with_budget,
 };
 use crate::{
     Error, Result, Store, graph_catalog::GraphSetCatalog, merge_core::selection::Mode,
@@ -278,7 +278,7 @@ fn admit(home: &Store, path: &Path, entry: &MiniForkEntry, cold: bool) -> Result
     let journals = entry
         .writable
         .iter()
-        .map(|g| member_journal(home, cut, g))
+        .map(|g| member_journal_with_budget(home, cut, g, entry.base_row_budget))
         .collect::<Result<Vec<_>>>()
         .map_err(|_| {
             refused(

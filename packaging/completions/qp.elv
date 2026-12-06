@@ -1465,6 +1465,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --writable 'Exact writable graph IRI; repeatable'
             cand --reference 'Exact same-owner reference graph IRI; repeatable'
             cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand --base-row-budget 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1475,6 +1476,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --writable 'Exact writable graph IRI; repeatable'
             cand --reference 'Exact same-owner reference graph IRI; repeatable'
             cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand --base-row-budget 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)'
             cand -h 'Print help'
             cand --help 'Print help'
         }

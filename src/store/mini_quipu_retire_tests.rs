@@ -38,6 +38,7 @@ fn fixture(dir: &Path) -> Fixture {
     let mut home = home();
     let path = dir.join("mini.db");
     let spec = MaterializeSpec {
+        base_row_budget: 10_000,
         name: "agent-a".into(),
         members: vec![MiniForkMember {
             iri: ROOT_GRAPH_IRI.into(),
@@ -347,6 +348,7 @@ fn reopening_a_retired_entry_refuses() {
     .unwrap_err();
     assert!(err.to_string().contains("retired-never-reopens"), "{err}");
     let again = MiniForkRequest {
+        base_row_budget: 10_000,
         name: "agent-a".into(),
         store_id: entry.store_id.clone(),
         log_epoch: entry.log_epoch.clone(),

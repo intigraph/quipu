@@ -61,7 +61,7 @@ an unqualified transaction number as a cursor.
 ### register
 
 ```text
-quipu mini register --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE]
+quipu mini register --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE] [--base-row-budget N]
 ```
 
 Proposed safe meaning: register **and materialize**, then emit the descriptor
@@ -81,7 +81,7 @@ caller-chosen store identities, or register the same file twice.
 ### materialize
 
 ```text
-quipu mini materialize --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE]
+quipu mini materialize --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE] [--base-row-budget N]
 ```
 
 Same native call, inputs, JSON descriptor and proposed behavior as `register`.
@@ -438,6 +438,7 @@ handles. Each entry requires:
   a stale owner map refuses before opening a home writer. These are distinct
   from the historical base-cut revisions in an existing fork.
 - `policy`: the owner-controlled Quipu policy settings, applied before writes.
+- `base_row_budget`: optional inclusive per-member row limit (default 10,000).
 - `actor`: the local applier attribution, or null; this is not authentication.
 - `enrolled`: the existing `GraphSetsConfig` fields for S1, or null for legacy.
 
@@ -544,3 +545,20 @@ The CLI obtains a fresh mini identity and epoch from the new file; these are
 not argv options. The process regression `register_adopted_store_and_name_invalid_input_branches`
 proves this invocation succeeds and checks duplicate-member and absent-member
 refusals without changing the home on refusal.
+
+
+### Registration row budget
+
+`register` and `materialize` accept `--base-row-budget N`, overriding the
+selected owner's optional `base_row_budget` configuration key. The default
+remains 10,000 transaction-visible asserted rows per member. Zero permits only
+empty members; equality is accepted and excess refuses. The recorded entry
+pins the chosen bound for copying and later merge digests. Legacy entries
+without the field use 10,000.
+
+The count uses `op = 1 AND tx <= cut AND (retracted_tx IS NULL OR retracted_tx > cut)`
+for each selected graph. Retracted historical rows do not count; valid-time
+intervals are not filtered by the wall clock. Bounded base intervals retain
+their existing refusal. Explicit repeated `--writable` and `--reference` flags
+select the graph set; unselected graphs stay at home. See the
+[mini guide](../book/src/sharing/mini.md#select-members-and-bound-the-base).

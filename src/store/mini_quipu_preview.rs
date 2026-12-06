@@ -58,7 +58,12 @@ pub(super) fn build(
         &base,
         home.latest_tx_id()?,
         home.get_combined_shapes()?,
-        super::super::live_digest(mini, mini.latest_tx_id()?, &entry.writable)?,
+        super::super::live_digest_with_budget(
+            mini,
+            mini.latest_tx_id()?,
+            &entry.writable,
+            entry.base_row_budget,
+        )?,
         req.mode.code(),
         req.timestamp,
     ))

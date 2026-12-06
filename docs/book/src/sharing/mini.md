@@ -5,6 +5,44 @@ write-time declaration bindings. Each local transaction binds its canonical
 declaration map, including the distinction between an absent declaration row
 and an empty map. The binding commits or rolls back with the local write.
 
+## Select members and bound the base
+
+Both `register` and `materialize` require an explicit graph set: repeat
+`--writable IRI` for writable members and `--reference IRI` for pinned,
+read-only members. Unselected graphs stay at home. A routed owner still
+requires its complete catalog graph set; the legacy owner allows an exact
+subset of its registered graphs.
+
+```sh
+quipu mini register --owner local --name working \
+  --writable urn:example:primary --writable urn:example:provenance \
+  --base-row-budget 12000000 --timestamp 2026-01-01T00:00:00Z
+```
+
+`--base-row-budget N` overrides the selected owner's `base_row_budget` key in
+the protected JSON file named by `QUIPU_MINI_OWNERS`. For example, set
+`owners.local.base_row_budget` to `12000000`. Omission preserves the default
+**10,000 rows per member**. The budget is an inclusive, finite row count;
+zero admits only empty members and never disables the bound. A member above
+the budget refuses with `base row budget exceeded`.
+
+The count is **transaction-visible asserted rows**, using `op = 1`,
+`tx <= cut` and `(retracted_tx IS NULL OR retracted_tx > cut)`. Retracted
+history at the cut does not count. This is not a count of all historical
+rows, nor a wall-clock valid-time query: future or already-bounded valid
+intervals are not filtered out by this count. The existing refusal for bounded
+base intervals remains in force. Measure with the same transaction cut and
+predicate before choosing a budget, for example 1.5 times the measured
+working rows, rounded up.
+
+The budget applies separately to every writable and reference member, rather
+than to their sum. Registration records the chosen budget in the home entry
+and mini identity; materialization, base verification and later merge digests
+reuse it. Older entries without this field retain the 10,000 default. The
+standalone local-sync ROOT journal retains its separate default bound.
+
+## Declaration verification
+
 `quipu mini merge` verifies the complete declaration set before planning or
 writing at home. Verification and carriage use the same SQLite read snapshot.
 Successful merges keep the home applier's identity and carry the mini's original

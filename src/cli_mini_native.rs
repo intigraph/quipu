@@ -310,6 +310,11 @@ fn create(
         }
     }
     let spec = MaterializeSpec {
+        base_row_budget: a
+            .get("--base-row-budget")
+            .map(|v| v.parse().map_err(|_| Failure::argv()))
+            .transpose()?
+            .unwrap_or(c.base_row_budget),
         name: a.name.clone(),
         members,
         created_at: a.get("--timestamp").ok_or_else(Failure::argv)?.to_owned(),
