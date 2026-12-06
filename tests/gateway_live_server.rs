@@ -24,6 +24,11 @@ impl Server {
         let mut stream = TcpStream::connect_timeout(&self.1, Duration::from_secs(1))?;
         stream.set_read_timeout(Some(Duration::from_secs(10)))?;
         let body = body.to_string();
+        let auth = if path == "/health" {
+            ""
+        } else {
+            "Authorization: Bearer fixture-gateway\r\n"
+        };
         write!(
             stream,
             "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
