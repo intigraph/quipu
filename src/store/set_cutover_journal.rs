@@ -105,7 +105,10 @@ impl Journal {
 
     /// Caller holds the coordinator latch for the whole operation. Existing
     /// history is retained; a crash exposes the old or complete new list.
-    pub fn persist(&self, token: &super::super::ownership_latch::Transition) -> Result<()> {
+    pub(in crate::store) fn persist(
+        &self,
+        token: &super::super::ownership_latch::Transition,
+    ) -> Result<()> {
         let path = token.path();
         let bytes = serde_json::to_vec(&self.records).map_err(refused)?;
         if bytes.len() as u64 > MAX_BYTES {
