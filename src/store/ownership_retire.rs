@@ -240,7 +240,11 @@ fn reversed_cut(
         let facts = lock
             .export_routed_graph(graph)
             .map_err(|e| set::member_error(req, graph, e))?;
-        let now = graph_multiset_sha256(graph, &facts);
+        let now = if lifted.starts_with("current/v1:") {
+            format!("current/v1:{}", lock.member_current_digest(graph)?)
+        } else {
+            graph_multiset_sha256(graph, &facts)
+        };
         if now != lifted {
             return Err(set::member_error(
                 req,

@@ -40,6 +40,8 @@ mod reverse;
 mod set;
 #[path = "cli_pilot_set_admit.rs"]
 mod set_admit;
+#[path = "cli_pilot_set_reverse.rs"]
+mod set_reverse;
 
 type Out = Result<Json, String>;
 
@@ -53,6 +55,7 @@ pub fn run(args: &[String]) {
         "cutover" => cutover(rest),
         "catalog" => catalog(rest),
         "enroll" => enroll::enroll(rest),
+        "set-reverse" => set_reverse::run(rest),
         "reverse" => reverse::reverse(rest),
         "retire" => retire::retire(rest),
         "read-policy" => read_policy::apply(rest),
@@ -86,6 +89,7 @@ usage: quipu pilot <verb> [--execute]   (dry run unless --execute)
   pilot catalog --validate FILE
   pilot catalog --write FILE --from INPUT [--execute]
   pilot set-prepare --db LEGACY --owner-file EMPTY --graph-set PLAN --graph MEMBER [--execute]
+  pilot set-reverse --db LEGACY --owner-file OWNER --graph MEMBER --graph-set PLAN --catalog LIVE --next-catalog NEXT --set-journal JOURNAL --witness-config CONFIG [--legacy-witness-config CONFIG] [--execute]
   pilot set-status --owner-file OWNER
   pilot set-recover --owner-file OWNER --graph-set PLAN [--abort] [--execute]
   pilot set-admit --db LEGACY --owner-file OWNER --graph-set PLAN --graph MEMBER --members FILE --journal J --legacy-inventory FILE --owner-inventory FILE --legacy-witness-config FILE --owner-witness-config FILE [--execute]

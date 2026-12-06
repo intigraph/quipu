@@ -35,7 +35,7 @@ pub struct FilePin {
 }
 
 impl FilePin {
-    fn read(store: &Store) -> Result<Self> {
+    pub(super) fn read(store: &Store) -> Result<Self> {
         let path = store
             .conn
             .path()
