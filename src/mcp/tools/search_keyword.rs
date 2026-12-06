@@ -15,7 +15,7 @@ fn fields(input: &JsonValue) -> Result<Option<Vec<String>>> {
     values
         .iter()
         .map(|v| match v.as_str() {
-            Some("title") | Some("label") => Ok("title".into()),
+            Some("title" | "label") => Ok("title".into()),
             Some("description") => Ok("description".into()),
             _ => Err(Error::InvalidValue("unknown keyword field".into())),
         })
