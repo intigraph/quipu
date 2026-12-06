@@ -32,9 +32,23 @@ through the ordinary compare-and-set, never through a merge:
 - questions to people and their answers;
 - messages and acknowledgements, and receipts of external effects.
 
-These are batched in the mini and merged later: comments and notes that ask
-nothing, progress text, and drafts of new child items (which become real at
-admission, keeping the existing collision refusal).
+The list is a classification rule, not an allowlist: **any field is
+actionable unless Seeds declares it narrative.** Every status transition,
+lane, label, type, expiry, default and decision field, and any field that
+carries authority, a reference, a binding or a retention intent, is actionable.
+A text edit that asks a question, gives a command, or records a verdict or risk
+is actionable too, and is written at home as an ask or comment there.
+
+Only declared narrative fields are batched in the mini and merged later:
+comments and notes that ask nothing, and progress text. Drafts of new child
+items stay unpublished drafts until admission. They carry no claim, dispatch or
+routing promise, and they keep the existing collision refusal.
+
+**Before any home write, the agent re-reads the fields it acts on at home**
+(the item's revision, owner, status, blockers and holds) and the write is a
+compare-and-set against that revision. A mini's cut is a working view; it is
+never the evidence for an action, however recently it was forked. A mini also
+records its cut revision, so a reader can tell how old its view is.
 
 Why: the expensive traffic is an agent's reads and its stream of working
 edits. The changes that move other people's work are few and must not wait.
@@ -52,14 +66,17 @@ refused.
 
 The size of the unit depends on measured cost. The decision rule:
 
+Rows are checked in order and the first match wins:
+
 | measured on a production-size board copy | unit |
 |---|---|
-| fork p95 at most 10 s and the mini at most 2x the board's graph-set size | one per job (the default above) |
+| no measurement, or the measurement is incomplete | not viable: no rollout |
+| fork p95 above 60 s, or the mini above 2x the board's graph-set size | not viable for live use; fix fork cost first |
 | fork p95 above 10 s | one per agent, kept fresh from the home event stream between jobs, and re-forked only after a merge |
-| fork p95 above 60 s | not viable for live use; fix fork cost first |
+| otherwise | one per job (the default above) |
 
-The measurement is the board-copy timing item. Until it reports, the design
-assumes the first row, and no rollout happens before it reports.
+The measurement is the board-copy timing item. The design is written for the
+last row; no rollout happens until the measurement reports.
 
 ## 3. Merge cadence
 
@@ -71,8 +88,10 @@ assumes the first row, and no rollout happens before it reports.
 - **On stop**: a job's end, or an agent's stop or cycle, always proposes a
   merge of everything unmerged before the mini is retired.
 - **On a timer**: a mini with unmerged changes older than 30 minutes proposes
-  a non-closing merge, so home never lags local work by more than about 30
-  minutes.
+  a non-closing merge. The timer sets how often a merge is attempted; it is not
+  a lag guarantee. A held merge, or an owner that is offline, can keep changes
+  local for longer, and that age is shown (rule 4) rather than hidden. Any
+  freshness objective is admitted separately.
 
 Merges use the existing atomic mode: the whole proposal is admitted, or it is
 held with zero home writes.
@@ -88,8 +107,8 @@ the mini, and the mini is not retired while it holds unmerged changes.
 
 **Ruling: home shows that local work exists and how old it is; it never shows
 local content before admission.** Because rule 1 keeps every actionable change
-at home, what a home reader can miss is narrative only, bounded by the
-30-minute timer.
+at home, what a home reader can miss is narrative only. It normally arrives
+within one timer interval; a held or stranded mini shows its age instead.
 
 The orchestrator publishes, for each active mini, through its ordinary admitted
 control surface: owner, item, base home revision, count of pending edits, time
@@ -97,7 +116,13 @@ of the oldest pending edit, last admitted merge revision and time, and state
 (`clean`, `pending`, `held` or `unknown`). Readers display it separately from
 their own fetch time, as "home through X; local changes pending since Y". A
 successful home poll never clears a pending or held state; only an admitted
-merge does.
+merge does. Missing or stale status is `unknown`, never `clean`.
+
+Status needs readers as well as a producer. Before rollout, each home reader
+that acts on board state either reads the mini status (and says which status
+revision it used) or states that it has no mini coverage. Native work-item
+ingress excludes comments, so its event stream can never prove that no mini has
+pending changes.
 
 Notifications and reactions fire on home admission, never on local edits.
 Time-windowed panels ("closed in the last 24 hours") use home admission time
