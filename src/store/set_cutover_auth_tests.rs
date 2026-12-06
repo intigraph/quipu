@@ -87,6 +87,7 @@ fn public_entry_point_authenticates_both_files_and_keeps_dry_run_read_only() {
     let jp = dir.path().join("coordinator.json");
     let plan = dir.path().join("plan.json");
     std::fs::write(&plan, &catalog).unwrap();
+    std::fs::set_permissions(&plan, std::fs::Permissions::from_mode(0o600)).unwrap();
     std::fs::remove_file(&jp).unwrap();
     let members = GRAPHS.map(String::from);
     let admission = crate::store::set_lifecycle::admit(
