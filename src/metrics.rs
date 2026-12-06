@@ -32,6 +32,7 @@ pub mod operations;
 mod outcomes;
 mod pilot_writer_grant;
 mod search;
+pub mod search_phases;
 use histogram::Hist;
 pub(crate) mod refusals;
 mod vector_retention;
@@ -145,6 +146,7 @@ fn request_key<V>(
 pub struct Metrics {
     caller_retention: Mutex<caller_retention::Retention>,
     search_outcomes: search::SearchMetrics,
+    search_phases: std::sync::Arc<search_phases::Registry>,
     attestation: attestation::AttestationMetrics,
     writes: writes::WriteMetrics,
     refusals: refusals::RefusalMetrics,
@@ -412,6 +414,7 @@ impl Metrics {
     ) -> String {
         let mut out = String::new();
         self.search_outcomes.render(&mut out);
+        self.search_phases.render(&mut out);
         crate::search_outcome::render_capture_health(&mut out);
         crate::search_outcome::render_counter_health(&mut out);
         crate::search_outcome::render_counter_aggregate(&mut out);

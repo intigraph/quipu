@@ -4,6 +4,7 @@
 use serde_json::Value as JsonValue;
 
 use crate::error::{Error, Result};
+use crate::metrics::search_phases::{Phase, phase};
 use crate::sparql;
 use crate::store::Store;
 use crate::types::Value;
@@ -158,11 +159,14 @@ pub(super) fn semantic_response_in(
                 .is_ok_and(|iri| allowed.contains(&iri))
         }))
     };
+    let vector_timer = phase(Phase::Vector);
     let matches =
         store
             .vector_store()
             .vector_search_where(&embedding, oversampled, valid_at, &mut keep)?;
 
+    drop(vector_timer);
+    let ranking_timer = phase(Phase::Ranking);
     // Dedupe by entity, keeping the highest-scoring occurrence. Matches arrive
     // score-descending, so the first row seen for an entity is its best one.
     let mut seen = std::collections::HashSet::new();
@@ -173,6 +177,8 @@ pub(super) fn semantic_response_in(
     let matches =
         super::search_ranking::rank(store, matches, content_ranking, valid_at, query_text)?;
 
+    drop(ranking_timer);
+    let _hydration = phase(Phase::Hydration);
     let results: Vec<JsonValue> = matches
         .iter()
         .take(limit)
@@ -273,6 +279,7 @@ pub(super) fn keyword_response_in(
     } else {
         scope
     };
+    let keyword_timer = phase(Phase::Keyword);
     let matches = store.keyword_search_hits_in_graphs(
         query,
         limit,
@@ -280,6 +287,8 @@ pub(super) fn keyword_response_in(
         scope.as_ref(),
         &graph_scope.ids,
     )?;
+    drop(keyword_timer);
+    let _hydration = phase(Phase::Hydration);
     let prefixes = if input
         .get("verbose")
         .and_then(JsonValue::as_bool)

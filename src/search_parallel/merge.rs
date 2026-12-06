@@ -14,6 +14,8 @@ pub(super) fn responses(
     input: &Value,
     responses: Vec<(Shard, Value)>,
 ) -> Result<Value> {
+    let _ranking =
+        crate::metrics::search_phases::phase(crate::metrics::search_phases::Phase::Ranking);
     let k = input["rrf_k"]
         .as_f64()
         .unwrap_or(store.search_config().rrf_k);

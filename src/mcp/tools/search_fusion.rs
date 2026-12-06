@@ -162,6 +162,8 @@ pub(super) fn fusion_with_candidates(
     let keyword =
         super::search_anchor_mix::anchor_text_candidates(store, &request, neighbours, false)?;
     drop(lexical_trace);
+    let _ranking =
+        crate::metrics::search_phases::phase(crate::metrics::search_phases::Phase::Ranking);
     let _fusion_trace = crate::search_trace::phase(crate::search_trace::Phase::Fusion);
     let rows = fuse(
         semantic["results"].as_array().unwrap(),
