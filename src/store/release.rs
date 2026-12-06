@@ -13,6 +13,7 @@ use rusqlite::{Connection, Error, ffi};
 
 /// `RELEASE name`, rolling back immediately if the commit was refused.
 pub(crate) fn release(conn: &Connection, name: &str) -> rusqlite::Result<()> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Commit);
     crate::write_observation::observe(crate::write_observation::Stage::Release, || {
         settle(conn, conn.execute_batch(&format!("RELEASE {name}")))
     })
@@ -21,6 +22,7 @@ pub(crate) fn release(conn: &Connection, name: &str) -> rusqlite::Result<()> {
 /// `ROLLBACK TO name; RELEASE name` (a write scope's error path), with the
 /// same immediate rollback if even the empty release is refused.
 pub(crate) fn rollback_release(conn: &Connection, name: &str) -> rusqlite::Result<()> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Commit);
     settle(
         conn,
         conn.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}")),

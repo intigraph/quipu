@@ -113,6 +113,7 @@ impl Store {
         valid_time_only: bool,
     ) -> Result<(Vec<super::Datum>, Vec<super::Datum>)> {
         use crate::Op;
+        let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Insert);
         let source: Option<String> =
             self.conn
                 .query_row("SELECT source FROM transactions WHERE id=?1", [tx], |row| {

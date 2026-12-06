@@ -5,6 +5,9 @@ use super::{
 };
 
 #[cfg(test)]
+#[path = "episode_phase_tests.rs"]
+mod phase_tests;
+#[cfg(test)]
 #[path = "episode_strict_tests.rs"]
 mod strict_tests;
 
@@ -45,36 +48,40 @@ pub(crate) async fn episode(
         None
     };
     write_blocking_until(std::time::Instant::now(), deadline, move || {
-        let (out, work) = {
-            let mut st = s.write_lock()?;
-            quipu::transaction_auth::refuse_if_refused()?;
-            let targets = super::super::update::writer_targets::json(&i);
-            let out = st.with_writer_scope(
-                quipu::writer_scope::WriteOperation::Episode,
-                &targets,
-                |st| match prepared {
-                    Some(prepared) => quipu::tool_episode_commit(st, prepared),
-                    None => quipu::tool_episode(st, &i),
-                },
-            )?;
-            (
+        let client = quipu::write_provenance::current()
+            .map_or_else(|| "unattributed".into(), |p| p.client.clone());
+        quipu::episode_profile::observe_episode(&client, || {
+            let (out, work) = {
+                let mut st = s.write_lock()?;
+                quipu::transaction_auth::refuse_if_refused()?;
+                let targets = super::super::update::writer_targets::json(&i);
+                let out = st.with_writer_scope(
+                    quipu::writer_scope::WriteOperation::Episode,
+                    &targets,
+                    |st| match prepared {
+                        Some(prepared) => quipu::tool_episode_commit(st, prepared),
+                        None => quipu::tool_episode(st, &i),
+                    },
+                )?;
+                (
+                    out,
+                    if quipu::writer_scope::is_scoped_request() {
+                        let _ = st.take_deferred_embed();
+                        None
+                    } else {
+                        st.take_deferred_embed()
+                    },
+                )
+            };
+            if let Some(work) = work {
+                finish_deferred_embed(&s, &work)?;
+            }
+            Ok(axum::Json(super::super::input_fields::annotate(
+                stringify!(quipu::tool_episode),
+                &i,
                 out,
-                if quipu::writer_scope::is_scoped_request() {
-                    let _ = st.take_deferred_embed();
-                    None
-                } else {
-                    st.take_deferred_embed()
-                },
-            )
-        };
-        if let Some(work) = work {
-            finish_deferred_embed(&s, &work)?;
-        }
-        Ok(axum::Json(super::super::input_fields::annotate(
-            stringify!(quipu::tool_episode),
-            &i,
-            out,
-        )))
+            )))
+        })
     })
     .await
 }

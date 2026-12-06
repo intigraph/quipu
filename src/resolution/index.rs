@@ -232,6 +232,7 @@ impl LabelIndex {
     }
 
     pub(super) fn candidates(&self, name: &str, threshold: f64) -> Result<Vec<Candidate>> {
+        let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::NearDuplicate);
         let name_lower = name.to_lowercase();
         let name_profile = LabelProfile::of(&name_lower);
         let name_is_commit = is_slash_qualified_commit_id(&name_lower);
