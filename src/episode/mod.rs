@@ -27,6 +27,8 @@ use edge_predicate::resolve_edge_predicate;
 pub(crate) mod node_type;
 use node_type::validate_node_type;
 pub(crate) use node_type::{QUECHUA_TYPE_PREFIX, node_type_iri};
+#[cfg(all(test, feature = "shacl"))]
+mod github_scaling_tests;
 #[cfg(test)]
 mod near_duplicate_tests;
 mod properties;

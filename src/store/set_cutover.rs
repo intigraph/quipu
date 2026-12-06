@@ -9,7 +9,9 @@ mod io;
 #[path = "set_cutover_journal.rs"]
 pub(crate) mod journal;
 pub use io::{CutoverFile, cutover_pilot_set};
-use journal::{Journal, Step};
+#[cfg(test)]
+use journal::Journal;
+use journal::Step;
 
 #[cfg(test)]
 #[path = "set_cutover_tests.rs"]
@@ -49,38 +51,11 @@ pub struct MemberStatus {
 /// Shared lifecycle digest: sorted N-Quads with lossless validity and source
 /// annotations. The typed byte annotation preserves native literal identity.
 pub(crate) fn current_digest(store: &Store, graph: &str) -> Result<String> {
-    facts_digest(store, graph, &store.export_routed_graph(graph)?)
+    store.member_current_digest(graph)
 }
 
 fn facts_digest(store: &Store, graph: &str, facts: &[GraphFact]) -> Result<String> {
-    use oxrdf::{BlankNode, NamedNode, NamedOrBlankNode, Term};
-    let node = |iri: &str| -> Result<NamedOrBlankNode> {
-        if let Some(label) = iri.strip_prefix("_:") {
-            Ok(BlankNode::new(label).map_err(refused)?.into())
-        } else {
-            Ok(NamedNode::new(iri).map_err(refused)?.into())
-        }
-    };
-    let mut lines = Vec::new();
-    for f in facts {
-        let (object, bytes) = match &f.fact.object {
-            Ok(iri) => (Term::from(node(iri)?), String::new()),
-            Err(v) => (
-                crate::rdf::value_to_term(store, v)?,
-                hex::encode(v.to_bytes()),
-            ),
-        };
-        lines.push(format!(
-            "{} {} {} {} . # {}\n",
-            node(&f.fact.subject)?,
-            NamedNode::new(&f.fact.predicate).map_err(refused)?,
-            object,
-            NamedNode::new(graph).map_err(refused)?,
-            serde_json::to_string(&(&f.fact.valid_from, &f.source, bytes)).map_err(refused)?
-        ));
-    }
-    lines.sort();
-    Ok(io::digest(lines.concat().as_bytes()))
+    store.member_current_digest_of(graph, facts)
 }
 
 fn run(
@@ -89,13 +64,7 @@ fn run(
     request: &Cutover<'_>,
     mut edge: impl FnMut(&str) -> Result<()>,
 ) -> Result<CutoverStatus> {
-    let token = if request.execute {
-        Some(super::ownership_latch::exclusive(request.journal)?)
-    } else {
-        None
-    };
     io::same_directory(request.journal, request.publish_catalog)?;
-    let mut journal = Journal::read(request.journal)?;
     let seal = owner
         .read_prepare()?
         .ok_or_else(|| refused("missing preparation evidence"))?;
@@ -105,12 +74,22 @@ fn run(
         || seal.source.store_id != legacy.store_id()?
         || seal.source.log_epoch != legacy.log_epoch()?
         || !io::same_pin(legacy, &seal.source)?
+        || seal.destination.store_id != owner.store_id()?
+        || seal.destination.log_epoch != owner.log_epoch()?
+        || !io::same_pin(owner, &seal.destination)?
     {
         return Err(refused(
             "catalog or legacy file does not match the sealed preparation",
         ));
     }
-    let set_id = format!("{}:{}", seal.catalog_sha256, seal.destination.store_id);
+    let set_id = seal.destination.store_id.clone();
+    let binding = journal::Binding {
+        version: 1,
+        set_id: set_id.clone(),
+        catalog_sha256: seal.catalog_sha256.clone(),
+        preparation_sha256: io::digest(&serde_json::to_vec(seal).map_err(refused)?),
+    };
+    let mut journal = journal::open(request.journal, &binding, request.execute)?;
     let generation = i64::try_from(seal.route_generation).map_err(refused)?;
     let catalog = crate::graph_catalog::GraphSetCatalog::from_json(request.catalog)?;
     if catalog.physical().revision() != seal.catalog_revision {
@@ -140,7 +119,7 @@ fn run(
             || !fences.iter().any(|(g, r, n)| {
                 g == graph && (*r, *n) == (seal.catalog_revision, seal.route_generation)
             })
-            || current_digest(legacy, graph)? != record.legacy_current_digest
+            || Some(current_digest(legacy, graph)?) != record.legacy_current_digest
         {
             return Err(refused(
                 "member is not admitted and fenced at the sealed cut",
@@ -167,7 +146,6 @@ fn run(
         }
     }
     if request.execute {
-        let token = token.as_ref().unwrap();
         io::sync_parent(request.journal)?;
         for graph in &graphs {
             let mut record = journal.last(&set_id, graph).unwrap().clone();
@@ -179,8 +157,7 @@ fn run(
                 edge("legacy-commit")?;
                 record.step = Step::Forwarded;
                 record.tx_id = boundary;
-                journal.push(record)?;
-                journal.persist(token)?;
+                journal.append(record)?;
                 edge("forwarded-record")?;
             }
         }
@@ -189,7 +166,7 @@ fn run(
             for graph in &graphs {
                 let record = journal.last(&set_id, graph).unwrap();
                 if record.step != Step::Forwarded
-                    || current_digest(owner, graph)? != record.legacy_current_digest
+                    || Some(current_digest(owner, graph)?) != record.legacy_current_digest
                 {
                     return Err(refused("whole-set forwarding equality is unproven"));
                 }
@@ -204,8 +181,7 @@ fn run(
             let mut record = journal.last(&set_id, graph).unwrap().clone();
             if record.step == Step::Forwarded {
                 record.step = Step::Published;
-                journal.push(record)?;
-                journal.persist(token)?;
+                journal.append(record)?;
                 edge("published-record")?;
             }
         }
@@ -222,7 +198,7 @@ fn run(
                 MemberStatus {
                     graph: (*g).into(),
                     step: format!("{:?}", r.step),
-                    legacy_current_digest: r.legacy_current_digest.clone(),
+                    legacy_current_digest: r.legacy_current_digest.clone().unwrap(),
                     owner_restart_tx: r.tx_id,
                 }
             })

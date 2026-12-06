@@ -33,7 +33,12 @@ impl Store {
              CREATE INDEX IF NOT EXISTS attest_gateway_identity ON attest_gateway_grants
                (principal,credential_id,revoked,valid_until);
              CREATE INDEX IF NOT EXISTS attest_gateway_lookup ON attest_gateway_grants
-               (principal,credential_id,proposal_sha256,revoked,valid_until);",
+               (principal,credential_id,proposal_sha256,revoked,valid_until);
+             CREATE INDEX IF NOT EXISTS attest_gateway_request ON attest_gateway_grants
+               (principal,credential_id,
+                COALESCE(json_extract(payload,'$.pattern.request.head.s'),''),
+                COALESCE(json_extract(payload,'$.pattern.request.head.o.value'),0),
+                revoked,valid_until);",
         )?;
         Ok(())
     }

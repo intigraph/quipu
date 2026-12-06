@@ -72,11 +72,7 @@ impl Lab {
         let plan = owner
             .plan_graph_set_prepare(&legacy, &catalog, GRAPHS[0])
             .unwrap();
-        let set_id = format!(
-            "{}:{}",
-            plan.status().catalog_sha256,
-            owner.store_id().unwrap()
-        );
+        let set_id = owner.store_id().unwrap();
         owner.begin_graph_set_prepare(&plan).unwrap();
         owner.recover_graph_set_prepare(&catalog, false).unwrap();
         // Catch-up must remove prepared claims deleted since the offline cut.
@@ -106,28 +102,25 @@ impl Lab {
             );
             legacy.fence_routed_graph(graph, 3, 7).unwrap();
         }
-        let mut journal = Journal {
-            records: Vec::new(),
-        };
+        let binding = binding(&owner);
+        let jp = dir.path().join("coordinator.json");
+        let mut journal = Journal::open(&jp, &binding).unwrap();
         for graph in GRAPHS {
             let mut r = Record {
                 set_id: set_id.clone(),
                 member_graph_iri: graph.into(),
                 step: Step::Admitted,
-                legacy_current_digest: String::new(),
+                legacy_current_digest: None,
                 owner_file_epoch: owner.log_epoch().unwrap(),
                 tx_id: 0,
                 ts: LATER.into(),
             };
-            journal.push(r.clone()).unwrap();
+            journal.append(r.clone()).unwrap();
             r.step = Step::Fenced;
-            r.legacy_current_digest = current_digest(&legacy, graph).unwrap();
-            journal.push(r).unwrap();
+            r.legacy_current_digest = Some(current_digest(&legacy, graph).unwrap());
+            journal.append(r).unwrap();
         }
-        let jp = dir.path().join("coordinator.json");
-        let token = super::super::ownership_latch::exclusive(&jp).unwrap();
-        journal.persist(&token).unwrap();
-        drop(token);
+        drop(journal);
         Self {
             dir,
             legacy,
@@ -288,6 +281,33 @@ fn member_cursors_restart_but_root_and_unrelated_cursors_survive() {
 
 #[test]
 fn partial_fences_journal_members_and_changed_catalog_never_publish() {
+    for mutation in ["binding", "digest", "torn"] {
+        let mut l = Lab::new();
+        let jp = l.dir.path().join("coordinator.json");
+        let bytes = std::fs::read_to_string(&jp).unwrap();
+        let mut lines: Vec<serde_json::Value> = bytes
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        match mutation {
+            "binding" => lines[0]["preparation_sha256"] = json!("changed"),
+            "digest" => lines[2]["legacy_current_digest"] = json!("0".repeat(64)),
+            _ => (),
+        }
+        let mut bytes = lines
+            .iter()
+            .map(|line| serde_json::to_string(line).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if mutation != "torn" {
+            bytes.push('\n');
+        }
+        std::fs::write(&jp, &bytes).unwrap();
+        assert!(l.run(true, |_| Ok(())).is_err(), "{mutation}");
+        assert_eq!(std::fs::read_to_string(&jp).unwrap(), bytes);
+        assert!(l.owner.member_migration_boundaries().unwrap().is_empty());
+        assert!(!l.dir.path().join("published.json").exists());
+    }
     let mut l = Lab::new();
     l.legacy
         .conn
@@ -302,11 +322,14 @@ fn partial_fences_journal_members_and_changed_catalog_never_publish() {
     assert!(!l.dir.path().join("published.json").exists());
     let mut l = Lab::new();
     let jp = l.dir.path().join("coordinator.json");
-    let mut j = Journal::read(&jp).unwrap();
-    j.records.retain(|r| r.member_graph_iri != GRAPHS[2]);
-    let token = super::super::ownership_latch::exclusive(&jp).unwrap();
-    j.persist(&token).unwrap();
-    drop(token);
+    let bytes = std::fs::read_to_string(&jp).unwrap();
+    let lines: Vec<_> = bytes
+        .lines()
+        .enumerate()
+        .filter(|(i, line)| *i == 0 || !line.contains(GRAPHS[2]))
+        .map(|(_, line)| line)
+        .collect();
+    std::fs::write(&jp, format!("{}\n", lines.join("\n"))).unwrap();
     assert!(l.run(true, |_| Ok(())).is_err());
     assert!(!l.dir.path().join("published.json").exists());
 }
@@ -327,4 +350,15 @@ fn member_import_failure_rolls_back_the_crossing_and_cannot_publish() {
         .execute_batch("DROP TRIGGER fail_member")
         .unwrap();
     assert!(l.run(true, |_| Ok(())).unwrap().published);
+}
+
+fn binding(owner: &Store) -> journal::Binding {
+    let preparation = owner.read_prepare().unwrap().unwrap();
+    let seal = preparation.status();
+    journal::Binding {
+        version: 1,
+        set_id: owner.store_id().unwrap(),
+        catalog_sha256: seal.catalog_sha256.clone(),
+        preparation_sha256: io::digest(&serde_json::to_vec(seal).unwrap()),
+    }
 }

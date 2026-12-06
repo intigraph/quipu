@@ -6,7 +6,18 @@ use crate::crew_credentials::CrewPrincipal;
 
 use super::*;
 
+mod selection;
+
 impl Store {
+    /// Configure this store connection; server and owner CLI load the same policy.
+    pub fn set_attest_gateway_max_lifetime_secs(&mut self, cap: u64) -> Result<()> {
+        if !(1..=crate::attest_gateway::MAX_LIFETIME_SECS).contains(&cap) {
+            return Err(crate::writer_scope::denied());
+        }
+        self.attest_gateway_max_lifetime_secs = cap;
+        Ok(())
+    }
+
     /// Owner-local policy read-back; never exported as RDF or an HTTP route.
     pub fn attest_gateway_grant_status(&self, id: &str) -> Result<Option<Grant>> {
         let payload: Option<String> = self
@@ -43,12 +54,12 @@ impl Store {
             return Err(crate::writer_scope::denied());
         }
         self.ensure_ownership_writable()?;
-        grant.validate()?;
+        grant.validate_with_cap(self.attest_gateway_max_lifetime_secs)?;
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
         let result = (|| {
             if !grant.revoked {
                 let proposal = proposal.ok_or_else(crate::writer_scope::denied)?;
-                grant.check(
+                grant.check_with_cap(
                     &CrewPrincipal {
                         iri: grant.principal.clone(),
                         credential_id: grant.credential_id.clone(),
@@ -56,14 +67,11 @@ impl Store {
                     proposal,
                     &self.gateway_instances(grant)?,
                     crate::time::epoch_secs(),
+                    self.attest_gateway_max_lifetime_secs,
                 )?;
                 self.attest_scope(proposal)?;
                 self.gateway_manifest(grant)?;
-                // A bounded lookup: an identity has one active grant, whose
-                // closed alternatives share a single reservation/use budget.
-                let other: bool = self.conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM attest_gateway_grants WHERE principal=?1 AND credential_id=?2 AND id<>?3 AND revoked=0 AND valid_until>?4)",
-                    params![grant.principal, grant.credential_id, grant.id, crate::time::epoch_secs() as i64], |r| r.get(0))?;
+                let other = self.gateway_conflict(grant)?;
                 if other {
                     return Err(crate::writer_scope::denied());
                 }
@@ -110,47 +118,8 @@ impl Store {
         if self.conn.is_autocommit() {
             return Err(crate::writer_scope::denied());
         }
-        // Never scan every retained grant while holding the native writer.
-        // Two active matches already establish ambiguity; no larger read helps.
-        let mut statement = self.conn.prepare("SELECT payload FROM attest_gateway_grants WHERE principal=?1 AND credential_id=?2 AND revoked=0 AND valid_from<=?3 AND valid_until>?3 LIMIT 2")?;
-        let mut accepted = None;
-        for (index, row) in statement
-            .query_map(
-                params![
-                    principal.iri,
-                    principal.credential_id,
-                    crate::time::epoch_secs() as i64
-                ],
-                |r| r.get::<_, String>(0),
-            )?
-            .enumerate()
-        {
-            if index > 0 {
-                return Err(crate::writer_scope::denied());
-            }
-            let grant: Grant =
-                serde_json::from_str(&row?).map_err(|_| crate::writer_scope::denied())?;
-            grant.validate()?;
-            if grant.principal != principal.iri || grant.credential_id != principal.credential_id {
-                continue;
-            }
-            if grant
-                .check(
-                    &principal,
-                    proposal,
-                    &self.gateway_instances(&grant)?,
-                    crate::time::epoch_secs(),
-                )
-                .is_ok()
-            {
-                if accepted.is_some() {
-                    return Err(crate::writer_scope::denied());
-                }
-                accepted = Some(grant);
-            }
-        }
-        drop(statement);
-        let grant = accepted.ok_or_else(crate::writer_scope::denied)?;
+        let grant = self.gateway_select(&principal, proposal)?;
+        let grant = grant.ok_or_else(crate::writer_scope::denied)?;
         self.gateway_manifest(&grant)?;
         Ok(Some(grant))
     }
@@ -196,7 +165,7 @@ impl Store {
         {
             return Err(crate::writer_scope::denied());
         }
-        current.check_common(
+        current.check_common_with_cap(
             &CrewPrincipal {
                 iri: identity.principal,
                 credential_id: identity
@@ -205,6 +174,7 @@ impl Store {
             },
             &self.gateway_instances(&current)?,
             now,
+            self.attest_gateway_max_lifetime_secs,
         )?;
         self.gateway_manifest(&current)?;
         Ok(())

@@ -24,7 +24,7 @@
 
 use super::routed_fence::{FENCE_TABLE, SOURCE_FENCE_TABLE};
 use super::{SliceFact, Store};
-use crate::types::{Op, Value};
+use crate::types::Value;
 use crate::{Error, Result};
 use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -249,8 +249,17 @@ impl Store {
         plan: &ReversePlan<'_>,
         owner: &[GraphFact],
     ) -> Result<(ReverseState, Option<String>)> {
+        self.reverse_state_retained(plan, owner, None)
+    }
+
+    fn reverse_state_retained(
+        &self,
+        plan: &ReversePlan<'_>,
+        owner: &[GraphFact],
+        retained: Option<&str>,
+    ) -> Result<(ReverseState, Option<String>)> {
         let to = plan.next()?;
-        let sha = graph_multiset_sha256(plan.graph, owner);
+        let sha = self.reverse_digest(plan.graph, owner, retained.is_some())?;
         let fence = self
             .routed_graph_fence_rows()?
             .into_iter()
@@ -259,7 +268,10 @@ impl Store {
         let Some(row) = self.journal_row(plan.graph)? else {
             return match fence {
                 Some(at) if at == (plan.catalog_revision, plan.generation) => {
-                    if !self.legacy_graph_facts(plan.graph)?.is_empty() {
+                    let facts = self.legacy_graph_facts(plan.graph)?;
+                    if let Some(sealed) = retained {
+                        check_retained(self, plan.graph, &facts, sealed)?;
+                    } else if !facts.is_empty() {
                         return Err(refused("the legacy graph already holds current facts"));
                     }
                     Ok((ReverseState::Planned, None))
@@ -291,7 +303,17 @@ impl Store {
         owner: &[GraphFact],
         at: &str,
     ) -> Result<ReverseState> {
-        let (state, recorded) = self.reverse_state(plan, owner)?;
+        self.reverse_step_retained(plan, owner, at, None)
+    }
+
+    fn reverse_step_retained(
+        &mut self,
+        plan: &ReversePlan<'_>,
+        owner: &[GraphFact],
+        at: &str,
+        retained: Option<&str>,
+    ) -> Result<ReverseState> {
+        let (state, recorded) = self.reverse_state_retained(plan, owner, retained)?;
         let at = recorded.unwrap_or_else(|| at.to_string());
         let (to_r, to_g) = plan.next()?;
         let (to_r, to_g) = (
@@ -325,18 +347,26 @@ impl Store {
                         i64::try_from(plan.generation).map_err(refused)?,
                         to_r,
                         to_g,
-                        graph_multiset_sha256(plan.graph, owner),
+                        self.reverse_digest(plan.graph, owner, retained.is_some())?,
                         i64::try_from(owner.len()).map_err(refused)?,
                         at,
                     ],
                 )?;
+                if let Some(sealed) = retained {
+                    check_retained(
+                        self,
+                        plan.graph,
+                        &self.legacy_graph_facts(plan.graph)?,
+                        sealed,
+                    )?;
+                }
                 self.set_fence_epoch(&tx, plan.graph, to_r, to_g)?;
                 tx.commit()?;
                 Ok(ReverseState::Reconciling)
             }
             ReverseState::Reconciling => {
                 self.conn.execute_batch(&format!("SAVEPOINT {SAVEPOINT}"))?;
-                match self.import_and_prove(plan.graph, owner, &at, to_r, to_g) {
+                match self.import_and_prove(plan.graph, owner, &at, to_r, to_g, retained) {
                     Ok(()) => {
                         self.conn.execute_batch(&format!("RELEASE {SAVEPOINT}"))?;
                         Ok(ReverseState::Proven)
@@ -344,14 +374,18 @@ impl Store {
                     Err(error) => {
                         crate::store::release::rollback_release(&self.conn, SAVEPOINT)?;
                         self.read_model.borrow_mut().clear();
+                        self.term_cache.borrow_mut().clear_persistent();
                         Err(error)
                     }
                 }
             }
             ReverseState::Proven => {
                 // Re-prove before lifting: nothing lifts without equality.
-                if graph_multiset_sha256(plan.graph, &self.legacy_graph_facts(plan.graph)?)
-                    != graph_multiset_sha256(plan.graph, owner)
+                if self.reverse_digest(
+                    plan.graph,
+                    &self.legacy_graph_facts(plan.graph)?,
+                    retained.is_some(),
+                )? != self.reverse_digest(plan.graph, owner, retained.is_some())?
                 {
                     return Err(refused("legacy no longer equals the owner; staying fenced"));
                 }
@@ -387,7 +421,11 @@ impl Store {
         at: &str,
         to_r: i64,
         to_g: i64,
+        retained: Option<&str>,
     ) -> Result<()> {
+        if let Some(sealed) = retained {
+            check_retained(self, graph, &self.legacy_graph_facts(graph)?, sealed)?;
+        }
         let boundary_start = self.latest_tx_id()? + 1;
         let held = self.take_fence_rows(graph)?;
         // Recorded creation, so no later open has creator provenance to backfill
@@ -396,29 +434,9 @@ impl Store {
         let g = self
             .committed_graph_id(graph)?
             .ok_or_else(|| refused("legacy graph registration failed"))?;
-        let mut by_source: BTreeMap<Option<&str>, Vec<super::Datum>> = BTreeMap::new();
-        for f in owner {
-            let datum = super::Datum {
-                entity: self.intern(&f.fact.subject)?,
-                attribute: self.intern(&f.fact.predicate)?,
-                value: match &f.fact.object {
-                    Ok(iri) => Value::Ref(self.intern(iri)?),
-                    Err(literal) => literal.clone(),
-                },
-                valid_from: f.fact.valid_from.clone(),
-                valid_to: None,
-                op: Op::Assert,
-            };
-            by_source
-                .entry(f.source.as_deref())
-                .or_default()
-                .push(datum);
-        }
-        for (source, datums) in by_source {
-            self.transact_to_graph_scoped(&datums, at, None, source, g, source)?;
-        }
-        if graph_multiset_sha256(graph, &self.graph_facts(g)?)
-            != graph_multiset_sha256(graph, owner)
+        self.reconcile_current(graph, g, owner, at)?;
+        if self.reverse_digest(graph, &self.graph_facts(g)?, retained.is_some())?
+            != self.reverse_digest(graph, owner, retained.is_some())?
         {
             return Err(refused(
                 "imported legacy graph differs from the owner; staying Reconciling",
@@ -475,95 +493,12 @@ impl Store {
     }
 }
 
-/// Fence rows lifted for the length of the step-3 savepoint.
-struct HeldFence {
-    graph: String,
-    sources: Vec<String>,
-}
+#[path = "routed_reverse_retained.rs"]
+mod retained;
+use retained::check_retained;
 
-impl Store {
-    fn has_source_fence(&self) -> Result<bool> {
-        Ok(self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = ?1)",
-            [SOURCE_FENCE_TABLE],
-            |r| r.get(0),
-        )?)
-    }
-
-    /// Step 2: move the graph's fence row and its producer source rows to
-    /// the new epoch. The triggers keep refusing every other writer.
-    fn set_fence_epoch(
-        &self,
-        tx: &rusqlite::Transaction<'_>,
-        graph: &str,
-        revision: i64,
-        generation: i64,
-    ) -> Result<()> {
-        tx.execute(
-            &format!(
-                "UPDATE {FENCE_TABLE} SET catalog_revision = ?2, generation = ?3 WHERE iri = ?1"
-            ),
-            params![graph, revision, generation],
-        )?;
-        if self.has_source_fence()? {
-            tx.execute(
-                &format!(
-                    "UPDATE {SOURCE_FENCE_TABLE} SET catalog_revision = ?2, generation = ?3 \
-                     WHERE graph = ?1"
-                ),
-                params![graph, revision, generation],
-            )?;
-        }
-        Ok(())
-    }
-
-    fn take_fence_rows(&self, graph: &str) -> Result<HeldFence> {
-        let sources = if self.has_source_fence()? {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT source FROM {SOURCE_FENCE_TABLE} WHERE graph = ?1 ORDER BY source"
-            ))?;
-            let rows = stmt
-                .query_map([graph], |r| r.get::<_, String>(0))?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            self.conn.execute(
-                &format!("DELETE FROM {SOURCE_FENCE_TABLE} WHERE graph = ?1"),
-                [graph],
-            )?;
-            rows
-        } else {
-            Vec::new()
-        };
-        self.conn.execute(
-            &format!("DELETE FROM {FENCE_TABLE} WHERE iri = ?1"),
-            [graph],
-        )?;
-        Ok(HeldFence {
-            graph: graph.to_string(),
-            sources,
-        })
-    }
-
-    fn restore_fence_rows(&self, held: &HeldFence, revision: i64, generation: i64) -> Result<()> {
-        let now = "strftime('%Y-%m-%dT%H:%M:%SZ','now')";
-        self.conn.execute(
-            &format!(
-                "INSERT INTO {FENCE_TABLE}(iri, catalog_revision, generation, fenced_at) \
-                 VALUES (?1, ?2, ?3, {now})"
-            ),
-            params![held.graph, revision, generation],
-        )?;
-        for source in &held.sources {
-            self.conn.execute(
-                &format!(
-                    "INSERT INTO {SOURCE_FENCE_TABLE}(source, graph, catalog_revision, generation, fenced_at) \
-                     VALUES (?1, ?2, ?3, ?4, {now})"
-                ),
-                params![source, held.graph, revision, generation],
-            )?;
-        }
-        Ok(())
-    }
-}
+#[path = "routed_reverse_fences.rs"]
+mod fences;
 
 struct JournalRow {
     from: (i64, i64),

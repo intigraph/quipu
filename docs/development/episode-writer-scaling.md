@@ -36,3 +36,30 @@ The ordinary embedding tests also compare text with the full-history reader and
 count actual SQLite VM instructions as reference history grows 100x. This
 deterministic work bound complements the explicitly invoked timing control.
 The fixture never opens a supplied or served store.
+
+## GitHub delivery resolution
+
+GitHub deliveries commonly carry an activity and a run or pull request while
+referencing a repository whose unchanged metadata was already asserted. The
+delivery control uses that payload partition and the producer's GitHub shapes,
+with the fixture namespace substituted. It includes append-only activity labels
+and a reused repository with a large provenance history.
+
+```sh
+EPISODE_SCALE_SIZE=1000000 just test --release --no-default-features --features shacl --lib episode::github_scaling_tests::github_delivery_scale -- --ignored --nocapture
+```
+
+The control separates advisory resolution from the synchronous writer phase,
+following the two-phase HTTP handler's calls. It checks destination-graph
+read-back and records nested SHACL timings and slow SQLite statements. These
+native timings exclude HTTP admission, concurrent requests and remote embedding
+inference; deployment acceptance must measure those separately. Resolution uses
+a warm label cache and no embedding provider in this control.
+
+Short ASCII labels now use occurrence bitmaps for Jaro matching. Each incoming
+character selects the first unused matching position within its original
+window, preserving the greedy match order and the score's floating-point
+operations. This accelerates identifier-heavy label sets without exempting any
+identifier from near-duplicate checks. Empty, Unicode and longer labels retain
+the character-loop implementation. Tests compare score bits with `strsim`,
+including transpositions, threshold equality and the 64-character boundary.

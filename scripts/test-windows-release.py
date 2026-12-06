@@ -39,6 +39,10 @@ class WindowsReleaseTests(unittest.TestCase):
                 self.assertIn(b'onnxruntime.dll', source.extractfile(f'{name}/FEATURES.txt').read())
             checksum = archive.with_name(archive.name + '.sha256').read_text()
             self.assertEqual(checksum, f'{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n')
+            release.verify_download(archive, name)
+            archive.write_bytes(archive.read_bytes() + b'corrupted')
+            with self.assertRaisesRegex(ValueError, 'checksum'):
+                release.verify_download(archive, name)
 
     def test_missing_companion_cannot_produce_an_archive(self):
         with tempfile.TemporaryDirectory() as temporary:

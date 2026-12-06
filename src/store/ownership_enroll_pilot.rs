@@ -70,7 +70,7 @@ pub fn enroll_pilot_owner(
 
 /// The pilot witness's S3 client, after the same admissibility rules as
 /// enrolled startup; refused before credentials or any file is touched.
-pub(super) fn pilot_backend(config: &IngestPilotConfig) -> Result<S3Objects> {
+pub(crate) fn pilot_backend(config: &IngestPilotConfig) -> Result<S3Objects> {
     if config.timeout_secs == 0 || config.timeout_secs > 30 {
         return Err(refused("witness timeout must be 1..=30 seconds"));
     }

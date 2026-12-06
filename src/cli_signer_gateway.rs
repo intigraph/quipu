@@ -68,7 +68,6 @@ pub(super) fn status(args: &[String], db_path: &str) {
 
 pub(super) fn apply(args: &[String], db_path: &str) {
     let packet = read_packet(std::path::Path::new(&args[3])).unwrap_or_else(|e| super::fail(e));
-    packet.grant.validate().unwrap_or_else(|e| super::fail(e));
     if !packet.grant.revoked && packet.proposal.is_none() {
         super::fail("active gateway grant requires its complete exact proposal");
     }

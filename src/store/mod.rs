@@ -46,9 +46,13 @@ pub use routed_slice::{SliceFact, slice_multiset};
 mod routed_reverse;
 #[cfg(all(unix, feature = "ownership-witness-s3"))]
 pub mod set_cutover;
+#[cfg(unix)]
+pub mod set_lifecycle;
 /// Offline, pre-enrollment graph-set preparation; never publishes a route.
 #[cfg(unix)]
 pub mod set_prepare;
+#[cfg(unix)]
+pub mod set_reverse;
 pub use routed_reverse::{
     GraphFact, OwnerLock, ReversePlan, ReverseReceipt, ReverseState, WITNESS_STATE,
     graph_multiset_sha256, lock_owner_file, validate_reverse_catalogs,
@@ -234,6 +238,8 @@ pub struct Store {
     /// these from `[quipu.search]` at startup so callers can't request
     /// unbounded result sets (hq-gkd).
     pub(crate) search_config: SearchConfig,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) attest_gateway_max_lifetime_secs: u64,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) search_readers: std::cell::RefCell<crate::search_parallel::Readers>,
     pub(crate) created_fact_schema: bool,

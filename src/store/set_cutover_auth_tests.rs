@@ -85,6 +85,27 @@ fn public_entry_point_authenticates_both_files_and_keeps_dry_run_read_only() {
         witness: &oc,
     };
     let jp = dir.path().join("coordinator.json");
+    let plan = dir.path().join("plan.json");
+    std::fs::write(&plan, &catalog).unwrap();
+    std::fs::remove_file(&jp).unwrap();
+    let members = GRAPHS.map(String::from);
+    let admission = crate::store::set_lifecycle::admit(
+        &lc,
+        &oc,
+        &crate::store::set_lifecycle::Admit {
+            legacy: &lp,
+            owner: &op,
+            legacy_inventory: &li,
+            owner_inventory: &oi,
+            catalog: &plan,
+            journal: &jp,
+            graph: GRAPHS[0],
+            members: &members,
+            execute: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(admission["catalog_published"], false);
     let cp = dir.path().join("published.json");
     let mut request = Cutover {
         catalog: &catalog,
