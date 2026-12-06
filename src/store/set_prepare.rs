@@ -143,6 +143,7 @@ pub struct Plan {
 }
 
 impl Plan {
+    #[cfg(all(feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
     pub(crate) fn catalog_bytes(&self) -> &[u8] {
         &self.catalog
     }

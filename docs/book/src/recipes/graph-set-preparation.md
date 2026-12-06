@@ -112,7 +112,7 @@ this offline abort. Never restore an old pathname to roll back accepted writes.
 
 All three verbs use exact flag allow-lists and ignore environment/server
 configuration. They make no witness or server contact. Configured witness
-contact belongs only to the separate admission and retirement phases.
+contact belongs to authenticated lifecycle operations, including reverse.
 
 ## Reverse a retained graph set
 
