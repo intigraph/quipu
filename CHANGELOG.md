@@ -19,6 +19,8 @@ are generated from the versioned release records.
 - *(metrics)* Expose episode writer phase durations (#1525)([43051f5](https://github.com/scbrown/quipu/commit/43051f503d9a8a9005327a1ab4970d5471f60067))
 - *(store)* Offline set cutover with atomic catalog publication (#1512)([f08ce03](https://github.com/scbrown/quipu/commit/f08ce037416891255641fae060c7a912b6235b35))
 
+
+
 ### Fixed
 
 - *(mini)* Refuse shape pin drift before merge planning (#1515)([fc0b4db](https://github.com/scbrown/quipu/commit/fc0b4db4020863669b88474dc841f686b833249f))
@@ -29,6 +31,8 @@ are generated from the versioned release records.
 - *(mini)* Reject live carried-shape drift during admission (#1526)([0972d8b](https://github.com/scbrown/quipu/commit/0972d8bb638084e1ae5ade275ad5b385428a89b3))
 - *(ci)* Keep SHACL suite outside the Rust cache (#1527)([ace2a0e](https://github.com/scbrown/quipu/commit/ace2a0eae8cffdbb91ba6ea9d943227ed8e5ab4f))
 
+
+
 ### Testing
 
 - *(shacl)* Ratchet strict SHACL 1.2 suite passes in CI (#1523)([51c3846](https://github.com/scbrown/quipu/commit/51c38468092ee6695a218022f4c775e0d0728bc9))
@@ -36,17 +40,6 @@ are generated from the versioned release records.
 ### Perf
 
 - *(resolution)* Accelerate short ASCII label matching (#1521)([bfe1770](https://github.com/scbrown/quipu/commit/bfe1770401b5a3c08023c107b9c85e660c7e19af))
-
-### Features
-
-- *(mini)* Preview merges and apply portable decisions (#1488)([9f23f1b](https://github.com/scbrown/quipu/commit/9f23f1bc0e24ba65b4ea8973a06af941e543c511))
-
-### Fixed
-
-- *(server)* Synchronize pooled readers across freeze and thaw (#1481)([a25f66e](https://github.com/scbrown/quipu/commit/a25f66e6b25749efd44afff52265435b3b2fdb6b))
-- *(attestation)* Prune expired nonces in bounded periodic batches (#1480)([bed4106](https://github.com/scbrown/quipu/commit/bed4106efb4961d9afa2619a1b03b3fb1fe7b84b))
-- *(embedding)* Include type and one-hop location labels (#1483)([5a09f8c](https://github.com/scbrown/quipu/commit/5a09f8ce31fb42dd8b7a45baaabdfd8422a88d68))
-- *(embedding)* Bound text reads across provenance fanout (#1486)([5cd3c4e](https://github.com/scbrown/quipu/commit/5cd3c4e489ad13df423b634e9748acc894c1f2e2))
 
 ## [0.19.13] - 2026-12-04
 
