@@ -94,12 +94,10 @@ pub(crate) fn read_only(config: &quipu::QuipuConfig, is_replica: bool) -> bool {
 pub(crate) fn apply_identity_policies(store: &mut quipu::Store, config: &quipu::QuipuConfig) {
     store.set_base_ns(config.base_ns.clone());
     store.set_code_base(config.code_base.clone());
+    // The config loader already bounds the cap, so a refusal here is a startup bug.
     store
         .set_attest_gateway_max_lifetime_secs(config.server.attest_gateway_max_lifetime_secs)
-        .unwrap_or_else(|error| {
-            eprintln!("invalid gateway lifetime cap: {error}");
-            std::process::exit(1)
-        });
+        .expect("invalid gateway lifetime cap");
     if let Some(path) = &config.vocabulary_map {
         // A configured map that cannot be read must stop startup: writing the
         // unmapped IRIs instead would be a silent change of vocabulary.
