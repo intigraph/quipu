@@ -82,7 +82,7 @@ impl Lab {
             .unwrap();
         owner.begin_graph_set_prepare(&plan).unwrap();
         owner.recover_graph_set_prepare(&current, false).unwrap();
-        let mut legacy = legacy;
+        let legacy = legacy;
         let mut records = Vec::new();
         for graph in GRAPHS {
             let seal = legacy.member_current_digest(graph).unwrap();
@@ -136,6 +136,11 @@ impl Lab {
         std::fs::write(&journal, bytes).unwrap();
         std::fs::set_permissions(&journal, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::fs::write(dir.path().join("catalog.json"), &current).unwrap();
+        std::fs::set_permissions(
+            dir.path().join("catalog.json"),
+            std::fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
         document["revision"] = json!(4);
         document["sets"] = json!([]);
         document["legacy"]["graphs"] = json!([root, OTHER, GRAPHS[0], GRAPHS[1], GRAPHS[2]]);
@@ -339,4 +344,65 @@ fn interrupted_reconciliation_rolls_back_retractions_and_resumes() {
         .execute_batch("DROP TRIGGER fail_reverse_assert")
         .unwrap();
     lab.run(&lock, true).unwrap();
+}
+
+#[test]
+fn retained_difference_preserves_unchanged_producer_claims() {
+    let mut legacy = Store::open_in_memory().unwrap();
+    let graph = legacy.graph_create(GRAPHS[0]).unwrap();
+    let datum = Datum {
+        entity: legacy.intern("urn:shared").unwrap(),
+        attribute: legacy.intern("urn:p").unwrap(),
+        value: Value::Str("shared".into()),
+        valid_from: AT.into(),
+        valid_to: None,
+        op: Op::Assert,
+    };
+    let mut original = Vec::new();
+    for source in ["producer-a", "producer-b"] {
+        original.push(
+            legacy
+                .transact_to_graph(std::slice::from_ref(&datum), AT, None, Some(source), graph)
+                .unwrap(),
+        );
+    }
+    let mut owner = legacy.export_routed_graph(GRAPHS[0]).unwrap();
+    let sealed = legacy.member_current_digest(GRAPHS[0]).unwrap();
+    let changed = owner
+        .iter_mut()
+        .find(|f| f.source.as_deref() == Some("producer-b"))
+        .unwrap();
+    changed.source = Some("producer-c".into());
+    changed.fact.valid_from = "2026-11-02T00:00:00Z".into();
+    legacy.fence_routed_graph(GRAPHS[0], 3, 7).unwrap();
+    let plan = ReversePlan {
+        graph: GRAPHS[0],
+        catalog_revision: 3,
+        generation: 7,
+    };
+    while legacy
+        .retained_reverse_step(&plan, &owner, &sealed, "2026-11-03T00:00:00Z")
+        .unwrap()
+        != ReverseState::Lifted
+    {}
+    assert_eq!(
+        legacy.member_current_digest(GRAPHS[0]).unwrap(),
+        legacy.member_current_digest_of(GRAPHS[0], &owner).unwrap()
+    );
+    for (tx, expected_live) in original.into_iter().zip([true, false]) {
+        let live: bool = legacy
+            .conn
+            .query_row(
+                "SELECT valid_to IS NULL FROM facts WHERE tx=?1 AND op=1",
+                [tx],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(live, expected_live);
+    }
+    let head = legacy.latest_tx_id().unwrap();
+    legacy
+        .retained_reverse_step(&plan, &owner, &sealed, "2026-11-03T00:00:00Z")
+        .unwrap();
+    assert_eq!(legacy.latest_tx_id().unwrap(), head);
 }

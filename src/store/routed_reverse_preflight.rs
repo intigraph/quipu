@@ -142,7 +142,7 @@ impl OwnerLock {
         Ok(self.store.read_prepare()?.map(|plan| plan.status().clone()))
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "ownership-witness-s3"))]
     pub(crate) fn member_current_digest(&self, graph: &str) -> Result<String> {
         self.store.member_current_digest(graph)
     }
