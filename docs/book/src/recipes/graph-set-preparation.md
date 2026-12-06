@@ -13,8 +13,8 @@ Preparation is the first of four separate operator phases:
    publish one catalog generation.
 4. Retire the old writer through the witness, retaining its readable data.
 
-Only phase 1 is implemented here. Admission, set-wide cutover, witnessed
-retirement and the reverse sequence require further operator tooling. Do not
+Preparation and retained-state reverse are implemented here. Admission and
+set-wide cutover require their separate coordinator tooling. Do not
 publish the planning catalog or use the single-graph reverse/retire verbs to
 complete this set workflow. A route generation is never an ownership epoch.
 
@@ -113,6 +113,70 @@ this offline abort. Never restore an old pathname to roll back accepted writes.
 All three verbs use exact flag allow-lists and ignore environment/server
 configuration. They make no witness or server contact. Configured witness
 contact belongs only to the separate admission and retirement phases.
+
+## Reverse a retained graph set
+
+Stop both affected writers for the entire operation. Retain the original
+owner, legacy file, preparation journal, and forward coordinator journal.
+Reverse never restores an old pathname or rewrites history. It requires the
+complete set's forward `Fenced` and `Published` evidence; preparation alone
+cannot authorize a reverse. Do not manufacture forward records by hand.
+
+Prepare a protected successor graph-set catalog at revision R+1. Move exactly
+the selected owner's members into the explicit legacy membership, retaining
+ROOT, unrelated memberships, physical pins and routes. Select any member to
+reverse the entire physical set:
+
+```sh
+quipu pilot set-reverse --db legacy.db --owner-file owner.db \
+  --graph-set catalog.json --next-catalog legacy-catalog.json \
+  --journal coordinator.jsonl --graph urn:example:project \
+  --witness-config legacy-witness.toml
+```
+
+This is a read-only dry run. Add `--execute` to reconcile. The legacy witness
+configuration uses the same protected format as `pilot enroll`, including
+the legacy enrollment inventory. Execution opens legacy through authenticated
+enrolled startup; it never falls back to ordinary writable startup. The owner
+is held exclusively and read-only, and the legacy writer lease is upgraded
+exclusively. No server is contacted; authenticated startup reads the configured
+ownership witness. Reserve an offline window for the complete set's current
+state comparison and journaled difference, proportional to member size.
+
+The coordinator journal is a protected append-only JSONL file beside the live
+catalog. Records carry `set_id`, `member_graph_iri`, `step`,
+`legacy_current_digest`, `owner_file_epoch`, `tx_id`, and `ts`. The set identity
+is the sealed planning catalog's SHA-256. Forward seals exactly one `Fenced`
+record per member, using `graph_multiset_sha256` over resolved current facts
+(exact literals, valid times and producer tags), then records `Published` for
+every member. Every later record retains that fence digest and owner epoch.
+The coordinator locks this journal for the complete operation and fsyncs each
+append. Missing, inconsistent or incomplete records refuse safely.
+
+Before changing any member, reverse validates all forward seals, file identities,
+epochs, exact membership and successor routes. A retained member must still
+equal its sealed forward cut. A mismatch returns typed `GraphSetFenceBreach`
+evidence and never merges divergent legacy writes. Each member then advances
+through the existing SQLite reverse journal: reconciling, proven, lifted.
+Changed triple groups are retracted and their desired claims asserted through
+normal transactions, preserving source tags, exact literal identity and valid
+times. Unchanged groups receive no transaction. Deleted or modified facts stay
+in legacy history; neither file epoch rotates.
+
+Only after all member digests equal the locked owner does one atomic catalog
+replacement publish legacy routing. Re-run the identical command after an
+interruption, including after catalog replacement. The SQLite journal is the
+authority for whether reconciliation committed; replay repairs missing external
+`Reversed` records without applying the transactions twice. Retain the original
+owner file until separate set-aware witnessed retirement completes. A missing
+or torn coordinator journal refuses and requires operator recovery of the
+protected evidence, never a guessed successful step.
+
+Member change feeds must rebootstrap across the recorded reverse migration
+boundary and resume at its restart transaction. ROOT and unrelated member
+cursors keep their epoch and remain valid. The JSON receipt reports every
+member state, equality evidence, file identities and catalog publication; it
+does not claim witness retirement.
 
 ## Set-aware retirement library preflight
 

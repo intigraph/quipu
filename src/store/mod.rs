@@ -44,9 +44,14 @@ mod routed_slice;
 pub use routed_slice::{SliceFact, slice_multiset};
 /// Fenced reverse reconciliation of a routed graph back to legacy (pilot).
 mod routed_reverse;
+#[cfg(unix)]
+pub(crate) mod set_lifecycle_journal;
 /// Offline, pre-enrollment graph-set preparation; never publishes a route.
 #[cfg(unix)]
 pub mod set_prepare;
+#[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+/// Authenticated offline retained-state graph-set reverse.
+pub mod set_reverse;
 pub use routed_reverse::{
     GraphFact, OwnerLock, ReversePlan, ReverseReceipt, ReverseState, WITNESS_STATE,
     graph_multiset_sha256, lock_owner_file, validate_reverse_catalogs,

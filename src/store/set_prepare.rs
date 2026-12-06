@@ -143,6 +143,9 @@ pub struct Plan {
 }
 
 impl Plan {
+    pub(crate) fn catalog_bytes(&self) -> &[u8] {
+        &self.catalog
+    }
     pub fn status(&self) -> &Status {
         &self.status
     }

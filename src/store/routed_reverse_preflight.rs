@@ -108,6 +108,13 @@ impl super::ReverseReceipt {
 }
 
 impl OwnerLock {
+    #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+    pub(crate) fn prepared_catalog(&self) -> Result<Vec<u8>> {
+        self.store
+            .read_prepare()?
+            .map(|p| p.catalog_bytes().to_vec())
+            .ok_or_else(|| refused("missing sealed preparation catalog"))
+    }
     /// Original sealed set evidence, validated through the held connection.
     #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
     pub(crate) fn prepared_set(&self) -> Result<Option<super::super::set_prepare::Status>> {

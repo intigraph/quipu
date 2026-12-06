@@ -5,6 +5,16 @@ pub mod capture_contention;
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// A retained member changed after its forward fence was sealed.
+    #[error("graph-set fence breach for {graph}: retained current state differs from sealed cut")]
+    GraphSetFenceBreach {
+        /// Exact member IRI.
+        graph: String,
+        /// Digest sealed at the forward fence.
+        expected: String,
+        /// Current retained member digest.
+        actual: String,
+    },
     /// Set retirement failed before any witness transition.
     #[error("graph-set retirement {reason}: {detail}")]
     GraphSetRetirement {

@@ -24,7 +24,7 @@
 
 use super::routed_fence::{FENCE_TABLE, SOURCE_FENCE_TABLE};
 use super::{SliceFact, Store};
-use crate::types::{Op, Value};
+use crate::types::Value;
 use crate::{Error, Result};
 use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -161,6 +161,8 @@ pub struct ReverseReceipt {
 
 #[path = "routed_reverse_preflight.rs"]
 mod preflight;
+#[path = "routed_reverse_retained.rs"]
+mod retained;
 pub use preflight::{OwnerLock, lock_owner_file, validate_reverse_catalogs};
 
 impl Store {
@@ -249,6 +251,15 @@ impl Store {
         plan: &ReversePlan<'_>,
         owner: &[GraphFact],
     ) -> Result<(ReverseState, Option<String>)> {
+        self.reverse_state_retained(plan, owner, None)
+    }
+
+    pub(super) fn reverse_state_retained(
+        &self,
+        plan: &ReversePlan<'_>,
+        owner: &[GraphFact],
+        sealed: Option<&str>,
+    ) -> Result<(ReverseState, Option<String>)> {
         let to = plan.next()?;
         let sha = graph_multiset_sha256(plan.graph, owner);
         let fence = self
@@ -259,9 +270,7 @@ impl Store {
         let Some(row) = self.journal_row(plan.graph)? else {
             return match fence {
                 Some(at) if at == (plan.catalog_revision, plan.generation) => {
-                    if !self.legacy_graph_facts(plan.graph)?.is_empty() {
-                        return Err(refused("the legacy graph already holds current facts"));
-                    }
+                    self.check_retained_cut(plan.graph, sealed)?;
                     Ok((ReverseState::Planned, None))
                 }
                 Some(_) => Err(refused("legacy is fenced at another (R, G); stale reverse")),
@@ -291,7 +300,17 @@ impl Store {
         owner: &[GraphFact],
         at: &str,
     ) -> Result<ReverseState> {
-        let (state, recorded) = self.reverse_state(plan, owner)?;
+        self.reverse_step_retained(plan, owner, at, None)
+    }
+
+    pub(super) fn reverse_step_retained(
+        &mut self,
+        plan: &ReversePlan<'_>,
+        owner: &[GraphFact],
+        at: &str,
+        sealed: Option<&str>,
+    ) -> Result<ReverseState> {
+        let (state, recorded) = self.reverse_state_retained(plan, owner, sealed)?;
         let at = recorded.unwrap_or_else(|| at.to_string());
         let (to_r, to_g) = plan.next()?;
         let (to_r, to_g) = (
@@ -336,7 +355,7 @@ impl Store {
             }
             ReverseState::Reconciling => {
                 self.conn.execute_batch(&format!("SAVEPOINT {SAVEPOINT}"))?;
-                match self.import_and_prove(plan.graph, owner, &at, to_r, to_g) {
+                match self.import_and_prove(plan.graph, owner, &at, to_r, to_g, sealed) {
                     Ok(()) => {
                         self.conn.execute_batch(&format!("RELEASE {SAVEPOINT}"))?;
                         Ok(ReverseState::Proven)
@@ -375,62 +394,6 @@ impl Store {
             }
             ReverseState::Lifted => Ok(ReverseState::Lifted),
         }
-    }
-
-    /// Step 3, inside the caller's savepoint. The fence rows are removed only
-    /// for the length of this savepoint; SQLite's single writer means no
-    /// other connection can write while they are absent.
-    fn import_and_prove(
-        &mut self,
-        graph: &str,
-        owner: &[GraphFact],
-        at: &str,
-        to_r: i64,
-        to_g: i64,
-    ) -> Result<()> {
-        let boundary_start = self.latest_tx_id()? + 1;
-        let held = self.take_fence_rows(graph)?;
-        // Recorded creation, so no later open has creator provenance to backfill
-        // (a backfill would be a write to a fenced graph).
-        self.graph_create_recorded(graph, at, Some("quipu pilot reverse"))?;
-        let g = self
-            .committed_graph_id(graph)?
-            .ok_or_else(|| refused("legacy graph registration failed"))?;
-        let mut by_source: BTreeMap<Option<&str>, Vec<super::Datum>> = BTreeMap::new();
-        for f in owner {
-            let datum = super::Datum {
-                entity: self.intern(&f.fact.subject)?,
-                attribute: self.intern(&f.fact.predicate)?,
-                value: match &f.fact.object {
-                    Ok(iri) => Value::Ref(self.intern(iri)?),
-                    Err(literal) => literal.clone(),
-                },
-                valid_from: f.fact.valid_from.clone(),
-                valid_to: None,
-                op: Op::Assert,
-            };
-            by_source
-                .entry(f.source.as_deref())
-                .or_default()
-                .push(datum);
-        }
-        for (source, datums) in by_source {
-            self.transact_to_graph_scoped(&datums, at, None, source, g, source)?;
-        }
-        if graph_multiset_sha256(graph, &self.graph_facts(g)?)
-            != graph_multiset_sha256(graph, owner)
-        {
-            return Err(refused(
-                "imported legacy graph differs from the owner; staying Reconciling",
-            ));
-        }
-        self.restore_fence_rows(&held, to_r, to_g)?;
-        self.record_member_migration_boundary(graph, boundary_start, to_g, "routed_reverse", at)?;
-        self.conn.execute(
-            &format!("UPDATE {JOURNAL} SET state = 'proven' WHERE iri = ?1"),
-            [graph],
-        )?;
-        Ok(())
     }
 
     /// Run the reverse to completion (resuming any recorded state), or with
