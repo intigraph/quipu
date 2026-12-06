@@ -18,7 +18,9 @@ fn budget_counts_visible_rows_at_cut_instead_of_retracted_history() {
         valid_to: None,
         op: Op::Assert,
     };
-    let first = store.transact(&[row.clone()], TIME, None, None).unwrap();
+    let first = store
+        .transact(std::slice::from_ref(&row), TIME, None, None)
+        .unwrap();
     let mut retract = row.clone();
     retract.op = Op::Retract;
     let mut new = row;

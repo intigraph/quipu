@@ -546,7 +546,6 @@ not argv options. The process regression `register_adopted_store_and_name_invali
 proves this invocation succeeds and checks duplicate-member and absent-member
 refusals without changing the home on refusal.
 
-
 ### Registration row budget
 
 `register` and `materialize` accept `--base-row-budget N`, overriding the
