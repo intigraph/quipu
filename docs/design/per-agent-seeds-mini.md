@@ -62,3 +62,6 @@ Run it again under renamed graph IRIs. Source acceptance needs both correct
 merge receipts and an unchanged authoritative scheduler before merge; later
 live rollout needs its own owner, admission, rollback and timing proof. The
 existing routed-store pilot and remote trust-anchor work keep their own gates.
+
+Live-board rulings (what stays at home, fork scope, merge cadence, reader
+visibility, rollback): [Per-agent Seeds minis on a live board](per-agent-seeds-mini-live.md).
