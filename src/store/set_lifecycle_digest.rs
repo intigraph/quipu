@@ -1,6 +1,6 @@
 //! File-independent current-state seal shared by forward and reverse.
-use super::{GraphFact, Store};
 use crate::Result;
+use crate::store::{GraphFact, Store};
 use oxrdf::{BlankNode, Literal, NamedNode};
 use sha2::{Digest, Sha256};
 
@@ -46,7 +46,7 @@ pub(crate) fn digest_facts(store: &Store, graph: &str, facts: &[GraphFact]) -> R
         let identity = f.object.as_ref().err().map(|v| hex::encode(v.to_bytes()));
         rows.push(
             serde_json::to_vec(&(quad, identity, &f.valid_from, &row.source))
-                .map_err(super::set_lifecycle::refused)?,
+                .map_err(super::refused)?,
         );
     }
     rows.sort();

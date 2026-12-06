@@ -1,5 +1,5 @@
 //! Protected append-only coordinator evidence; never an ownership capability.
-use super::set_lifecycle::refused;
+use super::refused;
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
@@ -68,8 +68,11 @@ impl Journal {
         {
             return Err(refused("journal must be a bounded owner-only regular file"));
         }
-        let checked =
-            super::ownership_admission::owner_only_regular(path, "coordinator journal", 0o077)?;
+        let checked = crate::store::ownership_admission::owner_only_regular(
+            path,
+            "coordinator journal",
+            0o077,
+        )?;
         if (checked.dev(), checked.ino()) != (meta.dev(), meta.ino()) {
             return Err(refused("journal path changed"));
         }

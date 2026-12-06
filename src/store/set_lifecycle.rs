@@ -57,8 +57,6 @@ pub fn admit(
         return Ok(json!({"mode":"dry-run", "binding":binding,
             "members":request.members, "authenticated":false}));
     }
-    let legacy_backend = super::ownership_enroll_pilot::pilot_backend(legacy_config)?;
-    let owner_backend = super::ownership_enroll_pilot::pilot_backend(owner_config)?;
     let legacy_id = catalog.physical().legacy_store_id();
     let route = catalog.plan_read(&[request.graph])?[0].owner;
     if legacy_config.installed_policy
@@ -71,6 +69,8 @@ pub fn admit(
     {
         return Err(refused("installed policy differs from catalog"));
     }
+    let legacy_backend = super::ownership_enroll_pilot::pilot_backend(legacy_config)?;
+    let owner_backend = super::ownership_enroll_pilot::pilot_backend(owner_config)?;
     use super::ownership_enroll::VerifySource;
     use crate::ownership_handoff_model::witness::ObjectWitness;
     let legacy_source = VerifySource {
