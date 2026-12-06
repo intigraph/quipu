@@ -16,8 +16,8 @@ fn register_budget_boundaries_config_override_and_graph_selection() {
         let conn = Connection::open(f.root.path().join("home.db")).unwrap();
         conn.execute(
             "INSERT INTO facts (e,a,v,g,tx,valid_from,valid_to,op)
-            SELECT e,a,v,0,tx,valid_from,valid_to,op FROM facts WHERE op=1",
-            [],
+            SELECT e,a,?1,0,tx,valid_from,valid_to,op FROM facts WHERE op=1",
+            [TermValue::Str("home-only".into()).to_bytes()],
         )
         .unwrap();
         drop(conn);
