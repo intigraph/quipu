@@ -72,7 +72,7 @@ fn refuse_next() -> Error {
 pub struct OwnerLock {
     store: Store,
     #[cfg(unix)]
-    _lease: std::fs::File,
+    _lease: Option<std::fs::File>,
 }
 
 impl Drop for OwnerLock {
@@ -108,12 +108,43 @@ impl super::ReverseReceipt {
 }
 
 impl OwnerLock {
+    /// Preserve fresh S1 admission while converting its stopped writer into
+    /// an exclusive read-only owner hold, without reopening the database.
+    #[cfg(all(unix, feature = "ownership-witness-s3"))]
+    pub(crate) fn from_admitted_store(store: Store) -> Result<Self> {
+        store.ensure_ownership_writable()?;
+        store
+            .writer_lease
+            .as_ref()
+            .ok_or_else(in_use)?
+            .claim_exclusive()?;
+        store.conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        )?;
+        store.conn.busy_timeout(std::time::Duration::ZERO)?;
+        store
+            .conn
+            .execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;")
+            .map_err(|_| in_use())?;
+        store.conn.execute_batch("PRAGMA query_only=ON;")?;
+        Ok(Self {
+            store,
+            _lease: None,
+        })
+    }
+
     /// Original sealed set evidence, validated through the held connection.
-    #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+    #[cfg(unix)]
     pub(crate) fn prepared_set(&self) -> Result<Option<super::super::set_prepare::Status>> {
         // Validate the sealed journal and live file identity, not the old
         // preparation cut: admitted writes may legitimately have followed.
         Ok(self.store.read_prepare()?.map(|plan| plan.status().clone()))
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn member_current_digest(&self, graph: &str) -> Result<String> {
+        self.store.member_current_digest(graph)
     }
 
     /// Every current fact of the owner's named `graph`, read under the lock.
@@ -173,7 +204,7 @@ pub fn lock_owner_file(path: &str) -> Result<OwnerLock> {
     Ok(OwnerLock {
         store: Store::with_connection(conn),
         #[cfg(unix)]
-        _lease: lease,
+        _lease: Some(lease),
     })
 }
 

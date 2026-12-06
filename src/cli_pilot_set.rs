@@ -16,7 +16,7 @@ pub(super) fn run(verb: &str, rest: &[String]) -> Out {
     }
 }
 
-fn catalog(path: &str) -> Result<Vec<u8>, String> {
+pub(super) fn catalog(path: &str) -> Result<Vec<u8>, String> {
     // Read and hash the SAME protected bytes that the library validates.
     let file = std::fs::OpenOptions::new()
         .read(true)

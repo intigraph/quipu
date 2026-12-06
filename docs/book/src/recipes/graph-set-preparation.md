@@ -141,3 +141,53 @@ owner lock, including when the local authority journal is already `Retiring`;
 it never reuses a successful dry run as permission. Retirement does not rotate
 either file epoch or alter legacy data. The existing per-member reverse
 boundaries remain the change-feed restart points.
+
+## Retained-state set reverse
+
+`pilot set-reverse` reconciles every member of a prepared set back into the
+retained legacy file. Stop both writers first. Keep the original planning
+catalog and the successor document separate from the live catalog, so a retry
+can supply the same bytes after publication:
+
+```sh
+quipu pilot set-reverse --db legacy.db --owner-file candidate.db \
+  --graph urn:example:member --graph-set plan.json \
+  --catalog catalog.json --next-catalog legacy-next.json \
+  --set-journal catalog.journal --witness-config owner.toml
+```
+
+The default is a preview; add `--execute` to reconcile and publish. The JSON
+receipt includes before/after identities, every member's state and current-state
+digest, and whether the successor catalog has been published. The owner is
+opened through authenticated enrolled startup and held exclusively throughout.
+Witness contact is limited to that startup admission; no running server is
+contacted. S1 may record its normal admission evidence even during a preview.
+An enrolled legacy file additionally requires `--legacy-witness-config`; there
+is no fallback around failed admission. An unenrolled legacy file uses its
+ordinary native writer checks.
+
+The protected append-only journal must exist beside the live catalog. Forward
+tooling records `Fenced` with `Store::member_current_digest`, then `Published`,
+for every member. Records contain `set_id` (the owner store ID),
+`member_graph_iri`, `step`, `legacy_current_digest`, `owner_file_epoch`, `tx_id`
+and `ts`. Reverse preserves the seal in appended `Reconciling` and `Reversed`
+records. Missing, partial, changed-epoch or unfinished-forward evidence refuses.
+The shared digest sorts canonical N-Quads with comments sealing exact native
+literal bytes, valid times and source attribution; duplicate claims are retained.
+
+Before changing any member, reverse checks every retained legacy digest against
+its forward fence seal. A mismatch returns `Error::GraphSetFenceBreach` with the
+member IRI; reverse never merges a fence breach. Each exact owner-versus-legacy
+difference is applied as ordinary retraction and assertion transactions, including
+both operations for modified literals. Unchanged claims retain their original
+transactions. No history is physically deleted, and neither file epoch rotates.
+
+Each member progresses through the existing durable reconciliation, proof and
+fence-lift steps. A failed import rolls back its changes and remains fenced.
+Rerun the identical command after interruption: SQLite's member journal prevents
+double application, while the external journal catches up after a committed
+member step. A torn external record refuses rather than guessing its contents.
+Only after all members equal the owner does reverse atomically replace and fsync
+the live catalog with revision R+1. ROOT, unrelated routes, facts and graph-local
+cursors remain unchanged. Member cursors crossing the reverse boundary require
+member rebootstrap; witness retirement remains a separate subsequent step.
