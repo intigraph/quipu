@@ -3157,9 +3157,9 @@ _qp__subcmd__mini_commands() {
 'register:Materialize a fresh mini and emit its descriptor' \
 'materialize:Materialize a fresh mini and emit its descriptor' \
 'status:Read a mini head, registry and retirement without modifying it' \
-'list:' \
-'recover:' \
-'hold:' \
+'list:List owner-bound registrations with lifecycle and coverage evidence' \
+'recover:Acquire an exclusive expiring recovery lease on a registration' \
+'hold:Record a recovery hold receipt and release the lease' \
 'plan:Refuse unsupported preview without opening a store' \
 'merge:Merge through native owner authority; decision files remain unsupported' \
 'receipt:Verify a receipt by ID or frozen identity-qualified incoming cursor' \

@@ -2188,6 +2188,8 @@ qp mini status
 
 ### `qp mini list`
 
+List owner-bound registrations with lifecycle and coverage evidence.
+
 ```text
 qp mini list
 ```
@@ -2195,6 +2197,8 @@ qp mini list
 - `--owner <VALUE>`: Required opaque key in the protected local owner map.
 
 ### `qp mini recover`
+
+Acquire an exclusive expiring recovery lease on a registration.
 
 ```text
 qp mini recover
@@ -2207,6 +2211,8 @@ qp mini recover
 - `--lease-seconds <VALUE>`: Recovery lease lifetime in server-clock seconds (1..3600; default 300).
 
 ### `qp mini hold`
+
+Record a recovery hold receipt and release the lease.
 
 ```text
 qp mini hold
