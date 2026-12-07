@@ -183,10 +183,11 @@ pub fn store_type_context_in_graph(
             continue;
         };
         for &scope in &graphs {
-            for fact in store.entity_facts_in_graph(entity, scope)? {
-                if fact.attribute != type_attr {
-                    continue;
-                }
+            for fact in store.current_facts_for_attributes_and_entities_in_graphs(
+                &[type_attr],
+                &[entity],
+                &[scope],
+            )? {
                 if let Value::Ref(type_id) = fact.value {
                     let (node, class) = (node_term(store, entity)?, node_term(store, type_id)?);
                     lines.insert(format!("{node} <{RDF_TYPE}> {class} .\n"));
@@ -325,6 +326,7 @@ pub fn store_property_context_in_graph(
     if wanted.is_empty() {
         return Ok(String::new());
     }
+    let wanted: Vec<_> = wanted.into_iter().collect();
 
     let graphs = store.write_property_graphs(g);
 
@@ -334,10 +336,11 @@ pub fn store_property_context_in_graph(
             continue;
         };
         for &scope in &graphs {
-            for fact in store.entity_facts_in_graph(entity, scope)? {
-                if !wanted.contains(&fact.attribute) {
-                    continue;
-                }
+            for fact in store.current_facts_for_attributes_and_entities_in_graphs(
+                &wanted,
+                &[entity],
+                &[scope],
+            )? {
                 let attr = store.resolve(fact.attribute)?;
                 // A value this store holds but cannot render as an RDF term
                 // (raw bytes) is skipped, never fatal: this is a repair pass
@@ -497,6 +500,10 @@ pub(crate) fn issue_key(issue: &crate::shacl::ValidationIssue) -> String {
 #[cfg(test)]
 #[path = "shacl_context_tests.rs"]
 mod shacl_context_tests;
+
+#[cfg(all(test, feature = "shacl"))]
+#[path = "shacl_context_lookup_tests.rs"]
+mod lookup_tests;
 
 #[cfg(all(test, feature = "shacl"))]
 #[path = "shacl_objects_of_tests.rs"]
