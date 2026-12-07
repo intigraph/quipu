@@ -5,12 +5,58 @@ use crate::{Error, Result, Store};
 
 use super::Episode;
 
+#[cfg(test)]
+thread_local! { pub(super) static EVALUATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+#[cfg(test)]
+thread_local! { pub(super) static BEFORE_EVALUATION: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) }; }
+
+/// Pure admission results. Evaluation never records a refusal or queues events.
+/// A caller must establish freshness before applying these results to a write.
+pub(super) struct Evaluation {
+    rejection: Option<crate::shacl::ValidationFeedback>,
+    emit: Option<crate::shacl::ValidationFeedback>,
+    events: Vec<crate::store::PendingWriteEvent>,
+    error: Option<Error>,
+}
+
 /// Preflight every episode shape policy against the same destination context.
 pub(super) fn validate_episode(
     store: &Store,
     episode: &Episode,
     data: &str,
     timestamp: &str,
+) -> Result<()> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
+    evaluate(store, episode, data).apply(store, episode, timestamp)
+}
+
+pub(super) fn evaluate(store: &Store, episode: &Episode, data: &str) -> Evaluation {
+    #[cfg(test)]
+    EVALUATIONS.with(|count| count.set(count.get() + 1));
+    #[cfg(test)]
+    BEFORE_EVALUATION.with(|hook| {
+        if let Some(hook) = hook.borrow_mut().take() {
+            hook();
+        }
+    });
+    let mut evaluation = Evaluation {
+        rejection: None,
+        emit: None,
+        events: Vec::new(),
+        error: None,
+    };
+    if let Err(error) = evaluate_into(store, episode, data, &mut evaluation) {
+        evaluation.error = Some(error);
+    }
+    evaluation
+}
+
+fn evaluate_into(
+    store: &Store,
+    episode: &Episode,
+    data: &str,
+    evaluation: &mut Evaluation,
 ) -> Result<()> {
     let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
     // Resolve without interning or registering a graph before admission.
@@ -22,7 +68,17 @@ pub(super) fn validate_episode(
         _ => crate::schema::ROOT_GRAPH,
     };
     if let Some(shapes) = &episode.shapes {
-        validate_or_refuse(store, episode, shapes, data, timestamp, graph)?;
+        let feedback = crate::shacl_context::evaluate_in_graph(
+            store,
+            shapes,
+            data,
+            graph,
+            &mut evaluation.events,
+        )?;
+        if feedback.blocks() {
+            evaluation.rejection = Some(feedback);
+            return Ok(());
+        }
     }
     // Stored shapes gate episode writes as well as /knot (hq-c6s).
     // Unannotated shapes reject; emit shapes queue advisory results for the
@@ -31,34 +87,60 @@ pub(super) fn validate_episode(
         && let Some(stored) = store.get_combined_shapes()?
     {
         let split = crate::shacl::split_shapes_by_policy(&stored);
-        validate_or_refuse(store, episode, &split.reject, data, timestamp, graph)?;
+        let feedback = crate::shacl_context::evaluate_in_graph(
+            store,
+            &split.reject,
+            data,
+            graph,
+            &mut evaluation.events,
+        )?;
+        if feedback.blocks() {
+            evaluation.rejection = Some(feedback);
+            return Ok(());
+        }
         if split.has_emit {
-            let feedback = crate::shacl_context::validate_with_store_context_in_graph(
+            let feedback = crate::shacl_context::evaluate_in_graph(
                 store,
                 &split.emit,
                 data,
                 graph,
+                &mut evaluation.events,
             )?;
-            crate::shacl_context::queue_emit_violations(store, &feedback);
+            evaluation.emit = Some(feedback);
         }
     }
     Ok(())
 }
 
-fn validate_or_refuse(
+impl Evaluation {
+    pub(super) fn completed(&self) -> bool {
+        self.error.is_none()
+    }
+
+    /// Apply only under the original writer authority and after freshness checks.
+    pub(super) fn apply(self, store: &Store, episode: &Episode, timestamp: &str) -> Result<()> {
+        for event in self.events {
+            store.queue_write_event(event);
+        }
+        if let Some(error) = self.error {
+            return Err(error);
+        }
+        if let Some(feedback) = self.rejection {
+            return refuse(store, episode, &feedback, timestamp);
+        }
+        if let Some(feedback) = self.emit {
+            crate::shacl_context::queue_emit_violations(store, &feedback);
+        }
+        Ok(())
+    }
+}
+
+fn refuse(
     store: &Store,
     episode: &Episode,
-    shapes: &str,
-    data: &str,
+    feedback: &crate::shacl::ValidationFeedback,
     timestamp: &str,
-    graph: i64,
 ) -> Result<()> {
-    let feedback =
-        crate::shacl_context::validate_with_store_context_in_graph(store, shapes, data, graph)?;
-    // SHACL conformance includes advisory results; admission blocks violations only.
-    if !feedback.blocks() {
-        return Ok(());
-    }
     let messages: Vec<_> = feedback
         .results
         .iter()
@@ -111,3 +193,7 @@ fn validate_or_refuse(
         messages,
     })
 }
+
+#[cfg(test)]
+#[path = "refusals_tests.rs"]
+mod tests;

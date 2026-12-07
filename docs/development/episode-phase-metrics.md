@@ -21,18 +21,26 @@ pause their parents, so phase sums are additive across the attempt's writer wind
 | `resolution` | Resolution index loading, query embedding, vector search and commit-time revalidation, excluding nested near-duplicate work |
 | `near_duplicate` | Label candidate scoring, recorded non-identity lookups and strict new-entity adjudication |
 | `shacl_validation` | Episode preflight and staged post-state SHACL gates, including context gathering |
+| `shacl_preparation_check` | Writer-side comparison of prepared payload, configuration and snapshot evidence; excludes fallback evaluation |
 | `insert` | Source-claim deduplication, assertion/retraction rows and SQLite's automatic index updates |
 | `index_maintenance` | Lexical refresh, resolution label-cache maintenance and read-model maintenance |
 | `provenance_and_graph` | Episode parsing/rendering, idempotency and presence checks, description/label reconciliation and graph registration, excluding nested phases |
 | `commit` | Savepoint release/rollback and scoped outer commit; includes any SQLite commit/fsync performed there |
 | `guards` | Transaction staging and governance guards, excluding nested insert/SHACL/commit work |
-| `embedding` | In-lock automatic embedding text collection and any non-deferred automatic inference |
+| `embedding` | Remaining embedding bookkeeping and any non-deferred automatic inference, excluding the text/recheck/apply subphases |
+| `embedding_text` | Candidate entity text construction and comparison with the current vector text during collection |
+| `embedding_recheck` | Current entity text reconstruction and graph ownership checks before applying deferred vectors |
+| `embedding_apply` | Vector retirement and persistence, including named-search bookkeeping |
 | `bookkeeping` | Remaining writer-window work, including authorization, telemetry, callbacks and audit processing outside the named scopes |
 
 The categories describe code scopes, not individual SQL opcodes. SQLite index
 work during inserts stays in `insert`; fsync cannot be separated from commit
 without a lower-level profiler. Reentrant work is charged to its innermost
 phase. Timer and registry overhead is small but is not a performance fix.
+The embedding subphases partition the former `embedding` total. Sum all four
+embedding phases when comparing with older processes. Unlocked HTTP provider
+inference contributes to none of them; inline library inference remains in
+`embedding`. The subphases do not move computation or change vector ownership.
 
 Mean seconds per attempted episode, by phase, for a selected caller:
 
@@ -70,6 +78,29 @@ subject with 10,000 unrelated assertions and checks graph isolation.
 Episode label and description history also use the graph/entity/predicate
 index explicitly; ordering by transaction must not select a store-wide
 transaction-index scan when SQLite has no statistics.
+
+## Snapshot SHACL preparation
+
+Eligible non-strict episodes prepare their SHACL admission on the pooled
+reader, in the same main-file snapshot as resolution. The prepared plan owns
+the exact generated Turtle and request timestamp. Commit preserves that
+timestamp and applies the result only after writer authorization and the
+ordinary payload checks. Refusal audit and queued emit/debt effects remain
+on the writer, and idempotent re-ingestion still validates.
+
+Reuse requires equal store identity, log epoch, transaction head, namespace,
+shape-set contents, validation mode, destination and payload. Any mismatch
+discards the result and evaluates once under the writer using the original
+request deadline. Reader evaluation errors also fall back, preserving the
+writer's original error and audit behavior. Attached stores use writer-side SHACL until cross-file
+freshness can be established. Strict, scoped, unavailable-reader and failed
+attachment-sync paths retain their existing fallback behavior.
+
+This moves the existing pure admission check, not the final transaction's
+post-state guards. Staged assertions, retractions and snapshot replacement
+still pass those guards atomically. Embedding text preparation remains under
+the writer; the subphases above measure its remaining costs. No writer-time
+or delivery-wall improvement is claimed without a matched workload.
 
 ## Offline delivery reproduction
 
