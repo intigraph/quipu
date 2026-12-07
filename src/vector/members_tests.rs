@@ -1,0 +1,178 @@
+//! Scoped scans cost the scope, not the store, and rank exactly as before.
+use std::collections::HashSet;
+
+use serde_json::json;
+
+use super::ROWS_SCORED;
+use crate::Store;
+use crate::vector::{KnowledgeVectorStore, VectorMatch};
+
+const DIM: usize = 8;
+
+fn vector(seed: usize) -> Vec<f32> {
+    (0..DIM)
+        .map(|i| ((seed * 7 + i) as f32 * 0.37).sin())
+        .collect()
+}
+
+fn scored<T>(run: impl FnOnce() -> T) -> (T, usize) {
+    ROWS_SCORED.with(|c| c.set(0));
+    let out = run();
+    (out, ROWS_SCORED.with(std::cell::Cell::get))
+}
+
+fn ids(matches: &[VectorMatch]) -> Vec<(i64, u64)> {
+    matches
+        .iter()
+        .map(|m| (m.entity_id, m.score.to_bits()))
+        .collect()
+}
+
+/// A store of `total` embedded entities; `seed % 5` repeats, so many rows tie.
+fn store(total: usize) -> (Store, Vec<i64>) {
+    let store = Store::open_in_memory().unwrap();
+    let mut all = Vec::new();
+    for n in 0..total {
+        let id = store.intern(&format!("urn:e:{n}")).unwrap();
+        store
+            .embed_entity(id, &format!("e{n}"), &vector(n % 5), "2026-01-01")
+            .unwrap();
+        all.push(id);
+    }
+    (store, all)
+}
+
+#[test]
+fn member_scan_cost_follows_scope_size_not_store_size() {
+    let (store, all) = store(2000);
+    // Members inserted in descending order, plus a second current row for one
+    // of them: neither may change the ranking or its tie-breaks.
+    let members: HashSet<i64> = all.iter().rev().step_by(100).copied().collect();
+    let extra = *all.iter().rev().nth(100).unwrap();
+    store
+        .embed_entity(extra, "again", &vector(3), "2026-02-01")
+        .unwrap();
+    let query = vector(2);
+    let (before, full) = scored(|| {
+        store
+            .vector_search_where(&query, 7, None, &mut |id| Ok(members.contains(&id)))
+            .unwrap()
+    });
+    let (after, scoped) = scored(|| {
+        store
+            .vector_search_among(&query, 7, None, &members, &mut |_| Ok(true))
+            .unwrap()
+    });
+    assert_eq!(ids(&after), ids(&before), "ranking oracle changed");
+    assert!(full > 2000, "positive control scans the store: {full}");
+    assert_eq!(
+        scoped,
+        members.len() + 1,
+        "scoped scan read outside the scope"
+    );
+}
+
+#[test]
+fn member_scan_still_applies_keep_and_falls_back_for_a_large_scope() {
+    let (store, all) = store(40);
+    let members: HashSet<i64> = all.iter().copied().collect();
+    let query = vector(1);
+    let odd = |id: i64| id % 2 == 1;
+    let want = store
+        .vector_search_where(&query, 5, None, &mut |id| Ok(odd(id)))
+        .unwrap();
+    let (got, rows) = scored(|| {
+        store
+            .vector_search_among(&query, 5, None, &members, &mut |id| Ok(odd(id)))
+            .unwrap()
+    });
+    assert_eq!(ids(&got), ids(&want));
+    assert!(got.iter().all(|m| odd(m.entity_id)));
+    assert_eq!(rows, 40, "a whole-store scope is one sequential scan");
+}
+
+#[test]
+fn graph_scoped_semantic_search_scans_only_the_plane() {
+    let (mut store, _) = store(3000);
+    store.search_config_mut().named_graphs = true;
+    let graph = store.graph_create("urn:graph:plane").unwrap();
+    let turtle = (0..3)
+        .map(|n| {
+            format!("<urn:plane:{n}> <http://www.w3.org/2000/01/rdf-schema#label> \"plane {n}\" .")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    crate::rdf::ingest_rdf_to_graph(
+        &mut store,
+        turtle.as_bytes(),
+        oxrdfio::RdfFormat::Turtle,
+        None,
+        "2026-01-01T00:00:00Z",
+        None,
+        None,
+        graph,
+    )
+    .unwrap();
+    for n in 0..3 {
+        let id = store.intern(&format!("urn:plane:{n}")).unwrap();
+        store
+            .embed_entity(id, &format!("plane {n}"), &vector(n), "2026-01-01")
+            .unwrap();
+    }
+    let request = json!({
+        "mode": "semantic", "embedding": vector(1), "limit": 3,
+        "graph": "urn:graph:plane", "verbose": true,
+    });
+    let (response, rows) = scored(|| crate::tool_search(&store, &request).unwrap());
+    let found: HashSet<_> = response["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["entity"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(found, (0..3).map(|n| format!("urn:plane:{n}")).collect());
+    assert_eq!(response["results"][0]["entity"], "urn:plane:1");
+    assert!(rows <= 3, "a 3-entity plane scored {rows} of 3003 vectors");
+}
+
+/// `cargo test --release -p quipu-ai --lib member_scan_timing -- --ignored --nocapture`
+#[test]
+#[ignore = "timing probe, not an assertion"]
+fn member_scan_timing() {
+    let store = Store::open_in_memory().unwrap();
+    let dim = 384;
+    let embed = |n: usize| -> Vec<f32> {
+        (0..dim)
+            .map(|i| ((n * 31 + i) as f32 * 0.013).sin())
+            .collect()
+    };
+    let mut all = Vec::new();
+    for n in 0..60_000 {
+        let id = store.intern(&format!("urn:e:{n}")).unwrap();
+        store
+            .embed_entity(id, "t", &embed(n), "2026-01-01")
+            .unwrap();
+        all.push(id);
+    }
+    let query = embed(7);
+    for plane in [600, 6_000, 25_000] {
+        let members: HashSet<i64> = all.iter().step_by(60_000 / plane).copied().collect();
+        let t = std::time::Instant::now();
+        let (_, full) = scored(|| {
+            store
+                .vector_search_where(&query, 30, None, &mut |id| Ok(members.contains(&id)))
+                .unwrap()
+        });
+        let before = t.elapsed().as_millis();
+        let t = std::time::Instant::now();
+        let (_, scoped) = scored(|| {
+            store
+                .vector_search_among(&query, 30, None, &members, &mut |_| Ok(true))
+                .unwrap()
+        });
+        let after = t.elapsed().as_millis();
+        println!(
+            "plane={plane} of 60000: before {before}ms/{full} rows, after {after}ms/{scoped} rows"
+        );
+    }
+}
