@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "search_order.rs"]
+mod order;
+
 pub(super) const ENTITY_MATCHES: &str = "SELECT f.e AS entity_id,f.g AS graph_id FROM lexical_fts JOIN facts f ON f.rowid=-lexical_fts.rowid WHERE lexical_fts MATCH ?1 AND lexical_fts.rowid<0 AND f.g IN (SELECT value FROM json_each(?3))";
 
 impl Store {
@@ -159,7 +162,11 @@ impl Store {
         } else {
             sql.to_owned()
         };
-        let mut out = Vec::new();
+        // Let FTS5 supply score order so snippets and stored text are evaluated
+        // only as the consumer advances, rather than for every matching row in
+        // SQLite's general-purpose sorter. Resolve cutoff ties below.
+        let sql = order::stream_sql(&sql);
+        let mut out: Vec<(i64, LexicalMatch)> = Vec::new();
         let mut stmt = self.conn.prepare(&sql)?;
         let graph_json =
             serde_json::to_string(graphs).map_err(|e| Error::InvalidValue(e.to_string()))?;
@@ -170,41 +177,60 @@ impl Store {
         } else {
             stmt.query(params![expr, valid_at, graph_json])?
         };
-        let mut seen = std::collections::HashSet::new();
         while let Some(r) = rows.next()? {
             let entity_id: i64 = r.get(0)?;
+            let score: f64 = r.get(2)?;
+            if out.len() >= limit.max(1) && score < out.last().unwrap().1.matched.score {
+                break;
+            }
             if let Some(scope) = allowed
                 && !scope.contains(&self.resolve(entity_id)?)
             {
                 continue;
             }
-            if !seen.insert(entity_id) {
+            let fact_id: i64 = r.get(11)?;
+            if let Some(position) = out
+                .iter()
+                .position(|(_, hit)| hit.matched.entity_id == entity_id)
+            {
+                let previous = &out[position];
+                if score < previous.1.matched.score || fact_id >= previous.0 {
+                    continue;
+                }
+                out.remove(position);
+            }
+            if out.len() >= limit.max(1)
+                && score == out.last().unwrap().1.matched.score
+                && entity_id > out.last().unwrap().1.matched.entity_id
+            {
                 continue;
             }
-            out.push(LexicalMatch {
-                snippet: r.get(10)?,
-                matched_fields: r
-                    .get::<_, String>(9)?
-                    .split(',')
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_string)
-                    .collect(),
-                matched: VectorMatch {
-                    entity_id,
-                    text: r.get(1)?,
-                    score: r.get(2)?,
-                    valid_from: r.get(3)?,
-                    valid_to: r.get(4)?,
+            out.push((
+                fact_id,
+                LexicalMatch {
+                    snippet: r.get(10)?,
+                    matched_fields: r
+                        .get::<_, String>(9)?
+                        .split(',')
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_string)
+                        .collect(),
+                    matched: VectorMatch {
+                        entity_id,
+                        text: r.get(1)?,
+                        score,
+                        valid_from: r.get(3)?,
+                        valid_to: r.get(4)?,
+                    },
+                    language: r.get(5)?,
+                    datatype: r.get(6)?,
+                    type_iri: r.get(7)?,
+                    graph_id: r.get(8)?,
                 },
-                language: r.get(5)?,
-                datatype: r.get(6)?,
-                type_iri: r.get(7)?,
-                graph_id: r.get(8)?,
-            });
-            if out.len() >= limit {
-                break;
-            }
+            ));
+            order::sort(&mut out);
+            out.truncate(limit.max(1));
         }
-        Ok(out)
+        Ok(out.into_iter().map(|(_, hit)| hit).collect())
     }
 }
