@@ -108,7 +108,7 @@ impl Evaluation {
             return Err(error);
         }
         if let Some(feedback) = self.rejection {
-            return refuse(store, episode, feedback, timestamp);
+            return refuse(store, episode, &feedback, timestamp);
         }
         if let Some(feedback) = self.emit {
             crate::shacl_context::queue_emit_violations(store, &feedback);
@@ -120,7 +120,7 @@ impl Evaluation {
 fn refuse(
     store: &Store,
     episode: &Episode,
-    feedback: crate::shacl::ValidationFeedback,
+    feedback: &crate::shacl::ValidationFeedback,
     timestamp: &str,
 ) -> Result<()> {
     let messages: Vec<_> = feedback
