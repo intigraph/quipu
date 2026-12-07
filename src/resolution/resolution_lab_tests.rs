@@ -2,6 +2,63 @@
 use super::*;
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
+#[test]
+fn length_pruning_preserves_candidate_scores_and_order() {
+    let mut labels = vec![
+        String::new(),
+        "github.WFR_shared".into(),
+        "github.activity.0123456789abcdef0123456789abcdef".into(),
+    ];
+    for n in [1, 2, 4, 8, 16, 32, 64, 128, 260] {
+        for text in ["a", "ab", "éλ", "🦀a"] {
+            labels.push(text.repeat(n));
+        }
+    }
+    let index = LabelIndex {
+        entries: labels
+            .iter()
+            .enumerate()
+            .map(|(id, lower)| {
+                Arc::new(LabelEntry {
+                    entity_id: i64::try_from(id).unwrap(),
+                    lower: lower.clone(),
+                    profile: LabelProfile::of(lower),
+                })
+            })
+            .collect(),
+    };
+    for name in &labels {
+        for threshold in [0.0, 0.5, 0.85, 0.88, 1.0] {
+            let expected: Vec<_> = labels
+                .iter()
+                .enumerate()
+                .filter_map(|(id, label)| {
+                    let score = strsim::jaro_winkler(name, label);
+                    (score >= threshold).then_some((
+                        i64::try_from(id).unwrap(),
+                        score.to_bits(),
+                        name == label,
+                    ))
+                })
+                .collect();
+            let actual: Vec<_> = index
+                .candidates(name, threshold)
+                .unwrap()
+                .into_iter()
+                .map(|candidate| match candidate {
+                    Candidate::Name {
+                        entity_id,
+                        score,
+                        exact,
+                    } => (entity_id, score.to_bits(), exact),
+                    Candidate::Known(_) => unreachable!(),
+                })
+                .collect();
+            assert_eq!(actual, expected, "name={name:?}, threshold={threshold}");
+        }
+    }
+}
+
 fn old_candidates(index: &LabelIndex, name: &str) -> Vec<(i64, u64, bool)> {
     let lower = name.to_lowercase();
     let profile = LabelProfile::of(&lower);

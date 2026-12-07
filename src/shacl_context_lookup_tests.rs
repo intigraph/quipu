@@ -67,8 +67,8 @@ fn context_lookup_bounds_unrelated_subject_facts() {
         .conn
         .execute(
             "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000) \
-         INSERT INTO facts(e,a,v,g,tx,valid_from,op) SELECT ?1,?2,?6,?3,?4,?5,1 FROM n",
-            rusqlite::params![entity, unrelated, graph, tx, TS, Value::Int(1).to_bytes()],
+         INSERT INTO facts(e,a,v,g,tx,valid_from,op) SELECT ?1,?2,CAST(?6 || x AS BLOB),?3,?4,?5,1 FROM n",
+            rusqlite::params![entity, unrelated, graph, tx, TS, Value::Str("unrelated-".into()).to_bytes()],
         )
         .unwrap();
     let iris = BTreeSet::from(["urn:test:subject".into(), "urn:test:missing".into()]);
@@ -84,6 +84,7 @@ fn context_lookup_bounds_unrelated_subject_facts() {
         .unwrap();
     let types = store_type_context_in_graph(&store, &iris, graph);
     let properties = store_property_context_in_graph(&store, &iris, &paths, graph);
+    let history = store.attribute_history_in_graph(entity, label, graph);
     store
         .conn
         .progress_handler(0, None::<fn() -> bool>)
@@ -97,6 +98,7 @@ fn context_lookup_bounds_unrelated_subject_facts() {
     assert!(properties.contains("\"destination\""));
     assert!(properties.contains("\"root\""));
     assert!(!properties.contains("foreign"));
+    assert_eq!(history.unwrap().len(), 1);
     assert!(calls.load(Ordering::Relaxed) < 20);
     store
         .with_write_reference_graphs(graph, &[graph], |store| {
