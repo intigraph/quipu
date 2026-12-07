@@ -941,12 +941,25 @@ jobs:
   #
   # Running it as a job in this run removes the cross-workflow event entirely —
   # there is nothing left to be swallowed.
+  python-packages:
+    name: Python release packages
+    needs: [release-plz, artifacts]
+    if: >-
+      always() && needs.artifacts.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+       needs.release-plz.outputs.releases_created == 'true')
+    uses: ./.github/workflows/python-bindings.yml
+    with:
+      release_tag: ${{ needs.artifacts.outputs.tag }}
+    permissions:
+      contents: write
+
   crates:
     name: Publish to crates.io
     # AFTER the assets. A release whose binaries failed to build should not be
     # announced to the registry, and crates.io publication is the one step here
     # that cannot be undone: a version, once published, is permanent.
-    needs: [release-plz, wasm, artifacts]
+    needs: [release-plz, wasm, artifacts, python-packages]
     # `always()` so a skipped/failed sibling does not silently swallow this job
     # the way the missing event did — but the explicit success checks below mean
     # it still refuses to publish on top of a broken release.
@@ -955,7 +968,8 @@ jobs:
       github.event_name == 'push' &&
       needs.release-plz.outputs.releases_created == 'true' &&
       needs.wasm.result == 'success' &&
-      needs.artifacts.result == 'success'
+      needs.artifacts.result == 'success' &&
+      needs.python-packages.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1059,7 +1073,7 @@ jobs:
   # recovery, instead of leaving a silent skip.
   crates-not-published:
     name: crates.io NOT published
-    needs: [release-plz, wasm, artifacts, crates]
+    needs: [release-plz, wasm, artifacts, python-packages, crates]
     if: >-
       always() &&
       github.event_name == 'push' &&
@@ -1072,6 +1086,7 @@ jobs:
         env:
           WASM: ${{ needs.wasm.result }}
           ARTIFACTS: ${{ needs.artifacts.result }}
+          PYTHON: ${{ needs.python-packages.result }}
           CRATES: ${{ needs.crates.result }}
         run: |
           {
@@ -1081,9 +1096,10 @@ jobs:
             echo "|---|---|"
             echo "| Wasm (release asset) | ${WASM} |"
             echo "| Binaries (all targets) | ${ARTIFACTS} |"
+            echo "| Python packages | ${PYTHON} |"
             echo "| Publish to crates.io | ${CRATES} |"
             echo
-            echo "The crates job publishes only after the wasm and binary assets succeed."
+            echo "The crates job publishes only after the wasm, binary and Python assets succeed."
             echo "Fix the failed asset job, then publish the released tag through the manual lane"
             echo "(docs/RELEASING.md, 'Publishing a cut release to crates.io')."
           } >> "$GITHUB_STEP_SUMMARY"

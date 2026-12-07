@@ -1,0 +1,33 @@
+name: Select release surfaces
+on:
+  workflow_call:
+    outputs:
+      heavy:
+        value: ${{ jobs.select.outputs.heavy }}
+permissions:
+  contents: read
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-select-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    outputs:
+      heavy: ${{ steps.select.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install PyYAML==6.0.3
+      - id: select
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          python3 scripts/ci/change-class.py --json > class.json
+          python3 -c 'import json; r = json.load(open("class.json")); print("heavy=" + str(r["classes"] != ["release"]).lower())' >> "$GITHUB_OUTPUT"
