@@ -1,0 +1,21 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-MINI-RECOVER 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-mini\-recover
+.SH SYNOPSIS
+\fBquipu mini recover\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-lease\-seconds\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.SH OPTIONS
+.TP
+\fB\-\-owner\fR \fI<VALUE>\fR
+Required opaque key in the protected local owner map
+.TP
+\fB\-\-name\fR \fI<VALUE>\fR
+Required confined fork name
+.TP
+\fB\-\-lease\-seconds\fR \fI<VALUE>\fR
+Recovery lease lifetime in server\-clock seconds (1..3600; default 300)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

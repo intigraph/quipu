@@ -389,10 +389,16 @@ fn write(
 ) -> Result<MergeBack> {
     // Reserve the registry writer before checking the recovery fence. The
     // enclosing savepoint rolls this no-op back on every refused merge.
-    home.conn.execute(
+    let open = home.conn.execute(
         "UPDATE mini_quipu_forks SET name=name WHERE name=?1 AND status='open'",
         [req.name],
     )?;
+    if open != 1 {
+        return Err(refused(
+            MergeRefusal::RegistryClosed,
+            "registration closed before merge",
+        ));
+    }
     super::recovery::check(home, req.name)?;
     if super::mini_fork_entry(home, req.name)?.as_ref() != Some(entry) {
         return Err(refused(

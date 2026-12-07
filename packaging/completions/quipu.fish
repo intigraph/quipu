@@ -907,14 +907,17 @@ complete -c quipu -n "__fish_quipu_using_subcommand events; and not __fish_seen_
 complete -c quipu -n "__fish_quipu_using_subcommand events; and not __fish_seen_subcommand_from refusals" -f -a "refusals" -d 'List recorded write refusals'
 complete -c quipu -n "__fish_quipu_using_subcommand events; and __fish_seen_subcommand_from refusals" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand events; and __fish_seen_subcommand_from refusals" -s h -l help -d 'Print help'
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status plan merge receipt retire" -s h -l help -d 'Print help'
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status plan merge receipt retire" -f -a "register" -d 'Materialize a fresh mini and emit its descriptor'
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status plan merge receipt retire" -f -a "materialize" -d 'Materialize a fresh mini and emit its descriptor'
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status plan merge receipt retire" -f -a "status" -d 'Read a mini head, registry and retirement without modifying it'
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status plan merge receipt retire" -f -a "plan" -d 'Refuse unsupported preview without opening a store'
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status plan merge receipt retire" -f -a "merge" -d 'Merge through native owner authority; decision files remain unsupported'
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status plan merge receipt retire" -f -a "receipt" -d 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
-complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status plan merge receipt retire" -f -a "retire" -d 'Fence and retire a mini with an explicit reason; never delete its file'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -s h -l help -d 'Print help'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "register" -d 'Materialize a fresh mini and emit its descriptor'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "materialize" -d 'Materialize a fresh mini and emit its descriptor'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "status" -d 'Read a mini head, registry and retirement without modifying it'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "list"
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "recover"
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "hold"
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "plan" -d 'Refuse unsupported preview without opening a store'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "merge" -d 'Merge through native owner authority; decision files remain unsupported'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "receipt" -d 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "retire" -d 'Fence and retire a mini with an explicit reason; never delete its file'
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l name -d 'Required confined fork name' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l mini -d 'One relative filename under the configured private mini directory' -r
@@ -935,6 +938,16 @@ complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcom
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from status" -l name -d 'Required confined fork name' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from status" -l mini -d 'One relative filename under the configured private mini directory' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from list" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from recover" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from recover" -l name -d 'Required confined fork name' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from recover" -l lease-seconds -d 'Recovery lease lifetime in server-clock seconds (1..3600; default 300)' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from recover" -s h -l help -d 'Print help'
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from hold" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from hold" -l name -d 'Required confined fork name' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from hold" -l lease-token -d 'Opaque token returned by recover; required for a hold receipt' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from hold" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -l name -d 'Required confined fork name' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from plan" -l mini -d 'One relative filename under the configured private mini directory' -r

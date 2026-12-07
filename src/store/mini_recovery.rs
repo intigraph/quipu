@@ -131,6 +131,10 @@ pub fn list(home: &Store, owner: &str, epoch: &str) -> Result<Listing> {
 pub struct Lease {
     /// Versioned response.
     pub schema: &'static str,
+    /// Home store lineage.
+    pub owner: String,
+    /// Home epoch.
+    pub log_epoch: String,
     /// Registration name.
     pub name: String,
     /// Authenticated recoverer, supplied by the trusted adapter.
@@ -195,6 +199,8 @@ fn acquire_at(
         tx.commit()?;
         Ok(Lease {
             schema: "quipu-mini-recovery-lease/v1",
+            owner: owner.into(),
+            log_epoch: epoch.into(),
             name: name.into(),
             principal: principal.into(),
             token,

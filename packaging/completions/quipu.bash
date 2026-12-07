@@ -460,6 +460,12 @@ _quipu() {
             quipu__subcmd__merge,show)
                 cmd="quipu__subcmd__merge__subcmd__show"
                 ;;
+            quipu__subcmd__mini,hold)
+                cmd="quipu__subcmd__mini__subcmd__hold"
+                ;;
+            quipu__subcmd__mini,list)
+                cmd="quipu__subcmd__mini__subcmd__list"
+                ;;
             quipu__subcmd__mini,materialize)
                 cmd="quipu__subcmd__mini__subcmd__materialize"
                 ;;
@@ -471,6 +477,9 @@ _quipu() {
                 ;;
             quipu__subcmd__mini,receipt)
                 cmd="quipu__subcmd__mini__subcmd__receipt"
+                ;;
+            quipu__subcmd__mini,recover)
+                cmd="quipu__subcmd__mini__subcmd__recover"
                 ;;
             quipu__subcmd__mini,register)
                 cmd="quipu__subcmd__mini__subcmd__register"
@@ -3409,12 +3418,56 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__mini)
-            opts="-h --help register materialize status plan merge receipt retire"
+            opts="-h --help register materialize status list recover hold plan merge receipt retire"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        quipu__subcmd__mini__subcmd__hold)
+            opts="-h --owner --name --lease-token --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --owner)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --name)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --lease-token)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        quipu__subcmd__mini__subcmd__list)
+            opts="-h --owner --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --owner)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -3564,6 +3617,32 @@ _quipu() {
                     return 0
                     ;;
                 --decisions)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        quipu__subcmd__mini__subcmd__recover)
+            opts="-h --owner --name --lease-seconds --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --owner)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --name)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --lease-seconds)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
