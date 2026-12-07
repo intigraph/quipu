@@ -96,7 +96,42 @@ Returns scored hits with a `text` summary and the real `entity` IRI, shaped like
 "score":0.647,"text":"postgres.service. Primary database for the billing API. ...",
 "valid_from":"..."}]}`
 
-That `text` is often the entire answer. Take the `entity` IRI into step 2.
+REST `results` are diagnostic candidates. Consume only admitted `context_results`
+under the `quipu-context/v1` contract; a missing or malformed contract is UNKNOWN.
+Keep each admitted hit's `graph`, `entity` and validity provenance into step 2.
+
+#### Check search coverage before drawing conclusions
+
+New stores search ROOT plus locally registered named graphs by default; legacy
+stores retain their persisted ROOT-only default. Inspect `search_scope.default`,
+`default_source`, `graphs`, `excluded_graphs` and `default_graphs_unregistered`.
+Parallel execution changes neither the stored default nor read authority.
+Connected here means local registered graphs, including registered attachments;
+remote federation endpoints are `not_searched`, not successful empty sources.
+
+Use `{"query":"postgres","graph":"urn:example:project"}` for one registered
+graph, `graphs: [iri, iri]` for a union, or `all_graphs: true` for local discovery.
+Use `graph: "urn:quipu:graph:root"` deliberately for ROOT only. Configured
+`search.exclude_graphs` applies even to explicit targets; exclusions are retrieval
+policy, not tenant authorization. Unknown targets and emptied selections refuse.
+Do not remove exclusions or broaden deployment configuration to bypass a refusal.
+
+Preserve graph-plus-entity identity: keyword unions and parallel search can return
+the same entity IRI separately from different graphs. Each hit retains its own
+text and provenance. Semantic vectors remain entity-scoped, so graph membership
+does not certify graph-local text isolation. Do not claim tenant isolation from
+search selectors or these result identities.
+
+Inspect `search_scope.shards` readiness/status and `partial` when present.
+`index_completeness: "not_certified"` does not establish complete retrieval.
+Named-only semantic vectors need bounded `/embed_backfill_graph` preparation;
+keyword search needs a completed lexical backfill. NO CONTEXT under incomplete
+coverage never establishes global absence. See the book's
+[named-graph guide](https://intigraph.github.io/quipu/concepts/named-graphs.html)
+for readiness, scope configuration, explicit `GRAPH` queries and staged promotion.
+A graph can remain named and searchable without adoption into ROOT; importing a
+share stages and validates it, while `import promote <share-id>` is a separate
+authorized admission into ROOT with provenance and read-back.
 
 ### 2. SPARQL — two forms that work
 
