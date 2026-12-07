@@ -13,6 +13,53 @@ use tower::ServiceExt;
 struct InferenceBoundary {
     calls: std::sync::atomic::AtomicUsize,
 }
+#[test]
+fn episode_preparation_pool_never_takes_writer_on_sync_failure() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    for damaged_registry in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pool-boundary.db");
+        let path = path.to_str().unwrap();
+        let store = quipu::Store::open(path).unwrap();
+        let readers = crate::ReadPool::open(path, &store, 1);
+        let state = Arc::new(crate::StoreHandle::serving(
+            store,
+            readers,
+            path,
+            Default::default(),
+        ));
+        if damaged_registry {
+            // Controlled read failure after startup, confined to this fixture.
+            rusqlite::Connection::open(path)
+                .unwrap()
+                .execute_batch(
+                    "DROP TABLE frozen_packs; CREATE TABLE frozen_packs(unexpected INTEGER);",
+                )
+                .unwrap();
+        }
+        let writer = state.writer.lock();
+        let child_state = state.clone();
+        let (sender, receiver) = mpsc::channel();
+        let child = std::thread::spawn(move || {
+            let mut reader = super::pooled_episode_reader(&child_state).unwrap();
+            sender
+                .send(reader.sync_frozen_attachments().is_err())
+                .unwrap();
+        });
+        let result = receiver.recv_timeout(Duration::from_secs(5));
+        // Also release on failure so a regressed fallback cannot strand a thread.
+        drop(writer);
+        child.join().unwrap();
+        assert_eq!(result.unwrap(), damaged_registry);
+    }
+    let state = Arc::new(crate::StoreHandle::writer_only(
+        quipu::Store::open_in_memory().unwrap(),
+    ));
+    let _writer = state.writer.lock();
+    assert!(super::pooled_episode_reader(&state).is_none());
+}
+
 impl quipu::EmbeddingProvider for InferenceBoundary {
     fn embed_text(&self, _: &str) -> quipu::Result<Vec<f32>> {
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
