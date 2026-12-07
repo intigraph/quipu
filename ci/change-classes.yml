@@ -206,17 +206,17 @@ classes:
       - bindings/python/Cargo.toml
       - bindings/python/Cargo.lock
     required:
-      - ci:fmt
       - ci:build
+      - ci:test
       - ci:check
-      - ci:generated-docs
-      - ci:deploy-skip-proof
-      - ci:lint-markdown
     bypass:
+      ci:fmt: a version bump changes no Rust formatting
+      ci:generated-docs: a version bump changes no generated docs
+      ci:deploy-skip-proof: a version bump changes no deployment prefixes
+      ci:lint-markdown: the changelog section has its own required guard
       ci:query-builders: a version bump changes no client builder
       ci:writer-ownership: a version bump changes no code; main push reruns it
       ci:clippy: a version bump changes no code; main push reruns it
-      ci:test: a version bump changes no code; main push reruns it
       ci:wasm: a version bump changes no code; nightly reruns it
       ci:wasm-explorer: a version bump changes no code; nightly reruns it
       ci:source-size: no source file changed size

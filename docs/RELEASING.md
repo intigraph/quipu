@@ -16,13 +16,38 @@ the git-cliff header preserves its link, verified by `just breaking render --che
 `scripts/sync-python-binding.py` on that branch. The correction commits
 `CHANGELOG.md`, `bindings/python/Cargo.toml` and `bindings/python/Cargo.lock`
 together, including when only binding versions changed. A failed sync stops
-before the correction is pushed. The Python-bindings workflow builds and tests
-wheels and an sdist; it does not publish them.
+before the correction is pushed. The release workflow builds and tests Python wheels and an sdist from the
+resolved tag, attaches them to the GitHub release, and gates crates.io publication
+on their success. It does not publish to PyPI.
 
 `release-plz` opens a release PR. Merging it to `main` tags the commit it built and the
 `release` workflow publishes the GitHub release and its assets. That is the whole procedure.
 The tag and the built commit agree by construction, because release-plz tags the very commit
 the run is building.
+
+## Release PR checks
+
+Version-only release PRs run Build, Test (default/shacl), and Pre-commit checks.
+The changelog section check, release commit guard and package version verification
+retain their existing checks. The merge queue recognizes the same version-only
+diff even though it has no release branch name; adding code or changing a dependency
+keeps full coverage. Windows native, wheels/sdist and pendant review skip verified
+release PRs. Native and pendant checks run on main, and wheels run nightly.
+
+Keep the existing fast required contexts and aggregates. If protection also requires
+`windows-native`, `Wheels (linux-x86_64)`, `Wheels (linux-aarch64)`,
+`Wheels (macos-arm64)`, `Sdist`, `Test sdist (build wheel from sdist)`,
+`Test wheel (<platform>, py<version>)`, `Binding crate fmt + clippy` or
+`pendant review`, the repository owner must remove those contexts from required
+checks, including rulesets used by the merge queue. No workflow changes protection.
+
+Artifact production stays in `release.yml` after the tag is cut. Tags created with
+`GITHUB_TOKEN` do not trigger another workflow, so the cutting run invokes the
+artifact jobs directly. Python packages explicitly check out that tag. The native
+and Wasm lanes retain their tag/tree guards. A failed artifact job prevents crates.io
+publication and raises the existing unpublished-crate alert. Retry the workflow on
+the same tag as below; no merge or merge hold is needed. Pendant publication retains
+its existing trusted-producer gate.
 
 ## Repairing a release whose asset upload failed
 
