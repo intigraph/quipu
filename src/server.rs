@@ -64,6 +64,8 @@ mod knot_durable;
 mod knot_refusal;
 #[path = "server/mapping.rs"]
 mod mapping;
+#[path = "server/mini_recovery.rs"]
+mod mini_recovery;
 #[cfg(test)]
 #[path = "server/namespace_tests.rs"]
 mod namespace_tests;
@@ -587,6 +589,7 @@ fn api_routes() -> Router<SharedStore> {
         // still reads at equal trust, so these ship together.
         .route("/graphs", get(graphs_list))
         .merge(writer_instance::routes())
+        .merge(mini_recovery::routes())
         .route("/graph/create", post(graph_create))
         .route("/graph/label", post(graph_label))
         .route("/graph/freeze", post(graph_freeze))

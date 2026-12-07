@@ -386,6 +386,19 @@ fn write(
     [incoming, decisions, mode, resolved]: [&str; 4],
     portable: Option<&decisions::DecisionFile>,
 ) -> Result<MergeBack> {
+    // Reserve the registry writer before checking the recovery fence. The
+    // enclosing savepoint rolls this no-op back on every refused merge.
+    home.conn.execute(
+        "UPDATE mini_quipu_forks SET name=name WHERE name=?1 AND status='open'",
+        [req.name],
+    )?;
+    super::recovery::check(home, req.name)?;
+    if super::mini_fork_entry(home, req.name)?.as_ref() != Some(entry) {
+        return Err(refused(
+            MergeRefusal::RegistryClosed,
+            "registration changed before merge",
+        ));
+    }
     if let Some(file) = portable {
         file.validate_plan(&preview::build(home, mini, entry, req)?)?;
     }

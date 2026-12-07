@@ -77,6 +77,8 @@ impl SessionKeyPolicy {
 /// or the test fails. That forced decision is the whole point — write-ness cannot
 /// be inferred for you.
 pub const WRITE_ENDPOINTS: &[&str] = &[
+    "/mini/recover",
+    "/mini/hold",
     "/fluent/observations",
     "/entity_ref",
     "/knot",
@@ -232,6 +234,7 @@ pub const READ_ENDPOINTS: &[&str] = &[
     "/render",
     // Authenticated owner observation; never graph/authority mutation.
     "/graph/writer-instance",
+    "/mini/list",
     "/cord",
     // Render-ready node-link projection for the UI. Reads the fact log only.
     "/graph",
@@ -300,6 +303,7 @@ pub fn requires_read_identity(path: &str) -> bool {
     matches!(
         path,
         "/identity"
+            | "/mini/list"
             | "/knot/status"
             | "/update/status"
             | "/owner/knot/status"

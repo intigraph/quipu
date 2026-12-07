@@ -285,6 +285,7 @@ pub(super) fn retire_with_open(
             "UPDATE mini_quipu_forks SET status = 'retired' WHERE name = ?1 AND status = 'open'",
             [req.name],
         )?;
+        super::recovery::release_on_retire(home, req.name)?;
         tx.commit()?;
         Ok(())
     })?;
