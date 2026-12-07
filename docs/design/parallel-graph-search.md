@@ -24,7 +24,7 @@ and refuse to queue more work behind an unfinished search on the same reader.
 Cancellation is cooperative inside SQLite/vector scans; the response does not
 wait for a worker that has not yet acknowledged cancellation.
 
-Run existing BM25/vector fusion within each shard. Merge by full entity IRI
+Run existing BM25/vector fusion within each shard. Merge by graph plus full entity IRI
 using reciprocal rank fusion across shards, with min-max normalized shard
 scores as a deterministic secondary ordering. Preserve original scores and
 graph/store provenance for every contribution. Admit agent context after the

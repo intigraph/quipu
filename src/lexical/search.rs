@@ -124,7 +124,8 @@ impl Store {
             {
                 continue;
             }
-            if !seen.insert(entity_id) {
+            let graph_id: i64 = r.get(8)?;
+            if !seen.insert((entity_id, graph_id)) {
                 continue;
             }
             out.push(LexicalMatch {
@@ -145,7 +146,7 @@ impl Store {
                 language: r.get(5)?,
                 datatype: r.get(6)?,
                 type_iri: r.get(7)?,
-                graph_id: r.get(8)?,
+                graph_id,
             });
             if out.len() >= limit {
                 break;

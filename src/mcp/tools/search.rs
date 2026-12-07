@@ -321,11 +321,8 @@ pub(super) fn keyword_response_in(
                 result["snippet"] =
                     serde_json::json!(super::search_fusion::lexical_snippet(&hit.snippet));
             }
-            if graph_scope.explicit {
-                result["graph"] = serde_json::json!(store.graph_display_name(hit.graph_id));
-                result["graphs"] =
-                    serde_json::json!(graph_scope.names(store, m.entity_id, valid_at)?);
-            }
+            result["graph"] = serde_json::json!(store.graph_display_name(hit.graph_id));
+            result["graphs"] = serde_json::json!([store.graph_display_name(hit.graph_id)]);
             Ok(result)
         })
         .collect::<Result<Vec<_>>>()?;
