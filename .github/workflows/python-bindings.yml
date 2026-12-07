@@ -256,6 +256,10 @@ jobs:
           ! grep -E '^src/.*(warning|error)' clippy.txt
 
   attach-packages:
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-attach-packages-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
     if: inputs.release_tag != ''
     needs: [wheels, sdist, test-wheels, test-sdist, lint]
     runs-on: ubuntu-latest
