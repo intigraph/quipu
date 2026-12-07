@@ -21,6 +21,7 @@ pub(super) fn validate_episode(
     data: &str,
     timestamp: &str,
 ) -> Result<()> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
     evaluate(store, episode, data).apply(store, episode, timestamp)
 }
 
