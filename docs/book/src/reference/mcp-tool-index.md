@@ -848,6 +848,7 @@ Text search defaults to hybrid when embeddings are available and the enabled key
 | `embedding` | array | no | Pre-computed query embedding vector (f32 array). Takes precedence over query. |
 | `entity_type` | string | no | Optional: restrict to entities of this rdf:type IRI |
 | `explain` | boolean | no | Return score components, matched lexical fields, applied filters and highlighted snippets; anchored search also returns a shortest path. |
+| `fields` | array | no | Plain keyword mode only. Restrict matching to original assertion fields; title aliases label (RDFS/SKOS labels, schema:name, DC title). Omitted fields retain all-field entity search. |
 | `filters` | object | no | Equivalent strict AST: {term:string}, {not:expr}, {and:[expr,expr]}, {or:[expr,expr]}. Mutually exclusive with structured_query. |
 | `fusion` | string: `weighted`, `rrf` | no | Min-max score blend or weighted reciprocal rank fusion. |
 | `graph` | string | no | Search one registered graph IRI, or all. Unknown IRIs are refused. Omitted scope uses the stored default (ALL for new stores, ROOT for legacy stores); configuration overrides it regardless of parallel execution. File-backed SQLite shards run concurrently and report partial coverage on deadline. |
@@ -859,6 +860,7 @@ Text search defaults to hybrid when embeddings are available and the enabled key
 | `mode` | string: `semantic`, `keyword`, `hybrid` | no | Omitted mode follows server configuration (auto by default). Keyword: literal terms and quoted phrases ranked by BM25 over labels, alt labels, descriptions/full bodies, literal attributes, type names and IRI local tokens. Requires [quipu.search] keyword=true. |
 | `query` | string | no | Natural language search query (auto-embedded when EmbeddingProvider is attached) |
 | `ranking` | string: `content`, `semantic` | no | Content ranking demotes repository artifacts lacking explanatory content; semantic returns raw cosine order. |
+| `require_complete` | boolean | no | Plain keyword mode only. Refuse truncated or partial results rather than returning an incomplete successful answer. |
 | `rrf_k` | number | no | Positive RRF constant; server default 60. |
 | `structured_query` | string | no | Explicit boolean field/phrase/prefix candidate expression. Requires structured=true and SQLite. Candidate selection precedes ranking; default off. |
 | `valid_at` | string | no | Point-in-time for temporal filtering (ISO-8601) |

@@ -23,7 +23,7 @@ fn fields(input: &JsonValue) -> Result<Option<Vec<String>>> {
         .map(Some)
 }
 
-pub(super) fn validate(input: &JsonValue) -> Result<()> {
+pub(super) fn validate_keyword_search(input: &JsonValue) -> Result<()> {
     fields(input)?;
     if input
         .get("require_complete")
@@ -44,22 +44,6 @@ pub(super) fn validate(input: &JsonValue) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-pub(super) fn finish(input: &JsonValue, mut response: JsonValue) -> Result<JsonValue> {
-    if response["ranking"] == "keyword" {
-        let complete = response["complete"] == true && response["search_scope"]["partial"] != true;
-        response["complete"] = complete.into();
-    }
-    if input["require_complete"] == true && response["complete"] != true {
-        return Err(Error::InvalidValue(
-            "keyword results are incomplete; increase limit or narrow scope".into(),
-        ));
-    }
-    if input["require_complete"] == true {
-        response["require_complete"] = true.into();
-    }
-    Ok(response)
 }
 
 pub(super) fn keyword_response(store: &Store, input: &JsonValue) -> Result<JsonValue> {

@@ -16,16 +16,35 @@ use crate::types::Value;
 /// `EmbeddingProvider` is used to embed the text automatically.
 pub fn tool_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     crate::search_outcome::observation::run(crate::search_outcome::Operation::Search, input, || {
-        super::search_keyword::validate(input)?;
+        super::search_keyword::validate_keyword_search(input)?;
         #[cfg(not(target_arch = "wasm32"))]
         let confidence = super::search_confidence::Policy::parse(input)?;
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(mut response) = crate::search_parallel::run(store, input, single_search)? {
+        let parallel = crate::search_parallel::run(store, input, single_search)?;
+        #[cfg(target_arch = "wasm32")]
+        let parallel: Option<JsonValue> = None;
+        let mut response = if let Some(mut response) = parallel {
+            #[cfg(not(target_arch = "wasm32"))]
             confidence.annotate(input, &mut response)?;
             response["context"]["coverage_partial"] = response["search_scope"]["partial"].clone();
-            return super::search_keyword::finish(input, response);
+            response
+        } else {
+            single_search(store, input)?
+        };
+        if response["ranking"] == "keyword" {
+            let complete =
+                response["complete"] == true && response["search_scope"]["partial"] != true;
+            response["complete"] = complete.into();
         }
-        super::search_keyword::finish(input, single_search(store, input)?)
+        if input["require_complete"] == true {
+            if response["complete"] != true {
+                return Err(Error::InvalidValue(
+                    "keyword results are incomplete; increase limit or narrow scope".into(),
+                ));
+            }
+            response["require_complete"] = true.into();
+        }
+        Ok(response)
     })
 }
 
