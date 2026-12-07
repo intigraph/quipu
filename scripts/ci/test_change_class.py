@@ -176,6 +176,20 @@ class Evidence(unittest.TestCase):
             _, out = self.run_main(['--base', base, '--head', head, '--json'])
             self.assertTrue(json.loads(out)['full'], (base, head))
 
+    def test_queue_release_is_fast_only_with_version_only_evidence(self):
+        for paths, diff, expected in [
+            (['CHANGELOG.md', 'Cargo.toml'], CARGO_BUMP, ['release']),
+            (['CHANGELOG.md', 'Cargo.toml', 'src/lib.rs'], CARGO_BUMP, ['full']),
+            (['Cargo.toml'], '+tokio = "1"', ['full']),
+        ]:
+            with patch.object(cc, 'diff_evidence', return_value=(paths, diff)):
+                _, out = self.run_main(['--base', 'a' * 40, '--head', 'b' * 40, '--json'],
+                                       {'GITHUB_EVENT_NAME': 'merge_group'})
+            result = json.loads(out)
+            self.assertEqual(result['classes'], expected)
+            if expected == ['release']:
+                self.assertEqual(set(result['required']), {'ci:build', 'ci:test', 'ci:check'})
+
     def test_git_errors_are_full(self):
         for error in [OSError('missing git'), subprocess.TimeoutExpired('git', 30),
                       UnicodeError('uncertain path encoding')]:
