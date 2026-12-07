@@ -66,6 +66,10 @@ async fn episode_phase_reader_preparation_and_deferred_inference_are_outside_win
     assert_eq!(metric("episode-phase-pool", "insert", "count"), 1.);
     assert_eq!(metric("episode-phase-pool", "near_duplicate", "sum"), 0.);
     assert!(metric("episode-phase-pool", "embedding", "sum") > 0.);
+    for phase in ["embedding_text", "embedding_recheck", "embedding_apply"] {
+        assert_eq!(metric("episode-phase-pool", phase, "count"), 1.);
+        assert!(metric("episode-phase-pool", phase, "sum") > 0.);
+    }
 }
 
 fn metric(client: &str, phase: &str, suffix: &str) -> f64 {

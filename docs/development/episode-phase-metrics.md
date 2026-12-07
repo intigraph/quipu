@@ -26,13 +26,20 @@ pause their parents, so phase sums are additive across the attempt's writer wind
 | `provenance_and_graph` | Episode parsing/rendering, idempotency and presence checks, description/label reconciliation and graph registration, excluding nested phases |
 | `commit` | Savepoint release/rollback and scoped outer commit; includes any SQLite commit/fsync performed there |
 | `guards` | Transaction staging and governance guards, excluding nested insert/SHACL/commit work |
-| `embedding` | In-lock automatic embedding text collection and any non-deferred automatic inference |
+| `embedding` | Remaining embedding bookkeeping and any non-deferred automatic inference, excluding the text/recheck/apply subphases |
+| `embedding_text` | Candidate entity text construction and comparison with the current vector text during collection |
+| `embedding_recheck` | Current entity text reconstruction and graph ownership checks before applying deferred vectors |
+| `embedding_apply` | Vector retirement and persistence, including named-search bookkeeping |
 | `bookkeeping` | Remaining writer-window work, including authorization, telemetry, callbacks and audit processing outside the named scopes |
 
 The categories describe code scopes, not individual SQL opcodes. SQLite index
 work during inserts stays in `insert`; fsync cannot be separated from commit
 without a lower-level profiler. Reentrant work is charged to its innermost
 phase. Timer and registry overhead is small but is not a performance fix.
+The embedding subphases partition the former `embedding` total. Sum all four
+embedding phases when comparing with older processes. Unlocked HTTP provider
+inference contributes to none of them; inline library inference remains in
+`embedding`. The subphases do not move computation or change vector ownership.
 
 Mean seconds per attempted episode, by phase, for a selected caller:
 

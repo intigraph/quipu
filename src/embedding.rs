@@ -353,33 +353,42 @@ pub(crate) fn collect_embed_work(
         .map(|d| d.entity)
         .collect();
 
-    // Build texts for all touched entities. A producer snapshot replace hands
-    // this EVERY entity in the snapshot, unchanged ones included, so skip an
-    // entity whose current vector was built from byte-identical text: the
-    // vector is already right, and re-embedding it cost a full-repository ONNX
-    // drain on every republication (aegis-tvlxr4). An entity with no current
-    // vector is still embedded, which heals one left bare by a restart.
+    // Snapshot replacement includes unchanged entities. Reuse their vectors
+    // when the text matches; a missing vector is still healed on republication.
     let mut items: Vec<(i64, String, Option<i64>)> = Vec::new();
     let mut seen = BTreeSet::new();
     for &eid in entity_ids {
         seen.insert(eid);
-        let text = build_entity_text(store, eid)?;
+        let (text, unchanged) = {
+            let _text = crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingText);
+            let text = build_entity_text(store, eid)?;
+            let unchanged = !text.is_empty()
+                && vs.current_embedding_text(eid)?.as_deref() == Some(text.as_str());
+            (text, unchanged)
+        };
         if text.is_empty() {
             if retracted.contains(&eid) {
+                let _apply =
+                    crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
                 vs.close_embedding(eid, timestamp)?;
             }
             continue;
         }
-        if vs.current_embedding_text(eid)?.as_deref() == Some(text.as_str()) {
+        if unchanged {
             continue;
         }
         // Close the old embedding before creating a new one.
-        vs.close_embedding(eid, timestamp)?;
+        {
+            let _apply =
+                crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
+            vs.close_embedding(eid, timestamp)?;
+        }
         items.push((eid, text, None));
     }
 
     // Close embeddings for retracted entities the caller did not list.
     for &eid in retracted.difference(&seen) {
+        let _apply = crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
         vs.close_embedding(eid, timestamp)?;
     }
 
@@ -418,6 +427,8 @@ pub(crate) fn apply_deferred_embed(
         ));
     }
     for ((eid, text, graph), emb) in work.items.iter().zip(embeddings.iter()) {
+        let recheck =
+            crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingRecheck);
         if let Some(graph) = graph {
             let elsewhere: bool = store.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g!=?2 AND op=1 AND valid_to IS NULL)",
@@ -434,6 +445,8 @@ pub(crate) fn apply_deferred_embed(
         if current != *text {
             continue; // stale — a newer writer owns this entity's embedding
         }
+        drop(recheck);
+        let _apply = crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
         store.mark_named_search_embedding(*eid)?;
         vs.embed_entity(*eid, text, emb, &work.timestamp)?;
         written += 1;
@@ -443,12 +456,6 @@ pub(crate) fn apply_deferred_embed(
 
 /// Auto-embed entities after a transaction (the INLINE path — collect, embed
 /// and write all under the caller's lock; the CLI and library default).
-///
-/// For each entity:
-/// 1. Close any existing embedding (temporal retirement)
-/// 2. Build entity text from current facts
-/// 3. If text is non-empty, generate and store new embedding
-///
 /// Entities are processed in batches of `batch_size` for efficiency.
 /// Returns the number of entities embedded.
 pub(crate) fn auto_embed_entities(
@@ -471,6 +478,8 @@ pub(crate) fn auto_embed_entities(
         let embeddings = provider.embed_batch(&texts)?;
 
         for ((eid, text, _), emb) in chunk.iter().zip(embeddings.iter()) {
+            let _apply =
+                crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
             store.mark_named_search_embedding(*eid)?;
             vs.embed_entity(*eid, text, emb, timestamp)?;
             embedded += 1;

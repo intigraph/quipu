@@ -25,9 +25,15 @@ pub enum Phase {
     Guards,
     /// Automatic embedding collection, in-lock inference and application.
     Embedding,
+    /// Build candidate text and compare it with the existing vector's text.
+    EmbeddingText,
+    /// Rebuild current text and check graph ownership before vector writes.
+    EmbeddingRecheck,
+    /// Retire or persist vectors, including named-search bookkeeping.
+    EmbeddingApply,
 }
 impl Phase {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Bookkeeping,
         Self::Resolution,
         Self::NearDuplicate,
@@ -38,6 +44,9 @@ impl Phase {
         Self::Commit,
         Self::Guards,
         Self::Embedding,
+        Self::EmbeddingText,
+        Self::EmbeddingRecheck,
+        Self::EmbeddingApply,
     ];
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -51,6 +60,9 @@ impl Phase {
             Self::Commit => "commit",
             Self::Guards => "guards",
             Self::Embedding => "embedding",
+            Self::EmbeddingText => "embedding_text",
+            Self::EmbeddingRecheck => "embedding_recheck",
+            Self::EmbeddingApply => "embedding_apply",
         }
     }
 }
@@ -187,7 +199,7 @@ mod tests {
         let mut s = State {
             phase: Phase::Resolution,
             last: start,
-            seconds: [0.; 10],
+            seconds: [0.; Phase::ALL.len()],
             depth: 1,
             windows: 1,
         };
