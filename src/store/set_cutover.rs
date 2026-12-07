@@ -50,7 +50,7 @@ pub struct MemberStatus {
 
 /// Shared lifecycle digest: sorted N-Quads with lossless validity and source
 /// annotations. The typed byte annotation preserves native literal identity.
-pub(crate) fn current_digest(store: &Store, graph: &str) -> Result<String> {
+pub(crate) pub(super) fn current_digest(store: &Store, graph: &str) -> Result<String> {
     store.member_current_digest_of(graph, &store.export_declared_set_member(graph)?)
 }
 
