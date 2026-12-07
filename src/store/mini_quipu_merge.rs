@@ -367,7 +367,10 @@ fn merge(
                 Ok(MergeBack::Merged(r))
             }
             other => {
-                let _ = crate::store::release::rollback_release(&home.conn, SAVEPOINT);
+                // ownership_operation excludes a caller-owned transaction.
+                // RELEASE after ROLLBACK TO can still commit header changes
+                // from the registry writer reservation; refusals must not commit.
+                home.conn.execute_batch("ROLLBACK")?;
                 other
             }
         }
