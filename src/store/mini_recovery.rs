@@ -10,13 +10,15 @@ const LEASES: &str = "CREATE TABLE IF NOT EXISTS mini_recovery_leases (
 );";
 
 fn refused(detail: &str) -> Error {
-    Error::InvalidValue(format!("mini recovery refused: {detail}"))
+    crate::mini_quipu_refusal::Refusal::RecoveryLease
+        .error(format!("mini recovery refused: {detail}"))
 }
 
 fn scope(home: &Store, owner: &str, epoch: &str) -> Result<()> {
     home.require_ownership()?;
     if home.store_id()? != owner || home.log_epoch()? != epoch {
-        return Err(refused("owner scope mismatch"));
+        return Err(crate::mini_quipu_refusal::Refusal::WrongOwner
+            .error("mini recovery owner scope mismatch"));
     }
     Ok(())
 }
@@ -202,7 +204,8 @@ fn check_at(home: &Store, name: &str, at: i64) -> Result<()> {
             .prepare("SELECT 1 FROM mini_recovery_leases WHERE name=?1 AND expires_at>?2")?
             .exists(params![name, at])?
     {
-        return Err(refused("registration is recovery-fenced"));
+        return Err(crate::mini_quipu_refusal::Refusal::RecoveryFenced
+            .error("registration is recovery-fenced"));
     }
     Ok(())
 }

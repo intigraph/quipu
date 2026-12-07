@@ -20,6 +20,9 @@ mod mini_main_server;
 #[path = "support/mini_cli_budget.rs"]
 mod budget;
 
+#[path = "support/mini_cli_recovery.rs"]
+mod recovery;
+
 #[path = "support/mini_cli_shape_drift.rs"]
 mod shape_drift;
 

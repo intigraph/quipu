@@ -305,6 +305,7 @@ fn merge(
 ) -> Result<MergeBack> {
     let entry = super::mini_fork_entry(home, req.name)?
         .ok_or_else(|| refused(MergeRefusal::RegistryClosed, "no such registry entry"))?;
+    super::recovery::check(home, req.name)?;
     let mini = admit(home, path, &entry, cold)?;
     let cursor = super::local::StoreCursor {
         store_id: entry.store_id.clone(),

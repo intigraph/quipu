@@ -19,6 +19,10 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
             "merge-id" => Some("Exact native merge ID; exclusive with incoming"),
             "incoming" => Some("Frozen STORE@EPOCH#TX cursor; exclusive with merge-id"),
             "reason" => Some("Required final-merge or abandoned retirement reason"),
+            "lease-seconds" => {
+                Some("Recovery lease lifetime in server-clock seconds (1..3600; default 300)")
+            }
+            "lease-token" => Some("Opaque token returned by recover; required for a hold receipt"),
             _ => None,
         };
     }

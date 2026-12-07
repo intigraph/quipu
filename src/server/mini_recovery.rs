@@ -12,6 +12,9 @@ use axum::{
 };
 use quipu::{http_auth::AuthenticatedPrincipal, store::graph_owner::mini_fork::recovery};
 use serde::Deserialize;
+#[cfg(test)]
+#[path = "mini_recovery_tests.rs"]
+mod tests;
 use serde_json::json;
 
 #[derive(Deserialize)]

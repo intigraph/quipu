@@ -6,6 +6,27 @@ fn argv(s: &str) -> Vec<String> {
 }
 
 #[test]
+fn recovery_arguments_require_exact_owner_scope_and_finite_lease() {
+    for command in [
+        "list --owner local",
+        "recover --owner local --name seat --lease-seconds 1",
+        "hold --owner local --name seat --lease-token opaque",
+    ] {
+        assert!(args::Args::parse(&argv(command)).is_ok(), "{command}");
+    }
+    for command in [
+        "list",
+        "list --owner local --name seat",
+        "hold --owner local --name seat",
+        "recover --owner local --name seat --lease-seconds 0",
+        "recover --owner local --name seat --lease-seconds 3601",
+        "recover --owner local --name seat --lease-seconds +30",
+    ] {
+        assert!(args::Args::parse(&argv(command)).is_err(), "{command}");
+    }
+}
+
+#[test]
 fn name_boundaries_preserve_default_filenames_and_receipts() {
     for length in [125, 126, 128, 129] {
         let name = "n".repeat(length);
