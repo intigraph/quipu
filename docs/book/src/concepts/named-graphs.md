@@ -120,9 +120,11 @@ admission still apply; an empty search does not prove a graph contains no facts.
 
 Parallel search passes the original result limit to every graph. Each graph
 uses the same candidate depth and keyword/vector fusion as a single-graph
-request; backend oversampling happens once. The merge deduplicates full entity
-IRIs with reciprocal rank fusion. Repeated evidence across graphs can outrank
-a hit from only one graph, so merged order can differ from any individual graph.
+request; backend oversampling happens once. The merge uses graph plus full entity
+IRI as result identity, with reciprocal rank fusion. Identical entity IRIs in
+different graphs remain separate hits with their own text and provenance.
+Keyword unions preserve the same graph-plus-entity identity even with parallel
+execution disabled. Duplicate assertions within one graph remain one hit.
 
 Semantic retrieval uses one vector per entity. An entity with ROOT text keeps
 that representation; a named-only entity combines its named-graph facts.

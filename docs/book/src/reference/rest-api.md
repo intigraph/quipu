@@ -1767,8 +1767,10 @@ Within each shard, existing keyword, semantic and hybrid ranking applies.
 Automatic text search uses hybrid fusion when that shard has a ready keyword
 index and a query embedding. A graph without vectors can therefore contribute
 keyword hits. The query is embedded once and shared across shards.
-Across shards, reciprocal rank fusion deduplicates full entity IRIs. Normalized
-shard scores break rank ties; final ties sort by IRI. Hits carry a `provenance`
+Across shards, reciprocal rank fusion deduplicates graph plus full entity IRI.
+The same IRI in different graphs remains separate evidence; one graph cannot
+lend its admission or score to another graph's text. Normalized shard scores
+break rank ties; final ties sort by IRI then graph. Hits carry a `provenance`
 array with graph/store, original score, local rank and normalized score. The
 merged `score` is an RRF score; raw `similarity` remains cosine evidence.
 Context admission uses the underlying evidence after merging, and reports

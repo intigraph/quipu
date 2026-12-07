@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "identity_tests.rs"]
+mod identity;
 #[path = "parity_tests.rs"]
 mod parity;
 #[path = "phase_tests.rs"]
@@ -64,21 +66,30 @@ fn search(store: &Store) -> Value {
 }
 
 #[test]
-fn default_fanout_recalls_directive_and_deduplicates_full_iris() {
+fn default_fanout_preserves_graph_and_entity_identity() {
     let (_dir, store) = fixture();
     let out = search(&store);
     assert_eq!(out["search_scope"]["execution"], "parallel-graphs/v1");
     assert_eq!(out["search_scope"]["partial"], false, "{out}");
-    assert_eq!(out["count"], 2);
+    assert_eq!(out["count"], 3);
     let rows = out["results"].as_array().unwrap();
     assert!(rows.iter().any(|r| r["entity"] == "urn:directive:20261130"));
-    let shared = rows.iter().find(|r| r["entity"] == "urn:shared").unwrap();
-    assert_eq!(shared["provenance"].as_array().unwrap().len(), 2);
-    assert!(shared["provenance"].as_array().unwrap().iter().all(|p| {
-        p["normalized_score"]
-            .as_f64()
-            .is_some_and(|n| (0.0..=1.0).contains(&n))
-    }));
+    let shared: Vec<_> = rows
+        .iter()
+        .filter(|r| r["entity"] == "urn:shared")
+        .collect();
+    assert_eq!(shared.len(), 2);
+    assert_ne!(shared[0]["graph"], shared[1]["graph"]);
+    for row in shared {
+        assert_eq!(row["provenance"].as_array().unwrap().len(), 1);
+        assert_eq!(row["graphs"], json!([row["graph"]]));
+        assert_eq!(row["provenance"][0]["graph"], row["graph"]);
+        assert!(row["provenance"].as_array().unwrap().iter().all(|p| {
+            p["normalized_score"]
+                .as_f64()
+                .is_some_and(|n| (0.0..=1.0).contains(&n))
+        }));
+    }
     assert!(
         out["context_results"]
             .as_array()
@@ -278,7 +289,7 @@ fn resource_ceiling_is_visible_and_rollback_preserves_serial_search() {
     store.search_config_mut().parallel = false;
     let serial = search(&store);
     assert!(serial["search_scope"].get("execution").is_none());
-    assert_eq!(serial["count"], 2);
+    assert_eq!(serial["count"], 3);
 }
 
 #[test]

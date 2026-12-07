@@ -19,7 +19,7 @@ pub(super) fn responses(
     let k = input["rrf_k"]
         .as_f64()
         .unwrap_or(store.search_config().rrf_k);
-    let mut hits: BTreeMap<String, Hit> = BTreeMap::new();
+    let mut hits: BTreeMap<(String, String), Hit> = BTreeMap::new();
     let mut rankings = std::collections::BTreeSet::new();
     // Only promote metadata shared by every responding shard. Per-shard
     // retrieval details remain available even when the merged modes differ.
@@ -89,13 +89,17 @@ pub(super) fn responses(
                 .is_some_and(|rows| rows.iter().any(|r| r["entity"] == iri))
                 || (row["evidence_mode"] == "lexical"
                     && row["ranking_reason"] == "literal_substring");
-            let hit = hits.entry(iri).or_insert_with(|| Hit {
-                row: row.clone(),
-                admitted,
-                rrf: 0.0,
-                normalized: 0.0,
-                provenance: Vec::new(),
-            });
+            // An IRI can describe different things in different graphs. Keep
+            // their text, admission and evidence in separate result identities.
+            let hit = hits
+                .entry((iri, shard.graph.clone()))
+                .or_insert_with(|| Hit {
+                    row: row.clone(),
+                    admitted,
+                    rrf: 0.0,
+                    normalized: 0.0,
+                    provenance: Vec::new(),
+                });
             if admitted && !hit.admitted {
                 hit.row = row;
                 hit.admitted = true;
@@ -119,7 +123,7 @@ pub(super) fn responses(
     let rows: Vec<_> = hits
         .into_iter()
         .enumerate()
-        .map(|(rank, (iri, mut hit))| {
+        .map(|(rank, ((iri, _graph), mut hit))| {
             hit.row["entity"] = json!(prefixes.as_ref().map_or(iri.clone(), |p| p.compact(&iri)));
             hit.row["score"] = json!(hit.rrf);
             hit.row["shard_rank"] = json!(rank + 1);
