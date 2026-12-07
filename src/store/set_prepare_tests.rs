@@ -26,12 +26,19 @@ fn write(store: &mut Store, graph: &str, tag: Option<&str>, name: &str, value: V
 }
 
 fn lab() -> Lab {
+    lab_with_empty(false)
+}
+
+fn lab_with_empty(empty: bool) -> Lab {
     let dir = tempfile::tempdir().unwrap();
     let legacy = dir.path().join("legacy.db");
     let owner = dir.path().join("owner.db");
     {
         let mut s = Store::open(legacy.to_str().unwrap()).unwrap();
         for graph in GRAPHS {
+            if empty && graph == GRAPHS[2] {
+                continue;
+            }
             write(
                 &mut s,
                 graph,
@@ -405,4 +412,72 @@ fn pins_and_completed_equality_are_reverified() {
             .recover_graph_set_prepare(&l.catalog, false)
             .is_err()
     );
+}
+
+#[test]
+fn declared_absent_member_is_sealed_empty_and_verified() {
+    let mut l = lab_with_empty(true);
+    let p = plan(&l);
+    let empty = &p.status.members[2];
+    assert_eq!(empty.state, MemberState::Empty);
+    assert_eq!(empty.count, 0);
+    assert_eq!(
+        p.status.source_transaction,
+        l.source.latest_tx_id().unwrap()
+    );
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    let status = l
+        .owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    assert_eq!(status.members[2], *empty);
+    assert_eq!(l.owner.graph_set_prepare_status().unwrap(), Some(status));
+    assert!(l.owner.committed_graph_id(GRAPHS[2]).unwrap().is_some());
+    assert!(
+        l.owner
+            .plan_graph_set_prepare(&l.source, &l.catalog, "urn:undeclared")
+            .is_err()
+    );
+}
+
+#[test]
+fn unreadable_source_is_never_sealed_empty() {
+    let l = lab_with_empty(true);
+    l.source
+        .conn
+        .execute_batch("ALTER TABLE facts RENAME TO unreadable_facts")
+        .unwrap();
+    assert!(
+        l.owner
+            .plan_graph_set_prepare(&l.source, &l.catalog, GRAPHS[2])
+            .is_err()
+    );
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+}
+
+#[test]
+fn registered_zero_fact_member_is_empty_and_staging_member_refuses() {
+    let l = lab_with_empty(true);
+    let g = l.source.graph_create(GRAPHS[2]).unwrap();
+    let p = plan(&l);
+    assert_eq!(p.status.members[2].state, MemberState::Empty);
+    l.source
+        .conn
+        .execute("UPDATE graphs SET class='overlay' WHERE g=?1", [g])
+        .unwrap();
+    assert!(
+        l.owner
+            .plan_graph_set_prepare(&l.source, &l.catalog, GRAPHS[0])
+            .is_err()
+    );
+}
+
+#[test]
+fn copied_state_preserves_existing_journal_serialization() {
+    let l = lab();
+    let p = plan(&l);
+    let value = serde_json::to_value(p.status()).unwrap();
+    assert!(value["members"][0].get("state").is_none());
+    let decoded: Status = serde_json::from_value(value).unwrap();
+    assert_eq!(decoded, *p.status());
 }

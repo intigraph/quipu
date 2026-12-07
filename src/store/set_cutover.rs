@@ -51,7 +51,7 @@ pub struct MemberStatus {
 /// Shared lifecycle digest: sorted N-Quads with lossless validity and source
 /// annotations. The typed byte annotation preserves native literal identity.
 pub(crate) fn current_digest(store: &Store, graph: &str) -> Result<String> {
-    store.member_current_digest(graph)
+    store.member_current_digest_of(graph, &store.export_declared_set_member(graph)?)
 }
 
 fn facts_digest(store: &Store, graph: &str, facts: &[GraphFact]) -> Result<String> {
@@ -150,7 +150,7 @@ fn run(
         for graph in &graphs {
             let mut record = journal.last(&set_id, graph).unwrap().clone();
             if record.step == Step::Fenced {
-                let facts = legacy.export_routed_graph(graph)?;
+                let facts = legacy.export_declared_set_member(graph)?;
                 let boundary = io::forward_member(owner, graph, generation, &record.ts, &facts)?;
                 edge("owner-commit")?;
                 io::source_boundary(legacy, graph, generation, &record.ts)?;

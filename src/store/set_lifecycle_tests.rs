@@ -65,12 +65,19 @@ fn enroll(db: &Path, journal: &Path, backend: &S3Objects) {
 
 impl Lab {
     fn new() -> Self {
+        Self::with_empty(false)
+    }
+
+    fn with_empty(empty: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let legacy = dir.path().join("legacy.db");
         let owner = dir.path().join("owner.db");
         {
             let mut s = Store::open(legacy.to_str().unwrap()).unwrap();
             for graph in MEMBERS {
+                if empty && graph == MEMBERS[2] {
+                    continue;
+                }
                 write(
                     &mut s,
                     graph,
@@ -362,4 +369,14 @@ fn removed_fence_or_torn_journal_refuses_without_repairing_evidence() {
     assert!(l.run(None).unwrap_err().to_string().contains("torn record"));
     assert_eq!(std::fs::read(&l.journal).unwrap(), torn);
     assert!(l.ro().routed_graphs_fenced().unwrap().is_empty());
+}
+
+#[test]
+fn declared_empty_member_enrolls_admits_and_fences() {
+    let l = Lab::with_empty(true);
+    let result = l.run(None).unwrap();
+    assert_eq!(result["authenticated"], true);
+    assert_eq!(result["records"].as_array().unwrap().len(), 6);
+    assert_eq!(l.ro().routed_graphs_fenced().unwrap(), MEMBERS);
+    assert_eq!(l.run(None).unwrap(), result);
 }

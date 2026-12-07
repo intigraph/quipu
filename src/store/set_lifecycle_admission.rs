@@ -227,7 +227,7 @@ fn preflight(
     }
     legacy.routed_fence_inventory()?;
     for member in c.owner_graphs(r.graph)? {
-        digest::current_state_digest(legacy, member)?;
+        digest::digest_facts(legacy, member, &legacy.export_declared_set_member(member)?)?;
         let facts = owner.export_routed_graph(member)?;
         let sealed = status.members.iter().find(|m| m.graph == member).unwrap();
         if crate::store::graph_multiset_sha256(member, &facts) != sealed.multiset_sha256 {
@@ -306,7 +306,10 @@ fn run(
     for rec in &j.records {
         if rec.step == Step::Fenced
             && (rec.legacy_current_digest.as_deref()
-                != Some(digest::current_state_digest(&legacy, &rec.member_graph_iri)?.as_str())
+                != Some(
+                    super::super::set_cutover::current_digest(&legacy, &rec.member_graph_iri)?
+                        .as_str(),
+                )
                 || !legacy.routed_graph_fence_rows()?.contains(&(
                     rec.member_graph_iri.clone(),
                     c.physical().revision(),
@@ -338,7 +341,7 @@ fn run(
                     return Err(refused("injected crash after fence before record"));
                 }
                 legacy.verify_routed_fence()?;
-                Some(digest::current_state_digest(&legacy, graph)?)
+                Some(super::super::set_cutover::current_digest(&legacy, graph)?)
             } else {
                 None
             };
