@@ -60,6 +60,17 @@ After normal deployment, use the live phase breakdown to select the dominant
 cost. HTTP latency under two seconds and proportional writer-hold reduction
 remain separate acceptance checks for the subsequent optimization.
 
+Store-context SHACL repair selects only `rdf:type` for referenced nodes and
+the required predicates for property repair. These indexed reads bind the
+entity, predicate and selected graph before materializing facts, so unrelated
+provenance on a reused repository or workflow run does not enter repair.
+The selected reference and property datasets, current-assertion filtering and
+validation rules are unchanged. A SQLite work-budget regression covers a hot
+subject with 10,000 unrelated assertions and checks graph isolation.
+Episode label and description history also use the graph/entity/predicate
+index explicitly; ordering by transaction must not select a store-wide
+transaction-index scan when SQLite has no statistics.
+
 ## Offline delivery reproduction
 
 Run the small payload and histogram controls with:
