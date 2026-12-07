@@ -1223,7 +1223,15 @@ operator has configured and enabled the store's deck, which no route can do.
   "signature"}`, each byte field base64url, returns `{"decision", "nonce",
   "recorded_at"}`. A challenge settles once: a replayed, expired or stale
   one is refused. After a lost response, look the receipt up; do not resubmit.
-- `/deck/receipt` (read): `{"nonce"}` returns `{"found", "receipt", "tx"}`.
+- `/deck/receipt` (read): `{"nonce"}` returns `{"found", "verified", "receipt", "tx"}`.
+  `verified` runs the native historical signature re-verifier on the protected
+  receipt. An absent receipt returns `found: false`, `verified: false`, and null
+  receipt/transaction. A present receipt whose signature fails remains visible
+  with `verified: false`; verifier errors fail the request. Lookup and verification
+  make no writes, enroll no signer and consume no new challenge. Historical
+  verification remains available after deck disablement or credential revocation;
+  it grants no execution authority or current enrollment. Consumers must enforce
+  their own action binding, expiry, revocation and one-use execution policy.
 
 Unknown fields are refused on all three.
 
