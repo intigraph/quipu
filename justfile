@@ -522,7 +522,9 @@ ci command="test":
             actionlint -shellcheck= -ignore '^unexpected key "queue" for "concurrency" section' .github/workflows/*.yml
             ;;
         demo) python3 docs/demos/ci-fanout/compare.py ;;
+        binding-sync) python3 scripts/test_sync_python_binding.py ;;
         release-refresh)
+            python3 scripts/test_sync_python_binding.py
             python3 scripts/test_release_pr_refresh.py
             python3 scripts/test_release_schedule.py
             python3 scripts/test_release_ci_gate.py
