@@ -18,26 +18,29 @@ fn length_pruning_preserves_candidate_scores_and_order() {
         entries: labels
             .iter()
             .enumerate()
-            .map(|(id, lower)| {
+            .map(|(id, label)| {
+                let lower = label.to_lowercase();
                 Arc::new(LabelEntry {
                     entity_id: i64::try_from(id).unwrap(),
                     lower: lower.clone(),
-                    profile: LabelProfile::of(lower),
+                    profile: LabelProfile::of(&lower),
                 })
             })
             .collect(),
     };
     for name in &labels {
+        let name_lower = name.to_lowercase();
         for threshold in [0.0, 0.5, 0.85, 0.88, 1.0] {
             let expected: Vec<_> = labels
                 .iter()
                 .enumerate()
                 .filter_map(|(id, label)| {
-                    let score = strsim::jaro_winkler(name, label);
+                    let label_lower = label.to_lowercase();
+                    let score = strsim::jaro_winkler(&name_lower, &label_lower);
                     (score >= threshold).then_some((
                         i64::try_from(id).unwrap(),
                         score.to_bits(),
-                        name == label,
+                        name_lower == label_lower,
                     ))
                 })
                 .collect();
