@@ -81,6 +81,11 @@ pub(crate) fn prepare(
         let data = super::episode_to_turtle(episode, timestamp, base_ns, &hash);
         let evaluation = super::refusals::evaluate(store, episode, &data);
         crate::time::check_request_deadline()?;
+        // A failed reader operation is not an admission verdict. Retry through
+        // the original writer path rather than caching a connection-local error.
+        if !evaluation.completed() {
+            return Ok(None);
+        }
         Ok(Some(PreparedAdmission {
             evidence,
             data,

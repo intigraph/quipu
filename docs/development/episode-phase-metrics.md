@@ -91,7 +91,8 @@ on the writer, and idempotent re-ingestion still validates.
 Reuse requires equal store identity, log epoch, transaction head, namespace,
 shape-set contents, validation mode, destination and payload. Any mismatch
 discards the result and evaluates once under the writer using the original
-request deadline. Attached stores use writer-side SHACL until cross-file
+request deadline. Reader evaluation errors also fall back, preserving the
+writer's original error and audit behavior. Attached stores use writer-side SHACL until cross-file
 freshness can be established. Strict, scoped, unavailable-reader and failed
 attachment-sync paths retain their existing fallback behavior.
 

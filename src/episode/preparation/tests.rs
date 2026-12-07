@@ -268,6 +268,25 @@ fn malformed_properties_keep_the_serial_refusal_without_panicking() {
 }
 
 #[test]
+fn failed_evaluation_is_retried_instead_of_reusing_a_reader_error() {
+    let mut store = store();
+    let mut input = payload();
+    input["shapes"] = json!("not valid Turtle");
+    let before = evaluations();
+    let plan = tool_episode_prepare(&store, &input).unwrap().unwrap();
+    assert_eq!(evaluations(), before + 1);
+    let prepared = tool_episode_commit(&mut store, plan)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(evaluations(), before + 2);
+    let serial = tool_episode(&mut store, &input).unwrap_err().to_string();
+    assert_eq!(prepared, serial);
+    assert_eq!(store.latest_tx_id().unwrap(), 0);
+    assert!(store.refusals_by_gate().unwrap().is_empty());
+    assert!(store.pending_write_events.borrow().is_empty());
+}
+
+#[test]
 fn changed_reference_dataset_cannot_reuse_root_type_context() {
     let mut store = store();
     let destination = store.graph_create("urn:test:destination").unwrap();

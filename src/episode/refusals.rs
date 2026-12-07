@@ -113,6 +113,10 @@ fn evaluate_into(
 }
 
 impl Evaluation {
+    pub(super) fn completed(&self) -> bool {
+        self.error.is_none()
+    }
+
     /// Apply only under the original writer authority and after freshness checks.
     pub(super) fn apply(self, store: &Store, episode: &Episode, timestamp: &str) -> Result<()> {
         for event in self.events {
