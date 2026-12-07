@@ -377,7 +377,10 @@ pub struct PreparedEpisode {
 /// # Errors
 /// The same refusals [`tool_episode`] gives before it writes.
 pub fn tool_episode_prepare(store: &Store, input: &JsonValue) -> Result<Option<PreparedEpisode>> {
-    store.query_snapshot(|_| prepare_episode_in_snapshot(store, input))?
+    crate::time::check_request_deadline()?;
+    store
+        .query_snapshot(|_| prepare_episode_in_snapshot(store, input))
+        .map_err(request_timeout_if_expired)?
 }
 
 fn prepare_episode_in_snapshot(
