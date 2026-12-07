@@ -86,8 +86,17 @@ the named graph and does not leak into ROOT.
 Resolution preparation runs outside the timed writer window. Each commit
 contributes one sample to every existing phase histogram; `github_phase` lines
 print differences of histogram sums for that delivery, in seconds. Sample zero
-is a cold write; the summary averages samples one through six. SQL statements
-taking at least 5 ms are also printed to help narrow a dominant phase.
+is a cold write; the summary averages the following 50 deliveries. Set
+`EPISODE_SCALE_SAMPLES` to select a different positive batch size. The
+`github_batch` line reports total delivery time, writer time and throughput;
+`github_batch_phase` lines sum each exclusive phase over the same warm batch.
+SQL statements taking at least 5 ms are also printed to narrow a dominant phase.
+
+For a repeatable 50-record latency gate, set
+`EPISODE_SCALE_BUDGET_SECONDS=60`. The test fails unless the sum of the measured
+delivery durations is strictly below that budget. Fixture construction, initial
+index preparation, the cold delivery and diagnostic output are excluded. This
+is synchronous library processing time, not a spool drain wall-clock metric.
 
 This probe creates only a temporary synthetic store. It neither opens nor
 modifies a production database. It uses the library's two-phase continuation,

@@ -139,6 +139,8 @@ fn fixture(size: usize) -> (tempfile::TempDir, Store) {
 #[allow(deprecated)]
 fn github_delivery_scale() {
     let size = std::env::var("EPISODE_SCALE_SIZE").map_or(3_000_000, |s| s.parse().unwrap());
+    let samples: usize = std::env::var("EPISODE_SCALE_SAMPLES").map_or(50, |s| s.parse().unwrap());
+    assert!(samples > 0);
     let (_dir, mut store) = fixture(size);
     store.resolution_config_mut().enabled = true;
     store.resolution_config_mut().strict_mode = false;
@@ -146,7 +148,8 @@ fn github_delivery_scale() {
     store.prepare_resolution_index().unwrap();
     let mut measured = Vec::new();
     let mut holds = Vec::new();
-    for n in 0..7 {
+    let mut batch_phases = [0.; crate::episode_profile::Phase::ALL.len()];
+    for n in 0..=samples {
         let payload = reused_subject_episode(n);
         let phases_before = phase_values("github-scale", "sum");
         store.conn.profile(Some(sql_profile));
@@ -183,6 +186,9 @@ fn github_delivery_scale() {
             .zip(&phases)
             .zip(phases_before)
         {
+            if n > 0 {
+                batch_phases[*phase as usize] += after - before;
+            }
             println!(
                 "github_phase sample={n} phase={} seconds={:.6}",
                 phase.name(),
@@ -202,6 +208,26 @@ fn github_delivery_scale() {
         measured.iter().sum::<f64>() / measured.len() as f64,
         holds.iter().sum::<f64>() / holds.len() as f64
     );
+    let total: f64 = measured.iter().sum();
+    println!(
+        "github_batch records={samples} total_s={total:.6} writer_s={:.6} records_per_second={:.6}",
+        holds.iter().sum::<f64>(),
+        samples as f64 / total
+    );
+    for (phase, seconds) in crate::episode_profile::Phase::ALL.iter().zip(batch_phases) {
+        println!(
+            "github_batch_phase phase={} seconds={seconds:.6}",
+            phase.name()
+        );
+    }
+    if let Ok(budget) = std::env::var("EPISODE_SCALE_BUDGET_SECONDS") {
+        let budget: f64 = budget.parse().unwrap();
+        assert!(budget.is_finite() && budget > 0.);
+        assert!(
+            total < budget,
+            "batch took {total:.6}s; budget is {budget}s"
+        );
+    }
 }
 
 #[test]
