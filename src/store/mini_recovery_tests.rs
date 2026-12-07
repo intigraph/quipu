@@ -67,6 +67,65 @@ fn lease_expiry_and_stale_token_cannot_release_successor() {
 }
 
 #[test]
+fn expired_lease_allows_merge_and_listing_keeps_last_receipt() {
+    let mut h = home();
+    let path = mini(&mut h, "a");
+    let id = h.legacy.store_id().unwrap();
+    let epoch = h.legacy.log_epoch().unwrap();
+    acquire_at(
+        &mut h.legacy,
+        &id,
+        &epoch,
+        "a",
+        "expired",
+        1,
+        now().unwrap() - 2,
+    )
+    .unwrap();
+    merge::merge_on_legacy(
+        &h.catalog,
+        &mut h.legacy,
+        &path,
+        &MergeRequest {
+            name: "a",
+            mode: MergeMode::Atomic,
+            decided: None,
+            timestamp: FROM,
+            actor: None,
+        },
+    )
+    .unwrap();
+    let listing = list(&h.legacy, &id, &epoch).unwrap();
+    assert_eq!(listing.registrations[0].state, "merged");
+    assert!(listing.registrations[0].last_receipt.is_some());
+}
+
+#[test]
+fn legacy_missing_materialization_evidence_remains_unknown_after_new_registration() {
+    let mut h = home();
+    mini(&mut h, "a");
+    h.legacy
+        .conn
+        .execute("DELETE FROM mini_materializations WHERE name='a'", [])
+        .unwrap();
+    h.legacy
+        .conn
+        .execute("DELETE FROM mini_registration_receipts WHERE name='a'", [])
+        .unwrap();
+    mini(&mut h, "b");
+    let listing = list(
+        &h.legacy,
+        &h.legacy.store_id().unwrap(),
+        &h.legacy.log_epoch().unwrap(),
+    )
+    .unwrap();
+    assert!(listing.complete);
+    assert!(!listing.lifecycle_complete);
+    assert_eq!(listing.registrations[0].state, "unknown");
+    assert_eq!(listing.registrations[1].state, "materialized");
+}
+
+#[test]
 fn racing_recoverers_have_exactly_one_winner() {
     let mut h = home();
     mini(&mut h, "a");

@@ -93,8 +93,14 @@ pub fn list(home: &Store, owner: &str, epoch: &str) -> Result<Listing> {
                     .exists([&entry.name])?
                 {
                     "materialized"
-                } else {
+                } else if has_table(home, "mini_registration_receipts")?
+                    && tx
+                        .prepare("SELECT 1 FROM mini_registration_receipts WHERE name=?1")?
+                        .exists([&entry.name])?
+                {
                     "registered"
+                } else {
+                    "unknown"
                 }
             } else {
                 "unknown"

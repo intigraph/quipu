@@ -57,7 +57,10 @@ async fn call(app: Router, path: &str, input: Value, authenticated: bool) -> (u1
 #[tokio::test]
 async fn mini_recovery_http_requires_authentication_and_exact_scope() {
     let (_dir, state, app) = fixture(false);
-    let input = json!({"owner":state.read().store_id().unwrap(), "log_epoch":state.read().log_epoch().unwrap()});
+    let input = {
+        let home = state.read();
+        json!({"owner":home.store_id().unwrap(), "log_epoch":home.log_epoch().unwrap()})
+    };
     for route in ["/mini/list", "/mini/recover", "/mini/hold"] {
         let mut body = input.clone();
         if route != "/mini/list" {
@@ -78,7 +81,10 @@ async fn mini_recovery_http_requires_authentication_and_exact_scope() {
 #[tokio::test]
 async fn mini_recovery_http_read_only_keeps_listing_and_refuses_leases() {
     let (_dir, state, app) = fixture(true);
-    let input = json!({"owner":state.read().store_id().unwrap(), "log_epoch":state.read().log_epoch().unwrap()});
+    let input = {
+        let home = state.read();
+        json!({"owner":home.store_id().unwrap(), "log_epoch":home.log_epoch().unwrap()})
+    };
     assert_eq!(
         call(app.clone(), "/mini/list", input.clone(), true).await.0,
         200

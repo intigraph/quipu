@@ -393,6 +393,8 @@ fn record(store: &mut Store, plan: &Plan<'_>, request: &MiniForkRequest) -> Resu
         let entry = prepare_entry(store, plan, request)?;
         store.conn.execute_batch(TABLE)?;
         store.conn.execute_batch("CREATE TABLE IF NOT EXISTS mini_materializations (name TEXT PRIMARY KEY)")?;
+        store.conn.execute_batch("CREATE TABLE IF NOT EXISTS mini_registration_receipts (name TEXT PRIMARY KEY)")?;
+        store.conn.execute("INSERT OR REPLACE INTO mini_registration_receipts VALUES (?1)", [&entry.name])?;
         store.conn.execute(
             "INSERT INTO mini_quipu_forks (name, store_id, status, entry) VALUES (?1, ?2, 'open', ?3)",
             rusqlite::params![
