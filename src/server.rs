@@ -589,7 +589,6 @@ fn api_routes() -> Router<SharedStore> {
         // still reads at equal trust, so these ship together.
         .route("/graphs", get(graphs_list))
         .merge(writer_instance::routes())
-        .merge(mini_recovery::routes())
         .route("/graph/create", post(graph_create))
         .route("/graph/label", post(graph_label))
         .route("/graph/freeze", post(graph_freeze))

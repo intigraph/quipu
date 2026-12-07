@@ -239,6 +239,12 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // or claim a retirement against foreign registry/transaction identities.
     ("mini_quipu_fence", Disposition::Excluded),
     ("mini_quipu_retirements", Disposition::Excluded),
+    // Owner-local lifecycle evidence and leases bind this registry lineage.
+    // Reconstructed shares have a new identity and must not inherit them.
+    ("mini_materializations", Disposition::Excluded),
+    ("mini_recovery_holds", Disposition::Excluded),
+    ("mini_recovery_leases", Disposition::Excluded),
+    ("mini_registration_receipts", Disposition::Excluded),
     // A replica's cursor into ONE source's history (the shared applier,
     // aegis-s24.2). A share of the replica is a different copy with no cursor
     // of its own: carrying it would let the copy splice a feed it never

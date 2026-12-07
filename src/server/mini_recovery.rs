@@ -1,4 +1,5 @@
 //! Recovery controls for the authenticated principal of this served owner.
+#![cfg(unix)]
 use super::{
     SharedStore,
     admission::{read_blocking, write_blocking},
