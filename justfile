@@ -516,7 +516,9 @@ ci command="test":
             python3 scripts/test_release_ci_gate_controls.py
             python3 scripts/test_python_wheel_platforms.py
             python3 scripts/check-wasm-workflow-shared.py
-            actionlint -shellcheck= .github/workflows/*.yml
+            # The budget control validates queue:max; actionlint does not yet parse it.
+            python3 scripts/check-pr-runner-budget.py
+            actionlint -shellcheck= -ignore '^unexpected key "queue" for "concurrency" section' .github/workflows/*.yml
             ;;
         demo) python3 docs/demos/ci-fanout/compare.py ;;
         *) echo 'usage: just ci test|demo' >&2; exit 2 ;;
