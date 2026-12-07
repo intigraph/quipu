@@ -177,6 +177,18 @@ fn namespace_and_store_identity_changes_force_writer_evaluation() {
 }
 
 #[test]
+fn newly_registered_destination_invalidates_even_without_a_fact_transaction() {
+    let mut store = store();
+    let before = evaluations();
+    let plan = tool_episode_prepare(&store, &payload()).unwrap().unwrap();
+    assert_eq!(store.latest_tx_id().unwrap(), 0);
+    store.graph_create("urn:test:destination").unwrap();
+    assert_eq!(store.latest_tx_id().unwrap(), 0);
+    tool_episode_commit(&mut store, plan).unwrap();
+    assert_eq!(evaluations(), before + 2);
+}
+
+#[test]
 fn read_only_connection_prepares_without_audit_or_pending_effects() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("prepared.db");

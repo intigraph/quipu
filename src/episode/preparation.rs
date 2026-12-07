@@ -17,11 +17,12 @@ struct Evidence {
     shapes: Vec<(String, String, String)>,
     validate_on_write: bool,
     reference_graphs: Option<(i64, Vec<i64>)>,
+    destination: i64,
 }
 
 #[cfg(feature = "shacl")]
 impl Evidence {
-    fn of(store: &Store) -> Result<Self> {
+    fn of(store: &Store, episode: &Episode) -> Result<Self> {
         Ok(Self {
             store: store.store_id()?,
             epoch: store.log_epoch()?,
@@ -30,10 +31,11 @@ impl Evidence {
             shapes: store.list_shapes()?,
             validate_on_write: store.shacl_config().validate_on_write,
             reference_graphs: store.write_reference_graphs.clone(),
+            destination: destination(store, episode)?,
         })
     }
 
-    fn matches(&self, store: &Store) -> Result<bool> {
+    fn matches(&self, store: &Store, episode: &Episode) -> Result<bool> {
         // No cross-file watermark is claimed. A topology change always falls
         // back to the original writer-side evaluation.
         Ok(!store.has_attachments()
@@ -41,9 +43,20 @@ impl Evidence {
             && self.namespace == store.base_ns()
             && self.validate_on_write == store.shacl_config().validate_on_write
             && self.reference_graphs == store.write_reference_graphs
+            && self.destination == destination(store, episode)?
             && self.store == store.store_id()?
             && self.epoch == store.log_epoch()?
             && self.shapes == store.list_shapes()?)
+    }
+}
+
+#[cfg(feature = "shacl")]
+fn destination(store: &Store, episode: &Episode) -> Result<i64> {
+    match &episode.graph {
+        Some(graph) if !graph.trim().is_empty() => {
+            Ok(store.lookup(graph)?.unwrap_or(crate::schema::ROOT_GRAPH))
+        }
+        _ => Ok(crate::schema::ROOT_GRAPH),
     }
 }
 
@@ -76,7 +89,7 @@ pub(crate) fn prepare(
             return Ok(None);
         }
         crate::time::check_request_deadline()?;
-        let evidence = Evidence::of(store)?;
+        let evidence = Evidence::of(store, episode)?;
         let hash = super::episode_content_hash(episode);
         let data = super::episode_to_turtle(episode, timestamp, base_ns, &hash);
         let evaluation = super::refusals::evaluate(store, episode, &data);
@@ -121,7 +134,7 @@ impl PreparedAdmission {
             self.data == data
                 && self.graph == episode.graph
                 && self.shapes == episode.shapes
-                && self.evidence.matches(store)?
+                && self.evidence.matches(store, episode)?
         };
         crate::time::check_request_deadline()?;
         if current {
