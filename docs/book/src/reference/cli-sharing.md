@@ -711,8 +711,10 @@ the workflow, is a directory holding `export.nt` or `payload.nq` together with
 `manifest.json` or `manifest.ttl`; the two versions compared are the merge-base
 version and the pull request head. The workflow runs with a read-only token. It
 can also keep one sticky PR comment up to date, but only when the repository
-variable `QPACK_REVIEW_COMMENT` is `true`: that job needs `pull-requests: write`,
+variable `PENDANT_REVIEW_COMMENT` is `true`: that job needs `pull-requests: write`,
 and granting it is a security-posture decision, so it is off by default.
+Installations that opted in under the old variable name must explicitly set
+the new variable to keep posting comments; the old variable no longer enables it.
 
 High-stakes (class-B) DecisionRecords are not settled by approving the pull
 request. They are resolved through the hardware-signed human verdict tracked as
