@@ -1686,6 +1686,33 @@ Queries over 4096 UTF-8 bytes cannot supply usable context under this contract.
 
 Vector similarity search. Body: `embedding` (or `query`), optional `limit`,
 `valid_at`, `ranking`, and best-effort scoping by `group_ids` / `entity_type`.
+Plain `mode: "keyword"` also accepts `fields`, a nonempty list chosen from
+`title` (alias `label`) and `description`. Title includes `rdfs:label`,
+`skos:prefLabel`, `schema:name` and Dublin Core title. Description includes
+`rdfs:comment`, `skos:definition`, `schema:description` and Dublin Core description
+(both HTTP/HTTPS Schema.org and DC elements/terms vocabularies).
+Selection matches original assertion
+text, never the synthetic entity summary. Terms and phrases must match within
+one assertion; the selected fields are alternatives. Omit `fields` to retain
+existing all-field entity-document matching. Graph selection still applies
+before the result limit.
+
+Keyword responses include `truncated` (the limit omitted matching entities)
+and `complete` (no omitted matches and all selected graph searches completed).
+`count` is the returned entity count, not a total-match estimate. Set
+`require_complete: true` to refuse an incomplete response; increase `limit`
+(up to the configured server maximum) or narrow the query/graph scope to retry.
+A successful complete empty result establishes no keyword matches in that
+selected scope and snapshot. Native MCP still projects admitted context only;
+its `complete` also requires that admission omitted no matching rows. A strict
+request fails if projection omits matches; use REST for complete diagnostic
+keyword results. These options require explicit plain keyword mode
+and cannot be combined with anchored or structured search.
+
+```json
+{"mode":"keyword","query":"incident","graph":"urn:notes","fields":["title","description"],"limit":100,"require_complete":true}
+```
+
 Optional `mode: "keyword"` selects the derived SQLite FTS5 index described below;
 omitted mode follows `[quipu.search] mode`, which defaults to `"auto"`: hybrid
 for text queries when an embedding provider or query embedding is present and the

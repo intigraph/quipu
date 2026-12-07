@@ -35,6 +35,17 @@ impl Store {
         allowed: Option<&std::collections::HashSet<String>>,
         graphs: &[i64],
     ) -> Result<Vec<LexicalMatch>> {
+        self.keyword_search_request((query, None), limit, valid_at, allowed, graphs)
+    }
+
+    pub(crate) fn keyword_search_request(
+        &self,
+        query: (&str, Option<&[String]>),
+        limit: usize,
+        valid_at: Option<&str>,
+        allowed: Option<&std::collections::HashSet<String>>,
+        graphs: &[i64],
+    ) -> Result<Vec<LexicalMatch>> {
         let started = crate::time::Stopwatch::start();
         let deadline = crate::time::request_deadline().or_else(|| {
             let ms = self.search_config().query_timeout_ms;
@@ -55,7 +66,7 @@ impl Store {
 
     fn keyword_search_inner(
         &self,
-        query: &str,
+        query: (&str, Option<&[String]>),
         limit: usize,
         valid_at: Option<&str>,
         allowed: Option<&std::collections::HashSet<String>>,
@@ -91,7 +102,41 @@ impl Store {
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress') WHERE name='scope_version')", [], |r| r.get::<_, bool>(0))? {
             return Err(Error::InvalidValue("named-graph keyword index needs an explicit bounded backfill upgrade".into()));
         }
-        let expr = match_expression(query)?;
+        let expr = match_expression(query.0)?;
+        let mut predicates = Vec::new();
+        let expr = if let Some(fields) = query.1 {
+            let mut columns = vec!["attributes"];
+            for field in fields {
+                match field.as_str() {
+                    "title" => {
+                        columns.push("label");
+                        predicates.extend([
+                            "http://www.w3.org/2000/01/rdf-schema#label",
+                            "http://www.w3.org/2004/02/skos/core#prefLabel",
+                            "http://schema.org/name",
+                            "https://schema.org/name",
+                            "http://purl.org/dc/terms/title",
+                            "http://purl.org/dc/elements/1.1/title",
+                        ]);
+                    }
+                    "description" => {
+                        columns.push("description");
+                        predicates.extend([
+                            "http://www.w3.org/2000/01/rdf-schema#comment",
+                            "http://www.w3.org/2004/02/skos/core#definition",
+                            "http://schema.org/description",
+                            "https://schema.org/description",
+                            "http://purl.org/dc/terms/description",
+                            "http://purl.org/dc/elements/1.1/description",
+                        ]);
+                    }
+                    _ => return Err(Error::InvalidValue("unknown keyword field".into())),
+                }
+            }
+            format!("{{{}}} : ({expr})", columns.join(" "))
+        } else {
+            expr
+        };
         let sql = "SELECT f.e, CASE WHEN lexical_fts.rowid<0 THEN description ELSE coalesce(nullif(label,''),nullif(alt_label,''),nullif(description,''),nullif(attributes,''),nullif(type_names,''),iri_tokens) END, -bm25(lexical_fts,8.0,1.0,1.0,8.0,8.0,1.0), f.valid_from, f.valid_to, language, datatype, type_iri, f.g, CASE WHEN highlight(lexical_fts,0,char(30),char(31)) != label THEN 'label,' ELSE '' END || CASE WHEN highlight(lexical_fts,1,char(30),char(31)) != alt_label THEN 'alt_label,' ELSE '' END || CASE WHEN highlight(lexical_fts,2,char(30),char(31)) != description THEN 'description,' ELSE '' END || CASE WHEN highlight(lexical_fts,3,char(30),char(31)) != attributes THEN 'attributes,' ELSE '' END || CASE WHEN highlight(lexical_fts,4,char(30),char(31)) != type_names THEN 'type_names,' ELSE '' END || CASE WHEN highlight(lexical_fts,5,char(30),char(31)) != iri_tokens THEN 'iri_tokens,' ELSE '' END, snippet(lexical_fts,-1,char(30),char(31),'…',32)
             FROM lexical_fts JOIN facts f ON f.rowid=abs(lexical_fts.rowid)
             WHERE lexical_fts MATCH ?1 AND (?2 IS NULL OR lexical_fts.rowid>0) AND f.g IN (SELECT value FROM json_each(?3)) AND f.op=1
@@ -100,7 +145,12 @@ impl Store {
         // Prefer the canonical entity document when it covers the query.
         // Assertion rows remain the fallback for full bodies beyond the suffix
         // bound, and for historical and language/datatype-specific evidence.
-        let sql = if valid_at.is_none() && self.entity_lexical_ready()? {
+        let sql = if query.1.is_some() {
+            sql.replace(
+                "WHERE lexical_fts MATCH ?1 AND",
+                "WHERE lexical_fts MATCH ?1 AND lexical_fts.rowid>0 AND f.a IN (SELECT id FROM terms WHERE iri IN (SELECT value FROM json_each(?4))) AND",
+            )
+        } else if valid_at.is_none() && self.entity_lexical_ready()? {
             // Negative FTS rowids already identify the representative fact.
             // Drive from MATCH and probe that fact's rowid; joining the mapping
             // by -fact_id otherwise restarts FTS once per mapped document.
@@ -111,11 +161,15 @@ impl Store {
         };
         let mut out = Vec::new();
         let mut stmt = self.conn.prepare(&sql)?;
-        let mut rows = stmt.query(params![
-            expr,
-            valid_at,
-            serde_json::to_string(graphs).map_err(|e| Error::InvalidValue(e.to_string()))?
-        ])?;
+        let graph_json =
+            serde_json::to_string(graphs).map_err(|e| Error::InvalidValue(e.to_string()))?;
+        let predicate_json =
+            serde_json::to_string(&predicates).map_err(|e| Error::InvalidValue(e.to_string()))?;
+        let mut rows = if query.1.is_some() {
+            stmt.query(params![expr, valid_at, graph_json, predicate_json])?
+        } else {
+            stmt.query(params![expr, valid_at, graph_json])?
+        };
         let mut seen = std::collections::HashSet::new();
         while let Some(r) = rows.next()? {
             let entity_id: i64 = r.get(0)?;
