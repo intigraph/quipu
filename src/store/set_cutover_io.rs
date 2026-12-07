@@ -230,6 +230,11 @@ pub(super) fn source_boundary(
         return Ok(tx);
     }
     store.ownership_transaction(|s| {
+        if s.committed_graph_id(graph)?.is_none() {
+            return Ok(s
+                .record_empty_set_boundary(graph, generation, at)?
+                .restart_tx);
+        }
         Ok(
             s.with_member_migration(graph, generation, "set_forward", at, |_| Ok(()))?
                 .1

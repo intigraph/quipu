@@ -108,6 +108,41 @@ impl Store {
         reason: &str,
         at: &str,
     ) -> Result<MemberMigrationBoundary> {
+        self.record_member_boundary_inner((graph, false), boundary_tx, generation, reason, at)
+    }
+
+    /// The caller has checked sealed set membership. Preserve the strict public
+    /// boundary API while allowing a fenced, proven empty legacy member.
+    pub(super) fn record_empty_set_boundary(
+        &self,
+        graph: &str,
+        generation: i64,
+        at: &str,
+    ) -> Result<MemberMigrationBoundary> {
+        if !self.routed_graphs_fenced()?.iter().any(|g| g == graph)
+            || !self.export_declared_set_member(graph)?.is_empty()
+        {
+            return Err(Error::InvalidValue(
+                "empty set boundary requires a fenced empty member".into(),
+            ));
+        }
+        self.record_member_boundary_inner(
+            (graph, true),
+            self.latest_tx_id()? + 1,
+            generation,
+            "set_forward",
+            at,
+        )
+    }
+
+    fn record_member_boundary_inner(
+        &self,
+        (graph, empty): (&str, bool),
+        boundary_tx: i64,
+        generation: i64,
+        reason: &str,
+        at: &str,
+    ) -> Result<MemberMigrationBoundary> {
         self.ensure_ownership_writable()?;
         if self.conn.is_autocommit()
             || boundary_tx <= 0
@@ -116,7 +151,7 @@ impl Store {
             || reason.is_empty()
             || graph == crate::schema::ROOT_GRAPH_IRI
             || graph == "ROOT"
-            || self.committed_graph_id(graph)?.is_none()
+            || (!empty && self.committed_graph_id(graph)?.is_none())
         {
             return Err(Error::InvalidValue(
                 "member boundary requires a transaction, registered named graph, generation and reason".into(),
