@@ -25,6 +25,8 @@ struct File {
 #[serde(deny_unknown_fields)]
 pub(super) struct Configuration {
     pub kind: String,
+    #[serde(default = "default_base_row_budget")]
+    pub base_row_budget: usize,
     pub catalog_file: PathBuf,
     pub root: PathBuf,
     pub graph: String,
@@ -35,6 +37,10 @@ pub(super) struct Configuration {
     pub policy: quipu::QuipuConfig,
     pub actor: Option<String>,
     pub enrolled: Option<quipu::config::GraphSetsConfig>,
+}
+
+fn default_base_row_budget() -> usize {
+    quipu::store::graph_owner::mini_fork::DEFAULT_BASE_ROW_BUDGET
 }
 
 pub(super) fn protected(path: &Path, bound: u64) -> Result<Vec<u8>, Failure> {

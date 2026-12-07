@@ -18,7 +18,12 @@ impl Args {
     pub fn parse(argv: &[String]) -> Result<Self, Failure> {
         let verb = argv.first().ok_or_else(Failure::argv)?.clone();
         let extra: &[&str] = match verb.as_str() {
-            "register" | "materialize" => &["--writable", "--reference", "--timestamp"],
+            "register" | "materialize" => &[
+                "--writable",
+                "--reference",
+                "--timestamp",
+                "--base-row-budget",
+            ],
             "status" => &[],
             "plan" => &["--mode", "--timestamp"],
             "merge" => &["--mode", "--decisions", "--timestamp"],
@@ -92,6 +97,11 @@ impl Args {
             .get("--mode")
             .is_some_and(|v| !["atomic", "partial-entity", "partial-slot"].contains(&v[0].as_str()))
         {
+            return Err(Failure::argv());
+        }
+        if values.get("--base-row-budget").is_some_and(|v| {
+            !v[0].bytes().all(|b| b.is_ascii_digit()) || v[0].parse::<usize>().is_err()
+        }) {
             return Err(Failure::argv());
         }
         Ok(Self {

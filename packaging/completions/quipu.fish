@@ -921,6 +921,7 @@ complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcom
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l writable -d 'Exact writable graph IRI; repeatable' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l reference -d 'Exact same-owner reference graph IRI; repeatable' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -l base-row-budget -d 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from register" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l name -d 'Required confined fork name' -r
@@ -928,6 +929,7 @@ complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcom
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l writable -d 'Exact writable graph IRI; repeatable' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l reference -d 'Exact same-owner reference graph IRI; repeatable' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
+complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l base-row-budget -d 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from materialize" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from status" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c quipu -n "__fish_quipu_using_subcommand mini; and __fish_seen_subcommand_from status" -l name -d 'Required confined fork name' -r

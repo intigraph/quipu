@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::params;
 
-use super::super::{MergeBase, MiniForkEntry, classified, live_digest};
+use super::super::{MergeBase, MiniForkEntry, classified, live_digest_with_budget};
 use super::{MergeRefusal, refused};
 use crate::{
     Result, Store,
@@ -184,12 +184,13 @@ pub(super) fn verified_mini(
     head: i64,
     expected: &str,
 ) -> Result<String> {
-    let digest = live_digest(mini, head, &entry.writable).map_err(|_| {
-        refused(
-            MergeRefusal::BaseUnavailable,
-            "the mini-Quipu cannot rebuild its state at the merged head",
-        )
-    })?;
+    let digest = live_digest_with_budget(mini, head, &entry.writable, entry.base_row_budget)
+        .map_err(|_| {
+            refused(
+                MergeRefusal::BaseUnavailable,
+                "the mini-Quipu cannot rebuild its state at the merged head",
+            )
+        })?;
     if digest != expected {
         return Err(refused(
             MergeRefusal::BaseMismatch,

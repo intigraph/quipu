@@ -2148,6 +2148,8 @@ qp mini register
 
 - `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
+- `--base-row-budget <VALUE>`: Maximum transaction-visible rows per member; overrides owner configuration (default 10000).
+
 ### `qp mini materialize`
 
 Materialize a fresh mini and emit its descriptor.
@@ -2167,6 +2169,8 @@ qp mini materialize
 - `--reference <VALUE>`: Exact same-owner reference graph IRI; repeatable.
 
 - `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
+
+- `--base-row-budget <VALUE>`: Maximum transaction-visible rows per member; overrides owner configuration (default 10000).
 
 ### `qp mini status`
 

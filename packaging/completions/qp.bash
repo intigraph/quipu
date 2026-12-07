@@ -3423,7 +3423,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__mini__subcmd__materialize)
-            opts="-h --owner --name --mini --writable --reference --timestamp --help"
+            opts="-h --owner --name --mini --writable --reference --timestamp --base-row-budget --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3450,6 +3450,10 @@ _qp() {
                     return 0
                     ;;
                 --timestamp)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --base-row-budget)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3571,7 +3575,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__mini__subcmd__register)
-            opts="-h --owner --name --mini --writable --reference --timestamp --help"
+            opts="-h --owner --name --mini --writable --reference --timestamp --base-row-budget --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3598,6 +3602,10 @@ _qp() {
                     return 0
                     ;;
                 --timestamp)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --base-row-budget)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

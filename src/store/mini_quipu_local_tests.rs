@@ -1,8 +1,8 @@
 //! M2 exit proof: a fresh identity, members copied at the cut, a byte-copied
 //! home file refused, local writes under the pinned gate, and X6/X8 each
 //! refusing with nothing written.
-use super::super::base_digest;
 use super::super::tests::{DATA, FROM, Home, LEG, PROV, home};
+use super::super::{base_digest, member_journal};
 use super::*;
 use crate::{
     store::Datum,
@@ -18,6 +18,7 @@ const LATER: &str = "2026-02-01T00:00:00Z";
 
 fn spec(members: &[(&str, MemberRole)]) -> MaterializeSpec {
     MaterializeSpec {
+        base_row_budget: 10_000,
         name: "agent-a".into(),
         members: members
             .iter()

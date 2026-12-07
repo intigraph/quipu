@@ -1,5 +1,7 @@
 //! Merge commit bookkeeping and current-home shape gates.
-use super::{LastMerge, MergeBase, MergeReceipt, MiniForkEntry, Result, Store, live_digest};
+use super::{
+    LastMerge, MergeBase, MergeReceipt, MiniForkEntry, Result, Store, live_digest_with_budget,
+};
 use crate::Error;
 use rusqlite::params;
 
@@ -35,7 +37,7 @@ pub(super) fn advance(
     let head = incoming_head(&receipt.incoming)?;
     let head_digest = match remainder {
         Some(last) => last.head_digest.clone(),
-        None => live_digest(mini, head, &entry.writable)?,
+        None => live_digest_with_budget(mini, head, &entry.writable, entry.base_row_budget)?,
     };
     let mut next = entry.clone();
     next.merged_head = Some(head);

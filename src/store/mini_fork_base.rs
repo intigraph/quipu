@@ -8,12 +8,28 @@ use crate::{
     schema::ROOT_GRAPH_IRI,
 };
 
-const MAX_ROWS: usize = 10_000;
+/// Default maximum number of transaction-visible rows in each mini member.
+pub const DEFAULT_BASE_ROW_BUDGET: usize = 10_000;
+
+pub(crate) fn default_base_row_budget() -> usize {
+    DEFAULT_BASE_ROW_BUDGET
+}
 
 /// One member's frozen base at `cut`, in the local-sync journal form.
 /// Bounded intervals that were already bounded at the cut refuse rather than
 /// being flattened, exactly as the master base journal does.
 pub fn member_journal(store: &Store, cut: i64, graph: &str) -> Result<BaseJournal> {
+    member_journal_with_budget(store, cut, graph, DEFAULT_BASE_ROW_BUDGET)
+}
+
+/// Reconstruct one member, refusing before loading rows above `base_row_budget`.
+/// Counts asserted rows visible at the transaction cut, not retracted history.
+pub fn member_journal_with_budget(
+    store: &Store,
+    cut: i64,
+    graph: &str,
+    base_row_budget: usize,
+) -> Result<BaseJournal> {
     let g = if graph == ROOT_GRAPH_IRI {
         0
     } else {
@@ -21,7 +37,7 @@ pub fn member_journal(store: &Store, cut: i64, graph: &str) -> Result<BaseJourna
             .committed_graph_id(graph)?
             .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::HomeMemberAbsent))?
     };
-    if store.fact_count_as_of(g, cut)? > MAX_ROWS {
+    if store.fact_count_as_of(g, cut)? > base_row_budget {
         return Err(invalid(crate::mini_quipu_refusal::InputCause::BaseRowBound));
     }
     let as_of = crate::store::AsOf {
@@ -110,6 +126,16 @@ pub fn base_digest(journals: &[BaseJournal]) -> Result<String> {
 /// mini-Quipu's own state at the merged head; home records this digest at
 /// merge time, and a rewritten or compacted history fails it.
 pub fn live_digest(store: &Store, cut: i64, writable: &[String]) -> Result<String> {
+    live_digest_with_budget(store, cut, writable, DEFAULT_BASE_ROW_BUDGET)
+}
+
+/// Live digest with an explicit per-member row bound.
+pub fn live_digest_with_budget(
+    store: &Store,
+    cut: i64,
+    writable: &[String],
+    base_row_budget: usize,
+) -> Result<String> {
     let mut journals = Vec::new();
     for graph in writable {
         let g = if graph == ROOT_GRAPH_IRI {
@@ -120,7 +146,7 @@ pub fn live_digest(store: &Store, cut: i64, writable: &[String]) -> Result<Strin
                 .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::MemberAbsent))?
         };
         let facts = store.graph_facts_as_of(g, cut)?;
-        if facts.len() > MAX_ROWS {
+        if facts.len() > base_row_budget {
             return Err(invalid(crate::mini_quipu_refusal::InputCause::BaseRowBound));
         }
         let rows = facts
@@ -149,3 +175,7 @@ pub fn live_digest(store: &Store, cut: i64, writable: &[String]) -> Result<Strin
     }
     base_digest(&journals)
 }
+
+#[cfg(test)]
+#[path = "mini_fork_budget_tests.rs"]
+mod budget_tests;
