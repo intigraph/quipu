@@ -27,7 +27,9 @@ gh workflow run release-pr-daily.yml --ref main
 ```
 
 Both scheduled and manual runs use the same protection, then require CI on the
-measured main snapshot before generating anything. After correction and
+measured main snapshot before generating anything. The protection is checked
+again immediately before generation, after CI and setup; a newly protected
+proposal skips generation, correction and auto-merge changes. After correction and
 verification, the workflow arms auto-merge on the exact final head. As soon as
 its required checks pass, GitHub can enter it into the merge queue; the queue
 tests main plus the proposal. Extended checks are not additional queue gates.

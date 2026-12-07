@@ -74,6 +74,15 @@ class RefreshTests(unittest.TestCase):
         for prs in ([], [{**self.pr, "isCrossRepository": True}]):
             self.assertEqual(self.run_policy("schedule", [prs])[0], "refresh=true\n")
 
+    def test_eligible_proposal_becomes_protected_before_generation(self):
+        for bucket in ("pending", "pass"):
+            initial = self.responses()
+            initial[0] = [{**self.pr, "autoMergeRequest": None}]
+            self.assertEqual(self.run_policy("schedule", initial)[0], "refresh=true\n")
+            renewed = self.responses()
+            renewed[3] = [{"bucket": bucket}]
+            self.assertEqual(self.run_policy("schedule", renewed)[0], "refresh=false\n")
+
     def test_ambiguous_unreadable_or_moving_head_refuses(self):
         with self.assertRaises(ValueError):
             self.run_policy("schedule", [[self.pr, self.pr]])
@@ -93,6 +102,15 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(gate["needs"], "refresh")
         self.assertEqual(gate["if"], "needs.refresh.outputs.refresh == 'true'")
         steps = workflow["jobs"]["release-pr"]["steps"]
+        generation = next(i for i, step in enumerate(steps)
+                          if step.get("uses", "").startswith("MarcoIeni/release-plz-action@"))
+        recheck = steps[generation - 1]
+        self.assertEqual(recheck["id"], "refresh")
+        self.assertEqual(recheck["run"], "python3 scripts/release_pr_refresh.py")
+        self.assertEqual(recheck["env"]["GH_TOKEN"], "${{ secrets.GITHUB_TOKEN }}")
+        self.assertEqual(workflow["jobs"]["release-pr"]["permissions"]["checks"], "read")
+        for step in steps[generation:]:
+            self.assertEqual(step["if"], "steps.refresh.outputs.refresh == 'true'")
         correction = steps[-1]["run"]
         self.assertLess(correction.index('./scripts/verify-changelog.sh'),
                         correction.index('gh pr merge'))

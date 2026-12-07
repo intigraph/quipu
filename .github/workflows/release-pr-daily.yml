@@ -70,6 +70,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -139,13 +140,23 @@ jobs:
           token: ${{ secrets.RELEASE_PLZ_TOKEN }}
           persist-credentials: true
 
+      # CI and setup can outlive the initial decision. Read the current proposal
+      # again at the mutation boundary before generating or correcting anything.
+      - name: Revalidate release proposal protection before generation
+        id: refresh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/release_pr_refresh.py
+
       - uses: MarcoIeni/release-plz-action@v0.5
+        if: steps.refresh.outputs.refresh == 'true'
         with:
           command: release-pr
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
 
       - uses: taiki-e/install-action@v2
+        if: steps.refresh.outputs.refresh == 'true'
         with:
           tool: git-cliff
 
@@ -163,6 +174,7 @@ jobs:
       # required checks must report on the final corrected head, not an earlier
       # generated commit. fix-changelog.sh remains the baseline correction.
       - name: Correct the release PR's changelog and Python binding versions
+        if: steps.refresh.outputs.refresh == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
         run: |
