@@ -2649,6 +2649,13 @@ may hydrate their own candidate metadata inside lookup; the `hydration` phase
 covers the subsequent result-building graph reads. No query, entity, graph,
 client or request identifier becomes a label.
 
+Keyword retrieval streams FTS5's weighted rank order. It evaluates candidate
+text and snippets as rows are consumed, and retains only the requested number
+of distinct entities. Equal-score cutoff rows are still inspected to preserve
+entity-id and fact-rowid tie ordering. Graph, valid-time and provenance filters
+apply before the cutoff; a narrow scope is never limited by an unfiltered
+top-N pool.
+
 Use a one-hour window at low traffic. Compare total phase work first to identify
 the dominant cost, then inspect its per-request p95:
 
