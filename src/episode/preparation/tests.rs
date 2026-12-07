@@ -266,3 +266,78 @@ fn malformed_properties_keep_the_serial_refusal_without_panicking() {
     assert_eq!(prepared, serial);
     assert_eq!(store.latest_tx_id().unwrap(), 0);
 }
+
+#[test]
+fn changed_reference_dataset_cannot_reuse_root_type_context() {
+    let mut store = store();
+    let destination = store.graph_create("urn:test:destination").unwrap();
+    tool_knot(
+        &mut store,
+        &json!({"turtle":"<https://example.org/target> a <https://example.org/Other> ."}),
+    )
+    .unwrap();
+    let mut input = payload();
+    input["shapes"] = json!(
+        r#"
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        @prefix ex: <https://example.org/> .
+        ex:S a sh:NodeShape ; sh:targetClass ex:Thing ;
+          sh:property [ sh:path ex:related ; sh:class ex:Other ] .
+    "#
+    );
+    input["edges"] = json!([{"source":"thing","target":"target","relation":"related"}]);
+    let plan = tool_episode_prepare(&store, &input).unwrap().unwrap();
+    let before = evaluations();
+    let result = store.with_write_reference_graphs(destination, &[destination], |store| {
+        tool_episode_commit(store, plan)
+    });
+    assert!(matches!(result, Err(Error::ValidationFailed { .. })));
+    assert_eq!(evaluations(), before + 1);
+}
+
+#[test]
+fn snapshot_retractions_still_run_exact_poststate_guards() {
+    let mut store = store();
+    store.load_shapes("required", SHAPES, NOW).unwrap();
+    let mut input = payload();
+    input["replace_snapshot"] = json!(true);
+    input["nodes"][0]["properties"] = json!({"required":1});
+    tool_episode(&mut store, &input).unwrap();
+    let tx = store.latest_tx_id().unwrap();
+    input["nodes"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("properties");
+    let plan = tool_episode_prepare(&store, &input).unwrap().unwrap();
+    assert!(tool_episode_commit(&mut store, plan).is_err());
+    assert_eq!(store.latest_tx_id().unwrap(), tx);
+    let graph = store.lookup("urn:test:destination").unwrap().unwrap();
+    let entity = store.lookup("https://example.org/thing").unwrap().unwrap();
+    let required = store
+        .lookup("https://example.org/required")
+        .unwrap()
+        .unwrap();
+    assert!(
+        store
+            .entity_facts_in_graph(entity, graph)
+            .unwrap()
+            .iter()
+            .any(|fact| fact.attribute == required && fact.value == crate::Value::Int(1))
+    );
+}
+
+#[test]
+fn expired_deadline_and_changed_log_epoch_do_not_reuse_a_verdict() {
+    let mut store = store();
+    let plan = tool_episode_prepare(&store, &payload()).unwrap().unwrap();
+    store.mint_log_epoch("test reset").unwrap();
+    let before = evaluations();
+    tool_episode_commit(&mut store, plan).unwrap();
+    assert_eq!(evaluations(), before + 1);
+    let plan = tool_episode_prepare(&store, &payload()).unwrap().unwrap();
+    let tx = store.latest_tx_id().unwrap();
+    let _deadline = crate::time::set_request_deadline(Some(crate::time::Deadline::after_millis(0)));
+    assert!(tool_episode_commit(&mut store, plan).is_err());
+    assert_eq!(store.latest_tx_id().unwrap(), tx);
+    assert!(store.refusals_by_gate().unwrap().is_empty());
+}

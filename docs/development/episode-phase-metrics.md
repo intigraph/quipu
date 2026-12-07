@@ -21,6 +21,7 @@ pause their parents, so phase sums are additive across the attempt's writer wind
 | `resolution` | Resolution index loading, query embedding, vector search and commit-time revalidation, excluding nested near-duplicate work |
 | `near_duplicate` | Label candidate scoring, recorded non-identity lookups and strict new-entity adjudication |
 | `shacl_validation` | Episode preflight and staged post-state SHACL gates, including context gathering |
+| `shacl_preparation_check` | Writer-side comparison of prepared payload, configuration and snapshot evidence; excludes fallback evaluation |
 | `insert` | Source-claim deduplication, assertion/retraction rows and SQLite's automatic index updates |
 | `index_maintenance` | Lexical refresh, resolution label-cache maintenance and read-model maintenance |
 | `provenance_and_graph` | Episode parsing/rendering, idempotency and presence checks, description/label reconciliation and graph registration, excluding nested phases |

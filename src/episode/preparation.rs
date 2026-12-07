@@ -107,11 +107,17 @@ impl PreparedAdmission {
         data: &str,
         timestamp: &str,
     ) -> Result<()> {
+        let _validation =
+            crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
         crate::time::check_request_deadline()?;
-        let current = self.data == data
-            && self.graph == episode.graph
-            && self.shapes == episode.shapes
-            && self.evidence.matches(store)?;
+        let current = {
+            let _check =
+                crate::episode_profile::phase(crate::episode_profile::Phase::ShaclPreparationCheck);
+            self.data == data
+                && self.graph == episode.graph
+                && self.shapes == episode.shapes
+                && self.evidence.matches(store)?
+        };
         crate::time::check_request_deadline()?;
         if current {
             self.evaluation.apply(store, episode, timestamp)

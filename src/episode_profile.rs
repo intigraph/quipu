@@ -31,9 +31,11 @@ pub enum Phase {
     EmbeddingRecheck,
     /// Retire or persist vectors, including named-search bookkeeping.
     EmbeddingApply,
+    /// Verify read-state evidence before reusing prepared admission.
+    ShaclPreparationCheck,
 }
 impl Phase {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Bookkeeping,
         Self::Resolution,
         Self::NearDuplicate,
@@ -47,6 +49,7 @@ impl Phase {
         Self::EmbeddingText,
         Self::EmbeddingRecheck,
         Self::EmbeddingApply,
+        Self::ShaclPreparationCheck,
     ];
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -63,6 +66,7 @@ impl Phase {
             Self::EmbeddingText => "embedding_text",
             Self::EmbeddingRecheck => "embedding_recheck",
             Self::EmbeddingApply => "embedding_apply",
+            Self::ShaclPreparationCheck => "shacl_preparation_check",
         }
     }
 }

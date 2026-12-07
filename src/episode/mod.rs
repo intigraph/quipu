@@ -238,6 +238,7 @@ pub struct Edge {
     pub confidence: Option<serde_json::Value>,
 }
 
+#[cfg_attr(not(feature = "shacl"), allow(clippy::needless_pass_by_value))]
 fn ingest_episode_outcome_prepared(
     store: &mut Store,
     episode: &Episode,
