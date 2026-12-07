@@ -1631,6 +1631,9 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('register', 'register', [CompletionResultType]::ParameterValue, 'Materialize a fresh mini and emit its descriptor')
             [CompletionResult]::new('materialize', 'materialize', [CompletionResultType]::ParameterValue, 'Materialize a fresh mini and emit its descriptor')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Read a mini head, registry and retirement without modifying it')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List owner-bound registrations with lifecycle and coverage evidence')
+            [CompletionResult]::new('recover', 'recover', [CompletionResultType]::ParameterValue, 'Acquire an exclusive expiring recovery lease on a registration')
+            [CompletionResult]::new('hold', 'hold', [CompletionResultType]::ParameterValue, 'Record a recovery hold receipt and release the lease')
             [CompletionResult]::new('plan', 'plan', [CompletionResultType]::ParameterValue, 'Refuse unsupported preview without opening a store')
             [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge through native owner authority; decision files remain unsupported')
             [CompletionResult]::new('receipt', 'receipt', [CompletionResultType]::ParameterValue, 'Verify a receipt by ID or frozen identity-qualified incoming cursor')
@@ -1665,6 +1668,28 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
             [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
             [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;list' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;recover' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--lease-seconds', '--lease-seconds', [CompletionResultType]::ParameterName, 'Recovery lease lifetime in server-clock seconds (1..3600; default 300)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;hold' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--lease-token', '--lease-token', [CompletionResultType]::ParameterName, 'Opaque token returned by recover; required for a hold receipt')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break

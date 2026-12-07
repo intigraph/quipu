@@ -2152,6 +2152,31 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(recover)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--lease-seconds=[Recovery lease lifetime in server-clock seconds (1..3600; default 300)]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(hold)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--lease-token=[Opaque token returned by recover; required for a hold receipt]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (plan)
 _arguments "${_arguments_options[@]}" : \
 '*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
@@ -3132,12 +3157,25 @@ _quipu__subcmd__mini_commands() {
 'register:Materialize a fresh mini and emit its descriptor' \
 'materialize:Materialize a fresh mini and emit its descriptor' \
 'status:Read a mini head, registry and retirement without modifying it' \
+'list:List owner-bound registrations with lifecycle and coverage evidence' \
+'recover:Acquire an exclusive expiring recovery lease on a registration' \
+'hold:Record a recovery hold receipt and release the lease' \
 'plan:Refuse unsupported preview without opening a store' \
 'merge:Merge through native owner authority; decision files remain unsupported' \
 'receipt:Verify a receipt by ID or frozen identity-qualified incoming cursor' \
 'retire:Fence and retire a mini with an explicit reason; never delete its file' \
     )
     _describe -t commands 'quipu mini commands' commands "$@"
+}
+(( $+functions[_quipu__subcmd__mini__subcmd__hold_commands] )) ||
+_quipu__subcmd__mini__subcmd__hold_commands() {
+    local commands; commands=()
+    _describe -t commands 'quipu mini hold commands' commands "$@"
+}
+(( $+functions[_quipu__subcmd__mini__subcmd__list_commands] )) ||
+_quipu__subcmd__mini__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'quipu mini list commands' commands "$@"
 }
 (( $+functions[_quipu__subcmd__mini__subcmd__materialize_commands] )) ||
 _quipu__subcmd__mini__subcmd__materialize_commands() {
@@ -3158,6 +3196,11 @@ _quipu__subcmd__mini__subcmd__plan_commands() {
 _quipu__subcmd__mini__subcmd__receipt_commands() {
     local commands; commands=()
     _describe -t commands 'quipu mini receipt commands' commands "$@"
+}
+(( $+functions[_quipu__subcmd__mini__subcmd__recover_commands] )) ||
+_quipu__subcmd__mini__subcmd__recover_commands() {
+    local commands; commands=()
+    _describe -t commands 'quipu mini recover commands' commands "$@"
 }
 (( $+functions[_quipu__subcmd__mini__subcmd__register_commands] )) ||
 _quipu__subcmd__mini__subcmd__register_commands() {

@@ -64,6 +64,8 @@ mod knot_durable;
 mod knot_refusal;
 #[path = "server/mapping.rs"]
 mod mapping;
+#[path = "server/mini_recovery.rs"]
+mod mini_recovery;
 #[cfg(test)]
 #[path = "server/namespace_tests.rs"]
 mod namespace_tests;

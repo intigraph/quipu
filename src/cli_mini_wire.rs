@@ -87,6 +87,7 @@ pub(super) fn classify(error: &quipu::Error) -> Failure {
         | Refusal::ConfinedPath => 64,
         Refusal::DestinationExists => 42,
         Refusal::CleanupUnknown => 75,
+        Refusal::RecoveryFenced | Refusal::RecoveryLease => 44,
     };
     let mut failure = Failure::new(exit, reason.code());
     failure.detail = reason.detail();

@@ -147,6 +147,77 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
         return create(a, c, &catalog, out);
     }
     let read = Home::open(c, catalog.clone(), false)?;
+    if a.verb == "list" {
+        let pin = route(&catalog, &c.graph)?;
+        out["listing"] = serde_json::to_value(read.read(c, |home| {
+            mini_fork::recovery::list(home, &pin.store_id, &pin.log_epoch)
+        })?)
+        .map_err(|_| Failure::new(75, "listing-serialization-unknown"))?;
+        out["owner"] = json!(a.owner);
+        out["outcome"] = json!("OK");
+        return Ok(0);
+    }
+    if ["recover", "hold"].contains(&a.verb.as_str()) {
+        drop(read);
+        let pin = route(&catalog, &c.graph)?;
+        let mut home = Home::open(c, catalog.clone(), true)?;
+        let operation = |store: &mut Store| -> quipu::Result<Value> {
+            if a.verb == "hold" {
+                mini_fork::recovery::hold(
+                    store,
+                    &pin.store_id,
+                    &pin.log_epoch,
+                    &a.name,
+                    a.get("--lease-token").unwrap_or(""),
+                )?;
+                Ok(json!({"schema":"quipu-mini-recovery-hold/v1", "name":a.name}))
+            } else {
+                let seconds = a
+                    .get("--lease-seconds")
+                    .unwrap_or("300")
+                    .parse::<u32>()
+                    .map_err(|_| quipu::Error::InvalidValue("invalid lease duration".into()))?;
+                serde_json::to_value(mini_fork::recovery::acquire(
+                    store,
+                    &pin.store_id,
+                    &pin.log_epoch,
+                    &a.name,
+                    c.actor.as_deref().unwrap_or(&a.owner),
+                    seconds,
+                )?)
+                .map_err(|e| quipu::Error::Serialization(e.to_string()))
+            }
+        };
+        out["recovery"] = match &mut home {
+            Home::Legacy(store) => operation(store),
+            Home::Routed(owner) => {
+                if a.verb == "hold" {
+                    owner
+                        .hold_mini_recovery(&a.name, a.get("--lease-token").unwrap_or(""))
+                        .map(|()| json!({"schema":"quipu-mini-recovery-hold/v1", "name":a.name}))
+                } else {
+                    let seconds = a
+                        .get("--lease-seconds")
+                        .unwrap_or("300")
+                        .parse()
+                        .map_err(|_| Failure::argv())?;
+                    owner
+                        .acquire_mini_recovery(
+                            &a.name,
+                            c.actor.as_deref().unwrap_or(&a.owner),
+                            seconds,
+                        )
+                        .and_then(|lease| {
+                            serde_json::to_value(lease)
+                                .map_err(|e| quipu::Error::Serialization(e.to_string()))
+                        })
+                }
+            }
+        }
+        .map_err(Failure::native)?;
+        out["outcome"] = json!("OK");
+        return Ok(0);
+    }
     if a.verb == "receipt" {
         let entry = observe(&read, c, a, None, out)?;
         let receipt = if let Some(incoming) = a.get("--incoming") {

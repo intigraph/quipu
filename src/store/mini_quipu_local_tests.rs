@@ -291,6 +291,7 @@ fn a_fill_failure_after_record_leaves_no_file_no_entry_and_frees_the_name() {
             );
             Err(crate::mini_quipu_refusal::Refusal::Invalid.error("injected fill failure"))
         },
+        |_entry| Ok(()),
         |entry| super::super::forget_on_legacy(&mut legacy.borrow_mut(), entry),
     )
     .err()

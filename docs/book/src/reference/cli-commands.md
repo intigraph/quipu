@@ -2126,7 +2126,7 @@ qp fork <tx>
 
 Owner-bound local mini lifecycle with one JSON result; no database override.
 
-Subcommands: `mini register`, `mini materialize`, `mini status`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`.
+Subcommands: `mini register`, `mini materialize`, `mini status`, `mini list`, `mini recover`, `mini hold`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`.
 
 ### `qp mini register`
 
@@ -2185,6 +2185,44 @@ qp mini status
 - `--name <VALUE>`: Required confined fork name.
 
 - `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+### `qp mini list`
+
+List owner-bound registrations with lifecycle and coverage evidence.
+
+```text
+qp mini list
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+### `qp mini recover`
+
+Acquire an exclusive expiring recovery lease on a registration.
+
+```text
+qp mini recover
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--lease-seconds <VALUE>`: Recovery lease lifetime in server-clock seconds (1..3600; default 300).
+
+### `qp mini hold`
+
+Record a recovery hold receipt and release the lease.
+
+```text
+qp mini hold
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--lease-token <VALUE>`: Opaque token returned by recover; required for a hold receipt.
 
 ### `qp mini plan`
 

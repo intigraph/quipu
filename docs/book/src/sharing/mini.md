@@ -1,5 +1,58 @@
 # Mini transaction declarations
 
+## Discover and recover registrations
+
+`quipu mini list --owner local` discovers registrations without a local mini
+filename or journal. The protected owner map still selects the home owner.
+The `listing` object uses `quipu-mini-list/v1` and binds `owner` (store lineage)
+and `log_epoch`. It includes every registration, including retired ones, ordered
+by name. Each row contains `entry` (name, mini file identity, base cut and graph
+declaration), `state`, and the last verified merge `last_receipt`.
+
+States are `registered`, `materialized`, `merge-held`, `merged`, and `retired`.
+These are recorded lifecycle milestones, rather than a probe of the local file.
+Older homes without materialization receipts report `unknown` for an unmerged
+registration and `lifecycle_complete: false`; they never infer materialization
+from a missing file. `complete`, `truncated`, and `total` describe registry
+coverage in one SQLite snapshot. This version reads all rows without a limit;
+any read or verification failure fails the listing rather than returning a
+partial success. A different owner lineage or epoch refuses.
+
+```sh
+quipu mini list --owner local
+quipu mini recover --owner local --name working --lease-seconds 300
+quipu mini hold --owner local --name working --lease-token TOKEN
+```
+
+`recover` takes an exclusive, durable lease for 1–3600 seconds (default 300).
+Expiry uses the home process clock, never a timestamp supplied by the caller.
+Keep the returned opaque token private. While a lease is live, every merge,
+including a retry by the original owner, refuses with `recovery-fenced` (CLI
+exit 44). A second recoverer also refuses, including the same principal.
+Acquisition and merge admission serialize under the SQLite registry writer.
+Expiry permits another acquisition or an ordinary merge without cleanup.
+
+`hold` records a durable recovery hold receipt and releases the lease while
+retaining the registration and file. It requires the current unexpired token;
+an expired token cannot release a successor's lease. Successful retirement also
+releases the lease in the home retirement transaction. To preserve a mini for
+later inspection, finish with `hold`; to abandon it, use the existing `retire
+--reason abandoned` flow. A lease does not grant extra graph write authority.
+
+The server exposes `POST /mini/list` with JSON `{ "owner": "STORE_ID",
+"log_epoch": "EPOCH" }`, and `POST /mini/recover` with those fields plus
+`name` and optional `seconds`. `POST /mini/hold` adds `name` and `token` to
+the scope fields. All three require an authenticated principal authorized by
+the existing server credential policy for the served physical owner. An
+anonymous open-write configuration is insufficient. The owner fields are
+identity checks, never filesystem paths or authority claims; these endpoints
+cannot select another file or routed owner. CLI access uses the protected
+local owner configuration and the existing native ownership admission.
+
+Native callers use `mini_fork::recovery::{list, acquire, hold}` after admitting
+their owner authority. Routed callers use `GraphSetOwner`'s dedicated recovery
+methods. A principal string is audit data and does not authenticate a caller.
+
 `quipu mini register` and `quipu mini materialize` create a private mini with
 write-time declaration bindings. Each local transaction binds its canonical
 declaration map, including the distinction between an absent declaration row

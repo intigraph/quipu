@@ -42,6 +42,10 @@ pub enum Refusal {
     ConfinedPath,
     /// Cleanup did not prove removal; a write outcome is unknown.
     CleanupUnknown,
+    /// An exclusive recovery lease fences this registration.
+    RecoveryFenced,
+    /// Recovery lease admission or completion refused.
+    RecoveryLease,
 }
 
 impl Refusal {
@@ -63,6 +67,8 @@ impl Refusal {
             Self::DestinationExists => "destination-exists",
             Self::ConfinedPath => "confined-path",
             Self::CleanupUnknown => "cleanup-unknown",
+            Self::RecoveryFenced => "recovery-fenced",
+            Self::RecoveryLease => "recovery-lease-refused",
         }
     }
 

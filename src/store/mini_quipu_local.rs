@@ -173,6 +173,7 @@ fn materialize(
     allocate: impl FnOnce() -> Result<i64>,
     record: impl FnOnce(&MiniForkRequest) -> Result<MiniForkEntry>,
     fill: impl FnOnce(&mut Store, &MiniForkEntry) -> Result<()>,
+    complete: impl FnOnce(&MiniForkEntry) -> Result<()>,
     forget: impl FnOnce(&MiniForkEntry) -> Result<()>,
 ) -> Result<MiniQuipu> {
     let mut fresh = file::Fresh::admit(path)?;
@@ -193,6 +194,7 @@ fn materialize(
         let entry = record(&request)?;
         recorded = Some(entry.clone());
         fill(&mut store, &entry)?;
+        complete(&entry)?;
         Ok(MiniQuipu {
             store,
             entry,
@@ -256,6 +258,7 @@ pub fn materialize_on_legacy(
         },
         |request| super::record_on_legacy(catalog, &mut home.borrow_mut(), request),
         |dest, entry| fill(&home.borrow(), dest, entry),
+        |entry| super::recovery::materialized(&mut home.borrow_mut(), &entry.name),
         |entry| super::forget_on_legacy(&mut home.borrow_mut(), entry),
     )
 }
@@ -307,6 +310,7 @@ impl super::GraphSetOwner {
             || self.allocate_mini_term_space(spec),
             |request| self.record_mini_fork(request),
             |dest, entry| self.owner.read(|home| fill(home, dest, entry)),
+            |entry| self.mini_recovery(|home| super::recovery::materialized(home, &entry.name)),
             |entry| self.forget_mini_fork(entry),
         )
     }

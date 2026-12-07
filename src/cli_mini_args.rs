@@ -25,6 +25,9 @@ impl Args {
                 "--base-row-budget",
             ],
             "status" => &[],
+            "list" => &[],
+            "recover" => &["--lease-seconds"],
+            "hold" => &["--lease-token"],
             "plan" => &["--mode", "--timestamp"],
             "merge" => &["--mode", "--decisions", "--timestamp"],
             "receipt" => &["--merge-id", "--incoming", "--mode", "--decisions"],
@@ -55,7 +58,14 @@ impl Args {
                 .ok_or_else(Failure::argv)
         };
         let owner = required("--owner")?;
-        let name = required("--name")?;
+        let name = if verb == "list" {
+            if values.contains_key("--name") || values.contains_key("--mini") {
+                return Err(Failure::argv());
+            }
+            "listing".into()
+        } else {
+            required("--name")?
+        };
         let file = values
             .get("--mini")
             .map_or_else(|| format!("{name}.db"), |v| v[0].clone());
@@ -101,6 +111,15 @@ impl Args {
         }
         if values.get("--base-row-budget").is_some_and(|v| {
             !v[0].bytes().all(|b| b.is_ascii_digit()) || v[0].parse::<usize>().is_err()
+        }) {
+            return Err(Failure::argv());
+        }
+        if verb == "hold" && !values.contains_key("--lease-token") {
+            return Err(Failure::argv());
+        }
+        if values.get("--lease-seconds").is_some_and(|v| {
+            !v[0].bytes().all(|b| b.is_ascii_digit())
+                || !v[0].parse::<u32>().is_ok_and(|n| (1..=3600).contains(&n))
         }) {
             return Err(Failure::argv());
         }
