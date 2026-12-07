@@ -52,13 +52,41 @@ fn delivery_key(n: usize) -> String {
     )
 }
 
+fn reused_subject_episode(n: usize) -> serde_json::Value {
+    let mut payload = episode(n);
+    payload["nodes"][1]["name"] = json!("github.WFR_shared");
+    payload["nodes"][1]["properties"]["githubNodeId"] = json!("WFR_shared");
+    payload["edges"][0]["target"] = json!("github.WFR_shared");
+    payload["edges"][2]["source"] = json!("github.WFR_shared");
+    payload
+}
+
+fn phase_values(client: &str, suffix: &str) -> Vec<f64> {
+    let rendered = crate::metrics::metrics().render(0, 0, 0, None);
+    crate::episode_profile::Phase::ALL
+        .iter()
+        .map(|phase| {
+            let prefix = format!(
+                "quipu_episode_phase_seconds_{suffix}{{client=\"{client}\",phase=\"{}\"}} ",
+                phase.name()
+            );
+            rendered
+                .lines()
+                .find_map(|line| line.strip_prefix(&prefix))
+                .map_or(0., |value| value.parse().unwrap())
+        })
+        .collect()
+}
+
 fn fixture(size: usize) -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().join("synthetic.db").to_str().unwrap()).unwrap();
     store.set_base_ns(NS);
     store.resolution_config_mut().enabled = false;
     crate::tool_episode(&mut store, &json!({"name":"repository", "graph":GRAPH,
-        "nodes":[{"name":"github.R_repo", "type":"GitHubRepository", "description":"example/project"}]})).unwrap();
+        "nodes":[{"name":"github.R_repo", "type":"GitHubRepository", "description":"example/project"},
+        {"name":"github.WFR_shared", "type":"GitHubWorkflowRun", "description":"example/project workflow_run WFR_shared",
+        "properties":{"githubNodeId":"WFR_shared", "githubName":"CI", "commitSha":"a".repeat(40)}}]})).unwrap();
     store.load_shapes("github", SHAPES, TS).unwrap();
     store.shacl_config_mut().validate_on_write = true;
     let graph = store.lookup(GRAPH).unwrap().unwrap();
@@ -68,6 +96,10 @@ fn fixture(size: usize) -> (tempfile::TempDir, Store) {
         .unwrap();
     let provenance = store
         .intern("http://www.w3.org/ns/prov#wasGeneratedBy")
+        .unwrap();
+    let subject = store
+        .lookup(&format!("{NS}github.WFR_shared"))
+        .unwrap()
         .unwrap();
     let label = store
         .intern("http://www.w3.org/2000/01/rdf-schema#label")
@@ -81,7 +113,11 @@ fn fixture(size: usize) -> (tempfile::TempDir, Store) {
     for i in 0..size {
         let entity = store.intern(&format!("{NS}history-{i}")).unwrap();
         let (e, a, v) = if i % 10 == 0 {
-            (repo, provenance, Value::Ref(entity))
+            (
+                if i % 20 == 0 { repo } else { subject },
+                provenance,
+                Value::Ref(entity),
+            )
         } else {
             (
                 entity,
@@ -111,15 +147,19 @@ fn github_delivery_scale() {
     let mut measured = Vec::new();
     let mut holds = Vec::new();
     for n in 0..7 {
+        let payload = reused_subject_episode(n);
+        let phases_before = phase_values("github-scale", "sum");
         store.conn.profile(Some(sql_profile));
         let started = Instant::now();
-        let prepared = crate::tool_episode_prepare(&store, &episode(n))
+        let prepared = crate::tool_episode_prepare(&store, &payload)
             .unwrap()
             .unwrap();
         let resolution = started.elapsed().as_secs_f64();
         let writer = Instant::now();
-        let (result, profile) =
-            store.observe_poststate(|s| crate::tool_episode_commit(s, prepared));
+        let (result, profile) = crate::episode_profile::observe_episode("github-scale", || {
+            let _writer = crate::episode_profile::writer_window();
+            store.observe_poststate(|s| crate::tool_episode_commit(s, prepared))
+        });
         let held = writer.elapsed().as_secs_f64();
         let elapsed = started.elapsed().as_secs_f64();
         store.conn.profile(None);
@@ -132,11 +172,23 @@ fn github_delivery_scale() {
         assert_eq!(result["outcome"], "created");
         let graph = store.lookup(GRAPH).unwrap().unwrap();
         let run = store
-            .lookup(&format!("{NS}github.WFR_{n}"))
+            .lookup(&format!("{NS}github.WFR_shared"))
             .unwrap()
             .unwrap();
         assert!(store.entity_in_graph(run, graph).unwrap());
         assert!(!store.entity_in_graph(run, 0).unwrap());
+        let phases = phase_values("github-scale", "sum");
+        for ((phase, after), before) in crate::episode_profile::Phase::ALL
+            .iter()
+            .zip(&phases)
+            .zip(phases_before)
+        {
+            println!(
+                "github_phase sample={n} phase={} seconds={:.6}",
+                phase.name(),
+                after - before
+            );
+        }
         eprintln!(
             "github size={size} sample={n} total_s={elapsed:.6} resolution_s={resolution:.6} writer_s={held:.6} poststate={profile:?}"
         );
@@ -149,6 +201,56 @@ fn github_delivery_scale() {
         "github_summary size={size} mean_total_s={:.6} mean_writer_s={:.6}",
         measured.iter().sum::<f64>() / measured.len() as f64,
         holds.iter().sum::<f64>() / holds.len() as f64
+    );
+}
+
+#[test]
+fn github_reused_subject_phase_histograms() {
+    let (_dir, mut store) = fixture(400);
+    store.resolution_config_mut().enabled = true;
+    let client = "github-reused-control";
+    for n in 0..3 {
+        let payload = reused_subject_episode(n);
+        assert_eq!(payload["nodes"].as_array().unwrap().len(), 2);
+        assert_eq!(payload["edges"].as_array().unwrap().len(), 3);
+        let prepared = crate::tool_episode_prepare(&store, &payload)
+            .unwrap()
+            .unwrap();
+        let before = phase_values(client, "sum");
+        crate::episode_profile::observe_episode(client, || {
+            let _writer = crate::episode_profile::writer_window();
+            let result = crate::tool_episode_commit(&mut store, prepared).unwrap();
+            assert_eq!(result["outcome"], "created");
+        });
+        let phases: Vec<_> = phase_values(client, "sum")
+            .iter()
+            .zip(before)
+            .map(|(after, before)| after - before)
+            .collect();
+        assert!(phases.iter().all(|s| s.is_finite() && *s >= 0.));
+        assert!(phases[crate::episode_profile::Phase::Insert as usize] > 0.);
+        assert!(phases[crate::episode_profile::Phase::ShaclValidation as usize] > 0.);
+        assert!(
+            phase_values(client, "count")
+                .iter()
+                .all(|count| *count == (n + 1) as f64)
+        );
+    }
+    let graph = store.lookup(GRAPH).unwrap().unwrap();
+    let subject = store
+        .lookup(&format!("{NS}github.WFR_shared"))
+        .unwrap()
+        .unwrap();
+    let provenance = store
+        .lookup("http://www.w3.org/ns/prov#wasGeneratedBy")
+        .unwrap()
+        .unwrap();
+    assert!(
+        store
+            .attribute_history_in_graph(subject, provenance, graph)
+            .unwrap()
+            .len()
+            >= 24
     );
 }
 
