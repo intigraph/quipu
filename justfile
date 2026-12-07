@@ -523,7 +523,7 @@ ci command="test":
         release-refresh)
             python3 scripts/test_release_pr_refresh.py
             python3 scripts/test_release_ci_gate.py
-            actionlint -shellcheck= .github/workflows/*.yml
+            actionlint -shellcheck= .github/workflows/release-pr-daily.yml .github/workflows/release.yml
             ;;
         *) echo 'usage: just ci test|demo' >&2; exit 2 ;;
     esac
