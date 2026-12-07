@@ -1,0 +1,199 @@
+//! Freshness and side-effect controls for snapshot admission.
+use super::*;
+use crate::{Error, tool_episode, tool_episode_commit, tool_episode_prepare, tool_knot};
+use serde_json::{Value, json};
+
+const NOW: &str = "2026-12-01T00:00:00Z";
+const SHAPES: &str = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <https://example.org/> .
+ex:Shape a sh:NodeShape ; sh:targetClass ex:Thing ;
+ sh:property [ sh:path ex:required ; sh:minCount 1 ] .
+"#;
+
+fn store() -> Store {
+    let mut store = Store::open_in_memory().unwrap();
+    store.set_base_ns("https://example.org/");
+    store.resolution_config_mut().enabled = true;
+    store
+}
+
+fn payload() -> Value {
+    json!({"name":"prepared", "graph":"urn:test:destination",
+        "nodes":[{"name":"thing", "type":"Thing"}]})
+}
+
+fn evaluations() -> usize {
+    super::super::refusals::EVALUATIONS.with(std::cell::Cell::get)
+}
+
+#[test]
+fn unchanged_snapshot_reuses_evaluation_and_defers_refusal_effects() {
+    let mut store = store();
+    let mut input = payload();
+    input["shapes"] = json!(SHAPES);
+    let changes = store.conn.total_changes();
+    let before = evaluations();
+    let plan = tool_episode_prepare(&store, &input).unwrap().unwrap();
+    assert_eq!(evaluations(), before + 1);
+    assert_eq!(store.conn.total_changes(), changes);
+    assert!(store.refusals_by_gate().unwrap().is_empty());
+    assert!(store.pending_write_events.borrow().is_empty());
+    assert!(matches!(
+        tool_episode_commit(&mut store, plan),
+        Err(Error::ValidationFailed { violations: 1, .. })
+    ));
+    assert_eq!(evaluations(), before + 1, "no second pure evaluation");
+    assert_eq!(store.refusals_by_gate().unwrap(), vec![("shacl".into(), 1)]);
+    assert!(
+        store
+            .graph_metadata("urn:test:destination")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn changed_data_discards_both_stale_acceptance_and_stale_rejection() {
+    for repaired_before_prepare in [false, true] {
+        let mut store = store();
+        store.load_shapes("required", SHAPES, NOW).unwrap();
+        let repair = json!({"turtle":"<https://example.org/thing> <https://example.org/required> 1 .",
+            "graph":"urn:test:destination"});
+        if repaired_before_prepare {
+            tool_knot(&mut store, &repair).unwrap();
+        }
+        let before = evaluations();
+        let plan = tool_episode_prepare(&store, &payload()).unwrap().unwrap();
+        if repaired_before_prepare {
+            // Remove the context that allowed the prepared payload.
+            let graph = store.lookup("urn:test:destination").unwrap().unwrap();
+            let entity = store.lookup("https://example.org/thing").unwrap().unwrap();
+            let datums = store
+                .entity_facts_in_graph(entity, graph)
+                .unwrap()
+                .into_iter()
+                .map(|fact| crate::Datum {
+                    entity: fact.entity,
+                    attribute: fact.attribute,
+                    value: fact.value,
+                    valid_from: fact.valid_from,
+                    valid_to: None,
+                    op: crate::Op::Retract,
+                })
+                .collect::<Vec<_>>();
+            store.shacl_config_mut().validate_on_write = false;
+            store
+                .transact_to_graph(&datums, NOW, None, None, graph)
+                .unwrap();
+            store.shacl_config_mut().validate_on_write = true;
+        } else {
+            tool_knot(&mut store, &repair).unwrap();
+        }
+        let result = tool_episode_commit(&mut store, plan);
+        assert_eq!(result.is_ok(), !repaired_before_prepare);
+        assert_eq!(evaluations(), before + 2, "stale plan evaluated again");
+    }
+}
+
+#[test]
+fn changed_shapes_and_validation_policy_are_rechecked() {
+    for prepare_with_shapes in [false, true] {
+        let mut store = store();
+        if prepare_with_shapes {
+            store.load_shapes("required", SHAPES, NOW).unwrap();
+        }
+        let before = evaluations();
+        let plan = tool_episode_prepare(&store, &payload()).unwrap().unwrap();
+        if prepare_with_shapes {
+            store.shacl_config_mut().validate_on_write = false;
+        } else {
+            store.load_shapes("required", SHAPES, NOW).unwrap();
+        }
+        assert_eq!(
+            tool_episode_commit(&mut store, plan).is_ok(),
+            prepare_with_shapes
+        );
+        assert_eq!(evaluations(), before + 2);
+    }
+}
+
+#[test]
+fn unrelated_write_falls_back_and_idempotency_still_validates() {
+    let mut store = store();
+    let input = payload();
+    let before = evaluations();
+    let plan = tool_episode_prepare(&store, &input).unwrap().unwrap();
+    tool_knot(&mut store, &json!({"turtle":"<urn:unrelated> <urn:p> 1 ."})).unwrap();
+    let created = tool_episode_commit(&mut store, plan).unwrap();
+    assert_eq!(created["outcome"], "created");
+    assert_eq!(evaluations(), before + 2);
+    let before = evaluations();
+    let plan = tool_episode_prepare(&store, &input).unwrap().unwrap();
+    assert_eq!(
+        tool_episode_commit(&mut store, plan).unwrap()["outcome"],
+        "unchanged"
+    );
+    assert_eq!(evaluations(), before + 1);
+    store.load_shapes("required", SHAPES, NOW).unwrap();
+    assert!(
+        tool_episode(&mut store, &input).is_err(),
+        "no-op still gated"
+    );
+}
+
+#[test]
+fn namespace_and_store_identity_changes_force_writer_evaluation() {
+    let mut original = store();
+    let mut other = store();
+    let plan = tool_episode_prepare(&original, &payload())
+        .unwrap()
+        .unwrap();
+    let before = evaluations();
+    tool_episode_commit(&mut other, plan).unwrap();
+    assert_eq!(evaluations(), before + 1);
+    let plan = tool_episode_prepare(&original, &payload())
+        .unwrap()
+        .unwrap();
+    original.set_base_ns("https://other.example/");
+    let before = evaluations();
+    tool_episode_commit(&mut original, plan).unwrap();
+    assert_eq!(evaluations(), before + 1);
+    assert!(
+        original
+            .lookup("https://example.org/thing")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        original
+            .lookup("https://other.example/thing")
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn read_only_connection_prepares_without_audit_or_pending_effects() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("prepared.db");
+    let path = path.to_str().unwrap();
+    let mut writer = Store::open(path).unwrap();
+    writer.set_base_ns("https://example.org/");
+    writer.resolution_config_mut().enabled = true;
+    writer.load_shapes("required", SHAPES, NOW).unwrap();
+    let mut reader = Store::open_read_only(path).unwrap();
+    reader.adopt_read_config_from(&writer);
+    let plan = tool_episode_prepare(&reader, &payload()).unwrap().unwrap();
+    assert!(writer.refusals_by_gate().unwrap().is_empty());
+    assert!(reader.pending_write_events.borrow().is_empty());
+    assert!(
+        reader.conn.is_autocommit(),
+        "preparation releases its snapshot"
+    );
+    assert!(tool_episode_commit(&mut writer, plan).is_err());
+    assert_eq!(
+        writer.refusals_by_gate().unwrap(),
+        vec![("shacl".into(), 1)]
+    );
+}

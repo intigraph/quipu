@@ -364,6 +364,8 @@ pub struct PreparedEpisode {
     episode: Episode,
     resolved: crate::resolution::EpisodeResolution,
     read_at: crate::resolution::ResolutionGeneration,
+    admission: Option<crate::episode::preparation::PreparedAdmission>,
+    timestamp: String,
 }
 
 /// Phase 0: parse, gate the vocabulary and resolve on a READ connection.
@@ -375,6 +377,13 @@ pub struct PreparedEpisode {
 /// # Errors
 /// The same refusals [`tool_episode`] gives before it writes.
 pub fn tool_episode_prepare(store: &Store, input: &JsonValue) -> Result<Option<PreparedEpisode>> {
+    store.query_snapshot(|_| prepare_episode_in_snapshot(store, input))?
+}
+
+fn prepare_episode_in_snapshot(
+    store: &Store,
+    input: &JsonValue,
+) -> Result<Option<PreparedEpisode>> {
     crate::time::check_request_deadline()?;
     let opts = super::episode_admission::options(store, input)?;
     if !opts.enabled || opts.strict_mode {
@@ -391,10 +400,14 @@ pub fn tool_episode_prepare(store: &Store, input: &JsonValue) -> Result<Option<P
     let read_at = crate::resolution::ResolutionGeneration::of(store)?;
     let resolved = crate::resolution::resolve_episode_nodes(store, &episode.nodes, &base_ns, &opts)
         .map_err(request_timeout_if_expired)?;
+    let timestamp = crate::time::now_iso();
+    let admission = crate::episode::preparation::prepare(store, &episode, &timestamp, &base_ns)?;
     Ok(Some(PreparedEpisode {
         episode,
         resolved,
         read_at,
+        admission,
+        timestamp,
     }))
 }
 
@@ -413,8 +426,14 @@ pub fn tool_episode_commit(store: &mut Store, prepared: PreparedEpisode) -> Resu
         episode: ep,
         resolved,
         read_at,
+        admission,
+        timestamp,
     } = prepared;
-    let timestamp = crate::time::now_iso();
+    let timestamp = if admission.is_some() {
+        timestamp
+    } else {
+        crate::time::now_iso()
+    };
     let opts = episode::IngestResolutionOpts::from_config(store.resolution_config());
     let base_ns = store.base_ns().to_string();
     crate::vocabulary::enforce_episode_types(
@@ -431,9 +450,9 @@ pub fn tool_episode_commit(store: &mut Store, prepared: PreparedEpisode) -> Resu
         None
     };
     let result = match current {
-        Some(resolved) => {
-            episode::ingest_episode_resolved(store, &ep, &timestamp, &base_ns, resolved)
-        }
+        Some(resolved) => episode::ingest_episode_resolved_prepared(
+            store, &ep, &timestamp, &base_ns, resolved, admission,
+        ),
         None => {
             episode::ingest_episode_with_resolution(store, &ep, &timestamp, &base_ns, Some(&opts))
         }

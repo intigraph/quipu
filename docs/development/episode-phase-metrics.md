@@ -78,6 +78,28 @@ Episode label and description history also use the graph/entity/predicate
 index explicitly; ordering by transaction must not select a store-wide
 transaction-index scan when SQLite has no statistics.
 
+## Snapshot SHACL preparation
+
+Eligible non-strict episodes prepare their SHACL admission on the pooled
+reader, in the same main-file snapshot as resolution. The prepared plan owns
+the exact generated Turtle and request timestamp. Commit preserves that
+timestamp and applies the result only after writer authorization and the
+ordinary payload checks. Refusal audit and queued emit/debt effects remain
+on the writer, and idempotent re-ingestion still validates.
+
+Reuse requires equal store identity, log epoch, transaction head, namespace,
+shape-set contents, validation mode, destination and payload. Any mismatch
+discards the result and evaluates once under the writer using the original
+request deadline. Attached stores use writer-side SHACL until cross-file
+freshness can be established. Strict, scoped, unavailable-reader and failed
+attachment-sync paths retain their existing fallback behavior.
+
+This moves the existing pure admission check, not the final transaction's
+post-state guards. Staged assertions, retractions and snapshot replacement
+still pass those guards atomically. Embedding text preparation remains under
+the writer; the subphases above measure its remaining costs. No writer-time
+or delivery-wall improvement is claimed without a matched workload.
+
 ## Offline delivery reproduction
 
 Run the small payload and histogram controls with:

@@ -150,9 +150,9 @@ impl Store {
     /// caller could see — the same class of defect as a fact that is present and
     /// unretrievable.
     ///
-    /// Write-path policy (`resolution`, `shacl`, `governance`, `signing`) is
-    /// deliberately NOT copied: a read-only connection never reaches those
-    /// gates, and copying them would imply a reader could write.
+    /// Governance and signing authority are not copied. Resolution and SHACL
+    /// settings describe read-side episode preparation; they grant no writer
+    /// capability, and the committing writer rechecks their freshness.
     ///
     /// Not copied either, and the reason is a real constraint rather than a
     /// preference: the vector backends (`vector_delegate`,
@@ -172,6 +172,7 @@ impl Store {
         // them (aegis-xi0), and serves `/resolve`; both must use the served
         // `[quipu.resolution]` policy, not the defaults.
         self.resolution_config.clone_from(&other.resolution_config);
+        self.shacl_config.clone_from(&other.shacl_config);
         // Readers answer projection aggregates (aegis-tg5 F2) and must know the
         // same declarations the writer installed.
         self.projection_defs.clone_from(&other.projection_defs);
