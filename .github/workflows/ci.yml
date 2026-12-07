@@ -1480,6 +1480,8 @@ jobs:
           python3 scripts/test-receiver-decision.py
 
   nightly-wheels:
+    permissions:
+      contents: write
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/python-bindings.yml
 
