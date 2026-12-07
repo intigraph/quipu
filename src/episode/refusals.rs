@@ -10,6 +10,8 @@ use super::Episode;
 pub(super) struct Evaluation {
     rejection: Option<crate::shacl::ValidationFeedback>,
     emit: Option<crate::shacl::ValidationFeedback>,
+    events: Vec<crate::store::PendingWriteEvent>,
+    error: Option<Error>,
 }
 
 /// Preflight every episode shape policy against the same destination context.
@@ -19,10 +21,28 @@ pub(super) fn validate_episode(
     data: &str,
     timestamp: &str,
 ) -> Result<()> {
-    evaluate(store, episode, data)?.apply(store, episode, timestamp)
+    evaluate(store, episode, data).apply(store, episode, timestamp)
 }
 
-pub(super) fn evaluate(store: &Store, episode: &Episode, data: &str) -> Result<Evaluation> {
+pub(super) fn evaluate(store: &Store, episode: &Episode, data: &str) -> Evaluation {
+    let mut evaluation = Evaluation {
+        rejection: None,
+        emit: None,
+        events: Vec::new(),
+        error: None,
+    };
+    if let Err(error) = evaluate_into(store, episode, data, &mut evaluation) {
+        evaluation.error = Some(error);
+    }
+    evaluation
+}
+
+fn evaluate_into(
+    store: &Store,
+    episode: &Episode,
+    data: &str,
+    evaluation: &mut Evaluation,
+) -> Result<()> {
     let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
     // Resolve without interning or registering a graph before admission.
     // An unknown destination has no stored facts, so only ROOT can repair it.
@@ -32,16 +52,17 @@ pub(super) fn evaluate(store: &Store, episode: &Episode, data: &str) -> Result<E
         }
         _ => crate::schema::ROOT_GRAPH,
     };
-    let mut evaluation = Evaluation {
-        rejection: None,
-        emit: None,
-    };
     if let Some(shapes) = &episode.shapes {
-        let feedback =
-            crate::shacl_context::validate_with_store_context_in_graph(store, shapes, data, graph)?;
+        let feedback = crate::shacl_context::evaluate_in_graph(
+            store,
+            shapes,
+            data,
+            graph,
+            &mut evaluation.events,
+        )?;
         if feedback.blocks() {
             evaluation.rejection = Some(feedback);
-            return Ok(evaluation);
+            return Ok(());
         }
     }
     // Stored shapes gate episode writes as well as /knot (hq-c6s).
@@ -51,32 +72,40 @@ pub(super) fn evaluate(store: &Store, episode: &Episode, data: &str) -> Result<E
         && let Some(stored) = store.get_combined_shapes()?
     {
         let split = crate::shacl::split_shapes_by_policy(&stored);
-        let feedback = crate::shacl_context::validate_with_store_context_in_graph(
+        let feedback = crate::shacl_context::evaluate_in_graph(
             store,
             &split.reject,
             data,
             graph,
+            &mut evaluation.events,
         )?;
         if feedback.blocks() {
             evaluation.rejection = Some(feedback);
-            return Ok(evaluation);
+            return Ok(());
         }
         if split.has_emit {
-            let feedback = crate::shacl_context::validate_with_store_context_in_graph(
+            let feedback = crate::shacl_context::evaluate_in_graph(
                 store,
                 &split.emit,
                 data,
                 graph,
+                &mut evaluation.events,
             )?;
             evaluation.emit = Some(feedback);
         }
     }
-    Ok(evaluation)
+    Ok(())
 }
 
 impl Evaluation {
     /// Apply only under the original writer authority and after freshness checks.
     pub(super) fn apply(self, store: &Store, episode: &Episode, timestamp: &str) -> Result<()> {
+        for event in self.events {
+            store.queue_write_event(event);
+        }
+        if let Some(error) = self.error {
+            return Err(error);
+        }
         if let Some(feedback) = self.rejection {
             return refuse(store, episode, feedback, timestamp);
         }

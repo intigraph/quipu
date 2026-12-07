@@ -24,7 +24,7 @@ fn pure_rejection_has_no_audit_until_applied() {
     let store = Store::open_in_memory_test_ns().unwrap();
     let ep = episode(Some(SHAPES));
     let changes = store.conn.total_changes();
-    let evaluation = evaluate(&store, &ep, DATA).unwrap();
+    let evaluation = evaluate(&store, &ep, DATA);
     assert!(evaluation.rejection.is_some());
     assert_eq!(store.conn.total_changes(), changes);
     assert!(store.pending_write_events.borrow().is_empty());
@@ -46,7 +46,7 @@ fn pure_emit_has_no_pending_event_until_applied() {
     store.load_shapes("advisory", &shapes, NOW).unwrap();
     let ep = episode(None);
     let changes = store.conn.total_changes();
-    let evaluation = evaluate(&store, &ep, DATA).unwrap();
+    let evaluation = evaluate(&store, &ep, DATA);
     assert!(evaluation.rejection.is_none());
     assert_eq!(evaluation.emit.as_ref().unwrap().results.len(), 1);
     assert_eq!(store.conn.total_changes(), changes);
@@ -65,8 +65,25 @@ fn request_rejection_precedes_stored_emit() {
     );
     store.load_shapes("later", &shapes, NOW).unwrap();
     let ep = episode(Some(SHAPES));
-    let evaluation = evaluate(&store, &ep, DATA).unwrap();
+    let evaluation = evaluate(&store, &ep, DATA);
     assert!(evaluation.rejection.is_some());
     assert!(evaluation.emit.is_none());
     assert!(store.refusals_by_gate().unwrap().is_empty());
+}
+
+#[test]
+fn debt_admission_is_returned_without_queuing_an_event() {
+    let mut store = Store::open_in_memory_test_ns().unwrap();
+    crate::tool_knot(&mut store, &json!({"turtle": DATA})).unwrap();
+    let ep = episode(Some(SHAPES));
+    let changes = store.conn.total_changes();
+    let evaluation = evaluate(&store, &ep, DATA);
+    assert!(evaluation.error.is_none());
+    assert!(evaluation.rejection.is_none());
+    assert_eq!(evaluation.events.len(), 1);
+    assert_eq!(evaluation.events[0].event_type, "shacl.debt_admitted");
+    assert!(store.pending_write_events.borrow().is_empty());
+    assert_eq!(store.conn.total_changes(), changes);
+    evaluation.apply(&store, &ep, NOW).unwrap();
+    assert_eq!(store.pending_write_events.borrow().len(), 1);
 }
