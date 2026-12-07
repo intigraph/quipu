@@ -522,6 +522,7 @@ ci command="test":
         demo) python3 docs/demos/ci-fanout/compare.py ;;
         release-refresh)
             python3 scripts/test_release_pr_refresh.py
+            python3 scripts/test_release_schedule.py
             python3 scripts/test_release_ci_gate.py
             actionlint -shellcheck= .github/workflows/release-pr-daily.yml .github/workflows/release.yml
             ;;
