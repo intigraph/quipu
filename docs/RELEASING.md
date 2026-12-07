@@ -12,7 +12,29 @@ the git-cliff header preserves its link, verified by `just breaking render --che
 
 ## The normal path — nobody dispatches anything
 
-`release-pr-daily.yml` prepares the release PR, corrects its changelog and runs
+`release-pr-daily.yml` considers a release proposal every six hours (00:00,
+06:00, 12:00 and 18:00 UTC). Main pushes never regenerate the proposal,
+including pushes containing only release metadata. An open proposal with
+auto-merge armed and required checks pending or green keeps its head until it
+is more than 20 commits behind main or its head commit is over 24 hours old.
+The head timestamp resets after a refresh; the PR creation timestamp does not.
+Unknown required checks or failed GitHub reads stop the refresh decision.
+
+To request the same bounded refresh manually:
+
+```sh
+gh workflow run release-pr-daily.yml --ref main
+```
+
+Both scheduled and manual runs use the same protection, then require CI on the
+measured main snapshot before generating anything. The protection is checked
+again immediately before generation, after CI and setup; a newly protected
+proposal skips generation, correction and auto-merge changes. After correction and
+verification, the workflow arms auto-merge on the exact final head. As soon as
+its required checks pass, GitHub can enter it into the merge queue; the queue
+tests main plus the proposal. Extended checks are not additional queue gates.
+
+The workflow corrects its changelog and runs
 `scripts/sync-python-binding.py` on that branch. The correction commits
 `CHANGELOG.md`, `bindings/python/Cargo.toml` and `bindings/python/Cargo.lock`
 together, including when only binding versions changed. A failed sync stops
@@ -86,11 +108,13 @@ commit that was tagged shipped those two PRs, but the section did not list them.
    and every new or regenerated release PR head, runs
    `scripts/release-pr-freshness.sh` (`.github/workflows/release-pr-freshness.yml`).
    It builds the exact squash commit the PR would merge as and verifies the section
-   against it. When the result is stale, the status goes red and one
-   `release-pr-daily.yml` regeneration is requested. Only a same-repository
+   against it. When the result is stale, the diagnostic status goes red; it
+   never dispatches a regeneration on a main push. The bounded proposal
+   schedule owns refreshes, and the merge queue checks the combined tree.
+   Only a same-repository
    `release-plz*` PR into `main` counts; a fork PR never does, and two open release
-   PRs are an error, not a choice. **Do not merge a release PR whose freshness status
-   is red.**
+   PRs are an error, not a choice. The pre-cut changelog verifier below remains
+   strict even when main advances after a proposal was prepared.
 2. **The cut is verified before it happens.** The `release-plz` job runs
    `verify-changelog.sh --version <v>` on the commit it is about to tag, and
    refuses to tag if anything is missing. To repair a refused version, correct

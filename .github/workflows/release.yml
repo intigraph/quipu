@@ -242,9 +242,8 @@ jobs:
   # (aegis-0zr: #901 and #903 landed after #905 was refreshed). On every push,
   # check the open release PR AS IT WOULD MERGE NOW, without waiting on CI, and
   # put the verdict on the PR head as the "Release PR freshness" status, so a
-  # stale PR shows red before anyone merges it. A stale PR also asks for one
-  # regeneration through the daily proposal workflow; that workflow still waits
-  # for CI on main and refuses a moving main, so this cannot loop.
+  # stale PR shows red before anyone merges it. The scheduled proposal workflow
+  # owns bounded refreshes; this diagnostic never requests a rewrite on a push.
   # The open release PR's freshness check lives in release-pr-freshness.yml: it
   # must also run when a release PR head is regenerated, which never pushes main.
 

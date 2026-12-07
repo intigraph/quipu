@@ -270,15 +270,9 @@ case "$1 $2" in
   'api repos/example/repo/statuses/'*)
     printf '%s\\n' "$*" >> "$STATUS_LOG"
     [ "$CASE" != status-error ] ;;
-  'run list')
-    [ "$CASE" != busy-error ] || exit 1
-    [ "$CASE" != busy-empty ] || exit 0
-    [ "$CASE" != busy-text ] || { echo many; exit 0; }
-    case "$CASE" in stale-idle|dispatch-error) echo 0 ;; *) echo 1 ;; esac ;;
   'workflow run')
-    case "$CASE" in stale-idle|dispatch-error) ;; *) echo 'unexpected dispatch' >&2; exit 99 ;; esac
-    [ "$CASE" != dispatch-error ] || { echo 'synthetic dispatch failure' >&2; exit 1; }
-    echo dispatched >> "$STATUS_LOG.dispatch" ;;
+    echo dispatched >> "$STATUS_LOG.dispatch"
+    echo 'unexpected dispatch' >&2; exit 99 ;;
   *) echo "unexpected gh call: $*" >&2; exit 99 ;;
 esac
 ''')
@@ -298,8 +292,7 @@ esac
     for case in ("empty", "discovery-error", "discovery-malformed", "fetch-error", "fetch-mismatch",
                  "main-error", "head-error", "main-empty", "head-empty",
                  "main-moved", "head-moved", "success", "check-error", "status-error",
-                 "stale-busy", "busy-error", "busy-empty", "busy-text", "stale-idle",
-                 "dispatch-error", "multiple", "pr-success", "pr-stale-busy"):
+                 "stale-busy", "stale-idle", "multiple", "pr-success", "pr-stale-busy"):
         status = fixture / "status.log"
         status.unlink(missing_ok=True)
         env = {**os.environ, "PATH": str(fixture) + os.pathsep + os.environ["PATH"],
@@ -312,28 +305,25 @@ esac
                "PR_HEAD_REF": "release-plz-test", "PR_HEAD_SHA": "a" * 40, "PR_NUMBER": "7",
                "CHECK_EXIT": (
                    "2" if case == "check-error" else "1" if case in (
-                       "stale-busy", "busy-error", "busy-empty", "busy-text", "stale-idle",
-                       "dispatch-error", "pr-stale-busy") else "0")}
+                       "stale-busy", "stale-idle", "pr-stale-busy") else "0")}
         Path(str(status) + ".dispatch").unlink(missing_ok=True)
         result = subprocess.run(["bash", "-c", fresh_script], cwd=fixture,
                                 env=env, capture_output=True, text=True)
         expected_error = case.endswith("error") or case in (
             "discovery-malformed", "fetch-mismatch", "main-empty", "head-empty",
-            "busy-empty", "busy-text", "multiple")
+            "multiple")
         assert (result.returncode != 0) == expected_error, (case, result)
         assert ("No open release PR" in result.stdout) == (case == "empty"), (case, result)
         assert status.exists() == (case in (
-            "success", "check-error", "status-error", "stale-busy", "busy-error",
-            "busy-empty", "busy-text", "stale-idle", "dispatch-error", "pr-success",
+            "success", "check-error", "status-error", "stale-busy", "stale-idle", "pr-success",
             "pr-stale-busy")), (case, result)
-        assert Path(str(status) + ".dispatch").exists() == (case == "stale-idle"), (case, result)
+        assert Path(str(status) + ".dispatch").exists() is False, (case, result)
         assert "unexpected dispatch" not in result.stderr, (case, result)
         if status.exists():
             record = status.read_text()
             assert "statuses/" + "a" * 40 in record
             expected_state = ("error" if case == "check-error" else
-                              "failure" if case in ("stale-busy", "busy-error", "busy-empty",
-                                                    "busy-text", "stale-idle", "dispatch-error",
+                              "failure" if case in ("stale-busy", "stale-idle",
                                                     "pr-stale-busy")
                               else "success")
             assert "state=" + expected_state in record
