@@ -113,6 +113,7 @@ impl Store {
 
     /// The caller has checked sealed set membership. Preserve the strict public
     /// boundary API while allowing a fenced, proven empty legacy member.
+    #[cfg(all(unix, feature = "ownership-witness-s3"))]
     pub(super) fn record_empty_set_boundary(
         &self,
         graph: &str,
