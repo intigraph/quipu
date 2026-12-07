@@ -98,7 +98,6 @@ src/server/tools.rs	1
 src/shacl.rs	8
 src/shacl_context.rs	4
 src/shacl_context_tests.rs	36
-src/shacl_debt.rs	1
 src/shacl_debt_tests.rs	32
 src/shacl_message_tests.rs	1
 src/shacl_objects_of_tests.rs	20
