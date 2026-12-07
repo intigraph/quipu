@@ -27,4 +27,5 @@ pub(super) fn sort(hits: &mut [(i64, LexicalMatch)]) {
 }
 
 #[cfg(test)]
+#[path = "search_order/tests.rs"]
 mod tests;
