@@ -75,7 +75,9 @@ impl Lab {
         {
             let mut s = Store::open(legacy.to_str().unwrap()).unwrap();
             for graph in MEMBERS {
-                if empty && graph == MEMBERS[2] { continue; }
+                if empty && graph == MEMBERS[2] {
+                    continue;
+                }
                 write(
                     &mut s,
                     graph,
