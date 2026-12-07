@@ -173,7 +173,7 @@ impl Store {
         self.graph_facts(g)
     }
 
-    fn graph_facts(&self, g: i64) -> Result<Vec<GraphFact>> {
+    pub(super) fn graph_facts(&self, g: i64) -> Result<Vec<GraphFact>> {
         let mut stmt = self.conn.prepare(GRAPH_FACTS_SQL)?;
         let rows = stmt
             .query_map([g], |r| {
