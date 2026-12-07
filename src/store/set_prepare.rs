@@ -66,7 +66,7 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Member {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "MemberState::is_copied")]
     pub state: MemberState,
     pub graph: String,
     pub count: usize,
@@ -80,6 +80,12 @@ pub enum MemberState {
     #[default]
     Copied,
     Empty,
+}
+
+impl MemberState {
+    fn is_copied(&self) -> bool {
+        *self == Self::Copied
+    }
 }
 
 /// Durable set-level evidence; route generation is deliberately separate

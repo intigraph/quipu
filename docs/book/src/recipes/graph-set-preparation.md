@@ -48,7 +48,8 @@ digest/revision, route generation, and each member's count and digest. It grants
 no writable admission. A declared member with zero current facts, including an
 unregistered member, is sealed with `state: "empty"`, count zero and its empty
 multiset digest. The set-level `source_transaction` is the snapshot that proved
-emptiness. Other members use `state: "copied"`. Failed or unreadable source
+emptiness. An omitted state means `copied`, preserving existing preparation
+journals. Failed or unreadable source
 reads, non-committed graphs and undeclared selections refuse; they never become
 empty members. Import registers empty members in the candidate without adding
 placeholder facts. Admission, fencing, verification and catalog publication

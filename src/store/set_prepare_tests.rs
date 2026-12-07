@@ -454,3 +454,30 @@ fn unreadable_source_is_never_sealed_empty() {
     );
     assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
 }
+
+#[test]
+fn registered_zero_fact_member_is_empty_and_staging_member_refuses() {
+    let l = lab_with_empty(true);
+    let g = l.source.graph_create(GRAPHS[2]).unwrap();
+    let p = plan(&l);
+    assert_eq!(p.status.members[2].state, MemberState::Empty);
+    l.source
+        .conn
+        .execute("UPDATE graphs SET class='overlay' WHERE g=?1", [g])
+        .unwrap();
+    assert!(
+        l.owner
+            .plan_graph_set_prepare(&l.source, &l.catalog, GRAPHS[0])
+            .is_err()
+    );
+}
+
+#[test]
+fn copied_state_preserves_existing_journal_serialization() {
+    let l = lab();
+    let p = plan(&l);
+    let value = serde_json::to_value(p.status()).unwrap();
+    assert!(value["members"][0].get("state").is_none());
+    let decoded: Status = serde_json::from_value(value).unwrap();
+    assert_eq!(decoded, *p.status());
+}
