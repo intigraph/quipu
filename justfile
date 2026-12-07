@@ -510,6 +510,7 @@ ci command="test":
     set -euo pipefail
     case {{quote(command)}} in
         test)
+            python3 scripts/test_release_pr_refresh.py
             python3 scripts/test-windows-release.py
             python3 scripts/test_ci_fanout.py
             python3 scripts/test_release_ci_gate.py
@@ -519,6 +520,11 @@ ci command="test":
             actionlint -shellcheck= .github/workflows/*.yml
             ;;
         demo) python3 docs/demos/ci-fanout/compare.py ;;
+        release-refresh)
+            python3 scripts/test_release_pr_refresh.py
+            python3 scripts/test_release_ci_gate.py
+            actionlint -shellcheck= .github/workflows/*.yml
+            ;;
         *) echo 'usage: just ci test|demo' >&2; exit 2 ;;
     esac
 

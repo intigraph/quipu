@@ -1,9 +1,9 @@
-name: Daily release proposal
+name: Scheduled release proposal
 
-# Prepare one reviewable release window daily; ordinary merges never rewrite it.
+# Prepare a bounded release window; ordinary merges never rewrite it.
 on:
   schedule:
-    - cron: "0 7 * * *"
+    - cron: "0 */6 * * *"
   # A deliberate, named act when a scheduled run does not happen (measured: no
   # scheduled run after the repository moved). Never triggered by a push.
   workflow_dispatch:
@@ -16,9 +16,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  refresh:
+    name: Decide whether to refresh the release proposal
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      refresh: ${{ steps.refresh.outputs.refresh }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Protect an armed release proposal within the refresh bounds
+        id: refresh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/release_pr_refresh.py
+
   ci-correctness:
     name: Wait for CI correctness
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: refresh
+    if: needs.refresh.outputs.refresh == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     outputs:
@@ -181,3 +199,8 @@ jobs:
           # a corrector that silently produces a still-wrong section is worse than
           # no corrector, because the red check that used to catch it is gone.
           ./scripts/verify-changelog.sh --version "$VERSION"
+
+          # Arm the final corrected head. Required checks and the merge queue
+          # decide when it can merge; extended jobs do not delay queue entry.
+          HEAD="$(git rev-parse HEAD)"
+          gh pr merge "$BR" --auto --squash --match-head-commit "$HEAD"
