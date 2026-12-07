@@ -57,6 +57,7 @@ fn unchanged_snapshot_reuses_evaluation_and_defers_refusal_effects() {
 fn changed_data_discards_both_stale_acceptance_and_stale_rejection() {
     for repaired_before_prepare in [false, true] {
         let mut store = store();
+        store.graph_create("urn:test:destination").unwrap();
         store.load_shapes("required", SHAPES, NOW).unwrap();
         let repair = json!({"turtle":"<https://example.org/thing> <https://example.org/required> 1 .",
             "graph":"urn:test:destination"});
@@ -136,8 +137,10 @@ fn unrelated_write_falls_back_and_idempotency_still_validates() {
     );
     assert_eq!(evaluations(), before + 1);
     store.load_shapes("required", SHAPES, NOW).unwrap();
+    let mut malformed_shapes = input;
+    malformed_shapes["shapes"] = json!("not valid Turtle");
     assert!(
-        tool_episode(&mut store, &input).is_err(),
+        tool_episode(&mut store, &malformed_shapes).is_err(),
         "no-op still gated"
     );
 }
@@ -196,4 +199,70 @@ fn read_only_connection_prepares_without_audit_or_pending_effects() {
         writer.refusals_by_gate().unwrap(),
         vec![("shacl".into(), 1)]
     );
+}
+
+#[test]
+fn pure_preparation_can_pause_while_another_writer_and_reader_complete() {
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("concurrent.db");
+    let path = path.to_str().unwrap();
+    let mut writer = Store::open(path).unwrap();
+    writer.set_base_ns("https://example.org/");
+    writer.resolution_config_mut().enabled = true;
+    let mut preparing = Store::open_read_only(path).unwrap();
+    preparing.adopt_read_config_from(&writer);
+    let reading = Store::open_read_only(path).unwrap();
+    let writer = Arc::new(Mutex::new(writer));
+    let (entered, waiting) = mpsc::channel();
+    let (resume, resumed) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        super::super::refusals::BEFORE_EVALUATION.with(|hook| {
+            hook.replace(Some(Box::new(move || {
+                entered.send(()).unwrap();
+                resumed.recv_timeout(Duration::from_secs(10)).unwrap();
+            })));
+        });
+        tool_episode_prepare(&preparing, &payload())
+            .unwrap()
+            .unwrap()
+    });
+    waiting.recv_timeout(Duration::from_secs(10)).unwrap();
+    let mut guard = writer
+        .try_lock()
+        .expect("pure preparation owns no writer guard");
+    tool_knot(
+        &mut guard,
+        &json!({"turtle":"<urn:concurrent> <urn:p> 1 ."}),
+    )
+    .unwrap();
+    assert!(
+        reading.latest_tx_id().unwrap() > 0,
+        "another WAL reader completes"
+    );
+    drop(guard);
+    resume.send(()).unwrap();
+    let plan = thread.join().unwrap();
+    let before = evaluations();
+    tool_episode_commit(&mut writer.lock().unwrap(), plan).unwrap();
+    assert_eq!(
+        evaluations(),
+        before + 1,
+        "interleaved write invalidates snapshot"
+    );
+}
+
+#[test]
+fn malformed_properties_keep_the_serial_refusal_without_panicking() {
+    let mut store = store();
+    let mut input = payload();
+    input["nodes"][0]["properties"] = json!({"field":{"value":42,"datatype":"urn:type"}});
+    let plan = tool_episode_prepare(&store, &input).unwrap().unwrap();
+    let prepared = tool_episode_commit(&mut store, plan)
+        .unwrap_err()
+        .to_string();
+    let serial = tool_episode(&mut store, &input).unwrap_err().to_string();
+    assert_eq!(prepared, serial);
+    assert_eq!(store.latest_tx_id().unwrap(), 0);
 }

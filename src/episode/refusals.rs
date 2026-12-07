@@ -8,6 +8,9 @@ use super::Episode;
 #[cfg(test)]
 thread_local! { pub(super) static EVALUATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
+#[cfg(test)]
+thread_local! { pub(super) static BEFORE_EVALUATION: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) }; }
+
 /// Pure admission results. Evaluation never records a refusal or queues events.
 /// A caller must establish freshness before applying these results to a write.
 pub(super) struct Evaluation {
@@ -31,6 +34,12 @@ pub(super) fn validate_episode(
 pub(super) fn evaluate(store: &Store, episode: &Episode, data: &str) -> Evaluation {
     #[cfg(test)]
     EVALUATIONS.with(|count| count.set(count.get() + 1));
+    #[cfg(test)]
+    BEFORE_EVALUATION.with(|hook| {
+        if let Some(hook) = hook.borrow_mut().take() {
+            hook();
+        }
+    });
     let mut evaluation = Evaluation {
         rejection: None,
         emit: None,

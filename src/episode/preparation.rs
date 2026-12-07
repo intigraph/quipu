@@ -16,6 +16,7 @@ struct Evidence {
     namespace: String,
     shapes: Vec<(String, String, String)>,
     validate_on_write: bool,
+    reference_graphs: Option<(i64, Vec<i64>)>,
 }
 
 #[cfg(feature = "shacl")]
@@ -28,6 +29,7 @@ impl Evidence {
             namespace: store.base_ns().to_owned(),
             shapes: store.list_shapes()?,
             validate_on_write: store.shacl_config().validate_on_write,
+            reference_graphs: store.write_reference_graphs.clone(),
         })
     }
 
@@ -38,6 +40,7 @@ impl Evidence {
             && self.tx == store.latest_tx_id()?
             && self.namespace == store.base_ns()
             && self.validate_on_write == store.shacl_config().validate_on_write
+            && self.reference_graphs == store.write_reference_graphs
             && self.store == store.store_id()?
             && self.epoch == store.log_epoch()?
             && self.shapes == store.list_shapes()?)
@@ -69,7 +72,7 @@ pub(crate) fn prepare(
 ) -> Result<Option<PreparedAdmission>> {
     #[cfg(feature = "shacl")]
     {
-        if store.has_attachments() {
+        if store.has_attachments() || super::properties::validate_nodes(&episode.nodes).is_err() {
             return Ok(None);
         }
         crate::time::check_request_deadline()?;
