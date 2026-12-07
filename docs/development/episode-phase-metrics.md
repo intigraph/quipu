@@ -59,3 +59,41 @@ ordering unchanged. Local tests establish timing scope and bounded exposition.
 After normal deployment, use the live phase breakdown to select the dominant
 cost. HTTP latency under two seconds and proportional writer-hold reduction
 remain separate acceptance checks for the subsequent optimization.
+
+## Offline delivery reproduction
+
+Run the small payload and histogram controls with:
+
+```sh
+just test --no-default-features --features shacl --lib github_
+```
+
+Run the explicit disk-backed scale probe with:
+
+```sh
+just test --no-default-features --features shacl --lib github_delivery_scale -- --ignored --nocapture
+```
+
+`EPISODE_SCALE_SIZE` selects the synthetic historical fact count (default:
+3,000,000). The fixture uses a separate named GitHub graph and an already-known
+repository. Each delivery has two nodes (activity and workflow run) and three
+edges. Repository metadata is omitted, matching a producer that has already
+successfully asserted it. The workflow run is reused across deliveries; both
+it and the repository have `size / 20` prior provenance references. Remaining
+historical rows are activity labels. Assertions verify the subject remains in
+the named graph and does not leak into ROOT.
+
+Resolution preparation runs outside the timed writer window. Each commit
+contributes one sample to every existing phase histogram; `github_phase` lines
+print differences of histogram sums for that delivery, in seconds. Sample zero
+is a cold write; the summary averages samples one through six. SQL statements
+taking at least 5 ms are also printed to help narrow a dominant phase.
+
+This probe creates only a temporary synthetic store. It neither opens nor
+modifies a production database. It uses the library's two-phase continuation,
+with an explicit writer window, rather than HTTP admission and lock contention.
+It has SHACL validation and cached label resolution enabled, but no embedding
+provider, vector corpus, production policy set or deferred inference. SQL
+profiling and a debug build add overhead. Its phase ranking is evidence about
+this fixture; confirming the live cause requires the deployed histogram or an
+authorized, representative store copy with matching configuration.
