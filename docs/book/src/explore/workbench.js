@@ -52,7 +52,7 @@ function stage(name, done, text) {
 
 export function loaded(value) {
   report = value;
-  // loadQpack returns only after manifest/payload verification. Stage and
+  // Pendant loading returns only after manifest/payload verification. Stage and
   // promotion have separate reported outcomes; don't turn a quarantine red
   // into a green "promoted" knot.
   const published = value.receiving?.mode === "producer-validated";
