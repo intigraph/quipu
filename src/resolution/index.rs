@@ -49,6 +49,18 @@ pub(crate) struct LabelProfile {
 }
 
 impl LabelProfile {
+    /// Even perfect matching can pair only the shorter string's characters.
+    #[allow(clippy::cast_precision_loss)]
+    fn length_upper_bound(&self, other: &Self) -> f64 {
+        let longest = self.chars.max(other.chars);
+        if self.chars == 0 || other.chars == 0 {
+            return 1.0;
+        }
+        let ratio = self.chars.min(other.chars) as f64 / longest as f64;
+        let jaro = (2.0 + ratio) / 3.0;
+        jaro + 0.4 * (1.0 - jaro) + JW_BOUND_MARGIN
+    }
+
     pub(crate) fn of(lower: &str) -> Self {
         let mut buckets = [0u8; 64];
         let mut chars = 0;
@@ -258,6 +270,12 @@ impl LabelIndex {
             // Keep exact matching above for idempotent reuse, and keep this
             // deliberately narrower than a generic kind-prefix exemption.
             if name_is_commit && is_slash_qualified_commit_id(label_lower) {
+                continue;
+            }
+
+            // Reject impossible lengths before reading the 64-bucket profile
+            // or scoring a short name against millions of long activity keys.
+            if name_profile.length_upper_bound(&entry.profile) < threshold {
                 continue;
             }
 

@@ -704,7 +704,7 @@ impl Store {
         g: i64,
     ) -> Result<Vec<Fact>> {
         let mut stmt = self.conn.prepare(
-            "SELECT e, a, v, tx, valid_from, valid_to, op FROM facts \
+            "SELECT e, a, v, tx, valid_from, valid_to, op FROM facts INDEXED BY idx_geav \
              WHERE e = ?1 AND a = ?2 AND g = ?3 \
              ORDER BY tx",
         )?;
