@@ -81,8 +81,11 @@ pub struct BaseRow {
 impl BaseRow {
     fn validate(&self) -> Result<()> {
         let statement = Statement::new(&self.triple, None);
+        // One parse serves both checks (`has_blank_node` would parse again).
         let quad = statement.to_quad()?;
-        if statement.has_blank_node() || Statement::from_quad(&quad).triple != self.triple {
+        let blank = matches!(quad.subject, oxrdf::NamedOrBlankNode::BlankNode(_))
+            || matches!(quad.object, oxrdf::Term::BlankNode(_));
+        if blank || Statement::from_quad(&quad).triple != self.triple {
             return Err(refuse("base row must be canonical and skolemized"));
         }
         let normalized = crate::time::normalize_rfc3339_utc(&self.valid_from);

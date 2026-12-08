@@ -161,23 +161,6 @@ fn github_batch_size_bench() {
             .load_shapes("other", &unrelated_shapes(extra), "2026-12-01T00:00:00Z")
             .unwrap();
     }
-    // A directory of deployed shape sets, already rewritten to the fixture
-    // namespace, each loaded under its own registry name as a server would.
-    if let Ok(dir) = std::env::var("EPISODE_SHAPES_DIR") {
-        let mut files: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "ttl"))
-            .collect();
-        files.sort();
-        for path in files {
-            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            let ttl = std::fs::read_to_string(&path).unwrap();
-            store
-                .load_shapes(&name, &ttl, "2026-12-01T00:00:00Z")
-                .unwrap();
-        }
-    }
     if std::env::var("EPISODE_VECTOR_CORPUS").is_ok_and(|v| v == "1") {
         // One current vector per historical entity, like a deployment that
         // has embedded its corpus.
@@ -189,6 +172,11 @@ fn github_batch_size_bench() {
              WHERE id NOT IN (SELECT entity_id FROM vectors)",
             )
             .unwrap();
+    }
+    if std::env::var("EPISODE_LEXICAL").is_ok_and(|v| v == "1") {
+        // Activate the keyword index, entity documents included, as a
+        // deployment that ran the explicit lexical backfill has.
+        while !store.backfill_lexical_batch(10_000).unwrap().complete {}
     }
     if std::env::var("EPISODE_ANALYZE").is_ok_and(|v| v == "1") {
         store.conn.execute_batch("ANALYZE").unwrap();
@@ -292,6 +280,40 @@ fn github_episode_commits_do_not_grow_with_new_terms() {
         )
         .unwrap();
     assert_eq!(vectors, 1);
+}
+
+#[test]
+fn github_keyword_refresh_commits_do_not_grow_with_touched_entities() {
+    let (_dir, mut store) = embedding_store(400);
+    while !store.backfill_lexical_batch(10_000).unwrap().complete {}
+    commits_for(&mut store, 0, 1);
+    let (single, _) = commits_for(&mut store, 10, 1);
+    let (batch, _) = commits_for(&mut store, 100, 10);
+    // Each touched entity's keyword document was refreshed in its own
+    // autocommit savepoint: one WAL commit per node after the fact commit.
+    assert_eq!(
+        single, batch,
+        "keyword refresh commits grew with the batch: {single} vs {batch}"
+    );
+    assert!(single <= 5, "single delivery made {single} commits");
+    let run = store
+        .lookup(&format!("{NS}github.WFR_109"))
+        .unwrap()
+        .unwrap();
+    let hits = store
+        .keyword_search_hits_in_graphs(
+            "WFR_109",
+            5,
+            None,
+            None,
+            &[store.lookup(GRAPH).unwrap().unwrap()],
+        )
+        .unwrap();
+    assert!(
+        hits.iter().any(|h| h.matched.entity_id == run),
+        "{}",
+        hits.len()
+    );
 }
 
 #[test]

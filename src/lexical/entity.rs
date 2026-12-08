@@ -71,6 +71,34 @@ impl Store {
         )?)
     }
 
+    /// Refresh the current keyword documents of every entity a committed
+    /// write touched, under ONE savepoint. Outside a transaction each
+    /// per-entity savepoint was its own durable commit (a WAL sync) and its
+    /// own FTS5 segment, so an episode paid one commit per touched node and
+    /// fed the segment merger in proportion. A failure rolls back the whole
+    /// batch; the insertion triggers have already cleared each touched
+    /// document, so the store is left exactly as an unrefreshed write leaves it.
+    pub(crate) fn refresh_entities_lexical_in_graph(
+        &self,
+        entities: &[i64],
+        graph: i64,
+    ) -> Result<()> {
+        if entities.is_empty() {
+            return Ok(());
+        }
+        self.conn.execute_batch("SAVEPOINT entity_lexical_batch")?;
+        let outcome = entities.iter().try_for_each(|&entity| {
+            self.refresh_entity_lexical_in_graph(entity, graph, false)
+                .map(drop)
+        });
+        if outcome.is_err() {
+            crate::store::release::rollback_release(&self.conn, "entity_lexical_batch")?;
+        } else {
+            crate::store::release::release(&self.conn, "entity_lexical_batch")?;
+        }
+        outcome
+    }
+
     pub(crate) fn refresh_entity_lexical_in_graph(
         &self,
         entity: i64,

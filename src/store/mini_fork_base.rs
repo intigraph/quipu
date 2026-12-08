@@ -37,36 +37,14 @@ pub fn member_journal_with_budget(
             .committed_graph_id(graph)?
             .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::HomeMemberAbsent))?
     };
-    if store.fact_count_as_of(g, cut)? > base_row_budget {
-        return Err(invalid(crate::mini_quipu_refusal::InputCause::BaseRowBound));
-    }
-    let as_of = crate::store::AsOf {
-        tx: Some(cut),
-        valid_at: None,
-    };
     let mut rows = Vec::new();
-    for fact in store.facts_as_of_in_graph(&as_of, g)? {
-        if fact.valid_to.is_some() {
-            let closed_after = store
-                .conn
-                .prepare(
-                    "SELECT 1 FROM facts WHERE g=?1 AND e=?2 AND a=?3 AND v=?4 AND tx=?5 \
-                     AND valid_from=?6 AND retracted_tx>?7 LIMIT 1",
-                )?
-                .exists(rusqlite::params![
-                    g,
-                    fact.entity,
-                    fact.attribute,
-                    fact.value.to_bytes(),
-                    fact.tx,
-                    fact.valid_from,
-                    cut
-                ])?;
-            if !closed_after {
-                return Err(invalid(
-                    crate::mini_quipu_refusal::InputCause::BoundedIntervals,
-                ));
-            }
+    for (fact, retracted_tx) in visible_member_facts(store, g, cut, base_row_budget)? {
+        // A bounded interval is admitted only when it was still open at the
+        // cut and closed later: that close is this very row's retraction.
+        if fact.valid_to.is_some() && retracted_tx.is_none() {
+            return Err(invalid(
+                crate::mini_quipu_refusal::InputCause::BoundedIntervals,
+            ));
         }
         rows.push(BaseRow {
             triple: crate::changeset_store::fact_statement(store, &fact, None)?.triple,
@@ -89,6 +67,90 @@ pub fn member_journal_with_budget(
     )
 }
 
+/// Member journals already built during one materialization, reused by its
+/// later steps instead of reading the home rows again. A journal is a pure
+/// function of the home lineage, epoch, cut, graph and budget (history at or
+/// before a cut is immutable), so a hit returns exactly what a rebuild would.
+/// Preflight fills it; `record` reuses it when its cut has not moved; `fill`
+/// copies from it.
+#[derive(Default)]
+pub(crate) struct JournalCache {
+    key: std::cell::RefCell<Option<(String, String, i64, usize)>>,
+    journals: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<BaseJournal>>>,
+}
+
+impl JournalCache {
+    /// The journal of `graph` at `cut`, built once per key.
+    pub(crate) fn journal(
+        &self,
+        store: &Store,
+        cut: i64,
+        graph: &str,
+        base_row_budget: usize,
+    ) -> Result<std::rc::Rc<BaseJournal>> {
+        let key = (store.store_id()?, store.log_epoch()?, cut, base_row_budget);
+        if self.key.borrow().as_ref() != Some(&key) {
+            self.journals.borrow_mut().clear();
+            *self.key.borrow_mut() = Some(key);
+        }
+        if let Some(journal) = self.journals.borrow().get(graph) {
+            return Ok(journal.clone());
+        }
+        let journal = std::rc::Rc::new(member_journal_with_budget(
+            store,
+            cut,
+            graph,
+            base_row_budget,
+        )?);
+        self.journals
+            .borrow_mut()
+            .insert(graph.to_owned(), journal.clone());
+        Ok(journal)
+    }
+}
+
+/// The asserted rows of graph `g` visible at `cut` with their retraction tx:
+/// exactly [`Store::facts_as_of_in_graph`] at a tx cut (same predicate, same
+/// order, same `(e, a, value)` dedup keeping the first row), read in ONE pass.
+/// It refuses as soon as more than `budget` rows are visible, the bound that
+/// [`Store::fact_count_as_of`] used to check in a separate pass over the same
+/// history. On a large home that history walk is the dominant cost.
+fn visible_member_facts(
+    store: &Store,
+    g: i64,
+    cut: i64,
+    budget: usize,
+) -> Result<Vec<(crate::Fact, Option<i64>)>> {
+    let mut stmt = store.conn.prepare(
+        "SELECT e, a, v, tx, valid_from, valid_to, retracted_tx FROM facts \
+         WHERE op = 1 AND g = ?1 AND tx <= ?2 \
+         AND (retracted_tx IS NULL OR retracted_tx > ?2) ORDER BY e, a",
+    )?;
+    let mut rows = stmt.query(rusqlite::params![g, cut])?;
+    let (mut visible, mut seen, mut facts) = (0usize, std::collections::HashSet::new(), Vec::new());
+    while let Some(row) = rows.next()? {
+        visible += 1;
+        if visible > budget {
+            return Err(invalid(crate::mini_quipu_refusal::InputCause::BaseRowBound));
+        }
+        let value = crate::types::Value::from_bytes(&row.get::<_, Vec<u8>>(2)?)?;
+        let (e, a): (i64, i64) = (row.get(0)?, row.get(1)?);
+        if seen.insert((e, a, value.term_key())) {
+            let fact = crate::Fact {
+                entity: e,
+                attribute: a,
+                value,
+                tx: row.get(3)?,
+                valid_from: row.get(4)?,
+                valid_to: row.get(5)?,
+                op: crate::types::Op::Assert,
+            };
+            facts.push((fact, row.get::<_, Option<i64>>(6)?));
+        }
+    }
+    Ok(facts)
+}
+
 pub(super) fn shapes_hash(store: &Store, cut: i64) -> Result<String> {
     let shapes = store
         .get_combined_shapes_as_of(&crate::store::AsOf {
@@ -102,9 +164,10 @@ pub(super) fn shapes_hash(store: &Store, cut: i64) -> Result<String> {
 /// The local-sync `base_slice_hash` construction over a set of journals:
 /// each canonical N-Quad line paired with its valid interval, sorted, then
 /// JSON-encoded and hashed. For one journal this equals its `slice_hash`.
-pub fn base_digest(journals: &[BaseJournal]) -> Result<String> {
+pub fn base_digest<J: std::borrow::Borrow<BaseJournal>>(journals: &[J]) -> Result<String> {
     let mut lines = Vec::new();
     for journal in journals {
+        let journal = journal.borrow();
         let graph = (journal.graph() != "ROOT").then(|| journal.graph().to_owned());
         for row in journal.rows() {
             lines.push((

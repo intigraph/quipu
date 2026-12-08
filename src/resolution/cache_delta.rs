@@ -87,21 +87,26 @@ pub(super) fn catch_up(
         .iter()
         .map(|e| store.canonical_id(*e))
         .collect::<Result<_>>()?;
-    Ok(Some(rebuild(store, index, &affected, &labels)?))
+    Ok(Some(rebuild(store, index.clone(), &affected, &labels)?))
 }
 
 /// `index` with every entry of `affected` replaced by its current label rows,
 /// including rows of other aliases of the same identity.
 ///
+/// Takes the snapshot by value: when the caller holds the only reference (the
+/// commit hook, which has taken it out of the shared cache) the entries are
+/// patched in place. Borrowing it forced `Arc::make_mut` to copy every label
+/// entry on every committed write, which made label-cache upkeep grow with the
+/// store instead of with the delivery.
+///
 /// # Errors
 /// Propagates store and decode failures.
 pub(super) fn rebuild(
     store: &Store,
-    index: &Arc<LabelIndex>,
+    mut index: Arc<LabelIndex>,
     affected: &HashSet<i64>,
     labels: &[i64],
 ) -> Result<Arc<LabelIndex>> {
-    let mut index = index.clone();
     if affected.is_empty() {
         return Ok(index);
     }
@@ -138,9 +143,17 @@ pub(super) fn rebuild(
     let mut stmt = store.conn.prepare(&sql)?;
     let mut rows = stmt.query([])?;
     let entries = Arc::make_mut(&mut index);
-    entries
-        .entries
-        .retain(|entry| !affected.contains(&entry.entity_id));
+    // Exact range pre-check before hashing: a delivery's affected identities
+    // are usually freshly minted, above every resident entry, so almost every
+    // entry is kept on two integer comparisons. Hashing each of ~300k entries
+    // was most of the remaining per-write upkeep.
+    let (low, high) = (
+        affected.iter().copied().min().unwrap_or(i64::MAX),
+        affected.iter().copied().max().unwrap_or(i64::MIN),
+    );
+    entries.entries.retain(|entry| {
+        !(low..=high).contains(&entry.entity_id) || !affected.contains(&entry.entity_id)
+    });
     while let Some(row) = rows.next()? {
         let bytes: Vec<u8> = row.get(1)?;
         if let Ok(crate::types::Value::Str(label)) = crate::types::Value::from_bytes(&bytes) {

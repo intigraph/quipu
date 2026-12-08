@@ -155,3 +155,50 @@ Run the focused test with:
 ```sh
 just test --locked --test cli_mini --no-default-features --features shacl,onnx,server materialized_mini_main_supports_private_orchestrator_surface
 ```
+
+## Diagnose an unproved materialization rollback
+
+If `register` or `materialize` fails after the home reserves the mini's term
+space, the CLI exits **75** with code `cleanup-unknown` and `writes: UNKNOWN`.
+The home could not prove that the rollback completed. The JSON `error` object
+then carries the underlying failure as `cause`:
+
+```json
+{"code": "cleanup-unknown", "writes": "UNKNOWN",
+ "cause": {"stage": "fill", "kind": "sqlite:DiskFull",
+           "message": "sqlite error: database or disk is full"}}
+```
+
+- `stage` is the materialization step that failed: `open`, `record`, `fill`,
+  or `complete`.
+- `kind` is a stable error class. A native mini refusal reads as
+  `mini-quipu-refusal:<code>`. A SQLite failure reads as `sqlite:<result code>`.
+- `message` is the underlying diagnostic, with absolute paths replaced by
+  `<path>`, capped at 512 bytes.
+
+Fix the cause, run `quipu mini list` to confirm whether a registration
+remains, then retry under the same name.
+
+## What a fork costs
+
+`register` and `materialize` copy only the rows of each member that are
+visible at the cut. They still read each member's whole history once, to
+check visibility and the budget. They also write the visible rows, plus the
+store's secondary indexes, to a new file. Fork time therefore scales with:
+
+- The history rows of the members on the home. Every history row of a member
+  is inspected once, and reads from a large home file are mostly random I/O.
+- The size of the new file. Each fact's value is repeated in several indexes,
+  so a mini of a few million rows can be several gigabytes. The indexes are
+  built once after the copy, never row by row.
+
+On one measured home with about 10 million history rows across four members
+and 4.9 million visible rows, a fork took six to fifteen minutes on a shared
+disk. About 150 seconds went to the home history read and about 180 seconds
+to writing, indexing and committing a 6.3 GB file. A fork of large members is
+I/O-bound. Fork from a quiet home disk, and keep fork-heavy workflows on
+smaller graph sets.
+
+The same claim can be visible in two members, for example an item that is
+still in a project graph and in its archive. A materialization carries it in
+both members.
