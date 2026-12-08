@@ -123,6 +123,7 @@ mod fluent_persistence_tests;
 pub mod forks;
 mod forks_merge;
 mod freeze;
+mod freeze_copy;
 mod freeze_io;
 mod gate;
 mod graph_events;
