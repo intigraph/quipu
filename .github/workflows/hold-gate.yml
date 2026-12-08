@@ -10,10 +10,11 @@ name: Hold gate
 # so a stale or re-run job still reports the label state at the time it runs.
 #
 # merge_group: the queue builds a temporary branch
-# gh-readonly-queue/<base>/pr-<N>-<sha>. The job resolves PR N from that ref,
-# plus every "(#M)" PR named by the commits the group adds over its base (a
-# batched group carries the entries ahead of N), and fails the group if any of
-# them is held.
+# gh-readonly-queue/<base>/pr-<N>-<sha>. The job reads the base branch's merge
+# queue, finds the entry whose head commit is this group's head (it must be PR
+# N), and checks that entry plus every entry ahead of it (a batched group
+# carries them). Commit subjects are never trusted to name the members. Any
+# incomplete or inconsistent answer fails the group.
 #
 # Limit: a hold added after the group's run has already finished does not
 # dequeue it. Remove the PR from the queue (or disarm auto-merge) as well.
@@ -56,7 +57,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           QUEUE_REF: ${{ github.event.merge_group.head_ref }}
-          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
           QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
@@ -70,16 +71,50 @@ jobs:
                 echo "::error::Cannot resolve the PR from merge-group ref '$QUEUE_REF'."
                 exit 1
               fi
-              # The API call must succeed on its own: a failed compare would
-              # otherwise leave only ref_pr in scope and miss a held entry ahead.
-              if ! subjects="$(gh api "repos/$REPO/compare/$QUEUE_BASE...$QUEUE_HEAD" \
-                --jq '.commits[].commit.message | split("\n")[0]')"; then
-                echo "::error::Cannot list the merge group's commits ($QUEUE_BASE...$QUEUE_HEAD)."
+              # Membership comes from the queue itself, never from commit
+              # subjects: a merge commit or a customised squash subject need
+              # not name its PR. The group built for an entry contains every
+              # entry ahead of it, so find this group's entry by its head
+              # commit and take every entry at or ahead of its position. Any
+              # gap in that answer fails the group.
+              base_branch="${QUEUE_BASE_REF#refs/heads/}"
+              if ! entries="$(gh api graphql \
+                -F owner="${REPO%%/*}" -F name="${REPO#*/}" -f branch="$base_branch" \
+                -f query='query($owner: String!, $name: String!, $branch: String!) {
+                  repository(owner: $owner, name: $name) {
+                    mergeQueue(branch: $branch) {
+                      entries(first: 100) {
+                        totalCount
+                        nodes { position headCommit { oid } pullRequest { number } }
+                      }
+                    }
+                  }
+                }' \
+                --jq '.data.repository.mergeQueue.entries
+                  | "total \(.totalCount)",
+                    (.nodes[] | "\(.position) \(.headCommit.oid) \(.pullRequest.number)")')"; then
+                echo "::error::Cannot read the merge queue for '$base_branch'."
                 exit 1
               fi
-              # `|| true` covers only grep finding no "(#N)" subject.
-              ahead="$(printf '%s\n' "$subjects" | grep -o '(#[0-9][0-9]*)$' | tr -dc '0-9\n' || true)"
-              prs="$(printf '%s\n%s\n' "$ref_pr" "$ahead" | grep -E '^[0-9]+$' | sort -un)" ;;
+              total="$(printf '%s\n' "$entries" | sed -n 's/^total //p')"
+              rows="$(printf '%s\n' "$entries" | grep -v '^total ' || true)"
+              if ! printf '%s\n' "$total" | grep -Eqx '[0-9]+' \
+                || [ "$total" -gt 100 ] \
+                || [ "$(printf '%s\n' "$rows" | grep -Ecx '[0-9]+ [0-9a-f]{40} [0-9]+')" -ne "$total" ]; then
+                echo "::error::The merge queue for '$base_branch' answered incompletely; refusing to guess its members."
+                exit 1
+              fi
+              mine="$(printf '%s\n' "$rows" | awk -v head="$QUEUE_HEAD" '$2 == head')"
+              if [ "$(printf '%s\n' "$mine" | grep -c .)" -ne 1 ]; then
+                echo "::error::No single queue entry has head $QUEUE_HEAD; the group is stale or unknown."
+                exit 1
+              fi
+              read -r position _ entry_pr <<<"$mine"
+              if [ "$entry_pr" != "$ref_pr" ]; then
+                echo "::error::Queue entry for $QUEUE_HEAD is #$entry_pr, but the ref names #$ref_pr."
+                exit 1
+              fi
+              prs="$(printf '%s\n' "$rows" | awk -v p="$position" '$1 <= p {print $3}' | sort -un)" ;;
             *)
               echo "::error::Unexpected event '$EVENT'."
               exit 1 ;;
