@@ -56,16 +56,6 @@ fn ensure_deep_freeze_supported() -> Result<()> {
     ))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn seal_archive(src: &Path, dst: &Path, space: i64) -> Result<super::respace::RespaceReport> {
-    super::respace::seal_file(src, dst, space)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn seal_archive(_src: &Path, _dst: &Path, _space: i64) -> Result<super::respace::RespaceReport> {
-    unreachable!("ensure_deep_freeze_supported refuses wasm32 before archive construction")
-}
-
 /// What a freeze did, for the caller and the CLI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreezeReport {
@@ -188,21 +178,9 @@ impl Store {
             timestamp,
         );
         let sealed = exported.and_then(|exported| {
-            seal_archive(Path::new(&build_path), Path::new(&final_path), space).map(|_| exported)
+            super::freeze_io::seal_build(&build_path, &final_path, space).map(|()| exported)
         });
-        for suffix in [
-            "",
-            "-wal",
-            "-shm",
-            "-journal",
-            ".writer-lease",
-            ".ownership.json",
-        ] {
-            let p = format!("{build_path}{suffix}");
-            if Path::new(&p).exists() {
-                let _ = std::fs::remove_file(&p);
-            }
-        }
+        super::freeze_io::remove_build(&build_path);
         let (facts, transactions, carry) = sealed?;
         super::freeze_io::verify_history_pack(&final_path, graph_iri, &content_hash)?;
 
@@ -224,7 +202,7 @@ impl Store {
             };
             self.set_graph_label(graph_iri, &label, timestamp, actor)?;
             self.write_lifecycle_facts(g, timestamp, actor, &content_hash)?;
-            let removed = self.delete_frozen_rows(g)?;
+            let removed = super::freeze_delete::delete_frozen_rows(&self.conn, g)?;
             // The graph still reads the same (from the pack), so a following
             // replica needs no record. But the change feed no longer serves
             // these rows, so a replay from an older cursor would silently
@@ -450,21 +428,6 @@ impl Store {
         Err(Error::Store(format!(
             "freeze: no free alias for '{graph_iri}'"
         )))
-    }
-
-    /// Delete the frozen graph's local rows. A production-size graph is
-    /// millions of rows across every `facts` index, so the main page cache is
-    /// raised for exactly this statement and restored afterwards.
-    fn delete_frozen_rows(&self, g: i64) -> Result<usize> {
-        let cache: i64 = self
-            .conn
-            .query_row("PRAGMA main.cache_size", [], |r| r.get(0))?;
-        self.conn
-            .execute_batch("PRAGMA main.cache_size = -1048576")?;
-        let removed = super::freeze_delete::delete_graph_rows(&self.conn, g);
-        self.conn
-            .execute_batch(&format!("PRAGMA main.cache_size = {cache}"))?;
-        Ok(removed?)
     }
 
     /// The lifecycle facts a freeze writes into the meta-graph — the durable,

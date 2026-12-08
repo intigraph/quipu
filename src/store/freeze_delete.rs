@@ -151,6 +151,17 @@ fn recognise_projection(name: &str, sql: &str) -> Option<Upkeep> {
     })
 }
 
+/// Delete the frozen graph's local rows. A production-size graph is millions
+/// of rows across every `facts` index, so the main page cache is raised for
+/// exactly this step and restored afterwards.
+pub(crate) fn delete_frozen_rows(conn: &Connection, g: i64) -> Result<usize> {
+    let cache: i64 = conn.query_row("PRAGMA main.cache_size", [], |r| r.get(0))?;
+    conn.execute_batch("PRAGMA main.cache_size = -1048576")?;
+    let removed = delete_graph_rows(conn, g);
+    conn.execute_batch(&format!("PRAGMA main.cache_size = {cache}"))?;
+    removed
+}
+
 /// Delete every `main.facts` row of graph `g`, returning how many.
 ///
 /// Must run inside the caller's savepoint: it drops and recreates triggers.

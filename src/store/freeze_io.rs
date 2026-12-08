@@ -257,6 +257,36 @@ pub(crate) fn export_graph_history(
     Ok((fact_count, tx_count, carry))
 }
 
+/// Seal the scratch build file into the pack at `final_path`; see
+/// `respace::seal_file`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn seal_build(build_path: &str, final_path: &str, space: i64) -> Result<()> {
+    super::respace::seal_file(Path::new(build_path), Path::new(final_path), space).map(|_| ())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn seal_build(_build_path: &str, _final_path: &str, _space: i64) -> Result<()> {
+    unreachable!("ensure_deep_freeze_supported refuses wasm32 before archive construction")
+}
+
+/// Remove the scratch build file and every sidecar opening it left, whether
+/// or not the export and seal succeeded.
+pub(crate) fn remove_build(build_path: &str) {
+    for suffix in [
+        "",
+        "-wal",
+        "-shm",
+        "-journal",
+        ".writer-lease",
+        ".ownership.json",
+    ] {
+        let p = format!("{build_path}{suffix}");
+        if Path::new(&p).exists() {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+}
+
 /// What a freeze did about entity embeddings.
 #[derive(Debug, Clone, Default)]
 pub struct VectorCarry {
