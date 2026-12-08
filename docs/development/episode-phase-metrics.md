@@ -288,6 +288,84 @@ deferred staleness recheck (`embedding_recheck`) uses the same loader and
 gets the same reduction. The repeated claim rows themselves still grow
 by one per delivery. Inference was already outside the writer lock.
 
+## Index maintenance per delivery
+
+`index_maintenance` covers three post-commit scopes: the keyword (FTS5)
+entity-document refresh, resolution label-snapshot maintenance and read-model
+maintenance. Timers placed in each scope during an `EPISODE_LEXICAL=1` run
+attributed the cost as follows.
+
+- **Keyword documents.** Each touched entity's document was refreshed in
+  its own savepoint outside a transaction. Every node in an episode therefore
+  cost one durable WAL commit and one new FTS5 segment for the merger to fold.
+  This took 80 ms per single-delivery episode and 160–210 ms at batch 10.
+  Each `RELEASE` of those savepoints is charged to `commit`, not
+  `index_maintenance`, so the phase histogram showed only part of this cost.
+- **Label snapshot.** The delta rebuild borrowed the resident snapshot, so
+  `Arc::make_mut` copied every label entry on every write. It then hashed each
+  entry to find the affected ones. This took 5–30 ms per write at about 270,000
+  labels and grows linearly with the store's label count.
+- **Read model.** It was not resident for the written graph on this path and
+  cost nothing.
+
+All touched entities are now refreshed under one savepoint, so an episode makes
+one keyword-refresh commit regardless of node count. The commit hook passes the
+snapshot it owns to the rebuild, so entries are patched in place. An exact id
+range check rejects almost every entry before any hash lookup, because a
+delivery's affected identities are usually freshly minted. Rows written, entry
+order and fallback rules are unchanged.
+
+Run with:
+
+```sh
+EPISODE_LEXICAL=1 just test --release --no-default-features --features shacl --lib github_batch_size_bench -- --ignored --nocapture
+```
+
+`EPISODE_LEXICAL=1` runs the explicit keyword backfill before measuring,
+activating entity documents. The table below is from the same host on
+300,000 facts, release build. It reports medians of 10 warm episodes from
+matched runs, with the earlier behavior restored for the "before" runs.
+
+| keyword index | batch | `index_maintenance` before | after | `commit` before | after | writer before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| on | 1 | 10.2 ms | 3.0 ms | 60.8 ms | 15.6 ms | 135 ms | 53 ms |
+| on | 2 | 15.2 ms | 3.2 ms | 101.5 ms | 12.1 ms | 210 ms | 66 ms |
+| on | 5 | 21.2 ms | 4.9 ms | 690.9 ms | 19.7 ms | 885 ms | 92 ms |
+| on | 10 | 19.3 ms | 5.4 ms | 374.2 ms | 26.9 ms | 616 ms | 125 ms |
+| off | 1 | 10.0 ms | 2.6 ms | 6.3 ms | 7.7 ms | 32 ms | 38 ms |
+| off | 2 | 9.2 ms | 2.7 ms | 8.5 ms | 10.5 ms | 36 ms | 53 ms |
+| off | 5 | 11.8 ms | 2.6 ms | 10.0 ms | 8.3 ms | 53 ms | 47 ms |
+| off | 10 | 9.6 ms | 2.5 ms | 10.7 ms | 11.2 ms | 52 ms | 62 ms |
+
+`index_maintenance` falls by 71–79% at every batch size with the keyword
+index active, and by 72–79% without it. The writer-time saving with the
+keyword index active comes mostly from the removed per-entity commits. With the
+keyword index off, the remaining writer differences are within this host's
+run-to-run noise: the label-snapshot saving is a few milliseconds there.
+
+`incremental_index_maintenance_matches_a_fresh_build` writes the same
+GitHub-shaped corpus to two stores. The corpus mixes batches of 1–10, a reused
+workflow run and a redescription of existing subjects. One store maintains its
+keyword documents and label snapshot incrementally. The other activates both
+only after the writes. The test compares every fact row and its history fields,
+terms, keyword index rows, the entity-document map, keyword search results and
+the resident label snapshot. Only wall-clock literals are masked. The test also
+passes with the previous per-entity refresh, which shows the two paths leave
+identical state.
+`github_keyword_refresh_commits_do_not_grow_with_touched_entities` fails if a
+ten-delivery episode makes more commits than a single delivery with the
+keyword index active. Under the previous code it measured 6 commits against 24.
+
+This fixture does not reproduce the deployed 0.48 s. Its phase was 10–21 ms
+before the change. The deployed store's keyword-index state, label count, FTS
+segment history, storage sync latency and read-model residency were not
+available to this probe. The label-snapshot copy grows with label count, and
+the per-entity commits scale with sync latency and FTS merge work, so both
+should cost more there. Whether they account for the deployed figure needs the
+live phase histogram after deployment. Watch `commit` alongside
+`index_maintenance`, because the removed keyword commits were charged to
+`commit`.
+
 ## SHACL validation with the deployed shape sets
 
 The lab fixture loaded synthetic shapes and kept `shacl_validation` at a few
