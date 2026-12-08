@@ -1795,7 +1795,10 @@ belong to that shard's thread, including completed phases from a failed or
 timed-out shard. A phase that did not finish before the coverage snapshot, or
 was not executed, is `null`; zero means it completed in less than one millisecond.
 Semantic time includes graph membership and the SQLite phases, so these values
-must not be added together. The shared query embedding happens before fan-out
+must not be added together. Graph membership is checked per ranked candidate
+while the vector walk advances, and only a walk that keeps missing materializes
+every current subject of the selected graph; its duration sums both kinds of
+work, rounded down to whole milliseconds. The shared query embedding happens before fan-out
 and is not included in shard timings. Requests without `explain` omit this field.
 
 Within each shard, existing keyword, semantic and hybrid ranking applies.
