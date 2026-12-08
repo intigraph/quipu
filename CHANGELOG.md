@@ -58,6 +58,9 @@ are generated from the versioned release records.
 - *(search)* Score only graph members' vectors in scoped semantic search (#1548)([3c6c126](https://github.com/scbrown/quipu/commit/3c6c1260022540ccff52973f284e9729d4eb6cd3))
 - *(episode)* Reuse the label cache in read snapshots and look up run descriptions by transaction (#1549)([0bacd81](https://github.com/scbrown/quipu/commit/0bacd811e42414291d34126e0ac72fd003d05fb9))
 - *(search)* Probe graph membership per candidate and bound the broad keyword ranking tail (#1547)([c64992c](https://github.com/scbrown/quipu/commit/c64992caeaca95b5fa609a25e8db021c9786f430))
+- *(search)* Opt-in compact current-vector mirror for semantic scans (default off) (#1551)([396da18](https://github.com/scbrown/quipu/commit/396da18984df5e7ae2fa3ef505d6b464a6a33ede))
+- *(sparql)* Count each graph at most once per query for filter affordability (#1553)([b0bc191](https://github.com/scbrown/quipu/commit/b0bc1915a7e7eaabdfc82251f06a632a6688bb24))
+- *(search)* Skip member reads for scopes that own most vectors (#1556)([1e5a720](https://github.com/scbrown/quipu/commit/1e5a7203a48cc7ae57a9e21a6d9f9909013b29e3))
 
 ### Wip
 
