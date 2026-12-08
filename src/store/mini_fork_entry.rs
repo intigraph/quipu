@@ -5,6 +5,7 @@ pub(super) fn prepare_entry(
     store: &Store,
     plan: &Plan<'_>,
     request: &MiniForkRequest,
+    cache: &JournalCache,
 ) -> Result<MiniForkEntry> {
     let home = store.store_id()?;
     if is_mini_quipu(store)?
@@ -47,13 +48,13 @@ pub(super) fn prepare_entry(
     // the fork. Cross-owner reference admission remains with its existing seam.
     for reference in &plan.references {
         if reference.owner_store_id == home {
-            member_journal_with_budget(store, cut, &reference.iri, request.base_row_budget)?;
+            cache.journal(store, cut, &reference.iri, request.base_row_budget)?;
         }
     }
     let journals = plan
         .writable
         .iter()
-        .map(|graph| member_journal_with_budget(store, cut, graph, request.base_row_budget))
+        .map(|graph| cache.journal(store, cut, graph, request.base_row_budget))
         .collect::<Result<Vec<_>>>()?;
     let entry = MiniForkEntry {
         name: request.name.clone(),

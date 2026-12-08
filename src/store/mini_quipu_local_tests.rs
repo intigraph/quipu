@@ -411,6 +411,69 @@ fn two_graph_mini(dir: &std::path::Path) -> (Home, MiniQuipu, PathBuf) {
     (home, mq, path)
 }
 
+/// The mini log key omits the graph, so one materializing tx cannot carry
+/// the same claim in two members. A triple visible in both writable members
+/// at the cut must still materialize, prove the digest, and keep the file's
+/// `facts` indexes exactly as a fresh store defines them.
+#[test]
+fn the_same_triple_in_two_members_materializes_and_keeps_the_schema() {
+    let home = home();
+    {
+        let mut writer = home.owner.owner.writer.owned().unwrap();
+        for graph in [DATA, PROV] {
+            let g = writer.committed_graph_id(graph).unwrap().unwrap();
+            let d = datum(&writer, "urn:shared", Value::Str("same".into()));
+            writer
+                .ownership_operation(|s| {
+                    s.transact_graph_batches_tx(&[(g, vec![d])], LATER, None, None)
+                })
+                .unwrap();
+        }
+    }
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let path = dir.path().join("shared.db");
+    let mq = home
+        .owner
+        .materialize_mini_quipu(&spec(&[(DATA, Writable), (PROV, Writable)]), &path)
+        .unwrap();
+    for graph in [DATA, PROV] {
+        assert!(
+            values(mq.store(), graph)
+                .iter()
+                .any(|(triple, _)| triple.contains("urn:shared")),
+            "{graph} lost the shared triple"
+        );
+    }
+    let indexes = |store: &Store| -> Vec<(String, String)> {
+        store
+            .conn
+            .prepare(
+                "SELECT name, sql FROM sqlite_master WHERE type = 'index' \
+                 AND tbl_name = 'facts' ORDER BY name",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                ))
+            })
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(
+        indexes(mq.store()),
+        indexes(&Store::open_in_memory().unwrap())
+    );
+    let cache: i64 = mq
+        .store()
+        .conn
+        .query_row("PRAGMA cache_size", [], |r| r.get(0))
+        .unwrap();
+    assert_ne!(cache, -262_144, "the bulk-copy page cache was not restored");
+}
+
 fn parts(mq: &MiniQuipu) -> Vec<(&'static str, Vec<Datum>)> {
     vec![
         (

@@ -89,6 +89,48 @@ pub fn member_journal_with_budget(
     )
 }
 
+/// Member journals already built during one materialization, reused by its
+/// later steps instead of reading the home rows again. A journal is a pure
+/// function of the home lineage, epoch, cut, graph and budget (history at or
+/// before a cut is immutable), so a hit returns exactly what a rebuild would.
+/// Preflight fills it; `record` reuses it when its cut has not moved; `fill`
+/// copies from it.
+#[derive(Default)]
+pub(crate) struct JournalCache {
+    key: std::cell::RefCell<Option<(String, String, i64, usize)>>,
+    journals: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<BaseJournal>>>,
+}
+
+impl JournalCache {
+    /// The journal of `graph` at `cut`, built once per key.
+    pub(crate) fn journal(
+        &self,
+        store: &Store,
+        cut: i64,
+        graph: &str,
+        base_row_budget: usize,
+    ) -> Result<std::rc::Rc<BaseJournal>> {
+        let key = (store.store_id()?, store.log_epoch()?, cut, base_row_budget);
+        if self.key.borrow().as_ref() != Some(&key) {
+            self.journals.borrow_mut().clear();
+            *self.key.borrow_mut() = Some(key);
+        }
+        if let Some(journal) = self.journals.borrow().get(graph) {
+            return Ok(journal.clone());
+        }
+        let journal = std::rc::Rc::new(member_journal_with_budget(
+            store,
+            cut,
+            graph,
+            base_row_budget,
+        )?);
+        self.journals
+            .borrow_mut()
+            .insert(graph.to_owned(), journal.clone());
+        Ok(journal)
+    }
+}
+
 pub(super) fn shapes_hash(store: &Store, cut: i64) -> Result<String> {
     let shapes = store
         .get_combined_shapes_as_of(&crate::store::AsOf {
@@ -102,9 +144,10 @@ pub(super) fn shapes_hash(store: &Store, cut: i64) -> Result<String> {
 /// The local-sync `base_slice_hash` construction over a set of journals:
 /// each canonical N-Quad line paired with its valid interval, sorted, then
 /// JSON-encoded and hashed. For one journal this equals its `slice_hash`.
-pub fn base_digest(journals: &[BaseJournal]) -> Result<String> {
+pub fn base_digest<J: std::borrow::Borrow<BaseJournal>>(journals: &[J]) -> Result<String> {
     let mut lines = Vec::new();
     for journal in journals {
+        let journal = journal.borrow();
         let graph = (journal.graph() != "ROOT").then(|| journal.graph().to_owned());
         for row in journal.rows() {
             lines.push((
