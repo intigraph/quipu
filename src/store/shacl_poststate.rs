@@ -23,6 +23,7 @@ pub(super) const CONTEXT_NODE_BUDGET: usize = 1024;
 /// lower it again once context loading is filtered by predicate.
 pub(super) const CONTEXT_FACT_BUDGET: u32 = 500_000;
 
+#[cfg(feature = "shacl")]
 fn fact_budget_exceeded() -> Error {
     Error::CannotVerify(format!(
         "post-state SHACL context exceeds {CONTEXT_FACT_BUDGET} facts"
