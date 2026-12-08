@@ -187,7 +187,14 @@ impl Store {
         let sealed = exported.and_then(|exported| {
             seal_archive(Path::new(&build_path), Path::new(&final_path), space).map(|_| exported)
         });
-        for suffix in ["", "-wal", "-shm"] {
+        for suffix in [
+            "",
+            "-wal",
+            "-shm",
+            "-journal",
+            ".writer-lease",
+            ".ownership.json",
+        ] {
             let p = format!("{build_path}{suffix}");
             if Path::new(&p).exists() {
                 let _ = std::fs::remove_file(&p);

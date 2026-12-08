@@ -4,10 +4,10 @@
 //! order and the terms they intern are exactly what a row-at-a-time copy
 //! writes; only the write cost changes:
 //!
-//! - **Batched commits.** The build file is scratch — `respace` copies it with
-//!   `VACUUM INTO` into the durable pack and the build file is deleted — so it
-//!   runs `synchronous=OFF` and commits every [`COPY_BATCH`] rows instead of
-//!   once (with an fsync) per row.
+//! - **Batched commits.** The build file is scratch — the seal step copies it
+//!   with `VACUUM INTO` into the durable pack and the build file is deleted —
+//!   so the bulk phase runs `synchronous=OFF` with no journal and commits every
+//!   [`COPY_BATCH`] rows instead of once (with an fsync) per row.
 //! - **Memoized term mapping.** Each distinct source term is resolved and
 //!   interned once, in first-seen order, so pack term ids are unchanged.
 //! - **Deferred index build.** The pack's secondary `facts` indexes are
@@ -75,16 +75,32 @@ impl<'a> Batch<'a> {
 /// Copy graph `g`'s transactions (writing and retracting) and every fact row,
 /// retracted included, from `store` into graph `out_g` of the build file.
 ///
+/// Runs on its own connection to the scratch file at `build_path`, which the
+/// caller must not hold open: only an exclusive connection may drop the
+/// journal, and a WAL would write every page of the copy and of each rebuilt
+/// index twice (log, then checkpoint). Nothing here relies on rollback — an
+/// error abandons the scratch file — and the next `Store::open` of the build
+/// file restores WAL before any other write.
+///
 /// Returns `(facts, transactions)`. On error the build file is left mid-copy;
 /// the caller never treats an `Err` here as a pack.
 pub(crate) fn copy_history(
     store: &Store,
-    out: &Store,
+    build_path: &str,
     g: i64,
     out_g: i64,
 ) -> Result<(usize, usize)> {
-    let out_conn = &out.conn;
-    out_conn.execute_batch("PRAGMA synchronous=OFF; PRAGMA cache_size=-1048576")?;
+    let out = Connection::open(build_path)?;
+    let out_conn = &out;
+    let mode: String = out_conn.query_row("PRAGMA journal_mode=OFF", [], |r| r.get(0))?;
+    if !mode.eq_ignore_ascii_case("off") {
+        return Err(Error::Store(format!(
+            "freeze: the archive build file {build_path:?} is held open elsewhere \
+             (journal mode stayed {mode})"
+        )));
+    }
+    out_conn
+        .execute_batch("PRAGMA synchronous=OFF; PRAGMA cache_size=-1048576; PRAGMA threads=4")?;
     let indexes = drop_fact_indexes(out_conn)?;
 
     let mut batch = Batch::begin(out_conn)?;

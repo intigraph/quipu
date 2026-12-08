@@ -159,7 +159,9 @@ pub(crate) fn export_graph_history(
     // Transactions referenced by this graph's rows, writing AND retracting,
     // copied with their identity fields so the pack replays honestly, then
     // every fact row — batched, see `freeze_copy`.
-    let (fact_count, tx_count) = super::freeze_copy::copy_history(store, &out, g, out_g)?;
+    drop(out);
+    let (fact_count, tx_count) = super::freeze_copy::copy_history(store, build_path, g, out_g)?;
+    let out = Store::open(build_path)?;
 
     let carry = export_vectors(store, &out, out_g)?;
 
