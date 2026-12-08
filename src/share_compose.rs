@@ -142,7 +142,8 @@ fn validate(shapes: &str, data: &str, emit_authorized: bool) -> Result<serde_jso
         let mut report = feedback.report()?;
         let mut authority = Store::open_in_memory()?;
         authority.load_shapes("composition-authority", shapes, "1970-01-01T00:00:00Z")?;
-        let vocabulary = crate::vocabulary::sanctioned(&authority)?;
+        let vocabulary =
+            crate::vocabulary::with_shacl_meta_classes(crate::vocabulary::sanctioned(&authority)?);
         let off_vocabulary = crate::vocabulary::ungoverned_types_in_turtle(data, &vocabulary);
         if !off_vocabulary.is_empty() {
             report["conforms"] = serde_json::Value::Bool(false);

@@ -208,7 +208,12 @@ materialized in a fresh in-memory store by default, so no downloaded artifact
 or database is left behind. With an explicit `--db <path>`, archives and URLs
 stage in that database using its loaded shapes and registered identities, just
 like a directory. Carried shapes are not automatically adopted: a receiver
-without a matching local vocabulary still quarantines the typed data. **Import never touches ROOT without promotion.** A hash mismatch
+without a matching local vocabulary still quarantines the typed data. The
+W3C SHACL classes themselves (`sh:NodeShape`, `sh:PropertyShape`,
+`sh:ValidationReport` and the rest of the Recommendation's classes) count as
+sanctioned for pack content, so a pack that carries shapes as data is not
+quarantined for typing them; any other unknown class, including an invented
+`sh:` IRI, is still reported as `off_vocabulary`. **Import never touches ROOT without promotion.** A hash mismatch
 is refused outright:
 
 ```text
