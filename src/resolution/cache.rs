@@ -227,7 +227,7 @@ fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Resu
         .filter(|d| labels.contains(&d.attribute))
         .map(|d| store.canonical_id(d.entity))
         .collect::<Result<_>>()?;
-    let index = super::cache_delta::rebuild(store, &cached.index, &affected, &labels)?;
+    let index = super::cache_delta::rebuild(store, cached.index, &affected, &labels)?;
     // Another warmer may have published meanwhile. Never replace a newer
     // generation with an older one; all readers also verify the database stamp.
     let mut cache = store.resolution_cache.lock();
@@ -241,6 +241,18 @@ fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Resu
 }
 
 #[cfg(test)]
-pub(super) fn resident_generation(store: &Store) -> Option<i64> {
+pub(crate) fn resident_generation(store: &Store) -> Option<i64> {
     store.resolution_cache.lock().as_ref().map(|c| c.key.tx)
+}
+
+/// The resident snapshot's `(entity, lowercased label)` entries, in order.
+#[cfg(test)]
+pub(crate) fn resident_labels(store: &Store) -> Option<Vec<(i64, String)>> {
+    store.resolution_cache.lock().as_ref().map(|c| {
+        c.index
+            .entries
+            .iter()
+            .map(|e| (e.entity_id, e.lower.clone()))
+            .collect()
+    })
 }
