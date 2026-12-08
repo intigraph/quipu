@@ -310,6 +310,7 @@ pub(crate) struct Membership<'s> {
     scope: &'s GraphScope,
     at: Option<&'s str>,
     probes: usize,
+    probe_time: std::time::Duration,
     entities: Option<std::collections::HashSet<i64>>,
 }
 
@@ -322,6 +323,7 @@ impl GraphScope {
             scope: self,
             at,
             probes: 0,
+            probe_time: std::time::Duration::ZERO,
             entities: None,
         }
     }
@@ -336,11 +338,26 @@ impl Membership<'_> {
             return Ok(entities.contains(&entity));
         }
         self.probes += 1;
-        self.scope.contains(store, entity, self.at)
+        let started = crate::time::Stopwatch::start();
+        let found = self.scope.contains(store, entity, self.at);
+        self.probe_time += started.elapsed();
+        found
     }
 
     /// Whether the walk fell back to the materialized subject set.
     pub fn materialized(&self) -> bool {
         self.entities.is_some()
+    }
+}
+
+impl Drop for Membership<'_> {
+    fn drop(&mut self) {
+        // Materialization records its own trace; this adds the probes.
+        if self.probes > 0 {
+            crate::search_trace::add_work(
+                crate::search_trace::Phase::GraphMembership,
+                self.probe_time,
+            );
+        }
     }
 }

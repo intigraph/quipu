@@ -131,6 +131,17 @@ pub fn phase(phase: Phase) -> Option<PhaseTimer> {
     })
 }
 
+/// Add work measured in pieces, such as per-candidate probes, to one phase.
+pub fn add_work(phase: Phase, elapsed: std::time::Duration) {
+    ACTIVE.with(|active| {
+        if let Some(state) = active.borrow().as_ref() {
+            let mut state = state.lock();
+            let old = state[phase as usize].unwrap_or(0);
+            state[phase as usize] = Some(old.saturating_add(elapsed.as_millis()));
+        }
+    });
+}
+
 #[derive(Clone, Copy)]
 struct ThreadIo {
     logical: u64,
