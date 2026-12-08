@@ -65,11 +65,11 @@ fn repeat_repository_claims(store: &crate::Store, claims: usize) {
                (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<{claims}) SELECT i FROM n;
              INSERT INTO transactions(timestamp, source)
                SELECT '2026-11-30T00:00:00Z', 'github:history' FROM claim_tx;
-             INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+             INSERT OR IGNORE INTO facts(e,a,v,g,tx,valid_from,op)
                SELECT f.e, f.a, f.v, f.g, t.id, f.valid_from, 1
-               FROM (SELECT DISTINCT e, a, v, g, valid_from FROM facts WHERE e={repo}
-                 AND valid_to IS NULL AND op=1 AND substr(v,1,1)<>X'00') f,
-               (SELECT id FROM transactions ORDER BY id DESC LIMIT {claims}) t;
+               FROM (SELECT e, a, v, g, MIN(valid_from) AS valid_from FROM facts WHERE e={repo}
+                 AND valid_to IS NULL AND op=1 AND substr(v,1,1)<>X'00' GROUP BY e, a, v, g) f,
+               (SELECT id FROM transactions WHERE source='github:history') t;
              DROP TABLE claim_tx;
              COMMIT;"
         ))
