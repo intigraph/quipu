@@ -83,7 +83,7 @@ fn the_snapshot_answers_without_recounting() {
         s.read_model_affordable(ROOT_GRAPH),
         "within one snapshot the first count decides; no second COUNT ran"
     );
-    s.query_fact_counts.replace(None);
+    *s.query_fact_counts.borrow_mut() = None;
     assert!(
         !s.read_model_affordable(ROOT_GRAPH),
         "a new snapshot (here: none) counts afresh"
