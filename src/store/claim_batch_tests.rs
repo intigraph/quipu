@@ -229,6 +229,7 @@ fn count_claim_statements(sql: &str) {
     }
 }
 
+#[allow(deprecated)]
 fn claim_statements(eager: bool) -> usize {
     let mut store = indexed_store();
     EAGER.with(|e| e.set(eager));
