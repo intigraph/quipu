@@ -115,8 +115,12 @@ fn repo(store: &Store) -> i64 {
     store.lookup(&iri).unwrap().unwrap()
 }
 
-/// History rows as (attribute, value, valid_from, valid_to, op).
-fn history(store: &Store) -> Vec<(String, String, String, Option<String>, i32)> {
+/// One history row: `(attribute, value, valid_from, valid_to, op)`.
+type Row = (String, String, String, Option<String>, i32);
+/// Validity intervals per `(attribute, value)`.
+type Validity = std::collections::BTreeMap<(String, String), Vec<(String, Option<String>)>>;
+
+fn history(store: &Store) -> Vec<Row> {
     let mut rows: Vec<_> = store
         .entity_history(repo(store))
         .unwrap()
@@ -130,10 +134,8 @@ fn history(store: &Store) -> Vec<(String, String, String, Option<String>, i32)> 
     rows
 }
 
-/// Per (attribute, value), the union of its assertions' validity intervals.
-fn validity(
-    history: &[(String, String, String, Option<String>, i32)],
-) -> std::collections::BTreeMap<(String, String), Vec<(String, Option<String>)>> {
+/// Per `(attribute, value)`, the union of its assertions' validity intervals.
+fn validity(history: &[Row]) -> Validity {
     let mut by_value = std::collections::BTreeMap::<_, Vec<(String, Option<String>)>>::new();
     for (a, v, from, to, op) in history {
         if *op == 1 {
@@ -234,16 +236,10 @@ fn co_owners_match_the_former_layout_except_for_dropped_rows() {
 fn identical_deliveries_keep_one_current_row_per_value() {
     for (legacy, per_value) in [(true, 5), (false, 1)] {
         let mut s = store(legacy);
-        for n in 0..5 {
+        for (n, at) in TIMES.iter().take(5).enumerate() {
             LEGACY_ROWS.with(|flag| flag.set(legacy));
             let ns = s.base_ns().to_string();
-            ingest_episode(
-                &mut s,
-                &delivery(&format!("d{n}"), "v1", false),
-                TIMES[n],
-                &ns,
-            )
-            .unwrap();
+            ingest_episode(&mut s, &delivery(&format!("d{n}"), "v1", false), at, &ns).unwrap();
         }
         LEGACY_ROWS.with(|flag| flag.set(false));
         // label, type and comment are re-sent unchanged; each delivery adds

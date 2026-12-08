@@ -228,7 +228,7 @@ impl Store {
 
     /// Move `heir` into `facts` when no current row is left for its value.
     /// Every other live co-owner has a later transaction, so it stays live.
-    pub(super) fn promote_heir(&self, heir: Heir) -> Result<()> {
+    pub(super) fn promote_heir(&self, heir: &Heir) -> Result<()> {
         let current: bool = self
             .prepare_cached(
                 "SELECT EXISTS(SELECT 1 FROM facts WHERE g=?4 AND e=?1 AND a=?2 AND v=?3 \
@@ -315,6 +315,7 @@ impl Store {
 
     /// Does a live co-owner keep these exact bytes visible after a retraction
     /// scoped to `scope` (and `window`)?
+    #[cfg(feature = "shacl")]
     pub(super) fn co_owned_outside_scope(
         &self,
         e: i64,

@@ -188,7 +188,7 @@ impl Store {
                         ])?;
                     }
                     if let Some(heir) = heir.filter(|_| count > 0) {
-                        self.promote_heir(heir)?;
+                        self.promote_heir(&heir)?;
                     }
                 }
             } else if new_claim
