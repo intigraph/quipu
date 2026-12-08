@@ -3,9 +3,9 @@
 //!     cargo run --release --example mini_fork_cost -- HOME.db OUT_DIR RUNS \
 //!         w:GRAPH... r:GRAPH...
 //!
-//! WRITES to HOME.db (it adopts the file, and every materialization records a
+//! WRITES to `HOME.db` (it adopts the file, and every materialization records a
 //! registry entry and term-space reservation), so run it only on a disposable
-//! copy. Each run materializes a fresh mini into OUT_DIR under its own fork
+//! copy. Each run materializes a fresh mini into `OUT_DIR` under its own fork
 //! name and times what it can observe from outside: the home active-state read
 //! of every member, the whole materialization, and a second verification read
 //! of the writable members on the new file. Prints one JSON line per run.

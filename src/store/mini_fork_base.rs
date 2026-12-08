@@ -195,7 +195,7 @@ fn active_member_facts(store: &Store, g: i64, cut: i64, budget: usize) -> Result
             ));
         }
     }
-    raw.sort_unstable_by(|x, y| (x.0, x.1, x.2).cmp(&(y.0, y.1, y.2)));
+    raw.sort_unstable_by_key(|x| (x.0, x.1, x.2));
     let mut seen = std::collections::HashSet::new();
     let mut facts = Vec::with_capacity(raw.len());
     for (e, a, tx, v, valid_from) in raw {

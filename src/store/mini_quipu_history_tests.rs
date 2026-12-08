@@ -103,7 +103,7 @@ fn an_active_only_fork_answers_current_state_like_home_at_the_cut() {
     };
     let local = match mini.member_rows_as_of(LEG, &current(), None).unwrap() {
         Answered::Local(rows) => rows,
-        other => panic!("current state must be answered locally: {other:?}"),
+        other @ Answered::Home(_) => panic!("current state must be answered locally: {other:?}"),
     };
     assert_eq!(local, rows(&home.legacy, LEG, &cut).unwrap());
     assert!(
@@ -182,7 +182,7 @@ fn a_history_read_routes_home_and_is_never_partial() {
         .unwrap()
     {
         Answered::Home(rows) => rows,
-        other => panic!("history must be answered at home: {other:?}"),
+        other @ Answered::Local(_) => panic!("history must be answered at home: {other:?}"),
     };
     let expected = rows(
         &home.legacy,
