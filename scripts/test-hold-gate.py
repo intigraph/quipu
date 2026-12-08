@@ -27,6 +27,8 @@ fixture = json.load(open(os.environ["HOLD_GATE_FIXTURE"]))
 with open(os.environ["HOLD_GATE_CALLS"], "a") as log:
     log.write(path + "\n")
 if "/compare/" in path:
+    if fixture.get("compare_fail"):
+        sys.exit("502 Bad Gateway")
     for message in fixture.get("compare", []):
         print(message.split("\n")[0])
 elif path.endswith("/labels"):
@@ -48,7 +50,7 @@ def step_script():
 
 
 class HoldGate(unittest.TestCase):
-    def run_gate(self, env, labels, compare=()):
+    def run_gate(self, env, labels, compare=(), compare_fail=False):
         script, declared = step_script()
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -56,7 +58,8 @@ class HoldGate(unittest.TestCase):
             gh.write_text(STUB)
             gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
             fixture = tmp / "fixture.json"
-            fixture.write_text(json.dumps({"labels": labels, "compare": list(compare)}))
+            fixture.write_text(json.dumps({"labels": labels, "compare": list(compare),
+                                           "compare_fail": compare_fail}))
             calls = tmp / "calls"
             calls.touch()
             full = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOLD_GATE_FIXTURE": str(fixture),
@@ -109,6 +112,22 @@ class HoldGate(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("#19 carries", result.stdout)
         self.assertNotIn("repos/o/r/issues/3/labels", calls)
+
+    def test_compare_failure_fails_closed_even_if_ref_pr_unheld(self):
+        env = {"EVENT": "merge_group", "QUEUE_REF": "refs/heads/gh-readonly-queue/main/pr-20-ffff",
+               "QUEUE_BASE": "aaa", "QUEUE_HEAD": "bbb"}
+        result, calls = self.run_gate(env, {"19": ["hold"], "20": []}, compare_fail=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Cannot list the merge group's commits", result.stdout)
+        self.assertNotIn("PASS", result.stdout)
+        self.assertNotIn("repos/o/r/issues/20/labels", calls)
+
+    def test_merge_group_without_numbered_subjects_checks_ref_pr(self):
+        env = {"EVENT": "merge_group", "QUEUE_REF": "refs/heads/gh-readonly-queue/main/pr-20-ffff",
+               "QUEUE_BASE": "aaa", "QUEUE_HEAD": "bbb"}
+        result, calls = self.run_gate(env, {"20": []}, ["Merge branch without number"])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls, ["repos/o/r/compare/aaa...bbb", "repos/o/r/issues/20/labels"])
 
     def test_unresolvable_queue_ref_fails_closed(self):
         result, _ = self.run_gate({"EVENT": "merge_group", "QUEUE_REF": "refs/heads/main",

@@ -70,9 +70,15 @@ jobs:
                 echo "::error::Cannot resolve the PR from merge-group ref '$QUEUE_REF'."
                 exit 1
               fi
-              ahead="$(gh api "repos/$REPO/compare/$QUEUE_BASE...$QUEUE_HEAD" \
-                --jq '.commits[].commit.message | split("\n")[0]' \
-                | grep -o '(#[0-9][0-9]*)$' | tr -dc '0-9\n' || true)"
+              # The API call must succeed on its own: a failed compare would
+              # otherwise leave only ref_pr in scope and miss a held entry ahead.
+              if ! subjects="$(gh api "repos/$REPO/compare/$QUEUE_BASE...$QUEUE_HEAD" \
+                --jq '.commits[].commit.message | split("\n")[0]')"; then
+                echo "::error::Cannot list the merge group's commits ($QUEUE_BASE...$QUEUE_HEAD)."
+                exit 1
+              fi
+              # `|| true` covers only grep finding no "(#N)" subject.
+              ahead="$(printf '%s\n' "$subjects" | grep -o '(#[0-9][0-9]*)$' | tr -dc '0-9\n' || true)"
               prs="$(printf '%s\n%s\n' "$ref_pr" "$ahead" | grep -E '^[0-9]+$' | sort -un)" ;;
             *)
               echo "::error::Unexpected event '$EVENT'."
