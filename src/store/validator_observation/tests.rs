@@ -301,7 +301,7 @@ fn exhausted_outer_context_records_skip_instead_of_conformance() {
     let m = o.manifest().unwrap();
     assert_eq!(m.incremental.coverage, ContextCoverage::BudgetExhausted);
     assert_eq!(m.incremental.fact_budget, u64::from(budget));
-    assert!(m.implementation.options["context_exhaustion"].contains("100000 facts"));
+    assert!(m.implementation.options["context_exhaustion"].contains(&format!("{budget} facts")));
     assert!(o.checked_data().is_none());
     assert_eq!(o.validator_conforms(), None);
     assert!(m.incremental.facts.is_empty());

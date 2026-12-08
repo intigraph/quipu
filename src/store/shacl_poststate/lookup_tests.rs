@@ -161,16 +161,17 @@ fn incoming_lookup_bounds_work_for_unrelated_attribute_cohort_and_keeps_cap() {
     );
     assert!(calls.load(std::sync::atomic::Ordering::Relaxed) < 10);
     let existing = actual[0].clone();
-    let mut full = vec![existing.clone(); 100_000];
+    let budget = super::CONTEXT_FACT_BUDGET as usize;
+    let mut full = vec![existing.clone(); budget];
     assert!(matches!(
         s.append_object_targets(&mut full, &value, 0, &predicates),
         Err(Error::CannotVerify(_))
     ));
-    assert_eq!(full.len(), 100_000);
-    let mut almost = vec![existing; 99_999];
+    assert_eq!(full.len(), budget);
+    let mut almost = vec![existing; budget - 1];
     s.append_object_targets(&mut almost, &value, 0, &predicates)
         .unwrap();
-    assert_eq!(almost.len(), 100_000);
+    assert_eq!(almost.len(), budget);
 }
 
 #[test]
@@ -217,7 +218,7 @@ fn entity_context_budgets_distinct_triples_and_filters_before_counting() {
         "{refused:?}"
     );
     // Distinct triples really do spend the unchanged context budget.
-    s.conn.execute("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<100001) INSERT INTO terms(iri) SELECT 'https://example.org/context-predicate-' || x FROM n", []).unwrap();
+    s.conn.execute("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<?1) INSERT INTO terms(iri) SELECT 'https://example.org/context-predicate-' || x FROM n", [i64::from(super::CONTEXT_FACT_BUDGET) + 1]).unwrap();
     s.conn.execute("INSERT INTO facts(e,a,v,g,tx,valid_from,op) SELECT f.e,t.id,f.v,f.g,f.tx,f.valid_from,f.op FROM facts f JOIN terms t ON t.iri LIKE 'https://example.org/context-predicate-%' WHERE f.e=?1 AND f.tx=?2", rusqlite::params![e,tx]).unwrap();
     let mut context = Vec::new();
     assert!(matches!(

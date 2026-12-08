@@ -17,7 +17,17 @@ use super::{Datum, Store};
 use crate::{Error, Result};
 
 pub(super) const CONTEXT_NODE_BUDGET: usize = 1024;
-pub(super) const CONTEXT_FACT_BUDGET: u32 = 100_000;
+/// Distinct facts one incremental write may load as post-state context.
+/// Raised from 100,000 as a stopgap for a hot repository node whose
+/// outgoing provenance and incoming repository edges together exceed it;
+/// lower it again once context loading is filtered by predicate.
+pub(super) const CONTEXT_FACT_BUDGET: u32 = 500_000;
+
+fn fact_budget_exceeded() -> Error {
+    Error::CannotVerify(format!(
+        "post-state SHACL context exceeds {CONTEXT_FACT_BUDGET} facts"
+    ))
+}
 
 impl Store {
     /// Supply explicit shapes to every transaction made by one operation.
@@ -314,14 +324,13 @@ impl Store {
             let mut stmt = self.conn.prepare(
                 "SELECT e,a,v,tx,valid_from,valid_to,op FROM facts INDEXED BY idx_vaet \
                  WHERE v=?1 AND a=?2 \
-                 AND g=?3 AND op=1 AND valid_to IS NULL LIMIT 100001",
+                 AND g=?3 AND op=1 AND valid_to IS NULL LIMIT ?4",
             )?;
-            let mut rows = stmt.query(rusqlite::params![bytes, attribute, graph])?;
+            let limit = i64::from(CONTEXT_FACT_BUDGET) + 1;
+            let mut rows = stmt.query(rusqlite::params![bytes, attribute, graph, limit])?;
             while let Some(row) = rows.next()? {
                 if facts.len() >= CONTEXT_FACT_BUDGET as usize {
-                    return Err(Error::CannotVerify(
-                        "post-state SHACL context exceeds 100000 facts".into(),
-                    ));
+                    return Err(fact_budget_exceeded());
                 }
                 facts.push(crate::Fact {
                     entity: row.get(0)?,
@@ -373,9 +382,7 @@ impl Store {
         // the selected predicates and DISTINCT triples before materializing them.
         // SQLite's single MIN aggregate selects the matching row's provenance.
         if facts.len() > CONTEXT_FACT_BUDGET as usize {
-            return Err(Error::CannotVerify(
-                "post-state SHACL context exceeds 100000 facts".into(),
-            ));
+            return Err(fact_budget_exceeded());
         }
         if attributes.is_some_and(<[i64]>::is_empty) {
             return Ok(());
@@ -399,9 +406,7 @@ impl Store {
         let mut selected = Vec::new();
         while let Some(row) = rows.next()? {
             if selected.len() >= remaining {
-                return Err(Error::CannotVerify(
-                    "post-state SHACL context exceeds 100000 facts".into(),
-                ));
+                return Err(fact_budget_exceeded());
             }
             selected.push(crate::Fact {
                 entity: row.get(0)?,
@@ -421,7 +426,7 @@ impl Store {
 #[cfg(feature = "shacl")]
 pub(super) fn context_budget_exhausted(message: &str) -> bool {
     message.starts_with("post-state SHACL ")
-        && (message.contains("exceeds 100000 facts")
+        && (message.contains(&format!("exceeds {CONTEXT_FACT_BUDGET} facts"))
             || message.contains("exceed 1024 nodes")
             || message.contains("exceeds 1024 nodes")
             || message.contains("exceeds 1024 classes"))

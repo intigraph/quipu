@@ -224,7 +224,7 @@ write validation configured do not acquire an implicit shape policy.
 Value-set validation uses each destination graph's own values. ROOT type and subclass
 context can select targets in a named graph; ROOT property values and unrelated
 third graphs do not contribute to its sets. The context is bounded to touched
-subjects and referenced objects, with at most 100,000 facts and 1,024 classes.
+subjects and referenced objects, with at most 500,000 facts and 1,024 classes.
 Exceeding these limits, or encountering another complex value-set property path,
 refuses admission with `cannot verify` rather than accepting partial evidence.
 

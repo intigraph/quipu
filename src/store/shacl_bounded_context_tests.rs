@@ -62,8 +62,8 @@ ex:ActionShape a sh:NodeShape ; sh:targetClass ex:Action ;
 ex:StepShape a sh:NodeShape ; sh:targetClass ex:Step .
 ex:ThingShape a sh:NodeShape ; sh:targetClass ex:Thing .";
 
-/// Base context stays under the 100k budget, base + value types goes over it.
-const EXHAUSTING_LINKS: usize = 55_000;
+/// Base context stays under the fact budget, base + value types goes over it.
+const EXHAUSTING_LINKS: usize = super::CONTEXT_FACT_BUDGET as usize * 11 / 20;
 
 const FAN: usize = 3_000;
 
@@ -225,19 +225,38 @@ fn a_data_graph_subclass_still_reaches_a_class_target_when_the_value_context_is_
         .unwrap();
     knot(&mut store, "ex:Step rdfs:subClassOf ex:Action .").unwrap();
     knot(&mut store, "ex:s a ex:Step ; ex:kind \"a\" .").unwrap();
-    let things: String = (0..EXHAUSTING_LINKS)
-        .map(|i| format!("ex:t{i} a ex:Thing . "))
-        .collect();
-    knot(&mut store, &things).unwrap();
-    // In batches: one payload of 55k new refs would make every target a focus
-    // and exhaust the BASE context of the setup write itself.
-    for batch in (0..EXHAUSTING_LINKS).collect::<Vec<_>>().chunks(5_000) {
-        let links: String = batch
-            .iter()
-            .map(|i| format!("ex:s ex:link ex:t{i} . "))
-            .collect();
-        knot(&mut store, &links).unwrap();
+    // Below the write path: one payload of this many new refs would make
+    // every target a focus and exhaust the BASE context of the setup write.
+    knot(&mut store, "ex:t0 a ex:Thing . ex:s ex:link ex:t0 .").unwrap();
+    let id = |store: &Store, iri: &str| store.lookup(iri).unwrap().unwrap();
+    let (s, link, thing) = (
+        id(&store, "http://ex.test/s"),
+        id(&store, "http://ex.test/link"),
+        id(&store, "http://ex.test/Thing"),
+    );
+    let rdf_type = id(&store, "http://www.w3.org/1999/02/22-rdf-syntax-ns#type");
+    let tx = store.latest_tx_id().unwrap();
+    store.conn.execute_batch("BEGIN").unwrap();
+    for i in 1..EXHAUSTING_LINKS {
+        let target = store.intern(&format!("http://ex.test/t{i}")).unwrap();
+        for (e, a, v) in [(target, rdf_type, thing), (s, link, target)] {
+            store
+                .conn
+                .prepare_cached(
+                    "INSERT INTO facts(e,a,v,g,tx,valid_from,op) VALUES(?1,?2,?3,0,?4,?5,1)",
+                )
+                .unwrap()
+                .execute(rusqlite::params![
+                    e,
+                    a,
+                    crate::Value::Ref(v).to_bytes(),
+                    tx,
+                    "2026-11-28T00:00:00Z"
+                ])
+                .unwrap();
+        }
     }
+    store.conn.execute_batch("COMMIT").unwrap();
     let fallbacks = store.poststate_profile.check_value_fallbacks;
     violation(
         knot(&mut store, "ex:s ex:kind \"b\" ."),

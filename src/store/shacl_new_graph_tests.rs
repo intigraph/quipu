@@ -25,7 +25,7 @@ fn loaded(shapes: &str) -> Store {
 fn a_new_graph_larger_than_the_incremental_cap_is_admitted_in_batch() {
     // aegis-t16: 104,000 facts in one write to a graph with no history, under a
     // maxCount shape. The incremental path refused this with CannotVerify
-    // ("post-state SHACL context exceeds 100000 facts").
+    // ("post-state SHACL context exceeds 100000 facts", the budget then).
     let mut store = loaded(SHAPES);
     let mut ttl = String::new();
     for i in 0..26_000 {
