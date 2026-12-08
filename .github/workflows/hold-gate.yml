@@ -16,8 +16,9 @@ name: Hold gate
 # carries them). Commit subjects are never trusted to name the members. Any
 # incomplete or inconsistent answer fails the group.
 #
-# Limit: a hold added after the group's run has already finished does not
-# dequeue it. Remove the PR from the queue (or disarm auto-merge) as well.
+# A hold added after the group's run has already passed is not caught here;
+# hold-dequeue.yml removes the PR from the queue and disarms auto-merge when the
+# label is added.
 #
 # Self-contained on purpose: no checkout and no secrets, so the same file can be
 # copied into every repository that uses auto-merge or the queue. Only the
