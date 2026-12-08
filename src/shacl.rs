@@ -20,6 +20,8 @@ mod targets;
 #[path = "shacl_report_rdf.rs"]
 mod report_rdf;
 
+#[path = "shacl_focus_reach.rs"]
+pub(crate) mod focus_reach;
 #[path = "shacl_write_paths.rs"]
 pub(crate) mod write_paths;
 pub use write_paths::refuse_unverifiable_write_paths;

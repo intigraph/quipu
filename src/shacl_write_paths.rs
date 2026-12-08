@@ -41,6 +41,9 @@ pub(crate) struct CardinalityPlan {
     /// shape reached again through `sh:node` (recursion or reuse). In that case
     /// the post-state check loads a focus's full current facts, as before.
     pub(crate) subject_context_bounded: bool,
+    /// What each target's shapes read, so a focus loads only the reach of
+    /// the shapes that select it (see `shacl_focus_reach`).
+    pub(crate) focus_reach: super::focus_reach::FocusReachPlan,
 }
 
 impl Validator {
@@ -67,6 +70,7 @@ impl Validator {
             node_reference_predicates: BTreeSet::new(),
             subject_predicates: BTreeSet::new(),
             subject_context_bounded: true,
+            focus_reach: super::focus_reach::focus_reach_plan(&schema),
         };
         while let Some(index) = pending.pop() {
             if !seen.insert(index) {
