@@ -155,8 +155,11 @@ impl Store {
 
         // The canonical history and its hash, computed from main BEFORE
         // anything is written, so verification later proves the copy.
-        let canonical = super::freeze_io::history_canonical(&self.conn, g)?;
-        let content_hash = crate::pack::content_hash(&canonical);
+        // The same rowid-ordered pass also yields the exact rows and
+        // transactions to copy, so the copy never searches the store again.
+        let mut scan = super::freeze_io::history_scan(&self.conn, g)?;
+        let content_hash = crate::pack::content_hash(&scan.canonical);
+        scan.canonical = String::new();
 
         // Build directly in a free space, seal into the pack, verify. Building
         // in space 0 and respacing afterwards rewrote every key of the pack's
@@ -178,7 +181,7 @@ impl Store {
         let exported = super::freeze_io::export_graph_history(
             self,
             graph_iri,
-            g,
+            &scan,
             &build_path,
             space,
             &content_hash,
@@ -458,9 +461,7 @@ impl Store {
             .query_row("PRAGMA main.cache_size", [], |r| r.get(0))?;
         self.conn
             .execute_batch("PRAGMA main.cache_size = -1048576")?;
-        let removed = self
-            .conn
-            .execute("DELETE FROM main.facts WHERE g = ?1", params![g]);
+        let removed = super::freeze_delete::delete_graph_rows(&self.conn, g);
         self.conn
             .execute_batch(&format!("PRAGMA main.cache_size = {cache}"))?;
         Ok(removed?)

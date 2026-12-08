@@ -187,8 +187,8 @@ fn dump(path: &str, sql: &str) -> Vec<Vec<String>> {
 fn batched_copy_writes_what_the_row_at_a_time_copy_wrote() {
     let dir = tempfile::tempdir().unwrap();
     let (store, g) = seed(&dir);
-    let canonical = super::super::freeze_io::history_canonical(&store.conn, g).unwrap();
-    let hash = crate::pack::content_hash(&canonical);
+    let scan = super::super::freeze_io::history_scan(&store.conn, g).unwrap();
+    let hash = crate::pack::content_hash(&scan.canonical);
 
     let reference = dir
         .path()
@@ -200,7 +200,7 @@ fn batched_copy_writes_what_the_row_at_a_time_copy_wrote() {
     let (facts, txs, _) = super::super::freeze_io::export_graph_history(
         &store,
         GRAPH,
-        g,
+        &scan,
         &batched,
         SPACE,
         &hash,

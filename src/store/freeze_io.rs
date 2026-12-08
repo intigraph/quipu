@@ -61,6 +61,32 @@ pub(crate) fn frozen_attachments(conn: &Connection) -> Result<Vec<Attachment>> {
 /// ids — which is what lets the pre-delete main store and the respaced pack
 /// hash identically.
 pub(crate) fn history_canonical(conn: &Connection, g: i64) -> Result<String> {
+    Ok(history_scan(conn, g)?.canonical)
+}
+
+/// One pass over a graph's full history: its canonical text, plus what the
+/// archive copy needs to copy exactly those rows without searching again.
+pub(crate) struct HistoryScan {
+    /// The graph scanned.
+    pub g: i64,
+    /// [`history_canonical`]'s text.
+    pub canonical: String,
+    /// Every fact rowid of the graph, ascending.
+    pub rowids: Vec<i64>,
+    /// Every transaction those rows were written or retracted in, ascending.
+    pub txs: Vec<i64>,
+}
+
+/// Read graph `g`'s rows in rowid order: the rowids come from the covering
+/// `(g, …)` index, and the rows are then fetched by rowid, so the table is
+/// read front to back instead of in entity order.
+pub(crate) fn history_scan(conn: &Connection, g: i64) -> Result<HistoryScan> {
+    let mut rowids: Vec<i64> = conn
+        .prepare("SELECT rowid FROM facts WHERE g = ?1")?
+        .query_map(params![g], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    rowids.sort_unstable();
+
     // Memoized: a graph's history names few distinct terms many times over.
     let mut resolve_stmt = conn.prepare("SELECT iri FROM terms WHERE id = ?1")?;
     let mut seen: HashMap<i64, std::rc::Rc<str>> = HashMap::new();
@@ -78,17 +104,21 @@ pub(crate) fn history_canonical(conn: &Connection, g: i64) -> Result<String> {
 
     let mut stmt = conn.prepare(
         "SELECT f.e, f.a, f.v, tx.timestamp, tx.actor, tx.source, \
-                f.valid_from, f.valid_to, f.op, rtx.timestamp \
+                f.valid_from, f.valid_to, f.op, rtx.timestamp, f.tx, f.retracted_tx \
          FROM facts f \
          JOIN transactions tx ON tx.id = f.tx \
          LEFT JOIN transactions rtx ON rtx.id = f.retracted_tx \
-         WHERE f.g = ?1",
+         WHERE f.rowid = ?1 AND f.g = ?2",
     )?;
-    // Streamed: one cursor, one formatted line per row, never a second copy
-    // of the rows in memory.
-    let mut lines = Vec::new();
-    let mut rows = stmt.query(params![g])?;
-    while let Some(r) = rows.next()? {
+    let mut txs = std::collections::BTreeSet::new();
+    let mut lines = Vec::with_capacity(rowids.len());
+    for &rowid in &rowids {
+        let mut rows = stmt.query(params![rowid, g])?;
+        let Some(r) = rows.next()? else {
+            return Err(Error::Store(format!(
+                "graph history changed while it was being read: fact row {rowid} left the graph"
+            )));
+        };
         let v: Vec<u8> = r.get(2)?;
         let value = match Value::from_bytes(&v)? {
             Value::Ref(id) => format!("ref:{}", resolve(id)?),
@@ -101,6 +131,10 @@ pub(crate) fn history_canonical(conn: &Connection, g: i64) -> Result<String> {
         let to: Option<String> = r.get(7)?;
         let op: i64 = r.get(8)?;
         let retracted_ts: Option<String> = r.get(9)?;
+        txs.insert(r.get::<_, i64>(10)?);
+        if let Some(rtx) = r.get::<_, Option<i64>>(11)? {
+            txs.insert(rtx);
+        }
         lines.push(format!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             resolve(r.get(0)?)?,
@@ -128,7 +162,12 @@ pub(crate) fn history_canonical(conn: &Connection, g: i64) -> Result<String> {
         out.push_str(line);
     }
     out.push('\n');
-    Ok(out)
+    Ok(HistoryScan {
+        g,
+        canonical: out,
+        rowids,
+        txs: txs.into_iter().collect(),
+    })
 }
 
 /// Export one graph's full history — every row, retracted included, with its
@@ -146,7 +185,7 @@ pub(crate) fn history_canonical(conn: &Connection, g: i64) -> Result<String> {
 pub(crate) fn export_graph_history(
     store: &Store,
     graph_iri: &str,
-    g: i64,
+    scan: &HistoryScan,
     build_path: &str,
     space: i64,
     content_hash: &str,
@@ -160,7 +199,7 @@ pub(crate) fn export_graph_history(
     // copied with their identity fields so the pack replays honestly, then
     // every fact row — batched, see `freeze_copy`.
     drop(out);
-    let (fact_count, tx_count) = super::freeze_copy::copy_history(store, build_path, g, out_g)?;
+    let (fact_count, tx_count) = super::freeze_copy::copy_history(store, build_path, scan, out_g)?;
     let out = Store::open(build_path)?;
 
     let carry = export_vectors(store, &out, out_g)?;
@@ -170,7 +209,7 @@ pub(crate) fn export_graph_history(
     // travel from the source graph. Trust is deliberately dropped — a trust
     // rank is anchored to a chain in the ORIGIN store's meta-graph and does
     // not survive relocation; the consumer's own floors decide.
-    let l = store.label_of_id(g)?;
+    let l = store.label_of_id(scan.g)?;
     let mut out = out;
     let label = super::labels::GraphLabel {
         freshness: l.freshness.value,

@@ -124,6 +124,7 @@ pub mod forks;
 mod forks_merge;
 mod freeze;
 mod freeze_copy;
+mod freeze_delete;
 mod freeze_io;
 mod gate;
 mod graph_events;

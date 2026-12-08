@@ -23,6 +23,15 @@ use crate::error::{Error, Result};
 use crate::types::Value;
 
 use super::Store;
+use super::freeze_io::HistoryScan;
+
+/// The source changed between the hash scan and the copy: refuse rather than
+/// build a pack whose rows the content hash does not describe.
+fn changed(what: &str) -> Error {
+    Error::Store(format!(
+        "freeze: the graph changed while it was being archived ({what}); nothing was deleted"
+    ))
+}
 
 /// Source rows copied per build-file transaction. Small under test so the
 /// multi-thousand-transaction tests cross many commit boundaries.
@@ -87,7 +96,7 @@ impl<'a> Batch<'a> {
 pub(crate) fn copy_history(
     store: &Store,
     build_path: &str,
-    g: i64,
+    scan: &HistoryScan,
     out_g: i64,
 ) -> Result<(usize, usize)> {
     let out = Connection::open(build_path)?;
@@ -104,29 +113,24 @@ pub(crate) fn copy_history(
     let indexes = drop_fact_indexes(out_conn)?;
 
     let mut batch = Batch::begin(out_conn)?;
-    let mut tx_map = HashMap::new();
+    let mut tx_map = HashMap::with_capacity(scan.txs.len());
     {
-        let mut src = store.conn.prepare(
-            "SELECT id, timestamp, actor, source FROM transactions WHERE id IN \
-               (SELECT tx FROM facts WHERE g = ?1 \
-                UNION SELECT retracted_tx FROM facts WHERE g = ?1 AND retracted_tx IS NOT NULL) \
-             ORDER BY id",
-        )?;
+        let mut src = store
+            .conn
+            .prepare("SELECT timestamp, actor, source FROM transactions WHERE id = ?1")?;
         let mut ins = out_conn
             .prepare("INSERT INTO transactions (timestamp, actor, source) VALUES (?1, ?2, ?3)")?;
-        let mut rows = src.query(params![g])?;
-        while let Some(r) = rows.next()? {
-            let old: i64 = r.get(0)?;
-            let ts: String = r.get(1)?;
-            let actor: Option<String> = r.get(2)?;
-            let source: Option<String> = r.get(3)?;
+        for &old in &scan.txs {
+            let (ts, actor, source): (String, Option<String>, Option<String>) = src
+                .query_row(params![old], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map_err(|_| changed(&format!("transaction {old} is gone")))?;
             ins.execute(params![ts, actor, source])?;
             tx_map.insert(old, out_conn.last_insert_rowid());
             batch.row()?;
         }
     }
     let unmapped =
-        |what: &str, id: i64| Error::Store(format!("freeze: unmapped {what}transaction {id}"));
+        |what: &str, id: i64| changed(&format!("{what}transaction {id} was not in the scan"));
 
     let mut terms = TermMap {
         src: store,
@@ -137,14 +141,17 @@ pub(crate) fn copy_history(
     {
         let mut src = store.conn.prepare(
             "SELECT e, a, v, tx, valid_from, valid_to, op, retracted_tx \
-             FROM facts WHERE g = ?1 ORDER BY rowid",
+             FROM facts WHERE rowid = ?1 AND g = ?2",
         )?;
         let mut ins = out_conn.prepare(
             "INSERT INTO facts (e,a,v,g,tx,valid_from,valid_to,op,retracted_tx) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
         )?;
-        let mut rows = src.query(params![g])?;
-        while let Some(r) = rows.next()? {
+        for &rowid in &scan.rowids {
+            let mut rows = src.query(params![rowid, scan.g])?;
+            let Some(r) = rows.next()? else {
+                return Err(changed(&format!("fact row {rowid} left the graph")));
+            };
             let e = terms.map(r.get(0)?)?;
             let a = terms.map(r.get(1)?)?;
             let v: Vec<u8> = r.get(2)?;
