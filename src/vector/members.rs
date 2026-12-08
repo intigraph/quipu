@@ -16,9 +16,11 @@ use rusqlite::params;
 use super::{KnowledgeVectorStore, VectorMatch, scoring, squared_norm};
 use crate::{Error, Result, Store};
 
-/// Probe members one by one only while they are at most this fraction of the
-/// current vectors; past it a sequential scan reads fewer pages.
-const PROBE_DIVISOR: usize = 2;
+/// Probe members one by one only while they are at most 1/`PROBE_DIVISOR` of
+/// the current vectors. A probe costs about three sequential-scan rows
+/// (60k x 384-dim, release: 600 members 2ms vs 36ms full, 30k members 51ms vs
+/// 36ms), so past a quarter the sequential scan is cheaper.
+const PROBE_DIVISOR: usize = 4;
 
 #[cfg(test)]
 thread_local! {
