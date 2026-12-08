@@ -32,6 +32,9 @@ pub enum Refusal {
     InvalidDecision,
     /// A cursor is outside this store's transaction range.
     CursorRange,
+    /// A history, as-of or audit read a mini cannot answer: it holds only the
+    /// active state at its cut, so the read belongs to its home.
+    HistoryAtHome,
     /// Invalid native input without a more specific reason.
     Invalid,
     /// Invalid native input with an exact, credential-free branch.
@@ -63,6 +66,7 @@ impl Refusal {
             Self::DigestDrift => "digest-drift",
             Self::InvalidDecision => "invalid-decision-slot",
             Self::CursorRange => "cursor-range",
+            Self::HistoryAtHome => "history-at-home",
             Self::Invalid | Self::InvalidInput(_) => "invalid-mini-input",
             Self::DestinationExists => "destination-exists",
             Self::ConfinedPath => "confined-path",

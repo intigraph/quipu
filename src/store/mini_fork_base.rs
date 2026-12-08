@@ -16,14 +16,14 @@ pub(crate) fn default_base_row_budget() -> usize {
 }
 
 /// One member's frozen base at `cut`, in the local-sync journal form.
-/// Bounded intervals that were already bounded at the cut refuse rather than
-/// being flattened, exactly as the master base journal does.
+/// A mini holds the ACTIVE state of each member at the cut; history stays at
+/// home (docs/design/per-agent-seeds-mini-live.md, rule 2).
 pub fn member_journal(store: &Store, cut: i64, graph: &str) -> Result<BaseJournal> {
     member_journal_with_budget(store, cut, graph, DEFAULT_BASE_ROW_BUDGET)
 }
 
 /// Reconstruct one member, refusing before loading rows above `base_row_budget`.
-/// Counts asserted rows visible at the transaction cut, not retracted history.
+/// Counts the rows active at the transaction cut, never retracted history.
 pub fn member_journal_with_budget(
     store: &Store,
     cut: i64,
@@ -38,21 +38,17 @@ pub fn member_journal_with_budget(
             .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::HomeMemberAbsent))?
     };
     let mut rows = Vec::new();
-    for (fact, retracted_tx) in visible_member_facts(store, g, cut, base_row_budget)? {
-        // A bounded interval is admitted only when it was still open at the
-        // cut and closed later: that close is this very row's retraction.
-        if fact.valid_to.is_some() && retracted_tx.is_none() {
-            return Err(invalid(
-                crate::mini_quipu_refusal::InputCause::BoundedIntervals,
-            ));
-        }
+    let mut terms = Terms::new(store);
+    for fact in active_member_facts(store, g, cut, base_row_budget)? {
+        // Every active row was open at the cut: either it is still open, or
+        // its close is a retraction recorded after the cut.
         rows.push(BaseRow {
-            triple: crate::changeset_store::fact_statement(store, &fact, None)?.triple,
+            triple: terms.triple(&fact)?,
             valid_from: fact.valid_from,
             valid_to: None,
         });
     }
-    BaseJournal::new(
+    BaseJournal::from_rendered(
         store.store_id()?,
         store.log_epoch()?,
         cut,
@@ -65,6 +61,56 @@ pub fn member_journal_with_budget(
         shapes_hash(store, cut)?,
         rows,
     )
+}
+
+/// Renders facts as canonical N-Triples, resolving each term id once, and
+/// refuses blank nodes. The output is exactly
+/// [`crate::changeset_store::fact_statement`]'s triple; a
+/// member of a few million rows repeats the same subjects and predicates many
+/// times, and resolving each one per row was most of the cost of a journal.
+struct Terms<'a> {
+    store: &'a Store,
+    cache: std::collections::HashMap<i64, oxrdf::Term>,
+}
+
+impl<'a> Terms<'a> {
+    fn new(store: &'a Store) -> Self {
+        Self {
+            store,
+            cache: std::collections::HashMap::new(),
+        }
+    }
+
+    fn term(&mut self, id: i64) -> Result<oxrdf::Term> {
+        if let Some(term) = self.cache.get(&id) {
+            return Ok(term.clone());
+        }
+        let term = crate::rdf::value_to_term(self.store, &crate::types::Value::Ref(id))?;
+        self.cache.insert(id, term.clone());
+        Ok(term)
+    }
+
+    fn triple(&mut self, fact: &crate::Fact) -> Result<String> {
+        // A blank node refuses exactly as the journal's own check does: a
+        // base row must be canonical and skolemized.
+        let skolemized =
+            || crate::client_changeset::refuse("base row must be canonical and skolemized");
+        let oxrdf::Term::NamedNode(subject) = self.term(fact.entity)? else {
+            return Err(skolemized());
+        };
+        let oxrdf::Term::NamedNode(predicate) = self.term(fact.attribute)? else {
+            return Err(Error::InvalidValue("bad predicate IRI".into()));
+        };
+        let object = match &fact.value {
+            crate::types::Value::Ref(id) => self.term(*id)?,
+            value => crate::rdf::value_to_term(self.store, value)?,
+        };
+        if matches!(object, oxrdf::Term::BlankNode(_)) {
+            return Err(skolemized());
+        }
+        let quad = oxrdf::Quad::new(subject, predicate, object, oxrdf::GraphName::DefaultGraph);
+        Ok(Statement::from_quad(&quad).triple)
+    }
 }
 
 /// Member journals already built during one materialization, reused by its
@@ -109,43 +155,61 @@ impl JournalCache {
     }
 }
 
-/// The asserted rows of graph `g` visible at `cut` with their retraction tx:
-/// exactly [`Store::facts_as_of_in_graph`] at a tx cut (same predicate, same
-/// order, same `(e, a, value)` dedup keeping the first row), read in ONE pass.
-/// It refuses as soon as more than `budget` rows are visible, the bound that
-/// [`Store::fact_count_as_of`] used to check in a separate pass over the same
-/// history. On a large home that history walk is the dominant cost.
-fn visible_member_facts(
-    store: &Store,
-    g: i64,
-    cut: i64,
-    budget: usize,
-) -> Result<Vec<(crate::Fact, Option<i64>)>> {
-    let mut stmt = store.conn.prepare(
-        "SELECT e, a, v, tx, valid_from, valid_to, retracted_tx FROM facts \
-         WHERE op = 1 AND g = ?1 AND tx <= ?2 \
-         AND (retracted_tx IS NULL OR retracted_tx > ?2) ORDER BY e, a",
-    )?;
-    let mut rows = stmt.query(rusqlite::params![g, cut])?;
-    let (mut visible, mut seen, mut facts) = (0usize, std::collections::HashSet::new(), Vec::new());
-    while let Some(row) = rows.next()? {
-        visible += 1;
-        if visible > budget {
-            return Err(invalid(crate::mini_quipu_refusal::InputCause::BaseRowBound));
+/// The rows of graph `g` active at `cut`: exactly the merge planner's home
+/// base ([`Store::graph_facts_as_of`]: `op = 1`, `tx <= cut` and
+/// `valid_to IS NULL OR retracted_tx > cut`), deduplicated on `(e, a, value)`
+/// keeping the earliest transaction.
+///
+/// It never walks a member's history. Rows still open are found through the
+/// partial current-fact index and read in table order; rows closed after the cut through the
+/// retraction index, which holds only closes and is short when the cut is
+/// recent. A row closed at or before the cut, or one written with a bounded
+/// interval and never retracted, is history: home answers for it.
+/// It refuses as soon as more than `budget` rows are active.
+fn active_member_facts(store: &Store, g: i64, cut: i64, budget: usize) -> Result<Vec<crate::Fact>> {
+    // The subquery collects the open rows' rowids from the partial index;
+    // SQLite sorts that list, so the table is visited in page order rather
+    // than at random, which is what makes a cold large home fast.
+    const OPEN: &str = "SELECT e, a, v, tx, valid_from FROM facts WHERE rowid IN \
+         (SELECT rowid FROM facts INDEXED BY idx_current_g \
+          WHERE g = ?1 AND op = 1 AND valid_to IS NULL) \
+         AND g = ?1 AND op = 1 AND valid_to IS NULL AND tx <= ?2";
+    const CLOSED_LATER: &str = "SELECT e, a, v, tx, valid_from FROM facts \
+         INDEXED BY idx_retracted_tx \
+         WHERE retracted_tx > ?2 AND retracted_tx IS NOT NULL \
+         AND g = ?1 AND op = 1 AND valid_to IS NOT NULL AND tx <= ?2";
+    let mut raw: Vec<(i64, i64, i64, Vec<u8>, String)> = Vec::new();
+    for sql in [OPEN, CLOSED_LATER] {
+        let mut stmt = store.conn.prepare(sql)?;
+        let mut rows = stmt.query(rusqlite::params![g, cut])?;
+        while let Some(row) = rows.next()? {
+            if raw.len() >= budget {
+                return Err(invalid(crate::mini_quipu_refusal::InputCause::BaseRowBound));
+            }
+            raw.push((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(3)?,
+                row.get(2)?,
+                row.get(4)?,
+            ));
         }
-        let value = crate::types::Value::from_bytes(&row.get::<_, Vec<u8>>(2)?)?;
-        let (e, a): (i64, i64) = (row.get(0)?, row.get(1)?);
+    }
+    raw.sort_unstable_by_key(|x| (x.0, x.1, x.2));
+    let mut seen = std::collections::HashSet::new();
+    let mut facts = Vec::with_capacity(raw.len());
+    for (e, a, tx, v, valid_from) in raw {
+        let value = crate::types::Value::from_bytes(&v)?;
         if seen.insert((e, a, value.term_key())) {
-            let fact = crate::Fact {
+            facts.push(crate::Fact {
                 entity: e,
                 attribute: a,
                 value,
-                tx: row.get(3)?,
-                valid_from: row.get(4)?,
-                valid_to: row.get(5)?,
+                tx,
+                valid_from,
+                valid_to: None,
                 op: crate::types::Op::Assert,
-            };
-            facts.push((fact, row.get::<_, Option<i64>>(6)?));
+            });
         }
     }
     Ok(facts)

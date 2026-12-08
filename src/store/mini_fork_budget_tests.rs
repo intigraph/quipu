@@ -77,3 +77,62 @@ fn legacy_registry_entry_defaults_to_original_budget() {
     let decoded: super::super::MiniForkEntry = serde_json::from_value(json).unwrap();
     assert_eq!(decoded, entry);
 }
+
+#[test]
+fn rendered_journal_matches_the_validated_statement_form() {
+    let mut store = Store::open_in_memory().unwrap();
+    let item = store.intern("urn:item").unwrap();
+    let other = store.intern("urn:other").unwrap();
+    let values = [
+        Value::Ref(other),
+        Value::Str("line\nwith \"quotes\" and \\ slash".into()),
+        Value::Int(-7),
+        Value::Float(2.5),
+        Value::Bool(true),
+        Value::Lang {
+            lexical: "bonjour".into(),
+            lang: "fr".into(),
+        },
+        Value::Typed {
+            lexical: "2026-01-01".into(),
+            datatype: "http://www.w3.org/2001/XMLSchema#date".into(),
+        },
+    ];
+    let rows: Vec<Datum> = values
+        .iter()
+        .enumerate()
+        .map(|(i, value)| Datum {
+            entity: item,
+            attribute: store.intern(&format!("urn:p{i}")).unwrap(),
+            value: value.clone(),
+            valid_from: TIME.into(),
+            valid_to: None,
+            op: Op::Assert,
+        })
+        .collect();
+    let cut = store.transact(&rows, TIME, None, None).unwrap();
+    let journal = member_journal(&store, cut, ROOT_GRAPH_IRI).unwrap();
+    let expected = store
+        .graph_facts_as_of(0, cut)
+        .unwrap()
+        .iter()
+        .map(|fact| BaseRow {
+            triple: crate::changeset_store::fact_statement(&store, fact, None)
+                .unwrap()
+                .triple,
+            valid_from: fact.valid_from.clone(),
+            valid_to: None,
+        })
+        .collect::<Vec<_>>();
+    let validated = BaseJournal::new(
+        journal.store_id().into(),
+        journal.log_epoch().into(),
+        cut,
+        "ROOT".into(),
+        shapes_hash(&store, cut).unwrap(),
+        expected,
+    )
+    .unwrap();
+    assert_eq!(journal.rows().len(), values.len());
+    assert_eq!(journal.rows(), validated.rows());
+}
