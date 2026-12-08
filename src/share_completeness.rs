@@ -138,6 +138,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // embedding model and config are part of the declared set precisely because
     // regeneration is only reconstruction if the recipe travels.
     ("vectors", Disposition::Regenerated),
+    // Optional current-vector mirror, rebuilt from authoritative vectors when
+    // installed; its rows and maintenance triggers are never portable content.
+    ("vectors_current", Disposition::Regenerated),
     ("named_search_entities", Disposition::Regenerated),
     // Derived ROOT fact text. Rebuild with the pinned FTS5 projection and
     // bounded search-index backfill, never carry SQLite physical rowids.
