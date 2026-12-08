@@ -345,6 +345,7 @@ impl Membership<'_> {
     }
 
     /// Whether the walk fell back to the materialized subject set.
+    #[cfg(test)]
     pub fn materialized(&self) -> bool {
         self.entities.is_some()
     }
