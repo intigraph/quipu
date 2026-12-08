@@ -9,14 +9,17 @@ are generated from the versioned release records.
 
 ## [0.19.16] - 2026-12-08
 
+
+
 ### Fixed
 
 - *(share)* Sanction standard SHACL meta-classes in pack content; unknown classes still quarantine (#1560)([8c04931](https://github.com/scbrown/quipu/commit/8c049319b554c4f6fa9700a5f2306f97cbcc2dbb))
 - *(deps)* Pin rudof crates to 0.3.42 on crates.io and guard packaging in CI (#1562)([4ef369c](https://github.com/scbrown/quipu/commit/4ef369cbda320102c6a6caf0b9a95ba6fb3dd667))
+- *(mini)* Keep the wrapped cause on rollback, place cross-member duplicate rows, and cut fork cost (#1573)([82b30b7](https://github.com/scbrown/quipu/commit/82b30b73802dda508639ded9f435b9f2ec878dfe))
 
 ### Miscellaneous
 
-- Release v0.19.16([192abd4](https://github.com/scbrown/quipu/commit/192abd40e4b92aadb87d91444a3972a52c35eec9))
+- Release v0.19.16 (#1575)([82d0934](https://github.com/scbrown/quipu/commit/82d0934df916d54dd859cc6e6b4fcf81b27fb727))
 
 ### Reverted
 
