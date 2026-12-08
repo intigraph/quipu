@@ -7,12 +7,6 @@ use crate::store::shacl_new_graph::{COMPONENTS, VALUE_SETS};
 use crate::time::Stopwatch;
 use crate::{Error, Result};
 
-#[cfg(test)]
-thread_local! {
-    /// Differential tests compare the bounded focus context with the full one.
-    pub(crate) static FULL_FOCUS_CONTEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 impl Store {
     pub(super) fn check_poststate_cardinality(
         &mut self,
@@ -279,10 +273,6 @@ impl Store {
         &self,
         plan: &crate::shacl::write_paths::CardinalityPlan,
     ) -> Result<Option<Vec<i64>>> {
-        #[cfg(test)]
-        if FULL_FOCUS_CONTEXT.with(std::cell::Cell::get) {
-            return Ok(None);
-        }
         if !plan.subject_context_bounded {
             return Ok(None);
         }

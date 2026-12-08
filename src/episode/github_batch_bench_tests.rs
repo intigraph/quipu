@@ -161,23 +161,6 @@ fn github_batch_size_bench() {
             .load_shapes("other", &unrelated_shapes(extra), "2026-12-01T00:00:00Z")
             .unwrap();
     }
-    // A directory of deployed shape sets, already rewritten to the fixture
-    // namespace, each loaded under its own registry name as a server would.
-    if let Ok(dir) = std::env::var("EPISODE_SHAPES_DIR") {
-        let mut files: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "ttl"))
-            .collect();
-        files.sort();
-        for path in files {
-            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            let ttl = std::fs::read_to_string(&path).unwrap();
-            store
-                .load_shapes(&name, &ttl, "2026-12-01T00:00:00Z")
-                .unwrap();
-        }
-    }
     if std::env::var("EPISODE_VECTOR_CORPUS").is_ok_and(|v| v == "1") {
         // One current vector per historical entity, like a deployment that
         // has embedded its corpus.
