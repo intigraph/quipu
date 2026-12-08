@@ -13,9 +13,9 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::error::Result;
 use crate::store::Store;
-use probe_sql::{AS_OF_TEXT_SQL, CURRENT_TEXT_SQL};
 
 mod history;
+mod members;
 mod probe_sql;
 mod refresh_cursor;
 mod retention;
@@ -137,6 +137,21 @@ pub trait KnowledgeVectorStore {
         Ok(kept)
     }
 
+    /// [`vector_search_where`](Self::vector_search_where) restricted to
+    /// `members`, a scope the caller already holds. The SQLite backend reads
+    /// only those entities' vectors, so the cost follows the scope's size.
+    fn vector_search_among(
+        &self,
+        query: &[f32],
+        limit: usize,
+        valid_at: Option<&str>,
+        members: &std::collections::HashSet<i64>,
+        keep: &mut dyn FnMut(i64) -> Result<bool>,
+    ) -> Result<Vec<VectorMatch>> {
+        let mut both = |id| Ok(members.contains(&id) && keep(id)?);
+        self.vector_search_where(query, limit, valid_at, &mut both)
+    }
+
     /// Return the number of current embeddings.
     fn vector_count(&self) -> Result<usize>;
 
@@ -236,6 +251,17 @@ impl KnowledgeVectorStore for Store {
         self.scan_vectors(query, limit, valid_at, Some(keep))
     }
 
+    fn vector_search_among(
+        &self,
+        query: &[f32],
+        limit: usize,
+        valid_at: Option<&str>,
+        members: &std::collections::HashSet<i64>,
+        keep: &mut dyn FnMut(i64) -> Result<bool>,
+    ) -> Result<Vec<VectorMatch>> {
+        self.scan_members(query, limit, valid_at, members, keep)
+    }
+
     fn vector_search_batch(
         &self,
         queries: &[&[f32]],
@@ -312,6 +338,7 @@ impl Store {
                     dimensions
                 )));
             }
+            members::count_scored();
             scored.push((
                 entity_id,
                 scoring::cosine_bytes(query_embedding, blob, query_norm),
@@ -347,55 +374,6 @@ impl Store {
         drop(sort_trace);
         let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
         self.fetch_vector_matches(scored, valid_at)
-    }
-
-    /// Text and validity for scored survivors, in the order given (same
-    /// validity filter as the scan, so the row scored is the row read back).
-    fn fetch_vector_matches(
-        &self,
-        scored: Vec<(i64, f64)>,
-        valid_at: Option<&str>,
-    ) -> Result<Vec<VectorMatch>> {
-        // Fetch text + validity for the survivors only (same validity filter, so
-        // the row scored is the row read back).
-        let text_sql = if valid_at.is_some() {
-            AS_OF_TEXT_SQL
-        } else {
-            CURRENT_TEXT_SQL
-        };
-        let mut text_stmt = self.conn.prepare(text_sql)?;
-        let mut matches = Vec::with_capacity(scored.len());
-        for (entity_id, score) in scored {
-            let row = if let Some(vt) = valid_at {
-                text_stmt.query_row(params![entity_id, vt], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                    ))
-                })
-            } else {
-                text_stmt.query_row(params![entity_id], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                    ))
-                })
-            };
-            // A vector removed between the two queries is simply skipped.
-            if let Ok((text, valid_from, valid_to)) = row {
-                matches.push(VectorMatch {
-                    entity_id,
-                    text,
-                    score,
-                    valid_from,
-                    valid_to,
-                });
-            }
-        }
-        self.ensure_vector_history_at(valid_at)?;
-        Ok(matches)
     }
 
     /// One brute-force scan scoring every query; result `i` equals

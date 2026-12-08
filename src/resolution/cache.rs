@@ -45,7 +45,7 @@ impl Key {
 }
 pub(crate) struct CachedLabels {
     key: Key,
-    index: Arc<LabelIndex>,
+    pub(super) index: Arc<LabelIndex>,
 }
 
 /// Never trust a process-local invalidation signal instead of the database.
@@ -57,7 +57,7 @@ pub(super) fn get(store: &Store) -> Result<Arc<LabelIndex>> {
     let why = if !store.resolution_config.cache_labels || !store.attachments.is_empty() {
         *store.resolution_cache.lock() = None;
         Lookup::ScanDisabled
-    } else if store.conn.is_autocommit() {
+    } else if committed_view(store) {
         let Ok(key) = Key::of(store) else {
             count::lookup(Lookup::ScanKeyError);
             return Ok(Arc::new(LabelIndex::scan(store)?));
@@ -85,6 +85,18 @@ pub(super) fn get(store: &Store) -> Result<Arc<LabelIndex>> {
     };
     count::lookup(why);
     Ok(Arc::new(LabelIndex::scan(store)?))
+}
+
+/// True when every main-file read sees committed state only: autocommit, or a
+/// caller-pinned read snapshot that has not started writing. Two-phase episode
+/// preparation reads inside such a snapshot; refusing the cache there turned
+/// every delivery into a full label scan. A pending write still scans.
+fn committed_view(store: &Store) -> bool {
+    store.conn.is_autocommit()
+        || matches!(
+            store.conn.transaction_state(Some(rusqlite::MAIN_DB)),
+            Ok(rusqlite::TransactionState::None | rusqlite::TransactionState::Read)
+        )
 }
 
 /// Bring a stale snapshot of the same generation current from the delta and
