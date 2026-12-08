@@ -257,11 +257,31 @@ pub(crate) fn export_graph_history(
     Ok((fact_count, tx_count, carry))
 }
 
-/// Seal the scratch build file into the pack at `final_path`; see
-/// `respace::seal_file`.
+/// Seal the scratch build file in place (see `respace::seal_in_place`) and
+/// move it to `final_path`. The build file is this freeze's own scratch, so
+/// it is sealed where it lies rather than copied: a `VACUUM INTO` of a
+/// multi-gigabyte pack would write every page again. Before the rename the
+/// file is made self-contained — its WAL checkpointed to empty — and the pack
+/// is then adopted at its final path, as the copying seal adopted it there.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn seal_build(build_path: &str, final_path: &str, space: i64) -> Result<()> {
-    super::respace::seal_file(Path::new(build_path), Path::new(final_path), space).map(|_| ())
+    super::respace::seal_in_place(Path::new(build_path), space)?;
+    let conn = Connection::open(build_path)?;
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    drop(conn);
+    let pending = ["-wal", "-journal"].iter().any(|suffix| {
+        std::fs::metadata(format!("{build_path}{suffix}")).is_ok_and(|m| m.len() > 0)
+    });
+    if busy != 0 || pending {
+        return Err(Error::Store(format!(
+            "freeze: the archive build file {build_path:?} still has journal frames \
+             after its seal checkpoint; refusing to move it"
+        )));
+    }
+    std::fs::rename(build_path, final_path)
+        .map_err(|e| Error::Store(format!("freeze: moving {build_path:?} into place: {e}")))?;
+    Store::adopt(final_path)?;
+    Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]

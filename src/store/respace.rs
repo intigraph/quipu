@@ -288,33 +288,6 @@ fn id_remap_sql(column: &str) -> String {
 /// - [`Error::Sqlite`] for underlying store errors.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn respace_file(src: &Path, dst: &Path, to_space: i64) -> Result<RespaceReport> {
-    copy_and_rewrite(src, dst, to_space, true)
-}
-
-/// Seal a scratch store that was BUILT in `space` (`Store::create_in_space`)
-/// into a fresh read-only artifact at `dst`: the same copy, authority scrub,
-/// trigger reinstall and post-conditions as [`respace_file`], with no id
-/// rewrite because every id already lies in `space`.
-///
-/// This is how deep freeze builds its archive: writing the pack in its final
-/// space up front avoids an in-place rewrite of every key of a multi-gigabyte
-/// `facts` table, whose primary-key index carries value blobs.
-///
-/// # Errors
-/// As [`respace_file`], plus [`Error::Store`] if `src` does not own `space`.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn seal_file(src: &Path, dst: &Path, space: i64) -> Result<RespaceReport> {
-    copy_and_rewrite(src, dst, space, false)
-}
-
-/// The shared body of [`respace_file`] and [`seal_file`].
-#[cfg(not(target_arch = "wasm32"))]
-fn copy_and_rewrite(
-    src: &Path,
-    dst: &Path,
-    to_space: i64,
-    rewrite_ids: bool,
-) -> Result<RespaceReport> {
     if !(0..=MAX_SPACE).contains(&to_space) {
         return Err(Error::Store(format!(
             "respace refuses: space {to_space} is out of range [0, {MAX_SPACE}]"
@@ -347,7 +320,7 @@ fn copy_and_rewrite(
     )?;
     drop(source);
 
-    let result = respace_in_place(dst, to_space, rewrite_ids);
+    let result = respace_in_place(dst, to_space, true);
     if result.is_err() {
         // A half-respaced file is the one artifact this must never leave
         // behind: it opens, it queries, and its registry points at the wrong
@@ -370,6 +343,22 @@ fn copy_and_rewrite(
 #[cfg(not(target_arch = "wasm32"))]
 fn sql_quote(s: &str) -> String {
     s.replace('\'', "''")
+}
+
+/// Seal a scratch store that was BUILT in `space` (`Store::create_in_space`)
+/// and that the caller owns exclusively: the same authority scrub, trigger
+/// reinstall and post-conditions as [`respace_file`], in place and with no id
+/// rewrite, because every id already lies in `space`.
+///
+/// Deep freeze builds its archive this way: writing the pack in its final
+/// space up front avoids rewriting every key of a multi-gigabyte `facts`
+/// table, whose primary-key index carries value blobs.
+///
+/// # Errors
+/// As [`respace_file`], plus [`Error::Store`] if `db` does not own `space`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn seal_in_place(db: &Path, space: i64) -> Result<RespaceReport> {
+    respace_in_place(db, space, false)
 }
 
 /// The rewrite half, against a file this function owns exclusively.

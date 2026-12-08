@@ -108,8 +108,11 @@ pub(crate) fn copy_history(
              (journal mode stayed {mode})"
         )));
     }
-    out_conn
-        .execute_batch("PRAGMA synchronous=OFF; PRAGMA cache_size=-1048576; PRAGMA threads=4")?;
+    // The cache also bounds the sorter's in-memory runs for the index build.
+    out_conn.execute_batch(&format!(
+        "PRAGMA synchronous=OFF; PRAGMA cache_size=-{}; PRAGMA threads=4",
+        super::freeze_delete::bulk_cache_kib()
+    ))?;
     let indexes = drop_fact_indexes(out_conn)?;
 
     let mut batch = Batch::begin(out_conn)?;

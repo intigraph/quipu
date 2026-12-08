@@ -158,16 +158,17 @@ fn recognise_projection(name: &str, sql: &str) -> Option<Upkeep> {
 /// WAL (and so the checkpoint after it) about a quarter smaller.
 pub(crate) fn delete_frozen_rows(conn: &Connection, g: i64) -> Result<usize> {
     let cache: i64 = conn.query_row("PRAGMA main.cache_size", [], |r| r.get(0))?;
-    conn.execute_batch(&format!("PRAGMA main.cache_size = -{}", delete_cache_kib()))?;
+    conn.execute_batch(&format!("PRAGMA main.cache_size = -{}", bulk_cache_kib()))?;
     let removed = delete_graph_rows(conn, g);
     conn.execute_batch(&format!("PRAGMA main.cache_size = {cache}"))?;
     removed
 }
 
-/// The delete's page-cache cap in KiB: a quarter of available memory, within
+/// The page-cache cap in KiB for freeze's bulk steps (the archive index
+/// build and this delete): a quarter of available memory, within
 /// [256 MiB, 4 GiB]; 1 GiB where available memory cannot be read. A cap, not
 /// an allocation — pages are only taken as the delete touches them.
-fn delete_cache_kib() -> i64 {
+pub(crate) fn bulk_cache_kib() -> i64 {
     const MIN: i64 = 256 * 1024;
     const MAX: i64 = 4 * 1024 * 1024;
     std::fs::read_to_string("/proc/meminfo")
