@@ -192,7 +192,7 @@ pub(crate) fn export_graph_history(
     timestamp: &str,
 ) -> Result<(usize, usize, VectorCarry)> {
     // Built in its final term space, so sealing it into the pack moves no ids.
-    let out = Store::create_in_space(build_path, space)?;
+    let out = create_build(build_path, space)?;
     let out_g = out.graph_create(graph_iri)?;
 
     // Transactions referenced by this graph's rows, writing AND retracting,
@@ -255,6 +255,16 @@ pub(crate) fn export_graph_history(
         ],
     )?;
     Ok((fact_count, tx_count, carry))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn create_build(build_path: &str, space: i64) -> Result<Store> {
+    Store::create_in_space(build_path, space)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn create_build(_build_path: &str, _space: i64) -> Result<Store> {
+    unreachable!("ensure_deep_freeze_supported refuses wasm32 before archive construction")
 }
 
 /// Seal the scratch build file in place (see `respace::seal_in_place`) and
