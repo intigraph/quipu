@@ -155,15 +155,15 @@ pub(super) fn semantic_response_in(
 
     // The in-scope predicate is applied while walking the full ranking
     // (vector_search_where), so a small graph or group is never starved by a
-    // top-N cut taken over the whole store. Named graphs are usually small
-    // planes, so their members are read up front and bound the scan itself. A
-    // scope that includes ROOT is broad: reading every root subject first would
-    // cost more than the scan it could save, so membership is probed per
-    // candidate and only materialized once the walk proves long.
+    // top-N cut taken over the whole store. A broad scope is checked per
+    // candidate instead: collecting its members first would cost more than
+    // it saves. Materialize membership only if the candidate walk grows long.
     let narrow = graph_scope.explicit && !graph_scope.all;
-    let graph_entities = (narrow && !graph_scope.ids.contains(&0))
-        .then(|| graph_scope.entities(store, valid_at))
-        .transpose()?;
+    let graph_entities = if narrow {
+        graph_scope.member_set(store, valid_at)?
+    } else {
+        None
+    };
     let mut membership =
         (narrow && graph_entities.is_none()).then(|| graph_scope.membership(valid_at));
     let mut keep = |entity_id: i64| -> Result<bool> {
