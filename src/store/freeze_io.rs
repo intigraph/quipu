@@ -148,10 +148,12 @@ pub(crate) fn export_graph_history(
     graph_iri: &str,
     g: i64,
     build_path: &str,
+    space: i64,
     content_hash: &str,
     timestamp: &str,
 ) -> Result<(usize, usize, VectorCarry)> {
-    let out = Store::open(build_path)?;
+    // Built in its final term space, so sealing it into the pack moves no ids.
+    let out = Store::create_in_space(build_path, space)?;
     let out_g = out.graph_create(graph_iri)?;
 
     // Transactions referenced by this graph's rows, writing AND retracting,
@@ -184,7 +186,7 @@ pub(crate) fn export_graph_history(
         "INSERT OR REPLACE INTO pack_manifest \
          (id, pack_format, name, version, term_space, content_hash, created_at, \
           source_graph, producer, counts) \
-         VALUES (1, '2', ?1, '0.1.0', 0, ?2, ?3, ?4, ?5, ?6)",
+         VALUES (1, '2', ?1, '0.1.0', ?7, ?2, ?3, ?4, ?5, ?6)",
         params![
             crate::pack::local_name(graph_iri),
             content_hash,
@@ -208,6 +210,7 @@ pub(crate) fn export_graph_history(
                 "vectors_omitted": carry.omitted,
             })
             .to_string(),
+            space,
         ],
     )?;
     Ok((fact_count, tx_count, carry))

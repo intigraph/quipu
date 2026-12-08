@@ -57,12 +57,12 @@ fn ensure_deep_freeze_supported() -> Result<()> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn respace_archive(src: &Path, dst: &Path, space: i64) -> Result<super::respace::RespaceReport> {
-    super::respace::respace_file(src, dst, space)
+fn seal_archive(src: &Path, dst: &Path, space: i64) -> Result<super::respace::RespaceReport> {
+    super::respace::seal_file(src, dst, space)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn respace_archive(_src: &Path, _dst: &Path, _space: i64) -> Result<super::respace::RespaceReport> {
+fn seal_archive(_src: &Path, _dst: &Path, _space: i64) -> Result<super::respace::RespaceReport> {
     unreachable!("ensure_deep_freeze_supported refuses wasm32 before archive construction")
 }
 
@@ -158,7 +158,10 @@ impl Store {
         let canonical = super::freeze_io::history_canonical(&self.conn, g)?;
         let content_hash = crate::pack::content_hash(&canonical);
 
-        // Build (space 0), respace into a free space, verify.
+        // Build directly in a free space, seal into the pack, verify. Building
+        // in space 0 and respacing afterwards rewrote every key of the pack's
+        // `facts` primary-key index in place, which dominated large freezes.
+        let space = self.next_free_space()?;
         let alias = self.free_freeze_alias(graph_iri)?;
         let final_path = Path::new(out_dir)
             .join(format!("{alias}.pendant.db"))
@@ -172,23 +175,25 @@ impl Store {
                 )));
             }
         }
-        let (facts, transactions, carry) = super::freeze_io::export_graph_history(
+        let exported = super::freeze_io::export_graph_history(
             self,
             graph_iri,
             g,
             &build_path,
+            space,
             &content_hash,
             timestamp,
-        )?;
-        let space = self.next_free_space()?;
-        let respaced = respace_archive(Path::new(&build_path), Path::new(&final_path), space);
+        );
+        let sealed = exported.and_then(|exported| {
+            seal_archive(Path::new(&build_path), Path::new(&final_path), space).map(|_| exported)
+        });
         for suffix in ["", "-wal", "-shm"] {
             let p = format!("{build_path}{suffix}");
             if Path::new(&p).exists() {
                 let _ = std::fs::remove_file(&p);
             }
         }
-        respaced?;
+        let (facts, transactions, carry) = sealed?;
         super::freeze_io::verify_history_pack(&final_path, graph_iri, &content_hash)?;
 
         // The registry mutation, one savepoint: relabel (archive/backed, via

@@ -11,6 +11,8 @@ use crate::types::{Op, Value};
 const GRAPH: &str = "urn:test:freeze-bulk/window";
 const TXS: usize = 3_000;
 const ENTITIES: usize = 200;
+/// The term space both copies are built in, as a freeze builds its pack.
+const SPACE: i64 = 3;
 
 fn ts(n: usize) -> String {
     format!(
@@ -76,7 +78,7 @@ fn seed(dir: &tempfile::TempDir) -> (Store, i64) {
 /// The copy as it was before batching: one autocommit insert per
 /// transaction and per fact, each term resolved and interned per use.
 fn reference_copy(store: &Store, g: i64, path: &str) {
-    let out = Store::open(path).unwrap();
+    let out = Store::create_in_space(path, SPACE).unwrap();
     let out_g = out.graph_create(GRAPH).unwrap();
     let txs: Vec<(i64, String, Option<String>, Option<String>)> = store
         .conn
@@ -200,6 +202,7 @@ fn batched_copy_writes_what_the_row_at_a_time_copy_wrote() {
         GRAPH,
         g,
         &batched,
+        SPACE,
         &hash,
         "2026-08-25T00:00:00Z",
     )
@@ -277,4 +280,44 @@ fn a_multi_thousand_transaction_graph_freezes_verifies_and_thaws_with_one_hash()
         &super::super::freeze_io::history_canonical(&store.conn, g).unwrap(),
     );
     assert_eq!(after, before, "thaw brings back the identical history");
+}
+
+#[test]
+fn a_frozen_pack_is_built_and_sealed_in_its_own_term_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, _) = seed(&dir);
+    let out = dir.path().to_string_lossy().to_string();
+    let report = store
+        .freeze_graph(GRAPH, &out, "2026-08-25T00:00:00Z", Some("tester"))
+        .unwrap();
+    let space: i64 = store
+        .conn
+        .query_row(
+            "SELECT space FROM frozen_packs WHERE graph_iri = ?1",
+            params![GRAPH],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(space > 0, "a pack never shares space 0 with its store");
+    let lo = space * crate::schema::SPACE_SIZE;
+    let pack = rusqlite::Connection::open(&report.path).unwrap();
+    let one = |sql: &str| -> i64 { pack.query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(
+        one("SELECT term_space FROM pack_manifest WHERE id = 1"),
+        space
+    );
+    assert_eq!(one("SELECT space FROM term_spaces WHERE local = 1"), space);
+    assert_eq!(
+        one(&format!(
+            "SELECT COUNT(*) FROM terms WHERE id < {lo} OR id >= {}",
+            lo + crate::schema::SPACE_SIZE
+        )),
+        0,
+        "every pack term lies in the pack's space"
+    );
+    assert_eq!(one("SELECT COUNT(*) FROM writer_grants"), 0);
+    assert!(
+        !std::path::Path::new(&format!("{}.building", report.path)).exists(),
+        "the scratch build file is removed"
+    );
 }

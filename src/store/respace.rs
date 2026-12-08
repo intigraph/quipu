@@ -288,6 +288,33 @@ fn id_remap_sql(column: &str) -> String {
 /// - [`Error::Sqlite`] for underlying store errors.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn respace_file(src: &Path, dst: &Path, to_space: i64) -> Result<RespaceReport> {
+    copy_and_rewrite(src, dst, to_space, true)
+}
+
+/// Seal a scratch store that was BUILT in `space` (`Store::create_in_space`)
+/// into a fresh read-only artifact at `dst`: the same copy, authority scrub,
+/// trigger reinstall and post-conditions as [`respace_file`], with no id
+/// rewrite because every id already lies in `space`.
+///
+/// This is how deep freeze builds its archive: writing the pack in its final
+/// space up front avoids an in-place rewrite of every key of a multi-gigabyte
+/// `facts` table, whose primary-key index carries value blobs.
+///
+/// # Errors
+/// As [`respace_file`], plus [`Error::Store`] if `src` does not own `space`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn seal_file(src: &Path, dst: &Path, space: i64) -> Result<RespaceReport> {
+    copy_and_rewrite(src, dst, space, false)
+}
+
+/// The shared body of [`respace_file`] and [`seal_file`].
+#[cfg(not(target_arch = "wasm32"))]
+fn copy_and_rewrite(
+    src: &Path,
+    dst: &Path,
+    to_space: i64,
+    rewrite_ids: bool,
+) -> Result<RespaceReport> {
     if !(0..=MAX_SPACE).contains(&to_space) {
         return Err(Error::Store(format!(
             "respace refuses: space {to_space} is out of range [0, {MAX_SPACE}]"
@@ -320,7 +347,7 @@ pub fn respace_file(src: &Path, dst: &Path, to_space: i64) -> Result<RespaceRepo
     )?;
     drop(source);
 
-    let result = respace_in_place(dst, to_space);
+    let result = respace_in_place(dst, to_space, rewrite_ids);
     if result.is_err() {
         // A half-respaced file is the one artifact this must never leave
         // behind: it opens, it queries, and its registry points at the wrong
@@ -347,7 +374,7 @@ fn sql_quote(s: &str) -> String {
 
 /// The rewrite half, against a file this function owns exclusively.
 #[cfg(not(target_arch = "wasm32"))]
-fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
+fn respace_in_place(db: &Path, to_space: i64, rewrite_ids: bool) -> Result<RespaceReport> {
     let path = db.to_string_lossy().to_string();
     // Bring the copy to the current schema first, so the enumeration below sees
     // a complete schema rather than whichever subset the source happened to
@@ -369,10 +396,16 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
     conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA cache_size = -1048576;")?;
 
     let from_space = crate::store::local_term_space(&conn)?;
-    if from_space == to_space {
+    if rewrite_ids && from_space == to_space {
         return Err(Error::Store(format!(
             "respace refuses: this store already owns space {to_space} — \
              nothing to do, and writing a copy would imply otherwise"
+        )));
+    }
+    if !rewrite_ids && from_space != to_space {
+        return Err(Error::Store(format!(
+            "seal refuses: this store owns space {from_space}, not the expected \
+             {to_space}; sealing does not move ids"
         )));
     }
     let from_lo = from_space * SPACE_SIZE;
@@ -413,14 +446,18 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
     // update per row per index. The indexes are derived: drop the ones on
     // rewritten tables, rewrite, and recreate them from their captured SQL
     // inside this transaction, so the committed schema is unchanged.
-    let deferred_indexes = drop_indexes_on_rewritten_tables(&tx, &classified)?;
+    let deferred_indexes = if rewrite_ids {
+        drop_indexes_on_rewritten_tables(&tx, &classified)?
+    } else {
+        Vec::new()
+    };
 
     // One UPDATE per table, every id column at once: each pass over a table
     // rewrites its implicit primary-key index, so a column-per-statement
     // rewrite of `facts` paid for that index three times over.
     let mut by_table: Vec<(&str, Vec<&str>)> = Vec::new();
     for col in &classified {
-        if col.kind != TermIdKind::Id {
+        if !rewrite_ids || col.kind != TermIdKind::Id {
             continue;
         }
         match by_table.iter_mut().find(|(t, _)| *t == col.table) {
@@ -448,7 +485,7 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
 
     let mut ref_blobs = 0;
     for col in &classified {
-        if col.kind == TermIdKind::RefBlob {
+        if rewrite_ids && col.kind == TermIdKind::RefBlob {
             ref_blobs += rewrite_ref_blobs(&tx, &col.table, &col.column, from_lo, to_lo)?;
         }
     }
