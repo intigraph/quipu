@@ -196,7 +196,7 @@ dependencies = [
  "maybe-owned",
  "rustix",
  "rustix-linux-procfs",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
  "winx",
 ]
 
@@ -251,7 +251,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -428,7 +428,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -479,7 +479,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1511,8 +1511,9 @@ dependencies = [
 
 [[package]]
 name = "prefixmap"
-version = "0.3.40"
-source = "git+https://github.com/rudof-project/rudof?rev=c39aceb8d84c1c459d15f1865370dfea96fcebfb#c39aceb8d84c1c459d15f1865370dfea96fcebfb"
+version = "0.3.42"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b33ae5c95f6a01d93cb7e1ffc4707a978eca6ecefa57a6808b1f2673154a7447"
 dependencies = [
  "colored",
  "indexmap",
@@ -1709,7 +1710,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2048,8 +2049,9 @@ dependencies = [
 
 [[package]]
 name = "rudof_config"
-version = "0.3.40"
-source = "git+https://github.com/rudof-project/rudof?rev=c39aceb8d84c1c459d15f1865370dfea96fcebfb#c39aceb8d84c1c459d15f1865370dfea96fcebfb"
+version = "0.3.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e78fb5774b125aa8b41e3757d653a26d30597ccc1f9b363fba4819a23d33d4b2"
 dependencies = [
  "dirs",
  "serde",
@@ -2059,8 +2061,9 @@ dependencies = [
 
 [[package]]
 name = "rudof_iri"
-version = "0.3.40"
-source = "git+https://github.com/rudof-project/rudof?rev=c39aceb8d84c1c459d15f1865370dfea96fcebfb#c39aceb8d84c1c459d15f1865370dfea96fcebfb"
+version = "0.3.42"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47d1ca788f625249774fa5f8d58032c4379589e251453c8d012085717bad074c"
 dependencies = [
  "getrandom 0.3.4",
  "getrandom 0.4.3",
@@ -2076,8 +2079,9 @@ dependencies = [
 
 [[package]]
 name = "rudof_rdf"
-version = "0.3.40"
-source = "git+https://github.com/rudof-project/rudof?rev=c39aceb8d84c1c459d15f1865370dfea96fcebfb#c39aceb8d84c1c459d15f1865370dfea96fcebfb"
+version = "0.3.42"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5440966790b8574779ce5c4ed9f9c470813fd82d9a08e72e16142ad9bd632f6"
 dependencies = [
  "colored",
  "const_format",
@@ -2115,8 +2119,9 @@ dependencies = [
 
 [[package]]
 name = "rudof_rdf_sink"
-version = "0.3.40"
-source = "git+https://github.com/rudof-project/rudof?rev=c39aceb8d84c1c459d15f1865370dfea96fcebfb#c39aceb8d84c1c459d15f1865370dfea96fcebfb"
+version = "0.3.42"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1f57d836dca16412f8f9172f2c19e89b11c426a1fd3aae92a5773e156ca4c27d"
 dependencies = [
  "oxrdf",
  "oxttl",
@@ -2129,18 +2134,21 @@ dependencies = [
 
 [[package]]
 name = "rudof_typing"
-version = "0.3.40"
-source = "git+https://github.com/rudof-project/rudof?rev=c39aceb8d84c1c459d15f1865370dfea96fcebfb#c39aceb8d84c1c459d15f1865370dfea96fcebfb"
+version = "0.3.42"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b8dbb3db5b5742f7aed52fb915b3340235636b7ab029f329aa02dd7e7d29b80"
 dependencies = [
  "either",
 ]
 
 [[package]]
 name = "rudof_viz"
-version = "0.3.40"
-source = "git+https://github.com/rudof-project/rudof?rev=c39aceb8d84c1c459d15f1865370dfea96fcebfb#c39aceb8d84c1c459d15f1865370dfea96fcebfb"
+version = "0.3.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a20eee8ce1f5bd9e2304d67b8558464ac6a6832259e0e7921dcdbc2724881ea4"
 dependencies = [
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror",
 ]
@@ -2193,7 +2201,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2442,12 +2450,14 @@ dependencies = [
 
 [[package]]
 name = "shacl"
-version = "0.3.40"
-source = "git+https://github.com/rudof-project/rudof?rev=c39aceb8d84c1c459d15f1865370dfea96fcebfb#c39aceb8d84c1c459d15f1865370dfea96fcebfb"
+version = "0.3.42"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "137729d0c6fb5fdb4e5d42ee38e0e09a0ac4edfd474010898274108b7553cb90"
 dependencies = [
  "anyhow",
  "dashmap",
  "either",
+ "indexmap",
  "indoc",
  "itertools",
  "oxrdf",
@@ -2515,7 +2525,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -2607,7 +2617,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "psm",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -2717,7 +2727,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
