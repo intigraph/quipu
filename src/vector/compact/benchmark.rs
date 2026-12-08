@@ -2,7 +2,7 @@
 //!
 //! `snapshot_scan_before_after_control` measures the current-only scan phase on
 //! a real store, opened read-only and immutable. The mirror is built in a
-//! separate scratch file and ATTACHed, so the source is never written:
+//! separate scratch file and attached, so the source is never written:
 //!
 //! ```text
 //! QUIPU_COMPACT_BENCH_DB=/path/quipu.db \

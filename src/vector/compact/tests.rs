@@ -4,6 +4,7 @@ use crate::store::Store;
 use crate::vector::{KnowledgeVectorStore, VectorMatch, f32_slice_to_bytes};
 
 type Row = (i64, String, Vec<u8>);
+type Step = Box<dyn Fn(&Store)>;
 
 fn mirror(store: &Store) -> Vec<Row> {
     rows(
@@ -148,14 +149,14 @@ fn mirror_tracks_every_write_to_vectors() {
     fixture(&store);
     assert_eq!(store.ensure_compact_vectors().unwrap(), 42);
     assert_eq!(mirror(&store), source(&store), "backfill");
-    let steps: Vec<Box<dyn Fn(&Store)>> = vec![
+    let steps: Vec<Step> = vec![
         Box::new(|s| {
             s.embed_entity(99, "new", &embedding(5), "2026-04-01")
-                .unwrap()
+                .unwrap();
         }),
         Box::new(|s| {
             s.embed_entity(99, "same key", &embedding(6), "2026-04-01")
-                .unwrap()
+                .unwrap();
         }),
         Box::new(|s| s.close_embedding(99, "2026-05-01").unwrap()),
         // A replace that lands a closed row on a current key.
@@ -167,7 +168,7 @@ fn mirror_tracks_every_write_to_vectors() {
                 &embedding(1),
                 "2026-03-01",
                 Some("2026-06-01"),
-            )
+            );
         }),
         Box::new(|s| {
             s.conn
