@@ -41,8 +41,13 @@ Current searches use the existing live-fact partial index for membership;
 closed assertion history does not need to be scanned. Searches with `valid_at`
 use a separate historical predicate, retaining the exclusive `valid_to`
 boundary. This applies to ROOT, named graphs and explicit unions without an
-index rebuild or backfill. Vector scoring still scans the SQLite vectors;
-this optimization only removes historical fact reads from graph membership.
+index rebuild or backfill.
+
+A current search then scores only the members' vectors when the scope holds
+at most a quarter of the current vectors, reading each member's rows through
+the current-row index. The cost of a small plane follows the plane's size,
+not the store's. A larger scope, or a `valid_at` search, keeps the single
+sequential scan. Ranking is unchanged either way, including tie order.
 
 ## Storing Embeddings
 

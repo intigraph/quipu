@@ -1,0 +1,113 @@
+//! Scoped semantic search over a known member set, without a whole-store scan.
+//!
+//! A graph-scoped search used to score every current vector in the store and
+//! only then drop the ones outside the graph, so a small plane paid for the
+//! whole store. When the caller already holds the graph's member ids, the
+//! current rows of just those entities are read through `idx_vectors_current`
+//! instead, and the cost follows the plane's size.
+//!
+//! The ranking is unchanged: survivors are put back in table (`rowid`) order,
+//! which is the order the full scan visits them, before the same stable
+//! score sort and the same `keep` walk.
+use std::collections::HashSet;
+
+use rusqlite::params;
+
+use super::{KnowledgeVectorStore, VectorMatch, scoring, squared_norm};
+use crate::{Error, Result, Store};
+
+/// Probe members one by one only while they are at most 1/`PROBE_DIVISOR` of
+/// the current vectors. A probe costs about three sequential-scan rows
+/// (60k x 384-dim, release: 600 members 2ms vs 36ms full, 30k members 51ms vs
+/// 36ms), so past a quarter the sequential scan is cheaper.
+const PROBE_DIVISOR: usize = 4;
+
+#[cfg(test)]
+thread_local! {
+    /// Vector rows decoded and scored on this thread (cost regression tests).
+    pub(super) static ROWS_SCORED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[inline]
+pub(super) fn count_scored() {
+    #[cfg(test)]
+    ROWS_SCORED.with(|c| c.set(c.get() + 1));
+}
+
+impl Store {
+    pub(super) fn scan_members(
+        &self,
+        query: &[f32],
+        limit: usize,
+        valid_at: Option<&str>,
+        members: &HashSet<i64>,
+        keep: &mut dyn FnMut(i64) -> Result<bool>,
+    ) -> Result<Vec<VectorMatch>> {
+        let mut both = |id: i64| -> Result<bool> { Ok(members.contains(&id) && keep(id)?) };
+        // As-of scans keep the full-scan path: its multi-index visiting order
+        // is the tie-break the ranking oracle depends on.
+        if valid_at.is_some()
+            || members.len().saturating_mul(PROBE_DIVISOR) > self.vector_count()?
+        {
+            return self.scan_vectors(query, limit, valid_at, Some(&mut both));
+        }
+        self.ensure_vector_history_at(None)?;
+        crate::time::check_request_deadline()?;
+        let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT rowid, embedding FROM vectors WHERE entity_id = ?1 AND valid_to IS NULL",
+        )?;
+        let query_norm = squared_norm(query).sqrt();
+        let mut scored: Vec<(i64, i64, f64)> = Vec::new();
+        for (seq, &entity_id) in members.iter().enumerate() {
+            if seq.is_multiple_of(64) {
+                crate::time::check_request_deadline()?;
+            }
+            let mut rows = stmt.query(params![entity_id])?;
+            while let Some(row) = rows.next()? {
+                let rowid: i64 = row.get(0)?;
+                let value = row.get_ref(1)?;
+                let blob = value.as_blob().map_err(|_| {
+                    rusqlite::Error::InvalidColumnType(1, "embedding".into(), value.data_type())
+                })?;
+                let dimensions = blob.len() / 4;
+                if dimensions != 0 && dimensions != query.len() {
+                    return Err(Error::Store(format!(
+                        "embedding dimension mismatch: query has {} dims but the stored \
+                         vector for entity {} has {} — re-embed after changing the \
+                         embedding model/dimension",
+                        query.len(),
+                        entity_id,
+                        dimensions
+                    )));
+                }
+                count_scored();
+                scored.push((
+                    rowid,
+                    entity_id,
+                    scoring::cosine_bytes(query, blob, query_norm),
+                ));
+            }
+        }
+        drop(scan_trace);
+        let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
+        scored.sort_unstable_by_key(|(rowid, _, _)| *rowid);
+        scored.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+        let mut kept = Vec::with_capacity(limit.min(scored.len()));
+        for (_, entity_id, score) in scored {
+            if kept.len() >= limit {
+                break;
+            }
+            if keep(entity_id)? {
+                kept.push((entity_id, score));
+            }
+        }
+        drop(sort_trace);
+        let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
+        self.fetch_vector_matches(kept, None)
+    }
+}
+
+#[cfg(test)]
+#[path = "members_tests.rs"]
+mod tests;
