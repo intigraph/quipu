@@ -368,7 +368,9 @@ impl Store {
 }
 
 mod entity;
+pub(crate) mod rank_bound;
 mod search;
+pub use rank_bound::KeywordBound;
 
 #[cfg(test)]
 mod tests;
