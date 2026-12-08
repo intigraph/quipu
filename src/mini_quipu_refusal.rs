@@ -88,11 +88,59 @@ impl Refusal {
     }
 }
 
+/// The underlying error a cleanup-unknown materialization wrapped.
+#[derive(Debug, Clone, Copy)]
+pub struct WrappedCause<'a> {
+    /// Materialization step that failed (`open`, `record`, `fill`, ...).
+    pub stage: &'static str,
+    /// The original error.
+    pub error: &'a crate::Error,
+}
+
+impl WrappedCause<'_> {
+    /// Stable kind of the original error: its variant, refined by the native
+    /// refusal code or the SQLite result code when one is known.
+    pub fn kind(&self) -> String {
+        use crate::Error as E;
+        match self.error {
+            E::MiniQuipuRefused { reason, .. } => format!("mini-quipu-refusal:{}", reason.code()),
+            E::Sqlite(rusqlite::Error::SqliteFailure(code, _)) => {
+                format!("sqlite:{:?}", code.code)
+            }
+            E::Sqlite(_) => "sqlite".into(),
+            E::InvalidValue(_) => "invalid-value".into(),
+            E::ValidationFailed { .. } => "validation-failed".into(),
+            E::PolicyDenied(_) => "policy-denied".into(),
+            E::Store(_) => "store".into(),
+            E::Serialization(_) => "serialization".into(),
+            E::UnknownTerm(_) => "unknown-term".into(),
+            E::Contradiction { .. } => "contradiction".into(),
+            other => format!("{other:?}")
+                .split([' ', '(', '{'])
+                .next()
+                .unwrap_or("unknown")
+                .to_owned(),
+        }
+    }
+}
+
 impl crate::Error {
     /// Return the native reason when one is known; never parse diagnostics.
     pub fn mini_quipu_refusal(&self) -> Option<Refusal> {
         match self {
             Self::MiniQuipuRefused { reason, .. } => Some(*reason),
+            Self::MiniQuipuRollbackUnknown { .. } => Some(Refusal::CleanupUnknown),
+            _ => None,
+        }
+    }
+
+    /// The wrapped cause of a cleanup-unknown materialization, if any.
+    pub fn mini_quipu_cause(&self) -> Option<WrappedCause<'_>> {
+        match self {
+            Self::MiniQuipuRollbackUnknown { stage, cause, .. } => Some(WrappedCause {
+                stage,
+                error: cause,
+            }),
             _ => None,
         }
     }

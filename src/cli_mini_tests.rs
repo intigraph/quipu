@@ -218,3 +218,35 @@ fn invalid_input_details_are_typed_bounded_and_ignore_diagnostics() {
         assert!(!failure.error().to_string().contains("private"));
     }
 }
+
+#[test]
+fn cleanup_unknown_reports_the_wrapped_cause_with_paths_redacted() {
+    use quipu::mini_quipu_refusal::Refusal;
+    let error = quipu::Error::MiniQuipuRollbackUnknown {
+        stage: "fill",
+        cause: Box::new(quipu::Error::MiniQuipuRefused {
+            reason: Refusal::DigestDrift,
+            message: "copied members drifted at /private/owner/mini.db".into(),
+        }),
+        message: "rollback unproved".into(),
+    };
+    let failure = Failure::native(error);
+    assert_eq!(failure.exit, 75);
+    assert_eq!(failure.code, "cleanup-unknown");
+    let reported = failure.error();
+    assert_eq!(reported["writes"], "UNKNOWN");
+    assert_eq!(reported["cause"]["stage"], "fill");
+    assert_eq!(reported["cause"]["kind"], "mini-quipu-refusal:digest-drift");
+    assert_eq!(
+        reported["cause"]["message"],
+        "copied members drifted at <path>"
+    );
+    assert!(!reported.to_string().contains("private"));
+    // Plain cleanup-unknown without a wrapped cause carries no cause field.
+    let plain = Failure::native(quipu::Error::MiniQuipuRefused {
+        reason: Refusal::CleanupUnknown,
+        message: "x".into(),
+    });
+    assert!(plain.error().get("cause").is_none());
+    assert_eq!(wire::redact(&"a".repeat(600)).chars().count(), 513);
+}

@@ -18,6 +18,8 @@ struct Failure {
     code: &'static str,
     detail: &'static str,
     unknown: bool,
+    /// Wrapped native cause of a cleanup-unknown outcome, path-redacted.
+    cause: Option<Value>,
 }
 
 impl Failure {
@@ -27,6 +29,7 @@ impl Failure {
             code,
             detail: code,
             unknown: exit == 75,
+            cause: None,
         }
     }
     fn argv() -> Self {
@@ -39,8 +42,13 @@ impl Failure {
         Self::from(error)
     }
     fn error(&self) -> Value {
-        json!({"code": self.code, "detail": self.detail, "message": "mini command did not complete",
-               "writes": if self.unknown { "UNKNOWN" } else { "NONE" }})
+        let mut error = json!({"code": self.code, "detail": self.detail,
+            "message": "mini command did not complete",
+            "writes": if self.unknown { "UNKNOWN" } else { "NONE" }});
+        if let Some(cause) = &self.cause {
+            error["cause"] = cause.clone();
+        }
+        error
     }
 }
 
