@@ -291,3 +291,53 @@ reproduce, point `EPISODE_SHAPES_DIR` at a directory of rewritten sets:
 EPISODE_SCALE_SIZE=300000 EPISODE_SCALE_SAMPLES=9 EPISODE_SHAPES_DIR=<dir> \
   cargo test --release --lib github_batch_size_bench -- --ignored --nocapture
 ```
+
+## Insert with the keyword and substring indexes
+
+The staging loop wrote each fact claim as its own `INSERT INTO facts`. Inside
+the write transaction every write statement opens a statement savepoint, and
+FTS5 flushes its pending terms to a new segment on each savepoint. With the
+keyword index (`lexical_fts`) and the substring index (`substring_fts`)
+enabled, every claim therefore cut one lexical and one trigram segment, and
+each new segment paid incremental merge work. The statement profile showed
+about 4.5 `substring_fts_data` block writes per claim insert, and `insert`
+grew faster than the claim count.
+
+Staged claims are now buffered and written in one multi-row `INSERT` per
+staging pass. Rows keep their order, their per-row triggers and the same
+upsert. A read or close of an (entity, attribute) pair writes the buffer
+first. Every claim lookup filters on both columns, so each read sees the rows
+it saw before. Closing a retraction still writes in the old order.
+
+`buffered_claims_match_one_statement_per_claim` runs one corpus through the
+old one-statement-per-claim mode and the buffered mode. The corpus covers
+duplicate claims in a batch, several values for one pair, a second source
+re-claiming a present fact, retract-then-assert, a source-scoped retraction,
+a named graph and episodes with entity documents. The test then compares the
+facts table row by row (history included), transactions, the lexical, entity
+document and substring index contents, keyword search hits and SPARQL results,
+including a `CONTAINS` filter. `buffered_claims_cut_claim_statements` fails
+if the buffered mode stops cutting the claim statement count by more than
+half.
+
+Batch-size benchmark, 300,000 facts, `EPISODE_KEYWORD=1 EPISODE_SUBSTRING=1
+EPISODE_VECTOR_CORPUS=1`, release build, medians of 10 warm episodes, same
+host and back-to-back runs:
+
+| Deliveries per episode | `insert` before (ms) | after (ms) | Change | writer before (ms) | writer after (ms) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 8.6 | 2.5 | -70% | 79 | 57 |
+| 2 | 17.7 | 5.0 | -72% | 109 | 76 |
+| 5 | 22.8 | 6.1 | -73% | 187 | 113 |
+| 10 | 59.3 | 16.1 | -73% | 380 | 191 |
+
+The `commit` phase also roughly halves (33 to 22 ms at batch 1, 229 to 117 ms
+at batch 10) because fewer segments reach disk. `EPISODE_KEYWORD=1` enables and
+backfills the keyword index, and `EPISODE_SUBSTRING=1` backfills the
+substring index.
+
+This fixture does not reproduce the deployed magnitude: production measured
+`insert` at about 0.36 s per single delivery, where this fixture's index sizes
+give single-digit milliseconds. Per-segment merge cost grows with the size of
+the FTS indexes. The deployed index configuration and size were not available
+to this probe. Confirm the effect with the deployed phase histogram.
