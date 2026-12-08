@@ -17,6 +17,7 @@ impl Default for SearchConfig {
             keyword_explicit: false,
             keyword_rank_max_documents: 100_000,
             structured: false,
+            compact_vectors: false,
             hybrid: true,
             mode: "auto".into(),
             alpha: 0.5,

@@ -112,6 +112,75 @@ With LanceDB, the type filter is pushed down into the vector index for
 O(log n) filtered search. See [LanceDB Vector Backend](lancedb.md) for
 details.
 
+## Compact current-vector mirror
+
+`search.compact_vectors = true` (default `false`) makes current-only semantic
+search scan `vectors_current`, a mirror holding only
+`(entity_id, valid_from, embedding)` for rows whose `valid_to IS NULL`. In
+`vectors` those rows sit between superseded versions and carry the `text`
+column, so the default scan walks `idx_vectors_valid` and reads pages of a
+table much larger than the rows it scores.
+
+- **Additive.** Startup with the flag on creates the table, three triggers on
+  `vectors` and the backfill in one transaction. `vectors` is still written
+  exactly as before and stays authoritative. Temporal (`valid_at`) search,
+  batched entity resolution and scoped scoring keep reading `vectors`.
+- **Trusted only when complete.** Search reads the mirror only if the table
+  and all three triggers exist; otherwise it reads `vectors`. The next startup
+  with the flag on rebuilds a partial mirror.
+- **Keys.** Rows are keyed by `(entity_id, valid_from)`, the natural key of
+  `vectors`. No rowid is stored, so `VACUUM` renumbering rowids cannot detach
+  the mirror. An entity can hold more than one current row, so `entity_id`
+  alone would drop rows.
+- **Tie order.** The default scan breaks equal scores by `vectors` rowid order,
+  an artefact of insertion history. The mirror breaks ties by `entity_id`
+  ascending. Scores are bit-identical at every position, and the ranking equals
+  the default ranking with equal-score runs ordered by `entity_id`.
+- **Cost.** Each current embedding is stored twice while the mirror exists, and
+  each write of a current embedding writes its blob twice.
+
+### Measured cost and saving
+
+Measured on a read-only restore of a production store (4,415,452 vector rows,
+477,003 current, 384 dimensions, 4 KiB pages), with the ignored benchmark
+`vector::compact::benchmark::snapshot_scan_before_after_control`. Each arm
+scans and scores every current row with the production byte scorer; arm order
+rotates every round, 15 rounds, warm cache:
+
+| Arm | Scan | Median | Min | Max |
+| --- | --- | --- | --- | --- |
+| before | `vectors` through `idx_vectors_valid` | 0.549 s | 0.492 s | 0.914 s |
+| after | `vectors_current` | 0.341 s | 0.320 s | 0.579 s |
+| control | `vectors` again | 0.561 s | 0.493 s | 0.915 s |
+
+The scan phase drops by about 0.21 s at the median (38%); the control arm
+differs from `before` by 0.012 s. The mirror takes 243,499 pages (951 MiB) and
+its backfill took 20.6 s. On all six probe queries the full 477,003-row
+rankings had bit-identical scores at every position and matched the
+tie-canonical oracle exactly. The top 10 and top 100 were unchanged, and 1,597
+positions inside equal-score runs (entities sharing one vector) were reordered
+by `entity_id`. A 20,000-row in-memory write benchmark
+(`embedding_write_cost_with_and_without_mirror`) is noisy: 0.10 s to 0.20 s
+without the mirror against 0.22 s to 0.26 s with it.
+
+### Rollback
+
+1. Set `search.compact_vectors = false` and restart. Search reads `vectors` at
+   once; nothing else changes.
+2. To reclaim the space and stop the second write, call
+   `Store::drop_compact_vectors()`, or run this on the store with the server
+   stopped:
+
+   ```sql
+   DROP TRIGGER IF EXISTS vectors_current_ai;
+   DROP TRIGGER IF EXISTS vectors_current_au;
+   DROP TRIGGER IF EXISTS vectors_current_ad;
+   DROP TABLE IF EXISTS vectors_current;
+   ```
+
+   While the triggers exist they keep the mirror correct for every writer,
+   older binaries included, so step 2 can wait.
+
 ## Temporal Vector Search
 
 Pass `valid_at` to search embeddings as they existed at a past point in time:

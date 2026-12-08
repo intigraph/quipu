@@ -170,6 +170,11 @@ pub struct SearchConfig {
     pub keyword_rank_max_documents: usize,
     /// Explicit structured candidate filters. SQLite-only, default off.
     pub structured: bool,
+    /// Scan the compact `vectors_current` mirror for current-only semantic
+    /// search. SQLite-only, default off. Startup installs the mirror (one
+    /// backfill transaction) when this is on; turning it off returns reads to
+    /// `vectors` at once. See the semantic-search guide for cost and rollback.
+    pub compact_vectors: bool,
     /// Hybrid lexical/vector fusion. On by default; `auto` selects it for text
     /// queries with embeddings and a complete, enabled lexical index.
     pub hybrid: bool,
@@ -246,6 +251,7 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             keyword,
             keyword_rank_max_documents,
             structured,
+            compact_vectors,
             hybrid,
             mode,
             alpha,
