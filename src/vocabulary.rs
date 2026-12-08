@@ -30,6 +30,50 @@ const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const TARGET_CLASS: &str = "http://www.w3.org/ns/shacl#targetClass";
 const SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 
+/// The W3C SHACL Recommendation's own classes, as they appear in `rdf:type`
+/// position. A share pack carries its shapes as data, so a shape set travels
+/// with `?s a sh:NodeShape` triples; those classes are the vocabulary of the
+/// validator itself, which no loaded shape targets (nor should one).
+const SHACL_META_CLASSES: &[&str] = &[
+    "AbstractResult",
+    "ConstraintComponent",
+    "NodeKind",
+    "NodeShape",
+    "Parameter",
+    "Parameterizable",
+    "PrefixDeclaration",
+    "PropertyShape",
+    "SPARQLAskExecutable",
+    "SPARQLAskValidator",
+    "SPARQLConstraint",
+    "SPARQLConstructExecutable",
+    "SPARQLExecutable",
+    "SPARQLSelectExecutable",
+    "SPARQLSelectValidator",
+    "SPARQLUpdateExecutable",
+    "Severity",
+    "Shape",
+    "ValidationReport",
+    "ValidationResult",
+    "Validator",
+];
+
+/// `vocabulary` plus the standard SHACL meta-classes, for judging share-pack
+/// content only.
+///
+/// Deliberately not applied to ordinary writes (`enforce_turtle`): there an
+/// `sh:NodeShape` instance belongs in `POST /shapes`, not in the fact graph.
+/// Only the exact W3C class IRIs are admitted; any other unknown class — even
+/// one minted in the `sh:` namespace — stays off-vocabulary.
+pub fn with_shacl_meta_classes(mut vocabulary: BTreeSet<String>) -> BTreeSet<String> {
+    vocabulary.extend(
+        SHACL_META_CLASSES
+            .iter()
+            .map(|local| format!("http://www.w3.org/ns/shacl#{local}")),
+    );
+    vocabulary
+}
+
 /// The class IRIs sanctioned by the shape sets currently loaded in the store.
 ///
 /// `sh:targetClass` plus declared `rdfs:subClassOf` OBJECTS. The second half is
