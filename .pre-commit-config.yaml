@@ -180,6 +180,13 @@ repos:
         pass_filenames: false
         files: ^(\.github/workflows/hold-gate\.yml|scripts/test-hold-gate\.py)$
 
+      - id: hold-dequeue
+        name: hold-dequeue workflow dequeues and disarms held PRs
+        entry: python3 scripts/test-hold-dequeue.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/hold-dequeue\.yml|scripts/test-hold-dequeue\.py)$
+
       - id: pr-runner-budget
         name: ordinary PR jobs leave capacity for the merge queue
         entry: python3 scripts/check-pr-runner-budget.py
