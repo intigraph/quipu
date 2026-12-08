@@ -173,3 +173,75 @@ provider, vector corpus, production policy set or deferred inference. SQL
 profiling and a debug build add overhead. Its phase ranking is evidence about
 this fixture; confirming the live cause requires the deployed histogram or an
 authorized, representative store copy with matching configuration.
+
+## Durable commits per delivery
+
+The store opens SQLite in WAL mode with the default `synchronous=FULL`, so
+every commit outside an explicit transaction syncs the WAL while the writer
+is held. Three parts of an ordinary (unscoped) episode ran outside one:
+
+- Payload parsing interned each new IRI (activity, workflow run, episode
+  activity) as its own commit, inside `provenance_and_graph`.
+- Automatic embedding collection retired each superseded vector as its own
+  commit after the fact savepoint was released.
+- Deferred embedding application wrote each named-search marker and vector
+  as separate commits, two per entity, inside `embedding_apply`.
+
+Each of these now runs in one savepoint. Term allocation is released before
+the fact transaction starts, so the transaction, its post-state SHACL gate and
+its post-commit hooks still begin in autocommit, and label-cache maintenance
+is unchanged. A refused or failed payload rolls back the terms it interned and
+clears the memoized term lookups. An unscoped episode now makes a constant
+number of durable commits (four in the regression fixture) whatever its node
+count, instead of growing with it (7 for one delivery, 43 for ten, before).
+Scoped requests already ran inside one outer transaction and are unchanged.
+
+### Batch-size benchmark
+
+```sh
+just test --release --no-default-features --features shacl --lib github_batch_size_bench -- --ignored --nocapture
+```
+
+The probe extends the disk-backed GitHub fixture with deferred automatic
+embedding (a deterministic eight-dimension provider) and commits warm episodes
+of 1, 2, 5 and 10 deliveries. Each delivery keeps its own activity and run and
+references the shared repository. It prints median end-to-end and
+writer-held seconds per episode and the non-trivial phases. Options:
+`EPISODE_SCALE_SIZE` (default 300,000 historical facts),
+`EPISODE_SCALE_SAMPLES` (default 10), `EPISODE_EXTRA_SHAPES=N` (load N
+unrelated node shapes), `EPISODE_VECTOR_CORPUS=1` (one current vector per
+term), `EPISODE_ANALYZE=1` (planner statistics) and `EPISODE_SQL_PROFILE=1`
+(aggregate statement time).
+
+Same host, 300,000 facts, release build, medians of 8 warm episodes:
+
+| batch | writer before | writer after | end-to-end before | end-to-end after |
+| --- | --- | --- | --- | --- |
+| 1 | 84 ms | 39 ms | 176 ms | 123 ms |
+| 2 | 141 ms | 45 ms | 314 ms | 213 ms |
+| 5 | 328 ms | 63 ms | 952 ms | 603 ms |
+| 10 | 779 ms | 59 ms | 2,069 ms | 903 ms |
+
+Before the change the dominant writer phases were `embedding_apply` (43 ms
+at batch 1, 429 ms at batch 10) and `provenance_and_graph` (15 ms and
+225 ms), both per node. The statement profile attributed them to term
+inserts (about 8 ms each, 147 at batch 10) and per-statement commits. After
+it, writer time is nearly flat in batch size: ten deliveries cost 1.5 times
+one. The end-to-end figure includes reader-side preparation, mostly
+in-memory label resolution, which still grows per node and holds no writer.
+
+`github_episode_commits_do_not_grow_with_new_terms` counts commits with an
+SQLite commit hook and fails if a ten-delivery episode makes more durable
+commits than a single delivery. `github_episode_refusal_rolls_back_new_terms`
+checks that a SHACL refusal leaves no interned run IRI and no open
+transaction.
+
+This fixture does not reproduce the deployed magnitudes of
+`shacl_validation` (1.55 s) or `embedding_text` (1.07 s). Adding 250
+unrelated shapes, a vector per term or planner statistics leaves both
+phases at a few milliseconds here. The deployed shape set, vector backend and
+store were not available to this probe. Each removed sync cost about 8 ms
+on this host; its value in a deployed write scales with that storage's sync
+latency. Confirm the effect with the deployed phase histogram or an
+authorized store copy before attributing the remaining SHACL and
+embedding-text time.
