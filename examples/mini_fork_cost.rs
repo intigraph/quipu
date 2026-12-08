@@ -5,11 +5,12 @@
 //!
 //! WRITES to HOME.db (it adopts the file, and every materialization records a
 //! registry entry and term-space reservation), so run it only on a disposable
-//! copy. Each run
-//! materializes a fresh mini into OUT_DIR under its own fork name, then times
-//! the stages it can observe from outside: the home active-state read of every
-//! member, the whole materialization, and the post-copy verification read of
-//! the writable members on the new file. Prints one JSON line per run.
+//! copy. Each run materializes a fresh mini into OUT_DIR under its own fork
+//! name and times what it can observe from outside: the home active-state read
+//! of every member, the whole materialization, and a second verification read
+//! of the writable members on the new file. Prints one JSON line per run.
+//! `MINI_COST_SKIP_READ=1` skips the separate home read, which would otherwise
+//! warm the page cache for the fork; `MINI_COST_KEEP=1` keeps each mini file.
 
 use quipu::Store;
 use quipu::graph_catalog::{Budget, GraphSetCatalog, Route};
@@ -70,7 +71,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let cut = home.latest_tx_id()?;
         let started = Instant::now();
         let mut active_rows = 0;
-        for m in &members {
+        for m in members
+            .iter()
+            .filter(|_| std::env::var_os("MINI_COST_SKIP_READ").is_none())
+        {
             let one = Instant::now();
             let rows = member_journal_with_budget(&home, cut, &m.iri, BUDGET)?
                 .rows()
@@ -111,7 +115,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
              \"verify_read_s\":{verify:.2},\"active_rows\":{active_rows},\
              \"mini_bytes\":{mini_bytes}}}"
         );
-        std::fs::remove_file(&path)?;
+        if std::env::var_os("MINI_COST_KEEP").is_none() {
+            std::fs::remove_file(&path)?;
+        }
     }
     Ok(())
 }

@@ -38,16 +38,17 @@ pub fn member_journal_with_budget(
             .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::HomeMemberAbsent))?
     };
     let mut rows = Vec::new();
+    let mut terms = Terms::new(store);
     for fact in active_member_facts(store, g, cut, base_row_budget)? {
         // Every active row was open at the cut: either it is still open, or
         // its close is a retraction recorded after the cut.
         rows.push(BaseRow {
-            triple: crate::changeset_store::fact_statement(store, &fact, None)?.triple,
+            triple: terms.triple(&fact)?,
             valid_from: fact.valid_from,
             valid_to: None,
         });
     }
-    BaseJournal::new(
+    BaseJournal::from_rendered(
         store.store_id()?,
         store.log_epoch()?,
         cut,
@@ -60,6 +61,56 @@ pub fn member_journal_with_budget(
         shapes_hash(store, cut)?,
         rows,
     )
+}
+
+/// Renders facts as canonical N-Triples, resolving each term id once, and
+/// refuses blank nodes. The output is exactly
+/// [`crate::changeset_store::fact_statement`]'s triple; a
+/// member of a few million rows repeats the same subjects and predicates many
+/// times, and resolving each one per row was most of the cost of a journal.
+struct Terms<'a> {
+    store: &'a Store,
+    cache: std::collections::HashMap<i64, oxrdf::Term>,
+}
+
+impl<'a> Terms<'a> {
+    fn new(store: &'a Store) -> Self {
+        Self {
+            store,
+            cache: std::collections::HashMap::new(),
+        }
+    }
+
+    fn term(&mut self, id: i64) -> Result<oxrdf::Term> {
+        if let Some(term) = self.cache.get(&id) {
+            return Ok(term.clone());
+        }
+        let term = crate::rdf::value_to_term(self.store, &crate::types::Value::Ref(id))?;
+        self.cache.insert(id, term.clone());
+        Ok(term)
+    }
+
+    fn triple(&mut self, fact: &crate::Fact) -> Result<String> {
+        // A blank node refuses exactly as the journal's own check does: a
+        // base row must be canonical and skolemized.
+        let skolemized =
+            || crate::client_changeset::refuse("base row must be canonical and skolemized");
+        let oxrdf::Term::NamedNode(subject) = self.term(fact.entity)? else {
+            return Err(skolemized());
+        };
+        let oxrdf::Term::NamedNode(predicate) = self.term(fact.attribute)? else {
+            return Err(Error::InvalidValue("bad predicate IRI".into()));
+        };
+        let object = match &fact.value {
+            crate::types::Value::Ref(id) => self.term(*id)?,
+            value => crate::rdf::value_to_term(self.store, value)?,
+        };
+        if matches!(object, oxrdf::Term::BlankNode(_)) {
+            return Err(skolemized());
+        }
+        let quad = oxrdf::Quad::new(subject, predicate, object, oxrdf::GraphName::DefaultGraph);
+        Ok(Statement::from_quad(&quad).triple)
+    }
 }
 
 /// Member journals already built during one materialization, reused by its

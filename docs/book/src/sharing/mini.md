@@ -203,22 +203,30 @@ reports `history-at-home` with exit code 64.
 ## What a fork costs
 
 `register` and `materialize` copy only the rows of each member that are
-visible at the cut. They still read each member's whole history once, to
-check visibility and the budget. They also write the visible rows, plus the
-store's secondary indexes, to a new file. Fork time therefore scales with:
+active at the cut. They find those rows through the current-fact index and
+read them in table order; they never walk a member's history. The new file
+then holds those rows plus the store's secondary indexes, built once after the
+copy. Fork time therefore scales with:
 
-- The history rows of the members on the home. Every history row of a member
-  is inspected once, and reads from a large home file are mostly random I/O.
+- The active rows of the members. Each is read on the home, rendered into the
+  base journal, copied, and read back once to prove the copy hashes to the
+  recorded base digest.
 - The size of the new file. Each fact's value is repeated in several indexes,
-  so a mini of a few million rows can be several gigabytes. The indexes are
-  built once after the copy, never row by row.
+  so a mini of a few million rows can be several gigabytes, and writing it is
+  the largest single cost.
 
-On one measured home with about 10 million history rows across four members
-and 4.9 million visible rows, a fork took six to fifteen minutes on a shared
-disk. About 150 seconds went to the home history read and about 180 seconds
-to writing, indexing and committing a 6.3 GB file. A fork of large members is
-I/O-bound. Fork from a quiet home disk, and keep fork-heavy workflows on
+On one measured home (a 57.6 GB file, 40.8 million fact rows) a fork of a
+four-graph board with 4.87 million active rows, out of 10.3 million history
+rows in those graphs, wrote a 6.3 GB mini. Three runs on a shared SATA SSD
+took 290, 416 and 477 seconds. In the fastest run the stages were: home read
+and base journals 73 s, registration 8 s, copy 46 s, index build 52 s, commit
+79 s, copy verification 20 s and completion 10 s. The index build and commit
+grew to 170–181 s and 68–123 s when the disk was busy. A fork of large members
+is I/O-bound. Fork from a quiet home disk, and keep fork-heavy workflows on
 smaller graph sets.
+
+`examples/mini_fork_cost.rs` repeats this measurement on a disposable copy of
+a home.
 
 The same claim can be visible in two members, for example an item that is
 still in a project graph and in its archive. A materialization carries it in
