@@ -10,7 +10,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-import textwrap
 import tomllib
 import yaml
 
@@ -104,20 +103,12 @@ def binding_control(command, *, cargo_mode="sync", no_release=False):
             '[ "$1 $2" = "pr list" ] || exit 9\n'
             '[ "$FIXTURE_NO_RELEASE" = 1 ] || echo release-plz-fixture\n')
         (bins / "gh").chmod(0o700)
-        (bins / "cargo").write_text(textwrap.dedent("""\
-            #!/usr/bin/env python3
-            import os, pathlib, sys, tomllib
-            assert sys.argv[1:5] == ["update", "-p", "quipu-ai", "--manifest-path"]
-            mode = os.environ["FIXTURE_CARGO_MODE"]
-            if mode == "fail":
-                sys.exit(9)
-            if mode == "sync":
-                manifest = pathlib.Path(sys.argv[5])
-                version = tomllib.loads(manifest.read_text())["package"]["version"]
-                manifest.with_name("Cargo.lock").write_text(
-                    'version = 4\\n[[package]]\\nname = "quipu-ai"\\nversion = "' + version
-                    + '"\\n[[package]]\\nname = "quipu-kg"\\nversion = "' + version + '"\\n')
-            """))
+        if cargo_mode != "sync":
+            # Exercise failed and incomplete correction independently of Cargo.
+            (repo / "scripts/sync-python-binding.py").write_text(
+                "import sys\nsys.exit(9)\n" if cargo_mode == "fail" else
+                "import sys\nsys.exit(int('--check' in sys.argv))\n")
+        (bins / "cargo").write_text("#!/bin/sh\nexit 99\n")
         (bins / "cargo").chmod(0o700)
         git("add", ".")
         git("commit", "-qm", "fixture initial")
