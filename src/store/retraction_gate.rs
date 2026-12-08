@@ -129,12 +129,19 @@ impl Store {
             if stmt.exists(rusqlite::params![
                 datum.entity,
                 datum.attribute,
-                bytes,
+                &bytes,
                 graph,
                 scope,
                 window.map(|w| w.after),
                 window.map(|w| w.through)
-            ])? {
+            ])? || self.co_owned_outside_scope(
+                datum.entity,
+                datum.attribute,
+                &bytes,
+                graph,
+                scope,
+                window,
+            )? {
                 return Ok(true);
             }
         }

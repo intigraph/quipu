@@ -383,12 +383,25 @@ impl Store {
             })
             .collect::<Vec<_>>()
             .join(" OR ");
+        // An excluded owner's row stays a premise while a co-owner outside
+        // the exclusion holds the same value (`claim_owners`).
+        let co_owner_arm = !excluded_sources.is_empty() && self.has_claim_owners()?;
+        let co_owned = if co_owner_arm {
+            format!(
+                " OR EXISTS (SELECT 1 FROM claim_owners c JOIN transactions ct ON ct.id = c.tx \
+                 WHERE c.e = f.e AND c.a = f.a AND c.v = f.v AND c.g = f.g \
+                   AND c.retracted_tx IS NULL AND c.tx > f.tx \
+                   AND ct.source NOT IN ({src_placeholders}))"
+            )
+        } else {
+            String::new()
+        };
         let sql = format!(
             "SELECT f.e, f.a, f.v, f.tx, f.valid_from, f.valid_to, f.op \
              FROM facts f JOIN transactions t ON f.tx = t.id \
              WHERE f.op = 1 AND f.valid_to IS NULL AND ({attr_clause}) \
                AND f.g IN ({graph_placeholders}) \
-               AND (t.source IS NULL OR t.source NOT IN ({src_placeholders})) \
+               AND (t.source IS NULL OR t.source NOT IN ({src_placeholders}){co_owned}) \
              ORDER BY f.e, f.a"
         );
         let mut values: Vec<rusqlite::types::Value> = Vec::new();
@@ -407,8 +420,11 @@ impl Store {
         for g in graphs {
             values.push(rusqlite::types::Value::Integer(*g));
         }
-        for s in excluded_sources {
-            values.push(rusqlite::types::Value::Text(s.clone()));
+        let repeats = if co_owner_arm { 2 } else { 1 };
+        for _ in 0..repeats {
+            for s in excluded_sources {
+                values.push(rusqlite::types::Value::Text(s.clone()));
+            }
         }
         let mut stmt = self.conn.prepare(&sql)?;
         Self::collect_visible_facts(&mut stmt, rusqlite::params_from_iter(values))

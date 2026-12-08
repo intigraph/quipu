@@ -67,7 +67,19 @@ impl Store {
     ) -> Result<bool> {
         let mut stmt = self.prepare_cached("SELECT 1 FROM facts f JOIN transactions t ON t.id=f.tx WHERE f.e=?1 AND f.a=?2 AND f.v=?3 AND f.g=?4 AND f.op=1 AND f.valid_to IS NULL AND t.source IS ?5 LIMIT 1")?;
         for bytes in self.literal_aliases(&datum.value, false)? {
-            if stmt.exists(params![datum.entity, datum.attribute, bytes, graph, source])? {
+            if stmt.exists(params![
+                datum.entity,
+                datum.attribute,
+                &bytes,
+                graph,
+                source
+            ])? || self.source_has_co_owner(
+                datum.entity,
+                datum.attribute,
+                &bytes,
+                graph,
+                source,
+            )? {
                 return Ok(true);
             }
         }
@@ -140,6 +152,17 @@ impl Store {
             }
             if datum.op == Op::Retract {
                 for bytes in self.literal_aliases(&datum.value, false)? {
+                    // Co-owners first: their liveness reads the rows closed next.
+                    let heir = self.close_co_owners(
+                        datum.entity,
+                        datum.attribute,
+                        &bytes,
+                        graph,
+                        tx,
+                        datum.valid_to.as_deref().unwrap_or(timestamp),
+                        retract_source,
+                        window,
+                    )?;
                     let count = close.execute(params![
                         datum.valid_to.as_deref().unwrap_or(timestamp),
                         datum.entity,
@@ -164,7 +187,16 @@ impl Store {
                             Op::Retract as i32
                         ])?;
                     }
+                    if let Some(heir) = heir.filter(|_| count > 0) {
+                        self.promote_heir(heir)?;
+                    }
                 }
+            } else if new_claim
+                && !valid_time_only
+                && self.record_co_owner(datum, graph, tx, source.as_deref())?
+            {
+                // An unchanged value under a new episode source: ownership
+                // without another current row (`claim_owners`).
             } else if !present || new_claim {
                 insert.execute(params![
                     datum.entity,

@@ -79,6 +79,27 @@ CREATE TABLE IF NOT EXISTS facts (
     PRIMARY KEY (e, a, v, tx)
 );
 
+-- Additional owners of a value that is already current in `facts`. When an
+-- episode re-asserts an unchanged (e, a, v) in the same graph under a new
+-- `episode:<name>` source, its ownership is recorded here instead of as
+-- another current `facts` row, so readers that scan an entity's current
+-- claims stop paying once per delivery. An owner is live while
+-- `retracted_tx IS NULL` and a current `facts` row with a smaller tx exists
+-- for the same (e, a, v, g): closing every current row by any path therefore
+-- ends the co-ownership too. See `store/claim_owners.rs`.
+CREATE TABLE IF NOT EXISTS claim_owners (
+    e            INTEGER NOT NULL,
+    a            INTEGER NOT NULL,
+    v            BLOB    NOT NULL,
+    g            INTEGER NOT NULL,
+    tx           INTEGER NOT NULL REFERENCES transactions(id),
+    valid_from   TEXT    NOT NULL,
+    valid_to     TEXT,
+    retracted_tx INTEGER,
+    PRIMARY KEY (e, a, v, g, tx)
+);
+CREATE INDEX IF NOT EXISTS idx_claim_owners_tx ON claim_owners(tx);
+
 -- Index permutations for the standard Datomic-style access patterns.
 -- NOTE: idx_eavt ON facts(e, a, v, valid_from) used to sit here too. It has
 -- been REMOVED (quipu-fcg): since idx_geav landed (quipu #36) every hot read

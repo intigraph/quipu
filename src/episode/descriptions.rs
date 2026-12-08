@@ -171,22 +171,31 @@ pub(super) fn reconcile_node_descriptions(
             })
             .collect();
 
+        // Each co-owner of a superseded text is an owner like the row's own
+        // transaction, so its episode keeps the text too (`claim_owners`).
+        let mut owned = Vec::new();
         for old in superseded {
-            let episode_entity = same_tx_attribution(store, entity, generated_by, graph, old.tx)?
+            owned.push((old.tx, old.valid_from.clone(), old));
+            for (tx, from) in store.live_co_owners(entity, comment, &old.value, graph)? {
+                owned.push((tx, from, old));
+            }
+        }
+        for (tx, valid_from, old) in owned {
+            let episode_entity = same_tx_attribution(store, entity, generated_by, graph, tx)?
                 .ok_or_else(|| {
-                Error::InvalidValue(format!(
-                    "cannot revise description for '{}': the current comment from tx {} has \
+                    Error::InvalidValue(format!(
+                        "cannot revise description for '{}': the current comment from tx {} has \
                          no same-transaction prov:wasGeneratedBy attribution; refusing to discard \
                          provenance",
-                    node.name, old.tx
-                ))
-            })?;
+                        node.name, tx
+                    ))
+                })?;
 
             datums.push(Datum {
                 entity,
                 attribute: comment,
                 value: old.value.clone(),
-                valid_from: old.valid_from.clone(),
+                valid_from: valid_from.clone(),
                 valid_to: None,
                 op: Op::Retract,
             });
@@ -194,7 +203,7 @@ pub(super) fn reconcile_node_descriptions(
                 entity: episode_entity,
                 attribute: comment,
                 value: old.value.clone(),
-                valid_from: old.valid_from.clone(),
+                valid_from,
                 valid_to: None,
                 op: Op::Assert,
             });
