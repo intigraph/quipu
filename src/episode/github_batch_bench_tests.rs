@@ -127,6 +127,14 @@ pub(super) fn embedding_store(size: usize) -> (tempfile::TempDir, crate::Store) 
     (dir, store)
 }
 
+/// Activate and fully backfill the keyword index, like a server whose search
+/// configuration enables it (the default for a fresh store).
+pub(super) fn keyword_index(store: &mut crate::Store) {
+    store.search_config_mut().keyword = true;
+    store.initialize_lexical_index().unwrap();
+    while !store.backfill_lexical_batch(10_000).unwrap().complete {}
+}
+
 /// A shape set of `count` node shapes for classes no GitHub delivery uses,
 /// approximating a deployment whose stored shapes cover many other domains.
 pub(super) fn unrelated_shapes(count: usize) -> String {
@@ -173,6 +181,18 @@ fn github_batch_size_bench() {
             )
             .unwrap();
     }
+    if std::env::var("EPISODE_KEYWORD").is_ok_and(|v| v == "1") {
+        keyword_index(&mut store);
+    }
+    match std::env::var("EXP").as_deref() {
+        Ok("noentity") => store.conn.execute_batch("DROP TRIGGER entity_lexical_insert; DROP TRIGGER entity_lexical_update;").unwrap(),
+        Ok("plain") => store.conn.execute_batch("DROP TRIGGER lexical_insert; CREATE TRIGGER lexical_insert AFTER INSERT ON facts BEGIN INSERT INTO lexical_fts(rowid,label,alt_label,description,attributes,type_names,iri_tokens,entity_iri,type_iri,language,datatype,graph_id) SELECT fact_id,label,alt_label,description,attributes,type_names,iri_tokens,entity_iri,type_iri,language,datatype,graph_id FROM lexical_source WHERE fact_id=NEW.rowid; END;").unwrap(),
+        Ok("nolex") => store.conn.execute_batch("DROP TRIGGER lexical_insert;").unwrap(),
+        _ => {}
+    }
+    if std::env::var("EPISODE_SUBSTRING").is_ok_and(|v| v == "1") {
+        while !store.backfill_substring_batch(10_000).unwrap().complete {}
+    }
     if std::env::var("EPISODE_ANALYZE").is_ok_and(|v| v == "1") {
         store.conn.execute_batch("ANALYZE").unwrap();
     }
@@ -189,6 +209,7 @@ fn github_batch_size_bench() {
             print_sql(batch);
         }
         offset += (samples + 1) * batch;
+        crate::store::source_claims::PROBE.with(|p| { let v=p.take(); println!("PROBE batch={batch} insert_exec={:.4} after={:.4}", v.0/(samples as f64+1.0), v.1/(samples as f64+1.0)); });
         println!(
             "github_batch_size batch={batch} median_total_s={:.6} median_writer_s={:.6}",
             cost.total, cost.writer

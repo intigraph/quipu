@@ -166,6 +166,7 @@ impl Store {
                     }
                 }
             } else if !present || new_claim {
+                let t0=std::time::Instant::now();
                 insert.execute(params![
                     datum.entity,
                     datum.attribute,
@@ -176,12 +177,14 @@ impl Store {
                     datum.valid_to,
                     datum.op as i32
                 ])?;
+                crate::store::source_claims::PROBE.with(|p| p.borrow_mut().0 += t0.elapsed().as_secs_f64());
             }
         }
         // Consumers see the committed before/after transition, not intermediate
         // disappearances inside a retract/assert batch. The schema has one row
         // per blob/transaction, so repeated operations replace only this tx's
         // staged row. Earlier assertions retain their bytes and closure tx.
+        let t1=std::time::Instant::now();
         let mut asserts = Vec::new();
         let mut retracts = Vec::new();
         for (_, (mut datum, was_present)) in before {
@@ -199,9 +202,11 @@ impl Store {
                 _ => {}
             }
         }
+        PROBE.with(|p| p.borrow_mut().1 += t1.elapsed().as_secs_f64());
         Ok((asserts, retracts))
     }
 }
+thread_local!{ pub(crate) static PROBE: std::cell::RefCell<(f64,f64)> = std::cell::RefCell::new((0.0,0.0)); }
 
 impl Store {
     /// Project physical claims to RDF statements after applying scope/time/source filters.
