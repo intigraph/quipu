@@ -407,6 +407,12 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
          DROP TRIGGER fluent_config_delete;",
     )?;
 
+    // Rewriting every id column through live indexes costs a random B-tree
+    // update per row per index. The indexes are derived: drop the ones on
+    // rewritten tables, rewrite, and recreate them from their captured SQL
+    // inside this transaction, so the committed schema is unchanged.
+    let deferred_indexes = drop_indexes_on_rewritten_tables(&tx, &classified)?;
+
     let mut columns = Vec::new();
     for col in &classified {
         if col.kind != TermIdKind::Id {
@@ -431,6 +437,10 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
         if col.kind == TermIdKind::RefBlob {
             ref_blobs += rewrite_ref_blobs(&tx, &col.table, &col.column, from_lo, to_lo)?;
         }
+    }
+
+    for sql in &deferred_indexes {
+        tx.execute_batch(sql)?;
     }
 
     tx.execute(
@@ -467,6 +477,37 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
         while !store.backfill_lexical_batch(10_000)?.complete {}
     }
     Ok(report)
+}
+
+/// Drop every explicit index on a table that has a term-id column, returning
+/// the `CREATE INDEX` statements in creation order. Implicit indexes (primary
+/// key and `UNIQUE` constraints, whose `sql` is NULL) cannot be dropped and
+/// are left alone.
+#[cfg(not(target_arch = "wasm32"))]
+fn drop_indexes_on_rewritten_tables(
+    tx: &rusqlite::Transaction<'_>,
+    classified: &[ClassifiedColumn],
+) -> Result<Vec<String>> {
+    let tables: HashSet<&str> = classified
+        .iter()
+        .filter(|c| c.kind != TermIdKind::None)
+        .map(|c| c.table.as_str())
+        .collect();
+    let found: Vec<(String, String, String)> = tx
+        .prepare(
+            "SELECT name, tbl_name, sql FROM sqlite_master \
+             WHERE type = 'index' AND sql IS NOT NULL ORDER BY rowid",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut recreate = Vec::new();
+    for (name, table, sql) in found {
+        if tables.contains(table.as_str()) {
+            tx.execute_batch(&format!("DROP INDEX \"{}\"", name.replace('"', "\"\"")))?;
+            recreate.push(sql);
+        }
+    }
+    Ok(recreate)
 }
 
 /// Rewrite the term id inside every `Value::Ref` blob of one column.
@@ -515,7 +556,7 @@ fn rewrite_ref_blobs(
                 )));
             };
             let moved = Value::Ref(remap(id, from_lo, to_lo)).to_bytes();
-            tx.execute(&update, params![moved, rowid])?;
+            tx.prepare_cached(&update)?.execute(params![moved, rowid])?;
             rewritten += 1;
         }
     }

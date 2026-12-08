@@ -60,7 +60,7 @@ impl<'a> Batch<'a> {
 
     fn row(&mut self) -> Result<()> {
         self.rows += 1;
-        if self.rows % COPY_BATCH == 0 {
+        if self.rows.is_multiple_of(COPY_BATCH) {
             self.conn.execute_batch("COMMIT; BEGIN")?;
         }
         Ok(())

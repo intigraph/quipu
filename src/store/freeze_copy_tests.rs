@@ -55,7 +55,7 @@ fn seed(dir: &tempfile::TempDir) -> (Store, i64) {
             valid_to: None,
             op: Op::Assert,
         });
-        if n % 7 == 0 {
+        if n.is_multiple_of(7) {
             let other = store.intern(&format!("urn:test:target/{}", n / 7)).unwrap();
             datums.push(Datum {
                 entity: e,
