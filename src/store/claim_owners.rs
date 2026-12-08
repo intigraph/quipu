@@ -58,6 +58,20 @@ fn source_sql(graph_filter: bool) -> String {
     )
 }
 
+/// Does source `?5` hold a live co-owner claim on `(?1, ?2, ?3, ?4)`?
+///
+/// CROSS JOIN fixes the order: seek the source's few transactions, then each
+/// exact key. Driven from the value instead, a node re-sent by 100k
+/// deliveries would scan every co-owner on each re-assertion.
+pub(super) fn source_co_owner_sql() -> String {
+    format!(
+        "SELECT 1 FROM transactions t CROSS JOIN claim_owners c \
+         WHERE t.source IS ?5 AND c.e=?1 AND c.a=?2 AND c.v=?3 AND c.g=?4 AND c.tx=t.id \
+         AND {} LIMIT 1",
+        live("c")
+    )
+}
+
 /// The earliest live co-owner left after a scoped close, promoted if the
 /// value would otherwise disappear.
 pub(super) struct Heir {
@@ -152,11 +166,7 @@ impl Store {
         graph: i64,
         source: Option<&str>,
     ) -> Result<bool> {
-        let sql = format!(
-            "SELECT 1 FROM claim_owners c JOIN transactions t ON t.id=c.tx \
-             WHERE c.e=?1 AND c.a=?2 AND c.v=?3 AND c.g=?4 AND t.source IS ?5 AND {} LIMIT 1",
-            live("c")
-        );
+        let sql = source_co_owner_sql();
         Ok(self
             .prepare_cached(&sql)?
             .exists(params![e, a, bytes, graph, source])?)

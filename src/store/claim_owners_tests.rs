@@ -427,3 +427,31 @@ fn named_graph_deliveries_keep_one_row_and_survive_a_scoped_repair() {
         .unwrap();
     assert_eq!(owners, 9, "g2..g4 still co-own label, type and comment");
 }
+
+#[test]
+fn the_source_check_seeks_the_source_not_every_co_owner() {
+    let s = store(false);
+    let details: Vec<String> = s
+        .conn
+        .prepare(&format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::source_co_owner_sql()
+        ))
+        .unwrap()
+        .query_map(rusqlite::params![1, 2, vec![0u8], 0, "episode:x"], |r| {
+            r.get(3)
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(
+        details.iter().any(|d| d.contains("idx_tx_source")),
+        "{details:?}"
+    );
+    assert!(
+        details
+            .iter()
+            .any(|d| d.contains("claim_owners") && d.contains("tx=?")),
+        "each co-owner probe must bind the exact key, {details:?}"
+    );
+}
