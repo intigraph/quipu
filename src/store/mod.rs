@@ -425,6 +425,10 @@ pub struct Store {
     /// [`read_model::AFFORDABILITY_COUNT_TTL`].
     pub(crate) affordability_counts:
         std::cell::RefCell<std::collections::HashMap<i64, (crate::time::Stopwatch, usize)>>,
+    /// Graph fact counts taken within the current query's read snapshot,
+    /// present only while a [`read_model::QueryCountSnapshot`] is installed.
+    /// See [`Store::read_model_affordable`].
+    pub(crate) query_fact_counts: std::cell::RefCell<Option<std::collections::HashMap<i64, usize>>>,
     /// Explicit graph-store owners for write refusal and default search.
     pub(crate) graph_stores: Vec<crate::config::GraphStoreConfig>,
     /// Graph ids the attachments contribute, as registered in `main.graphs`
