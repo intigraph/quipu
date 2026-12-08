@@ -15,6 +15,7 @@ impl Default for SearchConfig {
             anchored: false,
             keyword: true,
             keyword_explicit: false,
+            keyword_rank_max_documents: 100_000,
             structured: false,
             hybrid: true,
             mode: "auto".into(),

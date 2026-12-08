@@ -160,6 +160,14 @@ pub struct SearchConfig {
     /// Whether keyword was explicitly configured. Set this for programmatic
     /// opt-in on an existing unindexed store; TOML loading tracks it directly.
     pub keyword_explicit: bool,
+    /// Ceiling on indexed documents one keyword request may rank (default
+    /// 100000; 0 disables). FTS5 scores every match before returning the
+    /// best, so a broad one-word query costs time in proportion to how many
+    /// documents contain it. Above the ceiling, ranking uses only labels and
+    /// type names; if those also exceed it, the keyword leg ranks nothing.
+    /// The response then reports `truncated`, `complete: false` and a
+    /// `keyword_bound` object.
+    pub keyword_rank_max_documents: usize,
     /// Explicit structured candidate filters. SQLite-only, default off.
     pub structured: bool,
     /// Hybrid lexical/vector fusion. On by default; `auto` selects it for text
@@ -236,6 +244,7 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             max_join_rows,
             anchored,
             keyword,
+            keyword_rank_max_documents,
             structured,
             hybrid,
             mode,

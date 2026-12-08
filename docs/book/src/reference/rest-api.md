@@ -1703,7 +1703,23 @@ and `complete` (no omitted matches and all selected graph searches completed).
 `require_complete: true` to refuse an incomplete response; increase `limit`
 (up to the configured server maximum) or narrow the query/graph scope to retry.
 A successful complete empty result establishes no keyword matches in that
-selected scope and snapshot. Native MCP still projects admitted context only;
+selected scope and snapshot.
+
+FTS5 scores every matching document before it returns the best, so a broad
+term costs time in proportion to how many documents contain it.
+`search.keyword_rank_max_documents` (default `100000`, `0` disables) bounds that
+work. When an expression matches more indexed documents than the ceiling,
+ranking uses only labels and type names; if that tier also exceeds the ceiling,
+the keyword leg returns no candidates. Either way the response is
+`truncated: true` and `complete: false`, and names the bound. Hybrid responses
+carry the same object when their lexical leg was bounded:
+
+```json
+"keyword_bound": {"max_ranked_documents": 100000, "ranked_fields": "title", "ranked_documents": 81932}
+```
+
+`ranked_fields` is `"title"` or `"none"`. A query below the ceiling ranks
+exactly as before, and its response has no `keyword_bound`. Native MCP still projects admitted context only;
 its `complete` also requires that admission omitted no matching rows. A strict
 request fails if projection omits matches; use REST for complete diagnostic
 keyword results. These options require explicit plain keyword mode

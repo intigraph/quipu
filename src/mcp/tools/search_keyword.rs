@@ -110,14 +110,14 @@ pub(super) fn keyword_response_in(
     };
     let keyword_timer = phase(Phase::Keyword);
     let fields = fields(input)?;
-    let mut matches = store.keyword_search_request(
+    let (mut matches, bound) = store.keyword_search_request(
         (query, fields.as_deref()),
         limit.saturating_add(1),
         valid_at,
         scope.as_ref(),
         &graph_scope.ids,
     )?;
-    let truncated = matches.len() > limit;
+    let truncated = matches.len() > limit || bound.is_some();
     matches.truncate(limit);
     drop(keyword_timer);
     let _hydration = phase(Phase::Hydration);
@@ -161,7 +161,9 @@ pub(super) fn keyword_response_in(
             Ok(result)
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(
-        serde_json::json!({"complete":!truncated,"truncated":truncated,"count":results.len(),"results":results,"scoped":scope.is_some() || graph_scope.explicit,"ranking":"keyword","indexed_types":"asserted","infer_types":infer_types}),
-    )
+    let mut response = serde_json::json!({"complete":!truncated,"truncated":truncated,"count":results.len(),"results":results,"scoped":scope.is_some() || graph_scope.explicit,"ranking":"keyword","indexed_types":"asserted","infer_types":infer_types});
+    if let Some(bound) = bound {
+        response["keyword_bound"] = serde_json::json!(bound);
+    }
+    Ok(response)
 }
