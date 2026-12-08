@@ -179,9 +179,11 @@ fn materialize(
     let mut fresh = file::Fresh::admit(path)?;
     let mut recorded = None;
     let mut reserved = false;
+    let mut stage = "allocate";
     let result = (|| {
         let space = allocate()?;
         reserved = true;
+        stage = "open";
         let mut store = fresh.open_in_space(space)?;
         let request = MiniForkRequest {
             name: spec.name.clone(),
@@ -191,9 +193,12 @@ fn materialize(
             members: spec.members.clone(),
             created_at: spec.created_at.clone(),
         };
+        stage = "record";
         let entry = record(&request)?;
         recorded = Some(entry.clone());
+        stage = "fill";
         fill(&mut store, &entry)?;
+        stage = "complete";
         complete(&entry)?;
         Ok(MiniQuipu {
             store,
@@ -207,13 +212,17 @@ fn materialize(
     let cleanup = fresh.cleanup();
     let forgotten = recorded.as_ref().map_or(Ok(()), forget);
     if cleanup.is_err() || forgotten.is_err() || recorded.is_some() || reserved {
-        return Err(
-            crate::mini_quipu_refusal::Refusal::CleanupUnknown.error(format!(
-                "{error}; mini-quipu home rollback unproved (candidate removed: {}, registry forgotten: {})",
-                cleanup.is_ok(),
-                forgotten.is_ok()
-            )),
+        let message = format!(
+            "{error}; mini-quipu home rollback unproved after {stage} \
+             (candidate removed: {}, registry forgotten: {})",
+            cleanup.is_ok(),
+            forgotten.is_ok()
         );
+        return Err(Error::MiniQuipuRollbackUnknown {
+            stage,
+            cause: Box::new(error),
+            message,
+        });
     }
     Err(error)
 }

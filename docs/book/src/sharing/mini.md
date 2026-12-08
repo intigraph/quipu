@@ -155,3 +155,26 @@ Run the focused test with:
 ```sh
 just test --locked --test cli_mini --no-default-features --features shacl,onnx,server materialized_mini_main_supports_private_orchestrator_surface
 ```
+
+## Diagnose an unproved materialization rollback
+
+If `register` or `materialize` fails after the home reserves the mini's term
+space, the CLI exits **75** with code `cleanup-unknown` and `writes: UNKNOWN`.
+The home could not prove that the rollback completed. The JSON `error` object
+then carries the underlying failure as `cause`:
+
+```json
+{"code": "cleanup-unknown", "writes": "UNKNOWN",
+ "cause": {"stage": "fill", "kind": "sqlite:DiskFull",
+           "message": "sqlite error: database or disk is full"}}
+```
+
+- `stage` is the materialization step that failed: `open`, `record`, `fill`,
+  or `complete`.
+- `kind` is a stable error class. A native mini refusal reads as
+  `mini-quipu-refusal:<code>`. A SQLite failure reads as `sqlite:<result code>`.
+- `message` is the underlying diagnostic, with absolute paths replaced by
+  `<path>`, capped at 512 bytes.
+
+Fix the cause, run `quipu mini list` to confirm whether a registration
+remains, then retry under the same name.

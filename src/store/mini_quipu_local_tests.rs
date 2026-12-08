@@ -306,6 +306,68 @@ fn a_fill_failure_after_record_leaves_no_file_no_entry_and_frees_the_name() {
     assert_eq!(super::super::mini_fork_count(&home.legacy).unwrap(), 1);
 }
 
+#[test]
+fn a_post_reservation_failure_reports_its_wrapped_cause_and_stage() {
+    let mut home = home();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let path = dir.path().join("mini.db");
+    let members = spec(&[(LEG, Writable)]);
+    let (catalog, legacy) = (&home.catalog, std::cell::RefCell::new(&mut home.legacy));
+    let err = materialize(
+        &path,
+        &members,
+        || legacy.borrow_mut().allocate_term_space("test"),
+        |request| super::super::record_on_legacy(catalog, &mut legacy.borrow_mut(), request),
+        |dest, _entry| {
+            // A real SQLite failure inside the fill transaction.
+            dest.conn
+                .execute("INSERT INTO no_such_table VALUES (1)", [])?;
+            Ok(())
+        },
+        |_entry| Ok(()),
+        |entry| super::super::forget_on_legacy(&mut legacy.borrow_mut(), entry),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        err.mini_quipu_refusal(),
+        Some(crate::mini_quipu_refusal::Refusal::CleanupUnknown)
+    );
+    let cause = err
+        .mini_quipu_cause()
+        .expect("the wrapped cause is retained");
+    assert_eq!(cause.stage, "fill");
+    assert_eq!(cause.kind(), "sqlite:Unknown");
+    assert!(
+        cause.error.to_string().contains("no_such_table"),
+        "{}",
+        cause.error
+    );
+    let text = err.to_string();
+    assert!(
+        text.contains("no_such_table") && text.contains("after fill"),
+        "{text}"
+    );
+    assert!(!path.exists());
+    assert_eq!(super::super::mini_fork_count(&legacy.borrow()).unwrap(), 0);
+
+    // A refusal raised by a later step keeps its own typed reason as the kind.
+    let err = materialize(
+        &path,
+        &members,
+        || legacy.borrow_mut().allocate_term_space("test-second"),
+        |_request| Err(crate::mini_quipu_refusal::Refusal::DigestDrift.error("drift")),
+        |_dest, _entry| Ok(()),
+        |_entry| Ok(()),
+        |_entry| Ok(()),
+    )
+    .err()
+    .unwrap();
+    let cause = err.mini_quipu_cause().unwrap();
+    assert_eq!(cause.stage, "record");
+    assert_eq!(cause.kind(), "mini-quipu-refusal:digest-drift");
+}
+
 /// A blank-node subject never reaches `fill`: the base digest in `record`
 /// refuses an unskolemized row before any entry is written.
 #[test]
