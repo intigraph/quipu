@@ -84,7 +84,7 @@ pub(crate) fn copy_history(
     out_g: i64,
 ) -> Result<(usize, usize)> {
     let out_conn = &out.conn;
-    out_conn.execute_batch("PRAGMA synchronous=OFF")?;
+    out_conn.execute_batch("PRAGMA synchronous=OFF; PRAGMA cache_size=-1048576")?;
     let indexes = drop_fact_indexes(out_conn)?;
 
     let mut batch = Batch::begin(out_conn)?;

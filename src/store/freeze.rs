@@ -209,9 +209,7 @@ impl Store {
             };
             self.set_graph_label(graph_iri, &label, timestamp, actor)?;
             self.write_lifecycle_facts(g, timestamp, actor, &content_hash)?;
-            let removed = self
-                .conn
-                .execute("DELETE FROM main.facts WHERE g = ?1", params![g])?;
+            let removed = self.delete_frozen_rows(g)?;
             // The graph still reads the same (from the pack), so a following
             // replica needs no record. But the change feed no longer serves
             // these rows, so a replay from an older cursor would silently
@@ -437,6 +435,23 @@ impl Store {
         Err(Error::Store(format!(
             "freeze: no free alias for '{graph_iri}'"
         )))
+    }
+
+    /// Delete the frozen graph's local rows. A production-size graph is
+    /// millions of rows across every `facts` index, so the main page cache is
+    /// raised for exactly this statement and restored afterwards.
+    fn delete_frozen_rows(&self, g: i64) -> Result<usize> {
+        let cache: i64 = self
+            .conn
+            .query_row("PRAGMA main.cache_size", [], |r| r.get(0))?;
+        self.conn
+            .execute_batch("PRAGMA main.cache_size = -1048576")?;
+        let removed = self
+            .conn
+            .execute("DELETE FROM main.facts WHERE g = ?1", params![g]);
+        self.conn
+            .execute_batch(&format!("PRAGMA main.cache_size = {cache}"))?;
+        Ok(removed?)
     }
 
     /// The lifecycle facts a freeze writes into the meta-graph — the durable,

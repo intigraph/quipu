@@ -364,7 +364,9 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
     }
     drop(store);
     let mut conn = Connection::open(&path)?;
-    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    // A cap, not an allocation: lets the rewrite keep a multi-gigabyte pack's
+    // index pages resident instead of re-reading them through a 2 MiB cache.
+    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA cache_size = -1048576;")?;
 
     let from_space = crate::store::local_term_space(&conn)?;
     if from_space == to_space {
@@ -413,23 +415,35 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
     // inside this transaction, so the committed schema is unchanged.
     let deferred_indexes = drop_indexes_on_rewritten_tables(&tx, &classified)?;
 
-    let mut columns = Vec::new();
+    // One UPDATE per table, every id column at once: each pass over a table
+    // rewrites its implicit primary-key index, so a column-per-statement
+    // rewrite of `facts` paid for that index three times over.
+    let mut by_table: Vec<(&str, Vec<&str>)> = Vec::new();
     for col in &classified {
         if col.kind != TermIdKind::Id {
             continue;
         }
+        match by_table.iter_mut().find(|(t, _)| *t == col.table) {
+            Some((_, cols)) => cols.push(&col.column),
+            None => by_table.push((&col.table, vec![&col.column])),
+        }
+    }
+    let mut columns = Vec::new();
+    for (table, cols) in &by_table {
         // Disjoint ranges (from_space != to_space) mean no row can collide with
         // a row not yet moved, so a single UPDATE is safe even on a primary key.
+        let set = cols
+            .iter()
+            .map(|c| format!("\"{c}\" = {}", id_remap_sql(c)))
+            .collect::<Vec<_>>()
+            .join(", ");
         let n = tx.execute(
-            &format!(
-                "UPDATE \"{}\" SET \"{}\" = {}",
-                col.table,
-                col.column,
-                id_remap_sql(&col.column)
-            ),
+            &format!("UPDATE \"{table}\" SET {set}"),
             params![from_lo, to_lo],
         )?;
-        columns.push((col.table.clone(), col.column.clone(), n));
+        for c in cols {
+            columns.push(((*table).to_string(), (*c).to_string(), n));
+        }
     }
 
     let mut ref_blobs = 0;
