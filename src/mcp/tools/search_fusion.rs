@@ -178,10 +178,12 @@ pub(super) fn fusion_with_candidates(
         &request,
         explain,
     );
-    Ok(
-        json!({"count":rows.len(),"results":rows,"ranking":"hybrid","scoped":semantic["scoped"],
-        "fusion":fusion,"alpha":alpha,"rrf_k":k,"candidate_limit":pool,"infer_types":true}),
-    )
+    let mut response = json!({"count":rows.len(),"results":rows,"ranking":"hybrid","scoped":semantic["scoped"],
+        "fusion":fusion,"alpha":alpha,"rrf_k":k,"candidate_limit":pool,"infer_types":true});
+    if let Some(bound) = keyword.get("keyword_bound") {
+        response["keyword_bound"] = bound.clone();
+    }
+    Ok(response)
 }
 
 fn number(input: &JsonValue, name: &str, default: f64) -> Result<f64> {

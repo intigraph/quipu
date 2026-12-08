@@ -38,7 +38,9 @@ impl Store {
         allowed: Option<&std::collections::HashSet<String>>,
         graphs: &[i64],
     ) -> Result<Vec<LexicalMatch>> {
-        self.keyword_search_request((query, None), limit, valid_at, allowed, graphs)
+        Ok(self
+            .keyword_search_request((query, None), limit, valid_at, allowed, graphs)?
+            .0)
     }
 
     pub(crate) fn keyword_search_request(
@@ -48,7 +50,7 @@ impl Store {
         valid_at: Option<&str>,
         allowed: Option<&std::collections::HashSet<String>>,
         graphs: &[i64],
-    ) -> Result<Vec<LexicalMatch>> {
+    ) -> Result<(Vec<LexicalMatch>, Option<KeywordBound>)> {
         let started = crate::time::Stopwatch::start();
         let deadline = crate::time::request_deadline().or_else(|| {
             let ms = self.search_config().query_timeout_ms;
@@ -74,7 +76,7 @@ impl Store {
         valid_at: Option<&str>,
         allowed: Option<&std::collections::HashSet<String>>,
         graphs: &[i64],
-    ) -> Result<Vec<LexicalMatch>> {
+    ) -> Result<(Vec<LexicalMatch>, Option<KeywordBound>)> {
         if !self.search_config().keyword {
             return Err(Error::InvalidValue(
                 "keyword search is disabled ([quipu.search] keyword = false)".into(),
@@ -139,6 +141,11 @@ impl Store {
             format!("{{{}}} : ({expr})", columns.join(" "))
         } else {
             expr
+        };
+        let max = self.search_config().keyword_rank_max_documents;
+        let (expr, bound) = rank_bound::select(&self.conn, expr, max)?;
+        let Some(expr) = expr else {
+            return Ok((Vec::new(), bound));
         };
         let sql = "SELECT f.e, CASE WHEN lexical_fts.rowid<0 THEN description ELSE coalesce(nullif(label,''),nullif(alt_label,''),nullif(description,''),nullif(attributes,''),nullif(type_names,''),iri_tokens) END, -bm25(lexical_fts,8.0,1.0,1.0,8.0,8.0,1.0), f.valid_from, f.valid_to, language, datatype, type_iri, f.g, CASE WHEN highlight(lexical_fts,0,char(30),char(31)) != label THEN 'label,' ELSE '' END || CASE WHEN highlight(lexical_fts,1,char(30),char(31)) != alt_label THEN 'alt_label,' ELSE '' END || CASE WHEN highlight(lexical_fts,2,char(30),char(31)) != description THEN 'description,' ELSE '' END || CASE WHEN highlight(lexical_fts,3,char(30),char(31)) != attributes THEN 'attributes,' ELSE '' END || CASE WHEN highlight(lexical_fts,4,char(30),char(31)) != type_names THEN 'type_names,' ELSE '' END || CASE WHEN highlight(lexical_fts,5,char(30),char(31)) != iri_tokens THEN 'iri_tokens,' ELSE '' END, snippet(lexical_fts,-1,char(30),char(31),'…',32)
             FROM lexical_fts JOIN facts f ON f.rowid=abs(lexical_fts.rowid)
@@ -231,6 +238,6 @@ impl Store {
             order::sort(&mut out);
             out.truncate(limit.max(1));
         }
-        Ok(out.into_iter().map(|(_, hit)| hit).collect())
+        Ok((out.into_iter().map(|(_, hit)| hit).collect(), bound))
     }
 }

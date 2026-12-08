@@ -49,6 +49,9 @@ pub(super) fn responses(
             .all(|(_, response)| response["retrieval"]["mode"] == "lexical");
     let complete = !responses.is_empty() && responses.iter().all(|(_, r)| r["complete"] == true);
     let shard_truncated = responses.iter().any(|(_, r)| r["truncated"] == true);
+    let keyword_bound = responses
+        .iter()
+        .find_map(|(_, r)| r.get("keyword_bound").cloned());
     for (shard, response) in responses {
         rankings.insert(
             response["ranking"]
@@ -155,6 +158,9 @@ pub(super) fn responses(
     if ranking == "keyword" {
         response["complete"] = json!(complete && !truncated);
         response["truncated"] = json!(truncated);
+    }
+    if let Some(bound) = keyword_bound {
+        response["keyword_bound"] = bound;
     }
     if let Some(reason) = mode_reason {
         response["mode_reason"] = reason;

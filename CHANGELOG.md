@@ -42,6 +42,10 @@ are generated from the versioned release records.
 
 
 
+### Miscellaneous
+
+- Release v0.19.14 (#1545)([b301ba6](https://github.com/scbrown/quipu/commit/b301ba6f9abc7ff2a82b7bda29413e4c0089d0fe))
+
 ### Testing
 
 - *(shacl)* Ratchet strict SHACL 1.2 suite passes in CI (#1523)([51c3846](https://github.com/scbrown/quipu/commit/51c38468092ee6695a218022f4c775e0d0728bc9))
