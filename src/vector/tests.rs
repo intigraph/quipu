@@ -1,6 +1,7 @@
 //! Tests for the SQLite-backed knowledge vector store.
 
 use super::*;
+use probe_sql::{AS_OF_TEXT_SQL, CURRENT_TEXT_SQL};
 
 #[test]
 fn expired_batch_scan_refuses_even_without_rows() {

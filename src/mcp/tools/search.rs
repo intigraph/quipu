@@ -180,10 +180,15 @@ pub(super) fn semantic_response_in(
         }))
     };
     let vector_timer = phase(Phase::Vector);
-    let matches =
-        store
-            .vector_store()
-            .vector_search_where(&embedding, oversampled, valid_at, &mut keep)?;
+    // A held membership set bounds the scan itself, so a small plane does not
+    // pay for every vector in the store.
+    let vectors = store.vector_store();
+    let matches = match &graph_entities {
+        Some(members) => {
+            vectors.vector_search_among(&embedding, oversampled, valid_at, members, &mut keep)?
+        }
+        None => vectors.vector_search_where(&embedding, oversampled, valid_at, &mut keep)?,
+    };
 
     drop(vector_timer);
     let ranking_timer = phase(Phase::Ranking);
