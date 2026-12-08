@@ -118,14 +118,14 @@ impl Store {
         if !reach.bounded {
             return Ok(fallback());
         }
-        self.bounded_focus_context(plan, &reach, discovery)
+        self.bounded_focus_context(plan, &reach, &discovery)
     }
 
     fn bounded_focus_context(
         &self,
         plan: &CardinalityPlan,
         reach: &Reach,
-        discovery: BTreeSet<String>,
+        discovery: &BTreeSet<String>,
     ) -> Result<FocusContext> {
         let mut forward = Vec::new();
         for iri in reach.forward.iter().map(String::as_str).chain([RDF_TYPE]) {
