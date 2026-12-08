@@ -110,11 +110,19 @@ primary, never with a partial result from the replica.
 | Header | Meaning | Unknown |
 |---|---|---|
 | `x-quipu-relay-staleness-ms` | Proven upper bound on how far behind the source this answer can be | `unknown` |
-| `x-quipu-replica-source-tx` (new for this role, S1) | The last source transaction the replica holds in full, in source numbering | `unknown` |
+| `x-quipu-replica-source-tx` (new for this role, S1) | The coverage cursor: the highest source transaction covered by the signed coverage frames the replica has applied, in source numbering | `unknown` |
 | `x-quipu-replica-source-time` (new for this role, S1) | When that transaction committed at the source | `unknown` |
 
 `unknown` is a value a reader must render, not a missing header. A reader
 that cannot parse a header treats the answer as UNKNOWN age.
+
+The coverage cursor is defined on **coverage**, not on applied transactions.
+A value of `C` means: every source transaction at or below `C` that touches a
+graph in the slice is held in full. It is taken from the signed coverage
+frames under the pinned source key, so it advances past source transactions
+that touch only graphs outside the slice, which never reach the replica. A
+cursor defined as "the last source transaction applied" would stall at the
+last in-slice write and report a replica as further behind than it is.
 
 ### 4.2 Reader display
 
@@ -131,13 +139,17 @@ replica may not see `T` yet. The read carries a minimum source transaction:
 
 - The client sends `X-Quipu-Min-Source-Tx: T` (new, S2) on a read that must
   observe its own write.
-- The replica checks `T` against the source cursor on the **same SQLite read
-  snapshot** that serves the query, as the HA read profile already does
+- The replica checks `T` against the coverage cursor (§4.1) on the **same
+  SQLite read snapshot** that serves the query, as the HA read profile already does
   (`sqlite-ha-read-profile.md`). A cursor below `T` answers 409 with
   `reason: "min_source_tx_not_covered"` and the cursor it holds; it never waits
   indefinitely and never answers from an older snapshot.
 - On that 409, the client reads the primary instead. It does not retry the
   replica in a loop.
+- Because the cursor is coverage-based, a write at `T` that touches only
+  graphs outside the slice is satisfied as soon as a coverage frame at or
+  above `T` is applied. It does not 409 until some later in-slice write
+  arrives.
 
 A read without the header is served from whatever the replica holds, with the
 staleness headers above.
@@ -167,6 +179,22 @@ Three checks stay conjunctive; none substitutes for another.
    graph does not mean every reader may read it.
 3. **Scope.** A request naming a graph outside the slice is refused with a
    reason that names the primary, rather than answered with an empty result.
+   The replica answers a query only when its dataset is **provably contained**
+   in the slice: every graph it can read is named by an explicit IRI, by
+   `FROM`, `FROM NAMED` or the request's `graph` field, and every named IRI is
+   in the slice. It refuses, with the same reason, any query that reads:
+   - the default graph (ROOT) or the union of all graphs, unless ROOT is itself
+     an admitted member of the slice;
+   - `GRAPH ?g` with a variable that is not bound by the dataset to
+     slice graphs only;
+   - `SERVICE`, or any other federated or remote source;
+   - full-text or vector search, unless the index is shown to cover exactly
+     the slice (§10.3).
+
+   Containment is decided from the parsed query and its dataset before
+   evaluation. A query whose scope cannot be decided is refused. Answering it
+   from the slice alone would return the authoritative-looking partial result
+   that §3.2 rejects.
 
 ## 6. Failure modes
 
@@ -181,7 +209,9 @@ Three checks stay conjunctive; none substitutes for another.
 | Stream credential revoked | Source refuses the session | No new data; bound goes UNKNOWN | `unknown`; readiness 503 |
 | Write sent to the replica | Route classification | 503 `reason: relay`, never forwarded | Write error naming the primary |
 | Graph outside the slice | Scope check | Refused with the primary named | Client reads the primary |
-| Query needs a provider not carried (packs, attachments, external vectors) | Composition check | Refused, never a partial answer | Client reads the primary |
+| Dataset not provably inside the slice (default or union graph, unbound `GRAPH ?g`, `SERVICE`, undecidable scope) | Scope check on the parsed query, before evaluation (§5.3) | Refused with the primary named | Client reads the primary |
+| Query needs a provider not carried (packs, attachments, external vectors, full-text search, vector search) | Composition check | Refused, never partial hits | Client reads the primary |
+| Query needs a writer-side job (reasoner or OWL materialization at query time, projections, stored queries reading outside the slice) | Composition check | Refused unless the materialized output is carried in slice graphs (§10.4) | Client reads the primary |
 | Replica disk full or store error | Applier error | Applier stops | Readiness 503 |
 | Crew host overloaded | Read p95 and host load metrics | No automatic action | Operator withdraws routing (§7) |
 
@@ -227,8 +257,8 @@ process, opens a route on a real host or provisions a credential.
 
 | Slice | Change | Proof |
 |---|---|---|
-| S1 | Relay role emits `x-quipu-replica-source-tx` and `-source-time` from its applier progress, and answers `GET /replica/ready` with the §4.4 rules. | Synthetic source and relay: headers equal the applier's cursor; `unknown` with the upstream down; readiness 503 before bootstrap, after an epoch change and past the bound. |
-| S2 | `X-Quipu-Min-Source-Tx` checked on the same read snapshot as the query, 409 when not covered. | A write at `T` on the source, a read with `T` before the tail arrives returns 409, after it returns the row; the check and the query share one read transaction. |
+| S1 | Relay role emits `x-quipu-replica-source-tx` (the §4.1 coverage cursor) and `-source-time` from the signed coverage frames it has applied, answers `GET /replica/ready` with the §4.4 rules, and refuses queries whose dataset is not provably inside the slice (§5.3). | Synthetic source and relay: the header equals the highest covered source transaction, and advances on a coverage frame for an out-of-slice-only write; `unknown` with the upstream down; readiness 503 before bootstrap, after an epoch change and past the bound; default-graph, union, unbound `GRAPH ?g` and `SERVICE` queries refuse while an explicit in-slice `FROM` query answers. |
+| S2 | `X-Quipu-Min-Source-Tx` checked against the coverage cursor on the same read snapshot as the query, 409 when not covered. | A write at `T` on the source, a read with `T` before the tail arrives returns 409, after it returns the row; a write at `T` touching only an out-of-slice graph, read with `T` after its coverage frame, answers 200 with no in-slice write following; the check and the query share one read transaction. |
 | S3 | Stream-only credential for `/replicate/stream`, bound to graph-read grants, re-checked per session. | Positive control for a slice inside the grant; refusal for a graph outside it; a write-class route refuses the stream credential. |
 | S4 | Client display of source transaction and age, with UNKNOWN preserved. | Reader output for numeric, `unknown` and missing headers. |
 
@@ -246,6 +276,12 @@ write-class bearer must not be placed on the crew host.
   turns 503.
 - A read with a minimum source transaction above the replica's cursor answers
   409; the same read after the tail returns the written row.
+- A read with a minimum source transaction equal to an out-of-slice-only
+  write answers 200 once that transaction's coverage frame is applied, with no
+  later in-slice write.
+- A query against the default or union graph, with an unbound `GRAPH ?g`, or
+  with `SERVICE` is refused with the primary named, and never answered with a
+  result computed from the slice alone.
 - A write to the replica answers 503 and the source's transaction count is
   unchanged.
 - Under an admitted window, crew-read p95 and primary read load are recorded
@@ -262,4 +298,11 @@ write-class bearer must not be placed on the crew host.
 3. Does the crew host need keyword search on the replica? Whether the relay
    role maintains a keyword index for applied graphs is not established by
    this document; until it is measured, a search the replica cannot answer
-   completely must refuse rather than return partial hits.
+   completely must refuse rather than return partial hits. Full-text and
+   vector search are listed in the §6 composition-check row for that reason.
+4. Which query features depend on writer-side jobs? The relay role runs no
+   reasoner, OWL materialization or projection installs (§3.1), and a stored
+   query may read graphs outside the slice. For each such feature, either its
+   materialized output is carried in slice graphs and arrives through the
+   stream like any other write, or a read that needs it refuses. Which of the
+   two applies is decided per feature in the admission packet.
