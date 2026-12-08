@@ -246,7 +246,7 @@ pub(crate) fn resident_generation(store: &Store) -> Option<i64> {
 }
 
 /// The resident snapshot's `(entity, lowercased label)` entries, in order.
-#[cfg(test)]
+#[cfg(all(test, feature = "shacl"))]
 pub(crate) fn resident_labels(store: &Store) -> Option<Vec<(i64, String)>> {
     store.resolution_cache.lock().as_ref().map(|c| {
         c.index

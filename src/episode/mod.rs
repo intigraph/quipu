@@ -700,7 +700,7 @@ fn escape_turtle(s: &str) -> String {
 mod explicit_address_tests;
 #[cfg(test)]
 mod graph_idempotency_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "shacl"))]
 mod index_maintenance_tests;
 #[cfg(all(test, feature = "shacl"))]
 mod reference_context_tests;
