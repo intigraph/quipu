@@ -59,10 +59,36 @@ home confirms it, so the agent's view stays consistent.
 
 **Ruling: one mini per job, retired when the job stops. A long-running agent
 gets one mini per session, retired at its cycle.** A mini always holds the
-whole board graph set from one cut (the board's items, comments, provenance
-and its ephemeral graph), plus read-only reference graphs. A partial fork
-cannot answer the dependency and ready queries an agent runs, so it is
-refused.
+whole writable set of the board from one cut (the board's primary graph of
+items and comments, and its ephemeral graph), plus read-through reference
+members (the board's provenance and archive). A fork without the whole
+writable set cannot answer the dependency and ready queries an agent runs, so
+it is refused.
+
+### Read-through reference members
+
+**Ruling: a mini copies its writable members only.** A read-only member is
+recorded in the mini's catalog as a read-through reference: the mini knows
+the member and its home owner, and holds none of its rows.
+
+- Readiness and dependency queries over the primary graph still answer
+  locally, from the copied writable set.
+- A read that needs a read-through member is routed home and answered there
+  as of the mini's cut, so it never mixes in home changes the mini has not
+  seen. Without a home it refuses with the typed reason
+  `read-through-at-home`, which names the member and the home route. It is
+  never answered empty from the mini.
+- A local write to a read-through member is refused (X6), by the mini's write
+  path and by a SQL backstop on the file.
+
+The merge contract is unchanged: a merge proposes changes to the writable
+members only, against the cut revision.
+
+Because every row a mini copies is active at the cut, a partial current
+index over the same columns as a full index would hold the same rows. A mini
+leaves that duplicate out (`idx_current_gea`, which duplicates `idx_geav`) and
+keeps every index a mini query plan needs, including the partial indexes the
+ready-query pushdown and the member journal require.
 
 ### A mini holds active state; history stays at home
 
@@ -102,7 +128,8 @@ Rows are checked in order and the first match wins:
 | otherwise | one per job (the default above) |
 
 Fork time is the wall time to materialize the active state of the whole
-board graph set from one cut, and the mini size is that file's size. The
+writable set from one cut (read-through members are recorded, not copied),
+and the mini size is that file's size. The
 measurement is the board-copy timing item. The design is written for the last
 row; no rollout happens until the measurement reports.
 

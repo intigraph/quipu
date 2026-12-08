@@ -7,6 +7,11 @@
 //! caller supplies the home store, and otherwise refuses with the typed
 //! `history-at-home` reason naming the home route. It never answers from the
 //! partial local copy.
+//!
+//! Read-through reference members (provenance, archive) are recorded on the
+//! mini but hold none of their rows there. Any read of one is answered at
+//! home as of the cut, or refuses with the typed `read-through-at-home`
+//! reason when no home is supplied; it is never answered empty.
 use super::{MiniQuipu, classified};
 use crate::{Result, Store, mini_quipu_refusal::Refusal, schema::ROOT_GRAPH_IRI, store::AsOf};
 use serde::Serialize;
@@ -85,10 +90,13 @@ impl MiniQuipu {
         Ok(())
     }
 
-    /// Read one member at `as_of`. An admitted read is answered locally. A
-    /// history read is routed to `home` when one is supplied, answered there
-    /// as of the mini's cut so it never mixes in home changes the mini has not
-    /// seen. Without a home it refuses with `history-at-home`.
+    /// Read one member at `as_of`. An admitted read of a writable member is
+    /// answered locally. A history read, and every read of a read-through
+    /// reference member, is routed to `home` when one is supplied, answered
+    /// there as of the mini's cut so it never mixes in home changes the mini
+    /// has not seen. Without a home a history read refuses `history-at-home`
+    /// and a reference read refuses `read-through-at-home`; neither is ever
+    /// answered empty from the mini.
     ///
     /// A local position before the cut has no home meaning, so it refuses
     /// even with a home; ask home with a home position instead. A `home`
@@ -99,19 +107,25 @@ impl MiniQuipu {
         as_of: &AsOf,
         home: Option<&Store>,
     ) -> Result<Answered<Vec<MemberRow>>> {
-        let member = self.entry.writable.iter().any(|w| w == graph)
-            || self.entry.references.iter().any(|r| r.iri == graph);
-        if !member {
+        let read_through = self.entry.references.iter().any(|r| r.iri == graph);
+        if !read_through && !self.entry.writable.iter().any(|w| w == graph) {
             return Err(classified(
                 Refusal::MembershipMismatch,
                 "the graph is not a member of this mini-Quipu",
             ));
         }
-        if self.admit_read(as_of).is_ok() {
+        let admitted = self.admit_read(as_of).is_ok();
+        if admitted && !read_through {
             return Ok(Answered::Local(rows(&self.store, graph, as_of)?));
         }
-        let (Some(home), None) = (home, as_of.tx) else {
-            return Err(self.history_refusal());
+        // A read-through member holds no rows on the mini, so even a current
+        // read goes home. A local position at or after the cut sees exactly
+        // the member's state at the cut: the mini never writes it.
+        let home = match (home, as_of.tx) {
+            (Some(home), None) => home,
+            (Some(home), Some(_)) if admitted => home,
+            (None, _) if admitted => return Err(self.read_through_refusal(graph)),
+            _ => return Err(self.history_refusal()),
         };
         let route = self.home_route();
         if home.store_id()? != route.store_id || home.log_epoch()? != route.log_epoch {
@@ -127,6 +141,16 @@ impl MiniQuipu {
         Ok(Answered::Home(rows(home, graph, &at_cut)?))
     }
 
+    fn read_through_refusal(&self, graph: &str) -> crate::Error {
+        let route = self.home_route();
+        Refusal::ReadThroughAtHome.error(format!(
+            "mini-quipu read refused (read-through-at-home): {graph} is a read-through \
+             reference member this mini does not hold; answer it at home \
+             (store {}, epoch {}, cut tx {})",
+            route.store_id, route.log_epoch, route.cut
+        ))
+    }
+
     fn history_refusal(&self) -> crate::Error {
         let route = self.home_route();
         Refusal::HistoryAtHome.error(format!(
@@ -138,7 +162,7 @@ impl MiniQuipu {
     }
 }
 
-fn rows(store: &Store, graph: &str, as_of: &AsOf) -> Result<Vec<MemberRow>> {
+pub(super) fn rows(store: &Store, graph: &str, as_of: &AsOf) -> Result<Vec<MemberRow>> {
     let g = if graph == ROOT_GRAPH_IRI {
         0
     } else {

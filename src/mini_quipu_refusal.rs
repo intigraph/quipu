@@ -35,6 +35,9 @@ pub enum Refusal {
     /// A history, as-of or audit read a mini cannot answer: it holds only the
     /// active state at its cut, so the read belongs to its home.
     HistoryAtHome,
+    /// A read of a read-through reference member with no home to route it
+    /// to: the mini records the member but holds none of its rows.
+    ReadThroughAtHome,
     /// Invalid native input without a more specific reason.
     Invalid,
     /// Invalid native input with an exact, credential-free branch.
@@ -67,6 +70,7 @@ impl Refusal {
             Self::InvalidDecision => "invalid-decision-slot",
             Self::CursorRange => "cursor-range",
             Self::HistoryAtHome => "history-at-home",
+            Self::ReadThroughAtHome => "read-through-at-home",
             Self::Invalid | Self::InvalidInput(_) => "invalid-mini-input",
             Self::DestinationExists => "destination-exists",
             Self::ConfinedPath => "confined-path",

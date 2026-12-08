@@ -83,6 +83,7 @@ pub(super) fn classify(error: &quipu::Error) -> Failure {
         Refusal::InvalidDecision => 37,
         Refusal::CursorRange
         | Refusal::HistoryAtHome
+        | Refusal::ReadThroughAtHome
         | Refusal::Invalid
         | Refusal::InvalidInput(_)
         | Refusal::ConfinedPath => 64,

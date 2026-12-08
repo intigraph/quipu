@@ -44,11 +44,18 @@ pub(super) fn prepare_entry(
         ));
     }
     let cut = store.latest_tx_id()?;
-    // Refuse oversized references before reserving a destination or recording
-    // the fork. Cross-owner reference admission remains with its existing seam.
+    // Reference members are read-through: the mini copies none of their
+    // rows, so no row budget applies and none is read here. A reference this
+    // owner holds must still exist. Cross-owner reference admission remains
+    // with its existing seam.
     for reference in &plan.references {
-        if reference.owner_store_id == home {
-            cache.journal(store, cut, &reference.iri, request.base_row_budget)?;
+        if reference.owner_store_id == home
+            && reference.iri != ROOT_GRAPH_IRI
+            && store.committed_graph_id(&reference.iri)?.is_none()
+        {
+            return Err(invalid(
+                crate::mini_quipu_refusal::InputCause::HomeMemberAbsent,
+            ));
         }
     }
     let journals = plan

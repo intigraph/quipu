@@ -61,8 +61,11 @@ and an empty map. The binding commits or rolls back with the local write.
 ## Select members and bound the base
 
 Both `register` and `materialize` require an explicit graph set: repeat
-`--writable IRI` for writable members and `--reference IRI` for pinned,
-read-only members. Unselected graphs stay at home. A routed owner still
+`--writable IRI` for writable members and `--reference IRI` for read-only,
+read-through members. A mini copies its writable members only; a reference
+member is recorded and read at home (see
+[Read-through reference members](#read-through-reference-members)).
+Unselected graphs stay at home. A routed owner still
 requires its complete catalog graph set; the legacy owner allows an exact
 subset of its registered graphs.
 
@@ -87,8 +90,8 @@ the cut, are neither counted nor copied. Measure with the same transaction cut
 and predicate before choosing a budget, for example 1.5 times the measured
 active rows, rounded up.
 
-The budget applies separately to every writable and reference member, rather
-than to their sum. Registration records the chosen budget in the home entry
+The budget applies separately to every writable member, rather than to their
+sum. Reference members are never copied, so no budget applies to them. Registration records the chosen budget in the home entry
 and mini identity; materialization, base verification and later merge digests
 reuse it. Older entries without this field retain the 10,000 default. The
 standalone local-sync ROOT journal retains its separate default bound.
@@ -200,13 +203,34 @@ home supplied; ask home with a home position. `MiniQuipu::admit_read` applies
 the same check to any `AsOf` before a caller reads the store directly. The CLI
 reports `history-at-home` with exit code 64.
 
+## Read-through reference members
+
+A reference member is recorded in the mini's catalog, with its home owner,
+and holds none of its rows on the mini. Use it for graphs the agent reads but
+never writes, such as a board's provenance and archive.
+
+- `member_rows_as_of(reference, as_of, Some(home))` answers at home as of the
+  mini's cut (`Answered::Home`), for a current read too. Home changes after
+  the cut are not included.
+- Without a home, the read refuses with `read-through-at-home`, naming the
+  member and the home route. It is never answered empty. The CLI reports it
+  with exit code 64.
+- A local write to a reference member refuses with
+  `X6 read-only-reference-member`, through `transact`, `transact_graphs` and
+  the store's ordinary write path.
+
+Queries over the writable members, such as readiness and dependency queries
+over a board's primary graph, are answered locally.
+
 ## What a fork costs
 
 `register` and `materialize` copy only the rows of each member that are
 active at the cut. They find those rows through the current-fact index and
 read them in table order; they never walk a member's history. The new file
 then holds those rows plus the store's secondary indexes, built once after the
-copy. Fork time therefore scales with:
+copy. Every copied row is current, so the partial index `idx_current_gea`
+would duplicate `idx_geav`; a mini leaves it out, and does not rebuild it when
+opened. Every other index stays. Fork time therefore scales with:
 
 - The active rows of the members. Each is read on the home, rendered into the
   base journal, copied, and read back once to prove the copy hashes to the

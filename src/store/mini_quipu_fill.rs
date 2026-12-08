@@ -10,9 +10,10 @@ const FILL_CACHE_KIB: i64 = -262_144;
 /// One bulk copy into the fresh file, inside the caller's transaction.
 ///
 /// The secondary `facts` indexes are dropped for the copy and rebuilt from
-/// their own recorded definitions before the transaction commits, so the file
-/// ends with exactly the schema it started with; building an index once over
-/// sorted input is far cheaper than maintaining nine of them row by row. Term
+/// their own recorded definitions before the transaction commits; building an
+/// index once over sorted input is far cheaper than maintaining nine of them
+/// row by row. A partial current index that duplicates a full one on an
+/// all-active file is not rebuilt (`mini_quipu_trim.rs`). Term
 /// ids are memoized, so each distinct IRI is interned once.
 ///
 /// The log key `(e, a, v, tx)` omits the graph, so one materializing tx cannot
@@ -47,7 +48,9 @@ impl<'a> Copier<'a> {
         for (name, sql) in found {
             dest.conn
                 .execute_batch(&format!("DROP INDEX \"{}\"", name.replace('"', "\"\"")))?;
-            indexes.push(sql);
+            if !super::trim::DUPLICATE_ON_ACTIVE.contains(&name.as_str()) {
+                indexes.push(sql);
+            }
         }
         let mut copier = Self {
             dest,
@@ -188,11 +191,11 @@ pub(super) fn fill(
         copier.copy(&*cache.journal(home, cut, iri, budget)?, iri)?;
     }
     dest.conn.execute_batch(IDENTITY)?;
+    // Reference members are read-through: the mini records each one (its
+    // graph id here, its IRI and owner in the identity entry) and copies none
+    // of its rows. A read of one routes home or refuses `read-through-at-home`
+    // (`mini_quipu_history.rs`); a write to one refuses X6.
     for reference in &entry.references {
-        copier.copy(
-            &*cache.journal(home, cut, &reference.iri, budget)?,
-            &reference.iri,
-        )?;
         dest.conn.execute(
             "INSERT OR IGNORE INTO mini_quipu_references (g) VALUES (?1)",
             [graph_id(dest, &reference.iri)?],

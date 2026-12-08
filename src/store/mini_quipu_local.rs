@@ -35,6 +35,8 @@ pub use history::{Answered, HomeRoute, MemberRow};
 #[path = "mini_quipu_identity.rs"]
 mod identity;
 pub use identity::IdentitySource;
+#[path = "mini_quipu_trim.rs"]
+pub(crate) mod trim;
 #[path = "mini_quipu_writable.rs"]
 pub(crate) mod writable;
 
