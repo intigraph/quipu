@@ -155,15 +155,21 @@ pub(super) fn semantic_response_in(
 
     // The in-scope predicate is applied while walking the full ranking
     // (vector_search_where), so a small graph or group is never starved by a
-    // top-N cut taken over the whole store.
-    let graph_entities = (graph_scope.explicit && !graph_scope.all)
-        .then(|| graph_scope.entities(store, valid_at))
-        .transpose()?;
+    // top-N cut taken over the whole store. A broad scope is checked per
+    // candidate instead: the scan reads every vector anyway, so collecting
+    // its members first would cost more than it saves.
+    let narrow = graph_scope.explicit && !graph_scope.all;
+    let graph_entities = if narrow {
+        graph_scope.member_set(store, valid_at)?
+    } else {
+        None
+    };
+    let probe_each = graph_scope.all || (narrow && graph_entities.is_none());
     let mut keep = |entity_id: i64| -> Result<bool> {
         if candidates.is_some_and(|ids| !ids.contains(&entity_id)) {
             return Ok(false);
         }
-        let in_graph = if graph_scope.all {
+        let in_graph = if probe_each {
             graph_scope.contains(store, entity_id, valid_at)?
         } else if let Some(entities) = &graph_entities {
             entities.contains(&entity_id)
