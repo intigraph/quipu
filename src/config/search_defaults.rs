@@ -16,6 +16,7 @@ impl Default for SearchConfig {
             keyword: true,
             keyword_explicit: false,
             structured: false,
+            compact_vectors: false,
             hybrid: true,
             mode: "auto".into(),
             alpha: 0.5,

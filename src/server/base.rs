@@ -174,6 +174,15 @@ pub(crate) fn apply_search(store: &mut quipu::Store, config: &quipu::SearchConfi
         });
         eprintln!("keyword index activated; historical backfill is explicit and bounded");
     }
+    if config.compact_vectors {
+        match store.ensure_compact_vectors() {
+            Ok(rows) => eprintln!("compact vector mirror active ({rows} current rows)"),
+            Err(e) => {
+                eprintln!("error installing compact vector mirror: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
 }
 
 pub(crate) fn report_federation(store: &quipu::Store, federation: &quipu::FederationConfig) {
