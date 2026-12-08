@@ -108,6 +108,7 @@ stops being read.
 | `search.parallel` | `true` | Independent graph searches on read-only SQLite connections; disabled for in-memory stores, external vector backends, anchored and structured requests. |
 | `search.shard_timeout_ms` | `0` | Multi-shard deadline: 0 uses 80% of remaining request time (30 seconds without a request deadline); positive values set milliseconds. Single-shard searches use only the request budget. |
 | `search.max_search_shards` | `16` | Maximum graph readers per search handle, in 1..64. Excess graphs are named `capacity` in partial coverage. |
+| `search.compact_vectors` | `false` | Scan a compact `vectors_current` mirror of the current embeddings for current-only semantic search. SQLite only. When on, startup installs the mirror and its triggers in one backfill transaction; about 2 KiB more per current vector and a second blob write per embedding. Turn it off to read `vectors` again at once. See [Vector Search](../architecture/vector-search.md#compact-current-vector-mirror). |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |
