@@ -102,6 +102,31 @@ still pass those guards atomically. Embedding text preparation remains under
 the writer; the subphases above measure its remaining costs. No writer-time
 or delivery-wall improvement is claimed without a matched workload.
 
+Resolution runs in that same pinned snapshot. The label cache serves its
+resident generation there when the main database has no pending write
+(SQLite transaction state `NONE` or `READ`); the cache key is read inside the
+snapshot, so a newer generation published by another writer is never served
+to an older snapshot. A transaction with a pending write still scans. Before
+this, every prepared delivery counted as `scan_in_transaction` and re-read
+every current `rdfs:label`.
+
+A description revision moves each superseded comment to the episode whose
+`prov:wasGeneratedBy` assertion shares its transaction. That lookup filters
+the transaction inside the `(e, a, v, tx)` primary key. It no longer
+materializes the subject's whole attribution history, which grows by one row
+per delivery on a reused workflow run.
+
+Matched 3,000,000-fact, 50-warm-delivery release run (`shacl` feature, no
+embedding provider, same host, same command):
+
+| | total | writer | `provenance_and_graph` |
+| --- | --- | --- | --- |
+| before | 121.0 s | 27.8 s | 19.9 s |
+| after | 55.0 s | 7.1 s | 0.7 s |
+
+Most of the remaining time is in-memory resolution (about 1 s per delivery)
+plus `index_maintenance` (5.6 s for the batch).
+
 ## Offline delivery reproduction
 
 Run the small payload and histogram controls with:
