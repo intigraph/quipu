@@ -355,6 +355,16 @@ the same source is idempotent. The reported `retracted` count is the number of
 source-owned statements processed, not the number that disappeared from the
 logical graph. Historical assertions remain in the audit log.
 
+An episode that re-asserts a value already current in the same graph (same
+entity, predicate, value and graph, with open validity starting no earlier)
+does not add another current row. Its ownership is recorded as a co-owner of
+the existing claim. Retraction treats a co-owner like any other owner: retracting
+it leaves the value alone, and when the owner of the current row retracts, the
+earliest co-owner takes over the claim under its own transaction and
+`valid_from`. Producers that re-send an unchanged node in every delivery
+therefore no longer grow that node's current claims with each delivery. See
+`docs/development/claim-owners.md`.
+
 **The ownership fix is forward-only for newly recorded claims.** Older versions
 skipped identical assertions from later producers, so those historical claims
 cannot be reconstructed. Reassert all relevant producer snapshots before

@@ -30,6 +30,8 @@ pub(crate) use node_type::{QUECHUA_TYPE_PREFIX, node_type_iri};
 #[cfg(all(test, feature = "shacl"))]
 mod github_batch_bench_tests;
 #[cfg(all(test, feature = "shacl"))]
+mod github_reassertion_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
 mod github_scaling_tests;
 #[cfg(test)]
 mod near_duplicate_tests;

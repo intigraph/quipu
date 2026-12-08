@@ -166,7 +166,7 @@ pub use projections::{
     GroupBy, PROJECTION_ROWS_MAX, ProjectionAggregate, ProjectionCertificate, ProjectionRows,
     ProjectionStatus, RowsAfter,
 };
-mod claim_owners;
+pub(crate) mod claim_owners;
 #[cfg(feature = "owl")]
 mod ontology_window;
 mod query_snapshot;

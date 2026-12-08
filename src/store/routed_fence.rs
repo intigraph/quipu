@@ -38,6 +38,8 @@ pub enum FenceClass {
 /// The reviewed classification of every graph-bearing column in the schema.
 const CLASSES: &[(&str, &str, FenceClass)] = &[
     ("facts", "g", FenceClass::All),
+    // Co-owners of current facts are ownership state, fenced like `facts`.
+    ("claim_owners", "g", FenceClass::All),
     ("fluent_config_receipts", "g", FenceClass::All),
     ("fluent_origin_receipts", "g", FenceClass::All),
     // Native append removes these transaction-local permits on completion.

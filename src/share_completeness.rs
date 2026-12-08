@@ -77,6 +77,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // not the (e,a,v) projection a current-facts export emits. That projection
     // is the entire gap 9f899e exists to close.
     ("facts", Disposition::Content),
+    // Co-owners of current facts carry ownership and its audit, like `facts`.
+    ("claim_owners", Disposition::Content),
     ("transactions", Disposition::Content),
     // Untrusted caller declarations are historical content, like actor/source.
     // Retaining them does not authenticate a transaction: the receiver's local

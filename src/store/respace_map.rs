@@ -128,6 +128,16 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("facts", "valid_from", TermIdKind::None),
     ("facts", "valid_to", TermIdKind::None),
     ("facts", "op", TermIdKind::None),
+    // Co-owners of a current fact (`store/claim_owners.rs`): the same term
+    // columns as `facts`; tx and times are not term ids.
+    ("claim_owners", "e", TermIdKind::Id),
+    ("claim_owners", "a", TermIdKind::Id),
+    ("claim_owners", "v", TermIdKind::RefBlob),
+    ("claim_owners", "g", TermIdKind::Id),
+    ("claim_owners", "tx", TermIdKind::None),
+    ("claim_owners", "valid_from", TermIdKind::None),
+    ("claim_owners", "valid_to", TermIdKind::None),
+    ("claim_owners", "retracted_tx", TermIdKind::None),
     ("graphs", "g", TermIdKind::Id),
     ("graphs", "class", TermIdKind::None),
     ("graphs", "parent_branch", TermIdKind::Id),
