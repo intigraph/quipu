@@ -150,6 +150,7 @@ pub(super) fn unrelated_shapes(count: usize) -> String {
 
 #[test]
 #[ignore = "explicit batch-size delivery benchmark"]
+#[allow(deprecated)]
 fn github_batch_size_bench() {
     let size = std::env::var("EPISODE_SCALE_SIZE").map_or(300_000, |s| s.parse().unwrap());
     let samples: usize = std::env::var("EPISODE_SCALE_SAMPLES").map_or(10, |s| s.parse().unwrap());
