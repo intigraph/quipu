@@ -79,14 +79,13 @@ the protected JSON file named by `QUIPU_MINI_OWNERS`. For example, set
 zero admits only empty members and never disables the bound. A member above
 the budget refuses with `base row budget exceeded`.
 
-The count is **transaction-visible asserted rows**, using `op = 1`,
-`tx <= cut` and `(retracted_tx IS NULL OR retracted_tx > cut)`. Retracted
-history at the cut does not count. This is not a count of all historical
-rows, nor a wall-clock valid-time query: future or already-bounded valid
-intervals are not filtered out by this count. The existing refusal for bounded
-base intervals remains in force. Measure with the same transaction cut and
-predicate before choosing a budget, for example 1.5 times the measured
-working rows, rounded up.
+The count is **rows active at the cut**: `op = 1`, `tx <= cut`, and a valid
+interval still open at the cut (`valid_to IS NULL OR retracted_tx > cut`).
+This is the row set the mini copies, and the same set the merge planner reads
+as a member's home base. Retracted history, and intervals closed at or before
+the cut, are neither counted nor copied. Measure with the same transaction cut
+and predicate before choosing a budget, for example 1.5 times the measured
+active rows, rounded up.
 
 The budget applies separately to every writable and reference member, rather
 than to their sum. Registration records the chosen budget in the home entry
@@ -178,6 +177,28 @@ then carries the underlying failure as `cause`:
 
 Fix the cause, run `quipu mini list` to confirm whether a registration
 remains, then retry under the same name.
+
+## History stays at home
+
+A mini holds the active state of each member at its cut, plus its own local
+edits. It never copies history, so it cannot answer what was true before the
+cut, or a valid-time question about any instant. Native callers read a member
+through `MiniQuipu::member_rows_as_of(graph, as_of, home)`:
+
+- A current-state read, or a transaction position at or after the cut, is
+  answered locally (`Answered::Local`).
+- A history read with a home store supplied is answered at home as of the
+  mini's cut (`Answered::Home`), so it never mixes in home changes the mini
+  has not seen. A store of another lineage refuses with `wrong-owner`.
+- A history read without a home refuses with `history-at-home`. The message
+  names the home route: home lineage, epoch and cut transaction.
+  `MiniQuipu::home_route()` returns the same route as data.
+
+A local position before the cut has no home meaning. It refuses with
+`history-at-home` through `MiniQuipu::at` and `member_rows_as_of`, even with a
+home supplied; ask home with a home position. `MiniQuipu::admit_read` applies
+the same check to any `AsOf` before a caller reads the store directly. The CLI
+reports `history-at-home` with exit code 64.
 
 ## What a fork costs
 

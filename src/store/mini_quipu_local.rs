@@ -3,10 +3,10 @@
 //!
 //! Materializing creates a NEW file, so the store mints a fresh `store_id`
 //! and `log_epoch`; a byte copy of a home file keeps the home identity and is
-//! never accepted ([`MiniQuipu::open`]). Every declared member is copied as
-//! of the recorded cut with its valid time, the way `fork_create` copies a
-//! same-store fork (one materializing transaction, raw rows, no re-judging of
-//! history). The home shapes at the cut are pinned into the file, and the
+//! never accepted ([`MiniQuipu::open`]). The active state of every declared
+//! member at the recorded cut is copied with its valid time (one materializing
+//! transaction, raw rows). History stays at home: a history read on the mini
+//! routes home or refuses `history-at-home` (`mini_quipu_history.rs`). The home shapes at the cut are pinned into the file, and the
 //! cut's policy revision is recorded with the identity.
 //!
 //! Local writes are the ordinary write pipeline on that file. Two refusals
@@ -27,6 +27,10 @@ pub(crate) mod read;
 
 #[path = "mini_quipu_file.rs"]
 mod file;
+
+#[path = "mini_quipu_history.rs"]
+mod history;
+pub use history::{Answered, HomeRoute, MemberRow};
 
 #[path = "mini_quipu_identity.rs"]
 mod identity;
@@ -364,9 +368,12 @@ impl MiniQuipu {
         StoreCursor::head(&self.store)
     }
 
-    /// Resolve a cursor or `--at` position locally; a home cursor refuses X8.
+    /// Resolve a cursor or `--at` position locally; a home cursor refuses X8,
+    /// and a local position before the cut refuses `history-at-home`.
     pub fn at(&self, cursor: &StoreCursor) -> Result<crate::store::AsOf> {
-        cursor.admit(&self.store)
+        let as_of = cursor.admit(&self.store)?;
+        self.admit_read(&as_of)?;
+        Ok(as_of)
     }
 
     /// One local write through the ordinary write pipeline (authority,
