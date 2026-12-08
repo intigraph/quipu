@@ -421,12 +421,16 @@ fn label_lookups_are_counted_by_where_they_were_answered() {
     assert!(moved(lookup_counts, "scan_cold", || drop(entries(&store))) >= 1);
     *store.resolution_cache.lock() = resident;
     store.conn.execute_batch("SAVEPOINT open_tx").unwrap();
+    write(&mut store, 2, "Pending", Op::Assert);
     assert!(
         moved(lookup_counts, "scan_in_transaction", || drop(entries(
             &store
         ))) >= 1
     );
-    store.conn.execute_batch("RELEASE open_tx").unwrap();
+    store
+        .conn
+        .execute_batch("ROLLBACK TO open_tx; RELEASE open_tx")
+        .unwrap();
     store.resolution_config_mut().cache_labels = false;
     assert!(moved(lookup_counts, "scan_disabled", || drop(entries(&store))) >= 1);
 }
@@ -509,4 +513,58 @@ fn a_disabled_cache_counts_the_commit_that_discards_its_snapshot() {
     );
     assert!(store.resolution_cache.lock().is_none());
     assert_eq!(entries(&store), oracle(&store));
+}
+
+/// Two-phase episode preparation resolves inside a pinned read snapshot. The
+/// resident generation must answer there, or every delivery rescans every label.
+#[test]
+fn a_read_snapshot_reuses_the_resident_generation_but_a_pending_write_scans() {
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, 1, "Alice", Op::Assert);
+    assert!(store.prepare_resolution_index().unwrap());
+    let resident = store
+        .resolution_cache
+        .lock()
+        .as_ref()
+        .map(|c| c.index.clone())
+        .unwrap();
+    let served = store
+        .query_snapshot(|_| LabelIndex::build(&store).unwrap())
+        .unwrap();
+    assert!(std::sync::Arc::ptr_eq(&resident, &served));
+
+    store.conn.execute_batch("SAVEPOINT open_tx").unwrap();
+    write(&mut store, 2, "Uncommitted", Op::Assert);
+    let pending = LabelIndex::build(&store).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&resident, &pending));
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 2);
+    store
+        .conn
+        .execute_batch("ROLLBACK TO open_tx; RELEASE open_tx")
+        .unwrap();
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 1);
+}
+
+/// A reader's pinned snapshot sees only its own generation, even while another
+/// writer commits labels, and catches up once the snapshot is released.
+#[test]
+fn a_pinned_reader_snapshot_never_sees_a_concurrent_commit_through_the_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let mut writer = Store::open(path.to_str().unwrap()).unwrap();
+    write(&mut writer, 1, "Alice", Op::Assert);
+    let reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
+    assert!(reader.prepare_resolution_index().unwrap());
+    let (inside, inside_oracle) = reader
+        .query_snapshot(|_| {
+            write(&mut writer, 2, "Bob", Op::Assert);
+            (entries(&reader), oracle(&reader))
+        })
+        .unwrap();
+    assert_eq!(inside, inside_oracle);
+    assert_eq!(inside.len(), 1);
+    assert_eq!(entries(&reader), oracle(&reader));
+    assert_eq!(entries(&reader).len(), 2);
 }
