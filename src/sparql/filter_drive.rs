@@ -564,3 +564,7 @@ mod tests;
 #[cfg(test)]
 #[path = "filter_drive_top_tests.rs"]
 mod top_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "filter_drive_affordability_tests.rs"]
+mod affordability_tests;

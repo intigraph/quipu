@@ -248,7 +248,8 @@ mod applicability;
 // `crate::store::read_model::{read_model_applicable, DEFAULT_READ_MODEL_MAX_TRIPLES}`
 // keeps working.
 pub use applicability::{
-    AFFORDABILITY_COUNT_TTL, DEFAULT_READ_MODEL_MAX_TRIPLES, read_model_applicable,
+    AFFORDABILITY_COUNT_TTL, DEFAULT_READ_MODEL_MAX_TRIPLES, QueryCountSnapshot,
+    read_model_applicable,
 };
 
 #[cfg(test)]
