@@ -14,6 +14,10 @@ are generated from the versioned release records.
 - *(share)* Sanction standard SHACL meta-classes in pack content; unknown classes still quarantine (#1560)([8c04931](https://github.com/scbrown/quipu/commit/8c049319b554c4f6fa9700a5f2306f97cbcc2dbb))
 - *(deps)* Pin rudof crates to 0.3.42 on crates.io and guard packaging in CI (#1562)([4ef369c](https://github.com/scbrown/quipu/commit/4ef369cbda320102c6a6caf0b9a95ba6fb3dd667))
 
+### Miscellaneous
+
+- Release v0.19.16([192abd4](https://github.com/scbrown/quipu/commit/192abd40e4b92aadb87d91444a3972a52c35eec9))
+
 ### Reverted
 
 - *(shacl)* Undo bounded post-state focus context (#1561), slower in production (#1568)([1160a74](https://github.com/scbrown/quipu/commit/1160a748167281574b29adba70748003e72b05a4))
