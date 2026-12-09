@@ -83,6 +83,20 @@ class RefreshTests(unittest.TestCase):
             renewed[3] = [{"bucket": bucket}]
             self.assertEqual(self.run_policy("schedule", renewed)[0], "refresh=false\n")
 
+    def test_checks_not_yet_attached_read_as_pending(self):
+        for code in (0, 1, 8):
+            done = policy.subprocess.CompletedProcess([], code, stdout="", stderr="no checks reported")
+            with patch.object(policy.subprocess, "run", return_value=done):
+                self.assertIsNone(policy.gh("pr", "checks", "7", pending=True))
+        empty = policy.subprocess.CompletedProcess([], 0, stdout="", stderr="")
+        with patch.object(policy.subprocess, "run", return_value=empty), \
+                self.assertRaises(ValueError):
+            policy.gh("pr", "list")
+        for behind, expected in ((0, "refresh=false\n"), (21, "refresh=true\n")):
+            responses = self.responses(behind=behind)
+            responses[3] = None
+            self.assertEqual(self.run_policy("schedule", responses)[0], expected)
+
     def test_ambiguous_unreadable_or_moving_head_refuses(self):
         with self.assertRaises(ValueError):
             self.run_policy("schedule", [[self.pr, self.pr]])
