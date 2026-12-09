@@ -32,6 +32,8 @@ mod github_batch_bench_tests;
 #[cfg(all(test, feature = "shacl"))]
 mod github_embedding_text_bench_tests;
 #[cfg(all(test, feature = "shacl"))]
+mod github_hot_repo_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
 mod github_scaling_tests;
 #[cfg(test)]
 mod near_duplicate_tests;

@@ -1715,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "quipu-ai"
-version = "0.19.15"
+version = "0.19.18"
 dependencies = [
  "base64 0.22.1",
  "bigdecimal",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "quipu-kg"
-version = "0.19.15"
+version = "0.19.18"
 dependencies = [
  "pyo3",
  "quipu-ai",

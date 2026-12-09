@@ -81,10 +81,18 @@ pub struct BaseRow {
 impl BaseRow {
     fn validate(&self) -> Result<()> {
         let statement = Statement::new(&self.triple, None);
+        // One parse serves both checks (`has_blank_node` would parse again).
         let quad = statement.to_quad()?;
-        if statement.has_blank_node() || Statement::from_quad(&quad).triple != self.triple {
+        let blank = matches!(quad.subject, oxrdf::NamedOrBlankNode::BlankNode(_))
+            || matches!(quad.object, oxrdf::Term::BlankNode(_));
+        if blank || Statement::from_quad(&quad).triple != self.triple {
             return Err(refuse("base row must be canonical and skolemized"));
         }
+        self.validate_interval()
+    }
+
+    /// The interval checks alone, for a row rendered from a parsed quad.
+    fn validate_interval(&self) -> Result<()> {
         let normalized = crate::time::normalize_rfc3339_utc(&self.valid_from);
         if normalized.as_deref() != Some(self.valid_from.as_str()) {
             return Err(refuse("base valid_from is not canonical UTC"));
@@ -134,8 +142,44 @@ impl BaseJournal {
         Ok(journal)
     }
 
+    /// Construct a journal from rows the caller rendered itself with
+    /// [`Statement::from_quad`] over a quad it has checked has no blank node.
+    /// Such a triple is canonical by construction, so only the binding and
+    /// the valid intervals are checked; reparsing millions of rows to prove
+    /// it again dominated building a large mini's journal.
+    pub(crate) fn from_rendered(
+        store_id: String,
+        log_epoch: String,
+        base_tx: i64,
+        graph: String,
+        shapes_hash: String,
+        rows: impl IntoIterator<Item = BaseRow>,
+    ) -> Result<Self> {
+        let journal = Self {
+            store_id,
+            log_epoch,
+            base_tx,
+            graph,
+            shapes_hash,
+            rows: rows.into_iter().collect(),
+        };
+        journal.validate_binding()?;
+        for row in &journal.rows {
+            row.validate_interval()?;
+        }
+        Ok(journal)
+    }
+
     /// Check the canonical binding, rows and valid intervals.
     pub fn validate(&self) -> Result<()> {
+        self.validate_binding()?;
+        for row in &self.rows {
+            row.validate()?;
+        }
+        Ok(())
+    }
+
+    fn validate_binding(&self) -> Result<()> {
         if !field(&self.store_id)
             || !field(&self.log_epoch)
             || self.base_tx < 1
@@ -145,9 +189,6 @@ impl BaseJournal {
         }
         if self.graph != "ROOT" {
             oxrdf::NamedNode::new(self.graph.clone()).map_err(|_| refuse("invalid graph IRI"))?;
-        }
-        for row in &self.rows {
-            row.validate()?;
         }
         Ok(())
     }
