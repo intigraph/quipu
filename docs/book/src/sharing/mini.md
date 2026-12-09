@@ -61,8 +61,11 @@ and an empty map. The binding commits or rolls back with the local write.
 ## Select members and bound the base
 
 Both `register` and `materialize` require an explicit graph set: repeat
-`--writable IRI` for writable members and `--reference IRI` for pinned,
-read-only members. Unselected graphs stay at home. A routed owner still
+`--writable IRI` for writable members and `--reference IRI` for read-only,
+read-through members. A mini copies its writable members only; a reference
+member is recorded and read at home (see
+[Read-through reference members](#read-through-reference-members)).
+Unselected graphs stay at home. A routed owner still
 requires its complete catalog graph set; the legacy owner allows an exact
 subset of its registered graphs.
 
@@ -79,17 +82,16 @@ the protected JSON file named by `QUIPU_MINI_OWNERS`. For example, set
 zero admits only empty members and never disables the bound. A member above
 the budget refuses with `base row budget exceeded`.
 
-The count is **transaction-visible asserted rows**, using `op = 1`,
-`tx <= cut` and `(retracted_tx IS NULL OR retracted_tx > cut)`. Retracted
-history at the cut does not count. This is not a count of all historical
-rows, nor a wall-clock valid-time query: future or already-bounded valid
-intervals are not filtered out by this count. The existing refusal for bounded
-base intervals remains in force. Measure with the same transaction cut and
-predicate before choosing a budget, for example 1.5 times the measured
-working rows, rounded up.
+The count is **rows active at the cut**: `op = 1`, `tx <= cut`, and a valid
+interval still open at the cut (`valid_to IS NULL OR retracted_tx > cut`).
+This is the row set the mini copies, and the same set the merge planner reads
+as a member's home base. Retracted history, and intervals closed at or before
+the cut, are neither counted nor copied. Measure with the same transaction cut
+and predicate before choosing a budget, for example 1.5 times the measured
+active rows, rounded up.
 
-The budget applies separately to every writable and reference member, rather
-than to their sum. Registration records the chosen budget in the home entry
+The budget applies separately to every writable member, rather than to their
+sum. Reference members are never copied, so no budget applies to them. Registration records the chosen budget in the home entry
 and mini identity; materialization, base verification and later merge digests
 reuse it. Older entries without this field retain the 10,000 default. The
 standalone local-sync ROOT journal retains its separate default bound.
@@ -155,3 +157,101 @@ Run the focused test with:
 ```sh
 just test --locked --test cli_mini --no-default-features --features shacl,onnx,server materialized_mini_main_supports_private_orchestrator_surface
 ```
+
+## Diagnose an unproved materialization rollback
+
+If `register` or `materialize` fails after the home reserves the mini's term
+space, the CLI exits **75** with code `cleanup-unknown` and `writes: UNKNOWN`.
+The home could not prove that the rollback completed. The JSON `error` object
+then carries the underlying failure as `cause`:
+
+```json
+{"code": "cleanup-unknown", "writes": "UNKNOWN",
+ "cause": {"stage": "fill", "kind": "sqlite:DiskFull",
+           "message": "sqlite error: database or disk is full"}}
+```
+
+- `stage` is the materialization step that failed: `open`, `record`, `fill`,
+  or `complete`.
+- `kind` is a stable error class. A native mini refusal reads as
+  `mini-quipu-refusal:<code>`. A SQLite failure reads as `sqlite:<result code>`.
+- `message` is the underlying diagnostic, with absolute paths replaced by
+  `<path>`, capped at 512 bytes.
+
+Fix the cause, run `quipu mini list` to confirm whether a registration
+remains, then retry under the same name.
+
+## History stays at home
+
+A mini holds the active state of each member at its cut, plus its own local
+edits. It never copies history, so it cannot answer what was true before the
+cut, or a valid-time question about any instant. Native callers read a member
+through `MiniQuipu::member_rows_as_of(graph, as_of, home)`:
+
+- A current-state read, or a transaction position at or after the cut, is
+  answered locally (`Answered::Local`).
+- A history read with a home store supplied is answered at home as of the
+  mini's cut (`Answered::Home`), so it never mixes in home changes the mini
+  has not seen. A store of another lineage refuses with `wrong-owner`.
+- A history read without a home refuses with `history-at-home`. The message
+  names the home route: home lineage, epoch and cut transaction.
+  `MiniQuipu::home_route()` returns the same route as data.
+
+A local position before the cut has no home meaning. It refuses with
+`history-at-home` through `MiniQuipu::at` and `member_rows_as_of`, even with a
+home supplied; ask home with a home position. `MiniQuipu::admit_read` applies
+the same check to any `AsOf` before a caller reads the store directly. The CLI
+reports `history-at-home` with exit code 64.
+
+## Read-through reference members
+
+A reference member is recorded in the mini's catalog, with its home owner,
+and holds none of its rows on the mini. Use it for graphs the agent reads but
+never writes, such as a board's provenance and archive.
+
+- `member_rows_as_of(reference, as_of, Some(home))` answers at home as of the
+  mini's cut (`Answered::Home`), for a current read too. Home changes after
+  the cut are not included.
+- Without a home, the read refuses with `read-through-at-home`, naming the
+  member and the home route. It is never answered empty. The CLI reports it
+  with exit code 64.
+- A local write to a reference member refuses with
+  `X6 read-only-reference-member`, through `transact`, `transact_graphs` and
+  the store's ordinary write path.
+
+Queries over the writable members, such as readiness and dependency queries
+over a board's primary graph, are answered locally.
+
+## What a fork costs
+
+`register` and `materialize` copy only the rows of each member that are
+active at the cut. They find those rows through the current-fact index and
+read them in table order; they never walk a member's history. The new file
+then holds those rows plus the store's secondary indexes, built once after the
+copy. Every copied row is current, so the partial index `idx_current_gea`
+would duplicate `idx_geav`; a mini leaves it out, and does not rebuild it when
+opened. Every other index stays. Fork time therefore scales with:
+
+- The active rows of the members. Each is read on the home, rendered into the
+  base journal, copied, and read back once to prove the copy hashes to the
+  recorded base digest.
+- The size of the new file. Each fact's value is repeated in several indexes,
+  so a mini of a few million rows can be several gigabytes, and writing it is
+  the largest single cost.
+
+On one measured home (a 57.6 GB file, 40.8 million fact rows) a fork of a
+four-graph board with 4.87 million active rows, out of 10.3 million history
+rows in those graphs, wrote a 6.3 GB mini. Three runs on a shared SATA SSD
+took 290, 416 and 477 seconds. In the fastest run the stages were: home read
+and base journals 73 s, registration 8 s, copy 46 s, index build 52 s, commit
+79 s, copy verification 20 s and completion 10 s. The index build and commit
+grew to 170–181 s and 68–123 s when the disk was busy. A fork of large members
+is I/O-bound. Fork from a quiet home disk, and keep fork-heavy workflows on
+smaller graph sets.
+
+`examples/mini_fork_cost.rs` repeats this measurement on a disposable copy of
+a home.
+
+The same claim can be visible in two members, for example an item that is
+still in a project graph and in its archive. A materialization carries it in
+both members.

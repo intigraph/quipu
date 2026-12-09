@@ -20,6 +20,8 @@ mod targets;
 #[path = "shacl_report_rdf.rs"]
 mod report_rdf;
 
+#[path = "shacl_focus_reach.rs"]
+pub(crate) mod focus_reach;
 #[path = "shacl_write_paths.rs"]
 pub(crate) mod write_paths;
 pub use write_paths::refuse_unverifiable_write_paths;
@@ -343,33 +345,7 @@ pub struct ShapesSplit {
 /// Everything uncertain fails closed to REJECT: a block that does not parse,
 /// a conflicting or non-string policy, and unterminated trailing content.
 /// Prefix lines are replicated into both documents so each stands alone.
-///
-/// The split is a pure function of the text, and a write calls it more than
-/// once per episode against the same stored shapes. Parsing every block of a
-/// deployed set (about 400 KB) costs tens of milliseconds, so results are
-/// memoized beside the validator cache, compared in full before reuse.
 pub fn split_shapes_by_policy(shapes_turtle: &str) -> ShapesSplit {
-    type SplitCache = Mutex<HashMap<u64, Arc<(String, ShapesSplit)>>>;
-    static CACHE: OnceLock<SplitCache> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let key = shapes_key(shapes_turtle);
-    if let Ok(cache) = cache.lock()
-        && let Some(entry) = cache.get(&key)
-        && entry.0 == shapes_turtle
-    {
-        return entry.1.clone();
-    }
-    let split = split_shapes_by_policy_uncached(shapes_turtle);
-    if let Ok(mut cache) = cache.lock() {
-        if cache.len() >= VALIDATOR_CACHE_CAP {
-            cache.clear();
-        }
-        cache.insert(key, Arc::new((shapes_turtle.to_owned(), split.clone())));
-    }
-    split
-}
-
-fn split_shapes_by_policy_uncached(shapes_turtle: &str) -> ShapesSplit {
     let mut prefixes = String::new();
     // (block text, the prefixes declared before it)
     let mut blocks: Vec<(String, String)> = Vec::new();
