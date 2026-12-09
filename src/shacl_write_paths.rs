@@ -37,15 +37,13 @@ pub(crate) struct CardinalityPlan {
     /// Whether a focus's stored context may be narrowed to
     /// [`Self::subject_predicates`] plus `rdf:type`. False when some reachable
     /// shape's reach cannot be bounded that way: `sh:closed`, SPARQL
-    /// constraints, `sh:subsetOf`, a complex path or an unknown target kind. In
-    /// that case the post-state check loads a focus's full current facts.
-    ///
-    /// A shape reached twice through `sh:node` does not unbound the plan.
-    /// Every validator refuses a cyclic shape graph when it is built
-    /// (`shacl_cycles`), so a second reach is reuse in an acyclic graph. The
-    /// shape's paths are already in [`Self::subject_predicates`], which is one
-    /// union applied to every focus.
+    /// constraints, `sh:subsetOf`, a complex path, an unknown target kind, or a
+    /// shape reached again through `sh:node` (recursion or reuse). In that case
+    /// the post-state check loads a focus's full current facts, as before.
     pub(crate) subject_context_bounded: bool,
+    /// What each target's shapes read, so a focus loads only the reach of
+    /// the shapes that select it (see `shacl_focus_reach`).
+    pub(crate) focus_reach: super::focus_reach::FocusReachPlan,
 }
 
 impl Validator {
@@ -72,6 +70,7 @@ impl Validator {
             node_reference_predicates: BTreeSet::new(),
             subject_predicates: BTreeSet::new(),
             subject_context_bounded: true,
+            focus_reach: super::focus_reach::focus_reach_plan(&schema),
         };
         while let Some(index) = pending.pop() {
             if !seen.insert(index) {
@@ -171,6 +170,9 @@ impl Validator {
                     IRComponent::LessThanOrEquals(other) => {
                         plan.subject_predicates
                             .insert(other.iri().as_str().to_owned());
+                    }
+                    IRComponent::Node(value) if seen.contains(value.shape()) => {
+                        plan.subject_context_bounded = false;
                     }
                     _ => {}
                 }

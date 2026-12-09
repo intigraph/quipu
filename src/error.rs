@@ -35,6 +35,18 @@ pub enum Error {
         /// Existing diagnostic, retained for human readers.
         message: String,
     },
+    /// A mini materialization failed after its term space was reserved and
+    /// its rollback is unproved; `cause` is the error that started it.
+    #[cfg(unix)]
+    #[error("{message}")]
+    MiniQuipuRollbackUnknown {
+        /// Materialization step that failed.
+        stage: &'static str,
+        /// The wrapped underlying error.
+        cause: Box<Error>,
+        /// Diagnostic including the cause and the rollback evidence.
+        message: String,
+    },
     #[error("conditional write revision conflict")]
     ConditionalWriteConflict,
     #[error("sqlite error: {0}")]

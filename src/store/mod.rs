@@ -104,6 +104,8 @@ mod validator_observation;
 pub use validator_observation::ValidatorObservation;
 #[cfg(feature = "shacl")]
 mod shacl_focus;
+#[cfg(feature = "shacl")]
+pub(crate) mod shacl_focus_context;
 mod shacl_new_graph;
 mod shacl_poststate;
 mod shacl_reference_context;
@@ -123,6 +125,8 @@ mod fluent_persistence_tests;
 pub mod forks;
 mod forks_merge;
 mod freeze;
+mod freeze_copy;
+mod freeze_delete;
 mod freeze_io;
 mod gate;
 mod graph_events;

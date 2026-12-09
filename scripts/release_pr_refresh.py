@@ -11,6 +11,9 @@ def gh(*args, pending=False):
     result = subprocess.run(["gh", *args], text=True, capture_output=True)
     if result.returncode != 0 and not (pending and result.returncode in {1, 8}):
         raise RuntimeError(result.stderr or "GitHub read failed")
+    if pending and not result.stdout.strip():
+        # Checks not attached yet (seconds after a push): nothing reported.
+        return None
     return json.loads(result.stdout)
 
 
@@ -44,8 +47,11 @@ def main():
             committed_at = datetime.fromisoformat(commit["commit"]["committer"]["date"].replace("Z", "+00:00"))
             checks = gh("pr", "checks", str(pr["number"]), "--required", "--json", "bucket",
                         pending=True)
-            refresh = decide(pr, comparison["ahead_by"], committed_at,
-                             [check["bucket"] for check in checks], datetime.now(timezone.utc))
+            # Required checks that have not attached yet are pending, not unknown:
+            # rewriting the proposal now would restart CI it is about to start.
+            buckets = ["pending"] if checks is None else [check["bucket"] for check in checks]
+            refresh = decide(pr, comparison["ahead_by"], committed_at, buckets,
+                             datetime.now(timezone.utc))
             current = gh("pr", "view", str(pr["number"]), "--json", "headRefOid")
             if current["headRefOid"] != head:
                 raise ValueError("Release proposal moved during the refresh decision")

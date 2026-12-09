@@ -324,51 +324,55 @@ live phase histogram after deployment. Watch `commit` alongside
 `index_maintenance`, because the removed keyword commits were charged to
 `commit`.
 
-## SHACL validation with the deployed shape sets
+## Per-focus post-state SHACL context on a hot repository
 
-The lab fixture loaded synthetic shapes and kept `shacl_validation` at a few
-milliseconds, while production measured about 1.55 s per GitHub delivery.
-The difference was the deployed shape set. Two ontology sets each reuse a
-targeted node shape through `sh:node` (`MediaLibraryShape` to
-`FileCollectionShape`). The post-state cardinality plan treated any second
-`sh:node` reach as unboundable. With the sets combined, every write then
-loaded each focus's full current facts as validator context. That included
-the repository node, which carries one provenance fact per delivery, so the
-cost grew with the store. Each set plans as bounded on its own, and the result
-also depended on the order in which shapes were visited.
+Production refused GitHub deliveries with `post-state SHACL context exceeds
+100000 facts`. Every delivery names one repository node. That node carries
+about 100,000 `prov:wasGeneratedBy` facts (one per delivery) and about 172,000
+incoming `inGitHubRepository` edges. The post-state check narrowed a focus's
+context to one global union of every predicate any loaded shape reads. That
+union was switched off for EVERY focus whenever the plan met one shape it could
+not bound. Its `sh:node` reuse rule also depended on the order in which shapes
+were visited, so the same stored set could plan bounded under one compilation
+and unbounded under the next. Unbounded, the repository loaded every current
+fact and passed the 100,000-fact budget.
 
-Validators refuse cyclic shape graphs when built, so a second reach is
-acyclic reuse. Its paths are already in the subject-predicate union applied
-to every focus, and the plan now stays bounded. Separately, the reject/emit
-split of the stored shapes (about 400 KB) re-parsed every block twice per
-episode at 30 to 50 ms each. The split is now memoized per shape text.
+The plan now records what each target's shapes read: forward predicates,
+inverse predicates, and whether that reach can be bounded. Each focus loads
+only the reach of the targets it matches, plus a shared reach for shapes
+applied to value nodes. Incoming edges stay within the global incoming set, so
+narrowing never adds context. A `sh:targetObjectsOf` focus that no matched
+shape reads inversely loads one witness edge. The 172,000 incoming
+`inGitHubRepository` edges were never in that incoming set. The refusals came
+from the outgoing provenance.
 
-A differential test runs one write corpus against bounded and forced-full
-focus context and requires identical verdicts and violations. The corpus
-includes refusals from stored values (`sh:maxCount`), `sh:class`, `sh:in`
-and a reused `sh:node` shape.
+Fixture: `github_hot_repository_shacl_bench`, release build, with the
+repository holding 100,000 outgoing `prov:wasGeneratedBy` facts and 175,000
+incoming `inGitHubRepository` edges. The shapes are the fixture GitHub set plus
+the quipu `shapes/MANIFEST` load set and the camayoc and quechua `shapes/*.ttl`
+sets, rewritten to the fixture namespace. The camayoc GitHub set is replaced by
+the fixture copy. Under these sets the global plan compiled unbounded. The
+table gives the median of five warm episodes per batch size. "Before" shows the
+global plan as compiled; its context is identical to the full context.
 
-Prod-shaped fixture: 300,000 synthetic facts, 15,000 of them on the
-repository. Shapes are the quipu `shapes/MANIFEST` load set plus the camayoc
-and quechua `shapes/*.ttl` sets, rewritten to the fixture namespace. The
-camayoc GitHub set is replaced by its test copy. Median of nine warm
-episodes per batch size, release build:
+| Deliveries per episode | Before: outcome | Before: SHACL (s) | After: context entries | After: SHACL (s) | After: outcome |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 6/6 refused, context over 100,000 facts | 0.139 | 24 | 0.040 | 6/6 admitted |
+| 2 | 6/6 refused, context over 100,000 facts | 0.142 | 43 | 0.039 | 6/6 admitted |
+| 5 | 6/6 refused, context over 100,000 facts | 0.134 | 100 | 0.039 | 6/6 admitted |
+| 10 | 6/6 refused, context over 100,000 facts | 0.133 | 195 | 0.044 | 6/6 admitted |
 
-| Deliveries per episode | `shacl_validation` before (s) | after (s) | Change |
-| --- | --- | --- | --- |
-| 1 | 0.566 | 0.0055 | -99% |
-| 2 | 0.566 | 0.0081 | -99% |
-| 5 | 0.565 | 0.0121 | -98% |
-| 10 | 0.580 | 0.0118 | -98% |
+Most of the remaining SHACL time is loading, splitting and planning the
+roughly 440 KB stored shape text, not context or validation.
 
-The before cost scales with the repository's fact count. That explains why
-production, with a larger history, measured more than this fixture. To
-reproduce, point `EPISODE_SHAPES_DIR` at a directory of rewritten sets:
-
-```bash
-EPISODE_SCALE_SIZE=300000 EPISODE_SCALE_SAMPLES=9 EPISODE_SHAPES_DIR=<dir> \
-  cargo test --release --lib github_batch_size_bench -- --ignored --nocapture
-```
+`per_focus_global_and_full_context_agree_on_every_write` runs one write corpus
+under per-focus, global-plan and full context. Every write must get identical
+verdicts and violations in all three. The corpus includes refusals from
+stored-value `sh:maxCount`, `sh:class`, inverse-path `sh:maxCount` on a
+`sh:targetObjectsOf` focus, `sh:node` chains on value nodes, shape-level
+`sh:node` reuse, `sh:disjoint`, and a `sh:closed` focus that falls back to
+full context. quipu refuses SHACL-SPARQL shapes at load, so they never reach
+the plan. The plan still treats them as unboundable.
 
 ## Insert with the keyword and substring indexes
 
