@@ -127,6 +127,14 @@ pub(super) fn embedding_store(size: usize) -> (tempfile::TempDir, crate::Store) 
     (dir, store)
 }
 
+/// Activate and fully backfill the keyword index, like a server whose search
+/// configuration enables it (the default for a fresh store).
+pub(super) fn keyword_index(store: &mut crate::Store) {
+    store.search_config_mut().keyword = true;
+    store.initialize_lexical_index().unwrap();
+    while !store.backfill_lexical_batch(10_000).unwrap().complete {}
+}
+
 /// A shape set of `count` node shapes for classes no GitHub delivery uses,
 /// approximating a deployment whose stored shapes cover many other domains.
 pub(super) fn unrelated_shapes(count: usize) -> String {
@@ -172,6 +180,12 @@ fn github_batch_size_bench() {
              WHERE id NOT IN (SELECT entity_id FROM vectors)",
             )
             .unwrap();
+    }
+    if std::env::var("EPISODE_KEYWORD").is_ok_and(|v| v == "1") {
+        keyword_index(&mut store);
+    }
+    if std::env::var("EPISODE_SUBSTRING").is_ok_and(|v| v == "1") {
+        while !store.backfill_substring_batch(10_000).unwrap().complete {}
     }
     if std::env::var("EPISODE_LEXICAL").is_ok_and(|v| v == "1") {
         // Activate the keyword index, entity documents included, as a
