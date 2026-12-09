@@ -291,3 +291,30 @@ reproduce, point `EPISODE_SHAPES_DIR` at a directory of rewritten sets:
 EPISODE_SCALE_SIZE=300000 EPISODE_SCALE_SAMPLES=9 EPISODE_SHAPES_DIR=<dir> \
   cargo test --release --lib github_batch_size_bench -- --ignored --nocapture
 ```
+
+## Re-sent unchanged values
+
+The deployed GitHub producer re-sends the repository node in every
+delivery, and each delivery is its own `episode:<name>` source. Before
+co-owned claims (`claim-owners.md`), every delivery added a current row for
+each unchanged repository value. The probe starts from the batch fixture
+and copies the repository's values into `EPISODE_REPO_CLAIMS` earlier
+episode transactions (default 100,000). "Before" runs the former write path
+on that layout. "After" first applies `scripts/claim-owners/compaction.sql`
+and then uses the co-owner write path.
+
+```sh
+just test --release --no-default-features --features shacl --lib github_reassertion_bench -- --ignored --nocapture
+```
+
+Same host, 300,000 facts, release build, medians of 20 deliveries:
+
+| layout | repo current rows | write per delivery | `facts` rows per delivery | `claim_owners` rows per delivery | repo current-claim count |
+| --- | --- | --- | --- | --- | --- |
+| before | 215,092 | 995 ms | 33 | 0 | 9.04 ms |
+| after | 15,026 | 251 ms | 30 | 3 | 0.44 ms |
+
+Each delivery's three re-sent repository values (label, type and comment)
+become co-owner rows instead of current rows. The remaining 15,026 current
+rows on the repository are distinct values, mostly one
+`prov:wasGeneratedBy` per delivery, which this change does not touch.
