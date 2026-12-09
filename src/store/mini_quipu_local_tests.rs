@@ -108,12 +108,25 @@ fn materialize_mints_a_fresh_identity_and_copies_members_at_the_cut() {
         Some(entry.clone())
     );
     assert!(super::super::is_mini_quipu(local).unwrap());
-    // Valid time is carried, and both kinds of member are present.
+    // Valid time is carried on the writable member. The reference member is
+    // read-through: recorded, none of its rows copied, and read at home.
     assert_eq!(values(local, LEG), values(&home.legacy, LEG));
-    assert_eq!(
-        values(local, ROOT_GRAPH_IRI),
-        values(&home.legacy, ROOT_GRAPH_IRI)
-    );
+    assert!(values(local, ROOT_GRAPH_IRI).is_empty());
+    assert!(!values(&home.legacy, ROOT_GRAPH_IRI).is_empty());
+    let current = crate::store::AsOf {
+        tx: None,
+        valid_at: None,
+    };
+    match mq
+        .member_rows_as_of(ROOT_GRAPH_IRI, &current, Some(&home.legacy))
+        .unwrap()
+    {
+        super::Answered::Home(rows) => assert!(
+            rows.iter().any(|r| r.triple.contains("reference-at-cut")),
+            "{rows:?}"
+        ),
+        other @ super::Answered::Local(_) => panic!("{other:?}"),
+    }
     assert!(values(local, LEG).iter().any(|(_, from)| from == FROM));
     // Home writes after the cut never reach the mini-Quipu.
     legacy_write(&mut home, LEG, "after-the-cut");
@@ -209,14 +222,25 @@ fn x6_reference_write_refuses_with_nothing_written() {
         .unwrap_err();
     assert!(err.to_string().contains("X6"), "{err}");
     assert_eq!(footprint(mq.store()), before);
-    // Deletes are refused too: no maintenance path can drop a reference row.
+    // A raw insert is refused by the backstop too. A read-through member has
+    // no local rows, so there is nothing for a delete or update to touch.
     let g = graph_id(mq.store(), ROOT_GRAPH_IRI).unwrap();
     let err = mq
         .store
         .conn
-        .execute("DELETE FROM facts WHERE g = ?1", [g])
+        .execute(
+            "INSERT INTO facts (e, a, v, g, tx, valid_from, op) \
+             SELECT e, a, v, ?1, tx, valid_from, 1 FROM facts LIMIT 1",
+            [g],
+        )
         .unwrap_err();
     assert!(err.to_string().contains("X6"), "{err}");
+    let rows: i64 = mq
+        .store
+        .conn
+        .query_row("SELECT count(*) FROM facts WHERE g = ?1", [g], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 0);
     assert_eq!(footprint(mq.store()), before);
 }
 
@@ -306,6 +330,68 @@ fn a_fill_failure_after_record_leaves_no_file_no_entry_and_frees_the_name() {
     assert_eq!(super::super::mini_fork_count(&home.legacy).unwrap(), 1);
 }
 
+#[test]
+fn a_post_reservation_failure_reports_its_wrapped_cause_and_stage() {
+    let mut home = home();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let path = dir.path().join("mini.db");
+    let members = spec(&[(LEG, Writable)]);
+    let (catalog, legacy) = (&home.catalog, std::cell::RefCell::new(&mut home.legacy));
+    let err = materialize(
+        &path,
+        &members,
+        || legacy.borrow_mut().allocate_term_space("test"),
+        |request| super::super::record_on_legacy(catalog, &mut legacy.borrow_mut(), request),
+        |dest, _entry| {
+            // A real SQLite failure inside the fill transaction.
+            dest.conn
+                .execute("INSERT INTO no_such_table VALUES (1)", [])?;
+            Ok(())
+        },
+        |_entry| Ok(()),
+        |entry| super::super::forget_on_legacy(&mut legacy.borrow_mut(), entry),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        err.mini_quipu_refusal(),
+        Some(crate::mini_quipu_refusal::Refusal::CleanupUnknown)
+    );
+    let cause = err
+        .mini_quipu_cause()
+        .expect("the wrapped cause is retained");
+    assert_eq!(cause.stage, "fill");
+    assert_eq!(cause.kind(), "sqlite:Unknown");
+    assert!(
+        cause.error.to_string().contains("no_such_table"),
+        "{}",
+        cause.error
+    );
+    let text = err.to_string();
+    assert!(
+        text.contains("no_such_table") && text.contains("after fill"),
+        "{text}"
+    );
+    assert!(!path.exists());
+    assert_eq!(super::super::mini_fork_count(&legacy.borrow()).unwrap(), 0);
+
+    // A refusal raised by a later step keeps its own typed reason as the kind.
+    let err = materialize(
+        &path,
+        &members,
+        || legacy.borrow_mut().allocate_term_space("test-second"),
+        |_request| Err(crate::mini_quipu_refusal::Refusal::DigestDrift.error("drift")),
+        |_dest, _entry| Ok(()),
+        |_entry| Ok(()),
+        |_entry| Ok(()),
+    )
+    .err()
+    .unwrap();
+    let cause = err.mini_quipu_cause().unwrap();
+    assert_eq!(cause.stage, "record");
+    assert_eq!(cause.kind(), "mini-quipu-refusal:digest-drift");
+}
+
 /// A blank-node subject never reaches `fill`: the base digest in `record`
 /// refuses an unskolemized row before any entry is written.
 #[test]
@@ -347,6 +433,70 @@ fn two_graph_mini(dir: &std::path::Path) -> (Home, MiniQuipu, PathBuf) {
         .materialize_mini_quipu(&spec(&[(DATA, Writable), (PROV, Writable)]), &path)
         .unwrap();
     (home, mq, path)
+}
+
+/// The mini log key omits the graph, so one materializing tx cannot carry
+/// the same claim in two members. A triple visible in both writable members
+/// at the cut must still materialize, prove the digest, and keep the file's
+/// `facts` indexes exactly as a fresh store defines them.
+#[test]
+fn the_same_triple_in_two_members_materializes_and_keeps_the_schema() {
+    let home = home();
+    {
+        let mut writer = home.owner.owner.writer.owned().unwrap();
+        for graph in [DATA, PROV] {
+            let g = writer.committed_graph_id(graph).unwrap().unwrap();
+            let d = datum(&writer, "urn:shared", Value::Str("same".into()));
+            writer
+                .ownership_operation(|s| {
+                    s.transact_graph_batches_tx(&[(g, vec![d])], LATER, None, None)
+                })
+                .unwrap();
+        }
+    }
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let path = dir.path().join("shared.db");
+    let mq = home
+        .owner
+        .materialize_mini_quipu(&spec(&[(DATA, Writable), (PROV, Writable)]), &path)
+        .unwrap();
+    for graph in [DATA, PROV] {
+        assert!(
+            values(mq.store(), graph)
+                .iter()
+                .any(|(triple, _)| triple.contains("urn:shared")),
+            "{graph} lost the shared triple"
+        );
+    }
+    let indexes = |store: &Store| -> Vec<(String, String)> {
+        store
+            .conn
+            .prepare(
+                "SELECT name, sql FROM sqlite_master WHERE type = 'index' \
+                 AND tbl_name = 'facts' ORDER BY name",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                ))
+            })
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap()
+    };
+    // A fresh store's schema, less the partial index that duplicates a full
+    // one on an all-active mini (`mini_quipu_trim.rs`).
+    let mut expected = indexes(&Store::open_in_memory().unwrap());
+    expected.retain(|(name, _)| !super::trim::DUPLICATE_ON_ACTIVE.contains(&name.as_str()));
+    assert_eq!(indexes(mq.store()), expected);
+    let cache: i64 = mq
+        .store()
+        .conn
+        .query_row("PRAGMA cache_size", [], |r| r.get(0))
+        .unwrap();
+    assert_ne!(cache, -262_144, "the bulk-copy page cache was not restored");
 }
 
 fn parts(mq: &MiniQuipu) -> Vec<(&'static str, Vec<Datum>)> {

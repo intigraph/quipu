@@ -3,10 +3,10 @@
 //!
 //! Materializing creates a NEW file, so the store mints a fresh `store_id`
 //! and `log_epoch`; a byte copy of a home file keeps the home identity and is
-//! never accepted ([`MiniQuipu::open`]). Every declared member is copied as
-//! of the recorded cut with its valid time, the way `fork_create` copies a
-//! same-store fork (one materializing transaction, raw rows, no re-judging of
-//! history). The home shapes at the cut are pinned into the file, and the
+//! never accepted ([`MiniQuipu::open`]). The active state of every declared
+//! member at the recorded cut is copied with its valid time (one materializing
+//! transaction, raw rows). History stays at home: a history read on the mini
+//! routes home or refuses `history-at-home` (`mini_quipu_history.rs`). The home shapes at the cut are pinned into the file, and the
 //! cut's policy revision is recorded with the identity.
 //!
 //! Local writes are the ordinary write pipeline on that file. Two refusals
@@ -28,9 +28,15 @@ pub(crate) mod read;
 #[path = "mini_quipu_file.rs"]
 mod file;
 
+#[path = "mini_quipu_history.rs"]
+mod history;
+pub use history::{Answered, HomeRoute, MemberRow};
+
 #[path = "mini_quipu_identity.rs"]
 mod identity;
 pub use identity::IdentitySource;
+#[path = "mini_quipu_trim.rs"]
+pub(crate) mod trim;
 #[path = "mini_quipu_writable.rs"]
 pub(crate) mod writable;
 
@@ -179,9 +185,11 @@ fn materialize(
     let mut fresh = file::Fresh::admit(path)?;
     let mut recorded = None;
     let mut reserved = false;
+    let mut stage = "allocate";
     let result = (|| {
         let space = allocate()?;
         reserved = true;
+        stage = "open";
         let mut store = fresh.open_in_space(space)?;
         let request = MiniForkRequest {
             name: spec.name.clone(),
@@ -191,9 +199,12 @@ fn materialize(
             members: spec.members.clone(),
             created_at: spec.created_at.clone(),
         };
+        stage = "record";
         let entry = record(&request)?;
         recorded = Some(entry.clone());
+        stage = "fill";
         fill(&mut store, &entry)?;
+        stage = "complete";
         complete(&entry)?;
         Ok(MiniQuipu {
             store,
@@ -207,13 +218,17 @@ fn materialize(
     let cleanup = fresh.cleanup();
     let forgotten = recorded.as_ref().map_or(Ok(()), forget);
     if cleanup.is_err() || forgotten.is_err() || recorded.is_some() || reserved {
-        return Err(
-            crate::mini_quipu_refusal::Refusal::CleanupUnknown.error(format!(
-                "{error}; mini-quipu home rollback unproved (candidate removed: {}, registry forgotten: {})",
-                cleanup.is_ok(),
-                forgotten.is_ok()
-            )),
+        let message = format!(
+            "{error}; mini-quipu home rollback unproved after {stage} \
+             (candidate removed: {}, registry forgotten: {})",
+            cleanup.is_ok(),
+            forgotten.is_ok()
         );
+        return Err(Error::MiniQuipuRollbackUnknown {
+            stage,
+            cause: Box::new(error),
+            message,
+        });
     }
     Err(error)
 }
@@ -224,6 +239,7 @@ fn preflight(
     catalog: &crate::graph_catalog::GraphSetCatalog,
     home: &Store,
     spec: &MaterializeSpec,
+    cache: &super::JournalCache,
 ) -> Result<()> {
     let seed = Store::open_in_memory()?;
     let request = MiniForkRequest {
@@ -235,7 +251,7 @@ fn preflight(
         created_at: spec.created_at.clone(),
     };
     let plan = super::plan(catalog, &request)?;
-    super::prepare_entry(home, &plan, &request)?;
+    super::prepare_entry(home, &plan, &request, cache)?;
     Ok(())
 }
 
@@ -249,15 +265,16 @@ pub fn materialize_on_legacy(
     path: &Path,
 ) -> Result<MiniQuipu> {
     let home = std::cell::RefCell::new(home);
+    let cache = super::JournalCache::default();
     materialize(
         path,
         spec,
         || {
-            preflight(catalog, &home.borrow(), spec)?;
+            preflight(catalog, &home.borrow(), spec, &cache)?;
             home.borrow_mut().allocate_term_space(&spec.name)
         },
-        |request| super::record_on_legacy(catalog, &mut home.borrow_mut(), request),
-        |dest, entry| fill(&home.borrow(), dest, entry),
+        |request| super::record_on_legacy_cached(catalog, &mut home.borrow_mut(), request, &cache),
+        |dest, entry| fill(&home.borrow(), dest, entry, &cache),
         |entry| super::recovery::materialized(&mut home.borrow_mut(), &entry.name),
         |entry| super::forget_on_legacy(&mut home.borrow_mut(), entry),
     )
@@ -280,13 +297,17 @@ pub fn materialize_confined_on_legacy(
 }
 
 impl super::GraphSetOwner {
-    fn allocate_mini_term_space(&self, spec: &MaterializeSpec) -> Result<i64> {
+    fn allocate_mini_term_space(
+        &self,
+        spec: &MaterializeSpec,
+        cache: &super::JournalCache,
+    ) -> Result<i64> {
         let _admission = self.owner.admit()?;
         let mut store = self.owner.writer.owned()?;
         self.owner.placement.verify()?;
         crate::store::graph_owner::Owner::check_identity(self.owner.catalog_route(), &store)?;
         crate::store::graph_owner::participant::check_write_fence(&store)?;
-        preflight(&self.catalog, &store, spec)?;
+        preflight(&self.catalog, &store, spec, cache)?;
         store.allocate_term_space(&spec.name)
     }
 
@@ -304,12 +325,13 @@ impl super::GraphSetOwner {
     /// is a control write through this owner's writer, the copy a read.
     /// The parent must be owner-controlled and not group/world writable.
     pub fn materialize_mini_quipu(&self, spec: &MaterializeSpec, path: &Path) -> Result<MiniQuipu> {
+        let cache = super::JournalCache::default();
         materialize(
             path,
             spec,
-            || self.allocate_mini_term_space(spec),
-            |request| self.record_mini_fork(request),
-            |dest, entry| self.owner.read(|home| fill(home, dest, entry)),
+            || self.allocate_mini_term_space(spec, &cache),
+            |request| self.record_mini_fork_cached(request, &cache),
+            |dest, entry| self.owner.read(|home| fill(home, dest, entry, &cache)),
             |entry| self.mini_recovery(|home| super::recovery::materialized(home, &entry.name)),
             |entry| self.forget_mini_fork(entry),
         )
@@ -348,9 +370,12 @@ impl MiniQuipu {
         StoreCursor::head(&self.store)
     }
 
-    /// Resolve a cursor or `--at` position locally; a home cursor refuses X8.
+    /// Resolve a cursor or `--at` position locally; a home cursor refuses X8,
+    /// and a local position before the cut refuses `history-at-home`.
     pub fn at(&self, cursor: &StoreCursor) -> Result<crate::store::AsOf> {
-        cursor.admit(&self.store)
+        let as_of = cursor.admit(&self.store)?;
+        self.admit_read(&as_of)?;
+        Ok(as_of)
     }
 
     /// One local write through the ordinary write pipeline (authority,

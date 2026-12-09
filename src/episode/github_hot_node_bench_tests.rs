@@ -11,10 +11,9 @@ use crate::{Store, Value};
 use std::time::Instant;
 
 const TS: &str = "2026-12-01T00:00:00Z";
-/// Production names the repository as an object target of the repository
-/// edge, and its loaded shapes leave subject context unbounded, so every
-/// current fact of the repository loads too. A sequence path reproduces the
-/// unbounded subject plan without adding a value-set constraint.
+/// The original global plan loaded every fact of this object target.
+/// A sequence path leaves that plan unbounded; per-focus loading can now
+/// narrow the context without adding a value-set constraint.
 const OBJECT_TARGET: &str = "@prefix github: <https://example.org/> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 github:RepositoryEdgeTargetShape a sh:NodeShape ;
@@ -158,7 +157,15 @@ fn a_hot_repository_above_the_former_budget_is_admitted() {
     // 100,000-fact budget, which refused this delivery with `cannot verify`.
     let (_dir, mut store) = hot_node(50_000, 60_000);
     store.take_poststate_profile();
-    let result = crate::tool_episode(&mut store, &episode(1_000_000)).unwrap();
+    use crate::store::shacl_focus_context::{FocusMode, with_focus_mode};
+    // Preserve the budget regression even when the default loader narrows.
+    let result = with_focus_mode(FocusMode::Full, || {
+        crate::tool_episode(&mut store, &episode(1_000_000))
+    })
+    .unwrap();
     assert_eq!(result["outcome"], "created");
     assert!(store.take_poststate_profile().check_facts > 110_000);
+    let result = crate::tool_episode(&mut store, &episode(1_000_001)).unwrap();
+    assert_eq!(result["outcome"], "created");
+    assert!(store.take_poststate_profile().check_facts < 100_000);
 }

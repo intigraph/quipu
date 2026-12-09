@@ -440,3 +440,7 @@ mod write_path_tests;
 #[cfg(all(test, feature = "shacl"))]
 #[path = "shacl_bounded_context_tests.rs"]
 mod bounded_context_tests;
+
+#[cfg(all(test, feature = "shacl"))]
+#[path = "shacl_focus_differential_tests.rs"]
+mod focus_differential_tests;

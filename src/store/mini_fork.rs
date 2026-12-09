@@ -387,10 +387,15 @@ pub fn mini_fork_count(store: &Store) -> Result<i64> {
 mod entry;
 use entry::prepare_entry;
 
-fn record(store: &mut Store, plan: &Plan<'_>, request: &MiniForkRequest) -> Result<MiniForkEntry> {
+fn record(
+    store: &mut Store,
+    plan: &Plan<'_>,
+    request: &MiniForkRequest,
+    cache: &JournalCache,
+) -> Result<MiniForkEntry> {
     store.ownership_operation(|store| {
         let tx = store.conn.unchecked_transaction()?;
-        let entry = prepare_entry(store, plan, request)?;
+        let entry = prepare_entry(store, plan, request, cache)?;
         store.conn.execute_batch(TABLE)?;
         store.conn.execute_batch("CREATE TABLE IF NOT EXISTS mini_materializations (name TEXT PRIMARY KEY)")?;
         store.conn.execute_batch("CREATE TABLE IF NOT EXISTS mini_registration_receipts (name TEXT PRIMARY KEY)")?;
@@ -442,17 +447,34 @@ pub fn record_on_legacy(
     legacy: &mut Store,
     request: &MiniForkRequest,
 ) -> Result<MiniForkEntry> {
+    record_on_legacy_cached(catalog, legacy, request, &JournalCache::default())
+}
+
+pub(crate) fn record_on_legacy_cached(
+    catalog: &GraphSetCatalog,
+    legacy: &mut Store,
+    request: &MiniForkRequest,
+    cache: &JournalCache,
+) -> Result<MiniForkEntry> {
     let plan = plan(catalog, request)?;
     if plan.owner.graph != ROOT_GRAPH_IRI {
         return Err(invalid(crate::mini_quipu_refusal::InputCause::RoutedOwner));
     }
-    record(legacy, &plan, request)
+    record(legacy, &plan, request, cache)
 }
 
 impl GraphSetOwner {
     /// Record a fork whose writable members are this owner's whole set,
     /// as a control write through this owner's one writer.
     pub fn record_mini_fork(&self, request: &MiniForkRequest) -> Result<MiniForkEntry> {
+        self.record_mini_fork_cached(request, &JournalCache::default())
+    }
+
+    pub(crate) fn record_mini_fork_cached(
+        &self,
+        request: &MiniForkRequest,
+        cache: &JournalCache,
+    ) -> Result<MiniForkEntry> {
         let plan = plan(&self.catalog, request)?;
         if plan.owner != self.owner.catalog_route() {
             return Err(classified(
@@ -465,7 +487,7 @@ impl GraphSetOwner {
         self.owner.placement.verify()?;
         Owner::check_identity(self.owner.catalog_route(), &store)?;
         super::participant::check_write_fence(&store)?;
-        record(&mut store, &plan, request)
+        record(&mut store, &plan, request, cache)
     }
 
     /// Remove an uncompleted fork's entry through this owner's one writer
@@ -486,6 +508,7 @@ impl GraphSetOwner {
 
 #[path = "mini_fork_base.rs"]
 mod base;
+pub(crate) use base::JournalCache;
 use base::shapes_hash;
 pub use base::{
     DEFAULT_BASE_ROW_BUDGET, base_digest, live_digest, live_digest_with_budget, member_journal,

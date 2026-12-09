@@ -228,6 +228,18 @@ subjects and referenced objects, with at most 500,000 facts and 1,024 classes.
 Exceeding these limits, or encountering another complex value-set property path,
 refuses admission with `cannot verify` rather than accepting partial evidence.
 
+Each focus loads only what the shapes that select it read. A focus is matched
+against the loaded targets in the post-state: its types and their superclasses,
+`sh:targetNode`, and its own and incoming `sh:targetSubjectsOf` /
+`sh:targetObjectsOf` edges. It then loads the predicates and inverse paths those
+shapes and their `sh:node` / logical components read, plus the paths of any
+shape that can be applied to a value node. A repository named by every
+delivery therefore does not load its provenance history unless a shape that
+targets repositories constrains it. A focus selected by a shape that reads more
+than named paths (`sh:closed`, `sh:subsetOf`, node expressions) loads its full
+current facts, and so does every focus when a target cannot be matched
+statically (`sh:targetWhere`).
+
 Capability and incoming-context obligations use the batch validator's compiled
 shape graph. Its deactivation flags suppress obligations for inactive node
 shapes and their solely dependent properties. A shared property still imposes

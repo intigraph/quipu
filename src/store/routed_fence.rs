@@ -75,7 +75,8 @@ const SOURCE_TRIGGERS: [&str; 2] = [
     "quipu_routed_fence_transactions_source_update",
 ];
 const TRIGGER_PREFIX: &str = "quipu_routed_fence_";
-const MESSAGE: &str = "graph owner: this graph is routed to its own owner; legacy write refused";
+pub(super) const MESSAGE: &str =
+    "graph owner: this graph is routed to its own owner; legacy write refused";
 
 /// One discovered graph-bearing column and its class.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,6 +132,15 @@ fn names_fenced(column: &str, value: &str) -> String {
     } else {
         format!("{value} IN (SELECT iri FROM {FENCE_TABLE})")
     }
+}
+
+/// A fence trigger's text as `sqlite_master` stores it (no `IF NOT EXISTS`,
+/// no trailing `;`), for callers that must recognise one exactly.
+pub(super) fn stored_trigger_sql(table: &str, column: &str, op: &str) -> String {
+    trigger_sql(table, column, op)
+        .replacen("CREATE TRIGGER IF NOT EXISTS ", "CREATE TRIGGER ", 1)
+        .trim_end_matches(';')
+        .to_string()
 }
 
 fn trigger_sql(table: &str, column: &str, op: &str) -> String {

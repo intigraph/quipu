@@ -37,6 +37,7 @@ ex:RepoShape a sh:NodeShape ; sh:targetClass ex:Repo ;
 ex:ActivityShape a sh:NodeShape ; sh:targetClass ex:Activity ;
     sh:property [ sh:path ex:inRepo ; sh:maxCount 1 ; sh:class ex:Repo ] .
 ex:ClosedShape a sh:NodeShape ; sh:targetClass ex:Sealed ; sh:closed true ;
+    sh:ignoredProperties ( <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ) ;
     sh:property [ sh:path ex:only ] .";
 
 /// A class-based target reached only through a data-graph subclass axiom
@@ -139,12 +140,27 @@ fn a_small_write_naming_a_hot_node_loads_only_the_constrained_facts() {
 }
 
 #[test]
-fn an_unboundable_shape_keeps_the_full_focus_context() {
+fn an_unboundable_shape_elsewhere_leaves_the_hot_node_bounded() {
+    // sh:closed targets ex:Sealed only: the repository is not selected by
+    // it, so its context stays narrowed to what its own shapes read.
     let mut store = hot_store(CLOSED_SHAPES);
     let (result, context) = context_facts_of_one_write(
         &mut store,
         "ex:a1 a ex:Activity ; ex:inRepo ex:r . ex:r ex:name \"r\" .",
     );
+    result.unwrap();
+    assert!(
+        context < 50,
+        "a closed shape on another class unbounded the repository: {context}"
+    );
+}
+
+#[test]
+fn an_unboundable_shape_keeps_the_full_context_of_the_focus_it_selects() {
+    let mut store = hot_store(CLOSED_SHAPES);
+    // Once the repository is selected by the closed shape, its full context
+    // is loaded again: narrowing never applies to an unboundable focus.
+    let (result, context) = context_facts_of_one_write(&mut store, "ex:r a ex:Sealed .");
     result.unwrap();
     assert!(
         context >= FAN as u64,

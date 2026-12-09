@@ -159,8 +159,9 @@ list is exactly the complement of its `required` list.
 
 Add the `hold` label to a PR that must not land. The `hold-gate` check fails
 while the label is present, and it re-checks the PR's live labels inside the
-merge queue. The label blocks only once `hold-gate` is a required check. If a
-merge-group run has already passed, also remove the PR from the queue. See
+merge queue. The label blocks only once `hold-gate` is a required check. Adding
+the label also removes the PR from the merge queue and disarms auto-merge
+(`hold-dequeue`), with a comment on the PR. See
 [docs/runbooks/hold-gate.md](docs/runbooks/hold-gate.md).
 
 ## Adding New Dependencies
