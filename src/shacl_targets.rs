@@ -144,7 +144,10 @@ mod tests {
     fn engine_and_forks_honor_the_processor_retention() {
         let config = ShaclConfig::default();
         let mut engine = SubclassValidation::runner(&ShaclValidationMode::Native, &config);
-        assert!(!config.store_evidences(), "rudof's default keeps no evidences");
+        assert!(
+            !config.store_evidences(),
+            "rudof's default keeps no evidences"
+        );
         engine.set_retention(Retention {
             max_results: Some(7),
             store_evidences: false,
