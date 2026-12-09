@@ -246,6 +246,48 @@ latency. Confirm the effect with the deployed phase histogram or an
 authorized store copy before attributing the remaining SHACL and
 embedding-text time.
 
+## Repeated claims and `embedding_text`
+
+The deployed GitHub producer re-sends the repository node in every
+delivery. Each delivery adds another current claim row for every unchanged
+repository value (type, label, comment and identifiers), because claims are
+keyed by transaction. The busiest deployed repository has about 100,000
+deliveries. Building its embedding text read every one of those rows and
+deduplicated them in memory, so `embedding_text` grew with the repository's
+delivery history.
+
+Text loading now seeks each distinct value in the `(e, a, v, tx)` key and
+reads only its earliest visible claim, the row the former scan kept. The
+text is byte-identical, so vectors and search results do not change.
+`distinct_value_loader_matches_full_claim_scan` compares the loader with
+the former full scan for every entity and graph scope in a mixed corpus,
+covering re-sent and renamed values, literal aliases, closed early claims and
+comment cohorts. It also checks that the top-5 results are unchanged.
+`repeated_claims_do_not_grow_text_work` fails if SQLite work grows with the
+claim count.
+
+```sh
+just test --release --no-default-features --features shacl --lib github_embedding_text_bench -- --ignored --nocapture
+```
+
+The probe re-sends the repository in every delivery on top of the batch
+fixture, after copying its current values into `EPISODE_REPO_CLAIMS`
+earlier transactions (default 100,000). Same host, 300,000 facts, release
+build, deferred embedding, medians of 6 warm episodes:
+
+| batch | `embedding_text` before | after |
+| --- | --- | --- |
+| 1 | 202 ms | 0.88 ms |
+| 2 | 191 ms | 1.33 ms |
+| 5 | 241 ms | 1.89 ms |
+| 10 | 226 ms | 3.01 ms |
+
+The deployed 1.07 s also includes slower storage and a larger page cache
+working set, so the remaining per-delivery cost there will differ. The
+deferred staleness recheck (`embedding_recheck`) uses the same loader and
+gets the same reduction. The repeated claim rows themselves still grow
+by one per delivery. Inference was already outside the writer lock.
+
 ## Index maintenance per delivery
 
 `index_maintenance` covers three post-commit scopes: the keyword (FTS5)
