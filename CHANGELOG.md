@@ -7,11 +7,12 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
-## [0.19.17] - 2026-12-08
+## [0.19.18] - 2026-12-09
 
 ### Added
 
 - *(mini)* Fork active state only; history reads go home or refuse clearly (#1578)([2d472b5](https://github.com/scbrown/quipu/commit/2d472b5eb514253d619f52fab24ac52c8485aeea))
+- *(mini)* Copy writable members only; reference members read through home; drop a duplicate index (#1580)([9d86139](https://github.com/scbrown/quipu/commit/9d86139c0f748688245c52312683a5a86a599736))
 
 
 
@@ -25,6 +26,7 @@ are generated from the versioned release records.
 ### Miscellaneous
 
 - Release v0.19.16 (#1575)([82d0934](https://github.com/scbrown/quipu/commit/82d0934df916d54dd859cc6e6b4fcf81b27fb727))
+- Release v0.19.17 (#1582)([f2a5423](https://github.com/scbrown/quipu/commit/f2a542364c3a7daa342ea928690b7df065b46975))
 
 ### Reverted
 
