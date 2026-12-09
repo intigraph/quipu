@@ -9,6 +9,10 @@ are generated from the versioned release records.
 
 ## [0.19.19] - 2026-12-09
 
+
+
+
+
 ### Perf
 
 - *(embedding)* Seek distinct values when building entity text (#1563)([ffb53aa](https://github.com/scbrown/quipu/commit/ffb53aaf1425d721fa195f83c1ab6c24e6bf4fdb))
