@@ -113,7 +113,8 @@ jobs:
       # 9f5bc69a with #901, #903 and #906 shipped but not listed, and only then
       # reported. A refusal here leaves the version untagged and the section
       # unshipped, so it can still be corrected on main (scripts/fix-changelog.sh
-      # --version <v>, merged as an ordinary PR); the next push then cuts it.
+      # --version <v>, merged as a repair release PR titled "chore: release v<v>").
+      # The guard makes that repair commit the new cut point (aegis-v54).
       - name: Refuse to cut a version whose section misses packaged commits
         if: steps.guard.outputs.state == 'release'
         env:
@@ -203,6 +204,7 @@ jobs:
       - name: Self-test the guard (both directions)
         run: |
           python3 scripts/test_report_untagged_release.py
+          python3 scripts/test_release_commit_guard.py
           ./scripts/test-verify-changelog.sh
           python3 scripts/test_release_window.py
           python3 scripts/test_changelog_history.py
