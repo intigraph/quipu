@@ -108,12 +108,25 @@ fn materialize_mints_a_fresh_identity_and_copies_members_at_the_cut() {
         Some(entry.clone())
     );
     assert!(super::super::is_mini_quipu(local).unwrap());
-    // Valid time is carried, and both kinds of member are present.
+    // Valid time is carried on the writable member. The reference member is
+    // read-through: recorded, none of its rows copied, and read at home.
     assert_eq!(values(local, LEG), values(&home.legacy, LEG));
-    assert_eq!(
-        values(local, ROOT_GRAPH_IRI),
-        values(&home.legacy, ROOT_GRAPH_IRI)
-    );
+    assert!(values(local, ROOT_GRAPH_IRI).is_empty());
+    assert!(!values(&home.legacy, ROOT_GRAPH_IRI).is_empty());
+    let current = crate::store::AsOf {
+        tx: None,
+        valid_at: None,
+    };
+    match mq
+        .member_rows_as_of(ROOT_GRAPH_IRI, &current, Some(&home.legacy))
+        .unwrap()
+    {
+        super::Answered::Home(rows) => assert!(
+            rows.iter().any(|r| r.triple.contains("reference-at-cut")),
+            "{rows:?}"
+        ),
+        other @ super::Answered::Local(_) => panic!("{other:?}"),
+    }
     assert!(values(local, LEG).iter().any(|(_, from)| from == FROM));
     // Home writes after the cut never reach the mini-Quipu.
     legacy_write(&mut home, LEG, "after-the-cut");
@@ -209,14 +222,25 @@ fn x6_reference_write_refuses_with_nothing_written() {
         .unwrap_err();
     assert!(err.to_string().contains("X6"), "{err}");
     assert_eq!(footprint(mq.store()), before);
-    // Deletes are refused too: no maintenance path can drop a reference row.
+    // A raw insert is refused by the backstop too. A read-through member has
+    // no local rows, so there is nothing for a delete or update to touch.
     let g = graph_id(mq.store(), ROOT_GRAPH_IRI).unwrap();
     let err = mq
         .store
         .conn
-        .execute("DELETE FROM facts WHERE g = ?1", [g])
+        .execute(
+            "INSERT INTO facts (e, a, v, g, tx, valid_from, op) \
+             SELECT e, a, v, ?1, tx, valid_from, 1 FROM facts LIMIT 1",
+            [g],
+        )
         .unwrap_err();
     assert!(err.to_string().contains("X6"), "{err}");
+    let rows: i64 = mq
+        .store
+        .conn
+        .query_row("SELECT count(*) FROM facts WHERE g = ?1", [g], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 0);
     assert_eq!(footprint(mq.store()), before);
 }
 
@@ -462,10 +486,11 @@ fn the_same_triple_in_two_members_materializes_and_keeps_the_schema() {
             .collect::<std::result::Result<_, _>>()
             .unwrap()
     };
-    assert_eq!(
-        indexes(mq.store()),
-        indexes(&Store::open_in_memory().unwrap())
-    );
+    // A fresh store's schema, less the partial index that duplicates a full
+    // one on an all-active mini (`mini_quipu_trim.rs`).
+    let mut expected = indexes(&Store::open_in_memory().unwrap());
+    expected.retain(|(name, _)| !super::trim::DUPLICATE_ON_ACTIVE.contains(&name.as_str()));
+    assert_eq!(indexes(mq.store()), expected);
     let cache: i64 = mq
         .store()
         .conn

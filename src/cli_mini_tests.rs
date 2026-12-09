@@ -151,6 +151,7 @@ fn typed_reasons_do_not_parse_arbitrary_diagnostics() {
         (Refusal::Retire(R::Unmerged), 41),
         (Refusal::DestinationExists, 42),
         (Refusal::ConfinedPath, 64),
+        (Refusal::ReadThroughAtHome, 64),
         (Refusal::CleanupUnknown, 75),
     ];
     for (reason, exit) in cases {
