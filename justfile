@@ -401,6 +401,7 @@ changelog-verify *args:
 changelog-verify-test:
     python3 scripts/test_report_untagged_release.py
     python3 scripts/release_commit_guard.py --self-test
+    python3 scripts/test_release_commit_guard.py
     ./scripts/test-verify-changelog.sh
     python3 scripts/test_release_window.py
     python3 scripts/test_changelog_history.py

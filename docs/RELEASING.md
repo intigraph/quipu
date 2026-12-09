@@ -119,13 +119,19 @@ commit that was tagged shipped those two PRs, but the section did not list them.
    `verify-changelog.sh --version <v>` on the commit it is about to tag, and
    refuses to tag if anything is missing. To repair a refused version, correct
    the unshipped section on the release PR. If the release PR already merged,
-   submit a repair PR for that same untagged version on `main`:
+   submit a repair release PR for that same untagged version on `main`. Title it
+   with the canonical release subject, `chore: release v<v>`, so that its squash
+   commit is a repair release commit:
 
    ```sh
    scripts/fix-changelog.sh --version <v>   # rewrites only the <v> section
    ```
 
-   The next push cuts the version once the section covers it.
+   The Release run for the repair commit cuts the version once its section covers
+   it. `release_commit_guard.py` accepts the newest first-parent commit with the
+   canonical subject for the same untagged version as the cut point. A repair
+   titled anything else, or naming another version, stays untagged, like every
+   other later push.
 3. **CI and Release never cancel the release commit's own run.** Both workflows
    give `chore: release v*` its own concurrency group.
 
@@ -311,6 +317,7 @@ checks its own version section through its version transition. Explicit
 If a release merge remains untagged, Release reports `release vX merged at
 <sha> but untagged:` with the failed job and step from that commit's Release
 run. Pending retries and unavailable run details are identified explicitly.
-Later pushes do not tag their own HEAD with the stranded version: repair and
-rerun the Release workflow for the original release commit, preserving the
-release boundary. A missing tag alone does not imply missing changelog entries.
+Later pushes do not tag their own HEAD with the stranded version. Repair it with
+a repair release commit (`chore: release v<v>`, step 2 above), which becomes the
+new cut point. Rerunning the original release commit's Release run re-checks the
+same defective tree and cannot cut it. A missing tag alone does not imply missing changelog entries.
