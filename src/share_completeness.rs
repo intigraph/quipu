@@ -242,6 +242,13 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // or claim a retirement against foreign registry/transaction identities.
     ("mini_quipu_fence", Disposition::Excluded),
     ("mini_quipu_retirements", Disposition::Excluded),
+    // Refresh intents and writer fences bind the home registry and mini cut;
+    // clean-head receipts identify local transactions in that same lineage.
+    // A reconstruction must re-fork, not inherit recovery authority or heads
+    // from a different home/mini identity and transaction history.
+    ("mini_refresh_intents", Disposition::Excluded),
+    ("mini_refresh_fence", Disposition::Excluded),
+    ("mini_refresh_heads", Disposition::Excluded),
     // Owner-local lifecycle evidence and leases bind this registry lineage.
     // Reconstructed shares have a new identity and must not inherit them.
     ("mini_materializations", Disposition::Excluded),
