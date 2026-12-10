@@ -114,6 +114,15 @@ fn refresh_matches_fresh_fork_and_preserves_read_through_references() {
         crate::applier::live_digest(mini.store()),
         crate::applier::live_digest(fresh.store())
     );
+    for query in [
+        "SELECT ?s ?p ?o WHERE { ?s ?p ?o } ORDER BY ?s ?p ?o",
+        "SELECT ?s ?p ?o FROM <urn:legacy-notes> WHERE { ?s ?p ?o } ORDER BY ?s ?p ?o",
+    ] {
+        assert_eq!(
+            crate::sparql::query(mini.store(), query).unwrap(),
+            crate::sparql::query(fresh.store(), query).unwrap()
+        );
+    }
     drop(mini);
     // A second refresh with no home transactions is a stable no-op.
     let again = refresh_on_legacy(&h.catalog, &mut h.legacy, &path, "worker").unwrap();

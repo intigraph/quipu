@@ -154,7 +154,16 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
             }
             Home::Routed(owner) => owner.refresh_mini_quipu(&path, &a.name),
         }
-        .map_err(Failure::native)?;
+        .map_err(|error| {
+            let mut failure = Failure::native(error);
+            if Store::open_cold_read_only(&path)
+                .and_then(|store| local::refresh::check_local(&store))
+                .is_err()
+            {
+                failure.unknown = true;
+            }
+            failure
+        })?;
         out["refresh"] = json!(receipt);
         observe(&home, c, a, Some(&path), out)
             .map_err(|_| Failure::new(75, "refresh-readback-unknown"))?;

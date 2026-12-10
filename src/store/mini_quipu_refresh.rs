@@ -63,7 +63,7 @@ fn pending(store: &Store) -> Result<Option<RefreshReceipt>> {
 }
 
 /// Merge and proposal admission: local provenance cannot acknowledge a refresh.
-pub(crate) fn check_local(store: &Store) -> Result<()> {
+pub fn check_local(store: &Store) -> Result<()> {
     if pending(store)?.is_some() {
         return Err(Refusal::RefreshPending.error("refresh must be reconciled with home first"));
     }
@@ -174,6 +174,7 @@ fn refresh(
         return Err(Refusal::WrongOwner.error("refresh file identity differs from home"));
     }
     let resume = pending(&inspected)?;
+    let recovering = resume.is_some();
     let mut expected_recorded = recorded.clone();
     let expected = match &resume {
         Some(r) if r.before == entry || r.after == entry => {
@@ -203,6 +204,7 @@ fn refresh(
     let mut receipt = match resume {
         Some(receipt) => receipt,
         None => {
+            let tx = Transaction::new_unchecked(&local.conn, TransactionBehavior::Immediate)?;
             let old_head = clean(local, &entry)?;
             apply::serve(home, &entry, home.latest_tx_id()?)?;
             let mut after = entry.clone();
@@ -226,10 +228,6 @@ fn refresh(
                 new_head: None,
                 rows_applied: 0,
             };
-            let tx = Transaction::new_unchecked(&local.conn, TransactionBehavior::Immediate)?;
-            if clean(local, &entry)? != old_head {
-                return Err(Refusal::RefreshUnmerged.error("mini changed before refresh admission"));
-            }
             save_local(local, &receipt)?;
             fence(local, true)?;
             tx.commit()?;
@@ -241,16 +239,26 @@ fn refresh(
         apply::serve(home, &entry, receipt.after.base.local_tx)?;
         let mut expected = entry.clone();
         expected.base.local_tx = receipt.after.base.local_tx;
-        expected.base_digest = digest(home, &entry, expected.base.local_tx)?;
+        expected.base_digest = if recovering {
+            digest(home, &entry, expected.base.local_tx)?
+        } else {
+            receipt.after.base_digest.clone()
+        };
         expected.merged_head = None;
         expected.last_merge = None;
         if expected != receipt.after {
             return Err(Refusal::ReforkRequired.error("home cannot prove the prepared refresh cut"));
         }
         if receipt.new_head.is_none() {
+            if recovering && clean(local, &entry)? != receipt.old_head {
+                return Err(
+                    Refusal::RefreshUnmerged.error("local state changed during refresh recovery")
+                );
+            }
             apply::apply(home, local, &mut receipt, &mut phase)?;
+        } else {
+            verify_applied(local, &receipt, true)?;
         }
-        verify_applied(local, &receipt)?;
         home.conn.execute_batch(HOME)?;
         home.conn.execute(
             "INSERT INTO mini_refresh_receipts VALUES (?1,?2,?3)",
@@ -277,12 +285,12 @@ fn refresh(
         if entry != receipt.after || found.as_deref() != Some(encode(&receipt)?.as_str()) {
             return Err(Refusal::RefreshPending.error("home has not acknowledged this refresh"));
         }
-        verify_applied(local, &receipt)?;
+        verify_applied(local, &receipt, true)?;
     }
     home_tx.commit()?;
     phase("home-committed")?;
     let tx = Transaction::new_unchecked(&local.conn, TransactionBehavior::Immediate)?;
-    verify_applied(local, &receipt)?;
+    verify_applied(local, &receipt, false)?;
     fence(local, false)?;
     local
         .conn
@@ -291,10 +299,11 @@ fn refresh(
     Ok(receipt)
 }
 
-fn verify_applied(local: &Store, receipt: &RefreshReceipt) -> Result<()> {
+fn verify_applied(local: &Store, receipt: &RefreshReceipt, check_digest: bool) -> Result<()> {
     if receipt.new_head != Some(local.latest_tx_id()?)
         || descriptor(local)? != receipt.after
-        || digest(local, &receipt.after, local.latest_tx_id()?)? != receipt.after.base_digest
+        || check_digest
+            && digest(local, &receipt.after, local.latest_tx_id()?)? != receipt.after.base_digest
     {
         return Err(Refusal::RefreshPending.error("local refresh result cannot be verified"));
     }

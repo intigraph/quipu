@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use rusqlite::{Transaction, TransactionBehavior, params};
 use serde_json::Value as Json;
 
-use super::{RefreshReceipt, clean, digest, encode, fence, save_local};
+use super::{RefreshReceipt, digest, encode, fence, save_local};
 use crate::{Result, Store, mini_quipu_refusal::Refusal, store::changes::Capture};
 
 /// All supported history removal changes the feed epoch, including freeze and
@@ -47,7 +47,7 @@ pub(super) fn apply(
     phase: &mut impl FnMut(&str) -> Result<()>,
 ) -> Result<()> {
     let tx = Transaction::new_unchecked(&mini.conn, TransactionBehavior::Immediate)?;
-    if clean(mini, &receipt.before)? != receipt.old_head {
+    if mini.latest_tx_id()? != receipt.old_head {
         return Err(Refusal::RefreshUnmerged.error("local work changed after refresh preparation"));
     }
     fence(mini, false)?;
@@ -92,7 +92,6 @@ pub(super) fn apply(
     )?;
     let head = mini.conn.last_insert_rowid();
     crate::transaction_auth::record(&mini.conn, head)?;
-    crate::mini_declaration_binding::record(&mini.conn, head)?;
     if digest(mini, &receipt.after, head)? != receipt.after.base_digest {
         return Err(Refusal::ReforkRequired.error("replayed feed does not reproduce the home cut"));
     }
@@ -179,7 +178,6 @@ fn replay(mini: &Store, entry: &super::MiniForkEntry, records: &[Json]) -> Resul
                 ],
             )?;
         }
-        crate::mini_declaration_binding::record(&mini.conn, tx)?;
     }
     Ok(())
 }
