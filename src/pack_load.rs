@@ -97,11 +97,16 @@ pub fn unpack_verified(
         )));
     }
     let graph = opts.into.unwrap_or(&manifest.source_graph).to_string();
+    let source_policy = Store::open_immutable(pack_path)?;
+    // Check every incoming set before opening or changing the receiver. A
+    // later unsupported set must not leave earlier sets or graph facts loaded.
+    for (_, turtle, _) in source_policy.list_shapes()? {
+        crate::shacl_unsupported::refuse_unsupported_shapes(&turtle)?;
+    }
     let mut dest = Store::open(destination)?;
     if let Some(config) = opts.namespace_policy {
         crate::entity_namespaces::configure(&mut dest, config)?;
     }
-    let source_policy = Store::open_immutable(pack_path)?;
     let shapes = source_policy
         .list_shapes()?
         .into_iter()

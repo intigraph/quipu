@@ -173,3 +173,7 @@ mod tests;
 #[cfg(test)]
 #[path = "shacl_feature_matrix_tests.rs"]
 mod feature_matrix_tests;
+
+#[cfg(all(test, feature = "shacl"))]
+#[path = "shacl_feature_corpus_tests.rs"]
+mod corpus_tests;

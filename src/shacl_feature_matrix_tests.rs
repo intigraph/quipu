@@ -191,3 +191,69 @@ fn feature_matrix_registry_replacement_and_request_are_atomic() {
         }
     }
 }
+
+#[test]
+fn feature_matrix_unpack_preflights_all_sets_before_any_receiver_change() {
+    use crate::{
+        Store,
+        pack::{self, PackOptions},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let artifact = dir.path().join("source.db");
+    let artifact = artifact.to_str().unwrap();
+    let receiver = dir.path().join("receiver.db");
+    let receiver = receiver.to_str().unwrap();
+    let mut source = Store::open_in_memory().unwrap();
+    crate::share_scrub::seed_test_catalogue(&mut source);
+    source.overlay_create("urn:example:graph", 0).unwrap();
+    for name in ["a-supported", "z-unsupported"] {
+        source
+            .load_shapes(name, "# supported", "2026-12-01T00:00:00Z")
+            .unwrap();
+    }
+    pack::pack(
+        &source,
+        "urn:example:graph",
+        artifact,
+        &PackOptions {
+            shapes: vec!["a-supported".into(), "z-unsupported".into()],
+            ..Default::default()
+        },
+        "2026-12-01T00:00:00Z",
+    )
+    .unwrap();
+    let mut dest = Store::open(receiver).unwrap();
+    dest.load_shapes("a-supported", "# receiver bytes", "2026-12-01T00:00:00Z")
+        .unwrap();
+    let head = dest.latest_tx_id().unwrap();
+    let before = dest.list_shapes().unwrap();
+    drop(dest);
+    for (feature, turtle) in fixtures() {
+        // Model a valid historical artifact whose unsupported definitions
+        // predate the current producer admission gate.
+        let conn = rusqlite::Connection::open(artifact).unwrap();
+        conn.execute(
+            "UPDATE shapes SET turtle=?1 WHERE name='z-unsupported'",
+            [&turtle],
+        )
+        .unwrap();
+        drop(conn);
+        let (_, hash, _) = pack::verify(artifact).unwrap();
+        let conn = rusqlite::Connection::open(artifact).unwrap();
+        conn.execute(
+            "UPDATE pack_manifest SET content_hash=?1 WHERE id=1",
+            [hash],
+        )
+        .unwrap();
+        drop(conn);
+        assert!(pack::verify(artifact).unwrap().2);
+        let error = pack::unpack(artifact, receiver, None, "2026-12-02T00:00:00Z")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(&feature), "{error}");
+        let dest = Store::open(receiver).unwrap();
+        assert_eq!(dest.list_shapes().unwrap(), before);
+        assert_eq!(dest.latest_tx_id().unwrap(), head);
+        assert!(dest.lookup("urn:example:graph").unwrap().is_none());
+    }
+}
