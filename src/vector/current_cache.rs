@@ -42,6 +42,7 @@ const BLOCK: usize = 8;
 
 type Key = (String, String);
 type Slot = Arc<RwLock<Option<Snapshot>>>;
+/// Mutation epoch and schema cookie, both read from the search's SQL snapshot.
 type Version = (i64, i64);
 
 static CACHES: Mutex<Vec<(Key, Slot)>> = Mutex::new(Vec::new());
@@ -422,3 +423,7 @@ impl Store {
 #[cfg(test)]
 #[path = "current_cache_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "current_cache_benchmark.rs"]
+mod benchmark;
