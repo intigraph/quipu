@@ -7,6 +7,21 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.21] - 2026-12-10
+
+### Changed
+
+- *(store)* Split transaction reads to satisfy source size gate (#1570)([2865181](https://github.com/scbrown/quipu/commit/286518191f329641f416c5590660f3e4517eab2f))
+
+### Documentation
+
+- *(shacl)* Refresh pinned measurement ledgers (#1592)([6aeaff4](https://github.com/scbrown/quipu/commit/6aeaff40073065f99580e2a6dc1c7545643be95f))
+
+### Fixed
+
+- *(sharing)* Classify mini refresh recovery tables as excluded (#1590)([d23060a](https://github.com/scbrown/quipu/commit/d23060afc6f0ed3558ffd4b8365ec14c545c01f8))
+- *(sharing)* Admit the native Camayoc jobs name profile (#1594)([a0633f7](https://github.com/scbrown/quipu/commit/a0633f7b653d0e0a1a95471b209f70880ca1c022))
+
 ## [0.19.20] - 2026-12-10
 
 ### Fixed
