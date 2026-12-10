@@ -520,7 +520,9 @@ impl Store {
                  WHERE t.source = ?1 AND f.op = 1 AND f.valid_to IS NULL \
                  ORDER BY f.e, f.a",
             )?;
-            Self::collect_facts(&mut stmt, params![source_tag])?
+            let mut facts = Self::collect_facts(&mut stmt, params![source_tag])?;
+            facts.extend(self.co_owned_facts(&source_tag, None)?);
+            facts
         };
 
         if facts.is_empty() {
@@ -686,7 +688,9 @@ impl Store {
     ) -> Result<Vec<Datum>> {
         let facts = {
             let mut stmt = self.conn.prepare(SOURCE_RETRACTION_SQL)?;
-            Self::collect_facts(&mut stmt, params![source_tag, graph])?
+            let mut facts = Self::collect_facts(&mut stmt, params![source_tag, graph])?;
+            facts.extend(self.co_owned_facts(source_tag, Some(graph))?);
+            facts
         };
         // Keep a label for nodes still referenced by another producer, so a
         // disappearing inventory item does not leave an unnameable dangling
@@ -738,7 +742,10 @@ impl Store {
                AND (t.source IS NULL OR t.source <> ?3) \
              LIMIT 1",
         )?;
-        Ok(stmt.exists(params![entity, predicate, source_tag])?)
+        if stmt.exists(params![entity, predicate, source_tag])? {
+            return Ok(true);
+        }
+        self.co_owned_outside(entity, Some(predicate), source_tag, None)
     }
 }
 

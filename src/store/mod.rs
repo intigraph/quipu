@@ -155,6 +155,7 @@ pub mod push;
 pub mod queries;
 pub mod read_model;
 mod reads;
+mod transaction_reads;
 mod writer_scope;
 // Source-stage writer reader; no production caller is admitted yet.
 #[allow(dead_code)]
@@ -171,6 +172,7 @@ pub use projections::{
     ProjectionStatus, RowsAfter,
 };
 mod claim_batch;
+pub(crate) mod claim_owners;
 #[cfg(feature = "owl")]
 mod ontology_window;
 mod query_snapshot;

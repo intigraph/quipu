@@ -12,6 +12,8 @@ const DATA: &[&str] = &[
     // Caller-declared provenance is historical content, never local authority.
     "transaction_declarations",
     "facts",
+    // Co-owners of current facts: ownership history, like `facts`.
+    "claim_owners",
     "graphs",
     // Caller-declared creation history survives retention; never local authority.
     "graph_creators",
