@@ -112,17 +112,24 @@ impl Snapshot {
         self.high_water = self.high_water.max(row.rowid);
     }
 
-    fn build(conn: &Connection) -> Result<Self> {
+    fn build(conn: &Connection, compact: bool) -> Result<Self> {
         #[cfg(test)]
         BUILDS.with(|c| c.set(c.get() + 1));
         let mut snapshot = Self {
             usable: true,
             ..Self::default()
         };
-        let mut stmt = conn.prepare(
+        // Keep authoritative identities even when the blobs come from the mirror.
+        let sql = if compact {
+            "SELECT v.rowid, v.entity_id, v.valid_from, c.embedding FROM vectors v \
+             INDEXED BY idx_vectors_current JOIN vectors_current c \
+             ON c.entity_id = v.entity_id AND c.valid_from = v.valid_from \
+             WHERE v.valid_to IS NULL ORDER BY v.rowid"
+        } else {
             "SELECT rowid, entity_id, valid_from, embedding FROM vectors \
-             WHERE valid_to IS NULL ORDER BY rowid",
-        )?;
+             WHERE valid_to IS NULL ORDER BY rowid"
+        };
+        let mut stmt = conn.prepare(sql)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let identity = RowIdentity {
@@ -339,6 +346,9 @@ impl Store {
     /// Every current vector's `(entity_id, score)` in `SQL` scan order, from
     /// the shared copy. `None` means the caller scans `SQLite`.
     pub(super) fn cached_current_scores(&self, query: &[f32]) -> Result<Option<Vec<(i64, f64)>>> {
+        if !self.search_config().shared_vector_copy {
+            return Ok(None);
+        }
         let Some(slot) = self.vector_cache_slot() else {
             return Ok(None);
         };
@@ -367,7 +377,7 @@ impl Store {
         if !snapshot.refresh(&self.conn, &current)? {
             // Release the old copy before reading the new one.
             drop(snapshot);
-            snapshot = Snapshot::build(&self.conn)?;
+            snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?)?;
         }
         drop(transaction);
         let scores = snapshot.score(query);

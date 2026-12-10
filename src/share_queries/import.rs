@@ -220,7 +220,8 @@ pub fn prepare(
     let namespace = namespace.map_or_else(|| default_namespace(store_id), String::from);
     check_namespace(&namespace)?;
     let queries = from_turtle(member)?;
-    let sanctioned = crate::vocabulary::sanctioned(store)?;
+    let sanctioned =
+        crate::vocabulary::with_shacl_meta_classes(crate::vocabulary::sanctioned(store)?);
     let held = queries
         .iter()
         .filter_map(|q| {

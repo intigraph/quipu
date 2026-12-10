@@ -7,7 +7,64 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
-## [0.19.14] - 2026-12-07
+## [0.19.20] - 2026-12-10
+
+### Fixed
+
+- *(shacl)* Honor evidence retention in the subclass-target engine (#1566)([8a9586f](https://github.com/scbrown/quipu/commit/8a9586f96b4c815e5c13e9f4310772ac0449e235))
+
+### Miscellaneous
+
+- Release v0.19.20 (#1586)([662248a](https://github.com/scbrown/quipu/commit/662248a13b4569f6c0a8b769a8258ff73608f5aa))
+
+### Perf
+
+- *(store)* Write episode fact claims in one multi-row insert per pass (#1569)([0bc85f1](https://github.com/scbrown/quipu/commit/0bc85f150ba8442977167c49eaca43d17a2f2aed))
+- *(sparql)* Decline seeded filters before graph affordability counts (#1552)([64512a9](https://github.com/scbrown/quipu/commit/64512a9bb61e8b90054f9efee703add15e7fec39))
+
+## [0.19.19] - 2026-12-09
+
+
+
+
+
+### Perf
+
+- *(embedding)* Seek distinct values when building entity text (#1563)([ffb53aa](https://github.com/scbrown/quipu/commit/ffb53aaf1425d721fa195f83c1ab6c24e6bf4fdb))
+
+## [0.19.18] - 2026-12-09
+
+### Added
+
+- *(mini)* Fork active state only; history reads go home or refuse clearly (#1578)([2d472b5](https://github.com/scbrown/quipu/commit/2d472b5eb514253d619f52fab24ac52c8485aeea))
+- *(mini)* Copy writable members only; reference members read through home; drop a duplicate index (#1580)([9d86139](https://github.com/scbrown/quipu/commit/9d86139c0f748688245c52312683a5a86a599736))
+
+
+
+### Fixed
+
+- *(share)* Sanction standard SHACL meta-classes in pack content; unknown classes still quarantine (#1560)([8c04931](https://github.com/scbrown/quipu/commit/8c049319b554c4f6fa9700a5f2306f97cbcc2dbb))
+- *(deps)* Pin rudof crates to 0.3.42 on crates.io and guard packaging in CI (#1562)([4ef369c](https://github.com/scbrown/quipu/commit/4ef369cbda320102c6a6caf0b9a95ba6fb3dd667))
+- *(mini)* Keep the wrapped cause on rollback, place cross-member duplicate rows, and cut fork cost (#1573)([82b30b7](https://github.com/scbrown/quipu/commit/82b30b73802dda508639ded9f435b9f2ec878dfe))
+- *(shacl)* Load post-state context per focus node from the shapes that apply to it (#1577)([2e1f817](https://github.com/scbrown/quipu/commit/2e1f8176607f8a86c6bf181fba8b88b6e3ba5ab4))
+
+### Miscellaneous
+
+- Release v0.19.16 (#1575)([82d0934](https://github.com/scbrown/quipu/commit/82d0934df916d54dd859cc6e6b4fcf81b27fb727))
+- Release v0.19.17 (#1582)([f2a5423](https://github.com/scbrown/quipu/commit/f2a542364c3a7daa342ea928690b7df065b46975))
+
+### Reverted
+
+- *(shacl)* Undo bounded post-state focus context (#1561), slower in production (#1568)([1160a74](https://github.com/scbrown/quipu/commit/1160a748167281574b29adba70748003e72b05a4))
+
+### Perf
+
+- *(episode)* Group term, embedding and deferred-apply commits into savepoints (#1559)([d2741fb](https://github.com/scbrown/quipu/commit/d2741fbf67e063a89fd9c29368d5f5957a50cacb))
+- *(shacl)* Keep post-state focus context bounded under sh:node reuse (#1561)([e27b309](https://github.com/scbrown/quipu/commit/e27b309e07cf0a6eb9fb2d91069e01f52fc27f2c))
+- *(episode)* Refresh keyword documents in one commit and patch the label snapshot in place (#1565)([1d7edf7](https://github.com/scbrown/quipu/commit/1d7edf748c64fccaabe4edbced67a7cbe204d50f))
+- *(freeze)* Build packs in their target term space and delete by set; production freeze in ~26 min (#1567)([f433ebc](https://github.com/scbrown/quipu/commit/f433ebce1d1d80a0ea1b2fa4581d4653def72afa))
+
+## [0.19.15] - 2026-12-08
 
 ### Added
 
@@ -23,12 +80,11 @@ are generated from the versioned release records.
 - *(search)* Field selection and complete/truncated results for lexical search (#1533)([fd27e98](https://github.com/scbrown/quipu/commit/fd27e981866d5bfe07b804319f0db24e871bd823))
 - *(mini)* Make base row budgets configurable (#1531)([119f73d](https://github.com/scbrown/quipu/commit/119f73d71e38bc87dd54170434a83ea6a70ba8e8))
 - *(pilot)* Prepare declared empty graph-set members explicitly (#1537)([0565f1a](https://github.com/scbrown/quipu/commit/0565f1a6d17102c0e8eaf93e24e81625aa951874))
+- *(mini)* Owner-scoped registration listing and recovery leases (#1542)([01a2c36](https://github.com/scbrown/quipu/commit/01a2c3695023f838bbcbad047b2a610fc24b9ba6))
 
 ### CI/CD
 
 - *(release)* Fast required checks for release PRs; heavy builds on main, nightly and tag (#1541)([024899a](https://github.com/scbrown/quipu/commit/024899af79d3ffaab226e6adb38aa5aefab01cec))
-
-
 
 ### Fixed
 
@@ -40,7 +96,9 @@ are generated from the versioned release records.
 - *(mini)* Reject live carried-shape drift during admission (#1526)([0972d8b](https://github.com/scbrown/quipu/commit/0972d8bb638084e1ae5ade275ad5b385428a89b3))
 - *(ci)* Keep SHACL suite outside the Rust cache (#1527)([ace2a0e](https://github.com/scbrown/quipu/commit/ace2a0eae8cffdbb91ba6ea9d943227ed8e5ab4f))
 
+### Miscellaneous
 
+- Release v0.19.14 (#1545)([b301ba6](https://github.com/scbrown/quipu/commit/b301ba6f9abc7ff2a82b7bda29413e4c0089d0fe))
 
 ### Testing
 
@@ -54,6 +112,16 @@ are generated from the versioned release records.
 - *(census)* Share native input without copying under writer guard (#1506)([d4fb772](https://github.com/scbrown/quipu/commit/d4fb772f631a5132b5716cc96d509469ede6b456))
 - *(search)* Stream lexical rank before candidate hydration (#1539)([cf69b3f](https://github.com/scbrown/quipu/commit/cf69b3fa254d60202ae4982ff98ffe4151a7e76c))
 - *(episode)* Avoid broad history scans and bound SHACL repair reads (#1540)([73e6ee1](https://github.com/scbrown/quipu/commit/73e6ee12bd3a159843bd07ec133e3b2bf547a340))
+- *(search)* Score only graph members' vectors in scoped semantic search (#1548)([3c6c126](https://github.com/scbrown/quipu/commit/3c6c1260022540ccff52973f284e9729d4eb6cd3))
+- *(episode)* Reuse the label cache in read snapshots and look up run descriptions by transaction (#1549)([0bacd81](https://github.com/scbrown/quipu/commit/0bacd811e42414291d34126e0ac72fd003d05fb9))
+- *(search)* Probe graph membership per candidate and bound the broad keyword ranking tail (#1547)([c64992c](https://github.com/scbrown/quipu/commit/c64992caeaca95b5fa609a25e8db021c9786f430))
+- *(search)* Opt-in compact current-vector mirror for semantic scans (default off) (#1551)([396da18](https://github.com/scbrown/quipu/commit/396da18984df5e7ae2fa3ef505d6b464a6a33ede))
+- *(sparql)* Count each graph at most once per query for filter affordability (#1553)([b0bc191](https://github.com/scbrown/quipu/commit/b0bc1915a7e7eaabdfc82251f06a632a6688bb24))
+- *(search)* Skip member reads for scopes that own most vectors (#1556)([1e5a720](https://github.com/scbrown/quipu/commit/1e5a7203a48cc7ae57a9e21a6d9f9909013b29e3))
+
+### Wip
+
+- *(task)* Preserve source progress (#1544)([9b08707](https://github.com/scbrown/quipu/commit/9b08707e59b5092d6c5104a5a2542a5ca790bdd6))
 
 ## [0.19.13] - 2026-12-04
 

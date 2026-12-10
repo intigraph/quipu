@@ -927,6 +927,14 @@ jobs:
         with:
           python-version: "3.12"
       - uses: extractions/setup-just@v2
+      - uses: dtolnay/rust-toolchain@stable
+      # crates.io refuses a manifest whose dependencies lack a version
+      # requirement (a bare git or path pin). That refusal used to surface only
+      # in the release's publish job, after the tag was cut. `cargo package`
+      # applies the same manifest checks; --no-verify skips the build, so this
+      # costs seconds and fails the PR instead of the release.
+      - name: Package the crate the way crates.io will
+        run: cargo package --locked --no-verify
       - run: pip install pre-commit PyYAML==6.0.3 jsonschema==4.23.0
       - run: python3 scripts/check-private-keys.py
       # Quipu core names no stack vocabulary (namespace, hostname or term list);

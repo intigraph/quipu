@@ -14,6 +14,7 @@ use rusqlite::{OptionalExtension, params};
 use crate::error::Result;
 use crate::store::Store;
 
+mod compact;
 mod current_cache;
 mod history;
 mod members;
@@ -301,9 +302,14 @@ impl Store {
         // glibc-retained balloon). Keep only (entity_id, score) while scanning
         // (~16B/row); the embedding blob is transient per row; text + validity
         // are fetched below for just the `limit` survivors.
+        // Opt-in compact mirror of the current rows (see `compact`); a temporal
+        // search, or a store without a complete mirror, reads `vectors`.
+        let compact = valid_at.is_none() && self.compact_vectors_active()?;
         let sql = if valid_at.is_some() {
             "SELECT entity_id, embedding FROM vectors \
              WHERE valid_from <= ?1 AND (valid_to IS NULL OR valid_to > ?1)"
+        } else if compact {
+            compact::SCAN_SQL
         } else {
             "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL"
         };
@@ -321,7 +327,11 @@ impl Store {
         drop(scan_trace);
         let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
         // Sort by score descending, take top N.
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        if compact {
+            compact::rank(&mut scored);
+        } else {
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        }
         // With a `keep` predicate, walk the WHOLE ranked list and keep the first
         // `limit` entities it admits. Filtering after a truncation starves a
         // small scope: a graph of a few thousand entities

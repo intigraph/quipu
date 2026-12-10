@@ -173,6 +173,20 @@ repos:
         pass_filenames: false
         files: ^(docs/knowledge/|scripts/(build-contributor|check-explorer|build-repository-share|private-share-policy|publish-repository-share|verify-repository-share|test_private_share|test_repository_share)|shapes/contributor|queries/repository-share|\.github/workflows/(docs|release)\.yml)
 
+      - id: hold-gate
+        name: hold-gate workflow refuses held PRs
+        entry: python3 scripts/test-hold-gate.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/hold-gate\.yml|scripts/test-hold-gate\.py)$
+
+      - id: hold-dequeue
+        name: hold-dequeue workflow dequeues and disarms held PRs
+        entry: python3 scripts/test-hold-dequeue.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/hold-dequeue\.yml|scripts/test-hold-dequeue\.py)$
+
       - id: pr-runner-budget
         name: ordinary PR jobs leave capacity for the merge queue
         entry: python3 scripts/check-pr-runner-budget.py

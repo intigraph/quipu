@@ -104,6 +104,8 @@ mod validator_observation;
 pub use validator_observation::ValidatorObservation;
 #[cfg(feature = "shacl")]
 mod shacl_focus;
+#[cfg(feature = "shacl")]
+pub(crate) mod shacl_focus_context;
 mod shacl_new_graph;
 mod shacl_poststate;
 mod shacl_reference_context;
@@ -123,6 +125,8 @@ mod fluent_persistence_tests;
 pub mod forks;
 mod forks_merge;
 mod freeze;
+mod freeze_copy;
+mod freeze_delete;
 mod freeze_io;
 mod gate;
 mod graph_events;
@@ -166,6 +170,7 @@ pub use projections::{
     GroupBy, PROJECTION_ROWS_MAX, ProjectionAggregate, ProjectionCertificate, ProjectionRows,
     ProjectionStatus, RowsAfter,
 };
+mod claim_batch;
 #[cfg(feature = "owl")]
 mod ontology_window;
 mod query_snapshot;
@@ -425,6 +430,10 @@ pub struct Store {
     /// [`read_model::AFFORDABILITY_COUNT_TTL`].
     pub(crate) affordability_counts:
         std::cell::RefCell<std::collections::HashMap<i64, (crate::time::Stopwatch, usize)>>,
+    /// Graph fact counts taken within the current query's read snapshot,
+    /// present only while a [`read_model::QueryCountSnapshot`] is installed.
+    /// See [`Store::read_model_affordable`].
+    pub(crate) query_fact_counts: std::cell::RefCell<Option<std::collections::HashMap<i64, usize>>>,
     /// Explicit graph-store owners for write refusal and default search.
     pub(crate) graph_stores: Vec<crate::config::GraphStoreConfig>,
     /// Graph ids the attachments contribute, as registered in `main.graphs`

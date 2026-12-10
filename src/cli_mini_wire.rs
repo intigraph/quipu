@@ -82,6 +82,8 @@ pub(super) fn classify(error: &quipu::Error) -> Failure {
         Refusal::DigestDrift => 32,
         Refusal::InvalidDecision => 37,
         Refusal::CursorRange
+        | Refusal::HistoryAtHome
+        | Refusal::ReadThroughAtHome
         | Refusal::Invalid
         | Refusal::InvalidInput(_)
         | Refusal::ConfinedPath => 64,
@@ -91,5 +93,37 @@ pub(super) fn classify(error: &quipu::Error) -> Failure {
     };
     let mut failure = Failure::new(exit, reason.code());
     failure.detail = reason.detail();
+    failure.cause = error.mini_quipu_cause().map(|cause| {
+        json!({"stage": cause.stage, "kind": cause.kind(),
+               "message": redact(&cause.error.to_string())})
+    });
     failure
+}
+
+/// Bound a native diagnostic for the wire: absolute paths become `<path>`
+/// (a privileged configuration path must not leak) and the text is capped.
+pub(super) fn redact(message: &str) -> String {
+    const LIMIT: usize = 512;
+    let mut out = String::new();
+    for (i, word) in message.split(' ').enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        let bare = word.trim_start_matches(['\'', '"', '(', '[', '`']);
+        if bare.starts_with('/') || bare.starts_with("~/") {
+            out.push_str(&word[..word.len() - bare.len()]);
+            out.push_str("<path>");
+        } else {
+            out.push_str(word);
+        }
+    }
+    if out.len() > LIMIT {
+        let mut end = LIMIT;
+        while !out.is_char_boundary(end) {
+            end -= 1;
+        }
+        out.truncate(end);
+        out.push('…');
+    }
+    out
 }

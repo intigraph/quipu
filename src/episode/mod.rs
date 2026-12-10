@@ -28,6 +28,12 @@ pub(crate) mod node_type;
 use node_type::validate_node_type;
 pub(crate) use node_type::{QUECHUA_TYPE_PREFIX, node_type_iri};
 #[cfg(all(test, feature = "shacl"))]
+mod github_batch_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod github_embedding_text_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod github_hot_repo_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
 mod github_scaling_tests;
 #[cfg(test)]
 mod near_duplicate_tests;
@@ -698,6 +704,8 @@ fn escape_turtle(s: &str) -> String {
 mod explicit_address_tests;
 #[cfg(test)]
 mod graph_idempotency_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod index_maintenance_tests;
 #[cfg(all(test, feature = "shacl"))]
 mod reference_context_tests;
 #[cfg(test)]

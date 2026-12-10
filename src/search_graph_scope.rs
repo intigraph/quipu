@@ -9,6 +9,7 @@ pub(crate) struct GraphScope {
     pub all: bool,
 }
 
+mod breadth;
 #[cfg(test)]
 mod default_tests;
 #[cfg(test)]

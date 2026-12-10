@@ -173,3 +173,295 @@ provider, vector corpus, production policy set or deferred inference. SQL
 profiling and a debug build add overhead. Its phase ranking is evidence about
 this fixture; confirming the live cause requires the deployed histogram or an
 authorized, representative store copy with matching configuration.
+
+## Durable commits per delivery
+
+The store opens SQLite in WAL mode with the default `synchronous=FULL`, so
+every commit outside an explicit transaction syncs the WAL while the writer
+is held. Three parts of an ordinary (unscoped) episode ran outside one:
+
+- Payload parsing interned each new IRI (activity, workflow run, episode
+  activity) as its own commit, inside `provenance_and_graph`.
+- Automatic embedding collection retired each superseded vector as its own
+  commit after the fact savepoint was released.
+- Deferred embedding application wrote each named-search marker and vector
+  as separate commits, two per entity, inside `embedding_apply`.
+
+Each of these now runs in one savepoint. Term allocation is released before
+the fact transaction starts, so the transaction, its post-state SHACL gate and
+its post-commit hooks still begin in autocommit, and label-cache maintenance
+is unchanged. A refused or failed payload rolls back the terms it interned and
+clears the memoized term lookups. An unscoped episode now makes a constant
+number of durable commits (four in the regression fixture) whatever its node
+count, instead of growing with it (7 for one delivery, 43 for ten, before).
+Scoped requests already ran inside one outer transaction and are unchanged.
+
+### Batch-size benchmark
+
+```sh
+just test --release --no-default-features --features shacl --lib github_batch_size_bench -- --ignored --nocapture
+```
+
+The probe extends the disk-backed GitHub fixture with deferred automatic
+embedding (a deterministic eight-dimension provider) and commits warm episodes
+of 1, 2, 5 and 10 deliveries. Each delivery keeps its own activity and run and
+references the shared repository. It prints median end-to-end and
+writer-held seconds per episode and the non-trivial phases. Options:
+`EPISODE_SCALE_SIZE` (default 300,000 historical facts),
+`EPISODE_SCALE_SAMPLES` (default 10), `EPISODE_EXTRA_SHAPES=N` (load N
+unrelated node shapes), `EPISODE_VECTOR_CORPUS=1` (one current vector per
+term), `EPISODE_ANALYZE=1` (planner statistics) and `EPISODE_SQL_PROFILE=1`
+(aggregate statement time).
+
+Same host, 300,000 facts, release build, medians of 8 warm episodes:
+
+| batch | writer before | writer after | end-to-end before | end-to-end after |
+| --- | --- | --- | --- | --- |
+| 1 | 84 ms | 39 ms | 176 ms | 123 ms |
+| 2 | 141 ms | 45 ms | 314 ms | 213 ms |
+| 5 | 328 ms | 63 ms | 952 ms | 603 ms |
+| 10 | 779 ms | 59 ms | 2,069 ms | 903 ms |
+
+Before the change the dominant writer phases were `embedding_apply` (43 ms
+at batch 1, 429 ms at batch 10) and `provenance_and_graph` (15 ms and
+225 ms), both per node. The statement profile attributed them to term
+inserts (about 8 ms each, 147 at batch 10) and per-statement commits. After
+it, writer time is nearly flat in batch size: ten deliveries cost 1.5 times
+one. The end-to-end figure includes reader-side preparation, mostly
+in-memory label resolution, which still grows per node and holds no writer.
+
+`github_episode_commits_do_not_grow_with_new_terms` counts commits with an
+SQLite commit hook and fails if a ten-delivery episode makes more durable
+commits than a single delivery. `github_episode_refusal_rolls_back_new_terms`
+checks that a SHACL refusal leaves no interned run IRI and no open
+transaction.
+
+This fixture does not reproduce the deployed magnitudes of
+`shacl_validation` (1.55 s) or `embedding_text` (1.07 s). Adding 250
+unrelated shapes, a vector per term or planner statistics leaves both
+phases at a few milliseconds here. The deployed shape set, vector backend and
+store were not available to this probe. Each removed sync cost about 8 ms
+on this host; its value in a deployed write scales with that storage's sync
+latency. Confirm the effect with the deployed phase histogram or an
+authorized store copy before attributing the remaining SHACL and
+embedding-text time.
+
+## Repeated claims and `embedding_text`
+
+The deployed GitHub producer re-sends the repository node in every
+delivery. Each delivery adds another current claim row for every unchanged
+repository value (type, label, comment and identifiers), because claims are
+keyed by transaction. The busiest deployed repository has about 100,000
+deliveries. Building its embedding text read every one of those rows and
+deduplicated them in memory, so `embedding_text` grew with the repository's
+delivery history.
+
+Text loading now seeks each distinct value in the `(e, a, v, tx)` key and
+reads only its earliest visible claim, the row the former scan kept. The
+text is byte-identical, so vectors and search results do not change.
+`distinct_value_loader_matches_full_claim_scan` compares the loader with
+the former full scan for every entity and graph scope in a mixed corpus,
+covering re-sent and renamed values, literal aliases, closed early claims and
+comment cohorts. It also checks that the top-5 results are unchanged.
+`repeated_claims_do_not_grow_text_work` fails if SQLite work grows with the
+claim count.
+
+```sh
+just test --release --no-default-features --features shacl --lib github_embedding_text_bench -- --ignored --nocapture
+```
+
+The probe re-sends the repository in every delivery on top of the batch
+fixture, after copying its current values into `EPISODE_REPO_CLAIMS`
+earlier transactions (default 100,000). Same host, 300,000 facts, release
+build, deferred embedding, medians of 6 warm episodes:
+
+| batch | `embedding_text` before | after |
+| --- | --- | --- |
+| 1 | 202 ms | 0.88 ms |
+| 2 | 191 ms | 1.33 ms |
+| 5 | 241 ms | 1.89 ms |
+| 10 | 226 ms | 3.01 ms |
+
+The deployed 1.07 s also includes slower storage and a larger page cache
+working set, so the remaining per-delivery cost there will differ. The
+deferred staleness recheck (`embedding_recheck`) uses the same loader and
+gets the same reduction. The repeated claim rows themselves still grow
+by one per delivery. Inference was already outside the writer lock.
+
+## Index maintenance per delivery
+
+`index_maintenance` covers three post-commit scopes: the keyword (FTS5)
+entity-document refresh, resolution label-snapshot maintenance and read-model
+maintenance. Timers placed in each scope during an `EPISODE_LEXICAL=1` run
+attributed the cost as follows.
+
+- **Keyword documents.** Each touched entity's document was refreshed in
+  its own savepoint outside a transaction. Every node in an episode therefore
+  cost one durable WAL commit and one new FTS5 segment for the merger to fold.
+  This took 80 ms per single-delivery episode and 160–210 ms at batch 10.
+  Each `RELEASE` of those savepoints is charged to `commit`, not
+  `index_maintenance`, so the phase histogram showed only part of this cost.
+- **Label snapshot.** The delta rebuild borrowed the resident snapshot, so
+  `Arc::make_mut` copied every label entry on every write. It then hashed each
+  entry to find the affected ones. This took 5–30 ms per write at about 270,000
+  labels and grows linearly with the store's label count.
+- **Read model.** It was not resident for the written graph on this path and
+  cost nothing.
+
+All touched entities are now refreshed under one savepoint, so an episode makes
+one keyword-refresh commit regardless of node count. The commit hook passes the
+snapshot it owns to the rebuild, so entries are patched in place. An exact id
+range check rejects almost every entry before any hash lookup, because a
+delivery's affected identities are usually freshly minted. Rows written, entry
+order and fallback rules are unchanged.
+
+Run with:
+
+```sh
+EPISODE_LEXICAL=1 just test --release --no-default-features --features shacl --lib github_batch_size_bench -- --ignored --nocapture
+```
+
+`EPISODE_LEXICAL=1` runs the explicit keyword backfill before measuring,
+activating entity documents. The table below is from the same host on
+300,000 facts, release build. It reports medians of 10 warm episodes from
+matched runs, with the earlier behavior restored for the "before" runs.
+
+| keyword index | batch | `index_maintenance` before | after | `commit` before | after | writer before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| on | 1 | 10.2 ms | 3.0 ms | 60.8 ms | 15.6 ms | 135 ms | 53 ms |
+| on | 2 | 15.2 ms | 3.2 ms | 101.5 ms | 12.1 ms | 210 ms | 66 ms |
+| on | 5 | 21.2 ms | 4.9 ms | 690.9 ms | 19.7 ms | 885 ms | 92 ms |
+| on | 10 | 19.3 ms | 5.4 ms | 374.2 ms | 26.9 ms | 616 ms | 125 ms |
+| off | 1 | 10.0 ms | 2.6 ms | 6.3 ms | 7.7 ms | 32 ms | 38 ms |
+| off | 2 | 9.2 ms | 2.7 ms | 8.5 ms | 10.5 ms | 36 ms | 53 ms |
+| off | 5 | 11.8 ms | 2.6 ms | 10.0 ms | 8.3 ms | 53 ms | 47 ms |
+| off | 10 | 9.6 ms | 2.5 ms | 10.7 ms | 11.2 ms | 52 ms | 62 ms |
+
+`index_maintenance` falls by 71–79% at every batch size with the keyword
+index active, and by 72–79% without it. The writer-time saving with the
+keyword index active comes mostly from the removed per-entity commits. With the
+keyword index off, the remaining writer differences are within this host's
+run-to-run noise: the label-snapshot saving is a few milliseconds there.
+
+`incremental_index_maintenance_matches_a_fresh_build` writes the same
+GitHub-shaped corpus to two stores. The corpus mixes batches of 1–10, a reused
+workflow run and a redescription of existing subjects. One store maintains its
+keyword documents and label snapshot incrementally. The other activates both
+only after the writes. The test compares every fact row and its history fields,
+terms, keyword index rows, the entity-document map, keyword search results and
+the resident label snapshot. Only wall-clock literals are masked. The test also
+passes with the previous per-entity refresh, which shows the two paths leave
+identical state.
+`github_keyword_refresh_commits_do_not_grow_with_touched_entities` fails if a
+ten-delivery episode makes more commits than a single delivery with the
+keyword index active. Under the previous code it measured 6 commits against 24.
+
+This fixture does not reproduce the deployed 0.48 s. Its phase was 10–21 ms
+before the change. The deployed store's keyword-index state, label count, FTS
+segment history, storage sync latency and read-model residency were not
+available to this probe. The label-snapshot copy grows with label count, and
+the per-entity commits scale with sync latency and FTS merge work, so both
+should cost more there. Whether they account for the deployed figure needs the
+live phase histogram after deployment. Watch `commit` alongside
+`index_maintenance`, because the removed keyword commits were charged to
+`commit`.
+
+## Per-focus post-state SHACL context on a hot repository
+
+Production refused GitHub deliveries with `post-state SHACL context exceeds
+100000 facts`. Every delivery names one repository node. That node carries
+about 100,000 `prov:wasGeneratedBy` facts (one per delivery) and about 172,000
+incoming `inGitHubRepository` edges. The post-state check narrowed a focus's
+context to one global union of every predicate any loaded shape reads. That
+union was switched off for EVERY focus whenever the plan met one shape it could
+not bound. Its `sh:node` reuse rule also depended on the order in which shapes
+were visited, so the same stored set could plan bounded under one compilation
+and unbounded under the next. Unbounded, the repository loaded every current
+fact and passed the 100,000-fact budget.
+
+The plan now records what each target's shapes read: forward predicates,
+inverse predicates, and whether that reach can be bounded. Each focus loads
+only the reach of the targets it matches, plus a shared reach for shapes
+applied to value nodes. Incoming edges stay within the global incoming set, so
+narrowing never adds context. A `sh:targetObjectsOf` focus that no matched
+shape reads inversely loads one witness edge. The 172,000 incoming
+`inGitHubRepository` edges were never in that incoming set. The refusals came
+from the outgoing provenance.
+
+Fixture: `github_hot_repository_shacl_bench`, release build, with the
+repository holding 100,000 outgoing `prov:wasGeneratedBy` facts and 175,000
+incoming `inGitHubRepository` edges. The shapes are the fixture GitHub set plus
+the quipu `shapes/MANIFEST` load set and the camayoc and quechua `shapes/*.ttl`
+sets, rewritten to the fixture namespace. The camayoc GitHub set is replaced by
+the fixture copy. Under these sets the global plan compiled unbounded. The
+table gives the median of five warm episodes per batch size. "Before" shows the
+global plan as compiled; its context is identical to the full context.
+
+| Deliveries per episode | Before: outcome | Before: SHACL (s) | After: context entries | After: SHACL (s) | After: outcome |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 6/6 refused, context over 100,000 facts | 0.139 | 24 | 0.040 | 6/6 admitted |
+| 2 | 6/6 refused, context over 100,000 facts | 0.142 | 43 | 0.039 | 6/6 admitted |
+| 5 | 6/6 refused, context over 100,000 facts | 0.134 | 100 | 0.039 | 6/6 admitted |
+| 10 | 6/6 refused, context over 100,000 facts | 0.133 | 195 | 0.044 | 6/6 admitted |
+
+Most of the remaining SHACL time is loading, splitting and planning the
+roughly 440 KB stored shape text, not context or validation.
+
+`per_focus_global_and_full_context_agree_on_every_write` runs one write corpus
+under per-focus, global-plan and full context. Every write must get identical
+verdicts and violations in all three. The corpus includes refusals from
+stored-value `sh:maxCount`, `sh:class`, inverse-path `sh:maxCount` on a
+`sh:targetObjectsOf` focus, `sh:node` chains on value nodes, shape-level
+`sh:node` reuse, `sh:disjoint`, and a `sh:closed` focus that falls back to
+full context. quipu refuses SHACL-SPARQL shapes at load, so they never reach
+the plan. The plan still treats them as unboundable.
+
+## Insert with the keyword and substring indexes
+
+The staging loop wrote each fact claim as its own `INSERT INTO facts`. Inside
+the write transaction every write statement opens a statement savepoint, and
+FTS5 flushes its pending terms to a new segment on each savepoint. With the
+keyword index (`lexical_fts`) and the substring index (`substring_fts`)
+enabled, every claim therefore cut one lexical and one trigram segment, and
+each new segment paid incremental merge work. The statement profile showed
+about 4.5 `substring_fts_data` block writes per claim insert, and `insert`
+grew faster than the claim count.
+
+Staged claims are now buffered and written in one multi-row `INSERT` per
+staging pass. Rows keep their order, their per-row triggers and the same
+upsert. A read or close of an (entity, attribute) pair writes the buffer
+first. Every claim lookup filters on both columns, so each read sees the rows
+it saw before. Closing a retraction still writes in the old order.
+
+`buffered_claims_match_one_statement_per_claim` runs one corpus through the
+old one-statement-per-claim mode and the buffered mode. The corpus covers
+duplicate claims in a batch, several values for one pair, a second source
+re-claiming a present fact, retract-then-assert, a source-scoped retraction,
+a named graph and episodes with entity documents. The test then compares the
+facts table row by row (history included), transactions, the lexical, entity
+document and substring index contents, keyword search hits and SPARQL results,
+including a `CONTAINS` filter. `buffered_claims_cut_claim_statements` fails
+if the buffered mode stops cutting the claim statement count by more than
+half.
+
+Batch-size benchmark, 300,000 facts, `EPISODE_KEYWORD=1 EPISODE_SUBSTRING=1
+EPISODE_VECTOR_CORPUS=1`, release build, medians of 10 warm episodes, same
+host and back-to-back runs:
+
+| Deliveries per episode | `insert` before (ms) | after (ms) | Change | writer before (ms) | writer after (ms) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 8.6 | 2.5 | -70% | 79 | 57 |
+| 2 | 17.7 | 5.0 | -72% | 109 | 76 |
+| 5 | 22.8 | 6.1 | -73% | 187 | 113 |
+| 10 | 59.3 | 16.1 | -73% | 380 | 191 |
+
+The `commit` phase also roughly halves (33 to 22 ms at batch 1, 229 to 117 ms
+at batch 10) because fewer segments reach disk. `EPISODE_KEYWORD=1` enables and
+backfills the keyword index, and `EPISODE_SUBSTRING=1` backfills the
+substring index.
+
+This fixture does not reproduce the deployed magnitude: production measured
+`insert` at about 0.36 s per single delivery, where this fixture's index sizes
+give single-digit milliseconds. Per-segment merge cost grows with the size of
+the FTS indexes. The deployed index configuration and size were not available
+to this probe. Confirm the effect with the deployed phase histogram.

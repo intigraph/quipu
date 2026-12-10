@@ -157,3 +157,33 @@ fn an_empty_store_scores_nothing() {
     let store = Store::open_in_memory().unwrap();
     assert_eq!(cached(&store, &vector(0)).0, Some(Vec::new()));
 }
+
+#[test]
+fn compact_and_legacy_paths_preserve_ranking_and_follow_trigger_updates() {
+    for compact in [false, true] {
+        let (mut store, ids) = store(41);
+        store.ensure_compact_vectors().unwrap();
+        store.search_config_mut().compact_vectors = compact;
+        let query = vector(2);
+        for update in [false, true] {
+            if update {
+                store.close_embedding(ids[0], "2026-02-01").unwrap();
+                store
+                    .embed_entity(ids[3], "new", &vector(4), "2026-03-01")
+                    .unwrap();
+            }
+            store.search_config_mut().shared_vector_copy = true;
+            let copied = store.vector_search(&query, 41, None).unwrap();
+            assert!(cached(&store, &query).0.is_some());
+            store.search_config_mut().shared_vector_copy = false;
+            assert!(cached(&store, &query).0.is_none());
+            let scanned = store.vector_search(&query, 41, None).unwrap();
+            let fingerprint = |rows: Vec<crate::vector::VectorMatch>| {
+                rows.into_iter()
+                    .map(|row| (row.entity_id, row.score.to_bits(), row.text))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(fingerprint(copied), fingerprint(scanned));
+        }
+    }
+}

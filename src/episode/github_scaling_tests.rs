@@ -6,8 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const NS: &str = "https://example.org/";
-const GRAPH: &str = "https://example.org/operational/github";
+pub(super) const NS: &str = "https://example.org/";
+pub(super) const GRAPH: &str = "https://example.org/operational/github";
 const TS: &str = "2026-12-01T00:00:00Z";
 const SHAPES: &str = include_str!("github_shapes_test.ttl");
 
@@ -20,7 +20,7 @@ fn sql_profile(sql: &str, elapsed: Duration) {
     }
 }
 
-fn episode(n: usize) -> serde_json::Value {
+pub(super) fn episode(n: usize) -> serde_json::Value {
     let key = format!("{}{}", delivery_key(n), delivery_key(n + 1));
     let activity = format!("github.activity.{}", delivery_key(n));
     let run = format!("github.WFR_{n}");
@@ -52,7 +52,22 @@ fn delivery_key(n: usize) -> String {
     )
 }
 
-fn reused_subject_episode(n: usize) -> serde_json::Value {
+/// One episode carrying `batch` consecutive deliveries, as a batching
+/// producer submits them: every delivery keeps its own activity and run.
+pub(super) fn batched_episode(first: usize, batch: usize) -> serde_json::Value {
+    let mut payload = episode(first);
+    payload["name"] = json!(format!("github-batch:{first:032x}:{batch}"));
+    for n in first + 1..first + batch {
+        let more = episode(n);
+        for key in ["nodes", "edges"] {
+            let extra = more[key].as_array().unwrap().clone();
+            payload[key].as_array_mut().unwrap().extend(extra);
+        }
+    }
+    payload
+}
+
+pub(super) fn reused_subject_episode(n: usize) -> serde_json::Value {
     let mut payload = episode(n);
     payload["nodes"][1]["name"] = json!("github.WFR_shared");
     payload["nodes"][1]["properties"]["githubNodeId"] = json!("WFR_shared");
@@ -61,7 +76,7 @@ fn reused_subject_episode(n: usize) -> serde_json::Value {
     payload
 }
 
-fn phase_values(client: &str, suffix: &str) -> Vec<f64> {
+pub(super) fn phase_values(client: &str, suffix: &str) -> Vec<f64> {
     let rendered = crate::metrics::metrics().render(0, 0, 0, None);
     crate::episode_profile::Phase::ALL
         .iter()
@@ -78,7 +93,7 @@ fn phase_values(client: &str, suffix: &str) -> Vec<f64> {
         .collect()
 }
 
-fn fixture(size: usize) -> (tempfile::TempDir, Store) {
+pub(super) fn fixture(size: usize) -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().join("synthetic.db").to_str().unwrap()).unwrap();
     store.set_base_ns(NS);
