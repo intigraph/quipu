@@ -13,11 +13,14 @@ are generated from the versioned release records.
 
 - *(shacl)* Honor evidence retention in the subclass-target engine (#1566)([8a9586f](https://github.com/scbrown/quipu/commit/8a9586f96b4c815e5c13e9f4310772ac0449e235))
 
+### Miscellaneous
 
+- Release v0.19.20 (#1586)([662248a](https://github.com/scbrown/quipu/commit/662248a13b4569f6c0a8b769a8258ff73608f5aa))
 
 ### Perf
 
 - *(store)* Write episode fact claims in one multi-row insert per pass (#1569)([0bc85f1](https://github.com/scbrown/quipu/commit/0bc85f150ba8442977167c49eaca43d17a2f2aed))
+- *(sparql)* Decline seeded filters before graph affordability counts (#1552)([64512a9](https://github.com/scbrown/quipu/commit/64512a9bb61e8b90054f9efee703add15e7fec39))
 
 ## [0.19.19] - 2026-12-09
 
