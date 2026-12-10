@@ -7,6 +7,16 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.20] - 2026-12-10
+
+### Fixed
+
+- *(shacl)* Honor evidence retention in the subclass-target engine (#1566)([8a9586f](https://github.com/scbrown/quipu/commit/8a9586f96b4c815e5c13e9f4310772ac0449e235))
+
+### Perf
+
+- *(store)* Write episode fact claims in one multi-row insert per pass (#1569)([0bc85f1](https://github.com/scbrown/quipu/commit/0bc85f150ba8442977167c49eaca43d17a2f2aed))
+
 ## [0.19.19] - 2026-12-09
 
 

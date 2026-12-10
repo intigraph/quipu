@@ -4751,7 +4751,7 @@ dependencies = [
 
 [[package]]
 name = "quipu-ai"
-version = "0.19.19"
+version = "0.19.20"
 dependencies = [
  "arrow-array",
  "arrow-schema",
