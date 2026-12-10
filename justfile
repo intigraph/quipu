@@ -212,11 +212,12 @@ bench name *args:
 
 # Load the fictional demo graph and serve the explorer on localhost:3030.
 # This is the dataset behind the README screenshot — see examples/demo-graph.
-demo name="explorer":
+demo name="explorer" *args="":
     #!/usr/bin/env bash
     set -euo pipefail
     case {{quote(name)}} in
         writer-lock) cargo run --quiet --locked --no-default-features --example writer_lock_demo ;;
+        mini-refresh-cost) MINI_COST_REFRESH=1 MINI_COST_SKIP_READ=1 cargo run --quiet --release --example mini_fork_cost -- {{ args }} ;;
         comment-cohort) cargo run --quiet --locked --example comment_cohort ;;
         scoped-reads) cargo run --quiet --no-default-features --example scoped_reads ;;
         strict-new) cargo run --quiet --locked --no-default-features --example episode_strict_new ;;

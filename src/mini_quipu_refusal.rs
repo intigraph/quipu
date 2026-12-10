@@ -10,6 +10,14 @@ pub use input::InputCause;
 /// Native refusal family. Unclassified diagnostics stay unclassified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
+    /// Home no longer serves the recorded refresh gap.
+    ReforkRequired,
+    /// Local proposals or a held merge prevent refresh.
+    RefreshUnmerged,
+    /// A retained refresh must finish before other writes.
+    RefreshPending,
+    /// The bounded refresh feed exceeds its resource budget.
+    RefreshLimit,
     /// Registration admission.
     Fork(MiniForkRefusal),
     /// Local member or cursor admission.
@@ -58,6 +66,10 @@ impl Refusal {
     /// Stable native reason code. This does not infer a reason from a message.
     pub fn code(self) -> &'static str {
         match self {
+            Self::ReforkRequired => "refork-required",
+            Self::RefreshUnmerged => "unmerged-local-writes",
+            Self::RefreshPending => "refresh-pending",
+            Self::RefreshLimit => "refresh-limit",
             Self::Fork(r) => r.code(),
             Self::Local(r) => r.code(),
             Self::Merge(r) => r.code(),

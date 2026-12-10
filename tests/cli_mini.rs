@@ -17,6 +17,9 @@ const TIME: &str = "2026-01-01T00:00:00Z";
 #[path = "support/mini_main_server.rs"]
 mod mini_main_server;
 
+#[path = "support/mini_cli_refresh.rs"]
+mod refresh;
+
 #[path = "support/mini_cli_budget.rs"]
 mod budget;
 

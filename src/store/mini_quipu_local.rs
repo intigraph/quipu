@@ -148,7 +148,7 @@ pub struct MaterializeSpec {
 
 /// An opened, accepted mini-Quipu file.
 pub struct MiniQuipu {
-    store: Store,
+    pub(super) store: Store,
     entry: MiniForkEntry,
     identity_source: IdentitySource,
 }

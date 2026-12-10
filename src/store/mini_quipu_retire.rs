@@ -217,6 +217,7 @@ pub(super) fn retire_with_open(
     fence: impl FnOnce(&Store, &Retirement) -> Result<()>,
     open: impl FnOnce(&Path, &MiniForkEntry) -> Result<super::local::MiniQuipu>,
 ) -> Result<Retirement> {
+    super::refresh::check(home, req.name)?;
     let entry = super::mini_fork_entry(home, req.name)?
         .ok_or_else(|| refused(RetireRefusal::NotRegistered, "no such registry entry"))?;
     let status: String = home.conn.query_row(

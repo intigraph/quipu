@@ -96,6 +96,36 @@ and mini identity; materialization, base verification and later merge digests
 reuse it. Older entries without this field retain the 10,000 default. The
 standalone local-sync ROOT journal retains its separate default bound.
 
+## Refresh a clean long-lived mini
+
+```sh
+quipu mini refresh --owner local --name working --timestamp 2026-02-01T00:00:00Z
+```
+
+Refresh retains the mini's identity and advances its recorded home cut by
+replaying the home's change feed for writable members. Reference members remain
+read-through. The existing mini feature switch and protected owner configuration
+are required; this command enables no client routing or scheduled refresh.
+
+Merge local proposals first, including held remainders. Refresh refuses them
+with `unmerged-local-writes` (exit 41). A changed home log epoch, unavailable
+feed gap or unreplayable record requires a new fork: `refork-required` (exit 45).
+A changed shape pin also requires a new fork. Each refresh admits at most
+262,144 feed records and a conservative 64 MiB encoded bound; larger gaps refuse
+with `refresh-limit` (exit 46), without applying a partial refresh.
+
+The result's `refresh` object records an intent id, `from`, `through`, and
+`rows_applied`. Rows, local cut and clean-head marker commit atomically. A
+persistent local fence prevents proposals during reconciliation, and the home
+registry blocks competing merges and retirement while its intent is pending.
+A crash can leave the old cut or the complete new cut, with reconciliation still
+pending. Retry `refresh` with the same owner, name and file: it uses the retained
+home intent, verifies the local state, finishes the home baseline and releases
+the fence. Do not remove protocol tables or force writes past the fence. An
+interrupted operation can report `UNKNOWN`; inspect and retry before assuming
+that it wrote nothing. The retained intent is integrity evidence under the
+existing owner authority, not a new authentication capability.
+
 ## Declaration verification
 
 `quipu mini merge` verifies the complete declaration set before planning or

@@ -259,6 +259,23 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
         out["outcome"] = json!("OK");
         return Ok(0);
     }
+    if a.verb == "refresh" {
+        drop(read);
+        let mut home = Home::open(c, catalog.clone(), true)?;
+        let at = a.get("--timestamp").ok_or_else(Failure::argv)?;
+        let receipt = match &mut home {
+            Home::Legacy(store) => {
+                mini_fork::refresh::refresh_on_legacy(&catalog, store, &path, &a.name, at)
+            }
+            Home::Routed(owner) => owner.refresh_mini_quipu(&path, &a.name, at),
+        }
+        .map_err(Failure::native)?;
+        out["refresh"] = json!(receipt);
+        observe(&home, c, a, Some(&path), out)
+            .map_err(|_| Failure::new(75, "refresh-readback-unknown"))?;
+        out["outcome"] = json!("OK");
+        return Ok(0);
+    }
     observe(&read, c, a, Some(&path), out)?;
     if a.verb == "status" {
         out["outcome"] = json!("OK");

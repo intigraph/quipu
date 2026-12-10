@@ -61,6 +61,13 @@ impl MiniQuipu {
     /// The local transaction that holds the cut: the last materializing
     /// transaction. Local positions before it have no meaning on a mini.
     pub fn cut_position(&self) -> Result<i64> {
+        if super::super::has_table(&self.store, "mini_refresh_heads")? {
+            return Ok(self.store.conn.query_row(
+                "SELECT head FROM mini_refresh_heads WHERE id=1",
+                [],
+                |r| r.get(0),
+            )?);
+        }
         let source = format!("mini-quipu:{}", self.entry.name);
         let position: Option<i64> = self.store.conn.query_row(
             "SELECT max(id) FROM transactions WHERE source = ?1",
