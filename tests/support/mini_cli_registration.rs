@@ -1,6 +1,61 @@
 use super::*;
 
 #[test]
+fn malformed_owner_does_not_poison_other_owner_operations() {
+    for bad in [
+        json!({"graph":"urn:broken"}),
+        json!(null),
+        json!(["not-an-owner"]),
+        json!({"unexpected-field":true}),
+    ] {
+        mixed_owner_map(bad);
+    }
+}
+
+fn mixed_owner_map(bad: Value) {
+    let f = Fixture::new("urn:fixture:project");
+    let path = f.root.path().join("owners.json");
+    let mut owners: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    owners["owners"]["broken"] = bad;
+    private_json(&path, &owners);
+    f.create("register");
+    let (exit, listing) = f.call(&["list"]);
+    assert_eq!(exit, 0, "{listing}");
+    let (exit, status) = f.call(&["status"]);
+    assert_eq!(exit, 0, "{status}");
+    f.write();
+    let (exit, merged) = f.call(&["merge", "--timestamp", TIME]);
+    assert_eq!(exit, 0, "{merged}");
+
+    let before = f.snapshot();
+    let result = Command::new(env!("CARGO_BIN_EXE_quipu"))
+        .args(["mini", "list", "--owner", "broken"])
+        .env("QUIPU_MINI_OWNERS", &path)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(64));
+    let error: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "invalid-owner-configuration");
+    assert_eq!(error["error"]["owner"], "broken");
+    assert_eq!(f.snapshot(), before);
+}
+
+#[test]
+fn invalid_owner_map_envelope_still_refuses_all_owners_without_writes() {
+    for value in [
+        json!({"version":2,"owners":{}}),
+        json!({"version":1,"owners":[]}),
+        json!({"version":1,"owners":{},"unknown":true}),
+    ] {
+        let f = Fixture::new("urn:fixture:project");
+        private_json(&f.root.path().join("owners.json"), &value);
+        let error = f.refuses(&["list"], 64);
+        assert_eq!(error["error"]["code"], "invalid-owner-configuration");
+        assert_eq!(error["error"]["owner"], "local");
+    }
+}
+
+#[test]
 fn register_adopted_store_and_name_invalid_input_branches() {
     let f = Fixture::new("urn:fixture:project");
     let (exit, descriptor) = f.call_named(

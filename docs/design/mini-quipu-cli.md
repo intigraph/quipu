@@ -426,7 +426,15 @@ described above (Q3/Q4); cross-owner references still refuse before creation
 
 The local owner process sets `QUIPU_MINI_OWNERS` to an existing protected JSON
 file. Version 1 has `version: 1` and an `owners` object keyed by opaque owner
-handles. Each entry requires:
+handles.
+
+The file envelope (JSON syntax, version, and owners object) is checked as a
+whole. Entry fields and owner configuration are checked only for the selected
+`--owner` key. A malformed entry does not block another owner's registration,
+listing, or lifecycle operations. A configuration refusal includes the selected
+key in `error.owner`; it never exposes configured filesystem paths.
+
+Each entry requires:
 
 - `kind`: `legacy` or `enrolled`, explicitly; there is no fallback.
 - `catalog_file`: absolute path to the existing graph-set catalog.

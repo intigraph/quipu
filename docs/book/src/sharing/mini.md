@@ -4,6 +4,10 @@
 
 `quipu mini list --owner local` discovers registrations without a local mini
 filename or journal. The protected owner map still selects the home owner.
+Owner entries are validated independently: a malformed entry refuses only when
+its key is selected with `--owner`, and `error.owner` names that key. Other
+owners continue to list and operate normally. Invalid JSON, an unsupported map
+version, or an invalid file envelope still refuses the map as a whole.
 The `listing` object uses `quipu-mini-list/v1` and binds `owner` (store lineage)
 and `log_epoch`. It includes every registration, including retired ones, ordered
 by name. Each row contains `entry` (name, mini file identity, base cut and graph

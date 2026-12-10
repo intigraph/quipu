@@ -20,6 +20,7 @@ struct Failure {
     unknown: bool,
     /// Wrapped native cause of a cleanup-unknown outcome, path-redacted.
     cause: Option<Value>,
+    owner: Option<String>,
 }
 
 impl Failure {
@@ -30,6 +31,7 @@ impl Failure {
             detail: code,
             unknown: exit == 75,
             cause: None,
+            owner: None,
         }
     }
     fn argv() -> Self {
@@ -48,6 +50,9 @@ impl Failure {
         if let Some(cause) = &self.cause {
             error["cause"] = cause.clone();
         }
+        if let Some(owner) = &self.owner {
+            error["owner"] = json!(owner);
+        }
         error
     }
 }
@@ -62,7 +67,10 @@ fn execute(argv: &[String]) -> (Value, i32) {
     let parsed = args::Args::parse(argv);
     let mut output = json::empty(argv);
     let result = parsed.and_then(|a| {
-        let configuration = config::Configuration::load(&a.owner)?;
+        let configuration = config::Configuration::load(&a.owner).map_err(|mut failure| {
+            failure.owner = Some(a.owner.clone());
+            failure
+        })?;
         native::execute(&a, &configuration, &mut output)
     });
     match result {

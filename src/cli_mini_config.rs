@@ -18,7 +18,7 @@ use std::{
 #[serde(deny_unknown_fields)]
 struct File {
     version: u32,
-    owners: BTreeMap<String, Configuration>,
+    owners: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -81,10 +81,11 @@ impl Configuration {
         if file.version != 1 {
             return Err(Failure::configuration());
         }
-        let selected = file
+        let value = file
             .owners
             .remove(owner)
             .ok_or_else(Failure::configuration)?;
+        let selected: Self = serde_json::from_value(value).map_err(|_| Failure::configuration())?;
         selected.validate()?;
         Ok(selected)
     }
