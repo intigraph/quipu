@@ -25,6 +25,7 @@ impl Args {
                 "--base-row-budget",
             ],
             "status" => &[],
+            "refresh" => &[],
             "list" => &[],
             "recover" => &["--lease-seconds"],
             "hold" => &["--lease-token"],

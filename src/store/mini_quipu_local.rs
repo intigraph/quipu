@@ -40,6 +40,9 @@ pub(crate) mod trim;
 #[path = "mini_quipu_writable.rs"]
 pub(crate) mod writable;
 
+#[path = "mini_quipu_refresh.rs"]
+pub mod refresh;
+
 const PINNED_SHAPES: &str = "mini-quipu-pinned-home-shapes";
 const IDENTITY: &str = "CREATE TABLE IF NOT EXISTS mini_quipu_identity (
     id       INTEGER PRIMARY KEY CHECK (id = 1),

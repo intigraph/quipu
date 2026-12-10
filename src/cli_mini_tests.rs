@@ -9,6 +9,7 @@ fn argv(s: &str) -> Vec<String> {
 fn recovery_arguments_require_exact_owner_scope_and_finite_lease() {
     for command in [
         "list --owner local",
+        "refresh --owner local --name seat",
         "recover --owner local --name seat --lease-seconds 1",
         "hold --owner local --name seat --lease-token opaque",
     ] {
@@ -153,6 +154,9 @@ fn typed_reasons_do_not_parse_arbitrary_diagnostics() {
         (Refusal::ConfinedPath, 64),
         (Refusal::ReadThroughAtHome, 64),
         (Refusal::CleanupUnknown, 75),
+        (Refusal::ReforkRequired, 45),
+        (Refusal::RefreshUnmerged, 41),
+        (Refusal::RefreshPending, 75),
     ];
     for (reason, exit) in cases {
         let error = quipu::Error::MiniQuipuRefused {

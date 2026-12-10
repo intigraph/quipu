@@ -92,6 +92,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("events", "Read store event records such as refusals"),
     ("fork", "Create, list, diff, drop or promote named forks of ROOT"),
     ("mini", "Owner-bound local mini lifecycle with one JSON result; no database override"),
+    ("mini refresh", "Refresh a clean mini from its home feed; resume an interrupted refresh"),
     ("mini list", "List owner-bound registrations with lifecycle and coverage evidence"),
     ("mini recover", "Acquire an exclusive expiring recovery lease on a registration"),
     ("mini hold", "Record a recovery hold receipt and release the lease"),

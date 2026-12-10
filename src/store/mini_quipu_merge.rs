@@ -225,7 +225,7 @@ use writeback::gate;
 
 /// Step 4: every writable member is still on the recorded home owner and
 /// generation (X4).
-fn x4(catalog: &GraphSetCatalog, entry: &MiniForkEntry) -> Result<()> {
+pub(super) fn x4(catalog: &GraphSetCatalog, entry: &MiniForkEntry) -> Result<()> {
     let selected: Vec<&str> = entry.writable.iter().map(String::as_str).collect();
     let groups = catalog.plan_read(&selected).map_err(|_| {
         refused(

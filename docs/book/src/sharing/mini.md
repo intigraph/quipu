@@ -96,6 +96,38 @@ and mini identity; materialization, base verification and later merge digests
 reuse it. Older entries without this field retain the 10,000 default. The
 standalone local-sync ROOT journal retains its separate default bound.
 
+## Refresh a clean mini
+
+Close the local writer, then bring the existing file forward without copying
+another fork:
+
+```sh
+quipu mini refresh --owner local --name working
+```
+
+The command uses the same protected owner map and opt-in mini switch as
+materialization. It reads the home's existing change feed from the recorded cut
+through one home revision, applying only writable-member records. Reference
+members retain their read-through routes and hold no local rows. The JSON
+`refresh` receipt reports `rows_applied`, the old and new local heads, and the
+before/after home cuts. With no home changes, refresh is a no-op.
+
+Pending local transactions or held merge slots refuse with
+`unmerged-local-changes` (exit **41**); merge them first. A changed home log epoch,
+an unavailable cut, or a feed that cannot reproduce the home state refuses with
+typed `refork-required` (exit **45**). Preserve any local work and create a fresh
+fork. History removal, including freeze and thaw, changes the feed epoch; refresh
+never assumes an empty page means missing history is safe to skip.
+
+Local rows and the new cut commit in one SQLite transaction. A durable local
+receipt fences writes, merge and proposal admission until home commits the same
+receipt and merge baseline. If interrupted, keep the mini frozen and rerun the
+same command. Retry verifies home history or home's durable acknowledgement;
+local identity alone never authorizes a baseline advance. A failed replay leaves
+the old rows and cut; a committed replay leaves the new rows and cut, even if
+home reconciliation still needs retry. `refresh-pending` reports exit **75**.
+Refreshed home changes become the baseline for subsequent local work and merge.
+
 ## Declaration verification
 
 `quipu mini merge` verifies the complete declaration set before planning or

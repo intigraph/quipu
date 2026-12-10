@@ -28,6 +28,7 @@ pub(super) fn open_theirs_with(
     after_pin: impl FnOnce(),
 ) -> Result<Store> {
     let mini = super::super::local::read::open(path, entry, cold)?;
+    super::super::local::refresh::check_local(&mini)?;
     // Pin verification, planning and carriage must read one SQLite snapshot.
     mini.conn.execute_batch("BEGIN DEFERRED")?;
     // Admission checks the live registry, including removals and rows whose
