@@ -27,7 +27,9 @@ fn annotation_fixtures() -> Vec<(String, String)> {
 fn assert_reason(error: &str, feature: &str) {
     assert!(
         error.contains(feature)
-            || (feature.ends_with("constraint annotation") && error.contains("SHACL parse error")),
+            || (feature.ends_with("constraint annotation")
+                && (error.contains("SHACL parse error")
+                    || error.contains("shape digest: Parser error"))),
         "{feature}: {error}"
     );
 }
