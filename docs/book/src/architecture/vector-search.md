@@ -181,6 +181,26 @@ without the mirror against 0.22 s to 0.26 s with it.
    While the triggers exist they keep the mirror correct for every writer,
    older binaries included, so step 2 can wait.
 
+## Shared current-vector copy
+
+`search.shared_vector_copy = true` (the default) keeps current vectors in
+process memory for full-store scoring. It sits on top of the compact mirror:
+when that mirror is enabled, initial loading reads its blobs joined to the
+authoritative `vectors` identities. Every search verifies
+`(rowid, entity_id, valid_from)` through `idx_vectors_current`; closed and
+appended rows refresh in place. Reused rowids rebuild the copy. Mirror triggers
+remain installed and maintain the SQLite fallback. Both paths retain their
+respective tie ordering. Temporal searches continue reading SQLite.
+
+The copy holds about 730 MB of vector data for 477k rows at 384 dimensions,
+plus identities, norms and bookkeeping, per database per process. Scoring also
+needs transient space. Account for this in each read worker's memory budget.
+
+To roll back, set `[quipu.search] shared_vector_copy = false` and restart to
+release the copy. Current searches then scan SQLite, using the compact mirror
+when enabled. A normal revert of the shared-copy change also leaves the mirror
+and its triggers intact.
+
 ## Temporal Vector Search
 
 Pass `valid_at` to search embeddings as they existed at a past point in time:
