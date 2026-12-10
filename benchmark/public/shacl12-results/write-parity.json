@@ -21,12 +21,8 @@
     "core/misc/deactivated-002",
     "core/misc/deactivated-004",
     "core/misc/message-001",
-    "core/misc/message-002",
-    "core/misc/message-003",
     "core/misc/severity-001",
     "core/misc/severity-002",
-    "core/misc/severity-003",
-    "core/misc/severity-006",
     "core/node/and-001",
     "core/node/and-002",
     "core/node/class-001",
@@ -62,7 +58,6 @@
     "core/node/pattern-002",
     "core/node/qualified-001",
     "core/node/subsetOf-001",
-    "core/node/uniqueValuesFor-004",
     "core/node/xone-001",
     "core/node/xone-002",
     "core/node/xone-duplicate",
@@ -82,7 +77,6 @@
     "core/path/path-zeroOrOne-001",
     "core/property/and-001",
     "core/property/class-001",
-    "core/property/class-002",
     "core/property/closed-001",
     "core/property/datatype-001",
     "core/property/datatype-002",
@@ -129,7 +123,6 @@
     "core/property/uniqueLang-001",
     "core/property/uniqueLang-002",
     "core/property/uniqueLang-003",
-    "core/property/values-001",
     "core/targets/multipleTargets-001",
     "core/targets/targetClass-001",
     "core/targets/targetClass-002",
@@ -149,7 +142,6 @@
     "node-expr/constraints/nodeByExpression-003",
     "node-expr/constraints/nodeByExpression-004",
     "node-expr/constraints/nodeByExpression-005",
-    "sparql/property/property-sparqlExpr-001",
     "sparql/scope-interactions/complex-sequence-inverse-path/complex-sequence-inverse-path"
   ],
   "differences": [
@@ -787,5 +779,39 @@
     "node-expr/constraints/nodeByExpression-003": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph.",
     "node-expr/constraints/nodeByExpression-004": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph.",
     "node-expr/constraints/nodeByExpression-005": "Incremental node-expression constraints are explicitly refused with CannotVerify because their data/shape dependencies lack a sound context plan. Submit the complete document to a fresh graph."
+  },
+  "admission_changes": {
+    "core/misc/message-002": {
+      "feature": "sh:message constraint annotation",
+      "reason": "Constraint-triple messages require annotation semantics; ordinary shape messages remain admitted."
+    },
+    "core/misc/message-003": {
+      "feature": "sh:message constraint annotation",
+      "reason": "Multiple constraint-triple messages require annotation semantics; ordinary shape messages remain admitted."
+    },
+    "core/misc/severity-003": {
+      "feature": "sh:severity constraint annotation",
+      "reason": "Constraint-triple severity requires annotation semantics; ordinary shape severity remains admitted."
+    },
+    "core/misc/severity-006": {
+      "feature": "sh:severity constraint annotation",
+      "reason": "Constraint-triple severity overrides require annotation semantics; ordinary shape severity remains admitted."
+    },
+    "core/node/uniqueValuesFor-004": {
+      "feature": "sh:uniqueValuesFor",
+      "reason": "The engine does not implement uniqueness across the selected property values; the previous matching boolean did not establish support."
+    },
+    "core/property/class-002": {
+      "feature": "sh:class list parameter",
+      "reason": "List-valued class parameters require union semantics that the engine does not implement; scalar class parameters remain admitted."
+    },
+    "core/property/values-001": {
+      "feature": "sh:values",
+      "reason": "Computed property values are not implemented; the previous matching boolean did not establish computation support."
+    },
+    "sparql/property/property-sparqlExpr-001": {
+      "feature": "sh:sparqlExpr",
+      "reason": "SPARQL expression evaluation is not implemented; the previous matching boolean did not establish expression support."
+    }
   }
 }
