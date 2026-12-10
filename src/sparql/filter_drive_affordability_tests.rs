@@ -266,3 +266,87 @@ fn viable_filter_keeps_the_read_model_guard() {
         "a viable driver must still check model affordability"
     );
 }
+
+#[test]
+fn correlated_filter_declines_before_counting_the_graph() {
+    // Fresh connections: neither the model nor a previous count can hide the work.
+    let store = fixture();
+    store.enable_statement_profile();
+    let text = format!(
+        r#"
+        PREFIX schema: <https://schema.org/> PREFIX t: <urn:test:>
+        SELECT ?id WHERE {{ GRAPH <{GRAPH}> {{
+          ?item t:status "open" .
+          ?item a schema:Action ; schema:identifier ?id .
+          FILTER NOT EXISTS {{ ?item t:issueType "ops" }}
+          FILTER NOT EXISTS {{ ?item t:issueType "ask" }}
+          FILTER NOT EXISTS {{ ?item t:blockedOn ?blocker .
+            ?blocker t:status ?bs . ?item a schema:Action .
+            FILTER(?bs != "closed" && ?bs != "tombstone") }}
+        }} }} LIMIT 10000"#
+    );
+    let span = crate::statement_profile::Span::arm();
+    assert_eq!(
+        ids(&store, &text),
+        ["closed", "foreign", "missing", "plain", "tombstone", "two"]
+    );
+    let profile = span.finish().unwrap();
+    let counts: u64 = profile
+        .by_sql
+        .iter()
+        .filter(|(sql, _)| {
+            sql.starts_with("SELECT COUNT(*) FROM facts WHERE op = 1 AND valid_to IS NULL AND g =")
+        })
+        .map(|(_, (count, _))| count)
+        .sum();
+    println!("global affordability COUNTs: {counts}");
+    assert!(
+        counts <= 1,
+        "correlated FILTER counted a whole graph {counts} times"
+    );
+}
+
+#[test]
+fn resident_model_declines_before_the_seeded_probe() {
+    use spargebra::algebra::GraphPattern;
+    fn filtered(pattern: &GraphPattern) -> (&spargebra::algebra::Expression, &GraphPattern) {
+        match pattern {
+            GraphPattern::Project { inner, .. } => filtered(inner),
+            GraphPattern::Filter { expr, inner } => (expr, inner),
+            other => panic!("expected filtered BGP, got {other:?}"),
+        }
+    }
+    let store = fixture();
+    let graph = store.lookup(GRAPH).unwrap().unwrap();
+    drop(store.read_model_for(graph).unwrap());
+    let parsed = crate::sparql::sparql_parser()
+        .parse_query(
+            "SELECT ?bs WHERE { ?outer <urn:test:blockedOn> ?item .
+         ?item <urn:test:status> ?bs . FILTER(?bs = \"open\") }",
+        )
+        .unwrap();
+    let spargebra::Query::Select { pattern, .. } = parsed else {
+        panic!("select")
+    };
+    let (expr, inner) = filtered(&pattern);
+    let ctx = crate::sparql::TemporalContext {
+        graph: crate::sparql::GraphScope::Named(vec![graph]),
+        ..Default::default()
+    };
+    let seed = crate::sparql::Bindings::from_iter([(
+        "outer".into(),
+        Value::Ref(store.lookup("urn:item:active").unwrap().unwrap()),
+    )]);
+    store.enable_statement_profile();
+    let span = crate::statement_profile::Span::arm();
+    assert!(
+        super::try_eval(&store, expr, inner, &ctx, &seed)
+            .unwrap()
+            .is_none()
+    );
+    let totals = span.finish().unwrap();
+    assert_eq!(
+        totals.statements, 0,
+        "resident path must not probe or count"
+    );
+}
