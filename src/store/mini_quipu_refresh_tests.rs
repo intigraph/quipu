@@ -118,10 +118,24 @@ fn refresh_matches_fresh_fork_and_preserves_read_through_references() {
         "SELECT ?s ?p ?o WHERE { ?s ?p ?o } ORDER BY ?s ?p ?o",
         "SELECT ?s ?p ?o FROM <urn:legacy-notes> WHERE { ?s ?p ?o } ORDER BY ?s ?p ?o",
     ] {
-        assert_eq!(
-            crate::sparql::query(mini.store(), query).unwrap(),
-            crate::sparql::query(fresh.store(), query).unwrap()
-        );
+        let resolved = |store: &Store| {
+            let result = crate::sparql::query(store, query).unwrap();
+            result
+                .rows()
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|(key, value)| {
+                            (
+                                key.clone(),
+                                crate::rdf::value_to_term(store, value).unwrap().to_string(),
+                            )
+                        })
+                        .collect::<std::collections::BTreeMap<_, _>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(resolved(mini.store()), resolved(fresh.store()));
     }
     drop(mini);
     // A second refresh with no home transactions is a stable no-op.
