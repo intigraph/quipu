@@ -95,7 +95,7 @@ impl Snapshot {
             if self.rows.is_empty() {
                 self.dims = blob.len() / 4;
             }
-            if blob.is_empty() || blob.len() % 4 != 0 || blob.len() / 4 != self.dims {
+            if blob.is_empty() || !blob.len().is_multiple_of(4) || blob.len() / 4 != self.dims {
                 self.usable = false;
                 self.data = Vec::new();
                 self.norms = Vec::new();
