@@ -12,6 +12,44 @@ use crate::{
 
 const AT: &str = "2026-02-01T00:00:00Z";
 
+#[test]
+fn refresh_clean_mini_with_pinned_shapes() {
+    let dir = private_dir();
+    let mut h = home();
+    let shapes = "@prefix sh: <http://www.w3.org/ns/shacl#> . <urn:shape> a sh:NodeShape; sh:targetSubjectsOf <urn:value>.";
+    h.legacy
+        .ownership_operation(|s| s.load_shapes("pinned", shapes, FROM))
+        .unwrap();
+    let path = dir.path().join("mini.db");
+    let mini = materialize_on_legacy(&h.catalog, &mut h.legacy, &spec("a"), &path).unwrap();
+    assert_eq!(
+        mini.store().latest_tx_id().unwrap(),
+        mini.cut_position().unwrap()
+    );
+    assert!(
+        mini.store()
+            .conn
+            .prepare("SELECT 1 FROM transactions WHERE source IS NULL OR source != ?1")
+            .unwrap()
+            .exists(["mini-quipu:a"])
+            .unwrap()
+    );
+    drop(mini);
+    change(&mut h, "new");
+    refresh_on_legacy(&h.catalog, &mut h.legacy, &path, "a", AT).unwrap();
+    let mut mini = MiniQuipu::open_recorded(&path).unwrap();
+    assert_eq!(snapshot(mini.store()), snapshot(&h.legacy));
+    let local = datum(mini.store(), "local", Op::Assert);
+    mini.transact(LEG, &[local], AT, None).unwrap();
+    drop(mini);
+    assert_eq!(
+        refresh_on_legacy(&h.catalog, &mut h.legacy, &path, "a", AT)
+            .unwrap_err()
+            .mini_quipu_refusal(),
+        Some(Refusal::RefreshUnmerged)
+    );
+}
+
 #[cfg(feature = "shacl")]
 #[test]
 fn refresh_refuses_held_then_removes_a_value_rejected_by_merge_decision() {

@@ -53,11 +53,7 @@ pub(super) fn prepare(home: &Store, mini: &MiniQuipu, _timestamp: &str) -> Resul
     let clean = match entry.merged_head {
         Some(merged) => head == merged,
         None if refreshed_head.is_some() => refreshed_head == Some(head),
-        None => !mini
-            .store()
-            .conn
-            .prepare("SELECT 1 FROM transactions WHERE source IS NULL OR source != ?1")?
-            .exists([format!("mini-quipu:{}", entry.name)])?,
+        None => head == mini.cut_position()?,
     };
     let expected = entry
         .last_merge
