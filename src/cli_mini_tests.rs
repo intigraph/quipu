@@ -251,3 +251,21 @@ fn cleanup_unknown_reports_the_wrapped_cause_with_paths_redacted() {
     assert!(plain.error().get("cause").is_none());
     assert_eq!(wire::redact(&"a".repeat(600)).chars().count(), 513);
 }
+
+#[test]
+fn refresh_requires_a_timestamp_and_preserves_typed_refusals() {
+    assert!(
+        args::Args::parse(&argv(
+            "refresh --owner local --name seat --timestamp 2026-01-01T00:00:00Z"
+        ))
+        .is_ok()
+    );
+    assert!(args::Args::parse(&argv("refresh --owner local --name seat")).is_err());
+    let e = quipu::Error::MiniQuipuRefused {
+        reason: quipu::mini_quipu_refusal::Refusal::ReforkRequired,
+        message: "gap".into(),
+    };
+    let f = Failure::native(e);
+    assert_eq!(f.exit, 45);
+    assert_eq!(f.code, "refork-required");
+}

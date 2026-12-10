@@ -25,6 +25,7 @@ impl Args {
                 "--base-row-budget",
             ],
             "status" => &[],
+            "refresh" => &["--timestamp"],
             "list" => &[],
             "recover" => &["--lease-seconds"],
             "hold" => &["--lease-token"],
@@ -80,7 +81,16 @@ impl Args {
         {
             return Err(Failure::argv());
         }
-        if ["register", "materialize", "plan", "merge", "retire"].contains(&verb.as_str()) {
+        if [
+            "register",
+            "materialize",
+            "plan",
+            "merge",
+            "retire",
+            "refresh",
+        ]
+        .contains(&verb.as_str())
+        {
             let timestamp = required("--timestamp")?;
             if !valid_timestamp(&timestamp) {
                 return Err(Failure::argv());
