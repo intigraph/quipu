@@ -490,13 +490,20 @@ def is_legacy_entity(name):
         re.match(rf"{re.escape(FORMER_NAME_LEGACY)}((code|doc|chunk)/|repo_)", name))
 
 
+def is_public_entity_name(name):
+    """Admit renamed entities and the native Camayoc jobs profile only."""
+    return former_name(name) is not None or re.fullmatch(
+        rf"{re.escape(PUBLIC_ENTITY)}camayoc/id/jobs/[a-z][a-z0-9-]*", name
+    ) is not None
+
+
 def verify_public_names(export):
     """Entities publish under their public names only, with no aliases.
 
     No owl:sameAs is published at all: former internal names stay internal
     (aegis-1o7r). No internal (legacy namespace) name appears anywhere except
     as an rdf:type object (classes, never entities), and a name under the
-    public entity prefix that the release query cannot produce refuses.
+    public entity prefix outside the named release profiles refuses.
     Returns the number of distinct public entity subjects.
     """
     subjects = set()
@@ -514,9 +521,9 @@ def verify_public_names(export):
             # map must never ship as a subject or a non-class object.
             if name.startswith(FORMER_NAME_LEGACY):
                 raise ValueError(f"internal name published unrenamed: <{name}>")
-            if re.match(rf"{re.escape(PUBLIC_ENTITY)}[^/]+/id/", name) and former_name(name) is None:
+            if re.match(rf"{re.escape(PUBLIC_ENTITY)}[^/]+/id/", name) and not is_public_entity_name(name):
                 raise ValueError(f"not a public entity name: <{name}>")
-        if subject[0] == "iri" and former_name(subject[1]) is not None:
+        if subject[0] == "iri" and is_public_entity_name(subject[1]):
             subjects.add(subject[1])
     return len(subjects)
 
