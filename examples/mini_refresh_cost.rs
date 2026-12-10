@@ -56,21 +56,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .chain(references.iter().cloned())
             .collect(),
     )?;
-    let query = format!("SELECT DISTINCT ?s FROM <{graph}> WHERE {{ ?s ?p ?o }} LIMIT 200");
-    let subjects = quipu::sparql::query(&home, &query)?
-        .rows()
-        .iter()
-        .map(|row| match row.get("s") {
-            Some(Value::Ref(id)) => Ok(*id),
-            _ => Err("expected an IRI subject"),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    if subjects.len() != 200 {
-        return Err("benchmark needs at least 200 writable subjects".into());
-    }
     let g = home
         .committed_graph_id(graph)?
         .ok_or("missing writable graph")?;
+    let sample = rusqlite::Connection::open_with_flags(
+        home_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    let subjects = sample
+        .prepare(
+            "SELECT DISTINCT e FROM facts INDEXED BY idx_current_g \
+        WHERE g=?1 AND op=1 AND valid_to IS NULL LIMIT 200",
+        )?
+        .query_map([g], |row| row.get::<_, i64>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(sample);
+    if subjects.len() != 200 {
+        return Err("benchmark needs at least 200 writable subjects".into());
+    }
     let attribute = home.intern("urn:mini-refresh-benchmark:revision")?;
     let datum = |entity, value, op| Datum {
         entity,

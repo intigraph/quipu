@@ -168,6 +168,7 @@ fn refresh(
     if status != "open" || entry.base.store_id != home.store_id()? {
         return Err(Refusal::WrongOwner.error("refresh requires the open home registration"));
     }
+    apply::serve(home, &entry, entry.base.local_tx)?;
     let inspected = read::open_strict(path, || {})?;
     let recorded = descriptor(&inspected)?;
     if inspected.store_id()? != entry.store_id || inspected.log_epoch()? != entry.log_epoch {

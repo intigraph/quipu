@@ -258,6 +258,15 @@ fn interrupted_refresh_is_atomic_fenced_and_reconciles_idempotently() {
             Some(Refusal::RefreshPending)
         );
         drop(local);
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        let refused = raw
+            .execute(
+                "INSERT INTO transactions(timestamp) VALUES ('2026-04-01T00:00:00Z')",
+                [],
+            )
+            .unwrap_err();
+        assert!(refused.to_string().contains("refresh-pending"));
+        drop(raw);
         assert!(
             merge::merge_cold_on_legacy(&h.catalog, &mut h.legacy, &path, &merge_req()).is_err()
         );
@@ -283,6 +292,64 @@ fn interrupted_refresh_is_atomic_fenced_and_reconciles_idempotently() {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].value, Value::Str("new".into()));
     }
+}
+
+#[test]
+fn an_incomplete_feed_rolls_back_rows_and_cut_without_partial_refresh() {
+    let dir = private_dir();
+    let mut h = home();
+    let path = dir.path().join("mini.db");
+    let mini = materialize_on_legacy(&h.catalog, &mut h.legacy, &spec("worker"), &path).unwrap();
+    let old = entry(&h.legacy);
+    let rows = crate::applier::live_digest(mini.store());
+    drop(mini);
+    write(&mut h.legacy, LEG, "noted", Op::Retract);
+    write(&mut h.legacy, LEG, "replacement", Op::Assert);
+    // Even unsupported removal without rotating the epoch cannot report a
+    // successful refresh when the served effects do not reproduce home.
+    h.legacy
+        .ownership_operation(|s| {
+            s.conn.execute("DELETE FROM facts WHERE op=0", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let err = refresh_on_legacy(&h.catalog, &mut h.legacy, &path, "worker").unwrap_err();
+    assert_eq!(err.mini_quipu_refusal(), Some(Refusal::ReforkRequired));
+    let local = read::open_strict(&path, || {}).unwrap();
+    assert_eq!(descriptor(&local).unwrap(), old);
+    assert_eq!(crate::applier::live_digest(&local), rows);
+    assert_eq!(entry(&h.legacy), old);
+}
+
+#[test]
+fn history_removal_after_home_acknowledgement_keeps_the_mini_frozen() {
+    let dir = private_dir();
+    let mut h = home();
+    let path = dir.path().join("mini.db");
+    drop(materialize_on_legacy(&h.catalog, &mut h.legacy, &spec("worker"), &path).unwrap());
+    write(&mut h.legacy, LEG, "next", Op::Assert);
+    h.legacy
+        .ownership_operation(|s| {
+            refresh(s, &h.catalog, &path, "worker", |phase| {
+                if phase == "home-committed" {
+                    Err(Error::Store("injected acknowledgement loss".into()))
+                } else {
+                    Ok(())
+                }
+            })
+        })
+        .unwrap_err();
+    h.legacy
+        .ownership_operation(|s| s.mint_log_epoch("fixture compaction"))
+        .unwrap();
+    assert_eq!(
+        refresh_on_legacy(&h.catalog, &mut h.legacy, &path, "worker")
+            .unwrap_err()
+            .mini_quipu_refusal(),
+        Some(Refusal::ReforkRequired)
+    );
+    let local = read::open_strict(&path, || {}).unwrap();
+    assert!(pending(&local).unwrap().is_some());
 }
 
 #[test]

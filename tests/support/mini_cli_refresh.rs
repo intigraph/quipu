@@ -56,7 +56,7 @@ fn refresh_refusals_have_typed_codes_and_do_not_mutate_the_file() {
 
     let clean = Fixture::new("urn:mini-data");
     clean.create("register");
-    let mut home = Store::open(clean.root.path().join("home.db").to_str().unwrap()).unwrap();
+    let home = Store::open(clean.root.path().join("home.db").to_str().unwrap()).unwrap();
     home.mint_log_epoch("fixture history removal").unwrap();
     drop(home);
     // The protected owner binding also checks epochs. Keep that independently
