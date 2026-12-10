@@ -1,6 +1,6 @@
 //! Explicit offline baseline/candidate/control probe; never opens a live store.
-//! An optional QUIPU_VECTOR_BENCH_DB must name a private restored, migrated copy.
-//! Without it, QUIPU_VECTOR_BENCH_ROWS selects a synthetic fixture (default 20k).
+//! An optional `QUIPU_VECTOR_BENCH_DB` must name a private restored, migrated copy.
+//! Without it, `QUIPU_VECTOR_BENCH_ROWS` selects a synthetic fixture (default 20k).
 use std::time::Instant;
 
 use crate::Store;
@@ -50,8 +50,7 @@ fn baseline_candidate_control() {
     } else {
         let rows = std::env::var("QUIPU_VECTOR_BENCH_ROWS")
             .ok()
-            .map(|n| n.parse::<usize>().unwrap())
-            .unwrap_or(20_000);
+            .map_or(20_000, |n| n.parse::<usize>().unwrap());
         assert!((1..=500_000).contains(&rows));
         println!("fixture=synthetic");
         let store = Store::open_in_memory().unwrap();
