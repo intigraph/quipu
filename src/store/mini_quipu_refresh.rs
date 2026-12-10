@@ -85,7 +85,8 @@ fn refresh(
     timestamp: &str,
     mut fault: impl FnMut(&str) -> Result<()>,
 ) -> Result<RefreshReceipt> {
-    home.ownership_operation(|home| {
+    let mut retained = false;
+    let result = home.ownership_operation(|home| {
         home.ensure_ownership_writable()?;
         let home_tx = Transaction::new_unchecked(&home.conn, TransactionBehavior::Immediate)?;
         let entry = super::mini_fork_entry(home, name)?
@@ -101,11 +102,13 @@ fn refresh(
         let mut mini = MiniQuipu::open(path, &entry)?;
         let pending = state::load(home, name)?;
         let local = state::marker(mini.store())?;
+        retained = local.is_some();
         // An applied local marker may outlive the home commit. Only the
         // matching home intent, never the local entry, authorizes recovery.
         if let Some((intent, complete)) = pending
             && (!complete || local.as_deref() == Some(intent.receipt.id.as_str()))
         {
+            retained = true;
             state::validate_intent(home, &entry, &intent, complete)?;
             home_tx.commit()?;
             if !complete {
@@ -126,6 +129,7 @@ fn refresh(
         let intent = replay::prepare(home, &mini, timestamp)?;
         state::fence(mini.store(), &intent.receipt.id)?;
         local_tx.commit()?;
+        retained = true;
         fault("after-local-fence")?;
         state::retain(home, &intent)?;
         home_tx.commit()?;
@@ -136,7 +140,15 @@ fn refresh(
         fault("after-home-commit")?;
         state::thaw(mini.store(), &intent.receipt.id)?;
         Ok(intent.receipt)
-    })
+    });
+    match result {
+        Err(cause) if retained => Err(Error::MiniQuipuRollbackUnknown {
+            stage: "refresh-reconcile",
+            message: format!("{cause}; refresh may retain a fenced intent; retry refresh"),
+            cause: Box::new(cause),
+        }),
+        other => other,
+    }
 }
 
 #[cfg(test)]
