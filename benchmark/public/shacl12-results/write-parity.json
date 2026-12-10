@@ -787,7 +787,7 @@
     },
     "core/misc/message-003": {
       "feature": "sh:message constraint annotation",
-      "reason": "Multiple constraint-triple messages require annotation semantics; ordinary shape messages remain admitted."
+      "reason": "Constraint-triple message precedence over an ordinary shape message requires annotation semantics; ordinary shape messages remain admitted."
     },
     "core/misc/severity-003": {
       "feature": "sh:severity constraint annotation",
