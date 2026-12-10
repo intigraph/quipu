@@ -9,8 +9,6 @@
 //! name and times what it can observe from outside: the home active-state read
 //! of every member, the whole materialization, and a second verification read
 //! of the writable members on the new file. Prints one JSON line per run.
-//! `MINI_COST_REFRESH=1` seeds 200 fictional item statuses before each fork,
-//! edits each once afterwards and reports refresh wall time and equivalence.
 //! `MINI_COST_SKIP_READ=1` skips the separate home read, which would otherwise
 //! warm the page cache for the fork; `MINI_COST_KEEP=1` keeps each mini file.
 
@@ -23,9 +21,6 @@ use quipu::store::graph_owner::mini_fork::{
     member_journal_with_budget,
 };
 use std::time::Instant;
-
-#[path = "mini_fork_cost/refresh.rs"]
-mod refresh;
 
 const BUDGET: usize = 12_000_000;
 
@@ -73,16 +68,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let catalog = GraphSetCatalog::new(1, &legacy_id, vec![], budget, 4096)?
         .with_legacy_graphs(pin, legacy_graphs)?;
     for run in 0..runs.parse::<usize>()? {
-        let refresh_graph = members
-            .iter()
-            .find(|m| m.role == MemberRole::Writable)
-            .ok_or("no writable member")?
-            .iri
-            .clone();
-        let measure_refresh = std::env::var_os("MINI_COST_REFRESH").is_some();
-        if measure_refresh {
-            refresh::seed(&mut home, &refresh_graph)?;
-        }
         let cut = home.latest_tx_id()?;
         let started = Instant::now();
         let mut active_rows = 0;
@@ -105,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let name = format!("cost-{}-{run}", std::process::id());
         let path = std::path::Path::new(out_dir).join(format!("{name}.db"));
         let spec = MaterializeSpec {
-            name: name.clone(),
+            name,
             members: members.clone(),
             created_at: "2026-12-08T00:00:00Z".into(),
             base_row_budget: BUDGET,
@@ -124,9 +109,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         base_digest(&journals)?;
         let verify = started.elapsed().as_secs_f64();
         drop(mini);
-        if measure_refresh {
-            refresh::measure(&mut home, &catalog, &path, &name, &refresh_graph)?;
-        }
         let mini_bytes = std::fs::metadata(&path)?.len();
         println!(
             "{{\"run\":{run},\"fork_s\":{fork:.2},\"home_active_read_s\":{home_read:.2},\

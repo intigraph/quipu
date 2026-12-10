@@ -142,3 +142,7 @@ fn refresh(
 #[cfg(test)]
 #[path = "mini_quipu_refresh_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mini_quipu_refresh_cost_tests.rs"]
+mod cost_tests;
