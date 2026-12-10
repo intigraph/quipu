@@ -56,7 +56,10 @@ fn feature_matrix_external_corpus_preserves_exact_bytes() {
     )
     .unwrap();
     assert_eq!(
-        Store::open(receiver).unwrap().list_shapes().unwrap(),
+        Store::open(receiver.to_str().unwrap())
+            .unwrap()
+            .list_shapes()
+            .unwrap(),
         loaded
     );
     println!("{} sets loaded with exact original bytes", entries.len());

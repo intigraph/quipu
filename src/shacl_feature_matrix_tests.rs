@@ -346,7 +346,7 @@ fn feature_matrix_unpack_checks_list_heads_in_receiver_shapes() {
             "2026-12-01T00:00:00Z",
         )
         .unwrap();
-        let mut dest = Store::open(&receiver).unwrap();
+        let mut dest = Store::open(receiver.to_str().unwrap()).unwrap();
         dest.load_shapes("local", local, "2026-12-01T00:00:00Z")
             .unwrap();
         let before = dest.list_shapes().unwrap();
@@ -361,7 +361,7 @@ fn feature_matrix_unpack_checks_list_heads_in_receiver_shapes() {
         .unwrap_err()
         .to_string();
         assert!(error.contains("sh:class list parameter"), "{error}");
-        let dest = Store::open(receiver).unwrap();
+        let dest = Store::open(receiver.to_str().unwrap()).unwrap();
         assert_eq!(dest.list_shapes().unwrap(), before);
         assert_eq!(dest.latest_tx_id().unwrap(), head);
         assert!(dest.lookup("urn:example:graph").unwrap().is_none());
