@@ -108,7 +108,9 @@ read-through. The existing mini feature switch and protected owner configuration
 are required; this command enables no client routing or scheduled refresh.
 
 Merge local proposals first, including held remainders. Refresh refuses them
-with `unmerged-local-writes` (exit 41). A changed home log epoch, unavailable
+with `unmerged-local-writes` (exit 41). Shapes pinned during materialization
+are part of the clean cut and do not count as local proposals.
+A changed home log epoch, unavailable
 feed gap or unreplayable record requires a new fork: `refork-required` (exit 45).
 A changed shape pin also requires a new fork. Each refresh admits at most
 262,144 feed records and a conservative 64 MiB encoded bound; larger gaps refuse
