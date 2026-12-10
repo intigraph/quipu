@@ -201,6 +201,10 @@ fn refresh(
     }
     let local = mini.store();
     crate::mini_declaration_binding::verify(&local.conn)?;
+    let shapes = local.get_combined_shapes()?.unwrap_or_default();
+    if crate::client_changeset::digest(shapes.as_bytes()) != entry.shapes_hash {
+        return Err(Refusal::ShapePinDrift.error("mini shapes differ from their home pin"));
+    }
     let mut receipt = match resume {
         Some(receipt) => receipt,
         None => {

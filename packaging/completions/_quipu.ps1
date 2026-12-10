@@ -1631,6 +1631,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('register', 'register', [CompletionResultType]::ParameterValue, 'Materialize a fresh mini and emit its descriptor')
             [CompletionResult]::new('materialize', 'materialize', [CompletionResultType]::ParameterValue, 'Materialize a fresh mini and emit its descriptor')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Read a mini head, registry and retirement without modifying it')
+            [CompletionResult]::new('refresh', 'refresh', [CompletionResultType]::ParameterValue, 'Refresh a clean mini from its home feed; resume an interrupted refresh')
             [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List owner-bound registrations with lifecycle and coverage evidence')
             [CompletionResult]::new('recover', 'recover', [CompletionResultType]::ParameterValue, 'Acquire an exclusive expiring recovery lease on a registration')
             [CompletionResult]::new('hold', 'hold', [CompletionResultType]::ParameterValue, 'Record a recovery hold receipt and release the lease')
@@ -1665,6 +1666,14 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             break
         }
         'quipu;mini;status' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'quipu;mini;refresh' {
             [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
             [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
             [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')

@@ -1453,6 +1453,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand register 'Materialize a fresh mini and emit its descriptor'
             cand materialize 'Materialize a fresh mini and emit its descriptor'
             cand status 'Read a mini head, registry and retirement without modifying it'
+            cand refresh 'Refresh a clean mini from its home feed; resume an interrupted refresh'
             cand list 'List owner-bound registrations with lifecycle and coverage evidence'
             cand recover 'Acquire an exclusive expiring recovery lease on a registration'
             cand hold 'Record a recovery hold receipt and release the lease'
@@ -1484,6 +1485,13 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --help 'Print help'
         }
         &'quipu;mini;status'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;mini;refresh'= {
             cand --owner 'Required opaque key in the protected local owner map'
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
