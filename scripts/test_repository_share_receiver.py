@@ -57,6 +57,44 @@ class InternalNameTest(unittest.TestCase):
         # aegis-1o7r: a public subject needs no former-name link any more.
         self.check(*self.positive(), f"<{self.W}doc/unlinked.md> <{self.A}filePath> \"unlinked.md\" .")
 
+    def test_camayoc_jobs_public_names_pass_as_subjects_and_objects(self):
+        base = "https://w3id.org/intigraph/camayoc/id/jobs/"
+        for name in ("capabilities", "verdict"):
+            with self.subTest(name=name):
+                self.check(f'<{base}{name}> <{self.A}label> "profile" .')
+                self.check(*self.positive(),
+                           f'<{self.W}doc/README.md> <{self.A}mentions> <{base}{name}> .')
+
+    def test_jobs_neighbours_variants_internal_names_and_aliases_refuse(self):
+        root = "https://w3id.org/intigraph/"
+        good = root + "camayoc/id/jobs/capabilities"
+        for bad in (
+            root + "camayoc/id/jobsx/capabilities",
+            root + "camayoc/id/other/capabilities",
+            root + "quipu/id/jobs/capabilities",
+            root + "camayoc/id/jobs/",
+            good + "/", good + "/nested", good + "?v=1", good + "#part",
+            root + "camayoc/id/jobs/%63apabilities",
+            root + "camayoc/id/jobs/capabilities%2F",
+            root + "camayoc/id/jobs/../capabilities",
+            self.A + "jobs/capabilities",
+        ):
+            for line in (f'<{bad}> <{self.A}label> "profile" .',
+                         f'<{good}> <{self.A}mentions> <{bad}> .'):
+                with self.subTest(line=line), self.assertRaises(RuntimeError):
+                    self.check(*self.positive(), line)
+        for target in (self.A + "jobs/capabilities", good, "https://example.org/alias"):
+            with self.subTest(target=target), self.assertRaisesRegex(RuntimeError, "alias"):
+                self.check(f'<{good}> {self.SAME} <{target}> .')
+
+    def test_existing_public_families_still_pass(self):
+        root = "https://w3id.org/intigraph/"
+        for name in ("quipu/id/code/src%2Flib.rs", "bobbin/id/doc/README.md#intro",
+                     "tambo/id/chunk/README.md#C1", "camayoc/id/repo",
+                     "quipu/id/idea/vision"):
+            with self.subTest(name=name):
+                self.check(f'<{root}{name}> <{self.A}label> "entity" .')
+
     def test_internal_names_and_aliases_refuse(self):
         for bad in (
             [f"<{self.A}doc/quipu/README.md> {self.TYPE} <{self.A}Document> ."],

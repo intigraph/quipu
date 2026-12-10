@@ -307,6 +307,14 @@ project site:
 | Chunk pointer | `…/<repository>/id/chunk/<path>#<chunk>` |
 | The repository itself | `…/<repository>/id/repo` |
 | Quipu contributor idea | `…/quipu/id/idea/<name>` |
+| Camayoc jobs profile | `…/camayoc/id/jobs/<name>` |
+
+Camayoc jobs names use a single lowercase ASCII token matching
+`[a-z][a-z0-9-]*` (for example, `capabilities` and `verdict`). The receiver
+admits this exact repository and family without a former internal name.
+Empty names, nested paths, trailing slashes, percent-encoded names, query
+strings and fragments are refused for this profile. Other `/id/` families
+and the prohibition on internal names and aliases retain their existing rules.
 
 The producer's store keeps its internal names; the release query renames
 subjects and entity-valued objects as it exports. Former names are not
