@@ -19,8 +19,7 @@ fn refresh_advances_a_clean_file_and_the_subsequent_merge_baseline() {
             valid_to: None,
             op: Op::Assert,
         };
-        home.ownership_operation(|s| s.transact_to_graph(&[row], TIME, None, None, g))
-            .unwrap();
+        home.transact_to_graph(&[row], TIME, None, None, g).unwrap();
         let cut = home.latest_tx_id().unwrap();
         drop(home);
         let (exit, refreshed) = f.call(&["refresh"]);
@@ -58,8 +57,7 @@ fn refresh_refusals_have_typed_codes_and_do_not_mutate_the_file() {
     let clean = Fixture::new("urn:mini-data");
     clean.create("register");
     let mut home = Store::open(clean.root.path().join("home.db").to_str().unwrap()).unwrap();
-    home.ownership_operation(|s| s.mint_log_epoch("fixture history removal"))
-        .unwrap();
+    home.mint_log_epoch("fixture history removal").unwrap();
     drop(home);
     // The protected owner binding also checks epochs. Keep that independently
     // trusted binding current so this probe reaches the recorded-cut check.

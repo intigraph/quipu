@@ -81,9 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         op,
     };
     for entity in &subjects {
-        home.ownership_operation(|s| {
-            s.transact_to_graph(&[datum(*entity, 0, Op::Assert)], AT, None, None, g)
-        })?;
+        home.transact_to_graph(&[datum(*entity, 0, Op::Assert)], AT, None, None, g)?;
     }
     let spec = MaterializeSpec {
         name: "refresh-cost".into(),
@@ -105,18 +103,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let fork_s = started.elapsed().as_secs_f64();
     drop(mini);
     for entity in &subjects {
-        home.ownership_operation(|s| {
-            s.transact_to_graph(
-                &[
-                    datum(*entity, 0, Op::Retract),
-                    datum(*entity, 1, Op::Assert),
-                ],
-                "2026-02-01T00:00:00Z",
-                None,
-                None,
-                g,
-            )
-        })?;
+        home.transact_to_graph(
+            &[
+                datum(*entity, 0, Op::Retract),
+                datum(*entity, 1, Op::Assert),
+            ],
+            "2026-02-01T00:00:00Z",
+            None,
+            None,
+            g,
+        )?;
     }
     let started = Instant::now();
     let receipt = refresh_on_legacy(&catalog, &mut home, &path, &spec.name)?;
