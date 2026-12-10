@@ -20,6 +20,14 @@ fn refresh_clean_mini_with_pinned_shapes() {
     h.legacy
         .ownership_operation(|s| s.load_shapes("pinned", shapes, FROM))
         .unwrap();
+    h.legacy
+        .ownership_operation(|s| s.load_shapes("removed", shapes, FROM))
+        .unwrap();
+    assert!(
+        h.legacy
+            .ownership_operation(|s| s.remove_shapes("removed"))
+            .unwrap()
+    );
     let path = dir.path().join("mini.db");
     let mini = materialize_on_legacy(&h.catalog, &mut h.legacy, &spec("a"), &path).unwrap();
     assert_eq!(
@@ -47,6 +55,29 @@ fn refresh_clean_mini_with_pinned_shapes() {
             .unwrap_err()
             .mini_quipu_refusal(),
         Some(Refusal::RefreshUnmerged)
+    );
+}
+
+#[test]
+fn refresh_refuses_a_shape_removed_after_the_cut() {
+    let dir = private_dir();
+    let mut h = home();
+    let shapes = "@prefix sh: <http://www.w3.org/ns/shacl#> . <urn:shape> a sh:NodeShape; sh:targetSubjectsOf <urn:value>.";
+    h.legacy
+        .ownership_operation(|s| s.load_shapes("pinned", shapes, FROM))
+        .unwrap();
+    let path = dir.path().join("mini.db");
+    drop(materialize_on_legacy(&h.catalog, &mut h.legacy, &spec("a"), &path).unwrap());
+    assert!(
+        h.legacy
+            .ownership_operation(|s| s.remove_shapes("pinned"))
+            .unwrap()
+    );
+    assert_eq!(
+        refresh_on_legacy(&h.catalog, &mut h.legacy, &path, "a", AT)
+            .unwrap_err()
+            .mini_quipu_refusal(),
+        Some(Refusal::ShapePinDrift)
     );
 }
 

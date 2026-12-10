@@ -13,7 +13,7 @@ use crate::{
 };
 use std::time::Instant;
 
-fn burst(home: &mut Store, graph: &str, edit: bool) -> Result<()> {
+fn burst(home: &mut Store, graph: &str, namespace: &str, edit: bool) -> Result<()> {
     let g = if graph == ROOT_GRAPH_IRI {
         0
     } else {
@@ -22,7 +22,7 @@ fn burst(home: &mut Store, graph: &str, edit: bool) -> Result<()> {
     };
     let a = home.intern("urn:refresh-cost:status")?;
     for i in 0..200 {
-        let entity = home.intern(&format!("urn:refresh-cost:item:{i}"))?;
+        let entity = home.intern(&format!("urn:refresh-cost:{namespace}:item:{i}"))?;
         let row = |text: &str, op| Datum {
             entity,
             attribute: a,
@@ -97,10 +97,11 @@ fn refresh_production_copy_cost() {
         },
     )
     .unwrap();
-    burst(&mut home, &graph, false).unwrap();
+    let name = dir.path().file_name().unwrap().to_str().unwrap().to_owned();
+    burst(&mut home, &graph, &name, false).unwrap();
     let mini_path = dir.path().join("mini.db");
     let spec = MaterializeSpec {
-        name: format!("refresh-cost-{}", std::process::id()),
+        name: name.clone(),
         members: vec![MiniForkMember {
             iri: graph.clone(),
             role: MemberRole::Writable,
@@ -112,7 +113,7 @@ fn refresh_production_copy_cost() {
     let mini = materialize_on_legacy(&catalog, &mut home, &spec, &mini_path).unwrap();
     let fork_s = start.elapsed().as_secs_f64();
     drop(mini);
-    burst(&mut home, &graph, true).unwrap();
+    burst(&mut home, &graph, &name, true).unwrap();
     let start = Instant::now();
     let receipt = refresh_on_legacy(
         &catalog,

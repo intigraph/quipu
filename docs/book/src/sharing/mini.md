@@ -110,6 +110,8 @@ are required; this command enables no client routing or scheduled refresh.
 Merge local proposals first, including held remainders. Refresh refuses them
 with `unmerged-local-writes` (exit 41). Shapes pinned during materialization
 are part of the clean cut and do not count as local proposals.
+Current cuts pin only active home shapes; a shape removed after the cut
+requires a new fork.
 A changed home log epoch, unavailable
 feed gap or unreplayable record requires a new fork: `refork-required` (exit 45).
 A changed shape pin also requires a new fork. Each refresh admits at most
