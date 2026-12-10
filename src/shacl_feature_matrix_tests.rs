@@ -8,6 +8,30 @@ fn document(body: &str) -> String {
     format!("{PREFIX}\nex:S a sh:NodeShape; sh:targetNode ex:n .\n{body}")
 }
 
+fn annotation_fixtures() -> Vec<(String, String)> {
+    [
+        ("severity", "sh:Warning"),
+        ("message", "\"advisory\""),
+        ("deactivated", "true"),
+    ]
+    .into_iter()
+    .map(|(term, value)| {
+        (
+            format!("sh:{term} constraint annotation"),
+            document(&format!("<<( ex:S sh:minCount 1 )>> sh:{term} {value} .")),
+        )
+    })
+    .collect()
+}
+
+fn assert_reason(error: &str, feature: &str) {
+    assert!(
+        error.contains(feature)
+            || (feature.ends_with("constraint annotation") && error.contains("SHACL parse error")),
+        "{feature}: {error}"
+    );
+}
+
 fn fixtures() -> Vec<(String, String)> {
     let mut fixtures = Vec::new();
     for (term, value) in [
@@ -173,7 +197,7 @@ fn feature_matrix_registry_replacement_and_request_are_atomic() {
         .unwrap();
     let before = store.list_shapes().unwrap();
     let head = store.latest_tx_id().unwrap();
-    for (feature, turtle) in fixtures() {
+    for (feature, turtle) in fixtures().into_iter().chain(annotation_fixtures()) {
         let request_error = Validator::from_turtle(&turtle)
             .err()
             .expect(&feature)
@@ -183,8 +207,8 @@ fn feature_matrix_registry_replacement_and_request_are_atomic() {
                 .load_shapes(name, &turtle, "2026-12-02T00:00:00Z")
                 .unwrap_err()
                 .to_string();
-            assert!(error.contains(&feature), "{error}");
-            assert!(request_error.contains(&feature), "{request_error}");
+            assert_reason(&error, &feature);
+            assert_reason(&request_error, &feature);
             assert_eq!(error.contains(REFUSAL), request_error.contains(REFUSAL));
             assert_eq!(store.list_shapes().unwrap(), before);
             assert_eq!(store.latest_tx_id().unwrap(), head);
@@ -228,7 +252,7 @@ fn feature_matrix_unpack_preflights_all_sets_before_any_receiver_change() {
     let head = dest.latest_tx_id().unwrap();
     let before = dest.list_shapes().unwrap();
     drop(dest);
-    for (feature, turtle) in fixtures() {
+    for (feature, turtle) in fixtures().into_iter().chain(annotation_fixtures()) {
         // Model a valid historical artifact whose unsupported definitions
         // predate the current producer admission gate.
         let conn = rusqlite::Connection::open(artifact).unwrap();
@@ -250,7 +274,93 @@ fn feature_matrix_unpack_preflights_all_sets_before_any_receiver_change() {
         let error = pack::unpack(artifact, receiver, None, "2026-12-02T00:00:00Z")
             .unwrap_err()
             .to_string();
-        assert!(error.contains(&feature), "{error}");
+        assert_reason(&error, &feature);
+        let dest = Store::open(receiver).unwrap();
+        assert_eq!(dest.list_shapes().unwrap(), before);
+        assert_eq!(dest.latest_tx_id().unwrap(), head);
+        assert!(dest.lookup("urn:example:graph").unwrap().is_none());
+    }
+}
+
+#[test]
+fn feature_matrix_full_iris_nested_and_unreachable_terms() {
+    for body in [
+        "ex:S <http://www.w3.org/ns/shacl#singleLine> true .",
+        "ex:S a <http://www.w3.org/ns/shacl#ShapeClass> .",
+        "ex:Untargeted sh:singleLine true .",
+        "ex:S sh:property [ sh:path ex:p; sh:singleLine true ] .",
+        "ex:S sh:or ( [ sh:singleLine true ] ) .",
+    ] {
+        assert!(find_unsupported(&document(body)).unwrap().is_some());
+    }
+}
+
+#[test]
+fn feature_matrix_registry_cannot_split_list_parameters_across_sets() {
+    use crate::Store;
+    let parameter = document("ex:S sh:class ex:List .");
+    let list = document("ex:List rdf:first ex:C; rdf:rest rdf:nil .");
+    for (first, second) in [(&parameter, &list), (&list, &parameter)] {
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .load_shapes("first", first, "2026-12-01T00:00:00Z")
+            .unwrap();
+        let head = store.latest_tx_id().unwrap();
+        let before = store.list_shapes().unwrap();
+        let error = store
+            .load_shapes("second", second, "2026-12-02T00:00:00Z")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("sh:class list parameter"), "{error}");
+        assert_eq!(store.latest_tx_id().unwrap(), head);
+        assert_eq!(store.list_shapes().unwrap(), before);
+    }
+}
+
+#[test]
+fn feature_matrix_unpack_checks_list_heads_in_receiver_shapes() {
+    use crate::{
+        Store,
+        pack::{self, PackOptions},
+    };
+    let parameter = document("ex:S sh:class ex:List .");
+    let list = document("ex:List rdf:first ex:C; rdf:rest rdf:nil .");
+    for (local, incoming) in [(&parameter, &list), (&list, &parameter)] {
+        let dir = tempfile::tempdir().unwrap();
+        let artifact = dir.path().join("source.db");
+        let receiver = dir.path().join("receiver.db");
+        let mut source = Store::open_in_memory().unwrap();
+        crate::share_scrub::seed_test_catalogue(&mut source);
+        source.overlay_create("urn:example:graph", 0).unwrap();
+        source
+            .load_shapes("incoming", incoming, "2026-12-01T00:00:00Z")
+            .unwrap();
+        pack::pack(
+            &source,
+            "urn:example:graph",
+            artifact.to_str().unwrap(),
+            &PackOptions {
+                shapes: vec!["incoming".into()],
+                ..Default::default()
+            },
+            "2026-12-01T00:00:00Z",
+        )
+        .unwrap();
+        let mut dest = Store::open(&receiver).unwrap();
+        dest.load_shapes("local", local, "2026-12-01T00:00:00Z")
+            .unwrap();
+        let before = dest.list_shapes().unwrap();
+        let head = dest.latest_tx_id().unwrap();
+        drop(dest);
+        let error = pack::unpack(
+            artifact.to_str().unwrap(),
+            receiver.to_str().unwrap(),
+            None,
+            "2026-12-02T00:00:00Z",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("sh:class list parameter"), "{error}");
         let dest = Store::open(receiver).unwrap();
         assert_eq!(dest.list_shapes().unwrap(), before);
         assert_eq!(dest.latest_tx_id().unwrap(), head);

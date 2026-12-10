@@ -163,7 +163,7 @@ impl Store {
                     crate::shacl_cycles::refuse_cyclic_shapes(&candidate)?;
                     // The incoming set must be enforceable before closing a
                     // pinned version, for atomic and enclosed loads alike.
-                    crate::shacl_unsupported::refuse_unsupported_shapes(turtle)?;
+                    crate::shacl_unsupported::refuse_unsupported_shapes(&candidate)?;
                     // Preserve the current write planner's refusal before
                     // either load path changes registry or mapping state.
                     #[cfg(feature = "shacl")]
