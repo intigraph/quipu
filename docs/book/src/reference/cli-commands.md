@@ -2126,7 +2126,7 @@ qp fork <tx>
 
 Owner-bound local mini lifecycle with one JSON result; no database override.
 
-Subcommands: `mini register`, `mini materialize`, `mini status`, `mini list`, `mini recover`, `mini hold`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`.
+Subcommands: `mini register`, `mini materialize`, `mini status`, `mini refresh`, `mini list`, `mini recover`, `mini hold`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`.
 
 ### `qp mini register`
 
@@ -2178,6 +2178,20 @@ Read a mini head, registry and retirement without modifying it.
 
 ```text
 qp mini status
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+### `qp mini refresh`
+
+Refresh a clean mini from its home feed; resume an interrupted refresh.
+
+```text
+qp mini refresh
 ```
 
 - `--owner <VALUE>`: Required opaque key in the protected local owner map.

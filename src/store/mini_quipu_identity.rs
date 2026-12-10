@@ -13,6 +13,7 @@ pub enum IdentitySource {
 }
 
 pub(super) fn check(store: &Store, entry: &MiniForkEntry) -> Result<()> {
+    super::refresh::check_local(store)?;
     let own = store.store_id()?;
     let recorded: Option<String> = if super::super::has_table(store, "mini_quipu_identity")? {
         store

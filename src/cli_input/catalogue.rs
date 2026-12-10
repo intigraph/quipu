@@ -209,6 +209,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("mini register", "", 0, 0, "owner name mini writable reference timestamp base-row-budget", ""),
     spec!("mini materialize", "", 0, 0, "owner name mini writable reference timestamp base-row-budget", ""),
     spec!("mini status", "", 0, 0, "owner name mini", ""),
+    spec!("mini refresh", "", 0, 0, "owner name mini", ""),
     spec!("mini list", "", 0, 0, "owner", ""),
     spec!("mini recover", "", 0, 0, "owner name lease-seconds", ""),
     spec!("mini hold", "", 0, 0, "owner name lease-token", ""),

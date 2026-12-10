@@ -26,6 +26,9 @@ mod recovery;
 #[path = "support/mini_cli_shape_drift.rs"]
 mod shape_drift;
 
+#[path = "support/mini_cli_refresh.rs"]
+mod refresh;
+
 #[test]
 fn merge_refuses_changed_declarations_without_home_or_receipt_effect() {
     for graph in [quipu::schema::ROOT_GRAPH_IRI, "urn:mini-data"] {

@@ -481,6 +481,9 @@ _qp() {
             qp__subcmd__mini,recover)
                 cmd="qp__subcmd__mini__subcmd__recover"
                 ;;
+            qp__subcmd__mini,refresh)
+                cmd="qp__subcmd__mini__subcmd__refresh"
+                ;;
             qp__subcmd__mini,register)
                 cmd="qp__subcmd__mini__subcmd__register"
                 ;;
@@ -3418,7 +3421,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__mini)
-            opts="-h --help register materialize status list recover hold plan merge receipt retire"
+            opts="-h --help register materialize status refresh list recover hold plan merge receipt retire"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3643,6 +3646,32 @@ _qp() {
                     return 0
                     ;;
                 --lease-seconds)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        qp__subcmd__mini__subcmd__refresh)
+            opts="-h --owner --name --mini --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --owner)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --name)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --mini)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

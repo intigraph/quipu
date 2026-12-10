@@ -52,6 +52,12 @@ pub enum Refusal {
     RecoveryFenced,
     /// Recovery lease admission or completion refused.
     RecoveryLease,
+    /// The home feed no longer serves the mini's cut.
+    ReforkRequired,
+    /// Local transactions or unresolved merge slots must be merged first.
+    RefreshUnmerged,
+    /// A durable refresh must be reconciled before using the mini.
+    RefreshPending,
 }
 
 impl Refusal {
@@ -77,6 +83,9 @@ impl Refusal {
             Self::CleanupUnknown => "cleanup-unknown",
             Self::RecoveryFenced => "recovery-fenced",
             Self::RecoveryLease => "recovery-lease-refused",
+            Self::ReforkRequired => "refork-required",
+            Self::RefreshUnmerged => "unmerged-local-changes",
+            Self::RefreshPending => "refresh-pending",
         }
     }
 

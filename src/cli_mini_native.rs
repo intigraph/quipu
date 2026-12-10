@@ -146,6 +146,30 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
     if ["register", "materialize"].contains(&a.verb.as_str()) {
         return create(a, c, &catalog, out);
     }
+    if a.verb == "refresh" {
+        let mut home = Home::open(c, catalog.clone(), true)?;
+        let receipt = match &mut home {
+            Home::Legacy(store) => {
+                local::refresh::refresh_on_legacy(&catalog, store, &path, &a.name)
+            }
+            Home::Routed(owner) => owner.refresh_mini_quipu(&path, &a.name),
+        }
+        .map_err(|error| {
+            let mut failure = Failure::native(error);
+            if Store::open_cold_read_only(&path)
+                .and_then(|store| local::refresh::check_local(&store))
+                .is_err()
+            {
+                failure.unknown = true;
+            }
+            failure
+        })?;
+        out["refresh"] = json!(receipt);
+        observe(&home, c, a, Some(&path), out)
+            .map_err(|_| Failure::new(75, "refresh-readback-unknown"))?;
+        out["outcome"] = json!("OK");
+        return Ok(0);
+    }
     let read = Home::open(c, catalog.clone(), false)?;
     if a.verb == "list" {
         let pin = route(&catalog, &c.graph)?;

@@ -2152,6 +2152,15 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(refresh)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (list)
 _arguments "${_arguments_options[@]}" : \
 '*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
@@ -3157,6 +3166,7 @@ _quipu__subcmd__mini_commands() {
 'register:Materialize a fresh mini and emit its descriptor' \
 'materialize:Materialize a fresh mini and emit its descriptor' \
 'status:Read a mini head, registry and retirement without modifying it' \
+'refresh:Refresh a clean mini from its home feed; resume an interrupted refresh' \
 'list:List owner-bound registrations with lifecycle and coverage evidence' \
 'recover:Acquire an exclusive expiring recovery lease on a registration' \
 'hold:Record a recovery hold receipt and release the lease' \
@@ -3201,6 +3211,11 @@ _quipu__subcmd__mini__subcmd__receipt_commands() {
 _quipu__subcmd__mini__subcmd__recover_commands() {
     local commands; commands=()
     _describe -t commands 'quipu mini recover commands' commands "$@"
+}
+(( $+functions[_quipu__subcmd__mini__subcmd__refresh_commands] )) ||
+_quipu__subcmd__mini__subcmd__refresh_commands() {
+    local commands; commands=()
+    _describe -t commands 'quipu mini refresh commands' commands "$@"
 }
 (( $+functions[_quipu__subcmd__mini__subcmd__register_commands] )) ||
 _quipu__subcmd__mini__subcmd__register_commands() {
