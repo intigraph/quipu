@@ -95,7 +95,8 @@ class HoldDequeue(unittest.TestCase):
             calls.touch()
             env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOLD_FIXTURE": str(fixture),
                    "HOLD_CALLS": str(calls), "REPO": "o/r", "PR_NUMBER": "7",
-                   "HOLD_LABEL": declared["HOLD_LABEL"], "TOKEN_SOURCE": "GITHUB_TOKEN"}
+                   "HOLD_LABEL": declared["HOLD_LABEL"], "TOKEN_SOURCE": "GITHUB_TOKEN",
+                   "IS_FORK": str(extra.get("fork", False)).lower()}
             result = subprocess.run(["bash", "-c", script], env=env,
                                     capture_output=True, text=True, check=False)
             log = [json.loads(line) for line in calls.read_text().splitlines()]
@@ -111,7 +112,7 @@ class HoldDequeue(unittest.TestCase):
 
     def test_declares_trigger_token_and_label_filter(self):
         workflow = load()
-        self.assertEqual(workflow["on"], {"pull_request_target": {"types": ["labeled"]}})
+        self.assertEqual(workflow["on"], {"pull_request": {"types": ["labeled"]}})
         self.assertEqual(workflow["permissions"], {})
         job = workflow["jobs"]["hold-dequeue"]
         self.assertEqual(job["if"], "github.event.label.name == 'hold'")
@@ -119,9 +120,17 @@ class HoldDequeue(unittest.TestCase):
         # No PR code is ever checked out or run under the write token.
         self.assertEqual([s for s in job["steps"] if "uses" in s], [])
         env = step_script()[1]
+        self.assertEqual(env["IS_FORK"],
+                         "${{ github.event.pull_request.head.repo.full_name != github.repository }}")
         self.assertEqual(env["HOLD_LABEL"], "hold")
         self.assertEqual(env["GH_TOKEN"], "${{ secrets.HOLD_DEQUEUE_TOKEN || github.token }}")
         self.assertIn("HOLD_DEQUEUE_TOKEN", env["TOKEN_SOURCE"])
+
+    def test_fork_pr_skips_before_any_api_call(self):
+        result, log = self.run_step(state=pr_state(queued=True, armed=True), fork=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Skipping fork PR", result.stdout)
+        self.assertEqual(log, [])
 
     def test_queued_pr_is_dequeued_and_told_why(self):
         result, log = self.run_step(state=pr_state(queued=True, armed=False))
