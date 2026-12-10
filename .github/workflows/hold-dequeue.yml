@@ -30,7 +30,8 @@ jobs:
       contents: write
       pull-requests: write
     concurrency:
-      group: hold-dequeue-${{ github.event.pull_request.number }}
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-hold-dequeue-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
       cancel-in-progress: false
     steps:
       - name: Dequeue and disarm a held PR
