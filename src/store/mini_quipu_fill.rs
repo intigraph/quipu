@@ -172,11 +172,7 @@ pub(super) fn fill(
 ) -> Result<()> {
     let cut = entry.base.local_tx;
     let budget = entry.base_row_budget;
-    let as_of = crate::store::AsOf {
-        tx: Some(cut),
-        valid_at: None,
-    };
-    if let Some(shapes) = home.get_combined_shapes_as_of(&as_of)? {
+    if let Some(shapes) = super::super::base::shapes_at_cut(home, cut)? {
         dest.load_shapes(PINNED_SHAPES, &shapes, &entry.created_at)?;
     }
     if super::super::base::shapes_hash(dest, dest.latest_tx_id()?)? != entry.shapes_hash {

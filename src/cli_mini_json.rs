@@ -41,7 +41,7 @@ pub(super) fn empty(argv: &[String]) -> Value {
         return v;
     }
     json!({"schema":"quipu-mini-result/v1", "verb":argv.first().filter(|s|
-        ["status","plan","merge","receipt","retire","list","recover","hold"].contains(&s.as_str())),
+        ["status","plan","merge","receipt","retire","list","recover","hold","refresh"].contains(&s.as_str())),
         "outcome":"UNKNOWN", "fork_name":name("--name"), "owner":name("--owner"),
         "descriptor":null,"mini_head":null,"holds":null,"remainder":null,
         "merge_id":null,"receipt":null,"receipts":null,"plan":null,"retirement":null,

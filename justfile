@@ -217,6 +217,7 @@ demo name="explorer":
     set -euo pipefail
     case {{quote(name)}} in
         writer-lock) cargo run --quiet --locked --no-default-features --example writer_lock_demo ;;
+        mini-refresh-cost) cargo test --release --no-default-features --lib refresh_production_copy_cost -- --ignored --nocapture ;;
         comment-cohort) cargo run --quiet --locked --example comment_cohort ;;
         scoped-reads) cargo run --quiet --no-default-features --example scoped_reads ;;
         strict-new) cargo run --quiet --locked --no-default-features --example episode_strict_new ;;
@@ -415,6 +416,7 @@ contributor cmd="generate" output="/tmp/contributor-knowledge.ttl":
     case "{{cmd}}" in
         test) scripts/check-contributor-knowledge.sh ;;
         receiver-test) python3 scripts/test-receiver-decision.py; python3 scripts/test-repository-share-publication.py ;;
+        names-test) python3 scripts/test_repository_share_receiver.py ;;
         generate) node scripts/build-contributor-knowledge.mjs . "{{output}}" ;;
         verify) node scripts/verify-contributor-knowledge.mjs "${QUIPU_BIN:?}" "{{output}}" ;;
         pack) scripts/build-repository-share.sh "${QUIPU_BIN:?}" "$(command -v bobbin)" "$PWD" "{{output}}" "$(git rev-parse HEAD)" ;;

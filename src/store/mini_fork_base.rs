@@ -216,13 +216,19 @@ fn active_member_facts(store: &Store, g: i64, cut: i64, budget: usize) -> Result
 }
 
 pub(super) fn shapes_hash(store: &Store, cut: i64) -> Result<String> {
-    let shapes = store
-        .get_combined_shapes_as_of(&crate::store::AsOf {
+    let shapes = shapes_at_cut(store, cut)?.unwrap_or_default();
+    Ok(digest(shapes.as_bytes()))
+}
+
+pub(super) fn shapes_at_cut(store: &Store, cut: i64) -> Result<Option<String>> {
+    if cut == store.latest_tx_id()? {
+        store.get_combined_shapes()
+    } else {
+        store.get_combined_shapes_as_of(&crate::store::AsOf {
             tx: Some(cut),
             valid_at: None,
-        })?
-        .unwrap_or_default();
-    Ok(digest(shapes.as_bytes()))
+        })
+    }
 }
 
 /// The local-sync `base_slice_hash` construction over a set of journals:

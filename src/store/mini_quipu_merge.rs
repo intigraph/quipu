@@ -247,6 +247,7 @@ fn x4(catalog: &GraphSetCatalog, entry: &MiniForkEntry) -> Result<()> {
 
 /// Steps 1 and 2, reading only. Returns the mini file.
 fn admit(home: &Store, path: &Path, entry: &MiniForkEntry, cold: bool) -> Result<Store> {
+    super::refresh::check(home, &entry.name)?;
     let open: Option<String> = home
         .conn
         .query_row(
@@ -306,6 +307,7 @@ fn merge(
     let entry = super::mini_fork_entry(home, req.name)?
         .ok_or_else(|| refused(MergeRefusal::RegistryClosed, "no such registry entry"))?;
     super::recovery::check(home, req.name)?;
+    super::refresh::check(home, req.name)?;
     let mini = admit(home, path, &entry, cold)?;
     let cursor = super::local::StoreCursor {
         store_id: entry.store_id.clone(),
@@ -403,6 +405,7 @@ fn write(
         ));
     }
     super::recovery::check(home, req.name)?;
+    super::refresh::check(home, req.name)?;
     if super::mini_fork_entry(home, req.name)?.as_ref() != Some(entry) {
         return Err(refused(
             MergeRefusal::RegistryClosed,
