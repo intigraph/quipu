@@ -7,6 +7,48 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.19] - 2026-12-09
+
+
+
+
+
+### Perf
+
+- *(embedding)* Seek distinct values when building entity text (#1563)([ffb53aa](https://github.com/scbrown/quipu/commit/ffb53aaf1425d721fa195f83c1ab6c24e6bf4fdb))
+
+## [0.19.18] - 2026-12-09
+
+### Added
+
+- *(mini)* Fork active state only; history reads go home or refuse clearly (#1578)([2d472b5](https://github.com/scbrown/quipu/commit/2d472b5eb514253d619f52fab24ac52c8485aeea))
+- *(mini)* Copy writable members only; reference members read through home; drop a duplicate index (#1580)([9d86139](https://github.com/scbrown/quipu/commit/9d86139c0f748688245c52312683a5a86a599736))
+
+
+
+### Fixed
+
+- *(share)* Sanction standard SHACL meta-classes in pack content; unknown classes still quarantine (#1560)([8c04931](https://github.com/scbrown/quipu/commit/8c049319b554c4f6fa9700a5f2306f97cbcc2dbb))
+- *(deps)* Pin rudof crates to 0.3.42 on crates.io and guard packaging in CI (#1562)([4ef369c](https://github.com/scbrown/quipu/commit/4ef369cbda320102c6a6caf0b9a95ba6fb3dd667))
+- *(mini)* Keep the wrapped cause on rollback, place cross-member duplicate rows, and cut fork cost (#1573)([82b30b7](https://github.com/scbrown/quipu/commit/82b30b73802dda508639ded9f435b9f2ec878dfe))
+- *(shacl)* Load post-state context per focus node from the shapes that apply to it (#1577)([2e1f817](https://github.com/scbrown/quipu/commit/2e1f8176607f8a86c6bf181fba8b88b6e3ba5ab4))
+
+### Miscellaneous
+
+- Release v0.19.16 (#1575)([82d0934](https://github.com/scbrown/quipu/commit/82d0934df916d54dd859cc6e6b4fcf81b27fb727))
+- Release v0.19.17 (#1582)([f2a5423](https://github.com/scbrown/quipu/commit/f2a542364c3a7daa342ea928690b7df065b46975))
+
+### Reverted
+
+- *(shacl)* Undo bounded post-state focus context (#1561), slower in production (#1568)([1160a74](https://github.com/scbrown/quipu/commit/1160a748167281574b29adba70748003e72b05a4))
+
+### Perf
+
+- *(episode)* Group term, embedding and deferred-apply commits into savepoints (#1559)([d2741fb](https://github.com/scbrown/quipu/commit/d2741fbf67e063a89fd9c29368d5f5957a50cacb))
+- *(shacl)* Keep post-state focus context bounded under sh:node reuse (#1561)([e27b309](https://github.com/scbrown/quipu/commit/e27b309e07cf0a6eb9fb2d91069e01f52fc27f2c))
+- *(episode)* Refresh keyword documents in one commit and patch the label snapshot in place (#1565)([1d7edf7](https://github.com/scbrown/quipu/commit/1d7edf748c64fccaabe4edbced67a7cbe204d50f))
+- *(freeze)* Build packs in their target term space and delete by set; production freeze in ~26 min (#1567)([f433ebc](https://github.com/scbrown/quipu/commit/f433ebce1d1d80a0ea1b2fa4581d4653def72afa))
+
 ## [0.19.15] - 2026-12-08
 
 ### Added

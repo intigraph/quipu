@@ -56,16 +56,6 @@ fn ensure_deep_freeze_supported() -> Result<()> {
     ))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn respace_archive(src: &Path, dst: &Path, space: i64) -> Result<super::respace::RespaceReport> {
-    super::respace::respace_file(src, dst, space)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn respace_archive(_src: &Path, _dst: &Path, _space: i64) -> Result<super::respace::RespaceReport> {
-    unreachable!("ensure_deep_freeze_supported refuses wasm32 before archive construction")
-}
-
 /// What a freeze did, for the caller and the CLI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreezeReport {
@@ -157,10 +147,16 @@ impl Store {
 
         // The canonical history and its hash, computed from main BEFORE
         // anything is written, so verification later proves the copy.
-        let canonical = super::freeze_io::history_canonical(&self.conn, g)?;
-        let content_hash = crate::pack::content_hash(&canonical);
+        // The same rowid-ordered pass also yields the exact rows and
+        // transactions to copy, so the copy never searches the store again.
+        let mut scan = super::freeze_io::history_scan(&self.conn, g)?;
+        let content_hash = crate::pack::content_hash(&scan.canonical);
+        scan.canonical = String::new();
 
-        // Build (space 0), respace into a free space, verify.
+        // Build directly in a free space, seal into the pack, verify. Building
+        // in space 0 and respacing afterwards rewrote every key of the pack's
+        // `facts` primary-key index in place, which dominated large freezes.
+        let space = self.next_free_space()?;
         let alias = self.free_freeze_alias(graph_iri)?;
         let final_path = Path::new(out_dir)
             .join(format!("{alias}.pendant.db"))
@@ -174,23 +170,20 @@ impl Store {
                 )));
             }
         }
-        let (facts, transactions, carry) = super::freeze_io::export_graph_history(
+        let exported = super::freeze_io::export_graph_history(
             self,
             graph_iri,
-            g,
+            &scan,
             &build_path,
+            space,
             &content_hash,
             timestamp,
-        )?;
-        let space = self.next_free_space()?;
-        let respaced = respace_archive(Path::new(&build_path), Path::new(&final_path), space);
-        for suffix in ["", "-wal", "-shm"] {
-            let p = format!("{build_path}{suffix}");
-            if Path::new(&p).exists() {
-                let _ = std::fs::remove_file(&p);
-            }
-        }
-        respaced?;
+        );
+        let sealed = exported.and_then(|exported| {
+            super::freeze_io::seal_build(&build_path, &final_path, space).map(|()| exported)
+        });
+        super::freeze_io::remove_build(&build_path);
+        let (facts, transactions, carry) = sealed?;
         super::freeze_io::verify_history_pack(&final_path, graph_iri, &content_hash)?;
 
         // The registry mutation, one savepoint: relabel (archive/backed, via
@@ -211,9 +204,7 @@ impl Store {
             };
             self.set_graph_label(graph_iri, &label, timestamp, actor)?;
             self.write_lifecycle_facts(g, timestamp, actor, &content_hash)?;
-            let removed = self
-                .conn
-                .execute("DELETE FROM main.facts WHERE g = ?1", params![g])?;
+            let removed = super::freeze_delete::delete_frozen_rows(&self.conn, g)?;
             // The graph still reads the same (from the pack), so a following
             // replica needs no record. But the change feed no longer serves
             // these rows, so a replay from an older cursor would silently

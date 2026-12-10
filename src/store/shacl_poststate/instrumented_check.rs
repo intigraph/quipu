@@ -7,12 +7,6 @@ use crate::store::shacl_new_graph::{COMPONENTS, VALUE_SETS};
 use crate::time::Stopwatch;
 use crate::{Error, Result};
 
-#[cfg(test)]
-thread_local! {
-    /// Differential tests compare the bounded focus context with the full one.
-    pub(crate) static FULL_FOCUS_CONTEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 impl Store {
     pub(super) fn check_poststate_cardinality(
         &mut self,
@@ -102,13 +96,20 @@ impl Store {
                 check_entities,
                 (|| {
                     for &entity in &subjects {
+                        // Only what the shapes selecting this focus read.
+                        let focus = self.focus_context(
+                            &plan,
+                            subject_attributes.as_deref(),
+                            entity,
+                            graph,
+                        )?;
                         timed!(
                             check_entity_bounded,
                             self.append_bounded_entity_in(
                                 &mut facts,
                                 entity,
                                 graph,
-                                subject_attributes.as_deref(),
+                                focus.forward.as_deref(),
                             )
                         )?;
                         timed!(
@@ -117,8 +118,15 @@ impl Store {
                                 &mut facts,
                                 &crate::Value::Ref(entity),
                                 graph,
-                                &incoming_targets,
+                                &focus.incoming,
                             )
+                            .and_then(|()| self
+                                .append_object_target_witnesses(
+                                    &mut facts,
+                                    entity,
+                                    graph,
+                                    &focus.discovery,
+                                ))
                         )?;
                         timed!(
                             check_entity_reference_types,
@@ -279,10 +287,6 @@ impl Store {
         &self,
         plan: &crate::shacl::write_paths::CardinalityPlan,
     ) -> Result<Option<Vec<i64>>> {
-        #[cfg(test)]
-        if FULL_FOCUS_CONTEXT.with(std::cell::Cell::get) {
-            return Ok(None);
-        }
         if !plan.subject_context_bounded {
             return Ok(None);
         }

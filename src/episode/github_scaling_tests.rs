@@ -20,7 +20,7 @@ fn sql_profile(sql: &str, elapsed: Duration) {
     }
 }
 
-fn episode(n: usize) -> serde_json::Value {
+pub(super) fn episode(n: usize) -> serde_json::Value {
     let key = format!("{}{}", delivery_key(n), delivery_key(n + 1));
     let activity = format!("github.activity.{}", delivery_key(n));
     let run = format!("github.WFR_{n}");
@@ -67,7 +67,7 @@ pub(super) fn batched_episode(first: usize, batch: usize) -> serde_json::Value {
     payload
 }
 
-fn reused_subject_episode(n: usize) -> serde_json::Value {
+pub(super) fn reused_subject_episode(n: usize) -> serde_json::Value {
     let mut payload = episode(n);
     payload["nodes"][1]["name"] = json!("github.WFR_shared");
     payload["nodes"][1]["properties"]["githubNodeId"] = json!("WFR_shared");

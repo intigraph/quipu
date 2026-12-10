@@ -116,7 +116,9 @@ fn configured_budget_above_old_limit_survives_materialization_and_merge() {
 }
 
 #[test]
-fn reference_budget_refuses_before_reservation_and_config_is_used() {
+fn a_read_through_reference_is_not_budgeted_and_config_is_used() {
+    // The reference member has a row; the writable ROOT has none. The mini
+    // copies no reference rows, so a zero budget still admits the fork.
     let f = Fixture::new("urn:work");
     configure(&f, 0);
     let args = [
@@ -128,13 +130,18 @@ fn reference_budget_refuses_before_reservation_and_config_is_used() {
         "--timestamp",
         TIME,
     ];
-    let refused = f.refuses(&args, 64);
-    assert_eq!(refused["error"]["detail"], "base row budget exceeded");
-    configure(&f, 1);
     let (exit, result) = f.call(&args);
     assert_eq!(exit, 0, "{result}");
     let home = Store::open_cold_read_only(&f.root.path().join("home.db")).unwrap();
     let entry = mini_fork_entry(&home, "seat").unwrap().unwrap();
     assert_eq!(entry.references[0].iri, "urn:work");
-    assert_eq!(entry.base_row_budget, 1);
+    assert_eq!(entry.base_row_budget, 0);
+    drop(home);
+    let mini = MiniQuipu::open_read_only(&f.root.path().join("minis/seat.db"), &entry).unwrap();
+    let g = mini
+        .store()
+        .committed_graph_id("urn:work")
+        .unwrap()
+        .unwrap();
+    assert_eq!(mini.store().current_fact_count(g).unwrap(), 0);
 }
