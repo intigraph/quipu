@@ -159,6 +159,163 @@ fn an_empty_store_scores_nothing() {
 }
 
 #[test]
+fn identical_identity_after_close_prune_reinsert_uses_new_bytes() {
+    for compact in [false, true] {
+        let mut store = Store::open_in_memory().unwrap();
+        store.ensure_compact_vectors().unwrap();
+        store.search_config_mut().compact_vectors = compact;
+        let id = store.intern("urn:reused").unwrap();
+        let since = "2026-01-01";
+        store.embed_entity(id, "old", &[1.0, 0.0], since).unwrap();
+        let identity = store.current_vector_identities().unwrap();
+        assert_eq!(
+            cached(&store, &[1.0, 0.0]).0.unwrap(),
+            sql(&store, &[1.0, 0.0])
+        );
+        store.close_embedding(id, "2026-02-01").unwrap();
+        assert_eq!(
+            store.prune_superseded_vectors(1, "2026-03-01", 10).unwrap(),
+            1
+        );
+        store.embed_entity(id, "new", &[0.0, 1.0], since).unwrap();
+        assert_eq!(store.current_vector_identities().unwrap(), identity);
+        let expected = vec![(id, 0.0f64.to_bits())];
+        assert_eq!(sql(&store, &[1.0, 0.0]), expected);
+        assert_eq!(cached(&store, &[1.0, 0.0]).0.unwrap(), expected);
+    }
+}
+
+#[test]
+fn destructive_writes_and_rollback_preserve_sql_parity() {
+    for compact in [false, true] {
+        let (mut store, ids) = store(12);
+        store.ensure_compact_vectors().unwrap();
+        store.search_config_mut().compact_vectors = compact;
+        let query = vector(1);
+        let (original, _) = cached(&store, &query);
+        store.conn.execute_batch("BEGIN").unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE vectors SET embedding = ?1 WHERE entity_id = ?2",
+                rusqlite::params![crate::vector::f32_slice_to_bytes(&vector(4)), ids[0]],
+            )
+            .unwrap();
+        assert_eq!(cached(&store, &query), (None, 0));
+        store.conn.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(cached(&store, &query), (original, 0));
+        // REPLACE can delete without firing DELETE triggers. The insertion
+        // high-water check must detect reuse even with recursive triggers off.
+        store
+            .conn
+            .execute_batch("PRAGMA recursive_triggers = OFF")
+            .unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT OR REPLACE INTO vectors(rowid, entity_id, text, embedding, valid_from) \
+             SELECT rowid, entity_id, text, ?1, valid_from FROM vectors WHERE entity_id = ?2",
+                rusqlite::params![crate::vector::f32_slice_to_bytes(&vector(3)), ids[0]],
+            )
+            .unwrap();
+        let (scores, builds) = cached(&store, &query);
+        assert_eq!(builds, 1);
+        assert_eq!(scores.unwrap(), sql(&store, &query));
+        store
+            .conn
+            .execute(
+                "UPDATE vectors SET embedding = ?1 WHERE entity_id = ?2",
+                rusqlite::params![crate::vector::f32_slice_to_bytes(&vector(2)), ids[1]],
+            )
+            .unwrap();
+        assert_eq!(cached(&store, &query).0.unwrap(), sql(&store, &query));
+    }
+}
+
+#[test]
+fn incomplete_epoch_schema_falls_back_to_sql() {
+    let (store, _) = store(10);
+    cached(&store, &vector(0));
+    store
+        .conn
+        .execute_batch("DROP TRIGGER vector_cache_update")
+        .unwrap();
+    assert_eq!(cached(&store, &vector(0)), (None, 0));
+    store
+        .conn
+        .execute(
+            "UPDATE vectors SET embedding = ?1",
+            [crate::vector::f32_slice_to_bytes(&vector(3))],
+        )
+        .unwrap();
+    store
+        .conn
+        .execute_batch(crate::vector::VECTORS_SQL)
+        .unwrap();
+    assert_eq!(
+        cached(&store, &vector(0)).0.unwrap(),
+        sql(&store, &vector(0))
+    );
+    store
+        .conn
+        .execute_batch("DROP TABLE vector_cache_state")
+        .unwrap();
+    assert_eq!(cached(&store, &vector(0)), (None, 0));
+}
+
+#[test]
+fn pooled_readers_observe_pruning_and_reinsertion_in_their_own_snapshot() {
+    for compact in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let path = path.to_str().unwrap();
+        let writer = Store::open(path).unwrap();
+        writer.ensure_compact_vectors().unwrap();
+        let id = writer.intern("urn:pooled").unwrap();
+        writer
+            .embed_entity(id, "old", &[1.0, 0.0], "2026-01-01")
+            .unwrap();
+        let mut old = Store::open_read_only(path).unwrap();
+        let mut new = Store::open_read_only(path).unwrap();
+        old.search_config_mut().compact_vectors = compact;
+        new.search_config_mut().compact_vectors = compact;
+        let query = [1.0, 0.0];
+        let original = cached(&old, &query).0;
+        old.conn.execute_batch("BEGIN").unwrap();
+        assert_eq!(cached(&old, &query).0, original);
+        writer.close_embedding(id, "2026-02-01").unwrap();
+        assert!(cached(&new, &query).0.unwrap().is_empty());
+        assert_eq!(
+            writer
+                .prune_superseded_vectors(1, "2026-03-01", 10)
+                .unwrap(),
+            1
+        );
+        assert!(cached(&new, &query).0.unwrap().is_empty());
+        writer
+            .embed_entity(id, "new", &[0.0, 1.0], "2026-01-01")
+            .unwrap();
+        assert_eq!(cached(&new, &query).0.unwrap(), sql(&new, &query));
+        assert_eq!(
+            cached(&old, &query),
+            (None, 0),
+            "old transactions fall back"
+        );
+        assert_eq!(sql(&old, &query), original.unwrap());
+        old.conn.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(cached(&old, &query).0.unwrap(), sql(&old, &query));
+        for reader in [&mut old, &mut new] {
+            let copied = reader.vector_search(&query, 10, None).unwrap();
+            reader.search_config_mut().shared_vector_copy = false;
+            let scanned = reader.vector_search(&query, 10, None).unwrap();
+            assert_eq!(copied[0].score.to_bits(), scanned[0].score.to_bits());
+            assert_eq!(copied[0].text, "new");
+            assert_eq!(copied[0].text, scanned[0].text);
+        }
+    }
+}
+
+#[test]
 fn compact_and_legacy_paths_preserve_ranking_and_follow_trigger_updates() {
     for compact in [false, true] {
         let (mut store, ids) = store(41);

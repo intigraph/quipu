@@ -16,7 +16,9 @@
 //! change a row's entity or embedding after insert; they set `valid_to` or
 //! delete the row, and a new embedding is a new row. A new current row whose
 //! `rowid` is not above every `rowid` seen before (a reused `rowid`) forces a
-//! full rebuild, as does any mismatch.
+//! full rebuild, as does any mismatch. A persistent SQLite epoch also changes
+//! on deletion, byte/key updates and inserts at or below the persistent high
+//! water mark, detecting reuse even when all three identity fields are equal.
 //!
 //! **Consistency.** The copy changes only from a connection with no open
 //! transaction, inside a read transaction, so it never holds uncommitted rows.
@@ -40,6 +42,7 @@ const BLOCK: usize = 8;
 
 type Key = (String, String);
 type Slot = Arc<RwLock<Option<Snapshot>>>;
+type Version = (i64, i64);
 
 static CACHES: Mutex<Vec<(Key, Slot)>> = Mutex::new(Vec::new());
 
@@ -64,6 +67,7 @@ fn since_hash(valid_from: &str) -> u64 {
 
 #[derive(Default)]
 struct Snapshot {
+    epoch: Version,
     /// False when a row's blob is not `dims` whole f32s: scan `SQLite` instead.
     usable: bool,
     dims: usize,
@@ -112,10 +116,11 @@ impl Snapshot {
         self.high_water = self.high_water.max(row.rowid);
     }
 
-    fn build(conn: &Connection, compact: bool) -> Result<Self> {
+    fn build(conn: &Connection, compact: bool, epoch: Version) -> Result<Self> {
         #[cfg(test)]
         BUILDS.with(|c| c.set(c.get() + 1));
         let mut snapshot = Self {
+            epoch,
             usable: true,
             ..Self::default()
         };
@@ -300,6 +305,30 @@ impl Drop for ReadTransaction<'_> {
 }
 
 impl Store {
+    /// Older read-only stores without the epoch schema must scan SQLite.
+    fn vector_cache_epoch(&self) -> Result<Option<Version>> {
+        let installed: bool = self.conn.query_row(
+            "SELECT count(*) = 4 FROM sqlite_master WHERE \
+             (type = 'table' AND name = 'vector_cache_state') OR \
+             (type = 'trigger' AND tbl_name = 'vectors' AND name IN \
+              ('vector_cache_insert', 'vector_cache_update', 'vector_cache_delete'))",
+            [],
+            |r| r.get(0),
+        )?;
+        if !installed {
+            return Ok(None);
+        }
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT epoch, (SELECT schema_version FROM pragma_schema_version) \
+                 FROM vector_cache_state WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
     fn vector_cache_slot(&self) -> Option<Slot> {
         let store_id: String = self
             .conn
@@ -359,9 +388,13 @@ impl Store {
         } else {
             None
         };
+        let Some(epoch) = self.vector_cache_epoch()? else {
+            return Ok(None);
+        };
         let current = self.current_vector_identities()?;
         if let Ok(guard) = slot.try_read()
             && let Some(snapshot) = guard.as_ref()
+            && snapshot.epoch == epoch
             && snapshot.matches(&current)
         {
             drop(transaction);
@@ -374,10 +407,10 @@ impl Store {
             return Ok(None);
         };
         let mut snapshot = guard.take().unwrap_or_default();
-        if !snapshot.refresh(&self.conn, &current)? {
+        if snapshot.epoch != epoch || !snapshot.refresh(&self.conn, &current)? {
             // Release the old copy before reading the new one.
             drop(snapshot);
-            snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?)?;
+            snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?, epoch)?;
         }
         drop(transaction);
         let scores = snapshot.score(query);

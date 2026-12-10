@@ -188,7 +188,14 @@ process memory for full-store scoring. It sits on top of the compact mirror:
 when that mirror is enabled, initial loading reads its blobs joined to the
 authoritative `vectors` identities. Every search verifies
 `(rowid, entity_id, valid_from)` through `idx_vectors_current`; closed and
-appended rows refresh in place. Reused rowids rebuild the copy. Mirror triggers
+appended rows refresh in place. SQLite maintenance triggers track a persistent
+invalidation epoch for deletions, key/vector updates and reused rowids, including
+`INSERT OR REPLACE`. The copy checks that epoch in the same read transaction as
+the identities and rebuilds when it changes. Thus closing, pruning and reinserting
+the same entity with the same timestamp cannot reuse stale bytes, even when
+SQLite also reuses its rowid. Transaction rollback restores the epoch too.
+Older read-only stores without the complete epoch schema use SQLite scoring
+until opened by a writer to install it. Mirror triggers
 remain installed and maintain the SQLite fallback. Both paths retain their
 respective tie ordering. Temporal searches continue reading SQLite.
 
