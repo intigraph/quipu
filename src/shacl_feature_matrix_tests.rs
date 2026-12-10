@@ -1,0 +1,193 @@
+use super::*;
+
+const PREFIX: &str = "@prefix sh: <http://www.w3.org/ns/shacl#> .
+    @prefix ex: <https://example.org/> .
+    @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .";
+
+fn document(body: &str) -> String {
+    format!("{PREFIX}\nex:S a sh:NodeShape; sh:targetNode ex:n .\n{body}")
+}
+
+fn fixtures() -> Vec<(String, String)> {
+    let mut fixtures = Vec::new();
+    for (term, value) in [
+        ("singleLine", "true"),
+        ("someValue", "[ sh:class ex:C ]"),
+        ("memberShape", "[ sh:class ex:C ]"),
+        ("minListLength", "1"),
+        ("maxListLength", "2"),
+        ("uniqueMembers", "true"),
+        ("rootClass", "ex:C"),
+        ("uniqueValuesFor", "ex:key"),
+        ("condition", "[ sh:class ex:C ]"),
+        ("values", "[ sh:path ex:q ]"),
+        ("shape", "ex:Other"),
+        ("sparql", "ex:V"),
+        ("select", "\"SELECT $this WHERE {}\""),
+        ("ask", "\"ASK {}\""),
+        ("validator", "ex:V"),
+        ("nodeValidator", "ex:V"),
+        ("propertyValidator", "ex:V"),
+        ("sparqlExpr", "\"STR($this)\""),
+        ("bodyExpression", "[ sh:path ex:q ]"),
+        ("rule", "ex:Rule"),
+        ("construct", "\"CONSTRUCT {} WHERE {}\""),
+        ("dataGraph", "ex:Data"),
+        ("shapesGraph", "ex:Shapes"),
+        ("conformsToShapesGraph", "ex:Shapes"),
+        ("entailment", "ex:Regime"),
+    ] {
+        fixtures.push((
+            format!("sh:{term}"),
+            document(&format!("ex:S sh:{term} {value} .")),
+        ));
+    }
+    for class in [
+        "ShapeClass",
+        "SPARQLConstraint",
+        "SPARQLSelectValidator",
+        "SPARQLAskValidator",
+        "ConstraintComponent",
+        "SPARQLConstraintComponent",
+        "SelectExpression",
+        "SPARQLExprExpression",
+        "SPARQLFunction",
+        "ListParameterExpressionFunction",
+        "SPARQLTarget",
+        "SPARQLTargetType",
+        "SPARQLRule",
+    ] {
+        fixtures.push((
+            format!("sh:{class}"),
+            document(&format!("ex:S a sh:{class} .")),
+        ));
+    }
+    for (term, value, reason) in [
+        ("closed", "sh:ByTypes", "ByTypes"),
+        ("class", "(ex:C ex:D)", "list parameter"),
+        ("datatype", "(ex:A ex:B)", "list parameter"),
+        ("nodeKind", "(sh:IRI sh:Literal)", "list parameter"),
+        ("nodeKind", "sh:TripleTerm", "TripleTerm"),
+        ("equals", "[ sh:inversePath ex:q ]", "path parameter"),
+        ("disjoint", "[ sh:inversePath ex:q ]", "path parameter"),
+        ("lessThan", "[ sh:inversePath ex:q ]", "path parameter"),
+        (
+            "lessThanOrEquals",
+            "[ sh:inversePath ex:q ]",
+            "path parameter",
+        ),
+        ("defaultValue", "[ sh:path ex:q ]", "computed expression"),
+    ] {
+        fixtures.push((
+            format!("sh:{term} {reason}"),
+            document(&format!(
+                "ex:S sh:property [ sh:path ex:p; sh:{term} {value} ] ."
+            )),
+        ));
+    }
+    fixtures
+}
+
+#[test]
+fn feature_matrix_each_term_has_a_named_refusal() {
+    for (feature, turtle) in fixtures() {
+        let found = find_unsupported(&turtle).unwrap().expect(&feature);
+        assert_eq!(found.feature, feature);
+        assert!(
+            found.node == "https://example.org/S"
+                || found.shape.as_deref() == Some("https://example.org/S")
+        );
+        let error = refuse_unsupported_shapes(&turtle).unwrap_err().to_string();
+        assert!(error.contains(&feature), "{error}");
+    }
+}
+
+#[test]
+fn feature_matrix_identity_and_metadata_controls() {
+    for body in [
+        "ex:S sh:name \"sh:singleLine\"; sh:description \"sh:ShapeClass\"; sh:defaultValue sh:SPARQLFunction . # sh:rule",
+        "ex:S ex:annotation sh:ShapeClass; sh:class ex:C; sh:datatype ex:T; sh:nodeKind sh:IRI; sh:closed true .",
+        "ex:S sh:equals ex:p; sh:disjoint ex:q; sh:lessThan ex:r; sh:lessThanOrEquals ex:s; sh:defaultValue 1 .",
+        "ex:S sh:severity sh:Trace; sh:message \"advisory\"; sh:deactivated true; sh:codeIdentifier \"x\"; sh:codeType ex:T; sh:unit ex:m; sh:intent \"intent\"; sh:agentInstruction \"note\" .",
+        "ex:S sh:in (ex:A ex:B); sh:ignoredProperties (ex:p); sh:languageIn (\"en\"); sh:and (ex:A); sh:or (ex:B); sh:xone (ex:C) .",
+        "ex:S sh:prefixes ex: . ex: sh:declare [ sh:prefix \"ex\"; sh:namespace \"https://example.org/\" ] .",
+        "ex:S a \"http://www.w3.org/ns/shacl#ShapeClass\" .",
+    ] {
+        assert_eq!(find_unsupported(&document(body)).unwrap(), None, "{body}");
+    }
+    for (feature, turtle) in fixtures() {
+        // Turtle spelling and activation do not affect RDF identity admission.
+        let turtle = turtle
+            .replace("@prefix sh:", "@prefix other:")
+            .replace("sh:", "other:");
+        assert_eq!(find_unsupported(&turtle).unwrap().unwrap().feature, feature);
+        let turtle = format!("{turtle}\nex:S sh:deactivated true .")
+            .replace("sh:deactivated", "other:deactivated");
+        assert!(find_unsupported(&turtle).unwrap().is_some());
+    }
+}
+
+#[test]
+fn feature_matrix_list_identity_includes_named_empty_and_cyclic_heads() {
+    for term in ["class", "datatype", "nodeKind"] {
+        for body in [
+            format!("ex:S sh:{term} rdf:nil ."),
+            format!("ex:S sh:{term} ex:List . ex:List rdf:first ex:C; rdf:rest rdf:nil ."),
+            format!("ex:List rdf:rest ex:List; rdf:first ex:C . ex:S sh:{term} ex:List ."),
+        ] {
+            assert_eq!(
+                find_unsupported(&document(&body)).unwrap().unwrap().feature,
+                format!("sh:{term} list parameter")
+            );
+        }
+    }
+    assert!(find_unsupported(&document("ex:S sh:singleLine true . [ broken")).is_err());
+}
+
+#[cfg(feature = "shacl")]
+#[test]
+fn feature_matrix_constraint_annotations_refuse() {
+    for (term, value) in [
+        ("severity", "sh:Warning"),
+        ("message", "\"advisory\""),
+        ("deactivated", "true"),
+    ] {
+        let turtle = document(&format!("<<( ex:S sh:minCount 1 )>> sh:{term} {value} ."));
+        let error = refuse_unsupported_shapes(&turtle).unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("sh:{term} constraint annotation"))
+                || error.contains("SHACL parse error"),
+            "{error}"
+        );
+    }
+}
+
+#[cfg(feature = "shacl")]
+#[test]
+fn feature_matrix_registry_replacement_and_request_are_atomic() {
+    use crate::{Store, shacl::Validator};
+    let mut store = Store::open_in_memory().unwrap();
+    let original = document("ex:S sh:description \"keep exact bytes\" .");
+    store
+        .load_shapes("control", &original, "2026-12-01T00:00:00Z")
+        .unwrap();
+    let before = store.list_shapes().unwrap();
+    let head = store.latest_tx_id().unwrap();
+    for (feature, turtle) in fixtures() {
+        let request_error = Validator::from_turtle(&turtle)
+            .err()
+            .expect(&feature)
+            .to_string();
+        for name in ["new", "control"] {
+            let error = store
+                .load_shapes(name, &turtle, "2026-12-02T00:00:00Z")
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(&feature), "{error}");
+            assert!(request_error.contains(&feature), "{request_error}");
+            assert_eq!(error.contains(REFUSAL), request_error.contains(REFUSAL));
+            assert_eq!(store.list_shapes().unwrap(), before);
+            assert_eq!(store.latest_tx_id().unwrap(), head);
+        }
+    }
+}
