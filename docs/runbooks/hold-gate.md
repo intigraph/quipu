@@ -72,10 +72,12 @@ Until a refused dequeue is fixed, remove the PR from the queue by hand in the
 PR's merge box, or with `gh pr merge <N> --disable-auto` while it is still only
 armed.
 
-The trigger is `pull_request_target`, so the write token is also available for
-PRs from forks. This is safe because the job never checks out or runs PR code.
-It only calls the API with the PR number, and the workflow file always comes
-from the base branch.
+The trigger is `pull_request` with `types: [labeled]`. Same-repository PRs
+receive the declared write permissions. Fork PRs log a clear skip before any
+API call because their token is read-only; a maintainer must dequeue and
+disarm those PRs manually. This avoids the public-repository Actions policy
+restriction on `pull_request_target` without changing repository policy. The
+job never checks out or runs PR code.
 
 ## The check only blocks when it is required
 
