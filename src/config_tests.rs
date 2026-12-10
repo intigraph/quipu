@@ -494,3 +494,24 @@ fn keyword_intent_distinguishes_omission_from_true_and_false() {
         assert_eq!(explicit.keyword_for_store(true, true), enabled);
     }
 }
+
+#[test]
+fn nonce_retention_config_defaults_and_off_switch() {
+    let default: ConfigFile = toml::from_str("").unwrap();
+    assert_eq!(
+        default.quipu.server.attestation_nonce_prune_batch_size,
+        2_000
+    );
+    let disabled: ConfigFile =
+        toml::from_str("[quipu.server]\nattestation_nonce_prune_batch_size = 0").unwrap();
+    assert_eq!(disabled.quipu.server.attestation_nonce_prune_batch_size, 0);
+}
+
+#[test]
+fn compact_vectors_config_defaults_off_and_loads_explicit_flag() {
+    let default: ConfigFile = toml::from_str("[quipu]\nstore_path='/d'\n").unwrap();
+    assert!(!default.quipu.search.compact_vectors);
+    let enabled: ConfigFile =
+        toml::from_str("[quipu]\nstore_path='/d'\n[quipu.search]\ncompact_vectors=true\n").unwrap();
+    assert!(enabled.quipu.search.compact_vectors);
+}

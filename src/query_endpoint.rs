@@ -1,7 +1,10 @@
 //! SPARQL Protocol transports and the primary query endpoint.
 
+#[cfg(unix)]
+pub(crate) mod composed;
 mod routes;
 pub(crate) mod singleflight;
+mod terms_v2;
 pub(crate) use routes::routes;
 
 use axum::{
@@ -220,6 +223,19 @@ async fn answer_query(
     query_shape: quipu::request_usage::QueryShape,
     proof: Option<std::sync::Arc<singleflight::Proof>>,
 ) -> Result<axum::response::Response, AppError> {
+    terms_v2::validate_request(&headers, &input)?;
+    #[cfg(unix)]
+    if let Some(serving) = store.central_reads.get()
+        && let Some(graphs) = composed::plan(serving, &input)?
+    {
+        return composed::answer(serving.clone(), headers, input, graphs).await;
+    }
+    if input.get("tx").is_some_and(JsonValue::is_object) {
+        return Err(quipu::Error::InvalidValue(
+            "owner-qualified history requires central composed reads".into(),
+        )
+        .into());
+    }
     if input.get("execution_profile").and_then(JsonValue::as_bool) == Some(true)
         && (input.get("federated").and_then(JsonValue::as_bool) == Some(true)
             || input.get("_sparql_protocol").and_then(JsonValue::as_bool) == Some(true)
@@ -233,10 +249,7 @@ async fn answer_query(
         )
         .into());
     }
-    // Content negotiation (aegis-u7ag): an explicit standard Accept header opts
-    // into the W3C SPARQL 1.1 results/RDF shape; absent / */* / application/json
-    // keeps the default bespoke rows shape byte-for-byte, so existing callers are
-    // unaffected.
+    // Existing content negotiation is unchanged; strict v2 is a separate opt-in.
     let accept = headers
         .get(axum::http::header::ACCEPT)
         .and_then(|v| v.to_str().ok())
@@ -249,6 +262,11 @@ async fn answer_query(
     // shared function is a stronger guarantee of agreement than one shared value
     // passed through two layers.
     let client = super::query_usage::client(&headers);
+    // Carry the same declared attribution into uncancellable worker accounting.
+    let declared_agent = headers
+        .get("x-quipu-agent")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let require_substring = match headers.get("x-quipu-require-substring") {
         None => false,
         Some(value) if value.as_bytes() == b"v6" => true,
@@ -423,6 +441,16 @@ async fn answer_query(
                 ));
             }
 
+            if quipu::rdf_terms_v2::accepts(&accept) {
+                let (result, truncated) = quipu::rdf_terms_v2::evaluate(|| {
+                    quipu::query_result_with_federation(
+                        store,
+                        &input,
+                        Some(std::sync::Arc::new(federation.clone())),
+                    )
+                })?;
+                return terms_v2::response(store, &input, &result, truncated, query_shape);
+            }
             let format = quipu::w3c::negotiate(&accept).or({
                 input
                     .get("_sparql_protocol")
@@ -549,6 +577,8 @@ async fn answer_query(
             .is_some_and(AppError::is_query_timeout)
         {
             quipu::metrics::metrics().observe_deadline_interrupt(&client);
+            quipu::metrics::metrics()
+                .observe_agent_deadline_interrupt(&client, declared_agent.as_deref());
         }
         // The request line above has method+status+duration; only a slow or
         // failed query earns its TEXT in the log — that is the one thing the

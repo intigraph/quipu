@@ -46,7 +46,7 @@ impl Drop for Scratch {
 const T0: &str = "2026-01-01T00:00:00Z";
 
 #[test]
-fn respaced_copy_cannot_inherit_changeset_authority_or_receipts() {
+fn respaced_copy_cannot_inherit_writer_authority_or_receipts() {
     let scratch = Scratch::new("client-admission-local");
     let source = scratch.path("source.db");
     let destination = scratch.path("destination.db");
@@ -55,14 +55,21 @@ fn respaced_copy_cannot_inherit_changeset_authority_or_receipts() {
         .conn
         .execute_batch(
             "INSERT INTO client_changeset_grants VALUES('local-client',1,'{}');
-         INSERT INTO client_changeset_receipts VALUES('local-operation','{}');",
+         INSERT INTO client_changeset_receipts VALUES('local-operation','{}');
+         INSERT INTO attest_gateway_grants VALUES('local-gateway',1,'urn:local:gateway','local-credential','local-digest',0,1,0,'{}');
+         INSERT INTO attest_gateway_uses VALUES('local-gateway',1,'local-nonce',0);",
         )
         .unwrap();
     drop(store);
     respace_file(&source, &destination, 1).unwrap();
     for (path, expected) in [(&source, 1_i64), (&destination, 0_i64)] {
         let conn = Connection::open(path).unwrap();
-        for table in ["client_changeset_grants", "client_changeset_receipts"] {
+        for table in [
+            "client_changeset_grants",
+            "client_changeset_receipts",
+            "attest_gateway_grants",
+            "attest_gateway_uses",
+        ] {
             let count: i64 = conn
                 .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
                 .unwrap();
@@ -268,6 +275,43 @@ fn respace_round_trips_every_query_identically() {
         !after.iter().any(|(_, _, v)| v.contains("DANGLING")),
         "a reference was left pointing at a term that no longer exists: {after:?}"
     );
+}
+
+/// Respace drops the explicit indexes of rewritten tables for the rewrite
+/// and recreates them before commit; the copy must come out with exactly the
+/// source's index schema, and every index must agree with its table.
+#[test]
+fn respace_keeps_the_index_schema_and_consistent_indexes() {
+    let scratch = Scratch::new("indexes");
+    let src = scratch.path("src.db");
+    let dst = scratch.path("dst.db");
+    seed_store(&src);
+    let indexes = |path: &Path| -> Vec<(String, String, Option<String>)> {
+        Connection::open(path)
+            .unwrap()
+            .prepare(
+                "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let before = indexes(&src);
+    assert!(
+        before
+            .iter()
+            .any(|(_, t, sql)| t == "facts" && sql.is_some()),
+        "the fixture must carry explicit facts indexes, or this asserts nothing"
+    );
+    respace_file(&src, &dst, 7).unwrap();
+    assert_eq!(indexes(&dst), before);
+    let check: String = Connection::open(&dst)
+        .unwrap()
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
 }
 
 #[test]
@@ -880,6 +924,45 @@ fn future_import_review_columns_are_text_and_unknown_columns_still_refuse() {
         Ok(_) => panic!("unclassified review column was admitted"),
     };
     assert!(error.contains("import_reviews.future_term_id"), "{error}");
+}
+
+#[test]
+fn mini_declaration_digest_is_optional_opaque_and_unknown_columns_refuse() {
+    let scratch = Scratch::new("mini-digest");
+    let src = scratch.path("src.db");
+    let dst = scratch.path("dst.db");
+    seed_store(&src);
+    let conn = Connection::open(&src).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE transactions ADD COLUMN mini_declarations_digest TEXT;
+         UPDATE transactions SET mini_declarations_digest='opaque-digest';",
+    )
+    .unwrap();
+    let before: Vec<(i64, String)> = conn
+        .prepare("SELECT id, mini_declarations_digest FROM transactions ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(!before.is_empty());
+    respace_file(&src, &dst, 2).unwrap();
+    let moved = Connection::open(&dst).unwrap();
+    let after: Vec<(i64, String)> = moved
+        .prepare("SELECT id, mini_declarations_digest FROM transactions ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(before, after);
+    conn.execute_batch("ALTER TABLE transactions ADD COLUMN future_term_id INTEGER")
+        .unwrap();
+    let error = match super::classify_live_schema(&conn) {
+        Err(error) => error.to_string(),
+        Ok(_) => panic!("unclassified transaction column was admitted"),
+    };
+    assert!(error.contains("transactions.future_term_id"), "{error}");
 }
 
 #[test]

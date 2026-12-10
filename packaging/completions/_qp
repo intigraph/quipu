@@ -104,7 +104,16 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:qp-store-command-$line[1]:"
         case $line[1] in
-            (status)
+            (init)
+_arguments "${_arguments_options[@]}" : \
+'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
+'*--space=[Term space for this new writable store (default 0)]:VALUE:_default' \
+'*--home=[Existing home database that reserves the next free term space]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(status)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
@@ -1733,6 +1742,22 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(gateway-grant)
+_arguments "${_arguments_options[@]}" : \
+'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+':arg-packet-json:_default' \
+&& ret=0
+;;
+(gateway-status)
+_arguments "${_arguments_options[@]}" : \
+'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+':arg-grant-id:_default' \
+&& ret=0
+;;
 (status)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
@@ -2078,6 +2103,130 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(mini)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_qp__subcmd__mini_commands" \
+"*::: :->mini" \
+&& ret=0
+
+    case $state in
+    (mini)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:qp-mini-command-$line[1]:"
+        case $line[1] in
+            (register)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'*--writable=[Exact writable graph IRI; repeatable]:VALUE:_default' \
+'*--reference=[Exact same-owner reference graph IRI; repeatable]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
+'*--base-row-budget=[Maximum transaction-visible rows per member; overrides owner configuration (default 10000)]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(materialize)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'*--writable=[Exact writable graph IRI; repeatable]:VALUE:_default' \
+'*--reference=[Exact same-owner reference graph IRI; repeatable]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
+'*--base-row-budget=[Maximum transaction-visible rows per member; overrides owner configuration (default 10000)]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(status)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(recover)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--lease-seconds=[Recovery lease lifetime in server-clock seconds (1..3600; default 300)]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(hold)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--lease-token=[Opaque token returned by recover; required for a hold receipt]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(plan)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'*--mode=[atomic (default), partial-entity or partial-slot]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(merge)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'*--mode=[atomic (default), partial-entity or partial-slot]:VALUE:_default' \
+'*--decisions=[Portable JSON decisions bound to plan_digest (merge or incoming receipt)]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(receipt)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--merge-id=[Exact native merge ID; exclusive with incoming]:VALUE:_default' \
+'*--incoming=[Frozen STORE@EPOCH#TX cursor; exclusive with merge-id]:VALUE:_default' \
+'*--mode=[atomic (default), partial-entity or partial-slot]:VALUE:_default' \
+'*--decisions=[Portable JSON decisions bound to plan_digest (merge or incoming receipt)]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(retire)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'*--reason=[Required final-merge or abandoned retirement reason]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (fork)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
@@ -2331,6 +2480,7 @@ _qp_commands() {
 'graph:Create, label, list, import, freeze and thaw named graphs and overlays' \
 'db:Respace, attach or migrate the store file' \
 'events:Read store event records such as refusals' \
+'mini:Owner-bound local mini lifecycle with one JSON result; no database override' \
 'fork:Create, list, diff, drop or promote named forks of ROOT' \
 'audit:Check traces, namespaces, replays and quarantine against policy' \
     )
@@ -3001,6 +3151,72 @@ _qp__subcmd__migrate-vectors_commands() {
     local commands; commands=()
     _describe -t commands 'qp migrate-vectors commands' commands "$@"
 }
+(( $+functions[_qp__subcmd__mini_commands] )) ||
+_qp__subcmd__mini_commands() {
+    local commands; commands=(
+'register:Materialize a fresh mini and emit its descriptor' \
+'materialize:Materialize a fresh mini and emit its descriptor' \
+'status:Read a mini head, registry and retirement without modifying it' \
+'list:List owner-bound registrations with lifecycle and coverage evidence' \
+'recover:Acquire an exclusive expiring recovery lease on a registration' \
+'hold:Record a recovery hold receipt and release the lease' \
+'plan:Refuse unsupported preview without opening a store' \
+'merge:Merge through native owner authority; decision files remain unsupported' \
+'receipt:Verify a receipt by ID or frozen identity-qualified incoming cursor' \
+'retire:Fence and retire a mini with an explicit reason; never delete its file' \
+    )
+    _describe -t commands 'qp mini commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__hold_commands] )) ||
+_qp__subcmd__mini__subcmd__hold_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini hold commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__list_commands] )) ||
+_qp__subcmd__mini__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini list commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__materialize_commands] )) ||
+_qp__subcmd__mini__subcmd__materialize_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini materialize commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__merge_commands] )) ||
+_qp__subcmd__mini__subcmd__merge_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini merge commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__plan_commands] )) ||
+_qp__subcmd__mini__subcmd__plan_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini plan commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__receipt_commands] )) ||
+_qp__subcmd__mini__subcmd__receipt_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini receipt commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__recover_commands] )) ||
+_qp__subcmd__mini__subcmd__recover_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini recover commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__register_commands] )) ||
+_qp__subcmd__mini__subcmd__register_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini register commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__retire_commands] )) ||
+_qp__subcmd__mini__subcmd__retire_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini retire commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__status_commands] )) ||
+_qp__subcmd__mini__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini status commands' commands "$@"
+}
 (( $+functions[_qp__subcmd__model_commands] )) ||
 _qp__subcmd__model_commands() {
     local commands; commands=(
@@ -3290,6 +3506,8 @@ _qp__subcmd__share__subcmd__diff_commands() {
 _qp__subcmd__signer_commands() {
     local commands; commands=(
 'enroll:Enroll a hardware signer credential' \
+'gateway-grant:Apply an exact-proposal transport grant or revocation' \
+'gateway-status:Read retained gateway policy without resending' \
 'status:Show signer enrollment and enforcement state' \
 'enable:Enable signer enforcement' \
 'disable:Disable signer enforcement' \
@@ -3312,6 +3530,16 @@ _qp__subcmd__signer__subcmd__enable_commands() {
 _qp__subcmd__signer__subcmd__enroll_commands() {
     local commands; commands=()
     _describe -t commands 'qp signer enroll commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__signer__subcmd__gateway-grant_commands] )) ||
+_qp__subcmd__signer__subcmd__gateway-grant_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp signer gateway-grant commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__signer__subcmd__gateway-status_commands] )) ||
+_qp__subcmd__signer__subcmd__gateway-status_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp signer gateway-status commands' commands "$@"
 }
 (( $+functions[_qp__subcmd__signer__subcmd__protect-graph_commands] )) ||
 _qp__subcmd__signer__subcmd__protect-graph_commands() {
@@ -3341,6 +3569,7 @@ _qp__subcmd__status_commands() {
 (( $+functions[_qp__subcmd__store_commands] )) ||
 _qp__subcmd__store_commands() {
     local commands; commands=(
+'init:Create a writable store in an explicit or home-allocated term space' \
 'status:Report inactive or enforced native store ownership without adopting' \
 'adopt:Bind an existing native store to this host and path with a fresh epoch' \
 'restore:Restore a SQLite snapshot to a new path and explicitly adopt it' \
@@ -3351,6 +3580,11 @@ _qp__subcmd__store_commands() {
 _qp__subcmd__store__subcmd__adopt_commands() {
     local commands; commands=()
     _describe -t commands 'qp store adopt commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__store__subcmd__init_commands] )) ||
+_qp__subcmd__store__subcmd__init_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp store init commands' commands "$@"
 }
 (( $+functions[_qp__subcmd__store__subcmd__restore_commands] )) ||
 _qp__subcmd__store__subcmd__restore_commands() {

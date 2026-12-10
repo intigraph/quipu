@@ -6,6 +6,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - 'scripts/test-prepare-explorer-default.mjs'
       - 'docs/**'
       - 'README.md'
       - 'CONTRIBUTING.md'
@@ -28,6 +29,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'scripts/test-prepare-explorer-default.mjs'
       - 'docs/**'
       - 'README.md'
       - 'CONTRIBUTING.md'
@@ -83,6 +85,9 @@ jobs:
       # Package the committed text share and copy the renderer.
       - name: Test explorer release selection
         run: python3 scripts/test-select-explorer-release.py
+
+      - name: Test default-store preparation failure diagnostics
+        run: node --test scripts/test-prepare-explorer-default.mjs
 
       - name: Stage Datalinks demo assets
         run: scripts/stage-datalinks.sh
@@ -148,6 +153,9 @@ jobs:
 
       - name: Require the validated default store and build-pinned proof
         run: node scripts/prepare-explorer-default.mjs docs/book/src/explore
+
+      - name: Verify repeated snapshots and independent byte ownership
+        run: node scripts/test-verified-explorer-snapshot.cjs wasm/explorer/pkg-node docs/book/src/explore/repository.pendant.tar.gz
 
       - name: Stage the latest release conformance report
         id: conformance

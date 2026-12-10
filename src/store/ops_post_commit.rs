@@ -37,6 +37,10 @@ impl Store {
         source: Option<&str>,
         _graph: i64,
     ) -> Result<()> {
+        let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::IndexMaintenance);
+        if self.entity_lexical_ready()? {
+            self.refresh_entities_lexical_in_graph(&embedding::touched_entity_ids(datums), _graph)?;
+        }
         // Post-transact hook: auto-embed touched entities.
         // Skipped when a vector search delegate is set — embeddings belong in
         // the external index layer (e.g. Bobbin's LanceDB).

@@ -1,0 +1,3794 @@
+{
+  "status": "BLOCKED",
+  "commands": [
+    {
+      "argv": [
+        "$BIN/sd",
+        "version",
+        "--json"
+      ],
+      "exit": 0,
+      "seconds": 0.006119507015682757,
+      "stdout": "{\"branch\":null,\"build\":\"debug\",\"commit\":null,\"features\":[\"native\",\"shacl\"],\"rust_version\":null,\"target\":\"x86_64-linux\",\"tool\":\"seeds\",\"version\":\"0.31.18\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.8139502670383081,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:10Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.03712210198864341,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:11Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.03659462998621166,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:11Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.03374790900852531,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:11Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.041469616000540555,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:11Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.0334260540548712,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:11Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.03748410800471902,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:11Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.06229253893252462,
+      "stdout": "{\"log_epoch\":\"urn:uuid:16f64239-f11d-4bfd-ae6d-f681bd2113d6\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.044418981997296214,
+      "stdout": "{\n  \"index\": {\n    \"complete\": true,\n    \"cursor\": 0,\n    \"highwater\": 0\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.7659319799859077,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:12Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.03402565896976739,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:12Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.03713774704374373,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:12Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.04074754100292921,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:12Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.027997586992569268,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:12Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.031468809000216424,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:12Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.029261814896017313,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:12Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.04678840492852032,
+      "stdout": "{\"log_epoch\":\"urn:uuid:13072be6-e4ec-49cc-8da9-08ffbdaa03f4\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/control.db"
+      ],
+      "exit": 0,
+      "seconds": 0.04522262199316174,
+      "stdout": "{\n  \"index\": {\n    \"complete\": true,\n    \"cursor\": 0,\n    \"highwater\": 0\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.8675359329208732,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:13Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.04566086805425584,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:13Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.042749596061185,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:13Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.041196928010322154,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:14Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.022880700998939574,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:14Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.03481767198536545,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:14Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.04136164300143719,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-02T17:51:14Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "db",
+        "respace",
+        "--db",
+        "$LAB/owners/seeds.db",
+        "--into",
+        "3",
+        "--out",
+        "$LAB/owners/respaced.db"
+      ],
+      "exit": 0,
+      "seconds": 0.23620458494406193,
+      "stdout": "respaced $LAB/owners/seeds.db -> $LAB/owners/respaced.db\n  space: 0 -> 3\n  rows touched: 34\n    facts.e: 0\n    facts.a: 0\n    facts.g: 0\n    fluent_config_receipts.g: 0\n    fluent_config_receipts.e: 0\n    fluent_origin_receipts.g: 0\n    fluent_origin_receipts.e: 0\n    fluent_type_codes.id: 0\n    fluent_write_permits.g: 0\n    fluent_write_permits.e: 0\n    forks.g: 0\n    forks.parent_branch: 0\n    graph_creators.g: 8\n    graphs.g: 9\n    graphs.parent_branch: 9\n    terms.id: 8\n    vectors.entity_id: 0\n    writer_graph_instances.g: 0\n    facts.v (Ref blobs): 0\n  the original is untouched: $LAB/owners/seeds.db was opened read-only and still owns space 0\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.04738165996968746,
+      "stdout": "{\"log_epoch\":\"urn:uuid:e5e69a44-2f51-473d-a960-300dd3f7467c\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/seeds.db"
+      ],
+      "exit": 0,
+      "seconds": 0.04693501500878483,
+      "stdout": "{\n  \"index\": {\n    \"complete\": true,\n    \"cursor\": 0,\n    \"highwater\": 0\n  }\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "enroll",
+        "--db",
+        "$LAB/owners/seeds.db",
+        "--journal",
+        "$LAB/owners/seeds.journal",
+        "--unit",
+        "full-store",
+        "--principal",
+        "urn:lab:owner",
+        "--witness-config",
+        "$LAB/owners/enroll.toml",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.12225154996849597,
+      "stdout": "{\n  \"after\": {\n    \"database\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 69239456,\n      \"len\": 761856,\n      \"mode\": \"644\",\n      \"path\": \"$LAB/owners/seeds.db\",\n      \"sha256\": \"12f42d51bb5defad46868f7599cbc4e998915bc84baf0fd336424327aedbc20c\",\n      \"wal_sha256\": null\n    },\n    \"inventory\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 69239468,\n      \"len\": 628,\n      \"mode\": \"600\",\n      \"path\": \"$LAB/owners/seeds.inventory\",\n      \"sha256\": \"fa31f8c8e02004a9641bdcb08b6d8d4a190660b6dbbfd45011273d09324870da\",\n      \"wal_sha256\": null\n    },\n    \"journal\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 69239466,\n      \"len\": 507,\n      \"mode\": \"600\",\n      \"path\": \"$LAB/owners/seeds.journal\",\n      \"sha256\": \"60cdd896e45180304d4a6de0b4b8632a5e08da5c87d0d13035f4795218188da2\",\n      \"wal_sha256\": null\n    }\n  },\n  \"before\": {\n    \"database\": {\n      \"device\": 2083,\n      \"exists\": true,\n      \"inode\": 69239456,\n      \"len\": 757760,\n      \"mode\": \"644\",\n      \"path\": \"$LAB/owners/seeds.db\",\n      \"sha256\": \"7b04954745e3916c2b365ebbb1678f07e020f6615b7856ac778baacc0e779984\",\n      \"wal_sha256\": null\n    },\n    \"inventory\": {\n      \"exists\": false,\n      \"path\": \"$LAB/owners/seeds.inventory\"\n    },\n    \"journal\": {\n      \"exists\": false,\n      \"path\": \"$LAB/owners/seeds.journal\"\n    }\n  },\n  \"enrollment\": {\n    \"mode\": \"executed\",\n    \"receipt\": {\n      \"database\": {\n        \"device\": 2083,\n        \"inode\": 69239456,\n        \"path\": \"$LAB/owners/seeds.db\"\n      },\n      \"generation\": 0,\n      \"inventory_digest\": \"af363631f4b7a03acd76cedbc6db178b8cd4603a081ce7697d08907a79cb6fd5\",\n      \"store_id\": \"urn:uuid:2c61cff6-75e0-4bee-a767-0d504dad52a7\",\n      \"witness_key\": \"active/00\"\n    }\n  },\n  \"mode\": \"execute\",\n  \"verb\": \"enroll\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.04675862495787442,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"77c70b7fe15ae9e65ac28dc038e4b190ad84d52b15a08da916fe1134db451d9d\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 757760,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"c6cef600bc88f67d13144354c9980807d4f77d13435cbf91a753f4a262bb1e95\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.046129626920446754,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"2d6ceb044355ed0da4cf3f44b69e1ca44a11e8179ad70203d2ad314f53cff3f3\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"77c70b7fe15ae9e65ac28dc038e4b190ad84d52b15a08da916fe1134db451d9d\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-provenance",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.05234743910841644,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"1a079511a6f69c14353f7b5ab624d20c9baf8bfe9620cc2337e689b4c389a8ef\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"2d6ceb044355ed0da4cf3f44b69e1ca44a11e8179ad70203d2ad314f53cff3f3\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#seeds-archive",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.053214994026347995,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"0f97cb86f3818187a3bca115e567c2996a7f0f00d1186d0747d482b3d438d31c\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"1a079511a6f69c14353f7b5ab624d20c9baf8bfe9620cc2337e689b4c389a8ef\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#seeds-archive\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.051778538967482746,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"fddbd2dddee802d2f0a474f240b179e4ed9c940d1e529194c8d20831440764d8\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"0f97cb86f3818187a3bca115e567c2996a7f0f00d1186d0747d482b3d438d31c\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.04377192701213062,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"06d550e030257f4ea390d872634fe8be1a62b16204207a80a264057ebff36179\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"fddbd2dddee802d2f0a474f240b179e4ed9c940d1e529194c8d20831440764d8\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "fence",
+        "--db",
+        "$LAB/owners/legacy.db",
+        "--graph",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--revision",
+        "1",
+        "--generation",
+        "1",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.06398659606929868,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"6f85974fe805e68799b4affaaf0afcb9f0e0fcfe1a20a9e1ae54a0ac3ae345c0\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239433,\n    \"len\": 782336,\n    \"mode\": \"644\",\n    \"path\": \"$LAB/owners/legacy.db\",\n    \"sha256\": \"06d550e030257f4ea390d872634fe8be1a62b16204207a80a264057ebff36179\",\n    \"wal_sha256\": null\n  },\n  \"fence\": {\n    \"graphs\": [\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-archive\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-ephemeral\"\n      },\n      {\n        \"catalog_revision\": 1,\n        \"generation\": 1,\n        \"graph\": \"https://example.org/project/lab#seeds-provenance\"\n      }\n    ],\n    \"sources\": []\n  },\n  \"mode\": \"execute\",\n  \"plan\": {\n    \"catalog_revision\": 1,\n    \"generation\": 1,\n    \"graph\": \"https://example.org/project/lab#operations-log-seeds-ephemeral\"\n  },\n  \"verb\": \"fence\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "pilot",
+        "read-policy",
+        "--file",
+        "$LAB/owners/policy.db",
+        "--owner",
+        "urn:lab:owner",
+        "--grant-file",
+        "$LAB/owners/grant.json",
+        "--source",
+        "disposable lab",
+        "--execute"
+      ],
+      "exit": 0,
+      "seconds": 0.800112335011363,
+      "stdout": "{\n  \"after\": {\n    \"device\": 2083,\n    \"exists\": true,\n    \"inode\": 69239444,\n    \"len\": 692224,\n    \"mode\": \"600\",\n    \"path\": \"$LAB/owners/policy.db\",\n    \"sha256\": \"f38088406a072f591581b0c4aa9b256925047557ab59b8a6a3c96e7094c1708e\",\n    \"wal_sha256\": null\n  },\n  \"before\": {\n    \"exists\": false,\n    \"path\": \"$LAB/owners/policy.db\"\n  },\n  \"before_generation\": 0,\n  \"generation\": 1,\n  \"grant_id\": \"urn:lab:grant\",\n  \"mode\": \"execute\",\n  \"revision\": 1,\n  \"revoked\": false,\n  \"verb\": \"read-policy\"\n}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "config",
+        "list",
+        "--json"
+      ],
+      "exit": 0,
+      "seconds": 0.011254654033109546,
+      "stdout": "{\"pendant.dir\":null,\"project.graph\":null,\"project.id_file\":\"$LAB/.seeds/project-id\",\"project.prefix\":\"sd\",\"quipu.actor_principal_mode\":\"observe\",\"quipu.allow_plain_http_hosts\":[\"127.0.0.1\"],\"quipu.location_source\":\"default\",\"quipu.read_stream_config\":null,\"quipu.read_token\":\"(set: read_token_file)\",\"quipu.store\":\"$LAB/.seeds/seeds.db\",\"quipu.token\":\"(set: token_file)\",\"quipu.token_file\":\"$LAB/config/seeds/token\",\"quipu.trusted_hosts\":[\"127.0.0.1\"],\"quipu.url\":null,\"sync.remote\":null}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:46193",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "create",
+        "Lab control",
+        "--workflow-run",
+        "urn:lab:run",
+        "--step",
+        "control",
+        "--visit",
+        "1"
+      ],
+      "exit": 0,
+      "seconds": 0.3875948899658397,
+      "stdout": "{\"acceptance_criteria\":null,\"agent_context\":null,\"assignee\":null,\"close_reason\":null,\"closed_at\":null,\"created_at\":\"2026-12-02T17:51:16Z\",\"created_by\":\"lab\",\"default\":null,\"defer_until\":null,\"dependency_count\":0,\"description\":null,\"design\":null,\"due_at\":null,\"ephemeral\":false,\"estimated_minutes\":null,\"expires_at\":null,\"external_ref\":null,\"icebox_reason\":null,\"icebox_review\":null,\"id\":\"sd-w6lhqe9r6\",\"issue_type\":\"task\",\"labels\":[],\"lane\":null,\"notes\":null,\"outcome\":null,\"owner\":null,\"parent\":null,\"priority\":2,\"rank\":null,\"revision\":1,\"status\":\"open\",\"title\":\"Lab control\",\"tx\":2,\"unblocks\":null,\"updated_at\":\"2026-12-02T17:51:16Z\",\"workflow_run\":\"urn:lab:run\"}\n",
+      "stderr": "sd: this seed names no directive, and none is near it; if it serves one, add a 'Directive: <name>' line\n"
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:37719",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "create",
+        "Lab control",
+        "--workflow-run",
+        "urn:lab:run",
+        "--step",
+        "control",
+        "--visit",
+        "1"
+      ],
+      "exit": 0,
+      "seconds": 0.5338700680295005,
+      "stdout": "{\"acceptance_criteria\":null,\"agent_context\":null,\"assignee\":null,\"close_reason\":null,\"closed_at\":null,\"created_at\":\"2026-12-02T17:51:16Z\",\"created_by\":\"lab\",\"default\":null,\"defer_until\":null,\"dependency_count\":0,\"description\":null,\"design\":null,\"due_at\":null,\"ephemeral\":false,\"estimated_minutes\":null,\"expires_at\":null,\"external_ref\":null,\"icebox_reason\":null,\"icebox_review\":null,\"id\":\"sd-w6lhqe9r6\",\"issue_type\":\"task\",\"labels\":[],\"lane\":null,\"notes\":null,\"outcome\":null,\"owner\":null,\"parent\":null,\"priority\":2,\"rank\":null,\"revision\":1,\"status\":\"open\",\"title\":\"Lab control\",\"tx\":2,\"unblocks\":null,\"updated_at\":\"2026-12-02T17:51:16Z\",\"workflow_run\":\"urn:lab:run\"}\n",
+      "stderr": "sd: this seed names no directive, and none is near it; if it serves one, add a 'Directive: <name>' line\n"
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:46193",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "show",
+        "sd-w6lhqe9r6"
+      ],
+      "exit": 0,
+      "seconds": 0.025449907989241183,
+      "stdout": "[{\"acceptance_criteria\":null,\"agent_context\":null,\"archived\":[],\"assignee\":null,\"close_reason\":null,\"closed_at\":null,\"comments\":[],\"comments_folded\":0,\"comments_total\":0,\"created_at\":\"2026-12-02T17:51:16Z\",\"created_by\":\"lab\",\"default\":null,\"defer_until\":null,\"dependencies\":[],\"dependency_count\":0,\"dependents\":[],\"description\":null,\"design\":null,\"due_at\":null,\"ephemeral\":false,\"estimated_minutes\":null,\"expires_at\":null,\"external_blockers\":{\"blockers\":[],\"status\":\"exact\"},\"external_ref\":null,\"icebox_reason\":null,\"icebox_review\":null,\"id\":\"sd-w6lhqe9r6\",\"issue_type\":\"task\",\"labels\":[],\"lane\":null,\"notes\":null,\"outcome\":null,\"owner\":null,\"parent\":null,\"priority\":2,\"rank\":null,\"revision\":1,\"status\":\"open\",\"title\":\"Lab control\",\"unblocks\":null,\"updated_at\":\"2026-12-02T17:51:16Z\",\"workflow_run\":\"urn:lab:run\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:37719",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "show",
+        "sd-w6lhqe9r6"
+      ],
+      "exit": 0,
+      "seconds": 0.07400512706954032,
+      "stdout": "[{\"acceptance_criteria\":null,\"agent_context\":null,\"archived\":[],\"assignee\":null,\"close_reason\":null,\"closed_at\":null,\"comments\":[],\"comments_folded\":0,\"comments_total\":0,\"created_at\":\"2026-12-02T17:51:16Z\",\"created_by\":\"lab\",\"default\":null,\"defer_until\":null,\"dependencies\":[],\"dependency_count\":0,\"dependents\":[],\"description\":null,\"design\":null,\"due_at\":null,\"ephemeral\":false,\"estimated_minutes\":null,\"expires_at\":null,\"external_blockers\":{\"blockers\":[],\"status\":\"exact\"},\"external_ref\":null,\"icebox_reason\":null,\"icebox_review\":null,\"id\":\"sd-w6lhqe9r6\",\"issue_type\":\"task\",\"labels\":[],\"lane\":null,\"notes\":null,\"outcome\":null,\"owner\":null,\"parent\":null,\"priority\":2,\"rank\":null,\"revision\":1,\"status\":\"open\",\"title\":\"Lab control\",\"unblocks\":null,\"updated_at\":\"2026-12-02T17:51:16Z\",\"workflow_run\":\"urn:lab:run\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:46193",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "update",
+        "sd-w6lhqe9r6",
+        "--title",
+        "Edited lab control",
+        "--if-revision",
+        "1"
+      ],
+      "exit": 0,
+      "seconds": 0.18023782793898135,
+      "stdout": "[{\"acceptance_criteria\":null,\"agent_context\":null,\"assignee\":null,\"close_reason\":null,\"closed_at\":null,\"created_at\":\"2026-12-02T17:51:16Z\",\"created_by\":\"lab\",\"default\":null,\"defer_until\":null,\"dependency_count\":0,\"description\":null,\"design\":null,\"due_at\":null,\"ephemeral\":false,\"estimated_minutes\":null,\"expires_at\":null,\"external_ref\":null,\"icebox_reason\":null,\"icebox_review\":null,\"id\":\"sd-w6lhqe9r6\",\"issue_type\":\"task\",\"labels\":[],\"lane\":null,\"notes\":null,\"outcome\":null,\"owner\":null,\"parent\":null,\"priority\":2,\"rank\":null,\"revision\":2,\"status\":\"open\",\"title\":\"Edited lab control\",\"tx\":4,\"unblocks\":null,\"updated_at\":\"2026-12-02T17:51:17Z\",\"workflow_run\":\"urn:lab:run\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:37719",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "update",
+        "sd-w6lhqe9r6",
+        "--title",
+        "Edited lab control",
+        "--if-revision",
+        "1"
+      ],
+      "exit": 0,
+      "seconds": 0.41954209899995476,
+      "stdout": "[{\"acceptance_criteria\":null,\"agent_context\":null,\"assignee\":null,\"close_reason\":null,\"closed_at\":null,\"created_at\":\"2026-12-02T17:51:16Z\",\"created_by\":\"lab\",\"default\":null,\"defer_until\":null,\"dependency_count\":0,\"description\":null,\"design\":null,\"due_at\":null,\"ephemeral\":false,\"estimated_minutes\":null,\"expires_at\":null,\"external_ref\":null,\"icebox_reason\":null,\"icebox_review\":null,\"id\":\"sd-w6lhqe9r6\",\"issue_type\":\"task\",\"labels\":[],\"lane\":null,\"notes\":null,\"outcome\":null,\"owner\":null,\"parent\":null,\"priority\":2,\"rank\":null,\"revision\":2,\"status\":\"open\",\"title\":\"Edited lab control\",\"tx\":4,\"unblocks\":null,\"updated_at\":\"2026-12-02T17:51:17Z\",\"workflow_run\":\"urn:lab:run\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:46193",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "update",
+        "sd-w6lhqe9r6",
+        "--title",
+        "Stale",
+        "--if-revision",
+        "1"
+      ],
+      "exit": 4,
+      "seconds": 0.022365884040482342,
+      "stdout": "{\"error\":{\"code\":\"CONFLICT\",\"details\":{\"comparison\":\"requested-fields-against-current\",\"current_revision\":2,\"expected_revision\":1,\"field_differences\":[{\"current\":{\"characters\":18,\"text\":\"Edited lab control\",\"truncated\":false},\"field\":\"title\",\"requested\":{\"characters\":5,\"text\":\"Stale\",\"truncated\":false}}],\"item_id\":\"sd-w6lhqe9r6\",\"schema\":\"seed-update-conflict/v1\"},\"message\":\"sd-w6lhqe9r6: expected revision 1, current revision 2; nothing written; reread and rebase\"}}\n",
+      "stderr": "sd: sd-w6lhqe9r6: expected revision 1, current revision 2; nothing written; reread and rebase\n"
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:37719",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "update",
+        "sd-w6lhqe9r6",
+        "--title",
+        "Stale",
+        "--if-revision",
+        "1"
+      ],
+      "exit": 4,
+      "seconds": 0.041522003011778,
+      "stdout": "{\"error\":{\"code\":\"CONFLICT\",\"details\":{\"comparison\":\"requested-fields-against-current\",\"current_revision\":2,\"expected_revision\":1,\"field_differences\":[{\"current\":{\"characters\":18,\"text\":\"Edited lab control\",\"truncated\":false},\"field\":\"title\",\"requested\":{\"characters\":5,\"text\":\"Stale\",\"truncated\":false}}],\"item_id\":\"sd-w6lhqe9r6\",\"schema\":\"seed-update-conflict/v1\"},\"message\":\"sd-w6lhqe9r6: expected revision 1, current revision 2; nothing written; reread and rebase\"}}\n",
+      "stderr": "sd: sd-w6lhqe9r6: expected revision 1, current revision 2; nothing written; reread and rebase\n"
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:46193",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "show",
+        "sd-w6lhqe9r6"
+      ],
+      "exit": 0,
+      "seconds": 0.02478350792080164,
+      "stdout": "[{\"acceptance_criteria\":null,\"agent_context\":null,\"archived\":[],\"assignee\":null,\"close_reason\":null,\"closed_at\":null,\"comments\":[],\"comments_folded\":0,\"comments_total\":0,\"created_at\":\"2026-12-02T17:51:16Z\",\"created_by\":\"lab\",\"default\":null,\"defer_until\":null,\"dependencies\":[],\"dependency_count\":0,\"dependents\":[],\"description\":null,\"design\":null,\"due_at\":null,\"ephemeral\":false,\"estimated_minutes\":null,\"expires_at\":null,\"external_blockers\":{\"blockers\":[],\"status\":\"exact\"},\"external_ref\":null,\"icebox_reason\":null,\"icebox_review\":null,\"id\":\"sd-w6lhqe9r6\",\"issue_type\":\"task\",\"labels\":[],\"lane\":null,\"notes\":null,\"outcome\":null,\"owner\":null,\"parent\":null,\"priority\":2,\"rank\":null,\"revision\":2,\"status\":\"open\",\"title\":\"Edited lab control\",\"unblocks\":null,\"updated_at\":\"2026-12-02T17:51:17Z\",\"workflow_run\":\"urn:lab:run\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:37719",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "show",
+        "sd-w6lhqe9r6"
+      ],
+      "exit": 0,
+      "seconds": 0.07748473598621786,
+      "stdout": "[{\"acceptance_criteria\":null,\"agent_context\":null,\"archived\":[],\"assignee\":null,\"close_reason\":null,\"closed_at\":null,\"comments\":[],\"comments_folded\":0,\"comments_total\":0,\"created_at\":\"2026-12-02T17:51:16Z\",\"created_by\":\"lab\",\"default\":null,\"defer_until\":null,\"dependencies\":[],\"dependency_count\":0,\"dependents\":[],\"description\":null,\"design\":null,\"due_at\":null,\"ephemeral\":false,\"estimated_minutes\":null,\"expires_at\":null,\"external_blockers\":{\"blockers\":[],\"status\":\"exact\"},\"external_ref\":null,\"icebox_reason\":null,\"icebox_review\":null,\"id\":\"sd-w6lhqe9r6\",\"issue_type\":\"task\",\"labels\":[],\"lane\":null,\"notes\":null,\"outcome\":null,\"owner\":null,\"parent\":null,\"priority\":2,\"rank\":null,\"revision\":2,\"status\":\"open\",\"title\":\"Edited lab control\",\"unblocks\":null,\"updated_at\":\"2026-12-02T17:51:17Z\",\"workflow_run\":\"urn:lab:run\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:46193",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "comments",
+        "add",
+        "sd-w6lhqe9r6",
+        "Lab comment"
+      ],
+      "exit": 0,
+      "seconds": 0.12339194503147155,
+      "stdout": "{\"author\":\"lab\",\"created_at\":\"2026-12-02T17:51:18Z\",\"id\":1,\"issue_id\":\"sd-w6lhqe9r6\",\"text\":\"Lab comment\",\"tx\":6}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:37719",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "comments",
+        "add",
+        "sd-w6lhqe9r6",
+        "Lab comment"
+      ],
+      "exit": 0,
+      "seconds": 0.14924406202044338,
+      "stdout": "{\"author\":\"lab\",\"created_at\":\"2026-12-02T17:51:18Z\",\"id\":1,\"issue_id\":\"sd-w6lhqe9r6\",\"text\":\"Lab comment\",\"tx\":6}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:46193",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "comments",
+        "list",
+        "sd-w6lhqe9r6"
+      ],
+      "exit": 0,
+      "seconds": 0.021021640044637024,
+      "stdout": "[{\"author\":\"lab\",\"created_at\":\"2026-12-02T17:51:18Z\",\"id\":1,\"issue_id\":\"sd-w6lhqe9r6\",\"text\":\"Lab comment\"}]\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/sd",
+        "--quipu",
+        "http://127.0.0.1:37719",
+        "--graph",
+        "https://example.org/project/lab",
+        "--actor",
+        "lab",
+        "--json",
+        "comments",
+        "list",
+        "sd-w6lhqe9r6"
+      ],
+      "exit": 0,
+      "seconds": 0.052832678076811135,
+      "stdout": "[]\n",
+      "stderr": ""
+    }
+  ],
+  "requests": [
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.03284759202506393,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 200,
+      "pass": true
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } GRAPH <https://example.org/project/lab#seeds-ephemeral> { ?s ?p ?o } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.01944695704150945,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 200,
+      "pass": true
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 403,
+      "body": {
+        "error": "policy denied: composed read denied"
+      },
+      "seconds": 0.002290985081344843,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 403,
+      "pass": true
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g WHERE { GRAPH ?g { ?s ?p ?o } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.0019744320306926966,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 400,
+      "pass": true
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 503,
+      "body": {
+        "error": "composed read unavailable",
+        "outcome": "incomplete-read"
+      },
+      "seconds": 0.0029685209738090634,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 503,
+      "pass": true
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.008113723946735263,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.006150663015432656,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.00620564294513315,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.0061695369658991694,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.00451936898753047,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.005261723999865353,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.004976576892659068,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.0044210979249328375,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.004163909005001187,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.004604130983352661,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.0035183799918740988,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.004664874053560197,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.0037958110915496945,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.004916943027637899,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.004801015951670706,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.004674864932894707,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.0050256040412932634,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.004723279969766736,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.0044225959572941065,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.00463568908162415,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.020963593968190253,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.02025800198316574,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.014117201091721654,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.01391488709487021,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.014764760038815439,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.014507198939099908,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.019309642957523465,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.019318687031045556,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.014207481988705695,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.014873786945827305,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.014487541047856212,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.016796751995570958,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.020099817076697946,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.013727069948799908,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.019396231044083834,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.013196488027460873,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.01322111499030143,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.01875267899595201,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.014322431990876794,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 1,
+        "labels": null,
+        "rows": [
+          {
+            "s": "https://seeds.local/item/sd-w6lhqe9r6"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.012996420031413436,
+      "request_headers": {
+        "X-Quipu-Require-Substring": "v6"
+      },
+      "substring_index": "v6"
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?p ?o WHERE { GRAPH <https://example.org/project/lab> { <https://seeds.local/item/sd-w6lhqe9r6/comment/1> ?p ?o } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 6,
+        "labels": null,
+        "rows": [
+          {
+            "o": "https://schema.org/Comment",
+            "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+          },
+          {
+            "o": {
+              "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+              "value": "2026-12-02T17:51:18Z"
+            },
+            "p": "https://schema.org/dateCreated"
+          },
+          {
+            "o": 1,
+            "p": "https://schema.org/position"
+          },
+          {
+            "o": "https://seeds.local/principal/lab",
+            "p": "https://schema.org/author"
+          },
+          {
+            "o": "Lab comment",
+            "p": "https://schema.org/text"
+          },
+          {
+            "o": "https://seeds.local/item/sd-w6lhqe9r6",
+            "p": "https://schema.org/parentItem"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "p",
+          "o"
+        ]
+      },
+      "seconds": 0.004096679971553385,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s ?p ?o WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/parentItem> <https://seeds.local/item/sd-w6lhqe9r6> . ?s ?p ?o } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 6,
+        "labels": null,
+        "rows": [
+          {
+            "o": "https://schema.org/Comment",
+            "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+            "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+          },
+          {
+            "o": {
+              "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+              "value": "2026-12-02T17:51:18Z"
+            },
+            "p": "https://schema.org/dateCreated",
+            "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+          },
+          {
+            "o": 1,
+            "p": "https://schema.org/position",
+            "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+          },
+          {
+            "o": "https://seeds.local/principal/lab",
+            "p": "https://schema.org/author",
+            "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+          },
+          {
+            "o": "Lab comment",
+            "p": "https://schema.org/text",
+            "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+          },
+          {
+            "o": "https://seeds.local/item/sd-w6lhqe9r6",
+            "p": "https://schema.org/parentItem",
+            "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "s",
+          "p",
+          "o"
+        ]
+      },
+      "seconds": 0.004253607941791415,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?p ?o WHERE { GRAPH <https://example.org/project/lab> { <https://seeds.local/item/sd-w6lhqe9r6/comment/1> ?p ?o } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 6,
+        "labels": null,
+        "rows": [
+          {
+            "o": {
+              "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+              "value": "2026-12-02T17:51:18Z"
+            },
+            "p": "https://schema.org/dateCreated"
+          },
+          {
+            "o": "https://schema.org/Comment",
+            "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+          },
+          {
+            "o": 1,
+            "p": "https://schema.org/position"
+          },
+          {
+            "o": "https://seeds.local/item/sd-w6lhqe9r6",
+            "p": "https://schema.org/parentItem"
+          },
+          {
+            "o": "https://seeds.local/principal/lab",
+            "p": "https://schema.org/author"
+          },
+          {
+            "o": "Lab comment",
+            "p": "https://schema.org/text"
+          }
+        ],
+        "truncated": false,
+        "variables": [
+          "p",
+          "o"
+        ]
+      },
+      "seconds": 0.01965377200394869,
+      "request_headers": {},
+      "substring_index": null
+    },
+    {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s ?p ?o WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/parentItem> <https://seeds.local/item/sd-w6lhqe9r6> . ?s ?p ?o } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "s",
+          "p",
+          "o"
+        ]
+      },
+      "seconds": 0.015574207063764334,
+      "request_headers": {},
+      "substring_index": null
+    }
+  ],
+  "timings": {
+    "legacy": [],
+    "routed": []
+  },
+  "quipu_sha": "592552f7437857fffc724833e63739b6b828e1a0",
+  "probe_sha": "c507cd9b88b96c7c62ad647ec030502a3f23d7b4",
+  "seeds": {
+    "branch": null,
+    "build": "debug",
+    "commit": null,
+    "features": [
+      "native",
+      "shacl"
+    ],
+    "rust_version": null,
+    "target": "x86_64-linux",
+    "tool": "seeds",
+    "version": "0.31.18"
+  },
+  "seeds_source_sha": "ab17b41a28cff68c3cfde6ed8328a59b52dce89d",
+  "seeds_sha256": "399054792eb683d8df0a240350cac6155253fe937b4d3703171be40e51da4fad",
+  "server_sha256": "d569ac7a05c15cbc730dfdf1bb050744afb2f52280fad27b3b465fbbb37852c6",
+  "servers_started": true,
+  "controls": {
+    "single_member": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.03284759202506393,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 200,
+      "pass": true
+    },
+    "two_members": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } GRAPH <https://example.org/project/lab#seeds-ephemeral> { ?s ?p ?o } }"
+      },
+      "status": 200,
+      "body": {
+        "count": 0,
+        "labels": null,
+        "rows": [],
+        "truncated": false,
+        "variables": [
+          "s"
+        ]
+      },
+      "seconds": 0.01944695704150945,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 200,
+      "pass": true
+    },
+    "no_authority": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 403,
+      "body": {
+        "error": "policy denied: composed read denied"
+      },
+      "seconds": 0.002290985081344843,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 403,
+      "pass": true
+    },
+    "unbounded_graph": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?g WHERE { GRAPH ?g { ?s ?p ?o } }"
+      },
+      "status": 400,
+      "body": {
+        "error": "GRAPH ?g would omit graphs stored in routed owner files; name the graphs it may range with FROM NAMED"
+      },
+      "seconds": 0.0019744320306926966,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 400,
+      "pass": true
+    },
+    "unavailable_owner": {
+      "endpoint": "/query",
+      "input": {
+        "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s ?p ?o } }"
+      },
+      "status": 503,
+      "body": {
+        "error": "composed read unavailable",
+        "outcome": "incomplete-read"
+      },
+      "seconds": 0.0029685209738090634,
+      "request_headers": {},
+      "substring_index": null,
+      "expected_status": 503,
+      "pass": true
+    }
+  },
+  "matrix": [
+    {
+      "operation": "show_created",
+      "pass": true,
+      "legacy": [
+        {
+          "acceptance_criteria": null,
+          "agent_context": null,
+          "archived": [],
+          "assignee": null,
+          "close_reason": null,
+          "closed_at": null,
+          "comments": [],
+          "comments_folded": 0,
+          "comments_total": 0,
+          "created_at": "2026-12-02T17:51:16Z",
+          "created_by": "lab",
+          "default": null,
+          "defer_until": null,
+          "dependencies": [],
+          "dependency_count": 0,
+          "dependents": [],
+          "description": null,
+          "design": null,
+          "due_at": null,
+          "ephemeral": false,
+          "estimated_minutes": null,
+          "expires_at": null,
+          "external_blockers": {
+            "blockers": [],
+            "status": "exact"
+          },
+          "external_ref": null,
+          "icebox_reason": null,
+          "icebox_review": null,
+          "id": "sd-w6lhqe9r6",
+          "issue_type": "task",
+          "labels": [],
+          "lane": null,
+          "notes": null,
+          "outcome": null,
+          "owner": null,
+          "parent": null,
+          "priority": 2,
+          "rank": null,
+          "revision": 1,
+          "status": "open",
+          "title": "Lab control",
+          "unblocks": null,
+          "updated_at": "2026-12-02T17:51:16Z",
+          "workflow_run": "urn:lab:run"
+        }
+      ],
+      "routed": [
+        {
+          "acceptance_criteria": null,
+          "agent_context": null,
+          "archived": [],
+          "assignee": null,
+          "close_reason": null,
+          "closed_at": null,
+          "comments": [],
+          "comments_folded": 0,
+          "comments_total": 0,
+          "created_at": "2026-12-02T17:51:16Z",
+          "created_by": "lab",
+          "default": null,
+          "defer_until": null,
+          "dependencies": [],
+          "dependency_count": 0,
+          "dependents": [],
+          "description": null,
+          "design": null,
+          "due_at": null,
+          "ephemeral": false,
+          "estimated_minutes": null,
+          "expires_at": null,
+          "external_blockers": {
+            "blockers": [],
+            "status": "exact"
+          },
+          "external_ref": null,
+          "icebox_reason": null,
+          "icebox_review": null,
+          "id": "sd-w6lhqe9r6",
+          "issue_type": "task",
+          "labels": [],
+          "lane": null,
+          "notes": null,
+          "outcome": null,
+          "owner": null,
+          "parent": null,
+          "priority": 2,
+          "rank": null,
+          "revision": 1,
+          "status": "open",
+          "title": "Lab control",
+          "unblocks": null,
+          "updated_at": "2026-12-02T17:51:16Z",
+          "workflow_run": "urn:lab:run"
+        }
+      ]
+    },
+    {
+      "operation": "update",
+      "pass": true,
+      "legacy": [
+        {
+          "acceptance_criteria": null,
+          "agent_context": null,
+          "assignee": null,
+          "close_reason": null,
+          "closed_at": null,
+          "created_at": "2026-12-02T17:51:16Z",
+          "created_by": "lab",
+          "default": null,
+          "defer_until": null,
+          "dependency_count": 0,
+          "description": null,
+          "design": null,
+          "due_at": null,
+          "ephemeral": false,
+          "estimated_minutes": null,
+          "expires_at": null,
+          "external_ref": null,
+          "icebox_reason": null,
+          "icebox_review": null,
+          "id": "sd-w6lhqe9r6",
+          "issue_type": "task",
+          "labels": [],
+          "lane": null,
+          "notes": null,
+          "outcome": null,
+          "owner": null,
+          "parent": null,
+          "priority": 2,
+          "rank": null,
+          "revision": 2,
+          "status": "open",
+          "title": "Edited lab control",
+          "tx": 4,
+          "unblocks": null,
+          "updated_at": "2026-12-02T17:51:17Z",
+          "workflow_run": "urn:lab:run"
+        }
+      ],
+      "routed": [
+        {
+          "acceptance_criteria": null,
+          "agent_context": null,
+          "assignee": null,
+          "close_reason": null,
+          "closed_at": null,
+          "created_at": "2026-12-02T17:51:16Z",
+          "created_by": "lab",
+          "default": null,
+          "defer_until": null,
+          "dependency_count": 0,
+          "description": null,
+          "design": null,
+          "due_at": null,
+          "ephemeral": false,
+          "estimated_minutes": null,
+          "expires_at": null,
+          "external_ref": null,
+          "icebox_reason": null,
+          "icebox_review": null,
+          "id": "sd-w6lhqe9r6",
+          "issue_type": "task",
+          "labels": [],
+          "lane": null,
+          "notes": null,
+          "outcome": null,
+          "owner": null,
+          "parent": null,
+          "priority": 2,
+          "rank": null,
+          "revision": 2,
+          "status": "open",
+          "title": "Edited lab control",
+          "tx": 4,
+          "unblocks": null,
+          "updated_at": "2026-12-02T17:51:17Z",
+          "workflow_run": "urn:lab:run"
+        }
+      ]
+    },
+    {
+      "operation": "show_updated",
+      "pass": true,
+      "legacy": [
+        {
+          "acceptance_criteria": null,
+          "agent_context": null,
+          "archived": [],
+          "assignee": null,
+          "close_reason": null,
+          "closed_at": null,
+          "comments": [],
+          "comments_folded": 0,
+          "comments_total": 0,
+          "created_at": "2026-12-02T17:51:16Z",
+          "created_by": "lab",
+          "default": null,
+          "defer_until": null,
+          "dependencies": [],
+          "dependency_count": 0,
+          "dependents": [],
+          "description": null,
+          "design": null,
+          "due_at": null,
+          "ephemeral": false,
+          "estimated_minutes": null,
+          "expires_at": null,
+          "external_blockers": {
+            "blockers": [],
+            "status": "exact"
+          },
+          "external_ref": null,
+          "icebox_reason": null,
+          "icebox_review": null,
+          "id": "sd-w6lhqe9r6",
+          "issue_type": "task",
+          "labels": [],
+          "lane": null,
+          "notes": null,
+          "outcome": null,
+          "owner": null,
+          "parent": null,
+          "priority": 2,
+          "rank": null,
+          "revision": 2,
+          "status": "open",
+          "title": "Edited lab control",
+          "unblocks": null,
+          "updated_at": "2026-12-02T17:51:17Z",
+          "workflow_run": "urn:lab:run"
+        }
+      ],
+      "routed": [
+        {
+          "acceptance_criteria": null,
+          "agent_context": null,
+          "archived": [],
+          "assignee": null,
+          "close_reason": null,
+          "closed_at": null,
+          "comments": [],
+          "comments_folded": 0,
+          "comments_total": 0,
+          "created_at": "2026-12-02T17:51:16Z",
+          "created_by": "lab",
+          "default": null,
+          "defer_until": null,
+          "dependencies": [],
+          "dependency_count": 0,
+          "dependents": [],
+          "description": null,
+          "design": null,
+          "due_at": null,
+          "ephemeral": false,
+          "estimated_minutes": null,
+          "expires_at": null,
+          "external_blockers": {
+            "blockers": [],
+            "status": "exact"
+          },
+          "external_ref": null,
+          "icebox_reason": null,
+          "icebox_review": null,
+          "id": "sd-w6lhqe9r6",
+          "issue_type": "task",
+          "labels": [],
+          "lane": null,
+          "notes": null,
+          "outcome": null,
+          "owner": null,
+          "parent": null,
+          "priority": 2,
+          "rank": null,
+          "revision": 2,
+          "status": "open",
+          "title": "Edited lab control",
+          "unblocks": null,
+          "updated_at": "2026-12-02T17:51:17Z",
+          "workflow_run": "urn:lab:run"
+        }
+      ]
+    },
+    {
+      "operation": "comment",
+      "pass": true,
+      "legacy": {
+        "author": "lab",
+        "created_at": "2026-12-02T17:51:18Z",
+        "id": 1,
+        "issue_id": "sd-w6lhqe9r6",
+        "text": "Lab comment",
+        "tx": 6
+      },
+      "routed": {
+        "author": "lab",
+        "created_at": "2026-12-02T17:51:18Z",
+        "id": 1,
+        "issue_id": "sd-w6lhqe9r6",
+        "text": "Lab comment",
+        "tx": 6
+      }
+    },
+    {
+      "operation": "comments",
+      "pass": false,
+      "legacy": [
+        {
+          "author": "lab",
+          "created_at": "2026-12-02T17:51:18Z",
+          "id": 1,
+          "issue_id": "sd-w6lhqe9r6",
+          "text": "Lab comment"
+        }
+      ],
+      "routed": []
+    }
+  ],
+  "substring": {
+    "legacy": {
+      "requests": [
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.008113723946735263,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.006150663015432656,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.00620564294513315,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.0061695369658991694,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.00451936898753047,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.005261723999865353,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.004976576892659068,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.0044210979249328375,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.004163909005001187,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.004604130983352661,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.0035183799918740988,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.004664874053560197,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.0037958110915496945,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.004916943027637899,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.004801015951670706,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.004674864932894707,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.0050256040412932634,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.004723279969766736,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.0044225959572941065,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.00463568908162415,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        }
+      ],
+      "p50_seconds": 0.004699072451330721,
+      "p95_seconds": 0.00620564294513315,
+      "refusal_rate": 0.0
+    },
+    "routed": {
+      "requests": [
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.020963593968190253,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.02025800198316574,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.014117201091721654,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.01391488709487021,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.014764760038815439,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.014507198939099908,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.019309642957523465,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.019318687031045556,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.014207481988705695,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.014873786945827305,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.014487541047856212,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.016796751995570958,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.020099817076697946,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.013727069948799908,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.019396231044083834,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.013196488027460873,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.01322111499030143,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.01875267899595201,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.014322431990876794,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        },
+        {
+          "endpoint": "/query",
+          "input": {
+            "query": "SELECT ?s WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/name> ?name FILTER(CONTAINS(STR(?name), \"Lab control\")) } }"
+          },
+          "status": 200,
+          "body": {
+            "count": 1,
+            "labels": null,
+            "rows": [
+              {
+                "s": "https://seeds.local/item/sd-w6lhqe9r6"
+              }
+            ],
+            "truncated": false,
+            "variables": [
+              "s"
+            ]
+          },
+          "seconds": 0.012996420031413436,
+          "request_headers": {
+            "X-Quipu-Require-Substring": "v6"
+          },
+          "substring_index": "v6"
+        }
+      ],
+      "p50_seconds": 0.014635979488957673,
+      "p95_seconds": 0.02025800198316574,
+      "refusal_rate": 0.0
+    }
+  },
+  "comment_diagnostics": {
+    "legacy": [
+      {
+        "endpoint": "/query",
+        "input": {
+          "query": "SELECT ?p ?o WHERE { GRAPH <https://example.org/project/lab> { <https://seeds.local/item/sd-w6lhqe9r6/comment/1> ?p ?o } }"
+        },
+        "status": 200,
+        "body": {
+          "count": 6,
+          "labels": null,
+          "rows": [
+            {
+              "o": "https://schema.org/Comment",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+            },
+            {
+              "o": {
+                "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+                "value": "2026-12-02T17:51:18Z"
+              },
+              "p": "https://schema.org/dateCreated"
+            },
+            {
+              "o": 1,
+              "p": "https://schema.org/position"
+            },
+            {
+              "o": "https://seeds.local/principal/lab",
+              "p": "https://schema.org/author"
+            },
+            {
+              "o": "Lab comment",
+              "p": "https://schema.org/text"
+            },
+            {
+              "o": "https://seeds.local/item/sd-w6lhqe9r6",
+              "p": "https://schema.org/parentItem"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "p",
+            "o"
+          ]
+        },
+        "seconds": 0.004096679971553385,
+        "request_headers": {},
+        "substring_index": null
+      },
+      {
+        "endpoint": "/query",
+        "input": {
+          "query": "SELECT ?s ?p ?o WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/parentItem> <https://seeds.local/item/sd-w6lhqe9r6> . ?s ?p ?o } }"
+        },
+        "status": 200,
+        "body": {
+          "count": 6,
+          "labels": null,
+          "rows": [
+            {
+              "o": "https://schema.org/Comment",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+              "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+            },
+            {
+              "o": {
+                "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+                "value": "2026-12-02T17:51:18Z"
+              },
+              "p": "https://schema.org/dateCreated",
+              "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+            },
+            {
+              "o": 1,
+              "p": "https://schema.org/position",
+              "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+            },
+            {
+              "o": "https://seeds.local/principal/lab",
+              "p": "https://schema.org/author",
+              "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+            },
+            {
+              "o": "Lab comment",
+              "p": "https://schema.org/text",
+              "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+            },
+            {
+              "o": "https://seeds.local/item/sd-w6lhqe9r6",
+              "p": "https://schema.org/parentItem",
+              "s": "https://seeds.local/item/sd-w6lhqe9r6/comment/1"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "s",
+            "p",
+            "o"
+          ]
+        },
+        "seconds": 0.004253607941791415,
+        "request_headers": {},
+        "substring_index": null
+      }
+    ],
+    "routed": [
+      {
+        "endpoint": "/query",
+        "input": {
+          "query": "SELECT ?p ?o WHERE { GRAPH <https://example.org/project/lab> { <https://seeds.local/item/sd-w6lhqe9r6/comment/1> ?p ?o } }"
+        },
+        "status": 200,
+        "body": {
+          "count": 6,
+          "labels": null,
+          "rows": [
+            {
+              "o": {
+                "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+                "value": "2026-12-02T17:51:18Z"
+              },
+              "p": "https://schema.org/dateCreated"
+            },
+            {
+              "o": "https://schema.org/Comment",
+              "p": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+            },
+            {
+              "o": 1,
+              "p": "https://schema.org/position"
+            },
+            {
+              "o": "https://seeds.local/item/sd-w6lhqe9r6",
+              "p": "https://schema.org/parentItem"
+            },
+            {
+              "o": "https://seeds.local/principal/lab",
+              "p": "https://schema.org/author"
+            },
+            {
+              "o": "Lab comment",
+              "p": "https://schema.org/text"
+            }
+          ],
+          "truncated": false,
+          "variables": [
+            "p",
+            "o"
+          ]
+        },
+        "seconds": 0.01965377200394869,
+        "request_headers": {},
+        "substring_index": null
+      },
+      {
+        "endpoint": "/query",
+        "input": {
+          "query": "SELECT ?s ?p ?o WHERE { GRAPH <https://example.org/project/lab> { ?s <https://schema.org/parentItem> <https://seeds.local/item/sd-w6lhqe9r6> . ?s ?p ?o } }"
+        },
+        "status": 200,
+        "body": {
+          "count": 0,
+          "labels": null,
+          "rows": [],
+          "truncated": false,
+          "variables": [
+            "s",
+            "p",
+            "o"
+          ]
+        },
+        "seconds": 0.015574207063764334,
+        "request_headers": {},
+        "substring_index": null
+      }
+    ]
+  },
+  "reason": "matrix comments: logical results differ",
+  "startup_evidence": [
+    "graph sets ENABLED: 1 enrolled owner(s) admitted at catalog revision 1; /update routes their members; /graph-sets/query reads them"
+  ]
+}

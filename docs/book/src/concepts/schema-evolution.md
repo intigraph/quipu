@@ -155,14 +155,18 @@ It reports:
   shapes select (explicit targets and shapes that are also classes), and how
   many of them would newly fail SHACL. Each is validated under the current
   shapes and under the shapes as they would stand after acceptance; only
-  violations the current shapes do not already report are counted, so
-  existing debt is not blamed on the proposal. The counts are exact; at most
-  20 issues are listed;
-- `stored_queries`: current stored queries whose template names a changed
-  term, as `<iri>` or as `prefix:local` under a `PREFIX` it declares;
-- `named_graphs` and `snapshots`: named graphs whose data uses a changed
-  property as a predicate or a class as a type, split into live graphs and
-  frozen snapshots;
+  violations absent before acceptance are counted, keyed by focus node, source
+  shape, path and constraint component. Each shape document retains its own
+  prefixes and anonymous shape identities, so existing debt in another shape
+  set is not blamed on the proposal. The counts are exact; at most 20 issues
+  are listed;
+- `stored_queries`: current stored queries whose template names a removed or
+  modified term, or an existing class whose new constraints invalidate data,
+  as `<iri>` or as `prefix:local` under a `PREFIX` it declares. Merely adding
+  vocabulary with a broad domain or range does not charge unrelated queries;
+- `named_graphs`: live named graphs containing a newly failing focus node,
+  using the full set of nodes rather than the bounded issue sample;
+- `snapshots`: frozen graphs whose data uses a removed or modified term;
 - `risk`: a 0-100 score, its threshold, the verdict and every input with its
   points.
 

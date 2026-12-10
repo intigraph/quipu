@@ -1,0 +1,22 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-MINI-HOLD 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-mini\-hold \- Record a recovery hold receipt and release the lease
+.SH SYNOPSIS
+\fBquipu mini hold\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-lease\-token\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Record a recovery hold receipt and release the lease
+.SH OPTIONS
+.TP
+\fB\-\-owner\fR \fI<VALUE>\fR
+Required opaque key in the protected local owner map
+.TP
+\fB\-\-name\fR \fI<VALUE>\fR
+Required confined fork name
+.TP
+\fB\-\-lease\-token\fR \fI<VALUE>\fR
+Opaque token returned by recover; required for a hold receipt
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

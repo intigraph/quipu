@@ -39,6 +39,7 @@ use crate::vector::VectorMatch;
 
 mod adjudication;
 pub(crate) mod cache;
+pub mod cache_counters;
 mod cache_delta;
 #[cfg(test)]
 mod cache_tests;
@@ -286,6 +287,7 @@ pub(crate) fn is_slash_qualified_commit_id(name: &str) -> bool {
 /// # Errors
 /// Propagates store and decode failures.
 pub(crate) fn recorded_distinct_from(store: &Store, iri: &str) -> Result<Vec<String>> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::NearDuplicate);
     // Domain writers use the configured instance namespace. Read their
     // predicate alongside the native one and honor either edge direction.
     let subjects = store.lookup_all(iri)?;

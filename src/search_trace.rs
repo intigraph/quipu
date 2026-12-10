@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 
 use crate::time::Stopwatch;
 
+pub(crate) mod shard;
+
 /// Search handlers sharing the embedding and retrieval pipeline.
 #[derive(Clone, Copy)]
 pub enum Endpoint {
@@ -48,6 +50,14 @@ pub enum Phase {
     Sort,
     /// Loading survivor text and temporal metadata.
     Metadata,
+    /// Graph subject membership preparation.
+    GraphMembership,
+    /// Complete semantic branch, including scope and hydration.
+    Semantic,
+    /// Complete lexical branch.
+    Lexical,
+    /// Combining already retrieved branch candidates.
+    Fusion,
 }
 
 impl Phase {
@@ -59,17 +69,25 @@ impl Phase {
             Self::Scan => "sqlite_scan_decode_score",
             Self::Sort => "sqlite_sort",
             Self::Metadata => "sqlite_metadata",
+            Self::GraphMembership => "graph_membership",
+            Self::Semantic => "semantic",
+            Self::Lexical => "lexical",
+            Self::Fusion => "fusion",
         }
     }
 }
 
-const PHASES: [Phase; 6] = [
+const PHASES: [Phase; 10] = [
     Phase::Embedding,
     Phase::Reader,
     Phase::Tool,
     Phase::Scan,
     Phase::Sort,
     Phase::Metadata,
+    Phase::GraphMembership,
+    Phase::Semantic,
+    Phase::Lexical,
+    Phase::Fusion,
 ];
 
 type State = Arc<Mutex<[Option<u128>; PHASES.len()]>>;
@@ -111,6 +129,17 @@ pub fn phase(phase: Phase) -> Option<PhaseTimer> {
             start: Stopwatch::start(),
         })
     })
+}
+
+/// Add work measured in pieces, such as per-candidate probes, to one phase.
+pub fn add_work(phase: Phase, elapsed: std::time::Duration) {
+    ACTIVE.with(|active| {
+        if let Some(state) = active.borrow().as_ref() {
+            let mut state = state.lock();
+            let old = state[phase as usize].unwrap_or(0);
+            state[phase as usize] = Some(old.saturating_add(elapsed.as_millis()));
+        }
+    });
 }
 
 #[derive(Clone, Copy)]
@@ -195,7 +224,7 @@ pub fn run<T, E>(
     let previous = ACTIVE.with(|active| active.replace(Some(Arc::clone(&state))));
     let _scope = Scope(previous);
     let before = ThreadIo::read();
-    let result = work();
+    let result = crate::metrics::search_phases::run(matches!(endpoint, Endpoint::Search), work);
     let elapsed = queued.elapsed_ms();
     if elapsed > 500 {
         let io = ThreadIo::read().and_then(|after| after.delta(before?));

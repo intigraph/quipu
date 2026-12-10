@@ -27,6 +27,7 @@ pub mod census_observer;
 mod expect;
 #[cfg(test)]
 mod gate_tests;
+mod gateway;
 mod operator;
 #[cfg(test)]
 mod tests;
@@ -86,7 +87,12 @@ pub struct SignerStatus {
 /// A value in an attested datum or expectation, typed so that a string never
 /// matches an IRI.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "kind", content = "value", rename_all = "lowercase")]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "lowercase",
+    deny_unknown_fields
+)]
 pub enum TypedValue {
     /// An integer literal.
     Int(i64),
@@ -207,6 +213,10 @@ fn decode<T: for<'a> Deserialize<'a>>(bytes: &[u8]) -> Result<T> {
 }
 
 fn now() -> Result<i64> {
+    #[cfg(test)]
+    if census_observer::tests::fixed_clock() {
+        return Ok(1767225600);
+    }
     i64::try_from(crate::time::epoch_secs()).map_err(|_| refuse("invalid server clock"))
 }
 

@@ -39,3 +39,16 @@ impl Applier {
         }))
     }
 }
+
+impl Applier {
+    /// A retained image must contain one whole committed replica boundary.
+    /// Transport/session trust is deliberately not part of that image.
+    pub(crate) fn snapshot_ready(&self, store: &Store) -> bool {
+        self.chunk.is_none()
+            && self.share.is_none()
+            && self.stopped.is_none()
+            && self.logical.is_none()
+            && self.logical_trust.is_none()
+            && store.conn.is_autocommit()
+    }
+}

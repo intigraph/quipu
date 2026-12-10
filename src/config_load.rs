@@ -60,18 +60,21 @@ impl QuipuConfig {
                     )));
                 }
             };
-            let parsed = toml::from_str::<ConfigFile>(&content)
-                .map(|file| file.quipu)
-                .map_err(|_| {
-                    crate::Error::InvalidValue(format!(
-                        "invalid server configuration: {}",
-                        path.display()
-                    ))
-                })?;
-            refuse_misplaced_scoped_keys(&content, &path)?;
-            return Ok(parsed);
+            return parse_strict(&content, &path);
         }
         Ok(Self::default())
+    }
+
+    /// Read exactly one candidate file, without location fallback or store access.
+    /// Uses the same parser and misplaced-profile guard as server startup.
+    pub fn load_file_strict(path: &Path) -> crate::Result<Self> {
+        let content = std::fs::read_to_string(path).map_err(|_| {
+            crate::Error::InvalidValue(format!(
+                "unreadable server configuration: {}",
+                path.display()
+            ))
+        })?;
+        parse_strict(&content, path)
     }
 
     /// Load from a specific TOML file. Returns `None` if file doesn't exist or has no `[quipu]` section.
@@ -80,6 +83,16 @@ impl QuipuConfig {
         let file: ConfigFile = toml::from_str(&content).ok()?;
         Some(file.quipu)
     }
+}
+
+fn parse_strict(content: &str, path: &Path) -> crate::Result<QuipuConfig> {
+    let parsed = toml::from_str::<ConfigFile>(content)
+        .map(|file| file.quipu)
+        .map_err(|_| {
+            crate::Error::InvalidValue(format!("invalid server configuration: {}", path.display()))
+        })?;
+    refuse_misplaced_scoped_keys(content, path)?;
+    Ok(parsed)
 }
 
 /// A scoped-read profile is opt-in through exactly `[quipu.server.scoped_reads]`.

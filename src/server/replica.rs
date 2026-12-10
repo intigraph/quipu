@@ -47,7 +47,8 @@ pub(crate) fn open_store(path: &str, config: &QuipuConfig) -> quipu::Result<quip
                 "replica primary_url must have no credentials, query or fragment".into(),
             ));
         }
-        if !config.attachments.is_empty() || !matches!(config.vector.backend, VectorBackend::Sqlite)
+        if (!config.attachments.is_empty() || !config.graph_stores.is_empty())
+            || !matches!(config.vector.backend, VectorBackend::Sqlite)
         {
             return Err(quipu::Error::InvalidValue("replica currently requires the SQLite backend and no attachments; refusing to drop configured providers".into()));
         }

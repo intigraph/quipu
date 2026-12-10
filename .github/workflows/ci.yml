@@ -39,6 +39,63 @@ permissions:
   contents: read
 
 jobs:
+  # aegis-659 Phase 2: the ONE declared change-class map (ci/change-classes.yml)
+  # decides which jobs a pull_request or merge_group runs. Push to main, schedule
+  # and dispatch have no base/head here, so they classify `full` and run everything.
+  # Every gated job needs this job; if it does not succeed, gated jobs skip and
+  # Release correctness refuses, so a broken classifier can never pass a PR.
+  classify:
+    name: Classify change
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-classify-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    timeout-minutes: 5
+    outputs:
+      classes: ${{ steps.class.outputs.classes }}
+      full: ${{ steps.class.outputs.full }}
+      required: ${{ steps.class.outputs.required }}
+      ci_deploy_skip_proof: ${{ steps.class.outputs.ci_deploy_skip_proof }}
+      ci_query_builders: ${{ steps.class.outputs.ci_query_builders }}
+      ci_fmt: ${{ steps.class.outputs.ci_fmt }}
+      ci_writer_ownership: ${{ steps.class.outputs.ci_writer_ownership }}
+      ci_clippy: ${{ steps.class.outputs.ci_clippy }}
+      ci_test: ${{ steps.class.outputs.ci_test }}
+      ci_generated_docs: ${{ steps.class.outputs.ci_generated_docs }}
+      ci_build: ${{ steps.class.outputs.ci_build }}
+      ci_wasm: ${{ steps.class.outputs.ci_wasm }}
+      ci_wasm_explorer: ${{ steps.class.outputs.ci_wasm_explorer }}
+      ci_check: ${{ steps.class.outputs.ci_check }}
+      ci_source_size: ${{ steps.class.outputs.ci_source_size }}
+      ci_lint_markdown: ${{ steps.class.outputs.ci_lint_markdown }}
+      ci_shacl_write_path: ${{ steps.class.outputs.ci_shacl_write_path }}
+      ci_conformance: ${{ steps.class.outputs.ci_conformance }}
+      ci_repository_pendant_source: ${{ steps.class.outputs.ci_repository_pendant_source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install pyyaml==6.0.2
+      - id: class
+        env:
+          # A merge group is classified against its base: the union of every
+          # entry's diff. Missing values (push, schedule) classify `full`.
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          python3 scripts/ci/change-class.py | tee -a "$GITHUB_OUTPUT"
+          python3 scripts/ci/change-class.py --json > class.json
+          {
+            echo "### Change class"
+            echo
+            python3 -c 'import json; r = json.load(open("class.json")); print("classes: " + ", ".join(r["classes"])); print(); print("bypassed: " + (", ".join(r["bypassed"]) or "none"))'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   pr-paths:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     name: Select optional PR surfaces
@@ -61,6 +118,8 @@ jobs:
 
   deploy-skip-proof:
     name: Deployment skip prefix proof
+    if: ${{ needs.classify.result == 'success' && needs.classify.outputs.ci_deploy_skip_proof == 'true' }}
+    needs: classify
     runs-on: ubuntu-latest
     concurrency:
       group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-2', github.event.pull_request.number) || format('quipu-deploy-skip-proof-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
@@ -77,7 +136,8 @@ jobs:
       - run: just deploy-skip check
 
   query-builders:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_query_builders == 'true' }}
+    needs: classify
     name: Typed SPARQL client builders
     runs-on: ubuntu-latest
     concurrency:
@@ -108,7 +168,8 @@ jobs:
       - run: cargo test --locked --no-default-features --lib bindings::tests
 
   fmt:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_fmt == 'true' }}
+    needs: classify
     name: Format
     runs-on: ubuntu-latest
     concurrency:
@@ -123,7 +184,8 @@ jobs:
       - run: cargo fmt --check
 
   writer-ownership:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_writer_ownership == 'true' }}
+    needs: classify
     name: Writer ownership (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     concurrency:
@@ -157,6 +219,30 @@ jobs:
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --bin quipu-server knot_durable::owner -- --test-threads=2 --color never | tee "$RUNNER_TEMP/enrolled-owner-tests.txt"
           grep -Fx 'test knot_durable::owner::dataset::tests::query_acceptance::enrolled_query_bags_paths_and_rdf_terms_match_single_file_baseline ... ok' "$RUNNER_TEMP/enrolled-owner-tests.txt"
           grep -Fx 'test knot_durable::owner::dataset::tests::read_http::enrolled_http_query_rechecks_credentials_grants_and_retains_response_budget ... ok' "$RUNNER_TEMP/enrolled-owner-tests.txt"
+      - name: Routed graph-set read cuts and authorization controls
+        if: runner.os == 'Linux'
+        env:
+          CARGO_BUILD_JOBS: 2
+          CARGO_PROFILE_TEST_DEBUG: 0
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --bin quipu-server graph_sets_startup::read::tests -- --test-threads=2 --color never | tee "$RUNNER_TEMP/graph-set-read-tests.txt"
+          grep -Fx 'test graph_sets_startup::read::tests::t4_a_routed_writer_reads_its_own_write_at_its_receipt_cut ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
+          grep -Fx 'test graph_sets_startup::read::tests::t5_a_cut_behind_head_refuses_409_naming_requested_and_head ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
+          grep -Fx 'test graph_sets_startup::read::tests::s5_authority_changed_between_open_and_recheck_refuses_the_read ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
+          grep -Fx 'test graph_sets_startup::read::tests::w1_the_mounted_reads_sit_behind_the_real_auth_layer ... ok' "$RUNNER_TEMP/graph-set-read-tests.txt"
+      - name: Mini CLI declaration and carried-shape integrity refusals
+        if: runner.os == 'Linux'
+        env:
+          CARGO_BUILD_JOBS: 2
+          CARGO_PROFILE_TEST_DEBUG: 0
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --no-default-features --features shacl --test cli_mini merge_refuses_changed -- --test-threads=2 --color never | tee "$RUNNER_TEMP/mini-integrity-tests.txt"
+          grep -Fx 'test merge_refuses_changed_declarations_without_home_or_receipt_effect ... ok' "$RUNNER_TEMP/mini-integrity-tests.txt"
+          grep -Fx 'test shape_drift::merge_refuses_changed_carried_shapes_without_home_or_receipt_effect ... ok' "$RUNNER_TEMP/mini-integrity-tests.txt"
       # aegis-4qv.1: the `quipu pilot` operator verbs, driven through the binary.
       - name: Pilot operator CLI refusals, lab sequence and import-slice --into
         if: runner.os == 'Linux'
@@ -167,8 +253,12 @@ jobs:
         run: |
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli -- --test-threads=2 --color never | tee "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test lab_sequence_export_import_fence_cutover_keeps_bindings ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli_enroll mini_adapter -- --test-threads=1 --color never | tee "$RUNNER_TEMP/mini-cli-enrolled-tests.txt"
+          grep -Fx 'test mini_cli_enrolled::mini_adapter_uses_enrolled_owner_and_preserves_credentials ... ok' "$RUNNER_TEMP/mini-cli-enrolled-tests.txt"
           grep -Fx 'test each_guard_refuses_and_leaves_the_target_byte_identical ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           grep -Fx 'test catalog_write_validates_and_refuses_group_writable ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
+          grep -Fx 'test read_policy_cli_preflights_applies_and_revokes_native_authority ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
+          grep -Fx 'test read_policy_cli_refuses_malformed_and_aliased_inputs_without_writes ... ok' "$RUNNER_TEMP/pilot-cli-tests.txt"
           # aegis-4qv.6: import-slice --into lives in its own target; it is empty without ownership-witness-s3.
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test pilot_cli_into -- --test-threads=2 --color never | tee "$RUNNER_TEMP/pilot-cli-into-tests.txt"
           grep -Fx 'test import_slice_into_retargets_a_root_slice_only_to_the_fenced_graph ... ok' "$RUNNER_TEMP/pilot-cli-into-tests.txt"
@@ -182,15 +272,16 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: 0
         shell: bash
         run: |
-          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --lib -- graph_router::tests::enrolled graph_owner::graph_set config::graph_sets --test-threads=2 --color never | tee "$RUNNER_TEMP/enrolled-lib-tests.txt"
+          cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --lib -- graph_router::tests::enrolled graph_owner::graph_set config::graph_sets admitted_startup_grant_holds_the_lineage_scope_through_commit --test-threads=2 --color never | tee "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::graph_router::tests::enrolled::tls::graph_set::an_unenrolled_file_or_a_missing_member_refuses_with_no_plain_open_fallback ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test config::graph_sets::tests::enabled_startup_refuses_in_one_line_naming_the_reason ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
+          grep -Fx 'test store::ownership_enroll::tests::admitted_startup_grant_holds_the_lineage_scope_through_commit ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::graph_router::tests::enrolled::tls::enrolled_factory_admits_over_verified_tls_and_refuses_untrusted_tls ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::graph_router::tests::enrolled::tls::graph_set_startup::enabled_startup_admits_two_enrolled_set_files_and_each_commits_while_the_other_is_held ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::graph_router::tests::enrolled::tls::graph_set_startup::one_unenrolled_set_file_refuses_the_whole_startup_with_no_plain_open_fallback ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
-      # aegis-2g7f, aegis-6kf, aegis-abt: mini-Quipu M1 registry entry, M2 materialize and M3 merge back (docs/design/mini-quipu.md).
+      # aegis-2g7f, aegis-6kf, aegis-abt, aegis-7i2m: mini-Quipu M1 registry entry, M2 materialize, M3 merge back and M5 retire (docs/design/mini-quipu.md).
       # Named-test proofs keep this step from passing on zero tests.
-      - name: Mini-Quipu fork registry entry, materialize, merge back and refusals
+      - name: Mini-Quipu fork registry entry, materialize, merge back, retire and refusals
         if: runner.os == 'Linux'
         env:
           CARGO_BUILD_JOBS: 2
@@ -240,6 +331,18 @@ jobs:
           grep -Fx 'test store::graph_owner::graph_set::mini_fork::merge::tests::carriage::m4_forged_merge_headers_change_no_carried_field ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
           grep -Fx 'test store::graph_owner::graph_set::mini_fork::merge::tests::carriage::m4_carriage_survives_the_r7_retry_verbatim ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
           grep -Fx 'test store::graph_owner::graph_set::mini_fork::merge::tests::carriage::m4_a_pre_m4_receipt_loads_with_carriage_unknown ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::retire::tests::a_merge_after_retirement_refuses_with_nothing_written ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::retire::tests::retirement_writes_nothing_to_home_member_graphs ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::retire::tests::final_merge_retirement_with_unmerged_local_writes_refuses_with_nothing_written ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::retire::tests::a_write_to_a_retired_mini_quipu_refuses_on_every_path ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::retire::tests::sabotage_an_unfenced_retirement_fails_the_write_refusal_check ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::retire::tests::home_history_reads_the_same_with_the_mini_quipu_file_deleted ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::retire::tests::a_tampered_receipt_does_not_verify ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::retire::tests::reopening_a_retired_entry_refuses ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::retire::tests::review_final_merge_must_not_strand_a_write_between_head_check_and_fence ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::merge::tests::later::m5_final_retirement_refuses_held_slots_before_fencing_or_registry_writes ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::merge::tests::later::m5_final_retirement_accepts_the_same_head_after_resolving_held_slots ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
+          grep -Fx 'test store::graph_owner::graph_set::mini_fork::merge::tests::later::m5_abandonment_explicitly_retires_a_fork_with_held_slots ... ok' "$RUNNER_TEMP/mini-fork-tests.txt"
       # aegis-7tt P3: the read-side provenance object and the metric share one
       # classifier. P4: host and session are redacted, never omitted, for a
       # reader without the grant, after classification. Named-test proofs keep this step from passing on zero tests.
@@ -295,7 +398,8 @@ jobs:
         run: cargo test --locked --test bundled_runtime
 
   clippy:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_clippy == 'true' }}
+    needs: classify
     name: Clippy (${{ matrix.name }})
     runs-on: ubuntu-latest
     concurrency:
@@ -344,7 +448,8 @@ jobs:
       - run: cargo clippy ${{ matrix.flags }} --all-targets -- -D warnings -A missing-docs
 
   test:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_test == 'true' }}
+    needs: classify
     name: Test (${{ matrix.name }})
     runs-on: ubuntu-latest
     concurrency:
@@ -459,6 +564,8 @@ jobs:
     # reason. The primer's skill copy is checked by tests/prime_sync.rs in the
     # Test jobs. Required through Release correctness.
     name: Generated docs drift
+    if: ${{ needs.classify.result == 'success' && needs.classify.outputs.ci_generated_docs == 'true' }}
+    needs: classify
     runs-on: ubuntu-latest
     concurrency:
       group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-4', github.event.pull_request.number) || format('quipu-generated-docs-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
@@ -602,7 +709,8 @@ jobs:
         run: df -h / "$GITHUB_WORKSPACE" | tee -a "$GITHUB_STEP_SUMMARY"
 
   build:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_build == 'true' }}
+    needs: classify
     name: Build
     runs-on: ubuntu-latest
     concurrency:
@@ -695,8 +803,8 @@ jobs:
   # unobservable path-selector outputs cannot establish a skipped verdict.
   wasm:
     name: Wasm (browser harness)
-    if: ${{ !cancelled() && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    needs: pr-paths
+    if: ${{ needs.classify.result == 'success' && (!cancelled() && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && needs.classify.outputs.ci_wasm == 'true' }}
+    needs: [pr-paths, classify]
     # Pinned: ubuntu-latest moved to 26.04, where Playwright 1.56 cannot
     # install Chromium. Unpin together with a Playwright bump.
     runs-on: ubuntu-24.04
@@ -776,8 +884,8 @@ jobs:
   # and merging them would hide which of the two went red.
   wasm-explorer:
     name: Wasm (browser bundle)
-    if: ${{ !cancelled() && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    needs: pr-paths
+    if: ${{ needs.classify.result == 'success' && (!cancelled() && (github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && needs.classify.outputs.ci_wasm_explorer == 'true' }}
+    needs: [pr-paths, classify]
     # Pinned: ubuntu-latest moved to 26.04, where Playwright 1.56 cannot
     # install Chromium. Unpin together with a Playwright bump.
     runs-on: ubuntu-24.04
@@ -803,7 +911,8 @@ jobs:
           node-bundle-dir: wasm/explorer/pkg-node
 
   check:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_check == 'true' }}
+    needs: classify
     name: Pre-commit checks
     runs-on: ubuntu-latest
     concurrency:
@@ -818,6 +927,14 @@ jobs:
         with:
           python-version: "3.12"
       - uses: extractions/setup-just@v2
+      - uses: dtolnay/rust-toolchain@stable
+      # crates.io refuses a manifest whose dependencies lack a version
+      # requirement (a bare git or path pin). That refusal used to surface only
+      # in the release's publish job, after the tag was cut. `cargo package`
+      # applies the same manifest checks; --no-verify skips the build, so this
+      # costs seconds and fails the PR instead of the release.
+      - name: Package the crate the way crates.io will
+        run: cargo package --locked --no-verify
       - run: pip install pre-commit PyYAML==6.0.3 jsonschema==4.23.0
       - run: python3 scripts/check-private-keys.py
       # Quipu core names no stack vocabulary (namespace, hostname or term list);
@@ -858,6 +975,7 @@ jobs:
           python3 scripts/test_ci_fanout.py && just breaking test && just breaking render --check
           python3 scripts/test_release_ci_gate.py
           python3 docs/demos/terminal/test_harness_origin.py -v
+          python3 scripts/test_sync_python_binding.py
           python3 scripts/test_release_schedule.py
           python3 scripts/test_release_ci_gate_controls.py
           python3 scripts/test_wait_release_correctness.py
@@ -872,7 +990,10 @@ jobs:
         with:
           tool: git-cliff
       - name: Prove the changelog guard, pre-cut gate and freshness check
-        run: ./scripts/test-verify-changelog.sh
+        run: |
+          ./scripts/test-verify-changelog.sh
+          python3 scripts/test_release_window.py
+          python3 scripts/test_changelog_history.py
       - name: Prove changelog-check scope (release-plz PRs only; still fails a bad one)
         run: python3 scripts/test_changelog_check_scope.py
       - name: Check current release-window coverage
@@ -901,6 +1022,8 @@ jobs:
 
   source-size:
     name: Source and shape invariants
+    if: ${{ needs.classify.result == 'success' && needs.classify.outputs.ci_source_size == 'true' }}
+    needs: classify
     runs-on: ubuntu-latest
     concurrency:
       group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-3', github.event.pull_request.number) || format('quipu-source-size-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
@@ -1097,7 +1220,8 @@ jobs:
 
   lint-markdown:
     name: Markdown lint
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!contains(fromJSON('["push", "merge_group"]'), github.event_name)) }}
+    if: ${{ needs.classify.result == 'success' && ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!contains(fromJSON('["push", "merge_group"]'), github.event_name))) && needs.classify.outputs.ci_lint_markdown == 'true' }}
+    needs: classify
     runs-on: ubuntu-latest
     concurrency:
       group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-2', github.event.pull_request.number) || format('quipu-lint-markdown-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
@@ -1125,6 +1249,8 @@ jobs:
   # mismatch, an inventory change or a missing positive control fails.
   shacl-write-path:
     name: SHACL write-path conformance
+    if: ${{ needs.classify.result == 'success' && needs.classify.outputs.ci_shacl_write_path == 'true' }}
+    needs: classify
     runs-on: ubuntu-latest
     concurrency:
       group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-3', github.event.pull_request.number) || format('quipu-shacl-write-path-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
@@ -1149,6 +1275,7 @@ jobs:
           set -o pipefail
           python3 -m unittest -v benchmark/public/test_shacl_write_path.py 2>&1 | tee /tmp/write-path-unit.log
           grep -q '^Ran [1-9]' /tmp/write-path-unit.log || { echo "no gate unit test ran" >&2; exit 2; }
+          python3 -m unittest discover -s benchmark/public -p 'test_shacl12*.py'
       - name: Adapter unit tests (verdict versus operational error)
         run: |
           set -o pipefail
@@ -1168,40 +1295,134 @@ jobs:
             --quipu target/debug/quipu-shacl-conformance \
             --output /tmp/shacl-write-path.json \
             --ledger benchmark/public/results/shacl-write-path.json
+      - name: SHACL 1.2 whole-graph and split write parity
+        run: |
+          rev="$(python3 -c 'import sys; sys.path.insert(0, "benchmark/public"); import shacl12; print(shacl12.SUITE_REVISION)')"
+          git -C /tmp/data-shapes sparse-checkout set shacl12-test-suite
+          git -C /tmp/data-shapes checkout --quiet "$rev"
+          python3 benchmark/public/shacl12_parity.py \
+            --suite /tmp/data-shapes/shacl12-test-suite/tests \
+            --adapter target/debug/quipu-shacl-conformance \
+            --output /tmp/shacl12-write-parity.json \
+            --ledger benchmark/public/shacl12-results/write-parity.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: shacl-write-path
-          path: /tmp/shacl-write-path.json
+          path: |
+            /tmp/shacl-write-path.json
+            /tmp/shacl12-write-parity.json
           if-no-files-found: warn
 
   conformance:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_conformance == 'true' }}
+    needs: classify
     uses: ./.github/workflows/conformance.yml
     with:
       rederive: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
+  # Required status contexts (branch protection names them) must still report
+  # success when the change class bypasses their job. A job skipped at job level
+  # with a matrix never expands its name, so each required context has a twin
+  # that runs only when its real job is bypassed. Twins never run for `full`.
+  fmt-bypass:
+    name: Format
+    needs: classify
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_fmt == 'false' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-2', github.event.pull_request.number) || format('quipu-fmt-bypass-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    timeout-minutes: 5
+    steps:
+      - name: Bypassed by the declared change class
+        env:
+          CLASSES: ${{ needs.classify.outputs.classes }}
+        run: echo "fmt bypassed for change class $CLASSES (ci/change-classes.yml)"
+
+  clippy-bypass:
+    name: Clippy (${{ matrix.name }})
+    needs: classify
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_clippy == 'false' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-3', github.event.pull_request.number) || format('quipu-clippy-bypass-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        include:
+          - name: default
+          - name: shacl
+    steps:
+      - name: Bypassed by the declared change class
+        env:
+          CLASSES: ${{ needs.classify.outputs.classes }}
+        run: echo "clippy bypassed for change class $CLASSES (ci/change-classes.yml)"
+
+  test-bypass:
+    name: Test (${{ matrix.name }})
+    needs: classify
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_test == 'false' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-4', github.event.pull_request.number) || format('quipu-test-bypass-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        include:
+          - name: default
+          - name: shacl
+    steps:
+      - name: Bypassed by the declared change class
+        env:
+          CLASSES: ${{ needs.classify.outputs.classes }}
+        run: echo "test bypassed for change class $CLASSES (ci/change-classes.yml)"
+
+  build-bypass:
+    name: Build
+    needs: classify
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_build == 'false' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-build-bypass-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    timeout-minutes: 5
+    steps:
+      - name: Bypassed by the declared change class
+        env:
+          CLASSES: ${{ needs.classify.outputs.classes }}
+        run: echo "build bypassed for change class $CLASSES (ci/change-classes.yml)"
+
   release-correctness:
     name: Release correctness
     if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always())) && (github.event_name != 'pull_request' || !cancelled()) }}
-    needs: [clippy, test, build, check, shacl-write-path, generated-docs, conformance, deploy-skip-proof]
+    # Every mapped ci job: a job the class requires can never fail outside this gate.
+    needs: [classify, deploy-skip-proof, query-builders, fmt, writer-ownership, clippy, test, generated-docs,
+            build, wasm, wasm-explorer, check, source-size, lint-markdown, shacl-write-path, conformance,
+            repository-pendant-source]
     runs-on: ubuntu-latest
     concurrency:
       group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-4', github.event.pull_request.number) || format('quipu-release-correctness-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
       queue: max
       cancel-in-progress: false
     steps:
-      - name: Require every correctness job to pass
+      # aegis-659: the change-class gate over every mapped ci job. Every job the
+      # class requires for this event must pass; a bypassed or event-deferred job
+      # may be skipped; any failed or cancelled job, a required job missing from
+      # needs, or a classifier that did not succeed refuses. Push to main
+      # classifies `full`, so release publication keeps requiring every job.
+      - uses: actions/checkout@v4
+      - name: Require every correctness job the change class requires
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: |
-          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key)=\(.value.result)"' <<<"$NEEDS_JSON")"
-          if [ -n "$failed" ]; then
-            echo "::error::release correctness failed:" >&2
-            printf '%s\n' "$failed" >&2
-            exit 1
-          fi
-          echo "All release correctness jobs passed."
+          REQUIRED: ${{ needs.classify.outputs.required }}
+        run: python3 scripts/ci/change-class.py gate --workflow ci --required "$REQUIRED"
 
   extended-correctness:
     name: Extended correctness
@@ -1226,7 +1447,8 @@ jobs:
           echo "All extended surfaces passed."
 
   repository-pendant-source:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_repository_pendant_source == 'true' }}
+    needs: classify
     name: Repository pendant source controls
     runs-on: ubuntu-latest
     concurrency:
@@ -1236,19 +1458,39 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: extractions/setup-just@v2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install pinned RDF test parser
         run: python3 -m pip install rdflib==7.6.0
+      - name: Download checksum-verified native competency engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=quipu-ai-v0.19.7
+          NAME="quipu-${TAG}-x86_64-unknown-linux-gnu"
+          DEST="$RUNNER_TEMP/competency-engine"
+          mkdir -p "$DEST"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$DEST" \
+            --pattern "$NAME.tar.gz" --pattern "$NAME.tar.gz.sha256"
+          (cd "$DEST" && sha256sum --check "$NAME.tar.gz.sha256")
+          tar -C "$DEST" -xzf "$DEST/$NAME.tar.gz"
+          test -x "$DEST/$NAME/qp"
+          "$DEST/$NAME/qp" --version
+          echo "QUIPU_COMPETENCY_BIN=$DEST/$NAME/qp" >> "$GITHUB_ENV"
+      - name: Test native registry competency and empty-result refusal
+        run: QUIPU_TEST_BIN="${QUIPU_COMPETENCY_BIN:?native engine download required}" just docs competency-test
       - name: Test copied pointer and publication boundaries
         run: |
-          python3 scripts/test-repository-share-query.py
           python3 scripts/test-repository-knowledge.py
           python3 scripts/test-repository-share-publication.py
           python3 scripts/test-receiver-decision.py
 
   nightly-wheels:
+    permissions:
+      contents: write
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/python-bindings.yml
 

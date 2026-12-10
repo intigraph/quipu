@@ -43,7 +43,7 @@ fn valid_proposal(proposal: &Proposal, ns: Option<&str>) -> bool {
 
 impl Store {
     /// The signer is active, the graph is attested-only and on its list.
-    fn attest_scope(&self, proposal: &Proposal) -> Result<Signer> {
+    pub(super) fn attest_scope(&self, proposal: &Proposal) -> Result<Signer> {
         let (signer, _) = self.attest_active_signer(&proposal.signer)?;
         if !signer.graphs.contains(&proposal.graph)
             || !self.attest_graph_is_protected(&proposal.graph)?
@@ -67,6 +67,7 @@ impl Store {
                 return Err(refuse("disabled"));
             }
             let signer = store.attest_scope(proposal)?;
+            let gateway = store.attest_gateway_authorize(proposal)?;
             store.attest_check_expect(&proposal.expect)?;
             let mut bytes = [0u8; 32];
             SystemRandom::new()
@@ -91,7 +92,8 @@ impl Store {
                 "INSERT INTO attest_challenges(nonce,data) VALUES(?1,?2)",
                 params![challenge.nonce, encode(&challenge)?],
             )?;
-            Ok((challenge, None))
+            store.attest_gateway_reserve(gateway.as_ref(), &challenge.nonce)?;
+            Ok((challenge, None, gateway))
         })
     }
 
@@ -114,7 +116,7 @@ impl Store {
         {
             return Err(refuse("invalid nonce or oversized assertion"));
         }
-        self.attest_atomic(|store, ts| {
+        self.attest_atomic_captured(|store, ts, prepared| {
             if !store.attest_enabled()? {
                 return Err(refuse("disabled"));
             }
@@ -131,6 +133,8 @@ impl Store {
                 return Err(refuse("replayed challenge"));
             }
             let challenge: Challenge = decode(&data)?;
+            let gateway = store.attest_gateway_authorize(&challenge.proposal)?;
+            store.attest_gateway_bind(gateway.as_ref(), nonce)?;
             let time = now()?;
             let signer = store.attest_scope(&challenge.proposal)?;
             if challenge.expires_at <= time
@@ -199,9 +203,16 @@ impl Store {
                 "UPDATE attest_signers SET sign_count=?2 WHERE id=?1",
                 params![signer.id, verified.sign_count],
             )?;
+            store.attest_gateway_consume(gateway.as_ref(), nonce)?;
             let datums = store.attest_datums(&receipt, nonce, ts)?;
             let graph = receipt.challenge.proposal.graph.clone();
-            Ok((receipt, Some((graph, signer.actor, datums))))
+            let (datums, capture) = census_observer::native::capture(&receipt, datums, prepared);
+            Ok((
+                receipt,
+                Some((graph, signer.actor, datums)),
+                gateway,
+                capture,
+            ))
         })
     }
 

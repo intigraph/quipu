@@ -152,7 +152,7 @@ pub(crate) fn serialize_bounded(
 }
 
 #[path = "w3c_bounded_output.rs"]
-mod bounded_output;
+pub(crate) mod bounded_output;
 
 fn serialize_with_limit(
     store: &Store,

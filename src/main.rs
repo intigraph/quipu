@@ -35,6 +35,7 @@
 //!   quipu pack <graph-iri> --out <file> [--space N]  Export a graph as an attachable pack
 //!   quipu unpack <file> [--into <graph-iri>]  Materialize a pack into a local graph
 //!   quipu fork <tx>|list|diff|drop|promote  Persistent named forks of ROOT
+//!   quipu mini <verb> --owner <key> --name <name>  Owner-bound mini lifecycle
 //!
 //!   quipu hook session-capture           Stop hook: solicit a knowledge episode once per session
 //!   quipu hooks bundle|install|uninstall|status  Manage quipu's hooks in Claude Code / Codex
@@ -73,6 +74,11 @@ mod cli_input;
 mod cli_knot;
 mod cli_mcp;
 mod cli_merge;
+#[cfg(unix)]
+mod cli_mini;
+#[cfg(not(unix))]
+#[path = "cli_mini_unavailable.rs"]
+mod cli_mini;
 mod cli_model;
 mod cli_namespaces;
 mod cli_open;
@@ -107,7 +113,12 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("pilot") {
         return cli_pilot::run(&args);
     }
-
+    // Mini owns strict syntax and JSON refusal transport, before config opens.
+    // Human help still uses the shared store-free command catalogue.
+    match args.get(1).map_or("", String::as_str) {
+        "mini" if !cli_mini::wants_help(&args[2..]) => return cli_mini::run(&args[2..]),
+        _ => {}
+    }
     match cli_input::check(&args) {
         Ok(cli_input::Action::Help(path)) => {
             if path.is_empty() {
@@ -479,6 +490,7 @@ COMMANDS:
     qp graph list [--kind <token>] [--frozen] [--json] [--db <path>]
     qp graph import <db> --as <iri> [--db <path>]
     qp fork <tx> [--name <n>] | list | diff <a> <b> | drop <n> | promote <n>  [--db <path>]
+    qp mini register|materialize|status|merge|receipt|retire --owner <key> --name <name>
     qp unpack <file.pendant.db> [--into <graph-iri>] [--db <path>]   MERGES a published pack
     qp restore <file.pendant | text-pack-dir> [--force] [--db <path>]
     qp store status [--db <path>]
@@ -495,6 +507,8 @@ COMMANDS:
     qp attest list [--db <path>]
     qp signer enroll --credential-id B64URL --cose-key B64URL --scheme SCHEME --origin https://HOST --rp-id HOST --actor WHO --graph IRI --expires-at EPOCH [--db <path>]
     qp signer status|enable|disable [--db <path>]
+    qp signer gateway-grant <packet.json> [--db <path>]   Exact-proposal gateway transport policy
+    qp signer gateway-status <grant-id> [--db <path>]   Read policy without retrying an apply
     qp signer revoke <credential-id> [--db <path>]
     qp signer protect-graph <IRI> [--db <path>]   Permanent attested-only graph protection
     qp deck configure --origin https://HOST --rp-id HOST --actor WHO --author CURATOR [--db <path>]   Decision Deck scope (operator-only, starts disabled)

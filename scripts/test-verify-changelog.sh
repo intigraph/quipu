@@ -663,6 +663,7 @@ for arm in stale-draft missing-released missing-pending complete-pending; do
       want=1; version=1.1.0 ;;
     missing-pending)
       git -C "$d" show quipu-ai-v1.1.0:CHANGELOG.md > "$d/CHANGELOG.md"
+      sed -i '1,/^## \[1.1.0\]/ { /^- /d; }' "$d/CHANGELOG.md"
       sed -i 's/version="1.1.0"/version="1.2.0"/' "$d/Cargo.toml"
       sed -i '/^## \[1.1.0\]/i ## [1.2.0] - 2026-01-02\n' "$d/CHANGELOG.md"
       want=1; version=1.2.0 ;;
@@ -670,7 +671,7 @@ for arm in stale-draft missing-released missing-pending complete-pending; do
       sed -i "/^## \[1.2.0\]/a $(entry "$fourth")" "$d/CHANGELOG.md"
       want=0; version=1.2.0 ;;
   esac
-  # As the run that cuts the version: an empty state now skips a tagged version.
+  # Exercise the actual workflow command, independently of publishing state.
   out="$(cd "$d" && STATE=release CREATED=true GITHUB_STEP_SUMMARY=/dev/null bash -e -c "$main_step" 2>&1)"; rc=$?
   if [[ "$rc" -eq "$want" ]] && grep -qF "version $version," <<<"$out"; then
     echo "  PASS  main workflow $arm (exit $rc)"
@@ -681,13 +682,11 @@ for arm in stale-draft missing-released missing-pending complete-pending; do
   fi
 done
 # aegis-3xv: a shipped (tagged) section that is wrong must fail the run that cut
-# it, and only that run. Every later push skips it; a run that deferred to the
-# release commit's own run skips it too.
+# it at its frozen boundary on every push, independently of publishing state.
 git -C "$d" show quipu-ai-v1.1.0:Cargo.toml > "$d/Cargo.toml"
 git -C "$d" show quipu-ai-v1.1.0:CHANGELOG.md | grep -vF "[$c]" > "$d/CHANGELOG.md"
-# An EMPTY state (release-plz skipped: CI correctness failed) cut nothing, so a
-# tagged version is skipped too (aegis-0zr: 861ac848 re-failed shipped 0.16.4).
-for arm in "released::0" "released:true:1" "defer::0" "release::1" "::0"; do
+# An empty publishing state does not change either changelog window.
+for arm in "released::1" "released:true:1" "defer::1" "release::1" "::1"; do
   IFS=: read -r state created want <<<"$arm"
   out="$(cd "$d" && STATE="$state" CREATED="$created" GITHUB_STEP_SUMMARY=/dev/null \
     bash -e -c "$main_step" 2>&1)"; rc=$?
@@ -798,6 +797,57 @@ else
   echo "  FAIL  changelog-duplicates.py selftest" >&2
   fail=$((fail + 1))
 fi
+
+# A release that merged without a tag owns a frozen window. Later changes
+# belong exclusively to Unreleased, including when a tag is eventually added.
+for arm in untagged tagged merged missing-release missing-unreleased misfiled; do
+  read -r d a b c <<<"$(make_repo)"
+  { echo '# Changelog'; echo; echo '## [Unreleased]'; echo;
+    echo '## [1.1.0]'; echo; entry "$b"; entry "$c"; } > "$d/CHANGELOG.md"
+  sed -i 's/version="1.0.0"/version="1.1.0"/' "$d/Cargo.toml"
+  if [[ "$arm" == merged ]]; then
+    git -C "$d" checkout -qb release-fixture
+  fi
+  git -C "$d" add -A
+  git -C "$d" commit -qm 'chore: release v1.1.0'
+  if [[ "$arm" == merged ]]; then
+    git -C "$d" checkout -q -
+    git -C "$d" merge -q --no-ff release-fixture -m 'Merge release changes'
+  fi
+  release="$(git -C "$d" rev-parse HEAD)"
+  [[ "$arm" != tagged ]] || git -C "$d" tag quipu-ai-v1.1.0
+  echo d >> "$d/src/lib.rs"; git -C "$d" commit -qam 'feat: later change one'
+  first="$(git -C "$d" rev-parse --short=7 HEAD)"
+  if [[ "$arm" == missing-unreleased ]]; then
+    git -C "$d" checkout -qb development-fixture
+  fi
+  echo e >> "$d/src/lib.rs"; git -C "$d" commit -qam 'fix: later change two'
+  second="$(git -C "$d" rev-parse --short=7 HEAD)"
+  if [[ "$arm" == missing-unreleased ]]; then
+    git -C "$d" checkout -q -
+    git -C "$d" merge -q --no-ff development-fixture -m 'Merge development changes'
+  fi
+  { echo '# Changelog'; echo; echo '## [Unreleased]'; echo;
+    entry "$first"; [[ "$arm" == missing-unreleased || "$arm" == misfiled ]] || entry "$second"
+    echo; echo '## [1.1.0]'; echo;
+    entry "$b"; [[ "$arm" == missing-release ]] || entry "$c"
+    [[ "$arm" != misfiled ]] || entry "$second"
+  } > "$d/CHANGELOG.md"
+  out="$(cd "$d" && ./scripts/verify-changelog.sh --main 2>&1)"; rc=$?
+  want=0; [[ "$arm" != missing-release && "$arm" != misfiled ]] || want=1
+  if [[ "$arm" == missing-unreleased ]] && ! { grep -qF "::notice" <<<"$out" && grep -qF "$second" <<<"$out"; }; then
+    echo "  FAIL  missing Unreleased notice must name the omitted commit" >&2
+    fail=$((fail + 1))
+  fi
+  if [[ "$rc" == "$want" ]] && { [[ "$want" == 1 ]] || grep -qF "${release}..HEAD" <<<"$out" || [[ "$arm" == tagged ]]; }; then
+    echo "  PASS  frozen release window: $arm (exit $rc)"
+    pass=$((pass + 1))
+  else
+    echo "  FAIL  frozen release window: $arm wanted $want got $rc: $out" >&2
+    fail=$((fail + 1))
+  fi
+  rm -rf "$d"
+done
 
 echo
 echo "  ${pass} passed, ${fail} failed"

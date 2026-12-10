@@ -1,0 +1,47 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-MINI 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-mini \- Owner\-bound local mini lifecycle with one JSON result; no database override
+.SH SYNOPSIS
+\fBquipu mini\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Owner\-bound local mini lifecycle with one JSON result; no database override
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+quipu\-mini\-register(1)
+Materialize a fresh mini and emit its descriptor
+.TP
+quipu\-mini\-materialize(1)
+Materialize a fresh mini and emit its descriptor
+.TP
+quipu\-mini\-status(1)
+Read a mini head, registry and retirement without modifying it
+.TP
+quipu\-mini\-list(1)
+List owner\-bound registrations with lifecycle and coverage evidence
+.TP
+quipu\-mini\-recover(1)
+Acquire an exclusive expiring recovery lease on a registration
+.TP
+quipu\-mini\-hold(1)
+Record a recovery hold receipt and release the lease
+.TP
+quipu\-mini\-plan(1)
+Refuse unsupported preview without opening a store
+.TP
+quipu\-mini\-merge(1)
+Merge through native owner authority; decision files remain unsupported
+.TP
+quipu\-mini\-receipt(1)
+Verify a receipt by ID or frozen identity\-qualified incoming cursor
+.TP
+quipu\-mini\-retire(1)
+Fence and retire a mini with an explicit reason; never delete its file
+.TP
+quipu\-mini\-help(1)
+Print this message or the help of the given subcommand(s)

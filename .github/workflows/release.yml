@@ -113,7 +113,8 @@ jobs:
       # 9f5bc69a with #901, #903 and #906 shipped but not listed, and only then
       # reported. A refusal here leaves the version untagged and the section
       # unshipped, so it can still be corrected on main (scripts/fix-changelog.sh
-      # --version <v>, merged as an ordinary PR); the next push then cuts it.
+      # --version <v>, merged as a repair release PR titled "chore: release v<v>").
+      # The guard makes that repair commit the new cut point (aegis-v54).
       - name: Refuse to cut a version whose section misses packaged commits
         if: steps.guard.outputs.state == 'release'
         env:
@@ -151,6 +152,13 @@ jobs:
       - name: Bound the private pre-1.0 semver exception
         run: python3 scripts/check-semver-policy.py
 
+      # check-release-window.py renders the window with git-cliff (#1449) on EVERY
+      # run, not only release cuts, so install it unconditionally and pinned. The
+      # release-only install above stays for the cut verification.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: git-cliff@2.14.2
+
       - name: Require coverage for nonconventional commits in the release window
         run: python3 scripts/check-release-window.py
 
@@ -162,7 +170,7 @@ jobs:
       # Publication keeps its existing credential and artifact outputs.
       - uses: MarcoIeni/release-plz-action@v0.5
         id: release
-        if: steps.guard.outputs.state != 'defer'
+        if: steps.guard.outputs.state != 'defer' && steps.guard.outputs.state != 'untagged'
         with:
           command: release
         env:
@@ -180,10 +188,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0   # full history + tags: the verifier ranges over v<prev>..HEAD
+          fetch-depth: 0   # full history + tags: resolve the release commit and both windows
 
       - uses: taiki-e/install-action@v2
         with:
@@ -193,41 +202,22 @@ jobs:
       # fail in both BEFORE trusting either verdict below — a check that cannot
       # fail reads exactly like a check that passed.
       - name: Self-test the guard (both directions)
-        run: ./scripts/test-verify-changelog.sh
-
-      # Main can accumulate new commits while its populated Unreleased draft
-      # still describes an earlier window. Verify the package artifact: a tagged
-      # version uses its release boundary; a new version still checks through HEAD.
-      # The pending release PR below remains independently checked in full.
-      #
-      # Only the run that cuts a version (or would have) verifies it. Once the
-      # tag exists, its section is shipped history: re-verifying it on every
-      # later push can only repeat a verdict nothing in this lane can repair,
-      # and a red main hides real failures (aegis-3xv: 0.16.4 failed every push
-      # for a day). A deferred run leaves the check to the release commit's run.
-      - name: Verify package version on main
-        env:
-          STATE: ${{ needs.release-plz.outputs.version_state }}
-          CREATED: ${{ needs.release-plz.outputs.releases_created }}
         run: |
-          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
-          if [ "$STATE" = "defer" ]; then
-            echo "${VERSION} is cut by its release commit's own run; nothing to verify here." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if [ "$STATE" = "released" ] && [ "$CREATED" != "true" ]; then
-            echo "${VERSION} was already released (tag quipu-ai-v${VERSION}); its section was verified by the run that cut it." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          # No state at all: release-plz did not run (CI correctness failed, or a
-          # step before the guard did), so this run cut nothing. A tagged version
-          # is still shipped history; only an untagged one is worth checking.
-          # Seen on 861ac848, which re-failed the shipped 0.16.4 section (aegis-0zr).
-          if [ -z "$STATE" ] && git rev-parse -q --verify "refs/tags/quipu-ai-v${VERSION}" >/dev/null; then
-            echo "${VERSION} was already released (tag quipu-ai-v${VERSION}) and this run cut nothing; not re-verifying shipped history." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          ./scripts/verify-changelog.sh --version "$VERSION"
+          python3 scripts/test_report_untagged_release.py
+          python3 scripts/test_release_commit_guard.py
+          ./scripts/test-verify-changelog.sh
+          python3 scripts/test_release_window.py
+          python3 scripts/test_changelog_history.py
+
+      # Verify the frozen release and the independent post-release window.
+      - name: Report a merged release without its tag
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/report_untagged_release.py
+
+      - name: Verify package version on main
+        run: ./scripts/verify-changelog.sh --main
 
       # The pending release PR is the artifact that actually gets merged, and it is
       # generated daily. Check its own release boundary without rewriting it
@@ -254,9 +244,8 @@ jobs:
   # (aegis-0zr: #901 and #903 landed after #905 was refreshed). On every push,
   # check the open release PR AS IT WOULD MERGE NOW, without waiting on CI, and
   # put the verdict on the PR head as the "Release PR freshness" status, so a
-  # stale PR shows red before anyone merges it. A stale PR also asks for one
-  # regeneration through the daily proposal workflow; that workflow still waits
-  # for CI on main and refuses a moving main, so this cannot loop.
+  # stale PR shows red before anyone merges it. The scheduled proposal workflow
+  # owns bounded refreshes; this diagnostic never requests a rewrite on a push.
   # The open release PR's freshness check lives in release-pr-freshness.yml: it
   # must also run when a release PR head is regenerated, which never pushes main.
 
@@ -558,9 +547,19 @@ jobs:
           # explicitly depend on Rosetta, rather than dropping Intel silently.
           - target: x86_64-apple-darwin
             runner: macos-15-intel
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+    defaults:
+      run:
+        shell: bash
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -651,6 +650,10 @@ jobs:
           # on every OS: installers compute it from the triple they resolve for
           # the host, so any per-OS spelling (darwin vs macos, arm64 vs aarch64)
           # would be an asset that exists and is never found.
+          if [ "${RUNNER_OS}" = Windows ]; then
+            python scripts/ci/windows-release.py --tag "$TAG"
+            exit 0
+          fi
           NAME="quipu-${TAG}-${TARGET}"
           mkdir -p "dist/${NAME}"
           # BOTH binaries, side by side, in one directory: `quipu mcp` execs
@@ -731,6 +734,7 @@ jobs:
           ls -la dist
 
       - name: Smoke-test the built binaries
+        if: runner.os != 'Windows'
         run: |
           set -euo pipefail
           BIN="target/${{ matrix.target }}/release"
@@ -762,6 +766,19 @@ jobs:
           gh release view "$TAG" >/dev/null
           gh release upload "$TAG" \
             "dist/${NAME}.tar.gz" "dist/${NAME}.tar.gz.sha256" --clobber
+
+      - name: Read back published Windows binaries and checksum
+        if: runner.os == 'Windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          NAME: ${{ steps.package.outputs.name }}
+        run: |
+          set -euo pipefail
+          DOWNLOAD="$(mktemp -d)"
+          gh release download "$TAG" --dir "$DOWNLOAD" \
+            --pattern "${NAME}.tar.gz" --pattern "${NAME}.tar.gz.sha256"
+          python scripts/ci/windows-release.py --tag "$TAG" --verify-download "$DOWNLOAD"
 
       # The trusted repository share is checked by its own job below
       # (repository-share), so a missing share cannot fail this job.
@@ -925,12 +942,25 @@ jobs:
   #
   # Running it as a job in this run removes the cross-workflow event entirely —
   # there is nothing left to be swallowed.
+  python-packages:
+    name: Python release packages
+    needs: [release-plz, artifacts]
+    if: >-
+      always() && needs.artifacts.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+       needs.release-plz.outputs.releases_created == 'true')
+    uses: ./.github/workflows/python-bindings.yml
+    with:
+      release_tag: ${{ needs.artifacts.outputs.tag }}
+    permissions:
+      contents: write
+
   crates:
     name: Publish to crates.io
     # AFTER the assets. A release whose binaries failed to build should not be
     # announced to the registry, and crates.io publication is the one step here
     # that cannot be undone: a version, once published, is permanent.
-    needs: [release-plz, wasm, artifacts]
+    needs: [release-plz, wasm, artifacts, python-packages]
     # `always()` so a skipped/failed sibling does not silently swallow this job
     # the way the missing event did — but the explicit success checks below mean
     # it still refuses to publish on top of a broken release.
@@ -939,7 +969,8 @@ jobs:
       github.event_name == 'push' &&
       needs.release-plz.outputs.releases_created == 'true' &&
       needs.wasm.result == 'success' &&
-      needs.artifacts.result == 'success'
+      needs.artifacts.result == 'success' &&
+      needs.python-packages.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1043,7 +1074,7 @@ jobs:
   # recovery, instead of leaving a silent skip.
   crates-not-published:
     name: crates.io NOT published
-    needs: [release-plz, wasm, artifacts, crates]
+    needs: [release-plz, wasm, artifacts, python-packages, crates]
     if: >-
       always() &&
       github.event_name == 'push' &&
@@ -1056,6 +1087,7 @@ jobs:
         env:
           WASM: ${{ needs.wasm.result }}
           ARTIFACTS: ${{ needs.artifacts.result }}
+          PYTHON: ${{ needs.python-packages.result }}
           CRATES: ${{ needs.crates.result }}
         run: |
           {
@@ -1065,9 +1097,10 @@ jobs:
             echo "|---|---|"
             echo "| Wasm (release asset) | ${WASM} |"
             echo "| Binaries (all targets) | ${ARTIFACTS} |"
+            echo "| Python packages | ${PYTHON} |"
             echo "| Publish to crates.io | ${CRATES} |"
             echo
-            echo "The crates job publishes only after the wasm and binary assets succeed."
+            echo "The crates job publishes only after the wasm, binary and Python assets succeed."
             echo "Fix the failed asset job, then publish the released tag through the manual lane"
             echo "(docs/RELEASING.md, 'Publishing a cut release to crates.io')."
           } >> "$GITHUB_STEP_SUMMARY"

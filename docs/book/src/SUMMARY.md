@@ -19,6 +19,7 @@
 - [The Temporal Model](concepts/temporal-model.md)
 - [Named Graphs, Overlays & Datasets](concepts/named-graphs.md)
 - [Named graph MCP recipe](recipes/named-graph-mcp.md)
+- [Per-graph stores](recipes/per-graph-stores.md)
   - [Pack composition](concepts/pack-composition.md)
 - [Graph Labels & the Trust Lattice](concepts/graph-labels.md)
 - [Graph Kinds & Deep Freeze](concepts/graph-kinds.md)
@@ -32,6 +33,10 @@
 - [The Reasoner](concepts/reasoning.md)
 - [Four-valued rule answers](concepts/rule-answers.md)
 - [Embeddings and Semantic Search](concepts/embeddings.md)
+
+# Guides
+
+- [Per-identity stores with a shared read-only commons](guides/identity-commons.md)
 
 # Tutorials
 
@@ -52,8 +57,10 @@
 - [DataBooks](reference/databooks.md)
 - [Render graph data into files](reference/render.md)
 - [REST API](reference/rest-api.md)
+- [Strict RDF Term Responses (v2)](reference/rdf-terms-v2.md)
 - [Scoped machine writers](reference/scoped-writers.md)
   - [Scoped current reads](reference/scoped-reads.md)
+  - [Central composed reads](reference/central-composed-reads.md)
 - [Atomic source acquisition](reference/acquisition.md)
 - [Explicit substring search](reference/substring-search.md)
 - [Python Client](reference/python-client.md)
@@ -68,6 +75,7 @@
 - [Sharing & Federation](sharing/index.md)
   - [Aligning concepts across graphs](sharing/align.md)
   - [Reconciling a failed merge](sharing/reconcile.md)
+  - [Mini transaction declarations](sharing/mini.md)
 
 # Architecture
 
@@ -93,6 +101,7 @@
 - [Incident Correlation](recipes/incident-correlation.md)
 - [Knowledge Ingestion](recipes/knowledge-ingestion.md)
 - [Bulk Loads & Migrations](recipes/bulk-loads.md)
+- [Offline Graph-set Preparation](recipes/graph-set-preparation.md)
 - [Coherent RDF Chunks](recipes/asof-rdf-chunks.md)
 
 # Benchmarks

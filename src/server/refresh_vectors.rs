@@ -105,7 +105,11 @@ pub(crate) fn refresh_embeddings(
                 let text = entity_text(&s, eid)?;
                 if text.is_empty() {
                     out.empty_skipped += 1;
-                } else if text == stored {
+                } else if text == stored
+                    && s.refresh_entity_lexical(eid, true)
+                        .map_err(|e| e.to_string())?
+                        == 0
+                {
                     out.unchanged += 1;
                 } else {
                     work.push((eid, text, stored));
@@ -130,6 +134,8 @@ pub(crate) fn refresh_embeddings(
             let ts = quipu::time::now_iso();
             vs.close_embedding(*eid, &ts).map_err(|e| e.to_string())?;
             vs.embed_entity(*eid, text, emb, &ts)
+                .map_err(|e| e.to_string())?;
+            s.refresh_entity_lexical(*eid, false)
                 .map_err(|e| e.to_string())?;
             out.changed += 1;
         }

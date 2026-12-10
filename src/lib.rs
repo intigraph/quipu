@@ -10,6 +10,9 @@ pub mod asof_rdf;
 /// As-of scoped share: a replica bootstrap cut at one transaction.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod asof_share;
+/// Default-inert native transport contract for admitted signed proposals.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod attest_gateway;
 pub mod bindings;
 pub mod changeset;
 /// Change-sets against a live store: `/diff` and the `/patch` state check.
@@ -36,6 +39,7 @@ mod entity_key_guard;
 pub mod entity_namespaces;
 pub mod entity_reference;
 pub mod episode;
+pub mod episode_profile;
 pub mod error;
 pub mod governance;
 pub mod graph;
@@ -48,6 +52,12 @@ pub mod lattice_fold;
 pub mod lattice_kind;
 pub mod lexical;
 mod literal_identity;
+/// Bounded native input adapter for the shared logical-store applier.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod logical_io;
+/// Bounded signed outputs for the native logical-store receiver.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod logical_output;
 pub mod mcp;
 pub mod memory_budget;
 pub mod merge3;
@@ -104,6 +114,8 @@ pub mod replicate_wire;
 pub mod resolver_contract;
 mod search_graph_scope;
 pub mod search_outcome;
+#[cfg(not(target_arch = "wasm32"))]
+mod search_parallel;
 pub mod search_trace;
 /// Portable logical full-store replication values.
 pub mod store_replica;
@@ -226,6 +238,7 @@ pub mod share_diff;
 // The PR-review report over two pack versions: facts, introduced SHACL
 // violations, merge decisions, alias caveat (aegis-fxpbys.1, M2).
 pub mod promotion_control;
+pub mod rdf_terms_v2;
 pub mod shape_mapping;
 pub mod share_alignments;
 /// Opaque fluent proof transport, separate from native admission authority.
@@ -402,3 +415,13 @@ pub use search_query::tool_search_query;
 
 #[cfg(test)]
 mod share_competency_tests;
+
+/// Trusted enrolled-pilot writer grant initialization.
+pub mod pilot_writer_grant;
+
+/// Typed native mini lifecycle refusal transport.
+#[cfg(unix)]
+pub mod mini_quipu_refusal;
+
+#[cfg(unix)]
+mod mini_declaration_binding;

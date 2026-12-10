@@ -11,15 +11,17 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use rudof_rdf::rdf_core::RDFFormat;
 use rudof_rdf::rdf_core::term::Object;
-use rudof_rdf::rdf_impl::{OxigraphInMemory, ReaderMode};
 use shacl_engine::ir::IRSchema;
-use shacl_engine::validator::ShaclValidationMode;
-use shacl_engine::validator::processor::ShaclProcessor;
 use shacl_engine::validator::store::ShaclDataManager;
 
 #[path = "shacl_targets.rs"]
 mod targets;
 
+#[path = "shacl_report_rdf.rs"]
+mod report_rdf;
+
+#[path = "shacl_focus_reach.rs"]
+pub(crate) mod focus_reach;
 #[path = "shacl_write_paths.rs"]
 pub(crate) mod write_paths;
 pub use write_paths::refuse_unverifiable_write_paths;
@@ -168,24 +170,7 @@ impl Validator {
             .lock()
             .map_err(|e| Error::InvalidValue(format!("shapes lock poisoned: {e}")))?;
 
-        let mut data_reader = std::io::BufReader::new(data);
-        let data = OxigraphInMemory::from_reader(
-            &mut data_reader,
-            "data",
-            &RDFFormat::Turtle,
-            Some("http://quipu.local/data"),
-            &ReaderMode::Lax,
-        )
-        .map_err(|e| Error::InvalidValue(format!("data load error: {e}")))?;
-
-        let mut validator = targets::SubclassValidation(data);
-        let report = ShaclProcessor::validate(
-            &mut validator,
-            &schema,
-            &ShaclValidationMode::Native,
-            &shacl_engine::validator::ShaclConfig::default(),
-        )
-        .map_err(|e| Error::InvalidValue(format!("SHACL validation error: {e}")))?;
+        let report = report_rdf::execute(&schema, data)?;
 
         let mut issues = Vec::new();
         for result in report.results() {

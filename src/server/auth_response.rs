@@ -22,3 +22,23 @@ pub(super) fn unauthorized(path: &str, why: &str) -> Response {
                             )
                                 .into_response()
 }
+
+/// The 401 body for a server whose reads require this store's credential too
+/// (`read_auth = "bearer"`): it must not tell the caller that reads are open.
+pub(super) fn unauthorized_private(path: &str) -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        axum::Json(serde_json::json!({
+            "error": format!(
+                "unauthorized: {path} requires this store's bearer token. This server requires a \
+                 credential for reads as well as writes (read_auth = \"bearer\"); only the \
+                 configured liveness paths are open. Send `Authorization: Bearer <token>`."
+            ),
+            "endpoint": path,
+            "reason": "missing_or_invalid_bearer_token",
+            "credential_type": "bearer",
+            "provisioning": "Obtain an accepted token from this server's administrator. See the REST API reference Authentication section.",
+        })),
+    )
+        .into_response()
+}

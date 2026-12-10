@@ -155,6 +155,15 @@ classifies as `full`. `python3 scripts/ci/test_change_class.py` proves every
 job id in the map exists, every gating job is classified, and each `bypass`
 list is exactly the complement of its `required` list.
 
+## Holding a PR
+
+Add the `hold` label to a PR that must not land. The `hold-gate` check fails
+while the label is present, and it re-checks the PR's live labels inside the
+merge queue. The label blocks only once `hold-gate` is a required check. Adding
+the label also removes the PR from the merge queue and disarms auto-merge
+(`hold-dequeue`), with a comment on the PR. See
+[docs/runbooks/hold-gate.md](docs/runbooks/hold-gate.md).
+
 ## Adding New Dependencies
 
 Heavy or optional dependencies MUST be feature-gated:
@@ -234,3 +243,11 @@ before you need it: if you ever repair a release's assets by dispatching `releas
 must pass `--ref <tag>`. `gh workflow run` defaults to the default branch, which builds
 `main` and publishes it under the tag's filenames with regenerated checksums that match the
 wrong build. `assert-tag-is-head` refuses that and prints the correct command.
+
+## Generated changelog
+
+Ordinary PRs must not edit `CHANGELOG.md`. Use a conventional PR title
+(`type(scope): description`); git-cliff generates entries on the release PR.
+For immutable nonconventional history, add an exact subject correction to
+`cliff.toml`. Breaking changes require versioned records under `releases/`;
+`just breaking render --check` verifies the generated correction links.

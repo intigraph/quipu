@@ -623,10 +623,11 @@ fn named_graph_only_entity_gets_embedding_text() {
         .lookup("https://example.org/issues/5877")
         .unwrap()
         .unwrap();
+    store.search_config_mut().named_graphs = false;
     assert_eq!(
         build_entity_text(&store, id).unwrap(),
         "",
-        "default-off prevents an automatic named-corpus drain"
+        "an operator opt-out prevents an automatic named-corpus drain"
     );
     assert_eq!(
         super::build_entity_text_for_graph_backfill(&store, id).unwrap(),
@@ -844,12 +845,21 @@ fn comment_cohort_is_order_independent_and_new_transaction_replaces_it() {
     let id = store.lookup("urn:cohort").unwrap().unwrap();
     let mut facts = store.entity_facts(id).unwrap();
     let expected = "Fixture. alpha container. zulu service";
-    assert_eq!(text_from_facts(&store, &facts).unwrap(), expected);
+    assert_eq!(
+        text_from_facts(&store, &facts, Some(crate::schema::ROOT_GRAPH)).unwrap(),
+        expected
+    );
     facts.reverse();
-    assert_eq!(text_from_facts(&store, &facts).unwrap(), expected);
+    assert_eq!(
+        text_from_facts(&store, &facts, Some(crate::schema::ROOT_GRAPH)).unwrap(),
+        expected
+    );
     // Duplicate input facts cannot repeat corroboration or change text bytes.
     facts.extend(facts.clone());
-    assert_eq!(text_from_facts(&store, &facts).unwrap(), expected);
+    assert_eq!(
+        text_from_facts(&store, &facts, Some(crate::schema::ROOT_GRAPH)).unwrap(),
+        expected
+    );
     ingest(
         &mut store,
         "\"delta replacement\", \"beta replacement\"",

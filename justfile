@@ -81,6 +81,14 @@ shadow-census mode="test" *args="":
 test *args="":
     cargo test {{args}}
 
+# Focused shard diagnostics controls and an explicit offline scale probe.
+search-phases command="test":
+    @case "{{command}}" in \
+        test) cargo test --lib search_parallel::tests::phases && cargo test --lib search_trace::tests ;; \
+        bench) cargo test --lib large_records_phase_probe -- --ignored --nocapture ;; \
+        *) echo 'Use: just search-phases test|bench' >&2; exit 2 ;; \
+    esac
+
 # Explicit offline comparison against the frozen pre-change SQLite scan.
 vector-scan command:
     #!/usr/bin/env bash
@@ -123,6 +131,8 @@ wasm cmd="check" n="1000":
                cargo check --target wasm32-unknown-unknown --no-default-features --lib ;;
         explorer-build) cd wasm/explorer && cargo build --locked --release ;;
         explorer-lock) cd wasm/explorer && cargo generate-lockfile --offline ;;
+        replica-snapshot-test) just wasm explorer-node && node wasm/explorer/replica-snapshot-test.cjs ;;
+        verified-snapshot-test) just wasm explorer-node && node scripts/test-verified-explorer-snapshot.cjs wasm/explorer/pkg-node "${EXPLORER_SNAPSHOT_PACK:?set EXPLORER_SNAPSHOT_PACK to the repository pack}" ;;
         explorer-node) just wasm explorer-build && cd wasm/explorer && \
                target=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])') && \
                wasm-bindgen --target nodejs --out-dir pkg-node \
@@ -353,6 +363,7 @@ docs cmd="build":
         generate) cargo run --locked --features docgen --bin quipu-docgen ;;
         generated-check) cargo run --locked --features docgen --bin quipu-docgen -- --check ;;
         references-test) python3 scripts/test-repository-knowledge.py ;;
+        competency-test) python3 scripts/test-repository-share-query.py ;;
         *)        echo "Unknown: {{cmd}}. Try: build serve lint fix fmt vale check generate generated-check references-test" ;;
     esac
 
@@ -373,6 +384,10 @@ conformance-check:
     python3 benchmark/public/expected_results.py --results-dir benchmark/public/results
     python3 -m unittest discover -s benchmark/public -p 'test_*.py'
 
+# Pinned SHACL 1.2 suite and passing-ID ratchet (see benchmark/public/README.md).
+shacl12 command="test" *args:
+    @bash scripts/shacl12.sh {{command}} {{args}}
+
 # === Release ===
 
 # Verify the newest CHANGELOG.md section matches git-cliff EXACTLY — no commit
@@ -384,7 +399,12 @@ changelog-verify *args:
 # Prove changelog-verify can still fail in BOTH directions. It shipped able to
 # fail in only one, and passed a section holding 221 commits against 1 expected.
 changelog-verify-test:
+    python3 scripts/test_report_untagged_release.py
+    python3 scripts/release_commit_guard.py --self-test
+    python3 scripts/test_release_commit_guard.py
     ./scripts/test-verify-changelog.sh
+    python3 scripts/test_release_window.py
+    python3 scripts/test_changelog_history.py
     python3 scripts/test_changelog_scrub.py
     python3 scripts/test_changelog_check_scope.py
 
@@ -491,14 +511,26 @@ ci command="test":
     set -euo pipefail
     case {{quote(command)}} in
         test)
+            python3 scripts/test_release_pr_refresh.py
+            python3 scripts/test-windows-release.py
             python3 scripts/test_ci_fanout.py
             python3 scripts/test_release_ci_gate.py
             python3 scripts/test_release_ci_gate_controls.py
             python3 scripts/test_python_wheel_platforms.py
             python3 scripts/check-wasm-workflow-shared.py
-            actionlint -shellcheck= .github/workflows/*.yml
+            # The budget control validates queue:max; actionlint does not yet parse it.
+            python3 scripts/check-pr-runner-budget.py
+            actionlint -shellcheck= -ignore '^unexpected key "queue" for "concurrency" section' .github/workflows/*.yml
             ;;
         demo) python3 docs/demos/ci-fanout/compare.py ;;
+        binding-sync) python3 scripts/test_sync_python_binding.py ;;
+        release-refresh)
+            python3 scripts/test_sync_python_binding.py
+            python3 scripts/test_release_pr_refresh.py
+            python3 scripts/test_release_schedule.py
+            python3 scripts/test_release_ci_gate.py
+            actionlint -shellcheck= .github/workflows/release-pr-daily.yml .github/workflows/release.yml
+            ;;
         *) echo 'usage: just ci test|demo' >&2; exit 2 ;;
     esac
 

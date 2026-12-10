@@ -35,6 +35,12 @@ fn err_js(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
+/// Report Rust panics before the WebAssembly trap hides their cause.
+#[wasm_bindgen(start)]
+pub fn initialize() {
+    std::panic::set_hook(Box::new(|info| console_warn(&info.to_string())));
+}
+
 /// The namespace the explorer mints names and node types under.
 ///
 /// Explicitly the legacy namespace, not a scratch one: episode node types

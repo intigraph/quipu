@@ -72,7 +72,7 @@ fn refuse_next() -> Error {
 pub struct OwnerLock {
     store: Store,
     #[cfg(unix)]
-    _lease: std::fs::File,
+    _lease: Option<std::fs::File>,
 }
 
 impl Drop for OwnerLock {
@@ -81,7 +81,72 @@ impl Drop for OwnerLock {
     }
 }
 
+impl super::ReverseReceipt {
+    /// Read completed retirement evidence from the protected owner journal.
+    /// Missing, unreadable, incomplete or unrelated evidence remains `UNKNOWN`.
+    /// The caller supplies the journal from the owner's trusted configuration;
+    /// it must be outside transferable database files and backups.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn with_owner_journal(mut self, owner: &OwnerLock, journal: &std::path::Path) -> Self {
+        use crate::ownership_handoff_model::Journal;
+        use crate::store::ownership_journal::{self, JournalState};
+
+        self.witness_state = super::WITNESS_STATE;
+        if let JournalState::Known(record) = ownership_journal::read(journal)
+            && let Journal::Retired { certificate } = *record
+        {
+            let source = &certificate.request.source;
+            if owner.store.store_id().ok().as_ref() == Some(&source.store_id)
+                && owner.store.log_epoch().ok().as_ref() == Some(&source.epoch)
+            {
+                self.witness_state = "retired";
+            }
+        }
+        self
+    }
+}
+
 impl OwnerLock {
+    /// Preserve fresh S1 admission while converting its stopped writer into
+    /// an exclusive read-only owner hold, without reopening the database.
+    #[cfg(all(unix, feature = "ownership-witness-s3"))]
+    pub(crate) fn from_admitted_store(store: Store) -> Result<Self> {
+        store.ensure_ownership_writable()?;
+        store
+            .writer_lease
+            .as_ref()
+            .ok_or_else(in_use)?
+            .claim_exclusive()?;
+        store.conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        )?;
+        store.conn.busy_timeout(std::time::Duration::ZERO)?;
+        store
+            .conn
+            .execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;")
+            .map_err(|_| in_use())?;
+        store.conn.execute_batch("PRAGMA query_only=ON;")?;
+        Ok(Self {
+            store,
+            _lease: None,
+        })
+    }
+
+    /// Original sealed set evidence, validated through the held connection.
+    #[cfg(unix)]
+    pub(crate) fn prepared_set(&self) -> Result<Option<super::super::set_prepare::Status>> {
+        // Validate the sealed journal and live file identity, not the old
+        // preparation cut: admitted writes may legitimately have followed.
+        Ok(self.store.read_prepare()?.map(|plan| plan.status().clone()))
+    }
+
+    #[cfg(all(unix, feature = "ownership-witness-s3"))]
+    pub(crate) fn member_current_digest(&self, graph: &str) -> Result<String> {
+        self.store.member_current_digest(graph)
+    }
+
     /// Every current fact of the owner's named `graph`, read under the lock.
     pub fn export_routed_graph(&self, graph: &str) -> Result<Vec<GraphFact>> {
         self.store.export_routed_graph(graph)
@@ -139,7 +204,7 @@ pub fn lock_owner_file(path: &str) -> Result<OwnerLock> {
     Ok(OwnerLock {
         store: Store::with_connection(conn),
         #[cfg(unix)]
-        _lease: lease,
+        _lease: Some(lease),
     })
 }
 

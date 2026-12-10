@@ -13,6 +13,7 @@ const HYBRID_RULE: &str = "hybrid-ranked-terms/v1";
 /// rank + subject + identifier + term-coverage rule as fused results, so a
 /// lexical hit is never compared with the cosine floor (aegis-k4uz).
 const KEYWORD_RULE: &str = "keyword-ranked-terms/v1";
+const PARALLEL_RULE: &str = "parallel-ranked-evidence/v1";
 const HYBRID_RANK_LIMIT: u64 = 20;
 /// Long natural-language questions need corroboration, not half the sentence.
 /// Without this cap a nine-term question rejected a 0.745-similarity row that
@@ -62,10 +63,14 @@ impl Policy {
         } else {
             Vec::new()
         };
-        let rule = match response["ranking"].as_str() {
-            Some("hybrid") => Some(HYBRID_RULE),
-            Some("keyword") => Some(KEYWORD_RULE),
-            _ => None,
+        let rule = if response["shard_fusion"] == "rrf" {
+            Some(PARALLEL_RULE)
+        } else {
+            match response["ranking"].as_str() {
+                Some("hybrid") => Some(HYBRID_RULE),
+                Some("keyword") => Some(KEYWORD_RULE),
+                _ => None,
+            }
         };
         let evaluations: Vec<_> = rows
             .iter()
@@ -143,6 +148,9 @@ impl Policy {
             covered as f64 / terms.len() as f64
         };
         let reason = match similarity {
+            _ if rule == Some(PARALLEL_RULE) && !valid_parallel_evidence(row, self.floor) => {
+                "invalid_parallel_rank_or_evidence"
+            }
             _ if rule == Some(HYBRID_RULE) && !valid_fused_score(row) => {
                 "invalid_fused_rank_or_score"
             }
@@ -182,10 +190,28 @@ fn valid_keyword_score(row: &Value) -> bool {
             .is_some_and(|score| score.is_finite() && score >= 0.0)
 }
 
+fn valid_parallel_evidence(row: &Value, floor: f64) -> bool {
+    let mut evidence = row.clone();
+    evidence["score"] = row["evidence_score"].clone();
+    row["shard_rank"]
+        .as_u64()
+        .is_some_and(|rank| (1..=HYBRID_RANK_LIMIT).contains(&rank))
+        && match row["ranking_reason"].as_str() {
+            Some("keyword") => valid_keyword_score(&evidence),
+            Some("hybrid") => valid_fused_score(&evidence),
+            Some("literal_substring") => {
+                row["evidence_mode"] == "lexical" && row.get("similarity").is_none()
+            }
+            _ => row["similarity"]
+                .as_f64()
+                .is_some_and(|s| s.is_finite() && (floor..=1.0).contains(&s)),
+        }
+}
+
 /// Shared admission validation for projection and logical outcome accounting.
 pub(crate) fn valid_admitted_row(context: &Value, row: &Value) -> bool {
     if context.get("admission").is_some() {
-        let Some(rule) = [HYBRID_RULE, KEYWORD_RULE]
+        let Some(rule) = [HYBRID_RULE, KEYWORD_RULE, PARALLEL_RULE]
             .into_iter()
             .find(|rule| context["admission"] == *rule)
         else {
@@ -209,7 +235,10 @@ pub(crate) fn valid_admitted_row(context: &Value, row: &Value) -> bool {
         };
         return !terms.is_empty()
             && Policy {
-                floor: DEFAULT_FLOOR,
+                floor: context["similarity_floor"]
+                    .as_f64()
+                    .unwrap_or(DEFAULT_FLOOR)
+                    .max(DEFAULT_FLOOR),
             }
             .evaluate(row, &terms, &ids, Some(rule))
             .reason
@@ -248,12 +277,21 @@ fn identifier_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/')
 }
 
+/// A plain hyphenated word ("read-only", "follow-up", a kebab-case label) is
+/// prose, not an identifier: its parts are still required as ordinary terms.
+/// Requiring the exact hyphenated form refused held knowledge whose text used
+/// a different join or spacing.
+fn hyphenated_prose(token: &str) -> bool {
+    token.contains('-') && token.chars().all(|c| c.is_alphabetic() || c == '-')
+}
+
 fn identifiers(query: &str) -> Vec<String> {
     query
         .split(|c: char| !identifier_char(c))
         .map(|s| s.trim_matches(|c| matches!(c, '.' | ':' | '/')))
         .filter(|s| {
             !s.is_empty()
+                && !hyphenated_prose(s)
                 && (s.chars().any(|c| matches!(c, '-' | '_' | '.' | ':' | '/'))
                     || (s.len() >= 7 && s.chars().all(|c| c.is_ascii_hexdigit())))
         })
@@ -263,17 +301,27 @@ fn identifiers(query: &str) -> Vec<String> {
         .collect()
 }
 
+/// Characters that always continue an identifier across a match boundary.
+fn joins_identifier(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '-' | '_')
+}
+
 fn exact_identifier(text: &str, id: &str) -> bool {
     let text = text.to_lowercase();
     text.match_indices(id).any(|(start, _)| {
-        !text[..start]
-            .chars()
-            .next_back()
-            .is_some_and(identifier_char)
-            && !text[start + id.len()..]
-                .chars()
-                .next()
-                .is_some_and(identifier_char)
+        // A namespace prefix or path before the match ("a:<id>", ".../<id>")
+        // is a delimiter, not a longer identifier.
+        let before = text[..start].chars().next_back();
+        // After the match, '.', ':' and '/' extend the identifier only when
+        // more identifier follows ("aegis-k4uz.1"); a sentence period or a
+        // trailing colon ends it.
+        let mut after = text[start + id.len()..].chars();
+        let extends = match after.next() {
+            Some(c) if joins_identifier(c) => true,
+            Some('.' | ':' | '/') => after.next().is_some_and(char::is_alphanumeric),
+            _ => false,
+        };
+        !before.is_some_and(joins_identifier) && !extends
     })
 }
 

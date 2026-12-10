@@ -60,8 +60,12 @@ mod knot_completion;
 mod knot_completion_tests;
 #[path = "server/knot_durable.rs"]
 mod knot_durable;
+#[path = "server/knot_refusal.rs"]
+mod knot_refusal;
 #[path = "server/mapping.rs"]
 mod mapping;
+#[path = "server/mini_recovery.rs"]
+mod mini_recovery;
 #[cfg(test)]
 #[path = "server/namespace_tests.rs"]
 mod namespace_tests;
@@ -88,6 +92,9 @@ mod query_capture;
 mod query_endpoint;
 #[path = "server/query_usage.rs"]
 mod query_usage;
+#[cfg(test)]
+#[path = "server/rdf_terms_v2_tests.rs"]
+mod rdf_terms_v2_tests;
 #[path = "server/reason.rs"]
 mod reason;
 #[path = "server/relay.rs"]
@@ -143,8 +150,8 @@ use tools::*;
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
-    // Asking the binary who it is must NOT touch disk (aegis-j0nq). These are
-    // pure reads of compiled-in constants and must stay above Store::open.
+    // Identity and candidate preflight must run before any Store::open.
+    // Identity flags remain pure compiled-in reads (aegis-j0nq).
     if base::handle_identity_args(&args) {
         return;
     }
@@ -433,8 +440,9 @@ async fn main() {
     }
 
     let attest_store = state.clone();
-    graph_sets_startup::start(&config, &state);
+    let graph_set_reads = graph_sets_startup::start(&config, &state);
     let app = knot_durable::mount_pilot(api_routes(), &config, &state);
+    let app = graph_sets_startup::mount_reads(app, graph_set_reads);
     let app = protected_app(
         app,
         &workers,
@@ -480,17 +488,12 @@ async fn main() {
     let app = process_pool::protect_worker(app);
 
     let digest_store = (!read_only && !is_relay).then(|| push_store_outer.clone());
-    if let Some(replica) = config.server.replica {
+    if let Some(replica) = config.server.replica.clone() {
         replica::start_metadata_reader(push_store_outer, replica);
     } else if let Some(relay) = relay {
         relay::start(push_store_outer, relay);
     } else {
-        background::start(
-            push_store_outer,
-            config.events.retention_days,
-            &config.embedding,
-            read_only,
-        );
+        background::start(push_store_outer, &config, read_only);
     }
 
     // Everything committed before this line is STARTUP in quipu_write_facts_total
@@ -525,7 +528,7 @@ fn api_routes() -> Router<SharedStore> {
         .route("/metrics", get(metrics_handler))
         .merge(fluents::routes())
         .merge(query_endpoint::routes())
-        .route("/update", post(update::update_post))
+        .merge(update::routes())
         .route("/patch", post(patch::patch_post))
         .route("/diff", get(patch::diff_get))
         .route("/export", post(publication::export))

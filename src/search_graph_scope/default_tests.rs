@@ -187,3 +187,54 @@ fn unprepared_default_named_semantic_search_refuses_instead_of_returning_root() 
         3
     );
 }
+
+#[test]
+fn configured_default_graphs_replace_the_omitted_scope_and_report_gaps() {
+    let mut s = fixture();
+    let all = crate::tool_search(&s, &json!({"mode":"keyword","query":"shared"})).unwrap();
+    let graphs: Vec<String> = all["search_scope"]["graphs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g.as_str().unwrap().to_owned())
+        .collect();
+    let named = graphs
+        .iter()
+        .find(|g| *g != crate::schema::ROOT_GRAPH_IRI)
+        .unwrap()
+        .clone();
+    s.search_config_mut().default_graphs = vec![named.clone(), "urn:test:not-yet-written".into()];
+    let out = crate::tool_search(&s, &json!({"mode":"keyword","query":"shared"})).unwrap();
+    assert_eq!(out["search_scope"]["selection"], "default");
+    assert_eq!(out["search_scope"]["default"], "list");
+    assert_eq!(out["search_scope"]["default_source"], "configuration");
+    assert_eq!(out["search_scope"]["graphs"], json!([named]));
+    assert_eq!(
+        out["search_scope"]["default_graphs_unregistered"],
+        json!(["urn:test:not-yet-written"])
+    );
+    assert_eq!(out["count"], 1);
+    // An explicit selector still overrides the configured list.
+    let root = crate::tool_search(
+        &s,
+        &json!({"mode":"keyword","query":"shared","graph":crate::schema::ROOT_GRAPH_IRI}),
+    )
+    .unwrap();
+    assert_eq!(
+        root["search_scope"]["graphs"],
+        json!([crate::schema::ROOT_GRAPH_IRI])
+    );
+    // The two default settings cannot both be set.
+    s.search_config_mut().default_graph_scope = Some("all".into());
+    let err = crate::tool_search(&s, &json!({"mode":"keyword","query":"shared"}))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("mutually exclusive"), "{err}");
+    // A list naming only unregistered graphs refuses rather than searching ROOT.
+    s.search_config_mut().default_graph_scope = None;
+    s.search_config_mut().default_graphs = vec!["urn:test:not-yet-written".into()];
+    let err = crate::tool_search(&s, &json!({"mode":"keyword","query":"shared"}))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("registered graph"), "{err}");
+}

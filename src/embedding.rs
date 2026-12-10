@@ -17,6 +17,9 @@ use crate::store::Store;
 use crate::types::{Op, Value};
 
 use super::store::Datum;
+mod deferred_apply;
+mod text_facts;
+pub(crate) use deferred_apply::apply_deferred_embed;
 
 /// Trait for pluggable embedding backends.
 ///
@@ -72,9 +75,9 @@ See docs/book/src/concepts/embeddings.md.";
 ///
 /// Text is constructed in priority order:
 /// 1. `rdfs:label` — the entity's display name
-/// 2. `rdfs:comment` — descriptive text
-/// 3. `rdf:type` — resolved type IRI(s)
-/// 4. Other literal properties (strings, ints, floats, bools)
+/// 2. `rdf:type` — type display labels, falling back to IRI local names
+/// 3. One-hop `runs_on` / `hosted_on` object display labels
+/// 4. Comments and other literal properties, bounded to 512 characters
 ///
 /// Returns an empty string if the entity has no facts (fully retracted).
 pub fn build_entity_text(store: &Store, entity_id: i64) -> Result<String> {
@@ -88,24 +91,58 @@ pub fn build_entity_text_for_graph_backfill(store: &Store, entity_id: i64) -> Re
 }
 
 fn build_entity_text_with_named(store: &Store, entity_id: i64, named: bool) -> Result<String> {
-    // ROOT facts define the text of any entity that has them, so no ROOT
-    // entity's vector changes. An entity that exists only in named graphs used
+    // ROOT facts define the text of any entity that has them. An entity
+    // that exists only in named graphs used
     // to build no text and was never embedded, which hid whole graphs from
     // search (aegis-rcz5ib.10); fall back to its named-graph facts.
-    let mut facts = store.entity_facts(entity_id)?;
+    let mut facts = text_facts::load(store, entity_id, Some(crate::schema::ROOT_GRAPH))?;
+    let mut graph = Some(crate::schema::ROOT_GRAPH);
     if facts.is_empty() && named && store.entity_is_named_graph_only(entity_id)? {
-        facts = store.entity_facts_in_named_graphs(entity_id)?;
+        facts = text_facts::load(store, entity_id, None)?;
+        graph = None;
     }
-    text_from_facts(store, &facts)
+    text_from_facts(store, &facts, graph)
 }
 
 pub(crate) fn build_entity_text_in_graph(store: &Store, entity: i64, graph: i64) -> Result<String> {
-    text_from_facts(store, &store.entity_facts_in_graph(entity, graph)?)
+    Ok(build_entity_document_in_graph(store, entity, graph)?.text)
 }
 
-fn text_from_facts(store: &Store, facts: &[crate::types::Fact]) -> Result<String> {
+#[derive(Default)]
+pub(crate) struct EntityDocument {
+    pub text: String,
+    pub label: String,
+    pub types: String,
+    pub locations: String,
+}
+
+pub(crate) fn build_entity_document_in_graph(
+    store: &Store,
+    entity: i64,
+    graph: i64,
+) -> Result<EntityDocument> {
+    document_from_facts(
+        store,
+        &text_facts::load(store, entity, Some(graph))?,
+        Some(graph),
+    )
+}
+
+fn text_from_facts(
+    store: &Store,
+    facts: &[crate::types::Fact],
+    graph: Option<i64>,
+) -> Result<String> {
+    Ok(document_from_facts(store, facts, graph)?.text)
+}
+
+fn document_from_facts(
+    store: &Store,
+    facts: &[crate::types::Fact],
+    graph: Option<i64>,
+) -> Result<EntityDocument> {
     if facts.is_empty() {
-        return Ok(String::new());
+        return Ok(EntityDocument::default());
     }
 
     // The newest transaction wins, excluding superseded plain assertions
@@ -116,6 +153,12 @@ fn text_from_facts(store: &Store, facts: &[crate::types::Fact]) -> Result<String
     let mut comments: Option<(i64, BTreeSet<String>)> = None;
     let mut types = Vec::new();
     let mut literals = Vec::new();
+    let mut locations = BTreeSet::new();
+    let location_predicates =
+        ["runs_on", "hosted_on"].map(|name| store.lookup(&format!("{}{name}", store.base_ns())));
+    let location_predicates = location_predicates
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
 
     let rdfs_label = store.lookup(&format!("{}label", namespace::RDFS))?;
     let rdfs_comment = store.lookup(&format!("{}comment", namespace::RDFS))?;
@@ -162,7 +205,19 @@ fn text_from_facts(store: &Store, facts: &[crate::types::Fact]) -> Result<String
                     .rsplit_once('/')
                     .or_else(|| iri.rsplit_once('#'))
                     .map_or(iri.as_str(), |(_, local)| local);
-                types.push(local.to_string());
+                types.push(
+                    location::display_label(store, *type_id, graph, rdfs_label, &excluded)?
+                        .unwrap_or_else(|| local.to_string()),
+                );
+            }
+        } else if location_predicates.contains(&Some(fact.attribute))
+            && matches!(fact.value, Value::Ref(_))
+        {
+            if let Value::Ref(id) = &fact.value
+                && let Some(label) =
+                    location::display_label(store, *id, graph, rdfs_label, &excluded)?
+            {
+                locations.insert(label);
             }
         } else {
             match &fact.value {
@@ -181,20 +236,40 @@ fn text_from_facts(store: &Store, facts: &[crate::types::Fact]) -> Result<String
     }
 
     let mut parts = Vec::new();
-    if let Some((_, l)) = label {
-        parts.push(l);
+    let label = label.map_or_else(String::new, |(_, value)| value);
+    if !label.is_empty() {
+        parts.push(label.clone());
     }
-    if let Some((_, values)) = comments {
-        parts.extend(values);
-    }
+    types.sort();
+    types.dedup();
+    let types = types.join(", ");
     if !types.is_empty() {
-        parts.push(format!("type: {}", types.join(", ")));
+        parts.push(format!("type: {types}"));
     }
-    for lit in literals {
-        parts.push(lit);
+    let locations = locations.into_iter().collect::<Vec<_>>().join(", ");
+    if !locations.is_empty() {
+        parts.push(format!("located in: {locations}"));
     }
-
-    Ok(parts.join(". "))
+    let prefix = parts.join(" | ");
+    let mut details = Vec::new();
+    if let Some((_, values)) = comments {
+        details.extend(values);
+    }
+    details.extend(literals);
+    let details: String = details.join(". ").chars().take(512).collect();
+    let text = if details.is_empty() {
+        prefix
+    } else if prefix.is_empty() {
+        details
+    } else {
+        format!("{prefix}. {details}")
+    };
+    Ok(EntityDocument {
+        text,
+        label,
+        types,
+        locations,
+    })
 }
 
 /// Collect unique entity IDs touched in a set of datums.
@@ -268,6 +343,20 @@ pub(crate) fn collect_embed_work(
     timestamp: &str,
     datums: &[Datum],
 ) -> Result<DeferredEmbed> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Embedding);
+    // Post-commit hooks run after the fact savepoint is released, so each
+    // retirement below was otherwise a separate durable SQLite commit.
+    deferred_apply::in_savepoint(store, "quipu_embed_collect", || {
+        collect_embed_items(store, entity_ids, timestamp, datums)
+    })
+}
+
+fn collect_embed_items(
+    store: &Store,
+    entity_ids: &[i64],
+    timestamp: &str,
+    datums: &[Datum],
+) -> Result<DeferredEmbed> {
     // Route vector writes through the configured backend (LanceDB, delegate,
     // or built-in SQLite) so auto-embed works with any vector backend.
     let vs = store.vector_store();
@@ -279,33 +368,42 @@ pub(crate) fn collect_embed_work(
         .map(|d| d.entity)
         .collect();
 
-    // Build texts for all touched entities. A producer snapshot replace hands
-    // this EVERY entity in the snapshot, unchanged ones included, so skip an
-    // entity whose current vector was built from byte-identical text: the
-    // vector is already right, and re-embedding it cost a full-repository ONNX
-    // drain on every republication (aegis-tvlxr4). An entity with no current
-    // vector is still embedded, which heals one left bare by a restart.
+    // Snapshot replacement includes unchanged entities. Reuse their vectors
+    // when the text matches; a missing vector is still healed on republication.
     let mut items: Vec<(i64, String, Option<i64>)> = Vec::new();
     let mut seen = BTreeSet::new();
     for &eid in entity_ids {
         seen.insert(eid);
-        let text = build_entity_text(store, eid)?;
+        let (text, unchanged) = {
+            let _text = crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingText);
+            let text = build_entity_text(store, eid)?;
+            let unchanged = !text.is_empty()
+                && vs.current_embedding_text(eid)?.as_deref() == Some(text.as_str());
+            (text, unchanged)
+        };
         if text.is_empty() {
             if retracted.contains(&eid) {
+                let _apply =
+                    crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
                 vs.close_embedding(eid, timestamp)?;
             }
             continue;
         }
-        if vs.current_embedding_text(eid)?.as_deref() == Some(text.as_str()) {
+        if unchanged {
             continue;
         }
         // Close the old embedding before creating a new one.
-        vs.close_embedding(eid, timestamp)?;
+        {
+            let _apply =
+                crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
+            vs.close_embedding(eid, timestamp)?;
+        }
         items.push((eid, text, None));
     }
 
     // Close embeddings for retracted entities the caller did not list.
     for &eid in retracted.difference(&seen) {
+        let _apply = crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
         vs.close_embedding(eid, timestamp)?;
     }
 
@@ -315,65 +413,8 @@ pub(crate) fn collect_embed_work(
     })
 }
 
-/// Phase 3 of the deferred path, run under a fresh store lock: write the
-/// vectors computed outside it. STALENESS CHECK per entity: the current
-/// entity text is rebuilt and compared against the text the vector was
-/// computed from; on mismatch the vector is skipped — a later transaction
-/// touched the entity and its own embed pass (inline or deferred) owns the
-/// current state. Writing the stale vector anyway would silently regress the
-/// embedding to pre-update text.
-///
-/// Returns the number of embeddings written.
-pub(crate) fn apply_deferred_embed(
-    store: &Store,
-    work: &DeferredEmbed,
-    embeddings: &[Vec<f32>],
-) -> Result<usize> {
-    let vs = store.vector_store();
-    let mut written = 0;
-    let dimension = store.embedding_provider().map(|p| p.dimension());
-    if embeddings.len() != work.items.len()
-        || embeddings
-            .iter()
-            .any(|v| v.iter().any(|f| !f.is_finite()) || dimension.is_some_and(|d| v.len() != d))
-    {
-        return Err(crate::Error::InvalidValue(
-            "embedding provider returned incomplete, non-finite or wrong-dimensional vectors"
-                .into(),
-        ));
-    }
-    for ((eid, text, graph), emb) in work.items.iter().zip(embeddings.iter()) {
-        if let Some(graph) = graph {
-            let elsewhere: bool = store.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g!=?2 AND op=1 AND valid_to IS NULL)",
-                rusqlite::params![eid, graph], |r| r.get(0),
-            )?;
-            if elsewhere {
-                continue; // an adopted or other graph now owns this entity
-            }
-        }
-        let current = match graph {
-            Some(g) => build_entity_text_in_graph(store, *eid, *g)?,
-            None => build_entity_text(store, *eid)?,
-        };
-        if current != *text {
-            continue; // stale — a newer writer owns this entity's embedding
-        }
-        store.mark_named_search_embedding(*eid)?;
-        vs.embed_entity(*eid, text, emb, &work.timestamp)?;
-        written += 1;
-    }
-    Ok(written)
-}
-
 /// Auto-embed entities after a transaction (the INLINE path — collect, embed
 /// and write all under the caller's lock; the CLI and library default).
-///
-/// For each entity:
-/// 1. Close any existing embedding (temporal retirement)
-/// 2. Build entity text from current facts
-/// 3. If text is non-empty, generate and store new embedding
-///
 /// Entities are processed in batches of `batch_size` for efficiency.
 /// Returns the number of entities embedded.
 pub(crate) fn auto_embed_entities(
@@ -384,6 +425,7 @@ pub(crate) fn auto_embed_entities(
     batch_size: usize,
     datums: &[Datum],
 ) -> Result<usize> {
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Embedding);
     let work = collect_embed_work(store, entity_ids, timestamp, datums)?;
     let vs = store.vector_store();
 
@@ -395,6 +437,8 @@ pub(crate) fn auto_embed_entities(
         let embeddings = provider.embed_batch(&texts)?;
 
         for ((eid, text, _), emb) in chunk.iter().zip(embeddings.iter()) {
+            let _apply =
+                crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
             store.mark_named_search_embedding(*eid)?;
             vs.embed_entity(*eid, text, emb, timestamp)?;
             embedded += 1;
@@ -405,4 +449,8 @@ pub(crate) fn auto_embed_entities(
 }
 
 #[cfg(test)]
+mod location_tests;
+#[cfg(test)]
 mod tests;
+
+mod location;

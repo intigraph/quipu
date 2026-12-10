@@ -428,12 +428,13 @@ aegis:OperatingPointShape a sh:NodeShape ;
     sh:property [
         # "exact_predicate" (no classifier error — an exact string/regex/typed
         # comparison), "threshold" (a numeric cut), or
-        # "deterministic_threshold" (a threshold over an exact quantity).
+        # "deterministic_threshold" (a threshold over an exact quantity), or
+        # "quiet_time_hold" (a named hold signal for heavy commands).
         sh:path aegis:kind ;
         sh:datatype xsd:string ;
         sh:minCount 1 ;
         sh:maxCount 1 ;
-        sh:in ( "exact_predicate" "threshold" "deterministic_threshold" ) ;
+        sh:in ( "exact_predicate" "threshold" "deterministic_threshold" "quiet_time_hold" ) ;
     ] ;
     sh:property [
         # Blocked-a-valid-action rate this deployment accepts. For a hard

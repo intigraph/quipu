@@ -119,7 +119,9 @@ The default pack is validated while Pages stages the release. That build pins
 the exact pack, engine, shapes, and validated store. The page checks those bytes
 before restoring the store, so startup does not repeat full SHACL validation.
 Validation findings, including advisory warnings, remain in the provenance panel.
-“Validate pack” runs the full checks again in the browser. Loading another pack
+“Validate pack” runs the full checks again in a temporary browser worker with
+its own engine memory, preserving the live graph and local edits. The worker
+is released after validation, including when validation fails. Loading another pack
 always uses the full receiving path, with progress while it validates.
 
 An immutable store cache speeds repeat visits. Edits remain local to the tab and

@@ -11,6 +11,9 @@ use super::*;
 use crate::transaction_auth::{AttestationSlot, Identity, with_identity};
 use crate::write_provenance::{RequestProvenance, scoped};
 
+#[path = "mini_quipu_declaration_binding_tests.rs"]
+mod binding;
+
 const WRITER: [Option<&str>; 5] = [
     Some("mini-writer"),
     Some("claude"),
@@ -95,7 +98,7 @@ fn receipt_of(back: MergeBack) -> MergeReceipt {
 
 #[test]
 fn m4_home_principal_is_the_applier_and_the_mini_writer_is_carried() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (mut p, declared, bare) = fixture(dir.path());
     let receipt = receipt_of(merge_as_applier(&mut p, forged("session-forged-1")));
     let home_tx = receipt.receive_tx[0];
@@ -164,7 +167,7 @@ fn m4_home_principal_is_the_applier_and_the_mini_writer_is_carried() {
 #[test]
 fn m4_forged_merge_headers_change_no_carried_field() {
     let run = |session: &'static str| {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
         let (mut p, _, _) = fixture(dir.path());
         let receipt = receipt_of(merge_as_applier(&mut p, forged(session)));
         let own = p
@@ -194,7 +197,7 @@ fn m4_forged_merge_headers_change_no_carried_field() {
 
 #[test]
 fn m4_carriage_survives_the_r7_retry_verbatim() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let (mut p, _, _) = fixture(dir.path());
     let first = receipt_of(merge_as_applier(&mut p, forged("session-forged-1")));
     match merge_as_applier(&mut p, forged("session-forged-2")) {

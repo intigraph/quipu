@@ -52,6 +52,7 @@ pub(super) struct HeapLease(Arc<Shared>, u64);
 /// dropped, until the last owned output is consumed. Copies made by consumers
 /// require their own accounting; the raw Vec cannot be extracted here.
 pub struct ComposedQueryOutput {
+    pub(super) result_size: Option<usize>,
     bytes: Vec<u8>,
     content_type: &'static str,
     _lease: HeapLease,
@@ -60,6 +61,7 @@ pub struct ComposedQueryOutput {
 impl ComposedQueryOutput {
     pub(super) fn new(response: (&'static str, Vec<u8>), lease: HeapLease) -> Self {
         Self {
+            result_size: None,
             content_type: response.0,
             bytes: response.1,
             _lease: lease,
@@ -72,6 +74,10 @@ impl ComposedQueryOutput {
     /// Serializer-selected media type; adapters must not sniff response bytes.
     pub fn content_type(&self) -> &'static str {
         self.content_type
+    }
+    /// Logical rows, triples or ASK result count supplied by the evaluator.
+    pub fn result_size(&self) -> Option<usize> {
+        self.result_size
     }
 }
 impl std::ops::Deref for ComposedQueryOutput {
@@ -125,23 +131,39 @@ impl ComposedReadAdmission {
         }
         let count = u64::try_from(scratch_limit).map_err(|_| denied())?;
         let allocation = catalog.memory_allocation(mib, legacy_connections, count)?;
-        let heap_capacity = (allocation.total_bytes / 2)
-            .checked_sub(reservation.runtime_bytes)
-            .ok_or_else(denied)?;
+        // Name the failing check: these are startup sizing refusals over
+        // operator-configured numbers, never request data.
+        let refuse =
+            |check: String| crate::Error::PolicyDenied(format!("composed read admission: {check}"));
+        let half = allocation.total_bytes / 2;
+        let heap_capacity = half.checked_sub(reservation.runtime_bytes).ok_or_else(|| {
+            refuse(format!(
+                "runtime reservation {} bytes exceeds half the memory allocation ({half} bytes)",
+                reservation.runtime_bytes
+            ))
+        })?;
         let demand = reservation
             .view_bytes
             .checked_add(reservation.query_bytes)
             .and_then(|n| n.checked_mul(count))
-            .ok_or_else(denied)?;
+            .ok_or_else(|| refuse("(view + query) * concurrency overflows".into()))?;
         if reservation.runtime_bytes == 0
             || reservation.view_bytes == 0
             || reservation.query_bytes == 0
             || reservation.max_response_bytes == 0
-            || u64::try_from(reservation.max_response_bytes).map_err(|_| denied())?
-                > reservation.query_bytes
-            || demand > heap_capacity
         {
-            return Err(denied());
+            return Err(refuse("every reservation must be nonzero".into()));
+        }
+        if u64::try_from(reservation.max_response_bytes).map_err(|_| denied())?
+            > reservation.query_bytes
+        {
+            return Err(refuse("max response exceeds the query reservation".into()));
+        }
+        if demand > heap_capacity {
+            return Err(refuse(format!(
+                "(view + query) * concurrency = {demand} bytes exceeds heap share \
+                 {heap_capacity} bytes (half the allocation minus runtime)"
+            )));
         }
         Ok(Self(Arc::new(Shared {
             catalog,

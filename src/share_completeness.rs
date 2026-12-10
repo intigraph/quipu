@@ -49,6 +49,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // A portable reconstruction must not import tickets or completion claims;
     // missing local evidence stays UNKNOWN, never permission to replay.
     ("knot_attempts", Disposition::Excluded),
+    // Routed-update tickets and completion receipts are receiver-local
+    // authority, bound to this store/epoch, just like knot attempts.
+    ("update_attempts", Disposition::Excluded),
     ("owl_batch_receipts", Disposition::Excluded),
     ("owl_page_job", Disposition::Excluded),
     ("owl_page_queue", Disposition::Excluded),
@@ -61,6 +64,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // would forge a COMMIT/PUBLISHED decision or a fence for another store.
     ("participant_journal", Disposition::Excluded),
     ("participant_intents", Disposition::Excluded),
+    // Offline set preparation pins this physical candidate file and epoch.
+    // A reconstruction cannot inherit its recovery or admission evidence.
+    ("graph_set_prepare", Disposition::Excluded),
     ("dependency_pins", Disposition::Excluded),
     // Slice B: subclass-axiom pins are dependency pins for sh:class; the audit
     // rows are this participant's own post-commit judgement records.
@@ -132,10 +138,14 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // embedding model and config are part of the declared set precisely because
     // regeneration is only reconstruction if the recipe travels.
     ("vectors", Disposition::Regenerated),
+    // Optional current-vector mirror, rebuilt from authoritative vectors when
+    // installed; its rows and maintenance triggers are never portable content.
+    ("vectors_current", Disposition::Regenerated),
     ("named_search_entities", Disposition::Regenerated),
     // Derived ROOT fact text. Rebuild with the pinned FTS5 projection and
     // bounded search-index backfill, never carry SQLite physical rowids.
     ("lexical_fts", Disposition::Regenerated),
+    ("entity_lexical_documents", Disposition::Regenerated),
     ("lexical_fts_data", Disposition::Regenerated),
     ("lexical_fts_idx", Disposition::Regenerated),
     ("lexical_fts_content", Disposition::Regenerated),
@@ -151,6 +161,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Named-graph events (event-push design §4), the same kind of log.
     ("graph_events", Disposition::Log),
     // -- excluded -----------------------------------------------------------
+    // Coverage of THIS store's pruned embedding history. Reconstruction
+    // regenerates vectors, so it must not inherit a foreign pruning boundary.
+    ("vector_retention_state", Disposition::Excluded),
     // A TRUST REGISTRY. Carrying it would undo aegis-tadzdf by the back door:
     // `share_attestation.rs` refuses to let a bundle register its own producer
     // key at the front door ("quipu never self-registers"), and a share that
@@ -173,6 +186,7 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("fluent_config_receipts", Disposition::Excluded),
     // Local owner authority and registry-instance pins are never imported.
     ("writer_grants", Disposition::Excluded),
+    ("writer_grant_initializations", Disposition::Excluded),
     ("writer_graph_instances", Disposition::Excluded),
     // Owner-issued changeset authority never travels in a share. Receipts bind
     // acceptance to this master lineage; importing one cannot admit a retry.
@@ -189,11 +203,19 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // replay the origin had already spent is accepted on the copy. Excluding it
     // visibly is the only honest option.
     ("attestation_nonces", Disposition::Excluded),
+    // Gateway proposal authority and its one-shot reservation belong only to
+    // this native store, alongside the signed challenge's replay state.
+    ("attest_gateway_grants", Disposition::Excluded),
+    ("attest_gateway_uses", Disposition::Excluded),
     // The change log's epoch names ONE copy's history. A reconstruction is a
     // different copy, so it must not inherit the epoch: excluded, the restored
     // store mints its own on first open, and a follower holding a cursor into
     // the original sees the epoch change and re-bootstraps (local-sync-mode §5).
     ("log_epoch", Disposition::Excluded),
+    // Migration restart coordinates and generations belong to this copy's
+    // change-feed history. Reconstruction mints a new epoch and bootstraps
+    // readers; it must not import another copy's migration cursor fences.
+    ("member_migration_boundaries", Disposition::Excluded),
     // Local sticky authority must not travel as a restored placement grant.
     ("ownership_enforcement", Disposition::Excluded),
     // Mini-Quipu fork registry entries pin base cuts (store_id, log_epoch,
@@ -214,11 +236,27 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // has new tx ids and no registry; importing a receipt must never answer a
     // retry as already-applied.
     ("mini_quipu_merges", Disposition::Excluded),
+    // Writer fences bind one mini-Quipu identity and its exact local head;
+    // retirement receipts bind that fork to THIS home's registry and merge ids.
+    // A reconstructed copy has neither lineage, so it must not inherit a fence
+    // or claim a retirement against foreign registry/transaction identities.
+    ("mini_quipu_fence", Disposition::Excluded),
+    ("mini_quipu_retirements", Disposition::Excluded),
+    // Owner-local lifecycle evidence and leases bind this registry lineage.
+    // Reconstructed shares have a new identity and must not inherit them.
+    ("mini_materializations", Disposition::Excluded),
+    ("mini_recovery_holds", Disposition::Excluded),
+    ("mini_recovery_leases", Disposition::Excluded),
+    ("mini_registration_receipts", Disposition::Excluded),
     // A replica's cursor into ONE source's history (the shared applier,
     // aegis-s24.2). A share of the replica is a different copy with no cursor
     // of its own: carrying it would let the copy splice a feed it never
     // bootstrapped from. Excluded, like the epoch it is bound to.
     ("replica_progress", Disposition::Excluded),
+    // Consumer-local retention scope for the binding's exact SQLite snapshot.
+    // Portable shares reconstruct content, not a replica image/cursor; carrying
+    // this label would import a different consumer's retention binding.
+    ("binding_replica_scope", Disposition::Excluded),
     // A receiver's pinned bootstrap descriptor admits exactly its own source,
     // key and manifest. Copying it would admit a different reconstruction as
     // that receiver without independently establishing its trust contract.

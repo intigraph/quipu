@@ -153,11 +153,10 @@ fn every_macro_handler_resolves_a_schema() {
         }
         let tokens = item.mac.tokens.to_string();
         let tool = tokens
-            .split_once(',')
-            .unwrap()
-            .1
-            .trim()
-            .trim_end_matches(',');
+            .split(',')
+            .nth(1)
+            .expect("handler macro's second argument is the tool path")
+            .trim();
         if tool.contains("tool_load_ontology") && !cfg!(feature = "owl") {
             continue;
         }

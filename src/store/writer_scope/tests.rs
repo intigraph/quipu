@@ -349,7 +349,11 @@ fn scoped_authority_and_its_triggers_do_not_travel_in_a_reconstruction() {
         crate::pack_full_text::rebuild(out.to_str().unwrap(), rebuilt.to_str().unwrap()).unwrap();
     assert_eq!(hash, manifest.content_hash);
     let conn = Connection::open(&rebuilt).unwrap();
-    for table in ["writer_grants", "writer_graph_instances"] {
+    for table in [
+        "writer_grants",
+        "writer_graph_instances",
+        "writer_grant_initializations",
+    ] {
         let rows: i64 = conn
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap();
@@ -423,4 +427,70 @@ fn a_grant_expiring_during_work_cannot_commit_the_staged_transaction() {
     });
     assert!(entered, "test must reach the staged write before expiry");
     assert_eq!(store.latest_tx_id().unwrap(), before);
+}
+
+// aegis-4qv.9.1: run_scoped admits a scoped POST write only when for_route
+// names its operation. The owner knot and its seal are Knot writes; every
+// other unmapped write route stays denied, and status is a read.
+#[test]
+fn owner_knot_routes_are_knot_writes_and_other_writes_stay_unmapped() {
+    use crate::writer_scope::WriteOperation;
+    for route in ["/knot", "/owner/knot", "/owner/knot/seal"] {
+        assert_eq!(WriteOperation::for_route(route), Some(Knot), "{route}");
+    }
+    for route in [
+        "/import",
+        "/import/promote",
+        "/knot/stage",
+        "/owner/knot/status",
+        "/owner/query",
+    ] {
+        assert_eq!(WriteOperation::for_route(route), None, "{route}");
+    }
+    assert!(!crate::http_auth::is_write_request(
+        "/owner/knot/status",
+        "POST"
+    ));
+    assert!(crate::http_auth::is_write_request(
+        "/owner/knot/seal",
+        "POST"
+    ));
+}
+
+#[test]
+fn multiple_targets_require_each_matching_owner_local_grant() {
+    let mut store = ready();
+    let targets = BTreeSet::from(["urn:g:a".into(), "urn:g:b".into()]);
+    // Bob's B grant cannot complete Alice's target set.
+    assert!(
+        with_identity(Some(identity("alice")), || {
+            store.with_writer_scope(Update, &targets, |_| Ok::<_, Error>(()))
+        })
+        .is_err()
+    );
+    let mut second = grant(&store, "alice", "urn:g:b");
+    second.id = "alice-b".into();
+    store.writer_grant_apply(&second).unwrap();
+    with_identity(Some(identity("alice")), || {
+        store.with_writer_scope(Update, &targets, |store| {
+            transact(store, "urn:g:a")?;
+            transact(store, "urn:g:b")?;
+            Ok::<_, Error>(())
+        })
+    })
+    .unwrap();
+    second.revision += 1;
+    second.revoked = true;
+    store.writer_grant_apply(&second).unwrap();
+    let mut ran = false;
+    assert!(
+        with_identity(Some(identity("alice")), || {
+            store.with_writer_scope(Update, &targets, |_| {
+                ran = true;
+                Ok::<_, Error>(())
+            })
+        })
+        .is_err()
+    );
+    assert!(!ran, "one withdrawn grant refuses before any work");
 }

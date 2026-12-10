@@ -74,10 +74,11 @@ exports one named graph's facts instead of ROOT.
 
 ### Search has a broader default than SPARQL
 
-On a new store, `POST /search` and `quipu_search` default to ROOT plus registered
-named graphs. Existing stores retain ROOT until explicitly broadened with
-`[quipu.search] default_graph_scope = "all"`. When that setting is omitted, the
-store persists its default; read-only legacy stores use ROOT without migration.
+New stores' `POST /search` and `quipu_search` default to ROOT plus registered
+named graphs. Legacy stores retain their persisted ROOT default regardless of
+`parallel`. Broaden retrieval explicitly with
+`[quipu.search] default_graph_scope = "all"` or `default_graphs`; `parallel` controls
+execution only.
 Coverage reports the effective default and its source. This policy is local to
 the receiving store: importing a share does not replace it with the sender's
 choice. A whole-file backup retains the store's policy.
@@ -93,6 +94,16 @@ default_graph_scope = "all"
 exclude_graphs = ["urn:example:quarantine", "urn:example:private-work"]
 ```
 
+To search a chosen set by default instead of everything, list it:
+
+```toml
+default_graphs = ["urn:quipu:graph:root", "urn:example:memory"]
+```
+
+`default_graphs` replaces `default_graph_scope` (setting both refuses). A
+listed graph that has not been registered yet is skipped and named in
+`search_scope.default_graphs_unregistered`.
+
 Use `default_graph_scope = "root"` for the previous implicit scope. Requests
 can select `graph: "urn:quipu:graph:root"`, one named graph IRI, `graphs: [iri,
 iri]`, or `all_graphs: true`. Configured exclusions apply to all selections;
@@ -107,16 +118,24 @@ and the fact that index completeness is not certified. Result graph provenance
 does not promote a fact or make its source authoritative. Similarity and context
 admission still apply; an empty search does not prove a graph contains no facts.
 
+Parallel search passes the original result limit to every graph. Each graph
+uses the same candidate depth and keyword/vector fusion as a single-graph
+request; backend oversampling happens once. The merge deduplicates full entity
+IRIs with reciprocal rank fusion. Repeated evidence across graphs can outrank
+a hit from only one graph, so merged order can differ from any individual graph.
+
 Semantic retrieval uses one vector per entity. An entity with ROOT text keeps
 that representation; a named-only entity combines its named-graph facts.
 Selecting a graph filters membership, not the vector's text provenance. For
 assertion-level literal matching within one graph, use keyword search. This
 distinction is why listing selected graphs does not certify complete indexing.
 
-Semantic search across named graphs still requires `named_graphs = true`.
-Prepare existing named-only vectors using bounded `/embed_backfill_graph` calls
-before enabling it; an unprepared default all-graph request refuses instead of
-silently reporting ROOT as complete coverage. Keyword search needs its enabled,
+Semantic search across named graphs requires `named_graphs = true`, which is
+the default. On an existing store, prepare named-only vectors using bounded
+`/embed_backfill_graph` calls: until then a named-only entity has no vector, so
+semantic ranking cannot return it and `search_scope` still reports index
+completeness as not certified. Set `named_graphs = false` to refuse named
+semantic scope instead. Keyword search needs its enabled,
 backfilled lexical index, but no embedding provider or named-vector flag.
 ROOT-only content ranking, anchor traversal, and structured search refuse a
 broader scope. See the [search API](../reference/rest-api.md#post-search).

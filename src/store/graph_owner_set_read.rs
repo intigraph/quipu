@@ -8,13 +8,68 @@ use std::{collections::BTreeMap, time::Instant};
 pub struct GraphSetDataset {
     catalog: Arc<GraphSetCatalog>,
     legacy: Owner,
-    routed: BTreeMap<String, GraphSetOwner>,
+    routed: BTreeMap<String, Arc<GraphSetOwner>>,
     root: std::path::PathBuf,
     /// Phase 2 read-only ATTACH composition connections (aegis-n0wc.5).
     composition: Arc<crate::store::composition::CompositionPool>,
 }
 
 impl GraphSetDataset {
+    /// Share admitted owners and borrow the server's sole legacy writer.
+    /// No second writer, ownership lease or enrollment is opened.
+    pub fn from_router(
+        router: &GraphSetRouter,
+        root: &Path,
+        legacy: Arc<dyn LegacyWriterFence>,
+        installed_policy: &str,
+        allocation: crate::memory_budget::MemoryAllocation,
+    ) -> Result<Self> {
+        let catalog = router.catalog.clone();
+        {
+            let writer = legacy.writer();
+            router.recheck(&writer)?;
+        }
+        let legacy = Owner::borrow_legacy(
+            catalog.physical_pin(),
+            root,
+            legacy,
+            installed_policy,
+            Some(allocation),
+        )?;
+        let path = root.join(format!(
+            "{}.db",
+            catalog
+                .physical()
+                .legacy_participant()
+                .ok_or_else(|| refused("explicit legacy participant required"))?
+                .file_id
+        ));
+        let composition = crate::store::composition::CompositionPool::new(
+            path.to_str()
+                .ok_or_else(|| refused("legacy path is not UTF-8"))?,
+            1,
+            catalog.physical().budget().max_owners,
+        )?;
+        Ok(Self {
+            catalog,
+            legacy,
+            routed: router.owners.clone(),
+            root: root.to_path_buf(),
+            composition,
+        })
+    }
+
+    /// Immutable membership used by central planning; grants nothing.
+    pub fn catalog(&self) -> &GraphSetCatalog {
+        &self.catalog
+    }
+
+    /// Physical owner files one composed read may select: routed owners,
+    /// capped by SQLite's attach ceiling, plus the legacy store.
+    pub fn attach_limit(&self) -> usize {
+        self.catalog.physical().budget().max_owners.min(10) + 1
+    }
+
     /// Bind every physical owner to one immutable graph-set manifest. The same
     /// aggregate allocation must cover legacy, routed and scratch connections.
     pub fn prepare(
@@ -39,7 +94,7 @@ impl GraphSetDataset {
                     "graph-set owner is not this dataset's unique owner",
                 ));
             }
-            routed.insert(route.graph.clone(), owner);
+            routed.insert(route.graph.clone(), Arc::new(owner));
         }
         if routed.len() != catalog.physical().routes().count() {
             return Err(refused("dataset is missing a configured physical owner"));
@@ -88,10 +143,11 @@ impl GraphSetDataset {
 
     /// Phase 2 read (seam A): like [`Self::read`], plus one composition
     /// connection that attaches exactly the selected routed files read-only
-    /// and begins its snapshot while every commit fence is held, so it reads
-    /// the same strict cut as the captured participants.
+    /// and begins its snapshot while routed commit fences are held. ROOT uses
+    /// its last committed WAL snapshot; matching its captured coordinate proves
+    /// the same strict cut without borrowing the legacy writer mutex.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn read_attached<T>(
+    pub fn read_attached<T>(
         &self,
         graphs: &[&str],
         deadline: Instant,
@@ -119,11 +175,12 @@ impl GraphSetDataset {
                             .into_owned(),
                     })
                     .collect::<Vec<_>>();
-                checkout
-                    .borrow_mut()
+                let mut checkout = checkout.borrow_mut();
+                let checkout = checkout
                     .as_mut()
-                    .ok_or_else(|| refused("composition checkout missing"))?
-                    .begin(&mounts)
+                    .ok_or_else(|| refused("composition checkout missing"))?;
+                checkout.begin(&mounts)?;
+                checkout.verify_legacy_cut(physical)
             },
             |selected| {
                 let checkout = checkout

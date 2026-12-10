@@ -5,6 +5,9 @@ use super::{
 };
 
 #[cfg(test)]
+#[path = "episode_phase_tests.rs"]
+mod phase_tests;
+#[cfg(test)]
 #[path = "episode_strict_tests.rs"]
 mod strict_tests;
 
@@ -31,10 +34,9 @@ pub(crate) async fn episode(
     {
         let (reader_store, input) = (s.clone(), i.clone());
         episode_read_blocking_until(started, deadline, move || {
-            let mut reader = reader_store.vector_read();
-            // `read()` reports a failed frozen-pack sync and carries on with
-            // the archives absent. Resolution must not: a duplicate in a
-            // frozen layer would go unreported. Fall back to the writer.
+            let Some(mut reader) = pooled_episode_reader(&reader_store) else {
+                return Ok(None);
+            };
             if reader.sync_frozen_attachments().is_err() {
                 return Ok(None);
             }
@@ -45,36 +47,63 @@ pub(crate) async fn episode(
         None
     };
     write_blocking_until(std::time::Instant::now(), deadline, move || {
-        let (out, work) = {
-            let mut st = s.write_lock()?;
-            quipu::transaction_auth::refuse_if_refused()?;
-            let targets = super::super::update::writer_targets::json(&i);
-            let out = st.with_writer_scope(
-                quipu::writer_scope::WriteOperation::Episode,
-                &targets,
-                |st| match prepared {
-                    Some(prepared) => quipu::tool_episode_commit(st, prepared),
-                    None => quipu::tool_episode(st, &i),
-                },
-            )?;
-            (
+        let client = quipu::write_provenance::current()
+            .map_or_else(|| "unattributed".into(), |p| p.client.clone());
+        quipu::episode_profile::observe_episode(&client, || {
+            let (out, work) = {
+                let mut st = s.write_lock()?;
+                quipu::transaction_auth::refuse_if_refused()?;
+                let targets = super::super::update::writer_targets::json(&i);
+                let out = st.with_writer_scope(
+                    quipu::writer_scope::WriteOperation::Episode,
+                    &targets,
+                    |st| match prepared {
+                        Some(prepared) => quipu::tool_episode_commit(st, prepared),
+                        None => quipu::tool_episode(st, &i),
+                    },
+                )?;
+                (
+                    out,
+                    if quipu::writer_scope::is_scoped_request() {
+                        let _ = st.take_deferred_embed();
+                        None
+                    } else {
+                        st.take_deferred_embed()
+                    },
+                )
+            };
+            if let Some(work) = work {
+                finish_deferred_embed(&s, &work)?;
+            }
+            Ok(axum::Json(super::super::input_fields::annotate(
+                stringify!(quipu::tool_episode),
+                &i,
                 out,
-                if quipu::writer_scope::is_scoped_request() {
-                    let _ = st.take_deferred_embed();
-                    None
-                } else {
-                    st.take_deferred_embed()
-                },
-            )
-        };
-        if let Some(work) = work {
-            finish_deferred_embed(&s, &work)?;
-        }
-        Ok(axum::Json(super::super::input_fields::annotate(
-            stringify!(quipu::tool_episode),
-            &i,
-            out,
-        )))
+            )))
+        })
     })
     .await
+}
+
+/// Preparation must never inherit the ordinary reader's writer fallback.
+/// A sync failure returns to normal writer admission and its lock accounting.
+fn pooled_episode_reader(
+    store: &SharedStore,
+) -> Option<parking_lot::FairMutexGuard<'_, quipu::Store>> {
+    let readers = &store.readers.conns[usize::from(store.readers.point_reserve)..];
+    if readers.is_empty() || !store.vector_reads_pooled {
+        return None;
+    }
+    Some(
+        readers
+            .iter()
+            .find_map(parking_lot::FairMutex::try_lock)
+            .unwrap_or_else(|| {
+                let next = store
+                    .readers
+                    .next
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                readers[next % readers.len()].lock()
+            }),
+    )
 }

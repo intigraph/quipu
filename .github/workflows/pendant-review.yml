@@ -12,6 +12,8 @@ name: pendant review
 #
 # Any base branch, not only main: stacked PRs change packs too.
 on:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - "**/*.nt"
@@ -39,7 +41,7 @@ on:
 
 # READ-ONLY by default. Posting a PR comment needs a write token, which is a
 # security-posture decision, so it lives in the separate `comment` job below and
-# runs only when the repository variable QPACK_REVIEW_COMMENT is "true".
+# runs only when the repository variable PENDANT_REVIEW_COMMENT is "true".
 permissions:
   contents: read
 
@@ -51,7 +53,12 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  release-surfaces:
+    uses: ./.github/workflows/release-surfaces.yml
+
   review:
+    if: needs.release-surfaces.outputs.heavy == 'true'
+    needs: release-surfaces
     name: pendant review
     runs-on: ubuntu-latest
     concurrency:
@@ -83,8 +90,8 @@ jobs:
       - run: cargo build --locked --features shacl --bin quipu
       - name: Review changed packs
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python3 scripts/ci/pendant-review.py \
             --base "$BASE_SHA" --head "$HEAD_SHA" \
@@ -109,21 +116,21 @@ jobs:
           GRAPH_URL: ${{ steps.graphs.outputs.artifact-url }}
         run: |
           printf '\n[Download before/after graph diff views](%s) — open the HTML files locally; JSON reports accompany them. Includes the labeled reference example in docs/probes/pr-demos/pendant-graph; changed-pack reports are listed above.\n' "$GRAPH_URL" >> "$GITHUB_STEP_SUMMARY"
-      - if: always() && vars.QPACK_REVIEW_COMMENT == 'true'
+      - if: always() && vars.PENDANT_REVIEW_COMMENT == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pendant-review
           path: pendant-review.md
           if-no-files-found: ignore
 
-  # OFF unless the repository variable QPACK_REVIEW_COMMENT is "true". This is
+  # OFF unless the repository variable PENDANT_REVIEW_COMMENT is "true". This is
   # the only job holding a write permission, it runs no repository code, and it
   # never runs for a fork or an outside author (Stiwi 2026-11-14).
   comment:
     name: pendant review comment
     needs: review
     if: >-
-      always() && vars.QPACK_REVIEW_COMMENT == 'true'
+      always() && vars.PENDANT_REVIEW_COMMENT == 'true'
       && github.event.pull_request.head.repo.full_name == github.repository
       && (github.event_name != 'pull_request' || !cancelled())
       && github.event.pull_request.user.login == 'scbrown'

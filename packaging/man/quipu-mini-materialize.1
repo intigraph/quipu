@@ -1,0 +1,34 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-MINI-MATERIALIZE 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-mini\-materialize \- Materialize a fresh mini and emit its descriptor
+.SH SYNOPSIS
+\fBquipu mini materialize\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-mini\fR] [\fB\-\-writable\fR] [\fB\-\-reference\fR] [\fB\-\-timestamp\fR] [\fB\-\-base\-row\-budget\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Materialize a fresh mini and emit its descriptor
+.SH OPTIONS
+.TP
+\fB\-\-owner\fR \fI<VALUE>\fR
+Required opaque key in the protected local owner map
+.TP
+\fB\-\-name\fR \fI<VALUE>\fR
+Required confined fork name
+.TP
+\fB\-\-mini\fR \fI<VALUE>\fR
+One relative filename under the configured private mini directory
+.TP
+\fB\-\-writable\fR \fI<VALUE>\fR
+Exact writable graph IRI; repeatable
+.TP
+\fB\-\-reference\fR \fI<VALUE>\fR
+Exact same\-owner reference graph IRI; repeatable
+.TP
+\fB\-\-timestamp\fR \fI<VALUE>\fR
+Required RFC 3339 timestamp; keep identical for plan and merge
+.TP
+\fB\-\-base\-row\-budget\fR \fI<VALUE>\fR
+Maximum transaction\-visible rows per member; overrides owner configuration (default 10000)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

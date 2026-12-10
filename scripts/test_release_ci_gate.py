@@ -17,10 +17,30 @@ release = Path(".github/workflows/release.yml").read_text()
 
 assert "  release-correctness:\n" in ci
 assert "    name: Release correctness\n" in ci
-assert "needs: [clippy, test, build, check, shacl-write-path, generated-docs, conformance, deploy-skip-proof]" in ci
+# aegis-659: Release correctness is the change-class gate. It needs `classify`
+# plus EVERY `ci:` job in the declared map, so a job the class requires can never
+# fail or cancel while the aggregate stays green (review eph-review-06c7be, P1).
+# CONTRACT CHANGE, deliberate: push to main classifies `full`, so fmt and
+# source-size now gate release publication too (they already passed the queue
+# for the same tree). wasm, wasm-explorer and lint-markdown stay event-deferred
+# on push via ci/change-classes.yml `events.push`. Jobs outside the map
+# (extended surfaces) must still never gate release.
+_classes = yaml.safe_load(Path("ci/change-classes.yml").read_text())
+_mapped = {j.split(":", 1)[1] for j in _classes["jobs"] if j.startswith("ci:")}
+_rc = yaml.safe_load(ci)["jobs"]["release-correctness"]
+assert set(_rc["needs"]) == _mapped | {"classify"}, (
+    f"Release correctness needs must be classify + every mapped ci job: "
+    f"missing {sorted((_mapped | {'classify'}) - set(_rc['needs']))}, "
+    f"extra {sorted(set(_rc['needs']) - _mapped - {'classify'})}")
+assert len(_rc["needs"]) == len(set(_rc["needs"])), "duplicate Release correctness need"
+assert any("change-class.py gate --workflow ci" in s.get("run", "") for s in _rc["steps"]), \
+    "Release correctness must judge its needs through the change-class gate"
+for excluded in ("build-full", "shapes", "extended-features", "load-test", "query-perf"):
+    assert excluded not in _rc["needs"], f"extended job {excluded} must not gate release"
+_push_deferred = set(_classes["events"]["push"]["deferred"])
+assert {"ci:wasm", "ci:wasm-explorer", "ci:lint-markdown"} <= _push_deferred, \
+    "push must keep browser and markdown jobs event-deferred"
 aggregate_header = ci[ci.index("  release-correctness:\n") :].split("    runs-on:", 1)[0]
-for excluded in ("source-size", "fmt", "lint-markdown", "build-full", "wasm", "shapes"):
-    assert excluded not in aggregate_header, f"housekeeping job {excluded} must not gate release"
 
 assert "  extended-correctness:\n" in ci
 assert "    name: Extended correctness\n" in ci
@@ -45,14 +65,34 @@ class UniqueSafeLoader(yaml.SafeLoader):
 
 
 jobs = yaml.load(ci, Loader=UniqueSafeLoader)["jobs"]
+
+
+# aegis-659: these invariants may be skipped ONLY by the declared change class,
+# never by any other condition. Push to main (the only release source) and every
+# unmatched path classify `full`, which requires all of them.
+assert _classes["classes"]["full"]["required"] == "all", "full must require every job"
+
+
+def assert_only_class_gated(job_id, job, what):
+    guard = job.get("if")
+    if guard is None:
+        return
+    out = job_id.replace("-", "_")
+    assert guard == (
+        "${{ needs.classify.result == 'success' && "
+        f"needs.classify.outputs.ci_{out} == 'true' }}}}"
+    ), f"{what} may be conditional only on its change class: {guard}"
+    assert job.get("needs") == "classify", f"{what} must depend only on classify"
+
+
 combined = jobs["source-size"]
-assert "if" not in combined, "combined invariants must not be conditional"
+assert_only_class_gated("source-size", combined, "combined invariants")
 assert combined.get("continue-on-error", False) is False, "combined failures must gate"
 write_path = jobs["shacl-write-path"]
-assert "if" not in write_path, "SHACL write-path conformance must not be conditional"
+assert_only_class_gated("shacl-write-path", write_path, "SHACL write-path conformance")
 assert write_path.get("continue-on-error", False) is False, "write-path divergence must gate release"
 generated = jobs["generated-docs"]
-assert "if" not in generated, "generated-docs drift must not be conditional"
+assert_only_class_gated("generated-docs", generated, "generated-docs drift")
 assert generated.get("continue-on-error", False) is False, "generated-docs drift must gate release"
 assert any("quipu-docgen -- --check" in step.get("run", "") for step in generated["steps"])
 aggregate = jobs["extended-correctness"]
@@ -230,15 +270,9 @@ case "$1 $2" in
   'api repos/example/repo/statuses/'*)
     printf '%s\\n' "$*" >> "$STATUS_LOG"
     [ "$CASE" != status-error ] ;;
-  'run list')
-    [ "$CASE" != busy-error ] || exit 1
-    [ "$CASE" != busy-empty ] || exit 0
-    [ "$CASE" != busy-text ] || { echo many; exit 0; }
-    case "$CASE" in stale-idle|dispatch-error) echo 0 ;; *) echo 1 ;; esac ;;
   'workflow run')
-    case "$CASE" in stale-idle|dispatch-error) ;; *) echo 'unexpected dispatch' >&2; exit 99 ;; esac
-    [ "$CASE" != dispatch-error ] || { echo 'synthetic dispatch failure' >&2; exit 1; }
-    echo dispatched >> "$STATUS_LOG.dispatch" ;;
+    echo dispatched >> "$STATUS_LOG.dispatch"
+    echo 'unexpected dispatch' >&2; exit 99 ;;
   *) echo "unexpected gh call: $*" >&2; exit 99 ;;
 esac
 ''')
@@ -258,8 +292,7 @@ esac
     for case in ("empty", "discovery-error", "discovery-malformed", "fetch-error", "fetch-mismatch",
                  "main-error", "head-error", "main-empty", "head-empty",
                  "main-moved", "head-moved", "success", "check-error", "status-error",
-                 "stale-busy", "busy-error", "busy-empty", "busy-text", "stale-idle",
-                 "dispatch-error", "multiple", "pr-success", "pr-stale-busy"):
+                 "stale-busy", "stale-idle", "multiple", "pr-success", "pr-stale-busy"):
         status = fixture / "status.log"
         status.unlink(missing_ok=True)
         env = {**os.environ, "PATH": str(fixture) + os.pathsep + os.environ["PATH"],
@@ -272,28 +305,25 @@ esac
                "PR_HEAD_REF": "release-plz-test", "PR_HEAD_SHA": "a" * 40, "PR_NUMBER": "7",
                "CHECK_EXIT": (
                    "2" if case == "check-error" else "1" if case in (
-                       "stale-busy", "busy-error", "busy-empty", "busy-text", "stale-idle",
-                       "dispatch-error", "pr-stale-busy") else "0")}
+                       "stale-busy", "stale-idle", "pr-stale-busy") else "0")}
         Path(str(status) + ".dispatch").unlink(missing_ok=True)
         result = subprocess.run(["bash", "-c", fresh_script], cwd=fixture,
                                 env=env, capture_output=True, text=True)
         expected_error = case.endswith("error") or case in (
             "discovery-malformed", "fetch-mismatch", "main-empty", "head-empty",
-            "busy-empty", "busy-text", "multiple")
+            "multiple")
         assert (result.returncode != 0) == expected_error, (case, result)
         assert ("No open release PR" in result.stdout) == (case == "empty"), (case, result)
         assert status.exists() == (case in (
-            "success", "check-error", "status-error", "stale-busy", "busy-error",
-            "busy-empty", "busy-text", "stale-idle", "dispatch-error", "pr-success",
+            "success", "check-error", "status-error", "stale-busy", "stale-idle", "pr-success",
             "pr-stale-busy")), (case, result)
-        assert Path(str(status) + ".dispatch").exists() == (case == "stale-idle"), (case, result)
+        assert Path(str(status) + ".dispatch").exists() is False, (case, result)
         assert "unexpected dispatch" not in result.stderr, (case, result)
         if status.exists():
             record = status.read_text()
             assert "statuses/" + "a" * 40 in record
             expected_state = ("error" if case == "check-error" else
-                              "failure" if case in ("stale-busy", "busy-error", "busy-empty",
-                                                    "busy-text", "stale-idle", "dispatch-error",
+                              "failure" if case in ("stale-busy", "stale-idle",
                                                     "pr-stale-busy")
                               else "success")
             assert "state=" + expected_state in record
@@ -337,3 +367,12 @@ assert "needs.crates.result != 'success'" in missing_crate["if"]
 assert "releases_created == 'true'" in missing_crate["if"]
 
 print("release CI gate contract: ok")
+
+# A failed release keeps its original boundary and exposes its missing tag.
+verify = release_jobs["verify-changelog"]
+assert verify["permissions"]["actions"] == "read"
+assert any(s.get("run") == "./scripts/verify-changelog.sh --main" for s in verify["steps"])
+diagnostic = next(s for s in verify["steps"] if s.get("run") == "python3 scripts/report_untagged_release.py")
+assert diagnostic["if"] == "always()"
+release_action = next(s for s in steps if "release-plz-action@" in s.get("uses", ""))
+assert "steps.guard.outputs.state != 'untagged'" in release_action["if"]

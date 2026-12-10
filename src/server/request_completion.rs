@@ -99,12 +99,14 @@ impl Completion<'_> {
             &self.client,
             &self.task,
             &self.endpoint,
+            status,
             elapsed.as_secs_f64(),
         );
         self.metrics.observe_agent_query(
             &self.client,
             &self.endpoint,
             self.declared_agent.as_deref(),
+            status,
             elapsed.as_secs_f64(),
         );
         self.metrics.observe_operation_query(

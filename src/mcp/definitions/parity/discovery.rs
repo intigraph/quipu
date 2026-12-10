@@ -48,7 +48,7 @@ pub(super) fn defs() -> Vec<Value> {
         }),
         serde_json::json!({
             "name": "quipu_transactions",
-            "description": "Read bounded transaction metadata after since; does not change a cursor.",
+            "description": "Read bounded transaction metadata after since. On routed stores, qualified=true or cursor opts into owner-qualified history; cursor is the JSON-encoded next_cursor vector. Qualified mode refuses scalar since. Does not change a cursor.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -57,6 +57,12 @@ pub(super) fn defs() -> Vec<Value> {
                     },
                     "limit": {
                         "type": "integer"
+                    },
+                    "qualified": {
+                        "type": "boolean"
+                    },
+                    "cursor": {
+                        "type": "string"
                     }
                 },
                 "required": [],

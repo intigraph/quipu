@@ -14,11 +14,20 @@ Outputs, written to $GITHUB_OUTPUT when set and printed either way:
 
   state=released   the version's tag already exists. Nothing to cut, and the
                    shipped section is history: the run that cut it verified it.
-  state=release    HEAD is the release commit, or no run for the release commit
-                   is still pending. This run may cut the release.
+  state=release    HEAD is the cut point. This run may cut the release.
+  state=untagged   a later push found a completed run without a release tag.
+                   Report the failed run; never tag the later push.
   state=defer      the version is not yet tagged, HEAD is a later commit, and the
                    release commit's own Release run is still queued or running.
                    Let it cut the release so the tag matches the changelog.
+
+The cut point is normally the release commit: the first-parent commit that set
+the version. A REPAIR release commit moves it (aegis-v54). When the release
+commit's own tree misses a packaged commit, its pre-cut verify refuses and no
+later push may tag. A later first-parent commit for the SAME untagged version
+whose subject is the canonical release subject ("chore: release v<version>",
+optionally with the PR number) becomes the new cut point. Its tree must still
+pass verify-changelog before the tag. Any other later commit stays untagged.
 
 Usage: scripts/release_commit_guard.py <head-sha>
        scripts/release_commit_guard.py --self-test
@@ -27,6 +36,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -55,6 +65,24 @@ def release_commit(head: str, version: str) -> str | None:
     return None
 
 
+def is_release_subject(subject: str, version: str) -> bool:
+    """The canonical release subject for exactly this version."""
+    return re.fullmatch(rf"chore: release v{re.escape(version)}( \(#\d+\))?", subject) is not None
+
+
+def cut_point(head: str, version: str) -> str | None:
+    """The commit allowed to cut the version: the release commit, or the newest
+    later first-parent repair commit for the same version (aegis-v54)."""
+    rel = release_commit(head, version)
+    if rel is None:
+        return None
+    for line in git("log", "--first-parent", "--format=%H %s", f"{rel}..{head}").splitlines():
+        sha, _, subject = line.partition(" ")
+        if is_release_subject(subject, version) and version_at(sha) == version:
+            return sha  # git log lists newest first
+    return rel
+
+
 def tag_exists(version: str) -> bool:
     return subprocess.run(
         ["git", "rev-parse", "-q", "--verify", f"refs/tags/{PACKAGE_TAG.format(version)}"],
@@ -74,9 +102,9 @@ def release_run_pending(repo: str, sha: str) -> bool:
 def decide(*, tagged: bool, head: str, rel: str | None, rel_pending: bool) -> str:
     if tagged:
         return "released"
-    if rel is None or rel == head or not rel_pending:
+    if rel is None or rel == head:
         return "release"
-    return "defer"
+    return "defer" if rel_pending else "untagged"
 
 
 def self_test() -> None:
@@ -85,10 +113,14 @@ def self_test() -> None:
     # The 0.16.4 race: a later push must not cut the release while the
     # release commit's own run is still alive.
     assert decide(tagged=False, head="b", rel="a", rel_pending=True) == "defer"
-    # A stranded release commit (its run finished without tagging) must not
-    # leave the version unreleased forever.
-    assert decide(tagged=False, head="b", rel="a", rel_pending=False) == "release"
+    # A failed release must be recovered at its own commit, never a later HEAD.
+    assert decide(tagged=False, head="b", rel="a", rel_pending=False) == "untagged"
     assert decide(tagged=False, head="b", rel=None, rel_pending=False) == "release"
+    assert is_release_subject("chore: release v0.19.18 (#1583)", "0.19.18")
+    assert is_release_subject("chore: release v0.19.18", "0.19.18")
+    assert not is_release_subject("chore: release v0.19.18 (#1583)", "0.19.1")
+    assert not is_release_subject("chore: release v0.19.180", "0.19.18")
+    assert not is_release_subject("fix: release v0.19.18", "0.19.18")
     print("release_commit_guard self-test: ok")
 
 
@@ -105,7 +137,7 @@ def main() -> int:
         print("ERROR: no package version in Cargo.toml", file=sys.stderr)
         return 2
     tagged = tag_exists(version)
-    rel = None if tagged else release_commit(head, version)
+    rel = None if tagged else cut_point(head, version)
     rel_pending = False
     if rel and rel != head:
         rel_pending = release_run_pending(os.environ["GITHUB_REPOSITORY"], rel)

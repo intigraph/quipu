@@ -168,7 +168,12 @@ with tempfile.TemporaryDirectory(prefix='quipu-native-mcp-') as directory:
             fallback = json.loads(text_search['content'][0]['text'])
             assert fallback['retrieval']['mode'] == 'lexical', fallback
             assert fallback['retrieval']['status'] == 'degraded', fallback
-            assert 'context' not in fallback
+            # Empty lexical fallback still carries the explicit context contract.
+            context = fallback['context']
+            assert context['outcome'] == 'NO CONTEXT', fallback
+            assert context['reason'] == 'no_candidates', fallback
+            assert context['candidate_count'] == context['admitted_count'] == 0, fallback
+            assert fallback['results'] == fallback['context_results'] == [], fallback
             explicit = unpack(call('quipu_search', {'query': 'fixture', 'mode': 'semantic'}))
             assert explicit.get('isError') is True, explicit
             assert 'no embedding provider' in explicit['content'][0]['text'], explicit
@@ -178,14 +183,34 @@ with tempfile.TemporaryDirectory(prefix='quipu-native-mcp-') as directory:
             assert code == 200 and raw['count'] >= 1, raw
             assert raw['ranking'] == 'keyword' and 'similarity' not in raw['results'][0], raw
             projected = tool_body(call('quipu_search', {'query': 'fixture', 'mode': 'keyword'}))
-            assert projected['context']['candidate_count'] >= 1, projected
-            assert projected['context']['reason'] == 'similarity_unavailable', projected
-            assert projected['results'] == projected['context_results'] == [], projected
+            # Default graph fanout admits keyword evidence through the parallel
+            # rank contract, never by the cosine floor.
+            context = projected['context']
+            assert context['candidate_count'] >= 1, projected
+            assert context['outcome'] == 'CONTEXT', projected
+            assert projected['search_scope']['execution'] == 'parallel-graphs/v1', projected
+            assert context['admission'] == 'parallel-ranked-evidence/v1', projected
+            assert context['admitted_count'] >= 1, projected
+            assert context.get('reason') != 'similarity_unavailable', projected
+            admitted = projected['context_results']
+            assert admitted and len(admitted) == context['admitted_count'], projected
+            for row in admitted:
+                assert row['ranking_reason'] == 'keyword', projected
+                assert 1 <= row['keyword_rank'] <= 20, projected
+                assert row['score'] >= 0, projected
+            # Control: the same hit under a query it covers poorly (1 of 3 terms)
+            # stays NO CONTEXT, and is not reported as similarity_unavailable.
+            weak = tool_body(call('quipu_search', {'query': 'fixture zebra quartz', 'mode': 'keyword'}))
+            assert weak['context']['outcome'] == 'NO CONTEXT', weak
+            assert weak['context'].get('reason') != 'similarity_unavailable', weak
+            assert weak['context_results'] == [], weak
             lexical = tool_body(call('quipu_search', {'query': 'fixture'}))
             assert lexical['count'] >= 1, lexical
             assert lexical['retrieval']['mode'] == 'lexical', lexical
             assert lexical['retrieval']['status'] == 'degraded', lexical
-            assert 'context' not in lexical, lexical
+            assert lexical['context']['outcome'] == 'CONTEXT', lexical
+            assert lexical['context']['admission'] == 'parallel-ranked-evidence/v1', lexical
+            assert lexical['context']['admitted_count'] == len(lexical['context_results']) > 0, lexical
         turtle = {'turtle': '<urn:fixture> <urn:p> "fixture" .', 'actor': 'urn:spoof'}
         assert unpack(call('quipu_knot', turtle)).get('isError') is True
         assert unpack(call('quipu_knot', turtle, 'invalid')).get('isError') is True

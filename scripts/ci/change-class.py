@@ -10,7 +10,8 @@
   change-class.py gate --workflow ci --required ID,ID,...|all
       The aggregate gate. Reads toJSON(needs) from NEEDS_JSON. Passes when every
       required job succeeded and every other job succeeded or was skipped.
-      A failed or cancelled job always fails, required or not.
+      A failed or cancelled job always fails, required or not. An empty required
+      set or a `classify` need that did not succeed refuses.
 
 Every uncertainty fails toward MORE coverage: no base/head, a git error, an
 unreadable map or an unmatched path all classify as `full`.
@@ -152,7 +153,9 @@ def evaluate(base, head, head_ref, paths=None):
         found, manifest_diff = diff_evidence(cmap, base, head)
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         return cmap, full_result(cmap)
-    return cmap, classify(cmap, found, head_ref, manifest_diff)
+    return cmap, classify(cmap, found,
+                              'release-plz-queue' if os.environ.get('GITHUB_EVENT_NAME') == 'merge_group' else head_ref,
+                              manifest_diff)
 
 
 def output_key(job):
@@ -170,8 +173,17 @@ def render(cmap, result):
 
 
 def gate(needs, workflow, required):
-    """Return a list of refusals; empty means the aggregate passes."""
+    """Return a list of refusals; empty means the aggregate passes.
+
+    A required job that is not a need refuses (the gate must see every job the
+    class requires). A missing required set or a `classify` need that did not
+    succeed always refuses.
+    """
     refusals = []
+    if not required:
+        return ['no required set: the change classification is missing']
+    if 'classify' in needs and needs['classify'].get('result') != 'success':
+        refusals.append(f"classify: {needs['classify'].get('result')} (classification did not succeed)")
     if required == ['all']:
         wanted = set(needs)
     else:
@@ -179,6 +191,8 @@ def gate(needs, workflow, required):
     for name in sorted(wanted - set(needs)):
         refusals.append(f'{name}: required by the change class but not a need of the gate')
     for name, need in sorted(needs.items()):
+        if name == 'classify':
+            continue  # judged above
         result = need.get('result')
         if result == 'success':
             continue

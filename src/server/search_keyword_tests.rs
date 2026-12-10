@@ -35,8 +35,8 @@ async fn fresh_http_defaults_search_without_a_model() {
     let response =
         super::super::tools::search(State(shared), axum::Json(json!({"query":"Clockwork"})))
             .await
-            .unwrap()
-            .0;
+            .unwrap();
+    let response = body_json(response).await;
     assert_eq!(response["count"], 1);
     assert_eq!(response["ranking"], "keyword");
     assert_eq!(response["mode_reason"], "no_embedding_provider");
@@ -157,10 +157,10 @@ async fn keyword_http_uses_wal_reader_without_embedding_or_writer_lock() {
     release_tx.send(()).unwrap();
     worker.join().unwrap();
     for (result, count, ranking) in results {
-        let result = result.unwrap().unwrap();
-        assert_eq!(result.0["count"], count);
-        assert_eq!(result.0["ranking"], ranking);
-        assert!(result.0.get("ignored_fields").is_none());
+        let result = body_json(result.unwrap().unwrap()).await;
+        assert_eq!(result["count"], count);
+        assert_eq!(result["ranking"], ranking);
+        assert!(result.get("ignored_fields").is_none());
     }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
@@ -225,8 +225,9 @@ async fn semantic_embedding_does_not_wait_for_a_busy_reader() {
         super::super::tools::search(State(shared.clone()), axum::Json(json!({"query":"one"})))
             .await
             .unwrap();
+    let result = body_json(result).await;
     assert_eq!(
-        result.0["count"], 1,
+        result["count"], 1,
         "positive control: the vector search completed"
     );
     assert!(
@@ -287,10 +288,10 @@ async fn search_query_http_is_read_only_and_keyword_default_never_embeds() {
     .await;
     release_tx.send(()).unwrap();
     worker.join().unwrap();
-    let result = result.unwrap().unwrap();
-    assert_eq!(result.0["result"]["count"], 1);
-    assert_eq!(result.0["retrieval_mode"], "keyword");
-    assert!(result.0.get("ignored_fields").is_none());
+    let result = body_json(result.unwrap().unwrap()).await;
+    assert_eq!(result["result"]["count"], 1);
+    assert_eq!(result["retrieval_mode"], "keyword");
+    assert!(result.get("ignored_fields").is_none());
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     // Existing /search defaults to semantic and must still call the provider.
     let semantic =
@@ -352,10 +353,12 @@ async fn http_search_with_provider(
         path,
         Default::default(),
     ));
-    super::super::tools::search(State(shared), axum::Json(body))
-        .await
-        .unwrap()
-        .0
+    body_json(
+        super::super::tools::search(State(shared), axum::Json(body))
+            .await
+            .unwrap(),
+    )
+    .await
 }
 
 /// aegis-t8gy: an existing store whose default keyword setting was suppressed
@@ -419,4 +422,67 @@ async fn http_search_reports_live_backends_without_notice() {
         "{out}"
     );
     assert!(retrieval["backends"].get("notice").is_none(), "{out}");
+}
+
+#[tokio::test]
+async fn default_http_search_admits_a_lexical_only_match_with_a_provider() {
+    use quipu::KnowledgeVectorStore as _;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hybrid.db");
+    let path = db.to_str().unwrap();
+    let mut store = Store::open(path).unwrap();
+    super::super::base::apply_search(&mut store, &quipu::SearchConfig::default());
+    quipu::ingest_rdf(
+        &mut store,
+        br#"<https://example.org/lexical> <http://www.w3.org/2000/01/rdf-schema#label> "Clockwork orchid" .
+            <https://example.org/vector> <http://www.w3.org/2000/01/rdf-schema#label> "Distant topic" ."#.as_slice(),
+        oxrdfio::RdfFormat::Turtle,
+        None,
+        "2026-01-01T00:00:00Z",
+        None,
+        None,
+    ).unwrap();
+    let entity = store.lookup("https://example.org/vector").unwrap().unwrap();
+    store
+        .embed_entity(entity, "Distant topic", &[1., 0.], "2026-01-01T00:00:00Z")
+        .unwrap();
+    store.set_embedding_provider(Arc::new(FixedEmbed));
+    let readers = super::super::ReadPool::open(path, &store, 1);
+    let shared = Arc::new(super::super::StoreHandle::serving(
+        store,
+        readers,
+        path,
+        Default::default(),
+    ));
+    let search = |body| super::super::tools::search(State(shared.clone()), axum::Json(body));
+    let semantic = search(json!({"query":"Clockwork orchid","mode":"semantic"}))
+        .await
+        .unwrap();
+    let semantic = body_json(semantic).await;
+    assert_eq!(semantic["context"]["outcome"], "NO CONTEXT");
+    let automatic = search(json!({"query":"Clockwork orchid","verbose":true}))
+        .await
+        .unwrap();
+    let automatic = body_json(automatic).await;
+    assert_eq!(automatic["ranking"], "hybrid");
+    assert_eq!(automatic["retrieval"]["mode"], "hybrid");
+    assert_eq!(automatic["context"]["outcome"], "CONTEXT");
+    assert!(
+        automatic["context_results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(
+                |row| row["entity"] == "https://example.org/lexical" && row["similarity"].is_null()
+            )
+    );
+}
+
+async fn body_json(response: axum::response::Response) -> serde_json::Value {
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "application/json");
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
 }

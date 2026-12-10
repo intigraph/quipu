@@ -13,8 +13,12 @@
 #      by paths as usual.
 #   4. Missing evidence (no base/head, git error, unreadable map) is `full`.
 #
-# Push to main, schedule and workflow_dispatch never consult this map: they
-# always run the full suite, and red on main still reverts.
+# Push to main, schedule and workflow_dispatch have no diff here and classify
+# `full`; push defers only what its jobs' own `if:` already leaves to the PR or
+# queue (see `events.push`). Red on main still reverts.
+#
+# Release correctness (the protected aggregate) needs EVERY `ci:` job below, so a
+# required job can never fail or cancel while it stays green (aegis-659 review).
 #
 # Job ids are `<workflow file stem>:<job id>`. scripts/test_ci_fanout.py proves
 # every id below exists, every gating job is in `full`, and each class's
@@ -52,6 +56,13 @@ events:
   merge_group:
     deferred:
       - ci:lint-markdown  # already passed on the PR head
+  push:
+    # Push to main classifies `full`; these jobs' own `if:` leaves them to the
+    # PR or the queue, which already passed them for this tree.
+    deferred:
+      - ci:wasm
+      - ci:wasm-explorer
+      - ci:lint-markdown
 
 # First match wins. Order matters: the `full` rules come first so a source,
 # manifest, shape or workflow path can never be captured by a cheaper class.
@@ -67,6 +78,7 @@ rules:
       - "shapes/**"
       - "ontologies/**"
       - "queries/**"
+      - "docs/knowledge/stored-queries.json"
       - ".github/**"
       - "scripts/ci/**"
       - "ci/**"
@@ -194,17 +206,17 @@ classes:
       - bindings/python/Cargo.toml
       - bindings/python/Cargo.lock
     required:
-      - ci:fmt
       - ci:build
+      - ci:test
       - ci:check
-      - ci:generated-docs
-      - ci:deploy-skip-proof
-      - ci:lint-markdown
     bypass:
+      ci:fmt: a version bump changes no Rust formatting
+      ci:generated-docs: a version bump changes no generated docs
+      ci:deploy-skip-proof: a version bump changes no deployment prefixes
+      ci:lint-markdown: the changelog section has its own required guard
       ci:query-builders: a version bump changes no client builder
       ci:writer-ownership: a version bump changes no code; main push reruns it
       ci:clippy: a version bump changes no code; main push reruns it
-      ci:test: a version bump changes no code; main push reruns it
       ci:wasm: a version bump changes no code; nightly reruns it
       ci:wasm-explorer: a version bump changes no code; nightly reruns it
       ci:source-size: no source file changed size

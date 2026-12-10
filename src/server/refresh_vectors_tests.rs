@@ -129,3 +129,31 @@ fn refresh_cap_is_honoured() {
     let too_many = Selection::Entities(vec![stale; MAX_EXAMINED + 1]);
     assert!(refresh_embeddings(&shared, &too_many, 100_000, true).is_err());
 }
+
+#[test]
+fn refresh_repairs_keyword_document_even_when_vector_text_is_current() {
+    let (shared, batches, [_, fresh, _]) = fixture();
+    {
+        let s = shared.lock();
+        s.initialize_lexical_index().unwrap();
+        s.backfill_lexical_batch(1).unwrap();
+    }
+    let selection = Selection::Entities(vec![fresh]);
+    let before = current_text(&shared, fresh);
+    let dry = refresh_embeddings(&shared, &selection, 1, true).unwrap();
+    assert_eq!(dry.changed, 1);
+    assert!(batches.lock().is_empty());
+    let changed = refresh_embeddings(&shared, &selection, 1, false).unwrap();
+    assert_eq!(changed.changed, 1);
+    assert_eq!(current_text(&shared, fresh), before);
+    assert_eq!(
+        shared.lock().refresh_entity_lexical(fresh, true).unwrap(),
+        0
+    );
+    assert_eq!(
+        refresh_embeddings(&shared, &selection, 1, true)
+            .unwrap()
+            .unchanged,
+        1
+    );
+}

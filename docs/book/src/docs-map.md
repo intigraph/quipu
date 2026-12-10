@@ -33,6 +33,7 @@ describe an earlier state; the book pages are the current description.
 - [Persistence without whole-graph residency](https://github.com/intigraph/quipu/blob/main/docs/design/persistence-layer.md) (`docs/design/persistence-layer.md`)
 - [Policy by example: from an observed edit to a governed rule](https://github.com/intigraph/quipu/blob/main/docs/design/policy-by-example.md) (`docs/design/policy-by-example.md`)
 - [Performant edit hooks for policy](https://github.com/intigraph/quipu/blob/main/docs/design/policy-edit-hooks.md) (`docs/design/policy-edit-hooks.md`)
+- [Quipu Hub: vision for 2027](https://github.com/intigraph/quipu/blob/main/docs/design/quipu-hub.md) (`docs/design/quipu-hub.md`)
 - [Quipu UI: Knowledge Graph Visualization & Exploration](https://github.com/intigraph/quipu/blob/main/docs/design/quipu-ui.md) (`docs/design/quipu-ui.md`)
 - [Quipu Reasoner — Incremental Datalog on the Bitemporal Fact Log](https://github.com/intigraph/quipu/blob/main/docs/design/reasoner.md) (`docs/design/reasoner.md`)
 - [Reasoning Engine Fixes — Plan](https://github.com/intigraph/quipu/blob/main/docs/design/reasoning-engine-fixes.md) (`docs/design/reasoning-engine-fixes.md`)

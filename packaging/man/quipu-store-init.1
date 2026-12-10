@@ -1,0 +1,22 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-STORE-INIT 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-store\-init \- Create a writable store in an explicit or home\-allocated term space
+.SH SYNOPSIS
+\fBquipu store init\fR [\fB\-\-db\fR] [\fB\-\-space\fR] [\fB\-\-home\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Create a writable store in an explicit or home\-allocated term space
+.SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<PATH>\fR
+Store file (default: .bobbin/quipu/quipu.db; configuration may override it)
+.TP
+\fB\-\-space\fR \fI<VALUE>\fR
+Term space for this new writable store (default 0)
+.TP
+\fB\-\-home\fR \fI<VALUE>\fR
+Existing home database that reserves the next free term space
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

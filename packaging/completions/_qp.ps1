@@ -96,6 +96,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('graph', 'graph', [CompletionResultType]::ParameterValue, 'Create, label, list, import, freeze and thaw named graphs and overlays')
             [CompletionResult]::new('db', 'db', [CompletionResultType]::ParameterValue, 'Respace, attach or migrate the store file')
             [CompletionResult]::new('events', 'events', [CompletionResultType]::ParameterValue, 'Read store event records such as refusals')
+            [CompletionResult]::new('mini', 'mini', [CompletionResultType]::ParameterValue, 'Owner-bound local mini lifecycle with one JSON result; no database override')
             [CompletionResult]::new('fork', 'fork', [CompletionResultType]::ParameterValue, 'Create, list, diff, drop or promote named forks of ROOT')
             [CompletionResult]::new('audit', 'audit', [CompletionResultType]::ParameterValue, 'Check traces, namespaces, replays and quarantine against policy')
             break
@@ -138,9 +139,18 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('init', 'init', [CompletionResultType]::ParameterValue, 'Create a writable store in an explicit or home-allocated term space')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Report inactive or enforced native store ownership without adopting')
             [CompletionResult]::new('adopt', 'adopt', [CompletionResultType]::ParameterValue, 'Bind an existing native store to this host and path with a fresh epoch')
             [CompletionResult]::new('restore', 'restore', [CompletionResultType]::ParameterValue, 'Restore a SQLite snapshot to a new path and explicitly adopt it')
+            break
+        }
+        'qp;store;init' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
+            [CompletionResult]::new('--space', '--space', [CompletionResultType]::ParameterName, 'Term space for this new writable store (default 0)')
+            [CompletionResult]::new('--home', '--home', [CompletionResultType]::ParameterName, 'Existing home database that reserves the next free term space')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;store;status' {
@@ -1319,6 +1329,8 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('enroll', 'enroll', [CompletionResultType]::ParameterValue, 'Enroll a hardware signer credential')
+            [CompletionResult]::new('gateway-grant', 'gateway-grant', [CompletionResultType]::ParameterValue, 'Apply an exact-proposal transport grant or revocation')
+            [CompletionResult]::new('gateway-status', 'gateway-status', [CompletionResultType]::ParameterValue, 'Read retained gateway policy without resending')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show signer enrollment and enforcement state')
             [CompletionResult]::new('enable', 'enable', [CompletionResultType]::ParameterValue, 'Enable signer enforcement')
             [CompletionResult]::new('disable', 'disable', [CompletionResultType]::ParameterValue, 'Disable signer enforcement')
@@ -1336,6 +1348,18 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
             [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Explicit graph IRI for this operation')
             [CompletionResult]::new('--expires-at', '--expires-at', [CompletionResultType]::ParameterName, 'Expiration time as Unix seconds')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;signer;gateway-grant' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;signer;gateway-status' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -1597,6 +1621,117 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         }
         'qp;events;refusals' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('register', 'register', [CompletionResultType]::ParameterValue, 'Materialize a fresh mini and emit its descriptor')
+            [CompletionResult]::new('materialize', 'materialize', [CompletionResultType]::ParameterValue, 'Materialize a fresh mini and emit its descriptor')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Read a mini head, registry and retirement without modifying it')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List owner-bound registrations with lifecycle and coverage evidence')
+            [CompletionResult]::new('recover', 'recover', [CompletionResultType]::ParameterValue, 'Acquire an exclusive expiring recovery lease on a registration')
+            [CompletionResult]::new('hold', 'hold', [CompletionResultType]::ParameterValue, 'Record a recovery hold receipt and release the lease')
+            [CompletionResult]::new('plan', 'plan', [CompletionResultType]::ParameterValue, 'Refuse unsupported preview without opening a store')
+            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge through native owner authority; decision files remain unsupported')
+            [CompletionResult]::new('receipt', 'receipt', [CompletionResultType]::ParameterValue, 'Verify a receipt by ID or frozen identity-qualified incoming cursor')
+            [CompletionResult]::new('retire', 'retire', [CompletionResultType]::ParameterValue, 'Fence and retire a mini with an explicit reason; never delete its file')
+            break
+        }
+        'qp;mini;register' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('--writable', '--writable', [CompletionResultType]::ParameterName, 'Exact writable graph IRI; repeatable')
+            [CompletionResult]::new('--reference', '--reference', [CompletionResultType]::ParameterName, 'Exact same-owner reference graph IRI; repeatable')
+            [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
+            [CompletionResult]::new('--base-row-budget', '--base-row-budget', [CompletionResultType]::ParameterName, 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;materialize' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('--writable', '--writable', [CompletionResultType]::ParameterName, 'Exact writable graph IRI; repeatable')
+            [CompletionResult]::new('--reference', '--reference', [CompletionResultType]::ParameterName, 'Exact same-owner reference graph IRI; repeatable')
+            [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
+            [CompletionResult]::new('--base-row-budget', '--base-row-budget', [CompletionResultType]::ParameterName, 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;status' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;list' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;recover' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--lease-seconds', '--lease-seconds', [CompletionResultType]::ParameterName, 'Recovery lease lifetime in server-clock seconds (1..3600; default 300)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;hold' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--lease-token', '--lease-token', [CompletionResultType]::ParameterName, 'Opaque token returned by recover; required for a hold receipt')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;plan' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('--mode', '--mode', [CompletionResultType]::ParameterName, 'atomic (default), partial-entity or partial-slot')
+            [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;merge' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('--mode', '--mode', [CompletionResultType]::ParameterName, 'atomic (default), partial-entity or partial-slot')
+            [CompletionResult]::new('--decisions', '--decisions', [CompletionResultType]::ParameterName, 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)')
+            [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;receipt' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--merge-id', '--merge-id', [CompletionResultType]::ParameterName, 'Exact native merge ID; exclusive with incoming')
+            [CompletionResult]::new('--incoming', '--incoming', [CompletionResultType]::ParameterName, 'Frozen STORE@EPOCH#TX cursor; exclusive with merge-id')
+            [CompletionResult]::new('--mode', '--mode', [CompletionResultType]::ParameterName, 'atomic (default), partial-entity or partial-slot')
+            [CompletionResult]::new('--decisions', '--decisions', [CompletionResultType]::ParameterName, 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;retire' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Required final-merge or abandoned retirement reason')
+            [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break

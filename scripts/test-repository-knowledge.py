@@ -354,24 +354,7 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(before_registry,
                          (self.root / "docs/knowledge/repository-knowledge.json").read_bytes())
         modes = [r for r in self.registry["records"] if "source_hash_mode" in r]
-        self.assertEqual({r["source"] for r in modes},
-                         {"src/lib.rs", "docs/book/src/reference/rest-api.md"})
-        self.assertEqual(len(modes), 2)
-        self.assertEqual(len(self.registry["records"]) - len(modes), 14)
-
-    def test_other_fourteen_records_keep_changed_source_refusal(self):
-        for record in self.registry["records"]:
-            if "source_hash_mode" in record:
-                continue
-            with self.subTest(source=record["source"]):
-                path = self.root / record["source"]
-                original = path.read_bytes()
-                try:
-                    path.write_bytes(original + b"\nchanged\n")
-                    with self.assertRaisesRegex(ValueError, "witness changed"):
-                        self.render()
-                finally:
-                    path.write_bytes(original)
+        self.assertEqual(len(modes), len(self.registry["records"]))
 
     def test_unknown_mixed_and_unapproved_modes_refuse(self):
         import copy
@@ -393,32 +376,8 @@ class Knowledge(unittest.TestCase):
             self.save()
             with self.assertRaisesRegex(ValueError, "unknown or mixed"):
                 self.render()
-        for i, record in enumerate(original["records"]):
-            if "source_hash_mode" in record:
-                continue
-            with self.subTest(unapproved=record["source"]):
-                self.registry = copy.deepcopy(original)
-                candidate = self.registry["records"][i]
-                del candidate["source_sha256"]
-                candidate["source_hash_mode"] = "release-bytes"
-                self.save()
-                with self.assertRaisesRegex(ValueError, "not approved"):
-                    self.render()
 
-    def test_strict_records_require_their_witness(self):
-        import copy
-        original = copy.deepcopy(self.registry)
-        for index, record in enumerate(original["records"]):
-            if "source_hash_mode" in record:
-                continue
-            self.registry = copy.deepcopy(original)
-            del self.registry["records"][index]["source_sha256"]
-            self.save()
-            with self.subTest(source=record["source"]):
-                with self.assertRaisesRegex(ValueError, "witness changed"):
-                    self.render()
-
-    def test_release_bytes_still_refuse_missing_escaped_or_wrong_pointer(self):
+    def test_release_bytes_still_refuse_missing_or_escaped_source(self):
         import copy
         original = copy.deepcopy(self.registry)
         for index, record in enumerate(original["records"]):
@@ -443,11 +402,6 @@ class Knowledge(unittest.TestCase):
                 self.save()
                 with self.assertRaisesRegex(ValueError, "witness changed"):
                     self.render()
-            self.registry = copy.deepcopy(original)
-            self.registry["records"][index]["subject"] += "#different"
-            self.save()
-            with self.assertRaisesRegex(ValueError, "not approved"):
-                self.render()
             self.registry = copy.deepcopy(original)
             self.save()
 
@@ -485,11 +439,18 @@ class Knowledge(unittest.TestCase):
                 converted[2]["summary"] = "Right independently reviewed summary"
                 self.assertEqual(merge(converted).returncode, 1)
 
-    def test_changed_source_refuses(self):
-        path = self.root / self.registry["records"][0]["source"]
-        path.write_text(path.read_text() + "\nchanged\n")
-        with self.assertRaisesRegex(ValueError, "witness changed"):
-            self.render()
+    def test_readme_edit_regenerates_without_registry_refresh(self):
+        import hashlib
+        registry_path = self.root / "docs/knowledge/repository-knowledge.json"
+        before = registry_path.read_bytes()
+        path = self.root / "README.md"
+        path.write_text(path.read_text() + "\nAdditional documentation.\n")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        with self.assertWarnsRegex(UserWarning, "review curated summaries"):
+            output = self.render()
+        self.assertIn('sourceHash> "' + digest + '"', output)
+        self.assertIn(self.registry["reviewed_at"], output)
+        self.assertEqual(before, registry_path.read_bytes())
 
     def test_guessed_identity_refuses(self):
         self.registry["records"][0]["subject"] = "https://example.org/guessed"

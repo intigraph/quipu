@@ -1,4 +1,4 @@
-//! Owner-local exact write grants. No transport, RDF issuer or enrollment path.
+//! Owner-local exact write grants bound to the existing governed key registry.
 use super::refuse;
 use crate::{Result, Store};
 use rusqlite::OptionalExtension;
@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// Explicit master-local authority, distinct from signature artifact attestation.
-/// Real issuance is a separate trust-root operation; fixtures do not enroll it.
+/// The local owner issues scope to an existing governed key; this API never
+/// creates a trust root, registers a key or proves its holder's human identity.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientWriteGrant {
@@ -65,6 +66,11 @@ impl Store {
             if grant.store_id != store.store_id()? || grant.log_epoch != store.log_epoch()? {
                 return Err(refuse("grant lineage mismatch"));
             }
+            // Issuance cannot pre-authorize a key that may become trusted later.
+            // Withdrawal must remain possible after registry revocation/rotation.
+            if !grant.revoked && !registered_key(store, grant)? {
+                return Err(refuse("client grant requires current exact governed key"));
+            }
             let previous: Option<i64> = store
                 .conn
                 .query_row(
@@ -89,6 +95,15 @@ impl Store {
             Ok(())
         })
     }
+}
+
+fn registered_key(store: &Store, grant: &ClientWriteGrant) -> Result<bool> {
+    use crate::governance::verifier_registry::{Scope, Witness, keyed_registrations};
+    Ok(
+        keyed_registrations(store, &grant.signer, None, &Witness::now(), Scope::Governed)?
+            .iter()
+            .any(|r| r.registration == grant.key_id && r.key == grant.public_key),
+    )
 }
 
 #[cfg(feature = "shacl")]

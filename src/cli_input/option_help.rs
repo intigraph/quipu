@@ -1,7 +1,36 @@
 //! Per-option descriptions shared by admission help, the book and man pages.
 
 pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
+    if path.starts_with("mini ") {
+        return match name {
+            "owner" => Some("Required opaque key in the protected local owner map"),
+            "name" => Some("Required confined fork name"),
+            "mini" => Some("One relative filename under the configured private mini directory"),
+            "base-row-budget" => Some(
+                "Maximum transaction-visible rows per member; overrides owner configuration (default 10000)",
+            ),
+            "writable" => Some("Exact writable graph IRI; repeatable"),
+            "reference" => Some("Exact same-owner reference graph IRI; repeatable"),
+            "timestamp" => Some("Required RFC 3339 timestamp; keep identical for plan and merge"),
+            "mode" => Some("atomic (default), partial-entity or partial-slot"),
+            "decisions" => {
+                Some("Portable JSON decisions bound to plan_digest (merge or incoming receipt)")
+            }
+            "merge-id" => Some("Exact native merge ID; exclusive with incoming"),
+            "incoming" => Some("Frozen STORE@EPOCH#TX cursor; exclusive with merge-id"),
+            "reason" => Some("Required final-merge or abandoned retirement reason"),
+            "lease-seconds" => {
+                Some("Recovery lease lifetime in server-clock seconds (1..3600; default 300)")
+            }
+            "lease-token" => Some("Opaque token returned by recover; required for a hold receipt"),
+            _ => None,
+        };
+    }
     match (path, name) {
+        ("store init", "space") => Some("Term space for this new writable store (default 0)"),
+        ("store init", "home") => {
+            Some("Existing home database that reserves the next free term space")
+        }
         ("fluent append" | "fluent current", "server") => {
             Some("HTTP(S) server origin without credentials, query or path")
         }

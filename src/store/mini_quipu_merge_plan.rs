@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 
-use super::super::{MergeBase, MiniForkEntry, has_table, invalid, live_digest};
+use super::super::{MergeBase, MiniForkEntry, classified, live_digest_with_budget};
 use super::{MergeRefusal, refused};
 use crate::{
     Result, Store,
@@ -16,62 +16,63 @@ use crate::{
     types::{Fact, Value},
 };
 /// The mini-Quipu file on a read-only connection, after step 1.
-pub(super) fn open_theirs(path: &Path, entry: &MiniForkEntry) -> Result<Store> {
-    let path = path
-        .to_str()
-        .ok_or_else(|| invalid("the mini-Quipu path is not UTF-8"))?;
-    let mini = Store::open_read_only(path).map_err(|_| {
-        refused(
-            MergeRefusal::ForeignEpoch,
-            "the mini-Quipu file cannot be read",
-        )
-    })?;
-    let minted: Option<String> = if has_table(&mini, "mini_quipu_identity")? {
-        mini.conn
-            .query_row(
-                "SELECT store_id FROM mini_quipu_identity WHERE id = 1",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?
-    } else {
-        None
-    };
-    let own = mini.store_id()?;
-    if minted.as_deref() != Some(own.as_str())
-        || own != entry.store_id
-        || mini.log_epoch()? != entry.log_epoch
-    {
-        return Err(refused(
-            MergeRefusal::ForeignEpoch,
-            "the file is not the mini-Quipu identity and epoch the registry records",
+pub(super) fn open_theirs(path: &Path, entry: &MiniForkEntry, cold: bool) -> Result<Store> {
+    open_theirs_with(path, entry, cold, || {})
+}
+
+/// The hook controls a concurrent commit after the pin check in snapshot tests.
+pub(super) fn open_theirs_with(
+    path: &Path,
+    entry: &MiniForkEntry,
+    cold: bool,
+    after_pin: impl FnOnce(),
+) -> Result<Store> {
+    let mini = super::super::local::read::open(path, entry, cold)?;
+    // Pin verification, planning and carriage must read one SQLite snapshot.
+    mini.conn.execute_batch("BEGIN DEFERRED")?;
+    // Admission checks the live registry, including removals and rows whose
+    // recorded transaction lies beyond the data head.
+    let shapes = mini.get_combined_shapes()?.unwrap_or_default();
+    if crate::client_changeset::digest(shapes.as_bytes()) != entry.shapes_hash {
+        return Err(classified(
+            crate::mini_quipu_refusal::Refusal::ShapePinDrift,
+            "current mini-Quipu shapes differ from the recorded shapes revision",
         ));
     }
+    after_pin();
+    crate::mini_declaration_binding::verify(&mini.conn)?;
     Ok(mini)
 }
 
-fn graph_of(store: &Store, iri: &str) -> Result<Option<i64>> {
+pub(super) fn graph_of(store: &Store, iri: &str) -> Result<Option<i64>> {
     if iri == ROOT_GRAPH_IRI {
         return Ok(Some(crate::schema::ROOT_GRAPH));
     }
     store.committed_graph_id(iri)
 }
 
+fn term(home: &Store, iri: &str, read_only: bool) -> Result<i64> {
+    if read_only {
+        home.query_ref(iri)
+    } else {
+        home.intern(iri)
+    }
+}
+
 /// A mini-Quipu value as the same RDF term in the home dictionary.
-fn carry(home: &Store, mini: &Store, v: &Value) -> Result<Value> {
+fn carry(home: &Store, mini: &Store, v: &Value, read_only: bool) -> Result<Value> {
     match v {
-        Value::Ref(id) => Ok(Value::Ref(home.intern(&mini.resolve(*id)?)?)),
-        Value::Triple(_) => crate::rdf::term_to_value(home, &crate::rdf::value_to_term(mini, v)?),
+        Value::Ref(id) => Ok(Value::Ref(term(home, &mini.resolve(*id)?, read_only)?)),
         other => Ok(other.clone()),
     }
 }
 
 /// Carry a mini-Quipu fact into home terms.
-fn carried(home: &Store, mini: &Store, f: Fact) -> Result<Fact> {
+pub(super) fn carried(home: &Store, mini: &Store, f: Fact, read_only: bool) -> Result<Fact> {
     Ok(Fact {
-        entity: home.intern(&mini.resolve(f.entity)?)?,
-        attribute: home.intern(&mini.resolve(f.attribute)?)?,
-        value: carry(home, mini, &f.value)?,
+        entity: term(home, &mini.resolve(f.entity)?, read_only)?,
+        attribute: term(home, &mini.resolve(f.attribute)?, read_only)?,
+        value: carry(home, mini, &f.value, read_only)?,
         ..f
     })
 }
@@ -88,20 +89,44 @@ pub(super) fn plan_member(
     mode: Mode,
     td: Option<&str>,
 ) -> Result<(i64, i64, ForkMerge)> {
-    let g = graph_of(home, graph)?.ok_or_else(|| invalid("a writable member is absent at home"))?;
-    let mg =
-        graph_of(mini, graph)?.ok_or_else(|| invalid("a writable member is absent locally"))?;
+    plan_member_with(home, mini, graph, (base, cut), resolved, mode, td, false)
+}
+
+/// Lookup-only carry uses query-local negative IDs for terms absent at home.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn plan_member_with(
+    home: &Store,
+    mini: &Store,
+    graph: &str,
+    (base, cut): (&MergeBase, i64),
+    resolved: Option<&ForkResolutions>,
+    mode: Mode,
+    td: Option<&str>,
+    read_only: bool,
+) -> Result<(i64, i64, ForkMerge)> {
+    let g = graph_of(home, graph)?.ok_or_else(|| {
+        classified(
+            crate::mini_quipu_refusal::Refusal::MembershipMismatch,
+            "a writable member is absent at home",
+        )
+    })?;
+    let mg = graph_of(mini, graph)?.ok_or_else(|| {
+        classified(
+            crate::mini_quipu_refusal::Refusal::MembershipMismatch,
+            "a writable member is absent locally",
+        )
+    })?;
     let theirs = mini
         .current_facts_in_graph(mg)?
         .into_iter()
-        .map(|f| carried(home, mini, f))
+        .map(|f| carried(home, mini, f, read_only))
         .collect::<Result<Vec<_>>>()?;
     let base = match base {
         MergeBase::Home => home.graph_facts_as_of(g, cut)?,
         MergeBase::Mini { head, .. } => mini
             .graph_facts_as_of(mg, *head)?
             .into_iter()
-            .map(|f| carried(home, mini, f))
+            .map(|f| carried(home, mini, f, read_only))
             .collect::<Result<Vec<_>>>()?,
     };
     let closes = |e: i64, a: i64| -> Result<BTreeMap<Vec<u8>, String>> {
@@ -120,20 +145,35 @@ pub(super) fn plan_member(
             .query_map(params![mg, me, ma], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         for (v, to) in rows {
-            let v = carry(home, mini, &Value::from_bytes(&v)?)?;
+            let v = carry(home, mini, &Value::from_bytes(&v)?, read_only)?;
             out.entry(v.term_key()).or_insert(to);
         }
         Ok(out)
     };
-    let merge = home.fork_merge(
-        base,
-        home.current_facts_in_graph(g)?,
-        theirs,
-        resolved,
-        &closes,
-        mode,
-        td,
-    )?;
+    let ours = home.current_facts_in_graph(g)?;
+    // A request spans members; the fork core still judges one graph at a time.
+    // Its own accepted-slot set scopes decisions without accepting unrelated keys.
+    let scoped = if let Some(resolved) = resolved {
+        let preview = home.fork_merge(
+            base.clone(),
+            ours.clone(),
+            theirs.clone(),
+            None,
+            &closes,
+            mode,
+            None,
+        )?;
+        Some(
+            resolved
+                .iter()
+                .filter(|(key, _)| preview.resolution_slots.contains(key))
+                .map(|(key, values)| (*key, values.clone()))
+                .collect::<ForkResolutions>(),
+        )
+    } else {
+        None
+    };
+    let merge = home.fork_merge(base, ours, theirs, scoped.as_ref(), &closes, mode, td)?;
     Ok((g, mg, merge))
 }
 
@@ -144,12 +184,13 @@ pub(super) fn verified_mini(
     head: i64,
     expected: &str,
 ) -> Result<String> {
-    let digest = live_digest(mini, head, &entry.writable).map_err(|_| {
-        refused(
-            MergeRefusal::BaseUnavailable,
-            "the mini-Quipu cannot rebuild its state at the merged head",
-        )
-    })?;
+    let digest = live_digest_with_budget(mini, head, &entry.writable, entry.base_row_budget)
+        .map_err(|_| {
+            refused(
+                MergeRefusal::BaseUnavailable,
+                "the mini-Quipu cannot rebuild its state at the merged head",
+            )
+        })?;
     if digest != expected {
         return Err(refused(
             MergeRefusal::BaseMismatch,

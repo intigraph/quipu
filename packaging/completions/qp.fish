@@ -98,6 +98,7 @@ complete -c qp -n "__fish_qp_needs_command" -f -a "trust-root" -d 'Enroll the fi
 complete -c qp -n "__fish_qp_needs_command" -f -a "graph" -d 'Create, label, list, import, freeze and thaw named graphs and overlays'
 complete -c qp -n "__fish_qp_needs_command" -f -a "db" -d 'Respace, attach or migrate the store file'
 complete -c qp -n "__fish_qp_needs_command" -f -a "events" -d 'Read store event records such as refusals'
+complete -c qp -n "__fish_qp_needs_command" -f -a "mini" -d 'Owner-bound local mini lifecycle with one JSON result; no database override'
 complete -c qp -n "__fish_qp_needs_command" -f -a "fork" -d 'Create, list, diff, drop or promote named forks of ROOT'
 complete -c qp -n "__fish_qp_needs_command" -f -a "audit" -d 'Check traces, namespaces, replays and quarantine against policy'
 complete -c qp -n "__fish_qp_using_subcommand fluent; and not __fish_seen_subcommand_from append current" -s h -l help -d 'Print help'
@@ -114,11 +115,16 @@ complete -c qp -n "__fish_qp_using_subcommand competency; and not __fish_seen_su
 complete -c qp -n "__fish_qp_using_subcommand competency; and not __fish_seen_subcommand_from lint" -f -a "lint" -d 'Validate competency.toml schema and query/command syntax offline; execute nothing'
 complete -c qp -n "__fish_qp_using_subcommand competency; and __fish_seen_subcommand_from lint" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand competency; and __fish_seen_subcommand_from lint" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -f -a "status" -d 'Report inactive or enforced native store ownership without adopting'
-complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -f -a "adopt" -d 'Bind an existing native store to this host and path with a fresh epoch'
-complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from status adopt restore" -f -a "restore" -d 'Restore a SQLite snapshot to a new path and explicitly adopt it'
+complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "init" -d 'Create a writable store in an explicit or home-allocated term space'
+complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "status" -d 'Report inactive or enforced native store ownership without adopting'
+complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "adopt" -d 'Bind an existing native store to this host and path with a fresh epoch'
+complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -f -a "restore" -d 'Restore a SQLite snapshot to a new path and explicitly adopt it'
+complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from init" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from init" -l space -d 'Term space for this new writable store (default 0)' -r
+complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from init" -l home -d 'Existing home database that reserves the next free term space' -r
+complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from init" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from status" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from adopt" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
@@ -752,14 +758,16 @@ complete -c qp -n "__fish_qp_using_subcommand attest; and __fish_seen_subcommand
 complete -c qp -n "__fish_qp_using_subcommand attest; and __fish_seen_subcommand_from allow-v1" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand attest; and __fish_seen_subcommand_from revoke" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand attest; and __fish_seen_subcommand_from revoke" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "enroll" -d 'Enroll a hardware signer credential'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "status" -d 'Show signer enrollment and enforcement state'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "enable" -d 'Enable signer enforcement'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "disable" -d 'Disable signer enforcement'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "revoke" -d 'Revoke a signer credential'
-complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll status enable disable revoke protect-graph" -f -a "protect-graph" -d 'Permanently require attested writes for a graph'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "enroll" -d 'Enroll a hardware signer credential'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "gateway-grant" -d 'Apply an exact-proposal transport grant or revocation'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "gateway-status" -d 'Read retained gateway policy without resending'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "status" -d 'Show signer enrollment and enforcement state'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "enable" -d 'Enable signer enforcement'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "disable" -d 'Disable signer enforcement'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "revoke" -d 'Revoke a signer credential'
+complete -c qp -n "__fish_qp_using_subcommand signer; and not __fish_seen_subcommand_from enroll gateway-grant gateway-status status enable disable revoke protect-graph" -f -a "protect-graph" -d 'Permanently require attested writes for a graph'
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l credential-id -d 'Base64url-encoded WebAuthn credential ID' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l cose-key -d 'Base64url-encoded COSE public key' -r
@@ -770,6 +778,10 @@ complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l graph -d 'Explicit graph IRI for this operation' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -l expires-at -d 'Expiration time as Unix seconds' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enroll" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from gateway-grant" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from gateway-grant" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from gateway-status" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
+complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from gateway-status" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from status" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand signer; and __fish_seen_subcommand_from enable" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
@@ -895,6 +907,73 @@ complete -c qp -n "__fish_qp_using_subcommand events; and not __fish_seen_subcom
 complete -c qp -n "__fish_qp_using_subcommand events; and not __fish_seen_subcommand_from refusals" -f -a "refusals" -d 'List recorded write refusals'
 complete -c qp -n "__fish_qp_using_subcommand events; and __fish_seen_subcommand_from refusals" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand events; and __fish_seen_subcommand_from refusals" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "register" -d 'Materialize a fresh mini and emit its descriptor'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "materialize" -d 'Materialize a fresh mini and emit its descriptor'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "status" -d 'Read a mini head, registry and retirement without modifying it'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "list" -d 'List owner-bound registrations with lifecycle and coverage evidence'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "recover" -d 'Acquire an exclusive expiring recovery lease on a registration'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "hold" -d 'Record a recovery hold receipt and release the lease'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "plan" -d 'Refuse unsupported preview without opening a store'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "merge" -d 'Merge through native owner authority; decision files remain unsupported'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "receipt" -d 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "retire" -d 'Fence and retire a mini with an explicit reason; never delete its file'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l writable -d 'Exact writable graph IRI; repeatable' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l reference -d 'Exact same-owner reference graph IRI; repeatable' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l base-row-budget -d 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l writable -d 'Exact writable graph IRI; repeatable' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l reference -d 'Exact same-owner reference graph IRI; repeatable' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l base-row-budget -d 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from status" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from status" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from status" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from list" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from recover" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from recover" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from recover" -l lease-seconds -d 'Recovery lease lifetime in server-clock seconds (1..3600; default 300)' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from recover" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from hold" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from hold" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from hold" -l lease-token -d 'Opaque token returned by recover; required for a hold receipt' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from hold" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from plan" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from plan" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from plan" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from plan" -l mode -d 'atomic (default), partial-entity or partial-slot' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from plan" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from plan" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from merge" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from merge" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from merge" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from merge" -l mode -d 'atomic (default), partial-entity or partial-slot' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from merge" -l decisions -d 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from merge" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from merge" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l merge-id -d 'Exact native merge ID; exclusive with incoming' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l incoming -d 'Frozen STORE@EPOCH#TX cursor; exclusive with merge-id' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l mode -d 'atomic (default), partial-entity or partial-slot' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l decisions -d 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l reason -d 'Required final-merge or abandoned retirement reason' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand fork; and not __fish_seen_subcommand_from list diff drop promote" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand fork; and not __fish_seen_subcommand_from list diff drop promote" -l name -d 'Name of the generated object' -r
 complete -c qp -n "__fish_qp_using_subcommand fork; and not __fish_seen_subcommand_from list diff drop promote" -l timestamp -d 'Valid-time timestamp for the operation' -r

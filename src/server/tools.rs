@@ -146,76 +146,9 @@ pub(crate) fn finish_deferred_embed(
     Ok(())
 }
 
-macro_rules! rw_handler {
-    ($name:ident, $tool:path) => {
-        pub(crate) async fn $name(
-            State(s): State<SharedStore>,
-            headers: axum::http::HeaderMap,
-            matched: Option<axum::extract::MatchedPath>,
-            axum::Json(i): axum::Json<JsonValue>,
-        ) -> Result<axum::Json<JsonValue>, AppError> {
-            let client = super::query_usage::client(&headers);
-            // The route template, not the raw path, bounds the label set, as
-            // request_middleware does. A direct call has no matched route.
-            let endpoint =
-                matched.map_or_else(|| "unmatched".to_owned(), |m| m.as_str().to_owned());
-            write_blocking(move || {
-                // Phase 1 under the lock: the transaction itself (plus cheap
-                // embed-work collection). Phase 2 (ONNX embed) runs after the
-                // guard drops; phase 3 relocks to write vectors. See
-                // finish_deferred_embed.
-                let (out, work) = {
-                    let waiting = std::time::Instant::now();
-                    let mut st = s.write_lock()?;
-                    let wait = waiting.elapsed().as_secs_f64();
-                    let acquired = std::time::Instant::now();
-                    // A refused signed write stops here, before a tool that
-                    // mutates outside a transaction can act (aegis-bys8d1).
-                    let (out, profile) = st.observe_poststate(|st| {
-                        quipu::transaction_auth::refuse_if_refused()
-                            .map_err(AppError::from)
-                            .and_then(|()| {
-                                super::update::writer_targets::tool(st, &endpoint, &i, |st, i| {
-                                    $tool(st, i)
-                                })
-                                .map_err(AppError::from)
-                            })
-                    });
-                    // While the guard is alive, so `held` is the lock interval
-                    // (aegis-wlf0: writes recorded no store time before).
-                    observe_write(
-                        &st,
-                        &client,
-                        &endpoint,
-                        wait,
-                        acquired,
-                        out.is_ok(),
-                        profile,
-                    );
-                    let out = out?;
-                    (
-                        out,
-                        if quipu::writer_scope::is_scoped_request() {
-                            let _ = st.take_deferred_embed();
-                            None
-                        } else {
-                            st.take_deferred_embed()
-                        },
-                    )
-                };
-                if let Some(work) = work {
-                    finish_deferred_embed(&s, &work)?;
-                }
-                Ok(axum::Json(super::input_fields::annotate(
-                    stringify!($tool),
-                    &i,
-                    out,
-                )))
-            })
-            .await
-        }
-    };
-}
+#[macro_use]
+#[path = "write_handler.rs"]
+mod write_handler;
 
 /// A vector-search handler that embeds the query text OUTSIDE the store lock.
 ///
@@ -237,7 +170,7 @@ macro_rules! embed_handler {
         pub(crate) async fn $name(
             State(s): State<SharedStore>,
             axum::Json(i): axum::Json<JsonValue>,
-        ) -> Result<axum::Json<JsonValue>, AppError> {
+        ) -> Result<axum::response::Response, AppError> {
             super::search_observation::input(&i);
             let queued = quipu::time::Stopwatch::start();
             let endpoint = match stringify!($name) {
@@ -289,8 +222,12 @@ macro_rules! embed_handler {
                                 let embedding_trace = quipu::search_trace::phase(
                                     quipu::search_trace::Phase::Embedding,
                                 );
+                                let embedding_metric = quipu::metrics::search_phases::phase(
+                                    quipu::metrics::search_phases::Phase::Embedding,
+                                );
                                 let vec = provider.embed_text(&text)?; // CPU work, LOCK-FREE
                                 drop(embedding_trace);
+                                drop(embedding_metric);
                                 if let Some(obj) = i.as_object_mut() {
                                     obj.insert("embedding".to_string(), serde_json::json!(vec));
                                     if stringify!($name) == "search" {
@@ -310,11 +247,15 @@ macro_rules! embed_handler {
                     let tool_trace = quipu::search_trace::phase(quipu::search_trace::Phase::Tool);
                     let out = $tool(&store, &i)?;
                     drop(tool_trace);
-                    Ok(axum::Json(super::input_fields::annotate(
+                    let response = axum::Json(super::input_fields::annotate(
                         stringify!($tool),
                         &original,
                         out,
-                    )))
+                    ));
+                    let _serialization = quipu::metrics::search_phases::phase(
+                        quipu::metrics::search_phases::Phase::Serialization,
+                    );
+                    Ok(axum::response::IntoResponse::into_response(response))
                 })
             })
             .await
@@ -436,8 +377,8 @@ rw_handler!(graph_create, quipu::tool_graph_create);
 rw_handler!(graph_label, quipu::tool_graph_label);
 // Deep freeze: both mutate the registry, the fact table and the attachment
 // set, so rw_handler! and WRITE_ENDPOINTS entries.
-rw_handler!(graph_freeze, quipu::tool_graph_freeze);
-rw_handler!(graph_thaw, quipu::tool_graph_thaw);
+rw_handler!(graph_freeze, quipu::tool_graph_freeze, true);
+rw_handler!(graph_thaw, quipu::tool_graph_thaw, true);
 ro_handler!(overlay_compose, quipu::tool_overlay_compose);
 ro_handler!(cooccurrence, quipu::tool_cooccurrence);
 // policy_check is the one read handler with its own counter: the metric uses

@@ -24,6 +24,11 @@ This note builds on four existing designs and reuses their names:
 - [Fork-at-any-event](fork-at-any-event.md) and fork promote as a three-way
   merge (`src/store/forks_merge.rs`).
 
+Current source/surface inventory and integration next steps are in the
+[2026-11-28 main inventory](mini-quipu-main-inventory.md) and the
+[one-page per-agent Seeds design](per-agent-seeds-mini.md). The slice table
+below is historical planning; it does not mean the native APIs are absent.
+
 ## 1. What a mini-Quipu is
 
 A mini-Quipu is **a fork whose facts live in a separate store file**. It holds
@@ -114,6 +119,14 @@ ownership fence, SHACL under the pinned shapes, policy, conditional writes and
 graph batches. Its writes are visible only in the mini-Quipu. Home reads,
 home composed reads and `GRAPH ?g` at home never include mini-Quipu state.
 
+The native local write API accepts one writable member (`transact`) or several
+(`transact_graphs`) atomically. The latter checks every member before staging
+and commits all parts under one transaction ID through the pinned write gates.
+On denial, application changes roll back while refusal events and signed policy
+verdicts persist through the ordinary audit path, naming the refused graph.
+Empty requests, duplicate graph parts and identical claims across graphs refuse;
+the fact log's claim key does not include the graph.
+
 Rules:
 
 - Writes to read-only reference members refuse (X6).
@@ -153,7 +166,12 @@ unchanged:
 
 1. The registry entry is open. The mini-Quipu `store_id` and `log_epoch` match
    it. The home owner's `store_id` and `log_epoch` match the base cut
-   (`foreign-epoch` otherwise).
+   (`foreign-epoch` otherwise). Preview and merge recompute the mini's current
+   active shapes hash directly from the live registry, including removals and
+   rows beyond the data head, and compare it with the registry pin in the same
+   read snapshot used for declaration verification, planning and carriage. A mismatch refuses
+   with typed `ShapePinDrift` (`shape-pin-drift`), before any home write or
+   receive/decide receipt. Cold files must remain frozen throughout the read.
 2. Home can rebuild the base as of the cut (`base-unavailable` otherwise, for
    example after a deep freeze). The rebuilt base matches the digest
    (`base-mismatch` otherwise).
@@ -221,7 +239,16 @@ and the home cut no longer advances.
 Retirement happens after the final merge, or when the owner abandons the
 fork:
 
-1. Fence the mini-Quipu writer, so the file becomes read-only.
+Before retiring after a final merge, refuse if its last merge still holds
+unresolved slots. A matching merged head alone is insufficient: a partial
+merge records its head too. Resolve the remainder first, or explicitly abandon
+the fork; abandonment records "abandoned" and may discard held local work.
+This refusal precedes the writer fence and every home registry write.
+
+1. Reserve the mini-Quipu SQLite writer, recheck its head, and install the
+   fence in that same write transaction. A head moved since validation refuses
+   before any fence or home registry write; merge the new work or retry explicit
+   abandonment. The file then becomes read-only.
 2. Mark the home registry entry retired, recording the last merge id or
    "abandoned". Retirement writes nothing to home member graphs.
 3. Keep the file until its merge receipts are verified at home. Deleting the
@@ -324,7 +351,9 @@ slot is now divergent against the new home value, so it is a C4 conflict that
 needs a decision. `atomic` mode holds the whole merge, and `partial-slot` holds
 only that slot. Neither agent's local claim was a home claim before its merge,
 so no home scheduling decision ever rested on mini-Quipu state. A generic
-fixture with any `card: one` slot shows the same behaviour.
+fixture with any `card: one` slot shows the same behaviour. The
+[generic reference walkthrough](../examples/mini-quipu.md) runs this lifecycle
+with two different graph-name sets and checks B1, B3, B4 and B7 plus retirement.
 
 ## 6. Refusals
 

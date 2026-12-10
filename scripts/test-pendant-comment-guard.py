@@ -77,5 +77,12 @@ class Guard(unittest.TestCase):
         self.assertIn("github.event.pull_request.user.login == 'scbrown'",condition)
         self.assertIn('github.event.pull_request.head.repo.full_name == github.repository',condition)
 
+    def test_comment_upload_and_write_require_current_opt_in(self):
+        upload=SOURCE.split('          name: pendant-review\n',1)[0].rsplit('      - if:',1)[1]
+        condition=SOURCE.split('  comment:\n',1)[1].split('    runs-on:',1)[0]
+        for gate in (upload,condition):
+            self.assertIn("vars.PENDANT_REVIEW_COMMENT == 'true'",gate)
+        self.assertNotIn('QPACK_REVIEW_COMMENT',SOURCE)
+
 
 if __name__=='__main__':unittest.main()

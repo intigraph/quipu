@@ -6,6 +6,9 @@
 //! they are the primary key of the named-graph registry, and one of them is
 //! embedded inside an opaque `Value::Ref` BLOB that SQL cannot rewrite.
 //!
+//! Output is supported for read-only composition, not continued writes. Create
+//! writable graph stores in their allocated space with `Store::create_in_space`.
+//!
 //! # The failure this module is shaped around
 //!
 //! **A respace that misses a term-id-bearing column does not error.** It
@@ -151,7 +154,7 @@ pub(super) fn classify_live_schema(conn: &Connection) -> Result<Vec<ClassifiedCo
     Ok(classified)
 }
 
-/// Artifact-only tables are absent from an ordinary store, so putting them in
+/// Artifact-only columns are absent from an ordinary store, so putting them in
 /// `COLUMN_CLASSIFICATION` would break its exact-schema invariant. They still
 /// get a closed vocabulary here: a future added column refuses until named.
 fn classify_optional_column(table: &str, column: &str) -> Option<TermIdKind> {
@@ -169,7 +172,6 @@ fn classify_optional_column(table: &str, column: &str) -> Option<TermIdKind> {
         // Carries "outward"/"internal", never a term id (aegis-9f899e).
         "destination",
     ];
-    // Forward compatibility before the review producer creates its table.
     // Closed column vocabulary: future term-ID columns must still refuse.
     const IMPORT_REVIEWS: &[&str] = &[
         "share_id",
@@ -221,7 +223,12 @@ fn classify_optional_column(table: &str, column: &str) -> Option<TermIdKind> {
             ],
         ),
     ];
-    ((table == "pack_manifest" && PACK_MANIFEST.contains(&column))
+    if table == "entity_lexical_documents" && ["entity_id", "graph_id", "fact_id"].contains(&column)
+    {
+        return Some(TermIdKind::None);
+    }
+    ((table == "transactions" && column == "mini_declarations_digest")
+        || (table == "pack_manifest" && PACK_MANIFEST.contains(&column))
         || (table == "import_reviews" && IMPORT_REVIEWS.contains(&column))
         || (table == "ownership_enforcement" && OWNERSHIP.contains(&column))
         || LEXICAL_COLUMNS
@@ -313,7 +320,7 @@ pub fn respace_file(src: &Path, dst: &Path, to_space: i64) -> Result<RespaceRepo
     )?;
     drop(source);
 
-    let result = respace_in_place(dst, to_space);
+    let result = respace_in_place(dst, to_space, true);
     if result.is_err() {
         // A half-respaced file is the one artifact this must never leave
         // behind: it opens, it queries, and its registry points at the wrong
@@ -338,9 +345,25 @@ fn sql_quote(s: &str) -> String {
     s.replace('\'', "''")
 }
 
+/// Seal a scratch store that was BUILT in `space` (`Store::create_in_space`)
+/// and that the caller owns exclusively: the same authority scrub, trigger
+/// reinstall and post-conditions as [`respace_file`], in place and with no id
+/// rewrite, because every id already lies in `space`.
+///
+/// Deep freeze builds its archive this way: writing the pack in its final
+/// space up front avoids rewriting every key of a multi-gigabyte `facts`
+/// table, whose primary-key index carries value blobs.
+///
+/// # Errors
+/// As [`respace_file`], plus [`Error::Store`] if `db` does not own `space`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn seal_in_place(db: &Path, space: i64) -> Result<RespaceReport> {
+    respace_in_place(db, space, false)
+}
+
 /// The rewrite half, against a file this function owns exclusively.
 #[cfg(not(target_arch = "wasm32"))]
-fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
+fn respace_in_place(db: &Path, to_space: i64, rewrite_ids: bool) -> Result<RespaceReport> {
     let path = db.to_string_lossy().to_string();
     // Bring the copy to the current schema first, so the enumeration below sees
     // a complete schema rather than whichever subset the source happened to
@@ -357,13 +380,21 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
     }
     drop(store);
     let mut conn = Connection::open(&path)?;
-    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    // A cap, not an allocation: lets the rewrite keep a multi-gigabyte pack's
+    // index pages resident instead of re-reading them through a 2 MiB cache.
+    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA cache_size = -1048576;")?;
 
     let from_space = crate::store::local_term_space(&conn)?;
-    if from_space == to_space {
+    if rewrite_ids && from_space == to_space {
         return Err(Error::Store(format!(
             "respace refuses: this store already owns space {to_space} — \
              nothing to do, and writing a copy would imply otherwise"
+        )));
+    }
+    if !rewrite_ids && from_space != to_space {
+        return Err(Error::Store(format!(
+            "seal refuses: this store owns space {from_space}, not the expected \
+             {to_space}; sealing does not move ids"
         )));
     }
     let from_lo = from_space * SPACE_SIZE;
@@ -382,7 +413,8 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
     // machine authority across it or let graph triggers race the id rewrite.
     // The next writer open reinstalls triggers and mints fresh instance pins.
     tx.execute_batch(
-        "DELETE FROM writer_grants; DELETE FROM writer_graph_instances;
+        "DELETE FROM attest_gateway_uses; DELETE FROM attest_gateway_grants;
+        DELETE FROM writer_grants; DELETE FROM writer_graph_instances; DELETE FROM writer_grant_initializations;
         DELETE FROM client_changeset_grants; DELETE FROM client_changeset_receipts;
         DROP TRIGGER writer_graph_insert; DROP TRIGGER writer_graph_delete;
         DROP TRIGGER writer_graph_update;",
@@ -399,30 +431,56 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
          DROP TRIGGER fluent_config_delete;",
     )?;
 
-    let mut columns = Vec::new();
+    // Rewriting every id column through live indexes costs a random B-tree
+    // update per row per index. The indexes are derived: drop the ones on
+    // rewritten tables, rewrite, and recreate them from their captured SQL
+    // inside this transaction, so the committed schema is unchanged.
+    let deferred_indexes = if rewrite_ids {
+        drop_indexes_on_rewritten_tables(&tx, &classified)?
+    } else {
+        Vec::new()
+    };
+
+    // One UPDATE per table, every id column at once: each pass over a table
+    // rewrites its implicit primary-key index, so a column-per-statement
+    // rewrite of `facts` paid for that index three times over.
+    let mut by_table: Vec<(&str, Vec<&str>)> = Vec::new();
     for col in &classified {
-        if col.kind != TermIdKind::Id {
+        if !rewrite_ids || col.kind != TermIdKind::Id {
             continue;
         }
+        match by_table.iter_mut().find(|(t, _)| *t == col.table) {
+            Some((_, cols)) => cols.push(&col.column),
+            None => by_table.push((&col.table, vec![&col.column])),
+        }
+    }
+    let mut columns = Vec::new();
+    for (table, cols) in &by_table {
         // Disjoint ranges (from_space != to_space) mean no row can collide with
         // a row not yet moved, so a single UPDATE is safe even on a primary key.
+        let set = cols
+            .iter()
+            .map(|c| format!("\"{c}\" = {}", id_remap_sql(c)))
+            .collect::<Vec<_>>()
+            .join(", ");
         let n = tx.execute(
-            &format!(
-                "UPDATE \"{}\" SET \"{}\" = {}",
-                col.table,
-                col.column,
-                id_remap_sql(&col.column)
-            ),
+            &format!("UPDATE \"{table}\" SET {set}"),
             params![from_lo, to_lo],
         )?;
-        columns.push((col.table.clone(), col.column.clone(), n));
+        for c in cols {
+            columns.push(((*table).to_string(), (*c).to_string(), n));
+        }
     }
 
     let mut ref_blobs = 0;
     for col in &classified {
-        if col.kind == TermIdKind::RefBlob {
+        if rewrite_ids && col.kind == TermIdKind::RefBlob {
             ref_blobs += rewrite_ref_blobs(&tx, &col.table, &col.column, from_lo, to_lo)?;
         }
+    }
+
+    for sql in &deferred_indexes {
+        tx.execute_batch(sql)?;
     }
 
     tx.execute(
@@ -459,6 +517,37 @@ fn respace_in_place(db: &Path, to_space: i64) -> Result<RespaceReport> {
         while !store.backfill_lexical_batch(10_000)?.complete {}
     }
     Ok(report)
+}
+
+/// Drop every explicit index on a table that has a term-id column, returning
+/// the `CREATE INDEX` statements in creation order. Implicit indexes (primary
+/// key and `UNIQUE` constraints, whose `sql` is NULL) cannot be dropped and
+/// are left alone.
+#[cfg(not(target_arch = "wasm32"))]
+fn drop_indexes_on_rewritten_tables(
+    tx: &rusqlite::Transaction<'_>,
+    classified: &[ClassifiedColumn],
+) -> Result<Vec<String>> {
+    let tables: HashSet<&str> = classified
+        .iter()
+        .filter(|c| c.kind != TermIdKind::None)
+        .map(|c| c.table.as_str())
+        .collect();
+    let found: Vec<(String, String, String)> = tx
+        .prepare(
+            "SELECT name, tbl_name, sql FROM sqlite_master \
+             WHERE type = 'index' AND sql IS NOT NULL ORDER BY rowid",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut recreate = Vec::new();
+    for (name, table, sql) in found {
+        if tables.contains(table.as_str()) {
+            tx.execute_batch(&format!("DROP INDEX \"{}\"", name.replace('"', "\"\"")))?;
+            recreate.push(sql);
+        }
+    }
+    Ok(recreate)
 }
 
 /// Rewrite the term id inside every `Value::Ref` blob of one column.
@@ -507,7 +596,7 @@ fn rewrite_ref_blobs(
                 )));
             };
             let moved = Value::Ref(remap(id, from_lo, to_lo)).to_bytes();
-            tx.execute(&update, params![moved, rowid])?;
+            tx.prepare_cached(&update)?.execute(params![moved, rowid])?;
             rewritten += 1;
         }
     }

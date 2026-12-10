@@ -102,8 +102,20 @@ function check(name, value) { assert(value, name); results.push(name); console.l
     return { page, context };
   }
   async function ready(page) {
-    await page.waitForFunction(() => !document.querySelector("main").hidden
-      && document.querySelector("#graph-targets").children.length > 0, null, { timeout: 120000 });
+    try {
+      await page.waitForFunction(() => document.querySelector("#graph-loader")?.dataset.state === "error"
+        || (!document.querySelector("main").hidden
+        && document.querySelector("#graph-targets").children.length > 0), null, { timeout: 120000 });
+      assert.notEqual(await page.locator("#graph-loader").getAttribute("data-state"), "error",
+        await page.locator("#loading-detail").textContent());
+    } catch (error) {
+      console.error("Loader timeout:", await page.evaluate(() => ({
+        state: document.querySelector("#graph-loader")?.dataset.state,
+        detail: document.querySelector("#loading-detail")?.textContent,
+        status: document.querySelector("#status")?.textContent,
+      })));
+      throw error;
+    }
     if (!baseline) await page.waitForSelector('#graph-loader[data-state="ready"]', { state: "attached", timeout: 120000 });
     const result = await page.evaluate(() => window.quipu.query("SELECT ?s WHERE { ?s ?p ?o } LIMIT 1"));
     check("ready workbench answers a real positive query", result.rows.length === 1);
@@ -204,6 +216,9 @@ function check(name, value) { assert(value, name); results.push(name); console.l
       buffer: Buffer.from("damaged fixture") });
     await page.waitForSelector('#graph-loader[data-state="error"]');
     check("selected file name is exact, including spaces and hash", (await page.locator("#loading-source").innerText()) === "team graph #1.pendant.tar.gz");
+    await assert.rejects(() => page.evaluate(() => window.quipu.query("SELECT ?s WHERE { ?s ?p ?o } LIMIT 1")),
+      /no pack loaded/);
+    check("failed replacement leaves no previous graph queryable", true);
     check("standalone explorer does not broadcast state", (await page.evaluate(() => window.protocolMessages)).length === 0);
     await context.close();
 

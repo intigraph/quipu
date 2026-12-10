@@ -109,10 +109,11 @@ pub(super) fn keep_existing_node_labels(
 
     let mut existing: HashMap<i64, Vec<Value>> = HashMap::new();
     for entity in labelled {
+        // aegis-7aee: read only the label history, not the entity's every fact.
         let current: Vec<Value> = store
-            .entity_history_in_graph(entity, graph)?
+            .attribute_history_in_graph(entity, label, graph)?
             .into_iter()
-            .filter(|f| f.attribute == label && f.op == Op::Assert && f.valid_to.is_none())
+            .filter(|f| f.op == Op::Assert && f.valid_to.is_none())
             .map(|f| f.value)
             .collect();
         if !current.is_empty() {
@@ -158,39 +159,28 @@ pub(super) fn reconcile_node_descriptions(
         if !reconciled.insert((entity, new_text)) {
             continue;
         }
-        let history = store.entity_history_in_graph(entity, graph)?;
-        let superseded: Vec<_> = history
+        // aegis-7aee: read the comment history only; the attribution history
+        // is read below, and only when a description actually changes.
+        let comments = store.attribute_history_in_graph(entity, comment, graph)?;
+        let superseded: Vec<_> = comments
             .iter()
             .filter(|fact| {
-                fact.attribute == comment
-                    && fact.op == Op::Assert
+                fact.op == Op::Assert
                     && fact.valid_to.is_none()
                     && matches!(&fact.value, Value::Str(old) if old != new_text)
             })
             .collect();
 
         for old in superseded {
-            let episode_entity = history
-                .iter()
-                .find_map(|fact| {
-                    if fact.tx == old.tx && fact.attribute == generated_by && fact.op == Op::Assert
-                    {
-                        match fact.value {
-                            Value::Ref(id) => Some(id),
-                            _ => None,
-                        }
-                    } else {
-                        None
-                    }
-                })
+            let episode_entity = same_tx_attribution(store, entity, generated_by, graph, old.tx)?
                 .ok_or_else(|| {
-                    Error::InvalidValue(format!(
-                        "cannot revise description for '{}': the current comment from tx {} has \
+                Error::InvalidValue(format!(
+                    "cannot revise description for '{}': the current comment from tx {} has \
                          no same-transaction prov:wasGeneratedBy attribution; refusing to discard \
                          provenance",
-                        node.name, old.tx
-                    ))
-                })?;
+                    node.name, old.tx
+                ))
+            })?;
 
             datums.push(Datum {
                 entity,
@@ -211,4 +201,35 @@ pub(super) fn reconcile_node_descriptions(
         }
     }
     Ok(())
+}
+
+/// The first `prov:wasGeneratedBy` reference asserted on `entity` in `graph` in
+/// transaction `tx`, in the value order the full-history scan used.
+///
+/// A reused subject accumulates one attribution per delivery, so reading its
+/// whole attribution history to find one transaction grew with every delivery
+/// (~0.4 s per revision at 150k attributions). The `(e, a, v, tx)` primary key
+/// filters `tx` inside the index and fetches only the matching row; `idx_geav`
+/// would fetch every historical row to test `tx`. The unary `+` keeps the
+/// planner off `idx_geav` and off `idx_tx` (one bulk transaction can hold
+/// millions of rows) without naming the PK's generated index.
+pub(super) const SAME_TX_ATTRIBUTION_SQL: &str =
+    "SELECT v FROM facts WHERE e = ?1 AND a = ?2 AND +tx = ?3 AND +g = ?4 AND op = 1 ORDER BY v";
+
+fn same_tx_attribution(
+    store: &Store,
+    entity: i64,
+    generated_by: i64,
+    graph: i64,
+    tx: i64,
+) -> Result<Option<i64>> {
+    let mut stmt = store.conn.prepare_cached(SAME_TX_ATTRIBUTION_SQL)?;
+    let mut rows = stmt.query(rusqlite::params![entity, generated_by, tx, graph])?;
+    while let Some(row) = rows.next()? {
+        let bytes: Vec<u8> = row.get(0)?;
+        if let Value::Ref(id) = Value::from_bytes(&bytes)? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }

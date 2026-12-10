@@ -26,8 +26,10 @@ pub mod graph_owner;
 /// Pilot write router over the catalog, legacy writer and owners.
 #[cfg(unix)]
 pub mod graph_router;
+mod graph_store_mounts;
 /// Durable, native receiver completion evidence; no replay API.
 pub mod knot_completion;
+pub mod member_boundary;
 mod ownership;
 mod ownership_fence;
 #[cfg(not(target_arch = "wasm32"))]
@@ -42,30 +44,45 @@ mod routed_slice;
 pub use routed_slice::{SliceFact, slice_multiset};
 /// Fenced reverse reconciliation of a routed graph back to legacy (pilot).
 mod routed_reverse;
+#[cfg(all(unix, feature = "ownership-witness-s3"))]
+pub mod set_cutover;
+#[cfg(unix)]
+pub mod set_lifecycle;
+/// Offline, pre-enrollment graph-set preparation; never publishes a route.
+#[cfg(unix)]
+pub mod set_prepare;
+#[cfg(unix)]
+pub mod set_reverse;
 pub use routed_reverse::{
     GraphFact, OwnerLock, ReversePlan, ReverseReceipt, ReverseState, WITNESS_STATE,
     graph_multiset_sha256, lock_owner_file, validate_reverse_catalogs,
 };
 #[cfg(unix)]
 mod writer_lease;
+#[cfg(windows)]
+#[path = "writer_lease_windows.rs"]
+mod writer_lease;
+#[cfg(all(test, unix))]
+#[path = "writer_lease_windows.rs"]
+mod writer_lease_windows_controls;
 // Dormant enrollment inventory: native identity fields, no startup wiring.
 mod ownership_admission;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod ownership_admission_fixture;
-#[cfg(not(target_arch = "wasm32"))]
-mod ownership_inventory;
-// Owner enrollment library API (aegis-4qv.2): S3 witness genesis, inventory, marker.
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub(crate) mod ownership_enroll;
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 mod ownership_enroll_pilot;
+#[cfg(not(target_arch = "wasm32"))]
+mod ownership_inventory;
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub use ownership_enroll_pilot::{
-    PilotEnroll, PilotRetire, enroll_pilot_owner, retire_pilot_owner,
+    PilotEnroll, PilotRetire, enroll_pilot_owner, retire_pilot_owner, retire_pilot_set_owner,
 };
-// Owner retirement to legacy ROOT (aegis-4qv.4): reserve -> retire, no activate.
 #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
 pub(crate) mod ownership_retire;
+#[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+pub use ownership_retire::SetRetirement;
 // Protected per-lineage authority journal (aegis-s24.8 P1); native only.
 #[cfg(not(target_arch = "wasm32"))]
 mod ownership_journal;
@@ -87,6 +104,8 @@ mod validator_observation;
 pub use validator_observation::ValidatorObservation;
 #[cfg(feature = "shacl")]
 mod shacl_focus;
+#[cfg(feature = "shacl")]
+pub(crate) mod shacl_focus_context;
 mod shacl_new_graph;
 mod shacl_poststate;
 mod shacl_reference_context;
@@ -106,6 +125,8 @@ mod fluent_persistence_tests;
 pub mod forks;
 mod forks_merge;
 mod freeze;
+mod freeze_copy;
+mod freeze_delete;
 mod freeze_io;
 mod gate;
 mod graph_events;
@@ -121,6 +142,8 @@ mod mapping_writes;
 mod migrate;
 mod named_graphs;
 mod open;
+mod read_composed;
+mod term_space;
 pub(crate) use open::open_file_immutable;
 mod graph_creation;
 mod graph_creators;
@@ -147,6 +170,7 @@ pub use projections::{
     GroupBy, PROJECTION_ROWS_MAX, ProjectionAggregate, ProjectionCertificate, ProjectionRows,
     ProjectionStatus, RowsAfter,
 };
+mod claim_batch;
 #[cfg(feature = "owl")]
 mod ontology_window;
 mod query_snapshot;
@@ -201,7 +225,7 @@ pub struct Store {
     ownership_fence: Option<Arc<ownership_fence::CommitFence>>,
     pub(crate) conn: Connection,
     // Release the writer connection before its native lifetime admission lease.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     writer_lease: Option<Arc<writer_lease::Lease>>,
     /// v1 verdict-signing identity (ed25519, host-file key). When set, the
     /// governance committed-tier evaluator signs verdicts (aegis-g1al / the
@@ -219,6 +243,10 @@ pub struct Store {
     /// these from `[quipu.search]` at startup so callers can't request
     /// unbounded result sets (hq-gkd).
     pub(crate) search_config: SearchConfig,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) attest_gateway_max_lifetime_secs: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) search_readers: std::cell::RefCell<crate::search_parallel::Readers>,
     pub(crate) created_fact_schema: bool,
     pub(crate) labels_config: crate::config::LabelsConfig,
     pub(crate) import_policy_config: crate::config::ImportPolicyConfig,
@@ -247,6 +275,9 @@ pub struct Store {
     /// memoized against `PRAGMA schema_version` (aegis-ek4): a correlated
     /// named-graph leaf asks once per outer row.
     pub(crate) current_g_index: std::cell::Cell<Option<(i64, bool)>>,
+    /// Stable prefix bindings memoized against the append-only `shapes`
+    /// history; see [`crate::compact::PrefixMap::from_store`].
+    pub(crate) prefix_cache: std::cell::RefCell<Option<crate::compact::PrefixCache>>,
     /// OWL write-time constraint policy (aegis-bmqup).
     pub(crate) owl_config: OwlConfig,
     /// Ontology built from the stored ontologies, cached because the write gate
@@ -399,6 +430,12 @@ pub struct Store {
     /// [`read_model::AFFORDABILITY_COUNT_TTL`].
     pub(crate) affordability_counts:
         std::cell::RefCell<std::collections::HashMap<i64, (crate::time::Stopwatch, usize)>>,
+    /// Graph fact counts taken within the current query's read snapshot,
+    /// present only while a [`read_model::QueryCountSnapshot`] is installed.
+    /// See [`Store::read_model_affordable`].
+    pub(crate) query_fact_counts: std::cell::RefCell<Option<std::collections::HashMap<i64, usize>>>,
+    /// Explicit graph-store owners for write refusal and default search.
+    pub(crate) graph_stores: Vec<crate::config::GraphStoreConfig>,
     /// Graph ids the attachments contribute, as registered in `main.graphs`
     /// (aegis-xacr). Recomputed wherever `facts_source` is, so the two cannot
     /// disagree. Empty on an unattached store.

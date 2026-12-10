@@ -48,6 +48,9 @@ pub struct IngestPilotConfig {
     /// composed reads at `POST /owner/query`. Absent mounts only `/owner/knot*`.
     #[serde(default)]
     pub reads: Option<PilotReadsConfig>,
+    /// Optional trusted owner-local Knot grant initializer. Absent reads nothing.
+    #[serde(default)]
+    pub writer_grant: Option<crate::pilot_writer_grant::Config>,
 }
 
 /// Owner-selected read authority for `POST /owner/query`. Every key is
@@ -97,8 +100,17 @@ pub(crate) fn read_protected(path: &Path, max: u64, owner_only: bool) -> crate::
     {
         use std::os::unix::fs::PermissionsExt;
         let forbidden = if owner_only { 0o077 } else { 0o022 };
-        if meta.permissions().mode() & forbidden != 0 {
-            return Err(refuse("has unsafe permissions"));
+        let mode = meta.permissions().mode() & 0o7777;
+        if mode & forbidden != 0 {
+            let rule = if owner_only {
+                "owner-only"
+            } else {
+                "no group/other write"
+            };
+            return Err(refuse(&format!(
+                "has unsafe permissions: mode {mode:04o} sets {:04o}, forbidden by the {rule} check",
+                mode & forbidden
+            )));
         }
     }
     #[cfg(not(unix))]

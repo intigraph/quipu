@@ -16,6 +16,7 @@ impl Store {
         limit: usize,
         valid_at: Option<&str>,
     ) -> Result<Vec<VectorMatch>> {
+        self.ensure_vector_history_at(valid_at)?;
         let started = crate::time::Stopwatch::start();
         let deadline = crate::time::request_deadline();
         let check = || {
@@ -139,6 +140,7 @@ impl Store {
             }
         }
         check()?;
+        self.ensure_vector_history_at(valid_at)?;
         Ok(matches)
     }
 }

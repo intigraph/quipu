@@ -28,7 +28,14 @@ python3 benchmark/usecase-oracle/run_native.py benchmark/usecase-oracle "$B" sha
 Results on main 57a28398 (aegis-karb.4): fork-promote 22 facts PASS / 0 FAIL /
 2 unreachable; share 19 facts PASS / 4 FAIL / 1 unreachable. The four share
 failures are one empty no-op receipt transaction where the fixture expects none;
-current facts and history match.
+current facts and history match. These historical counts and the four generic
+fixture expectations remain frozen. The current R3 contract separately requires
+one empty application receipt for a first successful no-op **share** merge;
+fork no-ops still write nothing. `share_receipt_case.py` adds the independently
+named `C1b-share-receipt` expectation. The share native runner includes it as an
+additional result, without re-scoring or replacing the generic cases.
+`test_share_receipt.py` defeats missing, duplicate, nonempty and wrong-role
+receipts; a missing receipt must fail even when facts and history match.
 
 ```sh
 cargo run --locked --example merge_native_oracle --features shacl \

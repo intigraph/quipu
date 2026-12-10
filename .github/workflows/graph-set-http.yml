@@ -1,0 +1,48 @@
+name: Graph-set HTTP boundaries
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/server/graph_set_read*'
+      - 'src/read_authorization/**'
+      - '.github/workflows/graph-set-http.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  graph-set-http:
+    name: Graph-set HTTP authorization boundaries
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-4', github.event.pull_request.number) || format('quipu-graph-set-http-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-graph-set-http-sources-${{ hashFiles('**/Cargo.lock') }}
+      - name: Prepare checksum-pinned CI runtime
+        uses: ./.github/actions/pinned-ci-onnx
+        with:
+          mirror-base: ${{ vars.CI_ARTIFACT_MIRROR_URL }}
+      - name: Exercise native HTTP authorization and UNKNOWN boundaries
+        run: >-
+          cargo test --locked --no-default-features
+          --features shacl,onnx,server,ownership-witness-s3
+          --bin quipu-server graph_sets_startup::read::tests
+          -- --test-threads=2 --nocapture

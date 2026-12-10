@@ -23,6 +23,15 @@ pub(super) struct Home {
     pub(super) legacy_id: String,
 }
 
+/// Disposable owner namespace; do not inherit a group-writable process umask.
+pub(crate) fn private_dir() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
+
 fn adopted(root: &Path, file: &str, graphs: &[&str]) -> Store {
     let path = root.join(file);
     {
@@ -47,7 +56,7 @@ fn route(graph: &str, file: &str, store: &Store, generation: u64) -> Route {
 }
 
 pub(super) fn home() -> Home {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
     let root = dir.path();
     let store = adopted(root, "application.db", &[DATA, PROV]);
     let mut legacy = adopted(root, "legacy.db", &[LEG]);
@@ -132,6 +141,7 @@ pub(super) fn home() -> Home {
 
 fn request(members: &[(&str, MemberRole)]) -> MiniForkRequest {
     MiniForkRequest {
+        base_row_budget: 10_000,
         name: "agent-a".into(),
         store_id: "urn:uuid:00000000-0000-4000-8000-00000000a11c".into(),
         log_epoch: "urn:uuid:00000000-0000-4000-8000-0000000e90c4".into(),
@@ -412,3 +422,7 @@ fn a_registered_name_or_identity_is_not_recorded_twice() {
     assert!(err.contains("already registered"), "{err}");
     assert_eq!(home.owner.owner.read(mini_fork_count).unwrap(), 1);
 }
+
+#[cfg(feature = "shacl")]
+#[path = "mini_quipu_example_tests.rs"]
+mod worked_example;

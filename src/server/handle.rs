@@ -4,8 +4,10 @@
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
+#[path = "replication_reader.rs"]
+mod replication_reader;
 #[path = "resolution_cache.rs"]
-mod resolution_cache;
+pub(crate) mod resolution_cache;
 #[path = "writer_timing.rs"]
 pub(crate) mod writer_timing;
 
@@ -50,6 +52,8 @@ pub(crate) struct StoreHandle {
     #[cfg(test)]
     pub(crate) query_execution_count: std::sync::atomic::AtomicU64,
     pub(crate) query_flights: Option<Arc<crate::query_endpoint::singleflight::Flights>>,
+    #[cfg(unix)]
+    pub(crate) central_reads: std::sync::OnceLock<Arc<crate::query_endpoint::composed::Serving>>,
     pub(crate) query_capture: Option<Arc<super::query_capture::Capture>>,
     pub(crate) replica: Option<Arc<super::replica::ReplicaStatus>>,
     /// A relay serves its children from this replica (s24.2 S4).
@@ -128,6 +132,7 @@ impl quipu::store::graph_owner::LegacyWriterFence for StoreHandle {
 /// different, empty database — a pool there would not be slow, it would be
 /// wrong.
 pub(crate) struct ReadPool {
+    pub(crate) replication: Option<replication_reader::Lane>,
     pub(crate) conns: Vec<FairMutex<quipu::Store>>,
     pub(crate) next: std::sync::atomic::AtomicUsize,
     pub(crate) point_reserve: bool,
@@ -136,6 +141,7 @@ pub(crate) struct ReadPool {
 impl ReadPool {
     pub(crate) fn empty() -> Self {
         Self {
+            replication: None,
             conns: Vec::new(),
             next: std::sync::atomic::AtomicUsize::new(0),
             point_reserve: false,
@@ -153,6 +159,26 @@ impl ReadPool {
 
     pub(crate) fn ordinary_len(&self) -> usize {
         self.len() - usize::from(self.point_reserve)
+    }
+
+    pub(crate) fn connections(&self) -> impl Iterator<Item = &FairMutex<quipu::Store>> {
+        self.conns.iter().chain(
+            self.replication
+                .iter()
+                .map(replication_reader::Lane::reader),
+        )
+    }
+
+    /// Drain readers before changing attachments. Hold these through reader
+    /// reconciliation. Lock order is pool order, then writer.
+    pub(crate) fn lock_topology(
+        &self,
+        enabled: bool,
+    ) -> Vec<parking_lot::FairMutexGuard<'_, quipu::Store>> {
+        self.connections()
+            .filter(|_| enabled)
+            .map(FairMutex::lock)
+            .collect()
     }
 }
 
@@ -206,6 +232,8 @@ impl StoreHandle {
             replica: None,
             relay: None,
             federation,
+            #[cfg(unix)]
+            central_reads: std::sync::OnceLock::new(),
             #[cfg(feature = "reactive-reasoner")]
             reasoner: None,
             process_writer_lock: None,
@@ -254,6 +282,8 @@ impl StoreHandle {
             replica: None,
             relay: None,
             federation: quipu::config::FederationConfig::default(),
+            #[cfg(unix)]
+            central_reads: std::sync::OnceLock::new(),
             #[cfg(feature = "reactive-reasoner")]
             reasoner: None,
             process_writer_lock: None,
@@ -359,7 +389,7 @@ impl StoreHandle {
                 % readers.len();
             readers[i].lock()
         };
-        Self::sync_reader(guard)
+        self.sync_reader(guard)
     }
 
     /// The reserved connection is never borrowed by ordinary readers. Keeping
@@ -367,29 +397,26 @@ impl StoreHandle {
     /// recreating the expensive backlog in front of a point request.
     pub(crate) fn point_read(&self) -> parking_lot::FairMutexGuard<'_, quipu::Store> {
         if self.readers.point_reserve {
-            Self::sync_reader(self.readers.conns[0].lock())
+            self.sync_reader(self.readers.conns[0].lock())
         } else {
             self.read()
         }
     }
 
-    fn sync_reader(
-        mut guard: parking_lot::FairMutexGuard<'_, quipu::Store>,
-    ) -> parking_lot::FairMutexGuard<'_, quipu::Store> {
-        // Deep freeze: a pooled reader opened before a freeze has no pack
-        // attached, and its `facts_source` is plain "facts" — a query over
-        // the frozen graph would silently read zero rows. Sync against the
-        // frozen-pack registry on every acquisition (one indexed SELECT when
-        // nothing changed). A failed sync is reported on stderr and the read
-        // proceeds against main only — the archive graphs then read as
-        // absent from THIS request, which the frozen registry rows at least
-        // make diagnosable, and refusing every read for one bad pack file
-        // would take the whole store down with it.
+    fn sync_reader<'a>(
+        &'a self,
+        mut guard: parking_lot::FairMutexGuard<'a, quipu::Store>,
+    ) -> parking_lot::FairMutexGuard<'a, quipu::Store> {
+        // A failed sync cannot serve an incomplete composition. Release the
+        // pool guard BEFORE waiting for the composed writer, preserving the
+        // topology transition's pool-then-writer lock order.
         if let Err(e) = guard.sync_frozen_attachments() {
             eprintln!(
                 "{} read-pool frozen-pack sync failed: {e}",
                 quipu::time::now_iso()
             );
+            drop(guard);
+            return self.writer.lock();
         }
         guard
     }
@@ -427,6 +454,12 @@ impl ReadPool {
     pub(crate) fn open(db_path: &str, store: &quipu::Store, want: usize) -> Self {
         if db_path == ":memory:" {
             ReadPool::empty()
+        } else if store.has_attachments() {
+            // Plain read-only opens do not mount configured attachments. Until
+            // pool readers can preserve that topology, use the composed writer
+            // connection rather than silently answering from main alone.
+            eprintln!("read pool: DISABLED — attachments require the composed store connection");
+            ReadPool::empty()
         } else if store.has_vector_delegate() || store.has_local_vector_backend() {
             // FAIL SAFE, not fail silent. The vector backends are boxed trait
             // objects and are not `Clone`, so `adopt_read_config_from` cannot carry
@@ -448,9 +481,9 @@ impl ReadPool {
             );
             ReadPool::empty()
         } else {
-            let mut conns = Vec::with_capacity(want);
-            for i in 0..want {
-                match quipu::Store::open_read_only(db_path) {
+            let mut conns = Vec::with_capacity(want.saturating_add(1));
+            for i in 0..want.saturating_add(1) {
+                match quipu::Store::open_read_only_with_attachments(db_path, store.attachments()) {
                     Ok(mut r) => {
                         r.adopt_read_config_from(store);
                         conns.push(FairMutex::new(r));
@@ -464,7 +497,9 @@ impl ReadPool {
                     }
                 }
             }
+            let replication = conns.pop().map(replication_reader::Lane::new);
             ReadPool {
+                replication,
                 conns,
                 next: std::sync::atomic::AtomicUsize::new(0),
                 point_reserve: false,

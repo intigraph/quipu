@@ -11,12 +11,16 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 mod attachments;
+mod attest_gateway_lifetime;
 mod federation;
 mod graph_sets;
+mod graph_stores;
 pub use graph_sets::GraphSetsConfig;
+pub use graph_stores::GraphStoreConfig;
 pub(crate) mod ingest_pilot;
 pub use ingest_pilot::{IngestPilotConfig, PilotReadsConfig};
 mod query_capture;
+mod search_defaults;
 mod vector_backend;
 pub use attachments::{
     AttachmentConfig, describe_attachments, open_with_configured_attachments, resolve_attachments,
@@ -156,11 +160,26 @@ pub struct SearchConfig {
     /// Whether keyword was explicitly configured. Set this for programmatic
     /// opt-in on an existing unindexed store; TOML loading tracks it directly.
     pub keyword_explicit: bool,
+    /// Ceiling on indexed documents one keyword request may rank (default
+    /// 100000; 0 disables). FTS5 scores every match before returning the
+    /// best, so a broad one-word query costs time in proportion to how many
+    /// documents contain it. Above the ceiling, ranking uses only labels and
+    /// type names; if those also exceed it, the keyword leg ranks nothing.
+    /// The response then reports `truncated`, `complete: false` and a
+    /// `keyword_bound` object.
+    pub keyword_rank_max_documents: usize,
     /// Explicit structured candidate filters. SQLite-only, default off.
     pub structured: bool,
-    /// Hybrid lexical/vector fusion. Off until its offline evaluation passes.
+    /// Scan the compact `vectors_current` mirror for current-only semantic
+    /// search. SQLite-only, default off. Startup installs the mirror (one
+    /// backfill transaction) when this is on; turning it off returns reads to
+    /// `vectors` at once. See the semantic-search guide for cost and rollback.
+    pub compact_vectors: bool,
+    /// Hybrid lexical/vector fusion. On by default; `auto` selects it for text
+    /// queries with embeddings and a complete, enabled lexical index.
     pub hybrid: bool,
-    /// Default mode: auto selects semantic with a provider, keyword otherwise.
+    /// Default mode: auto prefers hybrid with both backends ready, semantic
+    /// with embeddings only, and keyword without embeddings.
     pub mode: String,
     /// Semantic contribution, with exact pure-mode endpoints.
     pub alpha: f64,
@@ -168,15 +187,31 @@ pub struct SearchConfig {
     pub fusion: String,
     /// Positive reciprocal-rank denominator offset (default 60).
     pub rrf_k: f64,
-    /// Explicit graph search and automatic named-only embedding fallback.
-    /// Default off: prepare vectors through bounded maintenance before enabling.
+    /// Named-graph scope for semantic and hybrid search, and automatic
+    /// named-only embedding text. On by default. An existing store's
+    /// named-only entities have no vector until bounded backfill prepares
+    /// them; keyword and hybrid search still reach them lexically.
     pub named_graphs: bool,
     /// Explicit omitted-search scope: "all" or "root". Unset uses the store's
     /// persisted default: ALL for new stores, ROOT compatibility for old ones.
     pub default_graph_scope: Option<String>,
+    /// Explicit omitted-search scope as a graph IRI list. Name
+    /// `urn:quipu:graph:root` to keep ROOT in it. Mutually exclusive with
+    /// `default_graph_scope`. A listed graph that is not registered yet is
+    /// skipped and reported in coverage, so a graph can be listed before its
+    /// first write.
+    pub default_graphs: Vec<String>,
     /// Graph IRIs excluded from search, including explicit selections.
     /// This is retrieval policy, not a read authorization boundary.
     pub exclude_graphs: Vec<String>,
+    /// Fan out ordinary file-backed SQLite search across graph readers.
+    pub parallel: bool,
+    /// Shared multi-shard ceiling; 0 (default) uses 80% of the remaining
+    /// request budget, or 30 seconds without a request deadline.
+    /// Single-shard scopes use only the overall request budget.
+    pub shard_timeout_ms: u64,
+    /// Maximum concurrent graph readers per search handle (default 16).
+    pub max_search_shards: usize,
 }
 
 // Preserve the distinction between an omitted default and an operator opt-in.
@@ -214,7 +249,9 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             max_join_rows,
             anchored,
             keyword,
+            keyword_rank_max_documents,
             structured,
+            compact_vectors,
             hybrid,
             mode,
             alpha,
@@ -222,36 +259,13 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             rrf_k,
             named_graphs,
             default_graph_scope,
-            exclude_graphs
+            default_graphs,
+            exclude_graphs,
+            parallel,
+            shard_timeout_ms,
+            max_search_shards
         );
         Ok(config)
-    }
-}
-
-impl Default for SearchConfig {
-    fn default() -> Self {
-        Self {
-            default_limit: 10,
-            max_limit: 1000,
-            oversample_factor: DEFAULT_OVERSAMPLE_FACTOR,
-            max_sparql_rows: 10_000,
-            query_timeout_ms: 30_000,
-            request_timeout_ms: 0,
-            episode_request_timeout_ms: 0,
-            max_join_rows: 1_000_000,
-            anchored: false,
-            keyword: true,
-            keyword_explicit: false,
-            structured: false,
-            hybrid: false,
-            mode: "auto".into(),
-            alpha: 0.5,
-            fusion: "rrf".into(),
-            rrf_k: 60.0,
-            named_graphs: false,
-            default_graph_scope: None,
-            exclude_graphs: Vec::new(),
-        }
     }
 }
 
@@ -641,6 +655,9 @@ pub struct QuipuConfig {
     /// to any query's result.
     pub attachments: Vec<AttachmentConfig>,
 
+    /// Separate owners mounted read-only with `[[quipu.graph_stores]]`.
+    pub graph_stores: Vec<GraphStoreConfig>,
+
     /// `[quipu.ingest_pilot]` (aegis-4qv): one enrolled per-graph owner.
     /// None (default) is byte-identical startup; see [`IngestPilotConfig`].
     pub ingest_pilot: Option<IngestPilotConfig>,
@@ -712,6 +729,7 @@ impl Default for QuipuConfig {
             events: EventsConfig::default(),
             import_policy: ImportPolicyConfig::default(),
             attachments: Vec::new(),
+            graph_stores: Vec::new(),
             ingest_pilot: None,
             graph_sets: None,
             current_projections: Vec::new(),
@@ -772,6 +790,11 @@ pub struct ServerConfig {
     /// writes, preserving today's LAN-trusted behaviour.
     pub auth_token: Option<String>,
 
+    /// Opt-in authentication for ordinary reads; open preserves legacy behavior.
+    pub read_auth: crate::http_auth::ReadAuth,
+    /// Exact GET/HEAD liveness paths exempt from read authentication.
+    pub read_auth_exempt_paths: Vec<String>,
+
     /// Explicitly require an enrolled session key for HTTP requests.
     pub session_keys: crate::http_auth::SessionKeyPolicy,
 
@@ -781,6 +804,12 @@ pub struct ServerConfig {
     /// Separate verifier registry for exact-graph machine writers. Every write
     /// requires an owner-local grant; no shared/ordinary-named fallback.
     pub scoped_writer_credentials_file: Option<String>,
+    /// Dedicated verifier-only transport for native passkey challenge/commit.
+    /// No ordinary write authority and no default registry.
+    pub attest_gateway_credentials_file: Option<String>,
+    /// Maximum owner grant lifetime in seconds, from 1 through 604800.
+    #[serde(deserialize_with = "attest_gateway_lifetime::deserialize")]
+    pub attest_gateway_max_lifetime_secs: u64,
 
     /// Verifier-only full-store replication identities. This is a distinct
     /// registry, never a source of graph-write or scoped-read grants.
@@ -798,6 +827,9 @@ pub struct ServerConfig {
 
     /// Reject all write endpoints with 403 (hq-azs). Reads stay available.
     pub read_only: bool,
+
+    /// Nonce rows deleted per minute, capped at 2,000. Zero disables pruning.
+    pub attestation_nonce_prune_batch_size: usize,
 
     /// Opt-in follower serving: SQLite read-only opens, no writers, 503 on writes.
     pub replica: Option<ReplicaConfig>,
@@ -908,13 +940,18 @@ impl Default for ServerConfig {
             enabled: false,
             bind: "127.0.0.1:3030".to_string(),
             auth_token: None,
+            read_auth: crate::http_auth::ReadAuth::Open,
+            read_auth_exempt_paths: vec!["/health".into(), "/version".into()],
             session_keys: crate::http_auth::SessionKeyPolicy::default(),
             crew_credentials_file: None,
             scoped_writer_credentials_file: None,
+            attest_gateway_credentials_file: None,
+            attest_gateway_max_lifetime_secs: 900,
             replication_credentials_file: None,
             previous_auth_token: None,
             previous_auth_token_expires_at_epoch_secs: None,
             read_only: false,
+            attestation_nonce_prune_batch_size: 2_000,
             replica: None,
             relay: None,
             cors_allowed_origins: Vec::new(),

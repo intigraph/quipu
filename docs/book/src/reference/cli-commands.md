@@ -52,7 +52,19 @@ qp competency lint <pendant>
 
 Inspect native ownership, or explicitly adopt or restore a disk store.
 
-Subcommands: `store status`, `store adopt`, `store restore`.
+Subcommands: `store init`, `store status`, `store adopt`, `store restore`.
+
+### `qp store init`
+
+Create a writable store in an explicit or home-allocated term space.
+
+```text
+qp store init
+```
+
+- `--space <VALUE>`: Term space for this new writable store (default 0).
+
+- `--home <VALUE>`: Existing home database that reserves the next free term space.
 
 ### `qp store status`
 
@@ -1728,7 +1740,7 @@ qp attest revoke <session>
 
 Enroll and manage hardware signers for attested writes.
 
-Subcommands: `signer enroll`, `signer status`, `signer enable`, `signer disable`, `signer revoke`, `signer protect-graph`.
+Subcommands: `signer enroll`, `signer gateway-grant`, `signer gateway-status`, `signer status`, `signer enable`, `signer disable`, `signer revoke`, `signer protect-graph`.
 
 ### `qp signer enroll`
 
@@ -1753,6 +1765,22 @@ qp signer enroll
 - `--graph <VALUE>`: Explicit graph IRI for this operation.
 
 - `--expires-at <VALUE>`: Expiration time as Unix seconds.
+
+### `qp signer gateway-grant`
+
+Apply an exact-proposal transport grant or revocation.
+
+```text
+qp signer gateway-grant <packet.json>
+```
+
+### `qp signer gateway-status`
+
+Read retained gateway policy without resending.
+
+```text
+qp signer gateway-status <grant-id>
+```
 
 ### `qp signer status`
 
@@ -2093,6 +2121,184 @@ qp fork <tx>
 - `--name <VALUE>`: Name of the generated object.
 
 - `--timestamp <VALUE>`: Valid-time timestamp for the operation.
+
+## `qp mini`
+
+Owner-bound local mini lifecycle with one JSON result; no database override.
+
+Subcommands: `mini register`, `mini materialize`, `mini status`, `mini list`, `mini recover`, `mini hold`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`.
+
+### `qp mini register`
+
+Materialize a fresh mini and emit its descriptor.
+
+```text
+qp mini register
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--writable <VALUE>`: Exact writable graph IRI; repeatable.
+
+- `--reference <VALUE>`: Exact same-owner reference graph IRI; repeatable.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
+
+- `--base-row-budget <VALUE>`: Maximum transaction-visible rows per member; overrides owner configuration (default 10000).
+
+### `qp mini materialize`
+
+Materialize a fresh mini and emit its descriptor.
+
+```text
+qp mini materialize
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--writable <VALUE>`: Exact writable graph IRI; repeatable.
+
+- `--reference <VALUE>`: Exact same-owner reference graph IRI; repeatable.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
+
+- `--base-row-budget <VALUE>`: Maximum transaction-visible rows per member; overrides owner configuration (default 10000).
+
+### `qp mini status`
+
+Read a mini head, registry and retirement without modifying it.
+
+```text
+qp mini status
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+### `qp mini list`
+
+List owner-bound registrations with lifecycle and coverage evidence.
+
+```text
+qp mini list
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+### `qp mini recover`
+
+Acquire an exclusive expiring recovery lease on a registration.
+
+```text
+qp mini recover
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--lease-seconds <VALUE>`: Recovery lease lifetime in server-clock seconds (1..3600; default 300).
+
+### `qp mini hold`
+
+Record a recovery hold receipt and release the lease.
+
+```text
+qp mini hold
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--lease-token <VALUE>`: Opaque token returned by recover; required for a hold receipt.
+
+### `qp mini plan`
+
+Refuse unsupported preview without opening a store.
+
+```text
+qp mini plan
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
+
+### `qp mini merge`
+
+Merge through native owner authority; decision files remain unsupported.
+
+```text
+qp mini merge
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
+
+- `--decisions <VALUE>`: Portable JSON decisions bound to plan_digest (merge or incoming receipt).
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
+
+### `qp mini receipt`
+
+Verify a receipt by ID or frozen identity-qualified incoming cursor.
+
+```text
+qp mini receipt
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--merge-id <VALUE>`: Exact native merge ID; exclusive with incoming.
+
+- `--incoming <VALUE>`: Frozen STORE@EPOCH#TX cursor; exclusive with merge-id.
+
+- `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
+
+- `--decisions <VALUE>`: Portable JSON decisions bound to plan_digest (merge or incoming receipt).
+
+### `qp mini retire`
+
+Fence and retire a mini with an explicit reason; never delete its file.
+
+```text
+qp mini retire
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--reason <VALUE>`: Required final-merge or abandoned retirement reason.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
 ### `qp fork list`
 

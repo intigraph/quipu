@@ -305,14 +305,29 @@ fn every_table_created_anywhere_in_the_source_is_classified() {
 
 #[test]
 fn receiver_attempt_authority_is_never_carried() {
-    assert_eq!(disposition("knot_attempts"), Some(Disposition::Excluded));
-    assert!(!carried().contains(&"knot_attempts"));
+    for table in ["knot_attempts", "update_attempts"] {
+        assert_eq!(disposition(table), Some(Disposition::Excluded), "{table}");
+        assert!(!carried().contains(&table), "{table}");
+    }
 }
 
 #[test]
 fn participant_commit_decisions_and_fences_are_never_carried() {
-    for table in ["participant_journal", "participant_intents"] {
+    for table in [
+        "participant_journal",
+        "participant_intents",
+        "member_migration_boundaries",
+    ] {
         assert_eq!(disposition(table), Some(Disposition::Excluded), "{table}");
         assert!(!carried().contains(&table), "{table}");
     }
+}
+
+#[test]
+fn graph_set_preparation_recovery_is_never_carried() {
+    assert_eq!(
+        disposition("graph_set_prepare"),
+        Some(Disposition::Excluded)
+    );
+    assert!(!carried().contains(&"graph_set_prepare"));
 }

@@ -77,13 +77,41 @@ fn round_trip_moves_every_accepted_write_back_to_legacy() {
     let facts = lock.export_routed_graph(GRAPH).unwrap();
     assert_eq!(facts.len(), 6, "3 moved + 3 accepted");
     let mut legacy = Store::open(&lab.legacy).unwrap();
+    let epoch = legacy.log_epoch().unwrap();
+    let cursor = legacy.latest_tx_id().unwrap();
     let receipt = legacy
         .reverse_routed_graph(&PLAN, &facts, AT, true)
         .unwrap();
     drop(lock);
     assert_eq!(receipt.state, ReverseState::Lifted);
     assert_eq!((receipt.from, receipt.to), ((7, 4), (8, 5)));
-    assert_eq!(receipt.witness_state, "active_unretired");
+    assert_eq!(receipt.witness_state, "UNKNOWN");
+    assert_eq!(legacy.log_epoch().unwrap(), epoch);
+    let boundaries = legacy.member_migration_boundaries().unwrap();
+    assert_eq!(boundaries.len(), 1);
+    let boundary = &boundaries[0];
+    assert_eq!(boundary.member_generation, 5);
+    assert_eq!(boundary.reason, "routed_reverse");
+    let graph = legacy.lookup(GRAPH).unwrap().unwrap();
+    assert!(matches!(
+        legacy.changes_after(
+            cursor,
+            100,
+            super::super::changes::Capture::NewValues,
+            Some(graph)
+        ),
+        Err(Error::MemberMigrationBoundary { .. })
+    ));
+    assert!(
+        legacy
+            .changes_after(
+                boundary.restart_tx,
+                100,
+                super::super::changes::Capture::NewValues,
+                Some(graph)
+            )
+            .is_ok()
+    );
     assert_eq!(receipt.sources[TAG], 3);
     let held = legacy.export_routed_graph(GRAPH).unwrap();
     assert_eq!(

@@ -12,6 +12,9 @@ use serde_json::{Value as JsonValue, json};
 
 use super::SharedStore;
 
+#[path = "check_config.rs"]
+mod check_config;
+
 // The process allocator, reported by /version below as `jemalloc` (aegis-67p0lj).
 #[cfg(all(feature = "jemalloc", not(target_env = "msvc")))]
 #[path = "allocator.rs"]
@@ -91,6 +94,10 @@ pub(crate) fn read_only(config: &quipu::QuipuConfig, is_replica: bool) -> bool {
 pub(crate) fn apply_identity_policies(store: &mut quipu::Store, config: &quipu::QuipuConfig) {
     store.set_base_ns(config.base_ns.clone());
     store.set_code_base(config.code_base.clone());
+    // The config loader already bounds the cap, so a refusal here is a startup bug.
+    store
+        .set_attest_gateway_max_lifetime_secs(config.server.attest_gateway_max_lifetime_secs)
+        .expect("invalid gateway lifetime cap");
     if let Some(path) = &config.vocabulary_map {
         // A configured map that cannot be read must stop startup: writing the
         // unmapped IRIs instead would be a silent change of vocabulary.
@@ -148,26 +155,9 @@ pub(crate) fn apply_governance(store: &mut quipu::Store, config: &quipu::QuipuCo
     }
 }
 
-pub(crate) fn apply_search(store: &mut quipu::Store, config: &quipu::SearchConfig) {
-    store.search_config_mut().clone_from(config);
-    let fresh = store.created_fact_schema();
-    let initialized = store
-        .lexical_progress()
-        .unwrap_or_else(|e| {
-            eprintln!("error reading keyword index state: {e}");
-            std::process::exit(1);
-        })
-        .is_some();
-    let keyword = config.keyword_for_store(fresh, initialized);
-    store.search_config_mut().keyword = keyword;
-    if keyword && (fresh || config.keyword_explicit) {
-        store.initialize_lexical_index().unwrap_or_else(|e| {
-            eprintln!("error initializing keyword index: {e}");
-            std::process::exit(1);
-        });
-        eprintln!("keyword index activated; historical backfill is explicit and bounded");
-    }
-}
+#[path = "search_config.rs"]
+mod search_config;
+pub(crate) use search_config::apply_search;
 
 pub(crate) fn report_federation(store: &quipu::Store, federation: &quipu::FederationConfig) {
     match quipu::provider::federated_from_config(store, "local", federation) {
@@ -221,6 +211,7 @@ pub(crate) async fn metrics_handler(
     super::admission::shed::render_metrics(&mut body);
     super::update::render_update_paths(&mut body);
     super::handle::writer_timing::render(&mut body);
+    super::handle::resolution_cache::render(&mut body);
     super::publication::replicate_challenge_timing::render(&mut body);
     Ok((
         [(
@@ -250,6 +241,7 @@ pub(crate) async fn version() -> impl IntoResponse {
         "git_sha": env!("QUIPU_GIT_SHA"),
         "git_dirty": env!("QUIPU_GIT_DIRTY") == "true",
         "read_contracts": [
+            quipu::rdf_terms_v2::CONTRACT,
             "quipu-acquisition/v1",
             "quipu-acquisition/composed-v1",
             quipu::acquisition::eligibility::CONTRACT,
@@ -263,6 +255,7 @@ pub(crate) async fn version() -> impl IntoResponse {
             quipu::episode::STRICT_NEW_CONTRACT,
         ],
         "features": compiled_features(),
+        "routed_update_completion": crate::update::write_id::capability(),
     }))
 }
 
@@ -418,7 +411,10 @@ fn stats_aggregate(store: &quipu::Store) -> quipu::Result<JsonValue> {
 pub(crate) async fn stats(
     State(store): State<SharedStore>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
-    blocking(move || {
+    // Share ordinary query admission before choosing a pooled reader. Otherwise
+    // an all-busy checkout pins this request to one connection even after a
+    // different reader becomes free (aegis-wlt).
+    super::admission::read_blocking(move || {
         let reader = store.read();
         // Which store answered (aegis-72cpbx). It is the audience a
         // quipu-write-v2 client signs for, and a caller that resolved a
@@ -542,7 +538,9 @@ impl AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> axum::response::Response {
         let usage = self.1;
+        let reason = super::knot_refusal::Reason::from_error(&self.0);
         let mut response = self.plain_response();
+        response.extensions_mut().insert(reason);
         if let Some(usage) = usage {
             response.extensions_mut().insert(usage);
         }
@@ -551,7 +549,20 @@ impl IntoResponse for AppError {
 }
 
 impl AppError {
+    pub(crate) fn member_boundary_refusal(&self) -> Option<JsonValue> {
+        match &self.0 {
+            quipu::Error::MemberMigrationBoundary {
+                boundary,
+                all_graphs,
+            } => Some(boundary.refusal(*all_graphs)),
+            _ => None,
+        }
+    }
+
     fn plain_response(self) -> axum::response::Response {
+        if let Some(body) = self.member_boundary_refusal() {
+            return (StatusCode::CONFLICT, axum::Json(body)).into_response();
+        }
         // A governance denial is an authorization outcome, not a malformed
         // request — surface it as 403 so callers can distinguish it.
         let status = match &self.0 {
@@ -617,27 +628,6 @@ impl AppError {
     }
 }
 
-pub(crate) fn print_usage() {
-    println!(
-        "quipu-server {} -- REST API for the Quipu knowledge graph
-
-USAGE:
-    quipu-server [--db <path>] [--bind <addr>] [--embed-backfill]
-
-OPTIONS:
-    --db <path>       Store file (default: from .bobbin/config.toml)
-    --bind <addr>     Listen address (default: from .bobbin/config.toml)
-    --read-only       Serve a SQLite read-only replica (never a writer fallback)
-    --primary-url URL Primary named by replica write refusals and metadata polls
-    --embed-backfill  Backfill embeddings for all entities on startup
-    --mcp-stdio       Serve MCP on stdin/stdout instead of binding HTTP
-    --mcp-token-file <path>  Private bearer file for stdio tool writes
-    -V, --version     Print version and exit
-    -h, --help        Print this help and exit",
-        env!("CARGO_PKG_VERSION")
-    );
-}
-
 /// Apply the OWL write-time constraint policy (aegis-bmqup) and, opt-in, the
 /// reactive materialization observer (quipu-923). Split out of `main` so
 /// server.rs stays inside its file-size ratchet baseline.
@@ -690,13 +680,16 @@ pub(crate) fn print_compiled_version() {
     println!("git_dirty: {}", env!("QUIPU_GIT_DIRTY"));
 }
 
-/// Handle pure identity/help flags before configuration or disk access.
+/// Handle preflight and pure identity/help flags before opening any store.
 pub(crate) fn handle_identity_args(args: &[String]) -> bool {
+    if check_config::handle(args) {
+        return true;
+    }
     if args.iter().any(|a| a == "--version" || a == "-V") {
         print_compiled_version();
         true
     } else if args.iter().any(|a| a == "--help" || a == "-h") {
-        print_usage();
+        check_config::print_usage();
         true
     } else {
         false

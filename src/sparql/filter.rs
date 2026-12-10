@@ -298,9 +298,11 @@ fn eval_regex(store: &Store, args: &[Expression], row: &Bindings) -> Result<bool
 /// Refs resolve to their IRI string.
 fn value_to_string(store: &Store, v: &Value) -> Option<String> {
     match v {
-        Value::Ref(id) => {
-            Some(eval_memo::resolve(store, *id).unwrap_or_else(|_| format!("ref:{id}")))
-        }
+        Value::Ref(id) => match eval_memo::resolve(store, *id) {
+            Ok(iri) => Some(iri),
+            Err(_) if crate::rdf_terms_v2::reject("unresolved-ref") => None,
+            Err(_) => Some(format!("ref:{id}")),
+        },
         other => lexical(other),
     }
 }
@@ -314,11 +316,20 @@ pub(super) fn lexical(v: &Value) -> Option<String> {
         // SPARQL STR() yields the LEXICAL form — without the tag, without the
         // datatype. STR("hello"@en) is "hello", never "hello@en".
         Value::Lang { lexical, .. } | Value::Typed { lexical, .. } => lexical.clone(),
-        Value::Ref(_) | Value::Triple(_) => return None,
+        Value::Ref(_) => return None,
+        Value::Triple(_) => {
+            crate::rdf_terms_v2::reject("triple-term");
+            return None;
+        }
         Value::Int(i) => i.to_string(),
         Value::Float(f) => f.to_string(),
         Value::Bool(b) => b.to_string(),
-        Value::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
+        Value::Bytes(b) => {
+            if crate::rdf_terms_v2::reject("bytes") {
+                return None;
+            }
+            String::from_utf8_lossy(b).into_owned()
+        }
     })
 }
 
@@ -326,7 +337,9 @@ pub(super) fn lexical(v: &Value) -> Option<String> {
 pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Value> {
     match expr {
         Expression::Variable(var) => row.get(var.as_str()).cloned(),
-        Expression::NamedNode(n) => eval_memo::query_ref(store, n.as_str()).ok().map(Value::Ref),
+        Expression::NamedNode(n) => crate::rdf_terms_v2::reference(store, n.as_str(), || {
+            eval_memo::query_ref(store, n.as_str()).ok().map(Value::Ref)
+        }),
         Expression::Literal(lit) => Some(literal_to_value(lit)),
         Expression::Equal(_, _)
         | Expression::SameTerm(_, _)
@@ -466,10 +479,13 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
         }
         Expression::FunctionCall(Function::Uuid, _) => {
             let iri = format!("urn:uuid:{}", generated_uuid());
-            store.intern(&iri).ok().map(Value::Ref)
+            crate::rdf_terms_v2::reference(store, &iri, || store.intern(&iri).ok().map(Value::Ref))
         }
         Expression::FunctionCall(Function::StrUuid, _) => Some(Value::Str(generated_uuid())),
         Expression::FunctionCall(Function::BNode, args) => {
+            if crate::rdf_terms_v2::reject("unsupported-kind") {
+                return None;
+            }
             let suffix = if let Some(argument) = args.first() {
                 let lexical = value_to_string(store, &eval_expr(store, argument, row)?)?;
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -494,7 +510,7 @@ pub fn eval_expr(store: &Store, expr: &Expression, row: &Bindings) -> Option<Val
         Expression::FunctionCall(Function::Iri, args) => {
             let lexical = value_to_string(store, &eval_expr(store, args.first()?, row)?)?;
             let iri = resolve_query_iri(&lexical)?;
-            store.intern(&iri).ok().map(Value::Ref)
+            crate::rdf_terms_v2::reference(store, &iri, || store.intern(&iri).ok().map(Value::Ref))
         }
         Expression::FunctionCall(Function::Custom(function), args)
             if super::casts::is_cast(function.as_str()) =>

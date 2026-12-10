@@ -94,7 +94,7 @@ fn snippets_bound_unicode_and_escape_markup() {
 
 #[test]
 fn validation_and_disabled_positive_control() {
-    let store = Store::open_in_memory().unwrap();
+    let mut store = Store::open_in_memory().unwrap();
     for request in [
         json!({"alpha":-0.1}),
         json!({"alpha":"1"}),
@@ -108,6 +108,8 @@ fn validation_and_disabled_positive_control() {
             "{request}"
         );
     }
+    // Hybrid is on by default; an operator opt-out still refuses explicitly.
+    store.search_config_mut().hybrid = false;
     let e = dispatch_search_fusion(&store, &json!({"query":"Memory","mode":"hybrid"}))
         .unwrap_err()
         .to_string();
@@ -133,6 +135,8 @@ fn pure_endpoints_are_exact_and_explain_has_real_lexical_fields() {
         None,
     )
     .unwrap();
+    // Entity documents are created only by the explicit bounded backfill.
+    while !store.backfill_lexical_batch(100).unwrap().complete {}
     let entity = store.lookup("https://example.org/a").unwrap().unwrap();
     store
         .embed_entity(entity, "Memory Beads", &[1., 0.], "2026-01-01T00:00:00Z")
@@ -165,7 +169,7 @@ fn pure_endpoints_are_exact_and_explain_has_real_lexical_fields() {
     );
     assert_eq!(
         fused["results"][0]["explain"]["matched_fields"],
-        json!(["label"])
+        json!(["label", "description"])
     );
     let s = json!({"embedding":[1.,0.],"limit":1});
     let mut h = s.clone();
@@ -187,7 +191,7 @@ fn pure_endpoints_are_exact_and_explain_has_real_lexical_fields() {
     let explained = dispatch_search_fusion(&store, &h).unwrap();
     assert_eq!(
         explained["results"][0]["explain"]["matched_fields"],
-        json!(["label"])
+        json!(["label", "description"])
     );
     assert_eq!(
         explained["results"][0]["snippet"],

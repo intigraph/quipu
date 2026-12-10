@@ -383,6 +383,11 @@ fn read_admission() -> &'static tokio::sync::Semaphore {
     READ_ADMISSION.get_or_init(|| tokio::sync::Semaphore::new(DEFAULT_READ_PERMITS))
 }
 
+#[cfg(test)]
+pub(crate) fn read_admission_for_test() -> &'static tokio::sync::Semaphore {
+    read_admission()
+}
+
 /// Admit one read before moving it onto Tokio's uncancellable blocking pool.
 ///
 /// Mirrors [`write_blocking`]. The permit is acquired in async context, so a
@@ -430,3 +435,7 @@ mod observation_tests;
 #[cfg(test)]
 #[path = "admission/inflight_tests.rs"]
 mod inflight_tests;
+
+#[cfg(test)]
+#[path = "admission/stats_tests.rs"]
+mod stats_tests;

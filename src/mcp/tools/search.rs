@@ -4,6 +4,7 @@
 use serde_json::Value as JsonValue;
 
 use crate::error::{Error, Result};
+use crate::metrics::search_phases::{Phase, phase};
 use crate::sparql;
 use crate::store::Store;
 use crate::types::Value;
@@ -15,8 +16,40 @@ use crate::types::Value;
 /// `EmbeddingProvider` is used to embed the text automatically.
 pub fn tool_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     crate::search_outcome::observation::run(crate::search_outcome::Operation::Search, input, || {
-        super::fresh_search::run(store, input, || search(store, input))
+        super::search_keyword::validate_keyword_search(input)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let confidence = super::search_confidence::Policy::parse(input)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let parallel = crate::search_parallel::run(store, input, single_search)?;
+        #[cfg(target_arch = "wasm32")]
+        let parallel: Option<JsonValue> = None;
+        let mut response = if let Some(mut response) = parallel {
+            #[cfg(not(target_arch = "wasm32"))]
+            confidence.annotate(input, &mut response)?;
+            response["context"]["coverage_partial"] = response["search_scope"]["partial"].clone();
+            response
+        } else {
+            single_search(store, input)?
+        };
+        if response["ranking"] == "keyword" {
+            let complete =
+                response["complete"] == true && response["search_scope"]["partial"] != true;
+            response["complete"] = complete.into();
+        }
+        if input["require_complete"] == true {
+            if response["complete"] != true {
+                return Err(Error::InvalidValue(
+                    "keyword results are incomplete; increase limit or narrow scope".into(),
+                ));
+            }
+            response["require_complete"] = true.into();
+        }
+        Ok(response)
     })
+}
+
+fn single_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
+    super::fresh_search::run(store, input, || search(store, input))
 }
 
 fn search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
@@ -47,6 +80,7 @@ pub(super) fn semantic_response_in(
     input: &JsonValue,
     candidates: Option<&std::collections::HashSet<i64>>,
 ) -> Result<JsonValue> {
+    store.ensure_vector_history_at(input.get("valid_at").and_then(JsonValue::as_str))?;
     let graph_scope = crate::search_graph_scope::GraphScope::parse(store, input)?;
     let content_ranking = super::search_ranking::ranking_mode(input)?;
     if graph_scope.ids.as_slice() != [0] && content_ranking {
@@ -121,10 +155,17 @@ pub(super) fn semantic_response_in(
 
     // The in-scope predicate is applied while walking the full ranking
     // (vector_search_where), so a small graph or group is never starved by a
-    // top-N cut taken over the whole store.
-    let graph_entities = (graph_scope.explicit && !graph_scope.all)
-        .then(|| graph_scope.entities(store, valid_at))
-        .transpose()?;
+    // top-N cut taken over the whole store. A broad scope is checked per
+    // candidate instead: collecting its members first would cost more than
+    // it saves. Materialize membership only if the candidate walk grows long.
+    let narrow = graph_scope.explicit && !graph_scope.all;
+    let graph_entities = if narrow {
+        graph_scope.member_set(store, valid_at)?
+    } else {
+        None
+    };
+    let mut membership =
+        (narrow && graph_entities.is_none()).then(|| graph_scope.membership(valid_at));
     let mut keep = |entity_id: i64| -> Result<bool> {
         if candidates.is_some_and(|ids| !ids.contains(&entity_id)) {
             return Ok(false);
@@ -133,6 +174,8 @@ pub(super) fn semantic_response_in(
             graph_scope.contains(store, entity_id, valid_at)?
         } else if let Some(entities) = &graph_entities {
             entities.contains(&entity_id)
+        } else if let Some(membership) = membership.as_mut() {
+            membership.contains(store, entity_id)?
         } else {
             !store.entity_is_named_graph_only(entity_id)?
         };
@@ -145,11 +188,19 @@ pub(super) fn semantic_response_in(
                 .is_ok_and(|iri| allowed.contains(&iri))
         }))
     };
-    let matches =
-        store
-            .vector_store()
-            .vector_search_where(&embedding, oversampled, valid_at, &mut keep)?;
+    let vector_timer = phase(Phase::Vector);
+    // A held membership set bounds the scan itself, so a small plane does not
+    // pay for every vector in the store.
+    let vectors = store.vector_store();
+    let matches = match &graph_entities {
+        Some(members) => {
+            vectors.vector_search_among(&embedding, oversampled, valid_at, members, &mut keep)?
+        }
+        None => vectors.vector_search_where(&embedding, oversampled, valid_at, &mut keep)?,
+    };
 
+    drop(vector_timer);
+    let ranking_timer = phase(Phase::Ranking);
     // Dedupe by entity, keeping the highest-scoring occurrence. Matches arrive
     // score-descending, so the first row seen for an entity is its best one.
     let mut seen = std::collections::HashSet::new();
@@ -160,6 +211,8 @@ pub(super) fn semantic_response_in(
     let matches =
         super::search_ranking::rank(store, matches, content_ranking, valid_at, query_text)?;
 
+    drop(ranking_timer);
+    let _hydration = phase(Phase::Hydration);
     let results: Vec<JsonValue> = matches
         .iter()
         .take(limit)
@@ -198,119 +251,7 @@ pub(super) fn semantic_response_in(
     }))
 }
 
-pub(super) fn keyword_response(store: &Store, input: &JsonValue) -> Result<JsonValue> {
-    keyword_response_in(store, input, None)
-}
-
-pub(super) fn keyword_response_in(
-    store: &Store,
-    input: &JsonValue,
-    candidates: Option<&std::collections::HashSet<i64>>,
-) -> Result<JsonValue> {
-    let graph_scope = crate::search_graph_scope::GraphScope::parse_keyword(store, input)?;
-    if !store.search_config().keyword {
-        return Err(Error::InvalidValue(
-            "keyword search is disabled ([quipu.search] keyword = false)".into(),
-        ));
-    }
-    let infer_types = match input.get("infer_types") {
-        None => false,
-        Some(JsonValue::Bool(value)) => *value,
-        Some(_) => return Err(Error::InvalidValue("infer_types must be boolean".into())),
-    };
-    if input.get("anchor").is_some()
-        || input.get("embedding").is_some()
-        || input
-            .get("ranking")
-            .and_then(JsonValue::as_str)
-            .is_some_and(|r| r != "semantic")
-    {
-        return Err(Error::InvalidValue(
-            "keyword mode does not accept embedding, anchor, or content ranking".into(),
-        ));
-    }
-    let query = input
-        .get("query")
-        .and_then(JsonValue::as_str)
-        .ok_or_else(|| Error::InvalidValue("keyword mode requires query text".into()))?;
-    let limit = store
-        .search_config()
-        .clamp_limit(input.get("limit").and_then(JsonValue::as_u64));
-    let valid_at = input.get("valid_at").and_then(JsonValue::as_str);
-    let groups: Option<Vec<&str>> = input
-        .get("group_ids")
-        .and_then(JsonValue::as_array)
-        .map(|v| v.iter().filter_map(JsonValue::as_str).collect());
-    let scope = scoped_entity_iris_at(
-        store,
-        input.get("entity_type").and_then(JsonValue::as_str),
-        groups.as_deref(),
-        valid_at,
-        infer_types,
-        Some(&graph_scope),
-    )?;
-    let scope = if let Some(ids) = candidates {
-        let neighbours = ids
-            .iter()
-            .map(|id| store.resolve(*id))
-            .collect::<Result<std::collections::HashSet<_>>>()?;
-        Some(scope.map_or(neighbours.clone(), |allowed| {
-            allowed.intersection(&neighbours).cloned().collect()
-        }))
-    } else {
-        scope
-    };
-    let matches = store.keyword_search_hits_in_graphs(
-        query,
-        limit,
-        valid_at,
-        scope.as_ref(),
-        &graph_scope.ids,
-    )?;
-    let prefixes = if input
-        .get("verbose")
-        .and_then(JsonValue::as_bool)
-        .unwrap_or(false)
-    {
-        None
-    } else {
-        Some(crate::compact::PrefixMap::from_store(store)?)
-    };
-    let results: Vec<_> = matches
-        .into_iter()
-        .enumerate()
-        .map(|(index, hit)| {
-            let m = hit.matched;
-            let iri = store.resolve(m.entity_id)?;
-            let mut result = serde_json::json!({
-                "entity": prefixes.as_ref().map_or(iri.clone(), |p| p.compact(&iri)),
-                "text": m.text, "score": m.score, "bm25": -m.score,
-                "ranking_reason": "keyword", "keyword_rank": index + 1, "source": "knowledge",
-                "valid_from": m.valid_from, "valid_to": m.valid_to,
-                "language": hit.language, "datatype":hit.datatype, "type_iri":hit.type_iri,
-                "plane": if hit.graph_id == 0 { "ROOT" } else { "named" }
-            });
-            if input
-                .get("explain")
-                .and_then(JsonValue::as_bool)
-                .unwrap_or(false)
-            {
-                result["matched_fields"] = serde_json::json!(hit.matched_fields);
-                result["snippet"] =
-                    serde_json::json!(super::search_fusion::lexical_snippet(&hit.snippet));
-            }
-            if graph_scope.explicit {
-                result["graph"] = serde_json::json!(store.graph_display_name(hit.graph_id));
-                result["graphs"] =
-                    serde_json::json!(graph_scope.names(store, m.entity_id, valid_at)?);
-            }
-            Ok(result)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(
-        serde_json::json!({"count":results.len(),"results":results,"scoped":scope.is_some() || graph_scope.explicit,"ranking":"keyword","indexed_types":"asserted","infer_types":infer_types}),
-    )
-}
+pub(super) use super::search_keyword::{keyword_response, keyword_response_in};
 
 /// Resolve the set of entity IRIs permitted by an optional `entity_type` and/or
 /// `group_ids` scope — best-effort PROVENANCE scoping, NOT tenant isolation

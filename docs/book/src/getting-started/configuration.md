@@ -27,6 +27,12 @@ enabled = false
 bind = "127.0.0.1:3030"
 # Require this bearer on write endpoints.
 # auth_token = "current-token"
+# Dedicated attest-only gateway verifier registry; unset by default.
+# Requires native attest_http, separately enrolled exact-proposal grants,
+# and a qualified server-side gateway. Never put a bearer in browser assets.
+# attest_gateway_credentials_file = "/secure/path/gateway-verifiers.json"
+# Maximum grant lifetime in seconds (1..=604800); restart after changing.
+attest_gateway_max_lifetime_secs = 900
 # During a credential rotation only, accept the old bearer for at most 24h.
 # Use an absolute deadline so restarting cannot renew the old bearer.
 # previous_auth_token = "old-token"
@@ -90,14 +96,20 @@ stops being read.
 | `labels.deny_data_kinds` | `[]` | Refuse queries composing graphs of these `dataKind` tokens (a blocklist — undeclared kinds pass) |
 | `search.default_limit` | `10` | Result limit when the caller passes none |
 | `search.keyword` | new stores on; existing unindexed stores off | SQLite FTS5 keyword search. Explicit `true` activates an existing store and bounded backfill prepares its facts. Explicit `false` opts out on any store. Omission preserves an already initialized index without a schema upgrade. |
-| `search.hybrid` | `false` | Enable lexical/vector fusion after offline evaluation; no startup backfill. |
+| `search.keyword_rank_max_documents` | `100000` | Ceiling on indexed documents one keyword request ranks; `0` disables. Above it, ranking uses labels and type names only, or ranks nothing if that tier is also over. The response reports `truncated`, `complete: false` and `keyword_bound`. |
+| `search.hybrid` | `true` | Lexical/vector fusion. `auto` mode selects it only for content ranking with a complete lexical index; set `false` to refuse hybrid requests. No startup backfill. |
 | `search.mode` | `"auto"` | Omitted-mode requests use semantic search with a provider or supplied embedding, otherwise keyword search. Explicit semantic, keyword and hybrid modes remain authoritative. |
 | `search.alpha` | `0.5` | Semantic contribution in hybrid mode; 0 and 1 use exact pure endpoints. |
 | `search.fusion` | `"rrf"` | Weighted reciprocal ranks or `"weighted"` min-max scores. |
 | `search.rrf_k` | `60.0` | Positive RRF denominator offset. |
-| `search.named_graphs` | `false` | Named-graph scope for semantic and hybrid search, and automatic named-only embedding text. Keyword search accepts named scope without it. Prepare existing named-only vectors with bounded backfill before enabling. Disabling retains the ROOT exclusion for prepared vectors. |
-| `search.default_graph_scope` | unset (stored default) | New stores use `"all"`: ROOT plus registered named graphs, minus exclusions. Existing stores retain `"root"` until explicitly broadened. Set `"all"` or `"root"` to override; semantic named scope also requires prepared vectors and `named_graphs = true`. Does not change SPARQL datasets. |
+| `search.named_graphs` | `true` | Named-graph scope for semantic and hybrid search, and automatic named-only embedding text. Keyword search accepts named scope without it. On an existing store, named-only entities have no vector until bounded backfill prepares them, and new writes to named graphs are embedded automatically; set `false` to keep the previous refusal and avoid that embedding load. Disabling retains the ROOT exclusion for prepared vectors. |
+| `search.default_graph_scope` | unset | Stored default: ROOT plus registered named graphs for new stores, ROOT for legacy stores, minus exclusions. Independent of `parallel`. Set `"all"` or `"root"` to override; semantic named scope requires `named_graphs = true`. Does not change SPARQL datasets. |
+| `search.default_graphs` | `[]` | Omitted-scope search covers exactly these graph IRIs; name `urn:quipu:graph:root` to keep ROOT. Mutually exclusive with `default_graph_scope`. A listed graph that is not registered yet is skipped and reported in `search_scope.default_graphs_unregistered`; a list with no registered graph refuses. Explicit request selectors still override it. |
 | `search.exclude_graphs` | `[]` | Graph IRI exclusion list for all search selections, including explicit ones. Empty selections refuse. Retrieval policy, not authorization. |
+| `search.parallel` | `true` | Independent graph searches on read-only SQLite connections; disabled for in-memory stores, external vector backends, anchored and structured requests. |
+| `search.shard_timeout_ms` | `0` | Multi-shard deadline: 0 uses 80% of remaining request time (30 seconds without a request deadline); positive values set milliseconds. Single-shard searches use only the request budget. |
+| `search.max_search_shards` | `16` | Maximum graph readers per search handle, in 1..64. Excess graphs are named `capacity` in partial coverage. |
+| `search.compact_vectors` | `false` | Scan a compact `vectors_current` mirror of the current embeddings for current-only semantic search. SQLite only. When on, startup installs the mirror and its triggers in one backfill transaction; about 2 KiB more per current vector and a second blob write per embedding. Turn it off to read `vectors` again at once. See [Vector Search](../architecture/vector-search.md#compact-current-vector-mirror). |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |
@@ -123,6 +135,7 @@ stops being read.
 | `vector.backend` | `sqlite` | `sqlite` or `lancedb`; selects the store's vector backend at open (see below) |
 | `federation.remotes` | `[]` | Remote quipu endpoints (`{name, url, auth_token?, timeout_ms?}`); health-checked at startup, queried via `federated: true` |
 | `attachments` | `[]` | Read-only databases mounted alongside the store (`[[quipu.attachments]]` with `alias` and `path`); see below |
+| `graph_stores` | `[]` | Separate named-graph owners mounted read-only; each requires `graph`, `alias`, and `path`; see [Per-graph stores](../recipes/per-graph-stores.md) |
 | `ingest_pilot` | unset | One enrolled per-graph owner served at `/owner/knot` (`[quipu.ingest_pilot]`); unset is ordinary startup. Requires an `ownership-witness-s3` build; see below |
 | `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup currently validates and then refuses; see below |
 
@@ -399,12 +412,16 @@ has no `pilot` verb and its help is unchanged.
 Every write verb is a **dry run unless `--execute`**. A dry run opens its file
 read-only, prints the plan and writes nothing. Every verb prints one JSON
 receipt. The receipt holds the target's `before` and `after` file identity:
-device, inode, length, mode, sha256 and the WAL sidecar's sha256. A refusal
-exits nonzero and leaves the target byte-identical.
+device, inode, length, mode, sha256 and the WAL sidecar's sha256. Validation
+refusals exit nonzero and leave the target byte-identical. An execution or
+readback failure can follow a committed write; inspect the retained target
+before retrying.
 
 ```bash
 quipu pilot catalog --write catalog.json --from input.json [--execute]  # 0600, never overwrites
 quipu pilot catalog --validate catalog.json   # refuses group/other-writable
+quipu pilot read-policy --file /private/read-policy.db --owner urn:example:owner \
+    --grant-file /private/read-grant.json --source "operator maintenance" [--execute]
 quipu pilot export-slice --db legacy.db --tag snapshot:KEY \
     --graph urn:quipu:graph:root --out slice.json [--execute]
 quipu pilot import-slice --owner-file owner.db --in slice.json \
@@ -417,6 +434,24 @@ quipu pilot cutover --db legacy.db --tag snapshot:KEY --graph IRI \
 
 - `catalog --write` validates its input with the same parser the server uses
   and reads it back once written.
+- `read-policy` constructs the separate authority file consumed by
+  `[quipu.ingest_pilot.reads]`. Its input is the native `ReadGrant` JSON:
+  `version`, `id`, `principal`, explicit `graphs`, `operations`, `valid_from`,
+  `valid_until`, `max_offline_seconds`, `issuer`, `revision` and `revoked`.
+  Unknown or duplicate fields refuse. Use the independently observed named
+  principal and only the selected dataset; this command issues no bearer,
+  enrolls no owner and enables no listener. The issuer must equal `--owner`.
+  Validity and operation constraints are the native read-policy constraints.
+  A changed or revoked grant requires a strictly higher revision.
+  Both input and policy use absolute protected regular-file paths, and the
+  policy lives in a private directory. An existing file must already validate
+  as read authority: an application store, symlink or hard link refuses.
+  Default preflight reads the current policy and creates no policy file.
+  Execution creates a new file exclusively with mode `0600`, or updates the
+  existing policy through its guarded native writer, then verifies its
+  committed generation through the serving reader. A competing update still
+  rechecks the revision at commit. An incomplete creation is retained for
+  inspection; it is never silently overwritten on a later attempt.
 - The slice file carries its tag, graph, exactly typed facts and
   `multiset_sha256`, which is a sha256 over the library's sorted canonical
   fact forms. `import-slice` recomputes it before it opens the owner file and
@@ -486,10 +521,14 @@ an uninterrupted run's, `at` timestamp included. A dry run reports the current
 state (`planned`, `reconciling`, `proven` or `lifted`) and writes nothing. The
 owner file is only ever read, and it is kept.
 
-Every reverse receipt carries `witness_state: active_unretired`. The reverse
-itself does not retire the owner's ownership witness. No catalog route points
-at the owner any more, so a restarted owner gets no writes, but its witness is
-still active until the owner is retired.
+Reverse receipts report `witness_state: UNKNOWN` by default: reversing the
+facts does not establish the owner's current witness state. Pass `--journal J`
+with the protected owner journal from trusted configuration to read completed
+retirement evidence. A valid `Retired` journal matching the locked owner's
+store identity and log epoch reports `witness_state: retired`. Missing,
+unreadable, malformed, incomplete or unrelated journals report `UNKNOWN`;
+no active witness state is inferred. Receipt reads never modify that journal.
+The journal must remain outside transferable database files and backups.
 
 ### Retiring the reversed owner
 
@@ -816,3 +855,39 @@ without a truncated query. File failures leave an UNKNOWN partial or empty
 claim; no request is retried. Default-off source deployment does not authorize
 arming: use a separately approved window and flag-off rollback, then read back
 that the flag is off.
+
+### Validate a candidate before restart
+
+Run the exact server executable that will serve the configuration, as the service
+user and from the service working directory:
+
+```bash
+quipu-server --check-config /path/to/candidate.toml
+```
+
+This reads exactly that file, with no project or user configuration fallback.
+It shares the server's strict TOML/profile parsing, memory/process topology,
+session-key and bearer/registry checks. Configured credential registries are read
+under the invoking user's permissions; keep their paths and candidate bytes the
+same as the proposed deployment. Relative paths resolve from the working directory.
+The command accepts no other flags, opens no store, binds no listener, starts no
+workers, and exits nonzero on refusal without printing credential values.
+
+An attest gateway registry requires `attest_http = true`, a compatible primary
+profile and protected, distinct credentials. A registry reference with the HTTP
+flag omitted is refused, just as at normal startup. Passing this check does not
+prove store health, free ports, model availability or successful service startup;
+retain deployment backup, restart observation and rollback. It does not enroll a
+signer, enable the store's attested-write switch, or authorize a deployment.
+
+### Attestation nonce retention
+
+Writable primary servers prune spent attestation nonces once per minute,
+starting immediately. Set `[quipu.server] attestation_nonce_prune_batch_size`
+to control the rows deleted per pass (default `2000`, hard cap `2000`); `0`
+disables the worker. Read-only primaries, replicas and relays do not run it.
+Only rows strictly older than the verifier's nonce horizon are eligible:
+twice the 300-second attestation clock-skew window, including its safety
+margin. Recent spent nonces remain recorded, so pruning preserves replay
+protection. A backlog drains over successive passes; deletion makes SQLite
+pages reusable but does not shrink the database file.

@@ -120,6 +120,7 @@ if [[ -z "$prev_tag" ]]; then
 fi
 [[ -n "$prev_tag" ]] || { echo "ERROR: no release tag found as ancestor of ${rel_head}" >&2; exit 2; }
 range="${prev_tag}..${rel_head}"
+export PREV_TAG="$prev_tag"
 
 echo "changelog-fix: version ${newest_ver}, range ${range}"
 
@@ -191,6 +192,27 @@ if dropped:
     sys.stderr.write("changelog-fix: dropped %d release-mechanics commit(s)\n" % dropped)
 
 cl = io.open("CHANGELOG.md", encoding="utf-8").read()
+# A post-release documentation edit can accidentally append notes to a released
+# section. Regenerating only the pending section leaves that corruption behind.
+# The previous release's own changelog is authoritative for its entire tail;
+# new commits are already rendered above from prev_tag..HEAD, never merged into
+# those frozen notes. Legacy tags without a changelog retain the existing gate.
+tag = os.environ["PREV_TAG"]
+snapshot = subprocess.run(["git", "show", f"{tag}:CHANGELOG.md"],
+                          capture_output=True)
+if snapshot.returncode != 0:
+    tracked = subprocess.run(["git", "ls-tree", "--name-only", tag, "--", "CHANGELOG.md"],
+                             capture_output=True, check=True)
+    if tracked.stdout.strip():
+        sys.exit(f"ERROR: cannot read released changelog from {tag}")
+if snapshot.returncode == 0:
+    previous = tag.removeprefix("quipu-ai-v").removeprefix("v")
+    marker = re.compile(r"^## \[" + re.escape(previous) + r"\].*$", re.M)
+    frozen = snapshot.stdout.decode("utf-8")
+    source, target = marker.search(frozen), marker.search(cl)
+    if source is None or target is None:
+        sys.exit(f"ERROR: missing {previous} section at release-history boundary")
+    cl = cl[:target.start()] + frozen[source.start():]
 start = cl.index("## [%s]" % ver)
 rest = cl[start + 1:]
 nxt = rest.find("\n## [")

@@ -19,7 +19,9 @@ impl Store {
     /// never touched. `valid_to` is compared through `julianday`, which
     /// accepts both `Z` and numeric-offset forms; a value it cannot parse
     /// yields NULL and the row is kept rather than guessed at. A
-    /// `retention_days` of 0 deletes nothing.
+    /// `retention_days` of 0 deletes nothing. An enabled pass atomically
+    /// records its historical-coverage cutoff, even when no rows are eligible;
+    /// temporal embedding reads before that monotonic cutoff refuse UNKNOWN.
     ///
     /// # Errors
     /// [`crate::Error::Sqlite`] if the delete fails.
@@ -33,7 +35,16 @@ impl Store {
             return Ok(0);
         }
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let deleted = self.conn.execute(
+        let cutoff: Option<f64> = self.conn.query_row(
+            "SELECT julianday(?1) - ?2",
+            params![now, f64::from(retention_days)],
+            |row| row.get(0),
+        )?;
+        let Some(cutoff) = cutoff else { return Ok(0) };
+        // Advancing coverage and deleting are one transaction: neither can
+        // commit without the other, including when a trigger aborts deletion.
+        let transaction = self.conn.unchecked_transaction()?;
+        let deleted = transaction.execute(
             "DELETE FROM vectors WHERE rowid IN (\
                  SELECT rowid FROM vectors \
                  WHERE valid_to IS NOT NULL \
@@ -41,6 +52,13 @@ impl Store {
                  LIMIT ?3)",
             params![now, f64::from(retention_days), limit],
         )?;
+        transaction.execute(
+            "INSERT INTO vector_retention_state(id, retained_from_jd) VALUES (1, ?1) \
+             ON CONFLICT(id) DO UPDATE SET retained_from_jd = \
+             max(vector_retention_state.retained_from_jd, excluded.retained_from_jd)",
+            params![cutoff],
+        )?;
+        transaction.commit()?;
         Ok(deleted)
     }
 }

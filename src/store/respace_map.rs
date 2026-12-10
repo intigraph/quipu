@@ -68,9 +68,30 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("fluent_origin_receipts", "e", TermIdKind::Id),
     ("fluent_origin_receipts", "tx", TermIdKind::None),
     ("fluent_origin_receipts", "proof", TermIdKind::None),
+    // Gateway identifiers, counters and JSON are not interned term IDs.
+    // Respacing clears this receiver-local authority instead of remapping it.
+    ("attest_gateway_grants", "id", TermIdKind::None),
+    ("attest_gateway_grants", "revision", TermIdKind::None),
+    ("attest_gateway_grants", "principal", TermIdKind::None),
+    ("attest_gateway_grants", "credential_id", TermIdKind::None),
+    ("attest_gateway_grants", "proposal_sha256", TermIdKind::None),
+    ("attest_gateway_grants", "valid_from", TermIdKind::None),
+    ("attest_gateway_grants", "valid_until", TermIdKind::None),
+    ("attest_gateway_grants", "revoked", TermIdKind::None),
+    ("attest_gateway_grants", "payload", TermIdKind::None),
+    ("attest_gateway_uses", "grant_id", TermIdKind::None),
+    ("attest_gateway_uses", "revision", TermIdKind::None),
+    ("attest_gateway_uses", "nonce", TermIdKind::None),
+    ("attest_gateway_uses", "consumed", TermIdKind::None),
     ("writer_grants", "id", TermIdKind::None),
     ("writer_grants", "revision", TermIdKind::None),
     ("writer_grants", "payload", TermIdKind::None),
+    ("writer_grant_initializations", "id", TermIdKind::None),
+    (
+        "writer_grant_initializations",
+        "route_binding",
+        TermIdKind::None,
+    ),
     // Master-local changeset authority and receipts contain text/JSON and tx
     // identifiers, never interned term IDs. Owned copies clear these rows.
     ("client_changeset_grants", "id", TermIdKind::None),
@@ -428,4 +449,11 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("vectors", "embedding", TermIdKind::None),
     ("vectors", "valid_from", TermIdKind::None),
     ("vectors", "valid_to", TermIdKind::None),
+    // Singleton key and Julian-day coverage boundary, neither a term ID.
+    ("vector_retention_state", "id", TermIdKind::None),
+    (
+        "vector_retention_state",
+        "retained_from_jd",
+        TermIdKind::None,
+    ),
 ];

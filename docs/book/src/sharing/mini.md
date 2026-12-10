@@ -1,0 +1,257 @@
+# Mini transaction declarations
+
+## Discover and recover registrations
+
+`quipu mini list --owner local` discovers registrations without a local mini
+filename or journal. The protected owner map still selects the home owner.
+The `listing` object uses `quipu-mini-list/v1` and binds `owner` (store lineage)
+and `log_epoch`. It includes every registration, including retired ones, ordered
+by name. Each row contains `entry` (name, mini file identity, base cut and graph
+declaration), `state`, and the last verified merge `last_receipt`.
+
+States are `registered`, `materialized`, `merge-held`, `merged`, and `retired`.
+These are recorded lifecycle milestones, rather than a probe of the local file.
+Older homes without materialization receipts report `unknown` for an unmerged
+registration and `lifecycle_complete: false`; they never infer materialization
+from a missing file. `complete`, `truncated`, and `total` describe registry
+coverage in one SQLite snapshot. This version reads all rows without a limit;
+any read or verification failure fails the listing rather than returning a
+partial success. A different owner lineage or epoch refuses.
+
+```sh
+quipu mini list --owner local
+quipu mini recover --owner local --name working --lease-seconds 300
+quipu mini hold --owner local --name working --lease-token TOKEN
+```
+
+`recover` takes an exclusive, durable lease for 1–3600 seconds (default 300).
+Expiry uses the home process clock, never a timestamp supplied by the caller.
+Keep the returned opaque token private. While a lease is live, every merge,
+including a retry by the original owner, refuses with `recovery-fenced` (CLI
+exit 44). A second recoverer also refuses, including the same principal.
+Acquisition and merge admission serialize under the SQLite registry writer.
+Expiry permits another acquisition or an ordinary merge without cleanup.
+
+`hold` records a durable recovery hold receipt and releases the lease while
+retaining the registration and file. It requires the current unexpired token;
+an expired token cannot release a successor's lease. Successful retirement also
+releases the lease in the home retirement transaction. To preserve a mini for
+later inspection, finish with `hold`; to abandon it, use the existing `retire
+--reason abandoned` flow. A lease does not grant extra graph write authority.
+
+The server exposes `POST /mini/list` with JSON `{ "owner": "STORE_ID",
+"log_epoch": "EPOCH" }`, and `POST /mini/recover` with those fields plus
+`name` and optional `seconds`. `POST /mini/hold` adds `name` and `token` to
+the scope fields. All three require an authenticated principal authorized by
+the existing server credential policy for the served physical owner. An
+anonymous open-write configuration is insufficient. The owner fields are
+identity checks, never filesystem paths or authority claims; these endpoints
+cannot select another file or routed owner. CLI access uses the protected
+local owner configuration and the existing native ownership admission.
+
+Native callers use `mini_fork::recovery::{list, acquire, hold}` after admitting
+their owner authority. Routed callers use `GraphSetOwner`'s dedicated recovery
+methods. A principal string is audit data and does not authenticate a caller.
+
+`quipu mini register` and `quipu mini materialize` create a private mini with
+write-time declaration bindings. Each local transaction binds its canonical
+declaration map, including the distinction between an absent declaration row
+and an empty map. The binding commits or rolls back with the local write.
+
+## Select members and bound the base
+
+Both `register` and `materialize` require an explicit graph set: repeat
+`--writable IRI` for writable members and `--reference IRI` for read-only,
+read-through members. A mini copies its writable members only; a reference
+member is recorded and read at home (see
+[Read-through reference members](#read-through-reference-members)).
+Unselected graphs stay at home. A routed owner still
+requires its complete catalog graph set; the legacy owner allows an exact
+subset of its registered graphs.
+
+```sh
+quipu mini register --owner local --name working \
+  --writable urn:example:primary --writable urn:example:provenance \
+  --base-row-budget 12000000 --timestamp 2026-01-01T00:00:00Z
+```
+
+`--base-row-budget N` overrides the selected owner's `base_row_budget` key in
+the protected JSON file named by `QUIPU_MINI_OWNERS`. For example, set
+`owners.local.base_row_budget` to `12000000`. Omission preserves the default
+**10,000 rows per member**. The budget is an inclusive, finite row count;
+zero admits only empty members and never disables the bound. A member above
+the budget refuses with `base row budget exceeded`.
+
+The count is **rows active at the cut**: `op = 1`, `tx <= cut`, and a valid
+interval still open at the cut (`valid_to IS NULL OR retracted_tx > cut`).
+This is the row set the mini copies, and the same set the merge planner reads
+as a member's home base. Retracted history, and intervals closed at or before
+the cut, are neither counted nor copied. Measure with the same transaction cut
+and predicate before choosing a budget, for example 1.5 times the measured
+active rows, rounded up.
+
+The budget applies separately to every writable member, rather than to their
+sum. Reference members are never copied, so no budget applies to them. Registration records the chosen budget in the home entry
+and mini identity; materialization, base verification and later merge digests
+reuse it. Older entries without this field retain the 10,000 default. The
+standalone local-sync ROOT journal retains its separate default bound.
+
+## Declaration verification
+
+`quipu mini merge` verifies the complete declaration set before planning or
+writing at home. Verification and carriage use the same SQLite read snapshot.
+Successful merges keep the home applier's identity and carry the mini's original
+declarations in the receipt.
+
+Merge exits with code **43** and a typed JSON error when verification refuses:
+
+| Error code | Meaning | Recovery |
+| --- | --- | --- |
+| `declaration-binding-mismatch` | Declarations differ from the recorded bindings, are malformed, or contain an extra row. | Preserve the mini for inspection and create a fresh fork. |
+| `declaration-binding-missing` | A binding is absent, or the mini uses an older or unsupported binding format. | Create a fresh fork from home. |
+
+A declaration refusal writes no home transaction or receipt. Old minis are
+refused by default; opening them with a newer writer does not backfill historical
+bindings. Preserve their proposed changes and reapply them through the ordinary
+write path of a fresh mini before merging.
+
+Bindings use SHA-256 over versioned canonical JSON in the existing transaction
+records; the mini identity record names the binding version. They detect changes
+to stored declarations relative to those records. They do not authenticate a
+writer or protect against replacement of both declarations and bindings by
+someone with unrestricted write access to the entire database. Continue to
+protect mini files and use the normal home admission gates.
+
+## Carried-shape integrity
+
+`quipu mini plan` and `quipu mini merge` compare the mini's current active
+shapes with the revision pinned at materialization. Edited, added or removed
+shapes refuse with `shape-pin-drift` before a home transaction or receipt is
+written. The check reads the live registry in the same snapshot as planning;
+shape rows beyond the latest data transaction cannot hide from admission.
+Preserve a changed mini for inspection and create a fresh fork from home.
+
+Run both process-level integrity controls with:
+
+```sh
+just test --locked --no-default-features --features shacl --test cli_mini merge_refuses_changed
+```
+
+## Private main-store HTTP conformance
+
+The process-level conformance test materializes two disposable minis through
+`quipu mini materialize` and serves each as a server's main database with
+`read_auth = "bearer"` and distinct synthetic bearers. It checks `/knot`,
+`/knot/status`, `/validate`, transaction-pinned `/query`, and `/watermark`;
+anonymous requests and the other store's bearer receive 401, while `/health`
+and `/version` remain public.
+
+A retained `X-Quipu-Write-Id` is a no-replay fence: a repeated write returns
+400 without advancing the watermark. Recover a lost answer using
+[`/knot/status`](../reference/rest-api.md#completion-evidence-after-a-lost-response) with the original
+request and write ID. The test also verifies that a pinned read stays unchanged
+after a later write while the current read and watermark advance.
+
+Run the focused test with:
+
+```sh
+just test --locked --test cli_mini --no-default-features --features shacl,onnx,server materialized_mini_main_supports_private_orchestrator_surface
+```
+
+## Diagnose an unproved materialization rollback
+
+If `register` or `materialize` fails after the home reserves the mini's term
+space, the CLI exits **75** with code `cleanup-unknown` and `writes: UNKNOWN`.
+The home could not prove that the rollback completed. The JSON `error` object
+then carries the underlying failure as `cause`:
+
+```json
+{"code": "cleanup-unknown", "writes": "UNKNOWN",
+ "cause": {"stage": "fill", "kind": "sqlite:DiskFull",
+           "message": "sqlite error: database or disk is full"}}
+```
+
+- `stage` is the materialization step that failed: `open`, `record`, `fill`,
+  or `complete`.
+- `kind` is a stable error class. A native mini refusal reads as
+  `mini-quipu-refusal:<code>`. A SQLite failure reads as `sqlite:<result code>`.
+- `message` is the underlying diagnostic, with absolute paths replaced by
+  `<path>`, capped at 512 bytes.
+
+Fix the cause, run `quipu mini list` to confirm whether a registration
+remains, then retry under the same name.
+
+## History stays at home
+
+A mini holds the active state of each member at its cut, plus its own local
+edits. It never copies history, so it cannot answer what was true before the
+cut, or a valid-time question about any instant. Native callers read a member
+through `MiniQuipu::member_rows_as_of(graph, as_of, home)`:
+
+- A current-state read, or a transaction position at or after the cut, is
+  answered locally (`Answered::Local`).
+- A history read with a home store supplied is answered at home as of the
+  mini's cut (`Answered::Home`), so it never mixes in home changes the mini
+  has not seen. A store of another lineage refuses with `wrong-owner`.
+- A history read without a home refuses with `history-at-home`. The message
+  names the home route: home lineage, epoch and cut transaction.
+  `MiniQuipu::home_route()` returns the same route as data.
+
+A local position before the cut has no home meaning. It refuses with
+`history-at-home` through `MiniQuipu::at` and `member_rows_as_of`, even with a
+home supplied; ask home with a home position. `MiniQuipu::admit_read` applies
+the same check to any `AsOf` before a caller reads the store directly. The CLI
+reports `history-at-home` with exit code 64.
+
+## Read-through reference members
+
+A reference member is recorded in the mini's catalog, with its home owner,
+and holds none of its rows on the mini. Use it for graphs the agent reads but
+never writes, such as a board's provenance and archive.
+
+- `member_rows_as_of(reference, as_of, Some(home))` answers at home as of the
+  mini's cut (`Answered::Home`), for a current read too. Home changes after
+  the cut are not included.
+- Without a home, the read refuses with `read-through-at-home`, naming the
+  member and the home route. It is never answered empty. The CLI reports it
+  with exit code 64.
+- A local write to a reference member refuses with
+  `X6 read-only-reference-member`, through `transact`, `transact_graphs` and
+  the store's ordinary write path.
+
+Queries over the writable members, such as readiness and dependency queries
+over a board's primary graph, are answered locally.
+
+## What a fork costs
+
+`register` and `materialize` copy only the rows of each member that are
+active at the cut. They find those rows through the current-fact index and
+read them in table order; they never walk a member's history. The new file
+then holds those rows plus the store's secondary indexes, built once after the
+copy. Every copied row is current, so the partial index `idx_current_gea`
+would duplicate `idx_geav`; a mini leaves it out, and does not rebuild it when
+opened. Every other index stays. Fork time therefore scales with:
+
+- The active rows of the members. Each is read on the home, rendered into the
+  base journal, copied, and read back once to prove the copy hashes to the
+  recorded base digest.
+- The size of the new file. Each fact's value is repeated in several indexes,
+  so a mini of a few million rows can be several gigabytes, and writing it is
+  the largest single cost.
+
+On one measured home (a 57.6 GB file, 40.8 million fact rows) a fork of a
+four-graph board with 4.87 million active rows, out of 10.3 million history
+rows in those graphs, wrote a 6.3 GB mini. Three runs on a shared SATA SSD
+took 290, 416 and 477 seconds. In the fastest run the stages were: home read
+and base journals 73 s, registration 8 s, copy 46 s, index build 52 s, commit
+79 s, copy verification 20 s and completion 10 s. The index build and commit
+grew to 170–181 s and 68–123 s when the disk was busy. A fork of large members
+is I/O-bound. Fork from a quiet home disk, and keep fork-heavy workflows on
+smaller graph sets.
+
+`examples/mini_fork_cost.rs` repeats this measurement on a disposable copy of
+a home.
+
+The same claim can be visible in two members, for example an item that is
+still in a project graph and in its archive. A materialization carries it in
+both members.

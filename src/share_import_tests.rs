@@ -72,6 +72,7 @@ mod tests {
                     [receiver_policy],
                 )
                 .unwrap();
+            receiver.search_config_mut().parallel = false;
             import_share(&mut receiver, &incoming, TS, None).unwrap();
             assert!(
                 receiver
@@ -278,6 +279,66 @@ mod tests {
         );
     }
 
+    /// Import `ntriples` from a seeded source into a seeded receiver.
+    fn import_typed(ntriples: &str) -> ShareImportResult {
+        let mut source = Store::open_in_memory().unwrap();
+        crate::share_scrub::seed_test_catalogue(&mut source);
+        crate::rdf::ingest_rdf(
+            &mut source,
+            ntriples.as_bytes(),
+            RdfFormat::NTriples,
+            None,
+            TS,
+            None,
+            Some("test"),
+        )
+        .unwrap();
+        let (_dir, request) = request(&source);
+        let mut target = Store::open_in_memory().unwrap();
+        crate::share_scrub::seed_test_catalogue(&mut target);
+        import_share(&mut target, &request, TS, None).unwrap()
+    }
+
+    const RDF_TYPE_NT: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+
+    #[test]
+    fn shacl_meta_class_types_in_a_pack_are_sanctioned() {
+        let result = import_typed(&format!(
+            "<https://example.org/shapes/Verdict> {RDF_TYPE_NT} <http://www.w3.org/ns/shacl#NodeShape> .\n\
+             <https://example.org/shapes/verdict-kind> {RDF_TYPE_NT} <http://www.w3.org/ns/shacl#PropertyShape> .\n"
+        ));
+        assert!(
+            result.validation.off_vocabulary.is_empty(),
+            "{:?}",
+            result.validation.off_vocabulary
+        );
+        assert!(
+            !result
+                .promotion
+                .blockers
+                .contains(&"off_vocabulary".to_string())
+        );
+        assert_eq!(result.triples.quarantined, 0);
+    }
+
+    #[test]
+    fn unknown_class_still_quarantines_beside_shacl_meta_classes() {
+        let result = import_typed(&format!(
+            "<https://example.org/shapes/Verdict> {RDF_TYPE_NT} <http://www.w3.org/ns/shacl#NodeShape> .\n\
+             <https://example.org/thing> {RDF_TYPE_NT} <https://example.org/TotallyMadeUpKind> .\n\
+             <https://example.org/fake> {RDF_TYPE_NT} <http://www.w3.org/ns/shacl#MadeUpShape> .\n"
+        ));
+        assert_eq!(result.outcome, "quarantined");
+        assert_eq!(
+            result.validation.off_vocabulary,
+            vec![
+                "http://www.w3.org/ns/shacl#MadeUpShape".to_string(),
+                "https://example.org/TotallyMadeUpKind".to_string(),
+            ]
+        );
+        assert_eq!(result.promotion.blockers, vec!["off_vocabulary"]);
+    }
+
     /// A store that both carries the block-tier rule and violates it.
     fn leaky_store() -> Store {
         let mut store = Store::open_in_memory().unwrap();
@@ -458,7 +519,10 @@ aegis:private-host-rule a aegis:InternalIdentifierPattern ;
 
         let error = import_share(&mut store, &request, TS, None).unwrap_err();
         assert!(error.to_string().contains("refuse_internal"), "{error}");
-        assert!(error.to_string().contains("destination=internal"), "{error}");
+        assert!(
+            error.to_string().contains("destination=internal"),
+            "{error}"
+        );
         assert!(
             store.lookup(&request.manifest.share_id).unwrap().is_none(),
             "a refused import staged a graph"
@@ -485,7 +549,10 @@ aegis:private-host-rule a aegis:InternalIdentifierPattern ;
         let mut store = leaky_store();
         let result = import_share(&mut store, &request, TS, None).unwrap();
         assert_eq!(result.share_id, request.manifest.share_id);
-        assert_eq!(result.destination, Some(crate::share::ShareDestination::Internal));
+        assert_eq!(
+            result.destination,
+            Some(crate::share::ShareDestination::Internal)
+        );
     }
 
     /// An UNSTAMPED share imports and records no stamp, even when it carries

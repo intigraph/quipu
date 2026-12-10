@@ -5,7 +5,7 @@
 //! ordering, and the read-only accessors over what was mounted at open.
 
 use ring::rand::{SecureRandom, SystemRandom};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
 use super::{PoststateProfile, Store, TermCache, alias, attach, local_term_space, read_model};
 use crate::config::{
@@ -150,9 +150,9 @@ impl Store {
     /// caller could see — the same class of defect as a fact that is present and
     /// unretrievable.
     ///
-    /// Write-path policy (`resolution`, `shacl`, `governance`, `signing`) is
-    /// deliberately NOT copied: a read-only connection never reaches those
-    /// gates, and copying them would imply a reader could write.
+    /// Governance and signing authority are not copied. Resolution and SHACL
+    /// settings describe read-side episode preparation; they grant no writer
+    /// capability, and the committing writer rechecks their freshness.
     ///
     /// Not copied either, and the reason is a real constraint rather than a
     /// preference: the vector backends (`vector_delegate`,
@@ -164,6 +164,7 @@ impl Store {
         self.namespace_settings
             .clone_from(&other.namespace_settings);
         self.search_config.clone_from(&other.search_config);
+        self.graph_stores.clone_from(&other.graph_stores);
         self.labels_config.clone_from(&other.labels_config);
         self.owl_config.clone_from(&other.owl_config);
         self.embedding_config.clone_from(&other.embedding_config);
@@ -171,6 +172,7 @@ impl Store {
         // them (aegis-xi0), and serves `/resolve`; both must use the served
         // `[quipu.resolution]` policy, not the defaults.
         self.resolution_config.clone_from(&other.resolution_config);
+        self.shacl_config.clone_from(&other.shacl_config);
         // Readers answer projection aggregates (aegis-tg5 F2) and must know the
         // same declarations the writer installed.
         self.projection_defs.clone_from(&other.projection_defs);
@@ -233,6 +235,20 @@ impl Store {
         Self::init_with_attachments(conn, &[])
     }
 
+    pub(crate) fn init_fresh_in_space(conn: Connection, space: i64) -> Result<Self> {
+        super::term_space::validate(space)?;
+        super::ownership_startup::require_unenrolled(&conn)?;
+        if conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })? != 0
+        {
+            return Err(Error::Store(
+                "term space selection requires an empty new store".into(),
+            ));
+        }
+        Self::init_after_admission_checks(conn, &[], Some(space))
+    }
+
     pub(super) fn init_with_attachments(
         conn: Connection,
         attachments: &[attach::Attachment],
@@ -242,7 +258,7 @@ impl Store {
         super::ownership_startup::require_unenrolled(&conn)?;
         let inspected = Self::with_connection(conn);
         inspected.ownership_state()?;
-        Self::init_after_admission_checks(inspected.conn, attachments)
+        Self::init_after_admission_checks(inspected.conn, attachments, None)
     }
 
     /// S1 enrolled writable open (docs/design/ownership-startup-boundary.md,
@@ -260,7 +276,7 @@ impl Store {
         let admission = super::ownership_admission::admit(std::path::Path::new(path), config)?;
         let conn = Connection::open(admission.database_path())?;
         admission.same_file_as_admitted()?;
-        let store = Self::init_after_admission_checks(conn, &[])?;
+        let store = Self::init_after_admission_checks(conn, &[], None)?;
         let fence = store.ownership_fence.clone().ok_or_else(|| {
             crate::error::Error::PolicyDenied(
                 "store handoff: enrolled startup needs a native commit fence".into(),
@@ -276,12 +292,13 @@ impl Store {
     fn init_after_admission_checks(
         conn: Connection,
         attachments: &[attach::Attachment],
+        space: Option<i64>,
     ) -> Result<Self> {
-        // Every writable route (ordinary and S1 enrolled) takes the shared
-        // native writer lease here, before migrations or any other
-        // initializing write, so a graph Owner's exclusive upgrade excludes
-        // enrolled handles too.
-        #[cfg(unix)]
+        // Every writable route takes native admission before migrations or
+        // any other initializing write: shared on Unix so a graph Owner's
+        // exclusive upgrade excludes enrolled handles too; exclusive on
+        // Windows, where only one writable handle is admitted per database.
+        #[cfg(any(unix, windows))]
         let writer_lease = super::writer_lease::Lease::claim(&conn)?;
         crate::lexical::register(&conn)?;
         // Per-row SPARQL scans reuse cached statements, one per text and
@@ -339,6 +356,12 @@ impl Store {
         // BEFORE `migrate_graph_labels`, which interns the meta-graph IRI: that
         // intern must know the store's space, or on a non-zero-space store it
         // allocates the reserved graph OUTSIDE the space that owns it.
+        if let Some(space) = space {
+            conn.execute(
+                "INSERT INTO term_spaces (space, db, local) VALUES (?1, 'main', 1)",
+                [space],
+            )?;
+        }
         Self::migrate_term_spaces(&conn)?;
         Self::migrate_graph_labels(&conn)?;
         Self::migrate_datasets(&conn)?;
@@ -392,7 +415,7 @@ impl Store {
         alias::build_term_alias(&conn, attachments)?;
 
         let mut store = Self::with_connection(conn);
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             store.writer_lease = writer_lease;
         }
@@ -537,58 +560,6 @@ impl Store {
             .collect()
     }
 
-    /// Refuse a write aimed at a graph that lives in an attached database.
-    ///
-    /// **This is the only mechanism covering this case** — it reads like a
-    /// third redundant layer and is not. `mode=ro` stops a write to the
-    /// attached FILE, and unqualified table names route writes to `main`; but
-    /// routing to `main` is precisely what makes this defect. Measured with
-    /// this check removed: the write succeeds, one row lands in `main.facts`
-    /// carrying the attached graph's id, the attached file is untouched, and
-    /// every composed query then reads a local fact as though the layer had
-    /// supplied it. Nothing errors anywhere.
-    ///
-    /// # Errors
-    /// [`Error::Store`] naming the graph and the attachment that owns it.
-    pub fn assert_graph_is_writable(&self, graph: i64) -> Result<()> {
-        if graph == crate::schema::ROOT_GRAPH {
-            return Ok(());
-        }
-        // Frozen first (deep freeze): a frozen graph's rows have been
-        // relocated into a read-only pack, and a local write tagged with its
-        // id would sit BESIDE the archive — read as if the archive supplied
-        // it, exactly the failure the attached-source check below stops.
-        // Checked unconditionally (not gated on attachments) so the refusal
-        // holds even mid-freeze or with the pack temporarily absent.
-        let row: Option<(Option<String>, Option<String>)> = self
-            .conn
-            .query_row(
-                "SELECT lifecycle, source FROM main.graphs WHERE g = ?1",
-                params![graph],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((lifecycle, source)) = row else {
-            return Ok(());
-        };
-        if lifecycle.as_deref() == Some("frozen") {
-            let iri = self.graph_display_name(graph);
-            return Err(Error::Store(format!(
-                "refusing to write to graph '{iri}': it is FROZEN — its rows \
-                 live in a read-only archive pack. Thaw it first: \
-                 `quipu graph thaw {iri}`."
-            )));
-        }
-        if let Some(alias) = source {
-            return Err(Error::Store(format!(
-                "refusing to write to graph {graph}: it belongs to the attached \
-                 database {alias:?}, which is mounted read-only and is another \
-                 owner's artifact. Write to a local graph instead."
-            )));
-        }
-        Ok(())
-    }
-
     /// Wrap an already-opened connection in a default-configured `Store`,
     /// running no DDL. Split out of `init` so `open_read_only` can share the
     /// struct construction without sharing the schema setup — the two must not
@@ -606,7 +577,7 @@ impl Store {
         Self {
             conn,
             ownership_fence: None,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             writer_lease: None,
             signing: None,
             embedding_provider: None,
@@ -614,6 +585,10 @@ impl Store {
             resolution_config: ResolutionConfig::default(),
             resolution_cache: Default::default(),
             search_config: SearchConfig::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            attest_gateway_max_lifetime_secs: crate::attest_gateway::DEFAULT_MAX_LIFETIME_SECS,
+            #[cfg(not(target_arch = "wasm32"))]
+            search_readers: Default::default(),
             created_fact_schema: false,
             labels_config: crate::config::LabelsConfig::default(),
             import_policy_config: crate::config::ImportPolicyConfig::default(),
@@ -627,6 +602,7 @@ impl Store {
             #[cfg(feature = "owl")]
             owl_cache_source: None,
             current_g_index: std::cell::Cell::new(None),
+            prefix_cache: std::cell::RefCell::new(None),
             owl_config: OwlConfig::default(),
             #[cfg(feature = "owl")]
             owl_cache: None,
@@ -665,7 +641,9 @@ impl Store {
                 read_model::DEFAULT_READ_MODEL_MAX_TRIPLES,
             ),
             affordability_counts: std::cell::RefCell::new(std::collections::HashMap::new()),
+            query_fact_counts: std::cell::RefCell::new(None),
             attached_graphs: Vec::new(),
+            graph_stores: Vec::new(),
             composition_suspended: std::cell::Cell::new(false),
             #[cfg(feature = "reactive-reasoner")]
             observers: Vec::new(),

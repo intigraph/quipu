@@ -117,8 +117,10 @@ pub(super) fn bearer_policy(
                 auth_policy.with_named(registry)
             }
             Err(_)
-                if config.scoped_reads.is_some()
-                    || config.scoped_writer_credentials_file.is_some() =>
+                if config.read_auth == quipu::http_auth::ReadAuth::Bearer
+                    || config.scoped_reads.is_some()
+                    || config.scoped_writer_credentials_file.is_some()
+                    || config.attest_gateway_credentials_file.is_some() =>
             {
                 eprintln!("error: scoped credential authority unavailable; refusing startup");
                 std::process::exit(2);
@@ -135,16 +137,28 @@ pub(super) fn bearer_policy(
             }
         },
     };
+    let auth_policy = auth_policy.with_read_auth(config).unwrap_or_else(|reason| {
+        eprintln!("error: {reason}; refusing startup");
+        std::process::exit(2);
+    });
     let auth_policy = replication_policy(config, auth_policy).unwrap_or_else(|reason| {
         eprintln!("error: {reason}; refusing startup");
         std::process::exit(2);
     });
-    scoped_writer_policy(config, auth_policy).unwrap_or_else(|reason| {
+    let auth_policy = scoped_writer_policy(config, auth_policy).unwrap_or_else(|reason| {
+        eprintln!("error: {reason}; refusing startup");
+        std::process::exit(2);
+    });
+    attest_gateway_auth::policy(config, auth_policy).unwrap_or_else(|reason| {
         eprintln!("error: {reason}; refusing startup");
         std::process::exit(2);
     })
 }
 
+mod attest_gateway_auth;
+#[cfg(test)]
+#[path = "attest_gateway_http_tests.rs"]
+mod attest_gateway_http_tests;
 #[path = "scoped_writer_auth.rs"]
 mod scoped_writer_auth;
 use scoped_writer_auth::scoped_writer_policy;
@@ -172,7 +186,9 @@ fn replication_policy(
     }
 }
 
-fn load_registry(path: &str) -> Result<quipu::crew_credentials::CredentialRegistry, &'static str> {
+pub(crate) fn load_registry(
+    path: &str,
+) -> Result<quipu::crew_credentials::CredentialRegistry, &'static str> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(|_| "cannot open registry file")?;
     let mut bytes = Vec::new();
@@ -189,6 +205,9 @@ pub(super) async fn run_authorized(
     authorization: quipu::http_auth::Authorization,
     header: Option<&str>,
 ) -> axum::response::Response {
+    if let Some(principal) = policy.attest_gateway_principal(header) {
+        return attest_gateway_auth::run(req, next, principal).await;
+    }
     if let Some(principal) = policy.scoped_writer_principal(header) {
         return scoped_writer_auth::run_scoped(req, next, principal).await;
     }

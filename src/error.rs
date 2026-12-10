@@ -1,8 +1,52 @@
 use thiserror::Error;
 
+pub mod capture_contention;
+
 /// All errors produced by Quipu.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// Retained legacy state changed after the forward fence was sealed.
+    #[error("graph-set fence breach for {graph}: retained state differs from the sealed digest")]
+    GraphSetFenceBreach { graph: String },
+    /// A complete-set declaration or retained-state seal failed admission.
+    #[cfg(all(unix, feature = "ownership-witness-s3", not(target_arch = "wasm32")))]
+    #[error("graph-set admission {reason:?}")]
+    GraphSetAdmission {
+        reason: crate::store::set_lifecycle::AdmissionRefusal,
+    },
+    /// Set retirement failed before any witness transition.
+    #[error("graph-set retirement {reason}: {detail}")]
+    GraphSetRetirement {
+        reason: GraphSetRetireReason,
+        detail: String,
+    },
+    /// A graph's migration invalidated the requested change interval.
+    #[error("member_migration_boundary: graph {} requires restart at {}", boundary.graph, boundary.restart_tx)]
+    MemberMigrationBoundary {
+        boundary: crate::store::member_boundary::MemberMigrationBoundary,
+        all_graphs: bool,
+    },
+    /// A native mini lifecycle refusal, retaining its typed reason for adapters.
+    #[cfg(unix)]
+    #[error("{message}")]
+    MiniQuipuRefused {
+        /// The native reason, without diagnostic string parsing.
+        reason: crate::mini_quipu_refusal::Refusal,
+        /// Existing diagnostic, retained for human readers.
+        message: String,
+    },
+    /// A mini materialization failed after its term space was reserved and
+    /// its rollback is unproved; `cause` is the error that started it.
+    #[cfg(unix)]
+    #[error("{message}")]
+    MiniQuipuRollbackUnknown {
+        /// Materialization step that failed.
+        stage: &'static str,
+        /// The wrapped underlying error.
+        cause: Box<Error>,
+        /// Diagnostic including the cause and the rollback evidence.
+        message: String,
+    },
     #[error("conditional write revision conflict")]
     ConditionalWriteConflict,
     #[error("sqlite error: {0}")]
@@ -76,6 +120,19 @@ pub enum Error {
 
     #[error("serialization error: {0}")]
     Serialization(String),
+}
+
+/// Machine-readable retirement refusals; member failures retain the exact IRI.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum GraphSetRetireReason {
+    #[error("missing set evidence")]
+    MissingEvidence,
+    #[error("invalid preparation journal")]
+    Journal,
+    #[error("catalog or membership drift")]
+    Catalog,
+    #[error("unproven member {graph}")]
+    UnprovenMember { graph: String },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

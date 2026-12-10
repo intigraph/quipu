@@ -146,6 +146,9 @@
   "/graph-canvas.js": [
     "get"
   ],
+  "/graph-sets/query": [
+    "post"
+  ],
   "/graph/create": [
     "post"
   ],
@@ -195,6 +198,15 @@
     "post"
   ],
   "/knot/status": [
+    "post"
+  ],
+  "/mini/list": [
+    "post"
+  ],
+  "/mini/recover": [
+    "post"
+  ],
+  "/mini/hold": [
     "post"
   ],
   "/mapping/apply": [
@@ -379,6 +391,12 @@
     "post"
   ],
   "/update": [
+    "post"
+  ],
+  "/update/seal": [
+    "post"
+  ],
+  "/update/status": [
     "post"
   ],
   "/validate": [

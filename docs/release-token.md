@@ -51,6 +51,15 @@ was measured ineffective for that different problem: release-plz used the
 published crate as its baseline, not tag existence. The inline changelog
 corrector and both verification paths remain necessary.
 
+The corrector takes the pending version explicitly from `Cargo.toml`. It renders
+that version's commits since the previous release tag, then restores the previous
+release's historical changelog tail from that tag. This recovers notes accidentally
+appended to a released section without changing published wording: the new commits
+belong in the pending section. Tags predating a tracked changelog keep the existing
+history and remain subject to the duplicate checker. A missing release heading in
+either snapshot refuses the correction. Run `just changelog-verify-test` to exercise
+the frozen-history and pending-section regression controls.
+
 A GitHub PAT cannot configure crates.io Trusted Publishing. Registry delivery
 still requires the crate owner's publisher configuration for the existing
 workflow and a successful publish verified at the registry. The GitHub

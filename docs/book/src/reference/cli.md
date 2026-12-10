@@ -1133,6 +1133,19 @@ and quarantines facts that fail local vocabulary or SHACL checks. The second is
 the separate, explicit ROOT-admission step and only accepts eligible staged
 shares. Both print the same JSON fields as the REST endpoints.
 
+### `quipu mini`
+
+The owner-bound mini lifecycle adapter provides `register`, `materialize`,
+`status`, `merge`, `receipt` and `retire`. Each command requires an opaque
+`--owner KEY` and `--name NAME` and prints one versioned JSON object. It accepts
+no database path, endpoint, bearer or actor override. `plan` and decision files
+refuse without opening a store. See the
+[CLI contract](https://github.com/intigraph/quipu/blob/main/docs/design/mini-quipu-cli.md) for argv, wire objects,
+owner configuration, refusal codes and reconciliation.
+
+For registration graph selection, configurable row bounds and the exact
+transaction-visible counting basis, see [mini bases](../sharing/mini.md#select-members-and-bound-the-base).
+
 ### `quipu fork`
 
 Persistent named forks (quipu-gp5): fork ROOT as of any transaction into an
@@ -1318,6 +1331,8 @@ values are consumed literally: an actor named `--db` does not select a store.
 ```bash
 quipu signer enroll --credential-id B64URL --cose-key B64URL --scheme webauthn-eddsa --origin https://signer.example.org --rp-id signer.example.org --actor operator@example.org --graph https://example.org/answers --expires-at EPOCH --db store.db
 quipu signer status --db store.db
+quipu signer gateway-grant packet.json --db store.db
+quipu signer gateway-status grant-id --db store.db
 quipu signer revoke B64URL --db store.db
 quipu signer enable --db store.db
 quipu signer disable --db store.db
@@ -1333,6 +1348,21 @@ of enrollment and the store switch. The HTTP transport also requires its own
 `attest_http` switch. No command enrolls through HTTP or activates a browser;
 store-file access remains the operator authority. Existing domain-specific
 registries are retained separately during migration.
+
+`gateway-grant` applies an operator packet containing a one-shot transport grant
+and a complete representative proposal, then reads the retained policy back. The
+packet must be a bounded regular Unix file owned by the invoker or root,
+without symbolic links, hard links or group/other write permission. Malformed
+packets refuse before opening a store. Active grants require an enrolled
+signer and exact graph-instance observations. Their lifetime is at most
+15 minutes by default, configurable with `attest_gateway_max_lifetime_secs` in `[quipu.server]`
+up to seven days. Pattern grants also cannot
+outlive their request manifest. A higher revoked revision withdraws the grant live, including after
+expiry. The command grants no ordinary graph write authority and changes
+neither signer enrollment nor the signing switch. See the
+[attestation gateway contract](rest-api.md#dedicated-attestation-gateway-credentials).
+After an uncertain apply result, use `gateway-status` to inspect that exact
+retained grant before any retry. A status read never repeats the apply.
 
 ### Required recipient profile for project bundles
 

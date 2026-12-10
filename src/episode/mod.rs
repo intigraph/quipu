@@ -13,8 +13,6 @@ use serde::Deserialize;
 use crate::error::Error;
 use crate::error::Result;
 use crate::resolution::{self, Contention, EntityCandidate};
-#[cfg(feature = "shacl")]
-use crate::shacl;
 use crate::{namespace, store::Store};
 
 pub(crate) mod address;
@@ -29,15 +27,26 @@ use edge_predicate::resolve_edge_predicate;
 pub(crate) mod node_type;
 use node_type::validate_node_type;
 pub(crate) use node_type::{QUECHUA_TYPE_PREFIX, node_type_iri};
+#[cfg(all(test, feature = "shacl"))]
+mod github_batch_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod github_embedding_text_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod github_hot_repo_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod github_scaling_tests;
 #[cfg(test)]
 mod near_duplicate_tests;
+pub(crate) mod preparation;
 mod properties;
 #[cfg(feature = "shacl")]
 mod refusals;
+#[cfg(all(test, feature = "shacl"))]
+mod scaling_tests;
 mod validation;
 mod write;
-
-pub use commit::ingest_episode_resolved;
+pub(crate) use commit::ingest_episode_resolved_prepared;
+pub use commit::{ingest_episode, ingest_episode_outcome, ingest_episode_resolved};
 
 /// Wire capability required before a client sends explicit node/class addresses.
 pub const EXPLICIT_ADDRESS_CONTRACT: &str = "quipu.episode-addresses/v1";
@@ -235,34 +244,17 @@ pub struct Edge {
     pub confidence: Option<serde_json::Value>,
 }
 
-/// Ingest an episode into the store.
-///
-/// Converts nodes and edges to Turtle and writes via `ingest_rdf`.
-/// Returns `(tx_id, triple_count)`.
-///
-/// Prefer [`ingest_episode_outcome`] on any path that reports back to a caller:
-/// this signature cannot distinguish "wrote nothing because it was already
-/// there" from "wrote nothing", and that ambiguity is the whole point of the outcome field.
-pub fn ingest_episode(
+#[cfg_attr(not(feature = "shacl"), allow(clippy::needless_pass_by_value))]
+fn ingest_episode_outcome_prepared(
     store: &mut Store,
     episode: &Episode,
     timestamp: &str,
     base_ns: &str,
-) -> Result<(i64, usize)> {
-    let (tx, count, _) = ingest_episode_outcome(store, episode, timestamp, base_ns)?;
-    Ok((tx, count))
-}
-
-/// Ingest an episode, reporting WHAT IT DID as well as how much it wrote.
-///
-/// Returns `(tx_id, triple_count, outcome)`. See [`IngestOutcome`] for why the
-/// third element is not optional information.
-pub fn ingest_episode_outcome(
-    store: &mut Store,
-    episode: &Episode,
-    timestamp: &str,
-    base_ns: &str,
+    prepared: Option<preparation::PreparedAdmission>,
 ) -> Result<(i64, usize, IngestOutcome)> {
+    #[cfg(not(feature = "shacl"))]
+    let _ = prepared;
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ProvenanceAndGraph);
     crate::namespace::require_base_ns(base_ns)?;
     // One payload may mention a node name exactly once. Repeating it used to
     // look like the documented way to dual-type an entity, but each entry also
@@ -325,31 +317,9 @@ pub fn ingest_episode_outcome(
     // short-circuit, so a no-op re-ingest is still validated (e.g. if
     // validate_on_write was toggled on since the last ingest).
     #[cfg(feature = "shacl")]
-    {
-        // Shapes carried inline on the episode (existing behaviour).
-        if let Some(shapes) = &episode.shapes {
-            refusals::validate_or_refuse(store, episode, shapes, &turtle, timestamp)?;
-        }
-        // Persistently-loaded shapes, when write-validation is enabled (hq-c6s).
-        // Without this, stored shapes only gate the `knot` path and episode
-        // writes go unvalidated — undermining quipu's "start strict" thesis.
-        //
-        // Event P3 (event-based design §5/§7): shapes route by their
-        // `quipu:onViolation` annotation. DEFAULT REJECT — unannotated shapes
-        // gate the tx exactly as before (decided, design §9.3). A shape annotated
-        // `"emit"` observes instead: its violations become `shacl.violation`
-        // events appended INSIDE the write's savepoint, and the write commits.
-        if store.shacl_config().validate_on_write
-            && let Some(stored) = store.get_combined_shapes()?
-        {
-            let split = shacl::split_shapes_by_policy(&stored);
-            refusals::validate_or_refuse(store, episode, &split.reject, &turtle, timestamp)?;
-            if split.has_emit {
-                let feedback =
-                    crate::shacl_context::validate_with_store_context(store, &split.emit, &turtle)?;
-                crate::shacl_context::queue_emit_violations(store, &feedback);
-            }
-        }
+    match prepared {
+        Some(prepared) => prepared.apply(store, episode, &turtle, timestamp)?,
+        None => refusals::validate_episode(store, episode, &turtle, timestamp)?,
     }
 
     // The episode's own graph, as an IRI: its activity facts live there, so the
@@ -734,6 +704,10 @@ fn escape_turtle(s: &str) -> String {
 mod explicit_address_tests;
 #[cfg(test)]
 mod graph_idempotency_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod index_maintenance_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod reference_context_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

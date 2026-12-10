@@ -13,7 +13,8 @@
 //!
 //! The slot semantics are the share merge's, via
 //! [`crate::merge3::merge_slots`]: a slot only one side changed takes that
-//! side, and only a slot both sides changed differently can conflict, on an
+//! side, unless the fork's additions leave it over its bound (R4, aegis-mxd);
+//! otherwise only a slot both sides changed differently can conflict, on an
 //! `sh:maxCount` bound that targets its subject ([`crate::merge3::ShapeBounds`];
 //! emit-mode shapes do not gate). Only the term representation differs
 //! (dictionary ids and `term_key` bytes rather than RDF terms).
@@ -61,6 +62,8 @@ pub(super) struct ForkMerge {
     /// Bounded slots both sides changed incompatibly. Non-empty means the
     /// caller must write nothing.
     pub(super) conflicts: Vec<DecisionRecord>,
+    /// Conflicting or changed-convergent slots that can accept a decision.
+    pub(super) resolution_slots: BTreeSet<(i64, i64)>,
     /// Slots a partial mode held back (oracle §6). Always `0` in atomic
     /// mode, where any conflict writes nothing.
     pub(super) held: usize,
@@ -168,6 +171,15 @@ impl Store {
             out.sort();
             Ok(out)
         };
+        let mut resolution_slots: BTreeSet<_> = held.iter().map(|c| *c.slot).collect();
+        for key in b.keys().chain(o.keys()).chain(t.keys()) {
+            let bv = b.get(key).unwrap_or(&empty);
+            let ov = o.get(key).unwrap_or(&empty);
+            let tv = t.get(key).unwrap_or(&empty);
+            if ov == tv && ov != bv {
+                resolution_slots.insert(*key);
+            }
+        }
         let mut conflicts = Vec::with_capacity(held.len());
         let mut used = 0;
         for c in &held {
@@ -207,6 +219,7 @@ impl Store {
             added: Vec::new(),
             removed: Vec::new(),
             conflicts,
+            resolution_slots,
             held: 0,
         };
         let Some(td) = timestamp.filter(|_| out.conflicts.is_empty() || mode != Mode::Atomic)
@@ -337,8 +350,8 @@ impl<'s> IdView<'s> {
     }
 
     fn new<'f>(store: &'s Store, facts: impl Iterator<Item = &'f Fact>) -> Result<Self> {
-        let rdf_type = store.lookup(crate::namespace::RDF_TYPE)?;
-        let sub_of = store.lookup("http://www.w3.org/2000/01/rdf-schema#subClassOf")?;
+        let rdf_type = store.query_term_id(crate::namespace::RDF_TYPE)?;
+        let sub_of = store.query_term_id("http://www.w3.org/2000/01/rdf-schema#subClassOf")?;
         let mut view = Self::empty(store);
         for f in facts {
             view.out.insert((f.entity, f.attribute));
@@ -363,7 +376,7 @@ impl FocusView for IdView<'_> {
     }
 
     fn instance_of(&self, node: &i64, class: &str) -> Result<bool> {
-        let Some(class) = self.store.lookup(class)? else {
+        let Some(class) = self.store.query_term_id(class)? else {
             return Ok(false);
         };
         let start = self.types.get(node).cloned().unwrap_or_default();
@@ -377,14 +390,14 @@ impl FocusView for IdView<'_> {
     fn has_out(&self, node: &i64, predicate: &str) -> Result<bool> {
         Ok(self
             .store
-            .lookup(predicate)?
+            .query_term_id(predicate)?
             .is_some_and(|p| self.out.contains(&(*node, p))))
     }
 
     fn has_in(&self, node: &i64, predicate: &str) -> Result<bool> {
         Ok(self
             .store
-            .lookup(predicate)?
+            .query_term_id(predicate)?
             .is_some_and(|p| self.inn.contains(&(*node, p))))
     }
 }

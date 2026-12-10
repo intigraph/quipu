@@ -809,5 +809,69 @@ fn a_held_selected_writer_refuses_the_strict_read_and_an_unselected_one_does_not
     assert_eq!(values(&after, "v"), ["must-not-join"]);
 }
 
+/// aegis-n0wc.5 G1: central semantics carry the central reader's authority and
+/// keep the default graph ROOT; named graphs are exactly the selection.
+fn run_central(m: &Matrix, graphs: &[&str], sparql: &str) -> Result<serde_json::Value> {
+    let crew = crate::transaction_auth::Identity {
+        principal: "urn:crew:reader".into(),
+        credential_id: Some("reader".into()),
+        auth_class: "named_bearer".into(),
+        attestation: Default::default(),
+    };
+    let selected = graphs.iter().map(|g| (*g).to_owned()).collect();
+    let permit = m.admission.try_reserve()?;
+    let output = m
+        .dataset
+        .read_attached(graphs, deadline(), |reads, checkout| {
+            let view = crate::read_authorization::AuthorizedRead::for_central_reader(
+                &crew, selected, 2, 1_000,
+            )?
+            .open_attached_cut(reads, checkout, permit, 2, deadline())?
+            .with_root_default()?;
+            let out = view.query(sparql, false, 2)?;
+            view.recheck_central(Some(&crew), reads, 3)?;
+            Ok(out)
+        })?;
+    Ok(serde_json::from_slice(&output).unwrap())
+}
+
+#[test]
+fn central_default_graph_stays_root_while_routed_graphs_compose() {
+    let m = matrix();
+    let graphs = [ROOT_GRAPH_IRI, APP];
+    let all = "SELECT ?s WHERE { ?s ?p ?o }";
+    // Owner-pilot contract (unchanged): the default graph is the union.
+    let union = run(&m, &graphs, all).unwrap();
+    assert!(values(&union, "s").contains(&"urn:right".to_owned()));
+    // Central contract: the default graph is ROOT only.
+    let central = run_central(&m, &graphs, all).unwrap();
+    assert_eq!(
+        values(&central, "s"),
+        ["urn:service"],
+        "routed facts leaked into ROOT"
+    );
+    // The routed graph is read only where the query names it.
+    let named = run_central(
+        &m,
+        &graphs,
+        &format!("SELECT ?v WHERE {{ GRAPH <{APP}> {{ <urn:right> <urn:value> ?v }} }}"),
+    )
+    .unwrap();
+    assert_eq!(values(&named, "v"), ["must-not-join"]);
+    // An explicit FROM still replaces the default graph.
+    let from = run_central(
+        &m,
+        &graphs,
+        &format!("SELECT ?v FROM <{APP}> WHERE {{ <urn:right> <urn:value> ?v }}"),
+    )
+    .unwrap();
+    assert_eq!(values(&from, "v"), ["must-not-join"]);
+    // ROOT must be selected for central semantics.
+    assert!(run_central(&m, &[APP], all).is_err());
+}
+
 #[path = "composition_cut_tests.rs"]
 mod cut;
+
+#[path = "composition_root_tests.rs"]
+mod root_cut;

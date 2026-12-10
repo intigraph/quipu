@@ -44,7 +44,7 @@ fn records_have_fixed_fields_and_unknown_phases_stay_null() {
     assert_eq!(value["thread_io_known"], false);
     assert_eq!(value["ok"], false);
     assert_eq!(value.as_object().unwrap().len(), 10);
-    assert_eq!(value["phase_ms"].as_object().unwrap().len(), 6);
+    assert_eq!(value["phase_ms"].as_object().unwrap().len(), 10);
 }
 
 #[test]

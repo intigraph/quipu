@@ -75,13 +75,33 @@ fn every_command_and_nested_help_is_store_and_config_free() {
             assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
             let help = String::from_utf8(output.stdout).unwrap();
             assert!(help.contains(&format!("qp {path}")), "{args:?}: {help}");
-            assert!(help.contains(".bobbin/quipu/quipu.db"));
+            // Mini commands name their owner map instead of the local store:
+            // they take no --db (src/cli_input.rs), so each path gets the
+            // footer that is true for it, never neither.
+            if path == "mini" || path.starts_with("mini ") {
+                assert!(
+                    help.contains("Owner map: QUIPU_MINI_OWNERS")
+                        && !help.contains(".bobbin/quipu/quipu.db"),
+                    "{args:?}: {help}"
+                );
+            } else {
+                assert!(help.contains(".bobbin/quipu/quipu.db"), "{args:?}: {help}");
+            }
             assert_eq!(snapshot(root), before, "{args:?} changed files");
         }
         let mut invalid: Vec<_> = path.split_whitespace().collect();
         invalid.push("--this-option-does-not-exist");
         let output = run(root, &invalid);
-        assert_eq!(output.status.code(), Some(2), "{invalid:?}: {output:?}");
+        if path == "mini" || path.starts_with("mini ") {
+            // Mini's machine contract: a typed JSON refusal, exit 64, no writes.
+            assert_eq!(output.status.code(), Some(64), "{invalid:?}: {output:?}");
+            let value: serde_json::Value = serde_json::from_slice(&output.stdout)
+                .unwrap_or_else(|e| panic!("{invalid:?}: refusal is not JSON: {e}"));
+            assert_eq!(value["error"]["code"], "invalid-argv", "{invalid:?}");
+            assert_eq!(value["error"]["writes"], "NONE", "{invalid:?}");
+        } else {
+            assert_eq!(output.status.code(), Some(2), "{invalid:?}: {output:?}");
+        }
         assert_eq!(snapshot(root), before, "{invalid:?} changed files");
         let args: Vec<_> = std::iter::once("help")
             .chain(path.split_whitespace())

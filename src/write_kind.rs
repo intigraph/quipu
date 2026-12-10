@@ -92,6 +92,7 @@ impl WriteKind {
     #[must_use]
     pub fn for_route(template: &str) -> Option<Self> {
         Some(match template {
+            "/mini/recover" | "/mini/hold" => Self::GraphAdmin,
             "/fluent/observations" => Self::Fluent,
             "/episode" | "/episodes/complete" | "/episode/retract" => Self::Episode,
             "/knot" | "/knot/stage" => Self::Knot,
@@ -99,7 +100,7 @@ impl WriteKind {
             "/owner/knot" | "/owner/knot/seal" => Self::Knot,
             "/knot/promote" | "/knot/cancel" | "/import/promote" => Self::Promote,
             "/import" | "/merge/apply" => Self::Import,
-            "/update" | "/patch" => Self::Update,
+            "/update" | "/update/seal" | "/patch" => Self::Update,
             "/set" | "/entity_ref" => Self::Set,
             "/retract" | "/retract/source" => Self::Retract,
             "/propose" | "/proposal/accept" | "/proposal/reject" => Self::Proposal,

@@ -10,10 +10,12 @@ pub(super) fn defs() -> Vec<JsonValue> {
     vec![
         serde_json::json!({
             "name": "quipu_search",
-            "description": "Search defaults to semantic when an embedding provider or query embedding is available, otherwise SQLite FTS5 keyword search. Explicit modes override automatic selection. Configurable lexical/vector hybrid fusion is opt-in. Keyword mode requires query text and an enabled, backfilled index; it needs no embedding provider. Ranked REST results are diagnostic candidates; native MCP renders admitted context only. Agent context uses context_results when insufficient_context is false under quipu-context/v1.",
+            "description": "Text search defaults to hybrid when embeddings are available and the enabled keyword index is complete; otherwise auto selects semantic with embeddings or SQLite FTS5 keyword search without them. Embedding-only requests use semantic search. Explicit modes override automatic selection; hybrid can be disabled in configuration. Keyword mode requires query text and an enabled, backfilled index; it needs no embedding provider. Ranked REST results are diagnostic candidates; native MCP renders admitted context only. Agent context uses context_results when insufficient_context is false under quipu-context/v1.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "fields": { "type":"array", "minItems":1, "items":{"type":"string", "enum":["title","label","description"]}, "description":"Plain keyword mode only. Restrict matching to original assertion fields; title aliases label (RDFS/SKOS labels, schema:name, DC title). Omitted fields retain all-field entity search." },
+                    "require_complete": { "type":"boolean", "description":"Plain keyword mode only. Refuse truncated or partial results rather than returning an incomplete successful answer." },
                     "structured_query": { "type": "string", "description": "Explicit boolean field/phrase/prefix candidate expression. Requires structured=true and SQLite. Candidate selection precedes ranking; default off." },
                     "filters": { "type": "object", "description": "Equivalent strict AST: {term:string}, {not:expr}, {and:[expr,expr]}, {or:[expr,expr]}. Mutually exclusive with structured_query." },
                     "query": { "type": "string", "description": "Natural language search query (auto-embedded when EmbeddingProvider is attached)" },
@@ -28,9 +30,9 @@ pub(super) fn defs() -> Vec<JsonValue> {
                     "valid_at": { "type": "string", "description": "Point-in-time for temporal filtering (ISO-8601)" },
                     "group_ids": { "type": "array", "items": { "type": "string" }, "description": "Optional: best-effort filter to entities from these provenance groups (episode-scoped label, NOT an isolation boundary; `/knot` facts are ungrouped and dropped from a group scope)" },
                     "entity_type": { "type": "string", "description": "Optional: restrict to entities of this rdf:type IRI" },
-                    "graph": { "type": "string", "description": "Search one registered graph IRI, or all. Unknown IRIs are refused. Omitted scope uses the stored default (ALL for new stores, ROOT for existing stores), unless configuration overrides it." },
+                    "graph": { "type": "string", "description": "Search one registered graph IRI, or all. Unknown IRIs are refused. Omitted scope uses the stored default (ALL for new stores, ROOT for legacy stores); configuration overrides it regardless of parallel execution. File-backed SQLite shards run concurrently and report partial coverage on deadline." },
                     "graphs": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Search the union of these registered graph IRIs. Mutually exclusive with graph/all_graphs." },
-                    "all_graphs": { "type": "boolean", "description": "Search ROOT and all registered named graphs, excluding metadata and configured search.exclude_graphs. New stores default to ALL; existing stores retain ROOT until explicitly broadened. Configuration overrides the stored default." },
+                    "all_graphs": { "type": "boolean", "description": "Search ROOT and all registered named graphs, excluding metadata, inferred companions and configured search.exclude_graphs. Omitted scope retains the stored default independently of parallel execution. Explicit configuration overrides it." },
                     "ranking": { "type": "string", "enum": ["content", "semantic"], "default": "semantic", "description": "Content ranking demotes repository artifacts lacking explanatory content; semantic returns raw cosine order." }
                     ,"verbose": { "type": "boolean", "description": "Return expanded full IRIs instead of default CURIE-compacted values." }
                     ,"anchor": { "type": "string", "description": "Root the search on ONE entity (IRI, CURIE or exact label; ambiguity is refused, never guessed) and rank by hop distance from it. Requires [quipu.search] anchored = true on the server." }

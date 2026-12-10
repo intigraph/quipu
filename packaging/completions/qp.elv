@@ -93,6 +93,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand graph 'Create, label, list, import, freeze and thaw named graphs and overlays'
             cand db 'Respace, attach or migrate the store file'
             cand events 'Read store event records such as refusals'
+            cand mini 'Owner-bound local mini lifecycle with one JSON result; no database override'
             cand fork 'Create, list, diff, drop or promote named forks of ROOT'
             cand audit 'Check traces, namespaces, replays and quarantine against policy'
         }
@@ -129,9 +130,17 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
+            cand init 'Create a writable store in an explicit or home-allocated term space'
             cand status 'Report inactive or enforced native store ownership without adopting'
             cand adopt 'Bind an existing native store to this host and path with a fresh epoch'
             cand restore 'Restore a SQLite snapshot to a new path and explicitly adopt it'
+        }
+        &'qp;store;init'= {
+            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
+            cand --space 'Term space for this new writable store (default 0)'
+            cand --home 'Existing home database that reserves the next free term space'
+            cand -h 'Print help'
+            cand --help 'Print help'
         }
         &'qp;store;status'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
@@ -1180,6 +1189,8 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
             cand enroll 'Enroll a hardware signer credential'
+            cand gateway-grant 'Apply an exact-proposal transport grant or revocation'
+            cand gateway-status 'Read retained gateway policy without resending'
             cand status 'Show signer enrollment and enforcement state'
             cand enable 'Enable signer enforcement'
             cand disable 'Disable signer enforcement'
@@ -1196,6 +1207,16 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --actor 'Actor recorded in operation provenance'
             cand --graph 'Explicit graph IRI for this operation'
             cand --expires-at 'Expiration time as Unix seconds'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;signer;gateway-grant'= {
+            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;signer;gateway-status'= {
+            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1423,6 +1444,106 @@ set edit:completion:arg-completer[qp] = {|@words|
         }
         &'qp;events;refusals'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini'= {
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand register 'Materialize a fresh mini and emit its descriptor'
+            cand materialize 'Materialize a fresh mini and emit its descriptor'
+            cand status 'Read a mini head, registry and retirement without modifying it'
+            cand list 'List owner-bound registrations with lifecycle and coverage evidence'
+            cand recover 'Acquire an exclusive expiring recovery lease on a registration'
+            cand hold 'Record a recovery hold receipt and release the lease'
+            cand plan 'Refuse unsupported preview without opening a store'
+            cand merge 'Merge through native owner authority; decision files remain unsupported'
+            cand receipt 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
+            cand retire 'Fence and retire a mini with an explicit reason; never delete its file'
+        }
+        &'qp;mini;register'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --writable 'Exact writable graph IRI; repeatable'
+            cand --reference 'Exact same-owner reference graph IRI; repeatable'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand --base-row-budget 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;materialize'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --writable 'Exact writable graph IRI; repeatable'
+            cand --reference 'Exact same-owner reference graph IRI; repeatable'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand --base-row-budget 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;status'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;list'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;recover'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --lease-seconds 'Recovery lease lifetime in server-clock seconds (1..3600; default 300)'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;hold'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --lease-token 'Opaque token returned by recover; required for a hold receipt'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;plan'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --mode 'atomic (default), partial-entity or partial-slot'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;merge'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --mode 'atomic (default), partial-entity or partial-slot'
+            cand --decisions 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;receipt'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --merge-id 'Exact native merge ID; exclusive with incoming'
+            cand --incoming 'Frozen STORE@EPOCH#TX cursor; exclusive with merge-id'
+            cand --mode 'atomic (default), partial-entity or partial-slot'
+            cand --decisions 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;retire'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --reason 'Required final-merge or abandoned retirement reason'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand -h 'Print help'
             cand --help 'Print help'
         }

@@ -123,6 +123,15 @@ pub(super) fn join_row(
 /// equal, while `Str` stays distinct and still matches no fact.
 fn ground_term_to_value(store: &Store, term: &GroundTerm) -> Result<Value> {
     Ok(match term {
+        // V2 uses the existing read-only query dictionary for absent IRIs.
+        // The legacy fallback below remains behavior-compatible.
+        GroundTerm::NamedNode(n) if crate::rdf_terms_v2::active() => Value::Ref(
+            store
+                .lookup_all(n.as_str())?
+                .first()
+                .copied()
+                .map_or_else(|| store.query_ref(n.as_str()), Ok)?,
+        ),
         // `lookup_all` puts the local id first, then any attached layer's id, so
         // an IRI known only to a layer still joins (aegis-gwu); unattached stores
         // see exactly `lookup`.
@@ -136,6 +145,9 @@ fn ground_term_to_value(store: &Store, term: &GroundTerm) -> Result<Value> {
         // match. Bind the lexical form rather than erroring: the row is then
         // simply unsatisfiable, which is what the query asked for.
         #[cfg(feature = "shacl")]
-        GroundTerm::Triple(t) => Value::Str(format!("{t}")),
+        GroundTerm::Triple(t) => {
+            crate::rdf_terms_v2::reject("triple-term");
+            Value::Str(format!("{t}"))
+        }
     })
 }

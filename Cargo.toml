@@ -1,6 +1,6 @@
 [package]
 name = "quipu-ai"
-version = "0.19.6"
+version = "0.19.19"
 edition = "2024"
 description = "AI-native knowledge graph with strict ontology enforcement — Bobbin's knowledge module"
 authors = ["Steve Brown"]
@@ -78,6 +78,12 @@ name = "quipu-shacl-conformance"
 path = "src/bin/quipu_shacl_conformance.rs"
 required-features = ["dev-tools"]
 
+# Run the native receiver controls in the ordinary cargo test matrix.
+[[example]]
+name = "logical-receiver"
+path = "examples/logical-receiver.rs"
+test = true
+
 # The example calls `quipu::validate_shapes`, which is gated behind `shacl`.
 # `cargo test` builds examples, so without this the `--no-default-features` CI
 # job failed to compile an example that can never work in that configuration.
@@ -139,7 +145,7 @@ tar = "0.4"
 # `serialize` carries the wasm export/import story (quipu-2l5,
 # docs/design/wasm-support.md §6): sqlite3_serialize IS the .db interchange
 # format, on native and wasm alike.
-rusqlite = { version = "0.40", features = ["bundled", "functions", "hooks", "serialize", "trace"] }
+rusqlite = { version = "0.40", features = ["bundled", "functions", "hooks", "modern_sqlite", "serialize", "trace"] }
 thiserror = "2"
 bigdecimal = "0.4.10"
 oxrdf = { version = "0.3", features = ["rdfc-10"] }
@@ -159,9 +165,12 @@ spargebra = "0.4"
 oxsdatatypes = "=0.2.2"
 regex = "1"
 glob = "0.3"
-rudof_rdf = { version = "=0.3.36", default-features = false, optional = true }
-rudof_iri = { version = "=0.3.36", default-features = false, optional = true }
-shacl_engine = { package = "shacl", version = "=0.3.36", default-features = false, optional = true }
+# Keep the native engine and its RDF types on one exact rudof release. 0.3.42
+# is the first release all three crates share on crates.io (shacl skipped
+# 0.3.40), and publishing requires a version requirement on every dependency.
+rudof_rdf = { version = "=0.3.42", default-features = false, optional = true }
+rudof_iri = { version = "=0.3.42", default-features = false, optional = true }
+shacl_engine = { package = "shacl", version = "=0.3.42", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # DataBook frontmatter (src/databook.rs). Pure Rust, MIT/Apache-2.0.
@@ -233,7 +242,7 @@ default = ["full", "bundled-onnx"]
 ha-read-profile = ["rustix/time"]
 # Rudof enables RDF 1.2 terms; every parser/serializer must agree in this
 # feature bundle. Defaultless builds retain their existing RDF 1.1 matches.
-shacl = ["dep:rudof_rdf", "dep:rudof_iri", "dep:shacl_engine", "oxttl/rdf-12", "oxrdfio/rdf-12", "sparesults/sparql-12", "spargebra/sparql-12"]
+shacl = ["dep:rudof_rdf", "dep:rudof_iri", "dep:shacl_engine", "dep:url", "oxttl/rdf-12", "oxrdfio/rdf-12", "sparesults/sparql-12", "spargebra/sparql-12"]
 owl = []
 # The HTTP surfaces, split because they are different directions and only one of
 # them is a server. `remote` is the federation CLIENT (`RemoteProvider` over
@@ -282,7 +291,7 @@ oxicompare = ["dep:oxigraph", "oxigraph/rocksdb"]
 # naming the rebuild, instead of silently serving from the SQLite table. Build
 # with `--features full,lancedb` to ship it. `--all-features` is therefore NOT
 # what a release is built with.
-full = ["shacl", "owl", "onnx", "reactive-reasoner", "server"]
+full = ["shacl", "owl", "onnx", "reactive-reasoner", "server", "ownership-witness-s3"]
 # Test/benchmark utilities (seed-fixtures, quipu-shacl-conformance). OFF by
 # default and outside `full`, so `cargo install quipu-ai` puts only quipu and
 # quipu-server on a user's PATH (aegis-wd3m38). Build them with

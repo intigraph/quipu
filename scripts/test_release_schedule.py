@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that daily proposal generation cannot publish or follow every push.
+"""Check that scheduled proposal generation cannot publish or follow every push.
 
 # arming: ci; the existing release-contract step runs these controls.
 """
@@ -10,7 +10,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-import textwrap
 import tomllib
 import yaml
 
@@ -18,13 +17,16 @@ import yaml
 def check(publication, proposal):
     assert set(proposal["on"]) == {"schedule", "workflow_dispatch"}, "proposals must not chase pushes"
     assert not proposal["on"]["workflow_dispatch"], "a manual proposal takes no inputs"
-    assert proposal["on"]["schedule"] == [{"cron": "0 7 * * *"}]
+    assert proposal["on"]["schedule"] == [{"cron": "0 */6 * * *"}]
     assert proposal["concurrency"]["cancel-in-progress"] is False
     jobs = proposal["jobs"]
     waiter = jobs["ci-correctness"]
-    assert waiter["if"] == (
-        "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
-    )
+    refresh = jobs["refresh"]
+    assert refresh["outputs"]["refresh"] == "${{ steps.refresh.outputs.refresh }}"
+    decision = next(s for s in refresh["steps"] if s.get("id") == "refresh")
+    assert decision["run"] == "python3 scripts/release_pr_refresh.py"
+    assert waiter["needs"] == "refresh"
+    assert waiter["if"] == "needs.refresh.outputs.refresh == 'true'"
     assert waiter["outputs"]["ready"] == "${{ steps.correctness.outputs.ready }}"
     gate = next(s for s in waiter["steps"] if s.get("id") == "correctness")
     assert gate["run"] == 'python3 scripts/wait_release_correctness.py "$GITHUB_SHA"'
@@ -35,7 +37,7 @@ def check(publication, proposal):
         "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')"
         " && needs.ci-correctness.outputs.ready == 'true'"
     )
-    assert set(jobs) == {"ci-correctness", "release-pr"}
+    assert set(jobs) == {"refresh", "ci-correctness", "release-pr"}
     actions = [s for s in job["steps"] if "release-plz-action@" in s.get("uses", "")]
     assert len(actions) == 1 and actions[0]["with"]["command"] == "release-pr"
     assert actions[0]["env"]["GITHUB_TOKEN"] == "${{ secrets.RELEASE_PLZ_TOKEN }}"
@@ -92,23 +94,21 @@ def binding_control(command, *, cargo_mode="sync", no_release=False):
             path.write_text("#!/bin/sh\nexit 0\n")
             path.chmod(0o700)
         (bins / "gh").write_text(
-            '#!/bin/sh\n[ "$1 $2" = "pr list" ] || exit 9\n'
+            '#!/bin/sh\n'
+            'if [ "$1 $2" = "pr merge" ]; then\n'
+            '  [ "$3" = release-plz-fixture ] && [ "$4" = --auto ] && '
+            '[ "$5" = --squash ] && [ "$6" = --match-head-commit ] && '
+            '[ "$7" = "$(git rev-parse HEAD)" ]\n'
+            '  exit $?\nfi\n'
+            '[ "$1 $2" = "pr list" ] || exit 9\n'
             '[ "$FIXTURE_NO_RELEASE" = 1 ] || echo release-plz-fixture\n')
         (bins / "gh").chmod(0o700)
-        (bins / "cargo").write_text(textwrap.dedent("""\
-            #!/usr/bin/env python3
-            import os, pathlib, sys, tomllib
-            assert sys.argv[1:5] == ["update", "-p", "quipu-ai", "--manifest-path"]
-            mode = os.environ["FIXTURE_CARGO_MODE"]
-            if mode == "fail":
-                sys.exit(9)
-            if mode == "sync":
-                manifest = pathlib.Path(sys.argv[5])
-                version = tomllib.loads(manifest.read_text())["package"]["version"]
-                manifest.with_name("Cargo.lock").write_text(
-                    'version = 4\\n[[package]]\\nname = "quipu-ai"\\nversion = "' + version
-                    + '"\\n[[package]]\\nname = "quipu-kg"\\nversion = "' + version + '"\\n')
-            """))
+        if cargo_mode != "sync":
+            # Exercise failed and incomplete correction independently of Cargo.
+            (repo / "scripts/sync-python-binding.py").write_text(
+                "import sys\nsys.exit(9)\n" if cargo_mode == "fail" else
+                "import sys\nsys.exit(int('--check' in sys.argv))\n")
+        (bins / "cargo").write_text("#!/bin/sh\nexit 99\n")
         (bins / "cargo").chmod(0o700)
         git("add", ".")
         git("commit", "-qm", "fixture initial")
@@ -177,7 +177,8 @@ def main():
     publication = load(".github/workflows/release.yml")
     proposal = load(".github/workflows/release-pr-daily.yml")
     check(publication, proposal)
-    for sabotage in ("push", "pull_request", "unready", "publish", "credential", "snapshot"):
+    for sabotage in ("push", "pull_request", "cadence", "unprotected", "unready",
+                     "publish", "credential", "snapshot"):
         bad = copy.deepcopy(proposal)
         job = bad["jobs"]["release-pr"]
         action = next(s for s in job["steps"] if "release-plz-action@" in s.get("uses", ""))
@@ -185,6 +186,10 @@ def main():
             bad["on"]["push"] = {"branches": ["main"]}
         elif sabotage == "pull_request":
             bad["on"]["pull_request"] = {}
+        elif sabotage == "cadence":
+            bad["on"]["schedule"] = [{"cron": "0 7 * * *"}]
+        elif sabotage == "unprotected":
+            bad["jobs"]["ci-correctness"]["if"] = "always()"
         elif sabotage == "unready":
             job["if"] = "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
         elif sabotage == "publish":
@@ -199,7 +204,7 @@ def main():
             print("PASS: refused", sabotage)
         else:
             raise AssertionError("unsafe scheduling mutation survived: " + sabotage)
-    print("release scheduling: current positive and six unsafe-event controls pass")
+    print("release scheduling: current positive and eight unsafe-workflow controls pass")
     check_binding_correction(proposal)
 
 

@@ -112,19 +112,20 @@ impl Store {
         window: Option<ClaimWindow>,
         valid_time_only: bool,
     ) -> Result<(Vec<super::Datum>, Vec<super::Datum>)> {
+        use super::claim_batch::Row;
         use crate::Op;
+        let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Insert);
         let source: Option<String> =
             self.conn
                 .query_row("SELECT source FROM transactions WHERE id=?1", [tx], |row| {
                     row.get(0)
                 })?;
         let mut before = std::collections::BTreeMap::new();
-        let mut insert = self.prepare(
-            "INSERT INTO facts(e,a,v,g,tx,valid_from,valid_to,op) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(e,a,v,tx) DO UPDATE SET valid_from=excluded.valid_from,valid_to=excluded.valid_to,op=excluded.op,retracted_tx=NULL",
-        )?;
+        let mut pending = super::claim_batch::ClaimBatch::default();
         let mut close = self.prepare("UPDATE facts SET valid_to=?1,retracted_tx=?6 WHERE e=?2 AND a=?3 AND v=?4 AND g=?5 AND op=1 AND valid_to IS NULL AND (?7 IS NULL OR tx IN (SELECT id FROM transactions WHERE source=?7)) AND (?8 IS NULL OR (tx>?8 AND tx<=?9))")?;
         for datum in datums {
             crate::promotion_control::check()?;
+            pending.flush_for(self, datum.entity, datum.attribute)?;
             let present =
                 self.has_fact_claim(datum.entity, datum.attribute, &datum.value, graph)?;
             let new_claim = if present && datum.op == Op::Assert {
@@ -138,6 +139,8 @@ impl Store {
                     .or_insert_with(|| (datum.clone(), present));
             }
             if datum.op == Op::Retract {
+                // Closing writes facts directly; keep the old write order.
+                pending.flush(self)?;
                 for bytes in self.literal_aliases(&datum.value, false)? {
                     let count = close.execute(params![
                         datum.valid_to.as_deref().unwrap_or(timestamp),
@@ -152,31 +155,38 @@ impl Store {
                     ])?;
                     if count > 0 && !valid_time_only {
                         // Exact original blob in the immutable retraction log.
-                        insert.execute(params![
-                            datum.entity,
-                            datum.attribute,
-                            bytes,
-                            graph,
-                            tx,
-                            datum.valid_from,
-                            datum.valid_to,
-                            Op::Retract as i32
-                        ])?;
+                        pending.push(
+                            self,
+                            Row {
+                                e: datum.entity,
+                                a: datum.attribute,
+                                v: bytes,
+                                g: graph,
+                                tx,
+                                valid_from: datum.valid_from.clone(),
+                                valid_to: datum.valid_to.clone(),
+                                op: Op::Retract as i32,
+                            },
+                        )?;
                     }
                 }
             } else if !present || new_claim {
-                insert.execute(params![
-                    datum.entity,
-                    datum.attribute,
-                    datum.value.to_bytes(),
-                    graph,
-                    tx,
-                    datum.valid_from,
-                    datum.valid_to,
-                    datum.op as i32
-                ])?;
+                pending.push(
+                    self,
+                    Row {
+                        e: datum.entity,
+                        a: datum.attribute,
+                        v: datum.value.to_bytes(),
+                        g: graph,
+                        tx,
+                        valid_from: datum.valid_from.clone(),
+                        valid_to: datum.valid_to.clone(),
+                        op: datum.op as i32,
+                    },
+                )?;
             }
         }
+        pending.flush(self)?;
         // Consumers see the committed before/after transition, not intermediate
         // disappearances inside a retract/assert batch. The schema has one row
         // per blob/transaction, so repeated operations replace only this tx's

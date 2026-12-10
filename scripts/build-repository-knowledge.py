@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import warnings
 from urllib.parse import quote
 
 A = "http://aegis.gastown.local/ontology/"
@@ -16,14 +17,6 @@ XSD = "http://www.w3.org/2001/XMLSchema#"
 KINDS = {"idea", "interface", "decision", "start-here"}
 PROPERTIES = {"interfaceKind", "publicName", "status", "supersessionStatus", "startHereOrder", "glossaryTerm"}
 
-# Explicitly reviewed exceptions: these two whole-file hashes caused otherwise
-# identical curated records to conflict. Do not widen this set automatically.
-RELEASE_BYTE_SOURCES = {
-    "src/lib.rs": A + "code/quipu/src%2Flib.rs",
-    "docs/book/src/reference/rest-api.md":
-        A + "doc/quipu/docs%2Fbook%2Fsrc%2Freference%2Frest-api.md#rest-api",
-}
-
 
 def source_hash(source, record):
     path = record["source"]
@@ -32,16 +25,11 @@ def source_hash(source, record):
             or not witness.resolve().is_relative_to(source.resolve())):
         raise ValueError("source witness changed: " + path)
     digest = hashlib.sha256(witness.read_bytes()).hexdigest()
-    if "source_hash_mode" in record:
-        if (record["source_hash_mode"] != "release-bytes"
-                or "source_sha256" in record):
-            raise ValueError("unknown or mixed source hash mode: " + path)
-        if (record["kind"] != "interface"
-                or RELEASE_BYTE_SOURCES.get(path) != record["subject"]):
-            raise ValueError("release-bytes not approved for this record: " + path)
-        # Byte provenance is derived; summary review time is never renewed.
-    elif digest != record.get("source_sha256"):
-        raise ValueError("source witness changed: " + path)
+    if (record.get("source_hash_mode") != "release-bytes"
+            or "source_sha256" in record):
+        raise ValueError("unknown or mixed source hash mode: " + path)
+    # CI and release builds derive byte provenance from their checkout. This
+    # never renews the human review time or attests to summary correctness.
     return digest
 
 
@@ -55,6 +43,11 @@ def render(source, revision, lookup):
     if reviewed.tzinfo is None or type(age) is not int or age <= 0:
         raise ValueError("freshness requires an explicit UTC review time and positive seconds")
     after = (reviewed + datetime.timedelta(seconds=age)).isoformat().replace("+00:00", "Z")
+    warnings.warn(
+        "Source witnesses regenerated from build bytes; review curated summaries "
+        "for source changes. Summary review dates are unchanged.",
+        UserWarning,
+    )
     records = registry["records"]
     if {record["kind"] for record in records} != KINDS:
         raise ValueError("ideas/interfaces/decisions/start-here inventory incomplete")

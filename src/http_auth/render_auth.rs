@@ -14,6 +14,19 @@ pub fn authorize_http_bearers(
     auth_header: Option<&str>,
     now_epoch_secs: u64,
 ) -> Authorization {
+    if policy.attest_gateway_principal(auth_header).is_some() {
+        let allowed = super::AttestGatewayOperation::for_route(method, path).is_some();
+        return Authorization {
+            decision: if !allowed {
+                AccessDecision::Unauthorized
+            } else if read_only {
+                AccessDecision::ReadOnly
+            } else {
+                AccessDecision::Allow
+            },
+            generation: (allowed && !read_only).then_some(AuthGeneration::Named),
+        };
+    }
     // Scoped writer credentials grant graph writes, not owner-instance reads.
     // Keep this boundary local to the new endpoint; other protected reads retain
     // their existing credential contract.
@@ -43,6 +56,12 @@ pub fn authorize_http_bearers(
         };
     }
     let write = is_write_request(path, method);
+    if !write && policy.read_is_exempt(path, method) {
+        return Authorization {
+            decision: AccessDecision::Allow,
+            generation: Some(AuthGeneration::NotRequired),
+        };
+    }
     let protected_read = matches!(path, "/render" | "/graph/writer-instance");
     let authorization = authorize_bearers(
         write || protected_read || requires_read_identity(path),
@@ -54,6 +73,22 @@ pub fn authorize_http_bearers(
     if protected_read && authorization.generation == Some(AuthGeneration::OpenWrite) {
         return Authorization {
             decision: AccessDecision::Unauthorized,
+            generation: None,
+        };
+    }
+    // Route-local read authorities (aegis-4qv): these routes authenticate a
+    // named bearer against their own configured read registry. A bearer this
+    // layer does not know is deferred to that route instead of refused here,
+    // with no identity attached, so a read credential never has to be entered
+    // in a server-wide registry. Without a bearer the refusal stands.
+    if !policy.read_requires_credential
+        && authorization.decision == AccessDecision::Unauthorized
+        && method == "POST"
+        && matches!(path, "/owner/query" | "/graph-sets/query")
+        && auth_header.and_then(super::parse_bearer).is_some()
+    {
+        return Authorization {
+            decision: AccessDecision::Allow,
             generation: None,
         };
     }

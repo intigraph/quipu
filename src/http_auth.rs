@@ -5,6 +5,12 @@
 //! write? is it allowed under read-only mode? does the bearer token match? — is
 //! pure and lives here so it can be unit-tested without standing up a server.
 
+mod attest_gateway;
+pub use attest_gateway::AttestGatewayOperation;
+#[cfg(test)]
+mod attest_gateway_tests;
+mod read_auth;
+pub use read_auth::ReadAuth;
 mod render_auth;
 pub use render_auth::authorize_http_bearers;
 
@@ -71,6 +77,8 @@ impl SessionKeyPolicy {
 /// or the test fails. That forced decision is the whole point — write-ness cannot
 /// be inferred for you.
 pub const WRITE_ENDPOINTS: &[&str] = &[
+    "/mini/recover",
+    "/mini/hold",
     "/fluent/observations",
     "/entity_ref",
     "/knot",
@@ -129,6 +137,7 @@ pub const WRITE_ENDPOINTS: &[&str] = &[
     "/subscriptions", // push-subscription registry create/list/delete (event-log P2)
     "/datasets",      // named-dataset registry create/remove (quipu #69) + meta-graph mirror
     "/update",        // SPARQL 1.1 Update mutates default and named graphs
+    "/update/seal",   // seals an UNKNOWN routed /update write ID (aegis-n0wc.5 H3)
     "/patch",         // aegis-4mk: applies a change-set through the /update gates
     "/queries",       // stored named-query registry load/remove (quipu #79)
     // aegis-06q1r: OWL ontology load/list/remove. `load` both PERSISTS the
@@ -171,11 +180,16 @@ pub const READ_ENDPOINTS: &[&str] = &[
     // aegis-25k: exact attested-write receipt lookup by nonce; no write.
     "/attest/receipt",
     "/knot/status",
+    // aegis-n0wc.5 H3: routed /update write-ID status, bound to the original writer.
+    "/update/status",
     // aegis-4qv: owner completion proof, bound to the original writer identity.
     "/owner/knot/status",
     // aegis-4qv.8: pilot composed reads over explicit graphs; per-request
     // registry identity and owner grants. Mounted only with configured reads.
     "/owner/query",
+    // aegis-n0wc.5.2: graph-set composed reads, the same authority sequence
+    // as /owner/query. Mounted only with `[quipu.graph_sets.reads]`.
+    "/graph-sets/query",
     "/rule_query",
     "/watermark",
     // aegis-tnh: follower readiness from its own records; never asks the primary.
@@ -220,6 +234,7 @@ pub const READ_ENDPOINTS: &[&str] = &[
     "/render",
     // Authenticated owner observation; never graph/authority mutation.
     "/graph/writer-instance",
+    "/mini/list",
     "/cord",
     // Render-ready node-link projection for the UI. Reads the fact log only.
     "/graph",
@@ -287,7 +302,13 @@ pub fn is_write_endpoint(path: &str) -> bool {
 pub fn requires_read_identity(path: &str) -> bool {
     matches!(
         path,
-        "/identity" | "/knot/status" | "/owner/knot/status" | "/owner/query"
+        "/identity"
+            | "/mini/list"
+            | "/knot/status"
+            | "/update/status"
+            | "/owner/knot/status"
+            | "/owner/query"
+            | "/graph-sets/query"
     )
 }
 
@@ -345,11 +366,15 @@ pub struct Authorization {
 /// credential into a permanent second key.
 #[derive(Clone)]
 pub struct BearerPolicy {
+    /// Whether ordinary reads require a store credential.
+    pub read_requires_credential: bool,
+    read_auth_exempt_paths: Vec<String>,
     current: Option<String>,
     previous: Option<ExpiringBearer>,
     named: crate::crew_credentials::CredentialRegistry,
     replication_only: crate::crew_credentials::CredentialRegistry,
     scoped_writers: crate::crew_credentials::CredentialRegistry,
+    attest_gateways: crate::crew_credentials::CredentialRegistry,
 }
 
 #[derive(Clone)]
@@ -396,11 +421,14 @@ impl BearerPolicy {
             }),
         };
         Ok(Self {
+            read_requires_credential: false,
+            read_auth_exempt_paths: Vec::new(),
             current,
             previous,
             named: crate::crew_credentials::CredentialRegistry::default(),
             replication_only: crate::crew_credentials::CredentialRegistry::default(),
             scoped_writers: crate::crew_credentials::CredentialRegistry::default(),
+            attest_gateways: crate::crew_credentials::CredentialRegistry::default(),
         })
     }
 
@@ -518,6 +546,13 @@ pub fn authorize_bearers(
     auth_header: Option<&str>,
     now_epoch_secs: u64,
 ) -> Authorization {
+    if policy.attest_gateway_principal(auth_header).is_some() {
+        // Route-less callers cannot establish the two-operation boundary.
+        return Authorization {
+            decision: AccessDecision::Unauthorized,
+            generation: None,
+        };
+    }
     // This lower-level API has no route to prove replication admission.
     // Only the HTTP adapter can grant the three exact replication operations.
     if policy.replication_principal(auth_header).is_some() {
@@ -536,19 +571,20 @@ pub fn authorize_bearers(
             generation: (!is_write || !read_only).then_some(AuthGeneration::Named),
         };
     }
-    if !is_write {
+    if !is_write && !policy.read_requires_credential {
         return Authorization {
             decision: AccessDecision::Allow,
             generation: Some(AuthGeneration::NotRequired),
         };
     }
-    if read_only {
+    if is_write && read_only {
         return Authorization {
             decision: AccessDecision::ReadOnly,
             generation: None,
         };
     }
-    let Some(current) = policy.current.as_deref() else {
+    let current = policy.current.as_deref();
+    if current.is_none() && (is_write || !policy.read_requires_credential) {
         return Authorization {
             decision: AccessDecision::Allow,
             generation: Some(if policy.named_principal(auth_header).is_some() {
@@ -557,9 +593,9 @@ pub fn authorize_bearers(
                 AuthGeneration::OpenWrite
             }),
         };
-    };
+    }
     let presented = auth_header.and_then(parse_bearer);
-    if presented.is_some_and(|token| constant_time_eq(token.as_bytes(), current.as_bytes())) {
+    if read_auth::bearer_matches(presented, current) {
         return Authorization {
             decision: AccessDecision::Allow,
             generation: Some(AuthGeneration::Current),
@@ -655,18 +691,8 @@ pub fn parse_bearer(header: &str) -> Option<&str> {
     }
 }
 
-/// Length-checked, constant-time byte comparison so token validation does not
-/// leak length/prefix information through timing.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
+mod token_compare;
+use token_compare::constant_time_eq;
 
 #[cfg(test)]
 mod tests;

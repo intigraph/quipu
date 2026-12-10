@@ -1,10 +1,12 @@
-//! Opt-in lexical/vector fusion, with unchanged pure-mode endpoints.
+//! Automatic lexical/vector fusion, with unchanged explicit pure-mode endpoints.
 use std::collections::BTreeMap;
 
 use serde_json::{Value as JsonValue, json};
 
 use crate::{Error, Result, Store};
 
+#[cfg(test)]
+mod auto_tests;
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +45,8 @@ pub(super) fn fusion_with_candidates(
     } else if config.mode == "auto" {
         if config.hybrid
             && config.keyword
-            && input["ranking"] == "content"
+            && input.get("mode").is_none()
+            && input.get("query").and_then(JsonValue::as_str).is_some()
             && (store.has_embedding_provider() || input.get("embedding").is_some())
             && store
                 .lexical_progress()?
@@ -93,6 +96,7 @@ pub(super) fn fusion_with_candidates(
     // No candidate enlargement, normalization, reranking, or lexical dependency
     // at alpha=1. Even scores and tie order retain their original representation.
     if mode == "semantic" || (mode == "hybrid" && alpha == 1.0) {
+        let _trace = crate::search_trace::phase(crate::search_trace::Phase::Semantic);
         let mut response =
             super::search_anchor_mix::anchor_text_candidates(store, input, neighbours, true)?;
         if explain {
@@ -101,6 +105,7 @@ pub(super) fn fusion_with_candidates(
         return Ok(response);
     }
     if mode == "keyword" || alpha == 0.0 {
+        let _trace = crate::search_trace::phase(crate::search_trace::Phase::Lexical);
         let mut response =
             super::search_anchor_mix::anchor_text_candidates(store, input, neighbours, false)?;
         if explain {
@@ -143,16 +148,23 @@ pub(super) fn fusion_with_candidates(
         .max(limit);
     request["limit"] = json!(pool);
     request["mode"] = json!("semantic");
+    let semantic_trace = crate::search_trace::phase(crate::search_trace::Phase::Semantic);
     let semantic =
         super::search_anchor_mix::anchor_text_candidates(store, &request, neighbours, true)?;
+    drop(semantic_trace);
     request["mode"] = json!("keyword");
     request.as_object_mut().unwrap().remove("embedding");
     // Content demotion belongs only to the vector leg. Standalone keyword
     // requests still reject content ranking; fusion passes a lexical request.
     request.as_object_mut().unwrap().remove("ranking");
     request["explain"] = json!(explain);
+    let lexical_trace = crate::search_trace::phase(crate::search_trace::Phase::Lexical);
     let keyword =
         super::search_anchor_mix::anchor_text_candidates(store, &request, neighbours, false)?;
+    drop(lexical_trace);
+    let _ranking =
+        crate::metrics::search_phases::phase(crate::metrics::search_phases::Phase::Ranking);
+    let _fusion_trace = crate::search_trace::phase(crate::search_trace::Phase::Fusion);
     let rows = fuse(
         semantic["results"].as_array().unwrap(),
         keyword["results"].as_array().unwrap(),
@@ -166,10 +178,12 @@ pub(super) fn fusion_with_candidates(
         &request,
         explain,
     );
-    Ok(
-        json!({"count":rows.len(),"results":rows,"ranking":"hybrid","scoped":semantic["scoped"],
-        "fusion":fusion,"alpha":alpha,"rrf_k":k,"candidate_limit":pool,"infer_types":true}),
-    )
+    let mut response = json!({"count":rows.len(),"results":rows,"ranking":"hybrid","scoped":semantic["scoped"],
+        "fusion":fusion,"alpha":alpha,"rrf_k":k,"candidate_limit":pool,"infer_types":true});
+    if let Some(bound) = keyword.get("keyword_bound") {
+        response["keyword_bound"] = bound.clone();
+    }
+    Ok(response)
 }
 
 fn number(input: &JsonValue, name: &str, default: f64) -> Result<f64> {

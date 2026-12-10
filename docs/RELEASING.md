@@ -1,18 +1,75 @@
 # Releasing
 
+Only release PRs edit `CHANGELOG.md`; ordinary PRs supply conventional titles.
+The existing git-cliff generator assembles entries without per-PR hand edits.
+Exact subject corrections in `cliff.toml` preserve immutable bare history.
+Git's default `Revert "<subject>"` form is accepted when the wrapped subject is
+conventional, including nested reverts. The generator classifies these as
+`revert` entries in the **Reverted** section. Reverts of nonconventional subjects
+still require an exact correction and release-note coverage.
+Versioned records under `releases/` generate `releases/BREAKING-CHANGES.md`;
+the git-cliff header preserves its link, verified by `just breaking render --check`.
+
 ## The normal path — nobody dispatches anything
 
-`release-pr-daily.yml` prepares the release PR, corrects its changelog and runs
+`release-pr-daily.yml` considers a release proposal every six hours (00:00,
+06:00, 12:00 and 18:00 UTC). Main pushes never regenerate the proposal,
+including pushes containing only release metadata. An open proposal with
+auto-merge armed and required checks pending or green keeps its head until it
+is more than 20 commits behind main or its head commit is over 24 hours old.
+The head timestamp resets after a refresh; the PR creation timestamp does not.
+Unknown required checks or failed GitHub reads stop the refresh decision.
+
+To request the same bounded refresh manually:
+
+```sh
+gh workflow run release-pr-daily.yml --ref main
+```
+
+Both scheduled and manual runs use the same protection, then require CI on the
+measured main snapshot before generating anything. The protection is checked
+again immediately before generation, after CI and setup; a newly protected
+proposal skips generation, correction and auto-merge changes. After correction and
+verification, the workflow arms auto-merge on the exact final head. As soon as
+its required checks pass, GitHub can enter it into the merge queue; the queue
+tests main plus the proposal. Extended checks are not additional queue gates.
+
+The workflow corrects its changelog and runs
 `scripts/sync-python-binding.py` on that branch. The correction commits
 `CHANGELOG.md`, `bindings/python/Cargo.toml` and `bindings/python/Cargo.lock`
 together, including when only binding versions changed. A failed sync stops
-before the correction is pushed. The Python-bindings workflow builds and tests
-wheels and an sdist; it does not publish them.
+before the correction is pushed. The release workflow builds and tests Python wheels and an sdist from the
+resolved tag, attaches them to the GitHub release, and gates crates.io publication
+on their success. It does not publish to PyPI.
 
 `release-plz` opens a release PR. Merging it to `main` tags the commit it built and the
 `release` workflow publishes the GitHub release and its assets. That is the whole procedure.
 The tag and the built commit agree by construction, because release-plz tags the very commit
 the run is building.
+
+## Release PR checks
+
+Version-only release PRs run Build, Test (default/shacl), and Pre-commit checks.
+The changelog section check, release commit guard and package version verification
+retain their existing checks. The merge queue recognizes the same version-only
+diff even though it has no release branch name; adding code or changing a dependency
+keeps full coverage. Windows native, wheels/sdist and pendant review skip verified
+release PRs. Native and pendant checks run on main, and wheels run nightly.
+
+Keep the existing fast required contexts and aggregates. If protection also requires
+`windows-native`, `Wheels (linux-x86_64)`, `Wheels (linux-aarch64)`,
+`Wheels (macos-arm64)`, `Sdist`, `Test sdist (build wheel from sdist)`,
+`Test wheel (<platform>, py<version>)`, `Binding crate fmt + clippy` or
+`pendant review`, the repository owner must remove those contexts from required
+checks, including rulesets used by the merge queue. No workflow changes protection.
+
+Artifact production stays in `release.yml` after the tag is cut. Tags created with
+`GITHUB_TOKEN` do not trigger another workflow, so the cutting run invokes the
+artifact jobs directly. Python packages explicitly check out that tag. The native
+and Wasm lanes retain their tag/tree guards. A failed artifact job prevents crates.io
+publication and raises the existing unpublished-crate alert. Retry the workflow on
+the same tag as below; no merge or merge hold is needed. Pendant publication retains
+its existing trusted-producer gate.
 
 ## Repairing a release whose asset upload failed
 
@@ -51,21 +108,30 @@ commit that was tagged shipped those two PRs, but the section did not list them.
    and every new or regenerated release PR head, runs
    `scripts/release-pr-freshness.sh` (`.github/workflows/release-pr-freshness.yml`).
    It builds the exact squash commit the PR would merge as and verifies the section
-   against it. When the result is stale, the status goes red and one
-   `release-pr-daily.yml` regeneration is requested. Only a same-repository
+   against it. When the result is stale, the diagnostic status goes red; it
+   never dispatches a regeneration on a main push. The bounded proposal
+   schedule owns refreshes, and the merge queue checks the combined tree.
+   Only a same-repository
    `release-plz*` PR into `main` counts; a fork PR never does, and two open release
-   PRs are an error, not a choice. **Do not merge a release PR whose freshness status
-   is red.**
+   PRs are an error, not a choice. The pre-cut changelog verifier below remains
+   strict even when main advances after a proposal was prepared.
 2. **The cut is verified before it happens.** The `release-plz` job runs
    `verify-changelog.sh --version <v>` on the commit it is about to tag, and
    refuses to tag if anything is missing. To repair a refused version, correct
-   the unshipped section on `main` in an ordinary PR:
+   the unshipped section on the release PR. If the release PR already merged,
+   submit a repair release PR for that same untagged version on `main`. Title it
+   with the canonical release subject, `chore: release v<v>`, so that its squash
+   commit is a repair release commit:
 
    ```sh
    scripts/fix-changelog.sh --version <v>   # rewrites only the <v> section
    ```
 
-   The next push cuts the version once the section covers it.
+   The Release run for the repair commit cuts the version once its section covers
+   it. `release_commit_guard.py` accepts the newest first-parent commit with the
+   canonical subject for the same untagged version as the cut point. A repair
+   titled anything else, or naming another version, stays untagged, like every
+   other later push.
 3. **CI and Release never cancel the release commit's own run.** Both workflows
    give `chore: release v*` its own concurrency group.
 
@@ -79,6 +145,13 @@ policy from its configured endpoint. Hosted runners never receive that policy.
 If the producer is unavailable, this job fails with "Trusted repository share
 missing". It is a separate job, so crates.io and the MCP Registry are no longer
 skipped because of it (they were for 0.16.4 and 0.16.5).
+
+Before publishing, the producer executes every declared repository competency
+query from the pendant's own imported registry. Each must return a nonempty,
+complete result; an empty answer or missing query stops publication. Subject
+filters are checked against the public entity minter so a namespace change
+cannot silently ship unusable questions. Run `just docs competency-test` for
+the RDF positive and refusal controls.
 
 The producer serves only the **latest** release. A release superseded before the
 producer recovers never gets a share from its schedule. 0.16.4 is in that state.
@@ -228,3 +301,23 @@ Verify by the registry, not by the workflow:
 curl -s 'https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.intigraph/quipu' \
   | jq -r '.servers[].server.version'
 ```
+
+### Changelog boundaries after a release merge
+
+On main, `just changelog-verify --main` checks the package version section up
+through its release commit, using the tag when present or the first-parent
+commit that set the version in `Cargo.toml` otherwise. It checks subsequent
+packaged commits separately under `[Unreleased]` as an informational notice,
+including the missing commit hashes. Unreleased is generated at release time by
+git-cliff during release PR preparation; it is not hand-maintained per merge.
+Frozen release sections remain strict on main and PRs. A pending release PR still
+checks its own version section through its version transition. Explicit
+`--range` remains available for a single-window investigation.
+
+If a release merge remains untagged, Release reports `release vX merged at
+<sha> but untagged:` with the failed job and step from that commit's Release
+run. Pending retries and unavailable run details are identified explicitly.
+Later pushes do not tag their own HEAD with the stranded version. Repair it with
+a repair release commit (`chore: release v<v>`, step 2 above), which becomes the
+new cut point. Rerunning the original release commit's Release run re-checks the
+same defective tree and cannot cut it. A missing tag alone does not imply missing changelog entries.

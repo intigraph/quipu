@@ -8,7 +8,8 @@
 //!
 //! Cardinality is fixed: `/query` only, keyed by `(client, agent)`, with at most
 //! [`MAX_AGENTS`] agents and the same client budget as the other client metrics.
-//! No task and no endpoint dimension, so it cannot multiply into an
+//! Six fixed completion outcomes and one worker-interrupt counter share that
+//! registry. No task or endpoint dimension, so it cannot multiply into an
 //! agent x task x endpoint grid. Missing or unusable values are `undeclared`;
 //! overflow folds into `other`. Both are real answers, measured, never dropped.
 
@@ -42,8 +43,14 @@ pub fn normalize_agent(declared: Option<&str>) -> String {
 
 #[derive(Default)]
 pub(crate) struct AgentQueryMetrics {
-    /// (client, agent) -> (completed `/query` requests, summed seconds).
-    map: Mutex<BTreeMap<(String, String), (u64, f64)>>,
+    map: Mutex<BTreeMap<(String, String), QueryCounts>>,
+}
+
+#[derive(Default)]
+struct QueryCounts {
+    outcomes: [u64; 6],
+    seconds: f64,
+    interrupts: u64,
 }
 
 fn bounded<'a>(known: &BTreeSet<&str>, value: &'a str, cap: usize) -> &'a str {
@@ -55,19 +62,8 @@ fn bounded<'a>(known: &BTreeSet<&str>, value: &'a str, cap: usize) -> &'a str {
 }
 
 impl AgentQueryMetrics {
-    /// Count one completed request if it is `/query`; other route templates are
-    /// ignored (`quipu_http_client_requests_total` covers them). `client` is
-    /// already normalised; `declared_agent` is the raw header value, if any.
-    pub(crate) fn observe(
-        &self,
-        client: &str,
-        endpoint: &str,
-        declared_agent: Option<&str>,
-        seconds: f64,
-    ) {
-        if endpoint != "/query" {
-            return;
-        }
+    /// Completion and worker interrupts use ONE identity budget.
+    fn record(&self, client: &str, declared_agent: Option<&str>, f: impl FnOnce(&mut QueryCounts)) {
         let agent = normalize_agent(declared_agent);
         let mut map = self
             .map
@@ -87,9 +83,29 @@ impl AgentQueryMetrics {
             bounded(&clients, client, super::MAX_CLIENTS).to_string(),
             bounded(&agents, &agent, MAX_AGENTS).to_string(),
         );
-        let entry = map.entry(key).or_default();
-        entry.0 += 1;
-        entry.1 += seconds;
+        f(map.entry(key).or_default());
+    }
+
+    /// Status comes from terminal accounting, including synthetic 499 on drop.
+    pub(crate) fn observe(
+        &self,
+        client: &str,
+        endpoint: &str,
+        agent: Option<&str>,
+        status: u16,
+        seconds: f64,
+    ) {
+        if endpoint == "/query" {
+            self.record(client, agent, |entry| {
+                entry.outcomes[super::outcomes::classify(status)] += 1;
+                entry.seconds += seconds;
+            });
+        }
+    }
+
+    /// Runs inside the worker even when its HTTP future has been abandoned.
+    pub(crate) fn interrupt(&self, client: &str, agent: Option<&str>) {
+        self.record(client, agent, |entry| entry.interrupts += 1);
     }
 
     pub(crate) fn render(&self, out: &mut String) {
@@ -101,7 +117,8 @@ impl AgentQueryMetrics {
             "# HELP quipu_http_agent_query_requests_total Completed /query requests by normalised caller and DECLARED (unauthenticated) X-Quipu-Agent.\n\
              # TYPE quipu_http_agent_query_requests_total counter\n",
         );
-        for ((client, agent), (n, _)) in map.iter() {
+        for ((client, agent), entry) in map.iter() {
+            let n: u64 = entry.outcomes.iter().sum();
             let _ = writeln!(
                 out,
                 "quipu_http_agent_query_requests_total{{client=\"{}\",agent=\"{}\"}} {n}",
@@ -113,7 +130,8 @@ impl AgentQueryMetrics {
             "# HELP quipu_http_agent_query_seconds_total Cumulative /query request seconds by normalised caller and DECLARED X-Quipu-Agent.\n\
              # TYPE quipu_http_agent_query_seconds_total counter\n",
         );
-        for ((client, agent), (_, secs)) in map.iter() {
+        for ((client, agent), entry) in map.iter() {
+            let secs = entry.seconds;
             let _ = writeln!(
                 out,
                 "quipu_http_agent_query_seconds_total{{client=\"{}\",agent=\"{}\"}} {secs}",
@@ -121,58 +139,55 @@ impl AgentQueryMetrics {
                 super::esc(agent)
             );
         }
+        out.push_str(
+            "# HELP quipu_http_agent_query_outcomes_total Completed /query requests by caller, DECLARED agent and bounded terminal outcome.\n\
+             # TYPE quipu_http_agent_query_outcomes_total counter\n",
+        );
+        for ((client, agent), entry) in map.iter() {
+            for (outcome, count) in super::outcomes::LABELS.iter().zip(entry.outcomes) {
+                let _ = writeln!(
+                    out,
+                    "quipu_http_agent_query_outcomes_total{{client=\"{}\",agent=\"{}\",outcome=\"{outcome}\"}} {count}",
+                    super::esc(client),
+                    super::esc(agent)
+                );
+            }
+        }
+        out.push_str(
+            "# HELP quipu_query_agent_deadline_interrupts_total Worker query deadline interrupts by caller and DECLARED agent, including after HTTP cancellation.\n\
+             # TYPE quipu_query_agent_deadline_interrupts_total counter\n",
+        );
+        for ((client, agent), entry) in map.iter() {
+            let _ = writeln!(
+                out,
+                "quipu_query_agent_deadline_interrupts_total{{client=\"{}\",agent=\"{}\"}} {}",
+                super::esc(client),
+                super::esc(agent),
+                entry.interrupts
+            );
+        }
+    }
+}
+
+impl super::Metrics {
+    /// Count a completed `/query` by its DECLARED agent (aegis-ufw); see this module.
+    pub fn observe_agent_query(
+        &self,
+        client: &str,
+        ep: &str,
+        agent: Option<&str>,
+        status: u16,
+        secs: f64,
+    ) {
+        self.agent_queries.observe(client, ep, agent, status, secs);
+    }
+
+    /// Attribute an actual worker deadline interrupt independently of HTTP completion.
+    pub fn observe_agent_deadline_interrupt(&self, client: &str, agent: Option<&str>) {
+        self.agent_queries.interrupt(client, agent);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_and_unusable_agents_are_undeclared() {
-        assert_eq!(normalize_agent(None), "undeclared");
-        assert_eq!(normalize_agent(Some("  ")), "undeclared");
-        assert_eq!(normalize_agent(Some("\"}\n")), "undeclared");
-        assert_eq!(normalize_agent(Some("Franklin")), "franklin");
-        assert_eq!(normalize_agent(Some("tim/session 7")), "tim");
-        assert_eq!(normalize_agent(Some(&"x".repeat(80))).len(), 32);
-    }
-
-    #[test]
-    fn agents_fold_into_other_at_the_cap_and_existing_ones_keep_counting() {
-        let m = AgentQueryMetrics::default();
-        for i in 0..MAX_AGENTS + 10 {
-            m.observe("seeds", "/query", Some(&format!("crew{i}")), 0.5);
-        }
-        m.observe("seeds", "/query", Some("crew0"), 0.5);
-        m.observe("seeds", "/query", None, 0.25);
-        let map = m.map.lock().unwrap();
-        let agents: BTreeSet<&str> = map.keys().map(|(_, a)| a.as_str()).collect();
-        assert!(agents.len() <= MAX_AGENTS, "{}", agents.len());
-        assert_eq!(map[&("seeds".into(), "crew0".into())].0, 2);
-        // crew0..crew30 named, then everything else (incl. undeclared, which came late) is other.
-        assert_eq!(map[&("seeds".into(), "other".into())].0, 12);
-    }
-
-    #[test]
-    fn render_names_both_series_and_escapes_nothing_unsafe() {
-        let m = AgentQueryMetrics::default();
-        m.observe("seeds", "/query", Some("tim"), 1.5);
-        m.observe("seeds", "/knot", Some("tim"), 9.0);
-        m.observe("seeds", "/query", None, 0.5);
-        let mut out = String::new();
-        m.render(&mut out);
-        assert!(
-            out.contains(
-                "quipu_http_agent_query_requests_total{client=\"seeds\",agent=\"tim\"} 1\n"
-            )
-        );
-        assert!(out.contains(
-            "quipu_http_agent_query_requests_total{client=\"seeds\",agent=\"undeclared\"} 1\n"
-        ));
-        assert!(out.contains(
-            "quipu_http_agent_query_seconds_total{client=\"seeds\",agent=\"tim\"} 1.5\n"
-        ));
-        assert!(out.contains("DECLARED"));
-    }
-}
+#[path = "agents/tests.rs"]
+mod tests;

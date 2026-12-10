@@ -51,7 +51,7 @@ src/governance/trust_root_test_support.rs	1
 src/governance/verdict_facts.rs	2
 src/governance/verdict_facts_tests.rs	1
 src/governance/verifier_registry.rs	10
-src/governance_tests.rs	205
+src/governance_tests.rs	204
 src/http_auth.rs	1
 src/lexical/tests.rs	2
 src/mcp/definitions/policy_overlays.rs	3
@@ -98,7 +98,6 @@ src/server/tools.rs	1
 src/shacl.rs	8
 src/shacl_context.rs	4
 src/shacl_context_tests.rs	36
-src/shacl_debt.rs	1
 src/shacl_debt_tests.rs	32
 src/shacl_message_tests.rs	1
 src/shacl_objects_of_tests.rs	20

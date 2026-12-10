@@ -19,6 +19,8 @@ impl Store {
                  g INTEGER PRIMARY KEY, generation TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS writer_grants (
                  id TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS writer_grant_initializations (
+                 id TEXT PRIMARY KEY, route_binding TEXT NOT NULL);
              INSERT OR IGNORE INTO writer_graph_instances(g,generation)
                  SELECT g,lower(hex(randomblob(32))) FROM graphs
                  WHERE g NOT IN (SELECT g FROM writer_graph_instances);
@@ -77,6 +79,54 @@ impl Store {
     /// The same BEGIN IMMEDIATE barrier is held by scoped data commits: once
     /// this call returns, an older capability cannot commit afterward.
     pub fn writer_grant_apply(&self, grant: &WriteGrant) -> Result<()> {
+        self.writer_grant_install(grant, None).map(|_| ())
+    }
+
+    /// Trusted startup enrollment on the already admitted owner handle. An
+    /// identical persisted revision is restart-safe; changed payloads still
+    /// require a strictly newer revision. Returns true only for a new commit.
+    /// Deliberately absent from HTTP/RDF/MCP and unavailable to scoped callers.
+    /// Whether `grant` is byte-for-byte the stored grant with its id: `None`
+    /// when no grant with that id is stored. Read-only; used by startup to
+    /// tell an expired packet that matches the stored (therefore also expired)
+    /// grant from a packet that disagrees with stored authority.
+    pub(crate) fn writer_grant_matches_stored(&self, grant: &WriteGrant) -> Result<Option<bool>> {
+        let stored: Option<(i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT revision,payload FROM writer_grants WHERE id=?1",
+                [&grant.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((revision, payload)) = stored else {
+            return Ok(None);
+        };
+        let stored: serde_json::Value = serde_json::from_str(&payload).map_err(|_| denied())?;
+        let offered = serde_json::to_value(grant).map_err(|_| denied())?;
+        Ok(Some(revision == grant.revision as i64 && stored == offered))
+    }
+
+    pub fn writer_grant_initialize(&self, grant: &WriteGrant, route_binding: &str) -> Result<bool> {
+        if route_binding.is_empty() || route_binding.len() > 4096 {
+            return Err(denied());
+        }
+        // Startup runs before the owner mailbox supplies its normal operation
+        // scope. Keep the admitted lineage latch through the actual grant
+        // COMMIT; calling the SQL transaction alone cannot satisfy that fence.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(fence) = &self.ownership_fence {
+            let permit = super::ownership_scope::CommitPermit::acquire(fence)?;
+            return permit.commit(|| self.writer_grant_install(grant, Some(route_binding)));
+        }
+        self.writer_grant_install(grant, Some(route_binding))
+    }
+
+    fn writer_grant_install(
+        &self,
+        grant: &WriteGrant,
+        route_binding: Option<&str>,
+    ) -> Result<bool> {
         self.ensure_ownership_writable()?;
         if crate::writer_scope::is_scoped_request() {
             return Err(denied());
@@ -93,16 +143,37 @@ impl Store {
             {
                 return Err(denied());
             }
-            let previous: Option<i64> = self
+            let previous: Option<(i64, String)> = self
                 .conn
                 .query_row(
-                    "SELECT revision FROM writer_grants WHERE id=?1",
+                    "SELECT revision,payload FROM writer_grants WHERE id=?1",
+                    [&grant.id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let old_binding: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT route_binding FROM writer_grant_initializations WHERE id=?1",
                     [&grant.id],
                     |r| r.get(0),
                 )
                 .optional()?;
+            if route_binding.is_some()
+                && let Some((revision, payload)) = &previous
+            {
+                let stored: serde_json::Value =
+                    serde_json::from_str(payload).map_err(|_| denied())?;
+                let offered = serde_json::to_value(grant).map_err(|_| denied())?;
+                if *revision == grant.revision as i64
+                    && stored == offered
+                    && old_binding.as_deref() == route_binding
+                {
+                    return Ok(false);
+                }
+            }
             let previous = previous
-                .map(u64::try_from)
+                .map(|(revision, _)| u64::try_from(revision))
                 .transpose()
                 .map_err(|_| denied())?;
             if previous.is_some_and(|r| grant.revision <= r) {
@@ -112,16 +183,25 @@ impl Store {
                 "INSERT INTO writer_grants VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload",
                 params![grant.id, grant.revision as i64, serde_json::to_string(grant).map_err(|_| denied())?],
             )?;
-            Ok(())
+            if let Some(binding) = route_binding {
+                self.conn.execute("INSERT INTO writer_grant_initializations VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET route_binding=excluded.route_binding", params![grant.id,binding])?;
+            } else {
+                // A separate trusted update invalidates initializer replay evidence.
+                self.conn.execute(
+                    "DELETE FROM writer_grant_initializations WHERE id=?1",
+                    [&grant.id],
+                )?;
+            }
+            Ok(true)
         })();
         match result {
-            Ok(()) => {
+            Ok(applied) => {
                 let committed =
                     crate::store::release::settle(&self.conn, self.conn.execute_batch("COMMIT"));
                 if committed.is_err() {
                     let _ = self.conn.execute_batch("ROLLBACK");
                 }
-                committed.map_err(Error::from)
+                committed.map(|()| applied).map_err(Error::from)
             }
             Err(e) => {
                 let _ = self.conn.execute_batch("ROLLBACK");
@@ -164,8 +244,12 @@ impl Store {
                 for graph in ids {
                     crate::writer_scope::check(self, graph)?;
                 }
-                crate::store::release::settle(&self.conn, self.conn.execute_batch("COMMIT"))
-                    .map_err(Error::from)?;
+                {
+                    let _phase =
+                        crate::episode_profile::phase(crate::episode_profile::Phase::Commit);
+                    crate::store::release::settle(&self.conn, self.conn.execute_batch("COMMIT"))
+                        .map_err(Error::from)?;
+                }
                 Ok(result)
             })
         }));
@@ -204,6 +288,20 @@ impl Store {
         }
     }
 
+    /// Read-only admission check for adapters that must refuse before they
+    /// consume an ID (aegis-4qv.9.1). Unscoped requests pass unchanged; the
+    /// capability itself is installed only by `with_writer_scope`.
+    pub fn check_writer_capability(
+        &self,
+        op: WriteOperation,
+        graphs: &BTreeSet<String>,
+    ) -> Result<()> {
+        if !crate::writer_scope::is_scoped_request() {
+            return Ok(());
+        }
+        self.writer_capability(op, graphs).map(|_| ())
+    }
+
     fn writer_capability(
         &self,
         op: WriteOperation,
@@ -217,7 +315,11 @@ impl Store {
         for row in statement.query_map([], |r| r.get::<_, String>(0))? {
             let grant: WriteGrant = serde_json::from_str(&row?).map_err(|_| denied())?;
             grant.validate()?;
-            if grant.permits(&identity.principal, graphs, now)
+            // A stored grant covers one graph. Validate that grant on its own;
+            // the final loop below still requires coverage of EVERY target.
+            let granted = BTreeSet::from([grant.instance.graph.clone()]);
+            if graphs.contains(&grant.instance.graph)
+                && grant.permits(&identity.principal, &granted, now)
                 && grant.credential_id == credential_id
                 && grant.operations.contains(&op)
                 && grant.instance.store_id == self.store_id()?

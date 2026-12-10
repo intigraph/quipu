@@ -1,0 +1,169 @@
+{
+  "status": "BLOCKED",
+  "commands": [
+    {
+      "argv": [
+        "$BIN/sd",
+        "version",
+        "--json"
+      ],
+      "exit": 0,
+      "seconds": 0.005501334904693067,
+      "stdout": "{\"branch\":null,\"build\":\"debug\",\"commit\":null,\"features\":[\"native\",\"shacl\"],\"rust_version\":null,\"target\":\"x86_64-linux\",\"tool\":\"seeds\",\"version\":\"0.33.0\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.5463019690942019,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-03T01:14:31Z\"},\"g\":2,\"graph\":\"https://example.org/project/lab\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.01919982593972236,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-03T01:14:32Z\"},\"g\":3,\"graph\":\"https://example.org/project/lab#seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-provenance",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.020019843010231853,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-03T01:14:32Z\"},\"g\":4,\"graph\":\"https://example.org/project/lab#seeds-provenance\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.020577652961947024,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-03T01:14:32Z\"},\"g\":5,\"graph\":\"https://example.org/project/lab#seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.026338314986787736,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-03T01:14:32Z\"},\"g\":6,\"graph\":\"https://example.org/project/lab#operations-log\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-archive",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.02091757394373417,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-03T01:14:32Z\"},\"g\":7,\"graph\":\"https://example.org/project/lab#operations-log-seeds-archive\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "graph",
+        "create",
+        "https://example.org/project/lab#operations-log-seeds-ephemeral",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.02551014197524637,
+      "stdout": "{\"created\":true,\"creation\":{\"actor\":null,\"timestamp\":\"2026-12-03T01:14:32Z\"},\"g\":8,\"graph\":\"https://example.org/project/lab#operations-log-seeds-ephemeral\"}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "store",
+        "adopt",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 0,
+      "seconds": 0.046596233965829015,
+      "stdout": "{\"log_epoch\":\"urn:uuid:3f81f0e7-8f69-4d1c-a902-e04c28050fc9\",\"owned\":true}\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "$BIN/quipu",
+        "search-index",
+        "backfill",
+        "--kind",
+        "substring",
+        "--batch-size",
+        "10000",
+        "--db",
+        "$LAB/owners/legacy.db"
+      ],
+      "exit": 1,
+      "seconds": 0.003536776057444513,
+      "stdout": "",
+      "stderr": "error: lexical backfill is paused during UTC minutes 10..20 (ingest lane)\n"
+    }
+  ],
+  "requests": [],
+  "timings": {
+    "legacy": [],
+    "routed": []
+  },
+  "quipu_sha": "2c964331c5d2ec7335fa1b3a76c70ef257c01fc4",
+  "seeds_source_sha": "e6c9ace61e207f6c29d2e6b150bc92abfe91ced4",
+  "seeds": {
+    "branch": null,
+    "build": "debug",
+    "commit": null,
+    "features": [
+      "native",
+      "shacl"
+    ],
+    "rust_version": null,
+    "target": "x86_64-linux",
+    "tool": "seeds",
+    "version": "0.33.0"
+  },
+  "binary_sha256": {
+    "server": "31a986a6186496c503e08939f17814101501f13726c1173516309f176f0a9868",
+    "seeds": "73aae2bed11272c78e3537eaaf76c8707c31d1117fc26ad43052cdf936d93180"
+  },
+  "reason": "command failed: {'argv': ['$BIN/quipu', 'search-index', 'backfill', '--kind', 'substring', '--batch-size', '10000', '--db', '$LAB/owners/legacy.db'], 'exit': 1, 'seconds': 0.003536776057444513, 'stdout': '', 'stderr': 'error: lexical backfill is paused during UTC minutes 10..20 (ingest lane)\\n'}"
+}

@@ -503,8 +503,8 @@ mod durable;
 #[path = "graph_owner_set.rs"]
 mod graph_set;
 pub use graph_set::{
-    GraphSetBatch, GraphSetDataset, GraphSetOwner, GraphSetRouter, SetTarget, mini_fork,
-    participant,
+    AttachedReadCheckout, GraphSetBatch, GraphSetDataset, GraphSetOwner, GraphSetRouter, OwnerHold,
+    SetTarget, mini_fork, participant,
 };
 
 #[cfg(test)]
