@@ -59,11 +59,16 @@ class InternalNameTest(unittest.TestCase):
 
     def test_camayoc_jobs_public_names_pass_as_subjects_and_objects(self):
         base = "https://w3id.org/intigraph/camayoc/id/jobs/"
-        for name in ("capabilities", "verdict"):
+        for name in ("capabilities", "verdict", "a", "job-2"):
             with self.subTest(name=name):
                 self.check(f'<{base}{name}> <{self.A}label> "profile" .')
                 self.check(*self.positive(),
                            f'<{self.W}doc/README.md> <{self.A}mentions> <{base}{name}> .')
+
+    def test_jobs_object_does_not_count_as_a_public_subject(self):
+        with self.assertRaisesRegex(RuntimeError, "no w3id entity names"):
+            self.check('<https://example.org/source> <https://example.org/mentions> '
+                       '<https://w3id.org/intigraph/camayoc/id/jobs/capabilities> .')
 
     def test_jobs_neighbours_variants_internal_names_and_aliases_refuse(self):
         root = "https://w3id.org/intigraph/"
@@ -77,6 +82,10 @@ class InternalNameTest(unittest.TestCase):
             root + "camayoc/id/jobs/%63apabilities",
             root + "camayoc/id/jobs/capabilities%2F",
             root + "camayoc/id/jobs/../capabilities",
+            root + "camayoc/id/jobs/Capabilities",
+            root + "camayoc/id/jobs/job_name",
+            root + "camayoc/id/jobs/2job",
+            root + "camayoc/id/jobs/capabilitiés",
             self.A + "jobs/capabilities",
         ):
             for line in (f'<{bad}> <{self.A}label> "profile" .',
