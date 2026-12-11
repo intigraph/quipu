@@ -74,21 +74,44 @@ fn member_scan_cost_follows_scope_size_not_store_size() {
 
 #[test]
 fn tiny_member_scans_do_not_count_the_entire_vector_index() {
-    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
     let (store, all) = store(2000);
     let members: HashSet<_> = all.iter().take(3).copied().collect();
     let steps = Arc::new(AtomicUsize::new(0));
     let counter = steps.clone();
-    store.conn.progress_handler(100, Some(move || {
-        counter.fetch_add(1, Ordering::Relaxed);
-        false
-    })).unwrap();
-    let result = store.vector_search_among(&vector(2), 10, None, &members, &mut |_| Ok(true)).unwrap();
-    store.conn.progress_handler(0, None::<fn() -> bool>).unwrap();
+    store
+        .conn
+        .progress_handler(
+            100,
+            Some(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+                false
+            }),
+        )
+        .unwrap();
+    let result = store
+        .vector_search_among(&vector(2), 10, None, &members, &mut |_| Ok(true))
+        .unwrap();
+    let callbacks = steps.swap(0, Ordering::Relaxed);
+    let count: i64 = store.conn.query_row(
+        "SELECT COUNT(*) FROM vectors WHERE valid_to IS NULL", [], |r| r.get(0)
+    ).unwrap();
+    let full_count = steps.load(Ordering::Relaxed);
+    store
+        .conn
+        .progress_handler(0, None::<fn() -> bool>)
+        .unwrap();
     assert_eq!(result.len(), 3);
-    let callbacks = steps.load(Ordering::Relaxed);
+    assert_eq!(count, 2000);
+    assert!(full_count > callbacks * 2, "positive control must walk the current index");
     println!("tiny-member 100-step callbacks={callbacks}");
-    assert!(callbacks < 20, "counted the entire vector index: {callbacks}");
+    assert!(
+        callbacks < 20,
+        "counted the entire vector index: {callbacks}"
+    );
 }
 
 #[test]
