@@ -1,5 +1,5 @@
 //! Catalog-free proposal lifecycle. Binding is a separate, unsupported protocol.
-use super::{Failure, args::Args, config::UnboundConfiguration, json};
+use super::{Failure, args::Args, config::UnboundConfiguration};
 use quipu::store::graph_owner::mini_fork::{
     local::unbound::{self, UnboundMini},
     retire,
@@ -23,7 +23,9 @@ pub(super) fn execute(a: &Args, c: &UnboundConfiguration, out: &mut Value) -> Re
     let path = c.mini_directory.join(&a.file);
     let mini = if ["register", "materialize"].contains(&a.verb.as_str()) {
         let graphs = a.values.get("--writable").ok_or_else(Failure::argv)?;
-        if a.values.contains_key("--reference") || graphs != &[c.graph.clone()] {
+        if a.values.contains_key("--reference")
+            || graphs.as_slice() != std::slice::from_ref(&c.graph)
+        {
             return Err(Failure::new(64, "invalid-unbound-members"));
         }
         UnboundMini::create(
@@ -38,7 +40,7 @@ pub(super) fn execute(a: &Args, c: &UnboundConfiguration, out: &mut Value) -> Re
     } else {
         let mini =
             UnboundMini::open_read_only(&path, &a.owner, &a.name).map_err(Failure::native)?;
-        if mini.entry().writable != [c.graph.clone()] {
+        if mini.entry().writable.as_slice() != std::slice::from_ref(&c.graph) {
             return Err(Failure::new(30, "wrong-owner"));
         }
         mini
@@ -51,9 +53,14 @@ pub(super) fn execute(a: &Args, c: &UnboundConfiguration, out: &mut Value) -> Re
         drop(mini);
         let mini =
             UnboundMini::open_read_only(&path, &a.owner, &a.name).map_err(Failure::native)?;
-        return observe(a, &mini, out);
+        return observe(a, &mini, out).map_err(|_| Failure::new(75, "retire-readback-unknown"));
     }
-    observe(a, &mini, out)
+    let observed = observe(a, &mini, out);
+    if ["register", "materialize"].contains(&a.verb.as_str()) {
+        observed.map_err(|_| Failure::new(75, "creation-readback-unknown"))
+    } else {
+        observed
+    }
 }
 
 fn observe(a: &Args, mini: &UnboundMini, out: &mut Value) -> Result<i32, Failure> {
@@ -61,7 +68,7 @@ fn observe(a: &Args, mini: &UnboundMini, out: &mut Value) -> Result<i32, Failure
     let fenced = retire::fenced(mini.store())
         .map_err(Failure::native)?
         .is_some();
-    let mut descriptor = json::empty_descriptor();
+    let mut descriptor = super::json::empty_descriptor();
     descriptor["outcome"] = json!("OK");
     descriptor["fork_name"] = json!(entry.name);
     descriptor["owner"] = json!(entry.owner);

@@ -34,7 +34,7 @@ fn unbound_register_list_status_write_and_abandon_without_home() {
             valid_to: None,
             op: Op::Assert,
         };
-        mini.transact(&f.graph, &[datum.clone()], TIME, None)
+        mini.transact(&f.graph, std::slice::from_ref(&datum), TIME, None)
             .unwrap();
         assert!(mini.transact("urn:outside", &[datum], TIME, None).is_err());
         drop(mini);

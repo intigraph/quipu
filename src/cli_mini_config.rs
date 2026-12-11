@@ -46,7 +46,7 @@ fn default_base_row_budget() -> usize {
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub(super) enum OwnerConfiguration {
-    Bound(Configuration),
+    Bound(Box<Configuration>),
     Unbound(UnboundConfiguration),
 }
 
