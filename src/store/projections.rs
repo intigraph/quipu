@@ -446,6 +446,9 @@ mod rows;
 #[cfg(test)]
 use aggregate::set_after_total;
 pub use rows::{PROJECTION_ROWS_MAX, ProjectionRows, RowsAfter};
+#[path = "projections_summary.rs"]
+mod summary;
+pub use summary::{ProjectionSummary, SUMMARY_MAX_COUNTS, SUMMARY_MAX_DIMENSIONS, SummaryCount};
 
 #[cfg(test)]
 #[path = "projections_tests.rs"]
@@ -458,6 +461,10 @@ mod rows_tests;
 #[cfg(test)]
 #[path = "projections_certificate_tests.rs"]
 mod certificate_tests;
+
+#[cfg(test)]
+#[path = "projections_summary_tests.rs"]
+mod summary_tests;
 
 #[cfg(test)]
 #[path = "projections_windows_tests.rs"]
