@@ -39,7 +39,7 @@ overlay. A query widens its dataset only by saying so:
   match's graph IRI. Property paths evaluate within each graph separately.
   Queries with paths allow at most 128 candidate graphs and 100,000 path
   evaluation steps per graph, and obey the request timeout. Budget exhaustion
-  fails the query explicitly. Use `FROM NAMED` or bind `?g` to narrow candidates.
+  fails the query explicitly. Use `FROM NAMED` or a fixed `GRAPH <iri>` to narrow candidates.
 - `FROM <g…>` makes the default graph the RDF merge (union) of those graphs.
   An unknown graph contributes nothing; an all-unknown `FROM` set yields an
   **empty** default graph — never a fall-through to ROOT.

@@ -29,7 +29,7 @@ pub(super) fn step(ctx: &TemporalContext) -> Result<()> {
 pub(super) fn check_graphs(has_path: bool, count: usize) -> Result<()> {
     if has_path && count > MAX_GRAPHS {
         return Err(Error::InvalidValue(format!(
-            "property path candidate graph cap exceeded ({MAX_GRAPHS}); restrict FROM NAMED or bind the graph"
+            "property path candidate graph cap exceeded ({MAX_GRAPHS}); restrict FROM NAMED or use a fixed GRAPH"
         )));
     }
     Ok(())
@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn graph_paths_graph_cap_and_dataset_restriction() {
-        let mut store = Store::open_in_memory().unwrap();
+        let store = Store::open_in_memory().unwrap();
         for i in 0..=MAX_GRAPHS {
             store.overlay_create(&format!("urn:g{i}"), 0).unwrap();
         }
@@ -112,7 +112,7 @@ mod tests {
         .unwrap();
         query(
             &store,
-            "SELECT * WHERE { VALUES ?g { <urn:g0> } GRAPH ?g { ?s <urn:p>+ ?o } }",
+            "SELECT * WHERE { GRAPH <urn:g0> { ?s <urn:p>+ ?o } }",
         )
         .unwrap();
     }

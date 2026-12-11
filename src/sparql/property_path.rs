@@ -188,7 +188,7 @@ fn eval_single_edge(
         params.push(Box::new(Value::Ref(o).to_bytes()));
     }
     add_temporal_conditions(&mut conds, &mut params, ctx);
-    query_pairs(store, &conds, &params)
+    query_pairs(store, &conds, &params, ctx)
 }
 
 /// Evaluate a sequence path (left / right).
@@ -354,7 +354,7 @@ fn eval_negated_set(
             .collect();
         conds.push(format!("a NOT IN ({})", ph.join(", ")));
     }
-    query_pairs(store, &conds, &params)
+    query_pairs(store, &conds, &params, ctx)
 }
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -364,6 +364,7 @@ fn query_pairs(
     store: &Store,
     conds: &[String],
     params: &[Box<dyn rusqlite::types::ToSql>],
+    ctx: &TemporalContext,
 ) -> Result<Vec<(i64, i64)>> {
     // DISTINCT: dedup re-asserted duplicate current rows (GH#13).
     let sql = format!(
@@ -377,6 +378,7 @@ fn query_pairs(
     let mut rows = stmt.query(refs.as_slice())?;
     let mut results = Vec::new();
     while let Some(row) = rows.next()? {
+        super::path_budget::step(ctx)?;
         let e_id: i64 = row.get(0)?;
         let v = Value::from_bytes(&row.get::<_, Vec<u8>>(1)?)?;
         if let Value::Ref(o_id) = v {
@@ -402,6 +404,7 @@ fn all_node_ids(store: &Store, ctx: &TemporalContext) -> Result<Vec<i64>> {
     let mut rows = stmt.query(refs.as_slice())?;
     let mut ids = HashSet::new();
     while let Some(row) = rows.next()? {
+        super::path_budget::step(ctx)?;
         ids.insert(row.get(0)?);
         let value = Value::from_bytes(&row.get::<_, Vec<u8>>(1)?)?;
         if let Value::Ref(id) = value {
@@ -427,6 +430,7 @@ fn literal_node_values(store: &Store, ctx: &TemporalContext) -> Result<Vec<Value
     let mut rows = stmt.query(refs.as_slice())?;
     let mut values = Vec::new();
     while let Some(row) = rows.next()? {
+        super::path_budget::step(ctx)?;
         let value = Value::from_bytes(&row.get::<_, Vec<u8>>(0)?)?;
         if !matches!(value, Value::Ref(_)) && !values.contains(&value) {
             values.push(value);

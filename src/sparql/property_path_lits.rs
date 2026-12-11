@@ -61,7 +61,7 @@ pub(super) fn eval_path_lits(
             let mut conds = vec!["a = ?1".to_string(), "op = 1".to_string()];
             let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(pred_id)];
             literal_edge_conditions(&mut conds, &mut params, fixed_subj, fixed_lit, ctx)?;
-            query_literal_pairs(store, &conds, &params)
+            query_literal_pairs(store, &conds, &params, ctx)
         }
         PropertyPathExpression::NegatedPropertySet(excluded) => {
             let mut conds = vec!["op = 1".to_string()];
@@ -81,7 +81,7 @@ pub(super) fn eval_path_lits(
                     .collect();
                 conds.push(format!("a NOT IN ({})", ph.join(", ")));
             }
-            query_literal_pairs(store, &conds, &params)
+            query_literal_pairs(store, &conds, &params, ctx)
         }
         PropertyPathExpression::Reverse(_) => Ok(vec![]),
         PropertyPathExpression::Alternative(left, right) => {
@@ -170,6 +170,7 @@ fn query_literal_pairs(
     store: &Store,
     conds: &[String],
     params: &[Box<dyn rusqlite::types::ToSql>],
+    ctx: &TemporalContext,
 ) -> Result<Vec<(i64, Value)>> {
     let sql = format!(
         "SELECT DISTINCT e, v FROM {} WHERE {}",
@@ -182,6 +183,7 @@ fn query_literal_pairs(
     let mut rows = stmt.query(refs.as_slice())?;
     let mut results: Vec<(i64, Value)> = Vec::new();
     while let Some(row) = rows.next()? {
+        super::super::path_budget::step(ctx)?;
         let e_id: i64 = row.get(0)?;
         let v = Value::from_bytes(&row.get::<_, Vec<u8>>(1)?)?;
         if !matches!(v, Value::Ref(_)) && !results.contains(&(e_id, v.clone())) {

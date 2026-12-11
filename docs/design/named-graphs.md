@@ -164,7 +164,7 @@ A path or a subclass closure evaluates **entirely within one graph**: the same
 - `GRAPH ?g` evaluates the enclosed pattern separately for each candidate named
   graph and binds `?g` on every result. Dataset restrictions and a pre-bound graph
   name narrow the candidates before evaluation. Property paths refuse more than
-  128 candidate graphs; use `FROM NAMED` or bind `?g` to narrow larger datasets.
+  128 candidate graphs; use `FROM NAMED` or a fixed `GRAPH <iri>` to narrow larger datasets.
   Each candidate gets a shared cap of 100,000 path evaluation steps. Node and
   literal path evaluation checks the request deadline at each recursive step;
   exceeding either budget fails the whole query without partial results.
