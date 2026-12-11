@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 use rusqlite::params;
 
-use super::{KnowledgeVectorStore, VectorMatch, scoring, squared_norm};
+use super::{VectorMatch, scoring, squared_norm};
 use crate::{Error, Result, Store};
 
 /// Probe members one by one only while they are at most 1/`PROBE_DIVISOR` of
@@ -52,7 +52,16 @@ impl Store {
         }
         self.ensure_vector_history_at(None)?;
         crate::time::check_request_deadline()?;
-        let total = self.vector_count()?;
+        // Only establish whether enough vectors exist to justify probes.
+        // Counting the entire index makes even a one-member plane pay for
+        // every current vector before its bounded scan can start.
+        let needed = i64::try_from(members.len().saturating_mul(PROBE_DIVISOR))
+            .unwrap_or(i64::MAX);
+        let total: i64 = self.conn.query_row(
+            "SELECT count(*) FROM (SELECT 1 FROM vectors WHERE valid_to IS NULL LIMIT ?1)",
+            [needed], |r| r.get(0),
+        )?;
+        let total = usize::try_from(total).unwrap_or(0);
         // A graph can contain many subjects without embeddings. Only its
         // current vector owners determine whether probing beats a full scan.
         // Read identities (no blobs) only when the member count is too large
