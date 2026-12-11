@@ -116,6 +116,45 @@ fn update_or_replace_removes_the_evicted_rows_graph() {
 }
 
 #[test]
+fn an_index_row_cannot_admit_an_entity_outside_its_graph() {
+    use crate::vector::KnowledgeVectorStore;
+    let s = fixture();
+    let graph = s.registered_graph_id("urn:graph:a").unwrap().unwrap();
+    let beta = s.lookup("urn:beta").unwrap().unwrap();
+    for name in ["urn:root", "urn:alpha", "urn:beta"] {
+        let id = s.lookup(name).unwrap().unwrap();
+        s.embed_entity(id, name, &[1.0, 0.0], "2026-01-01").unwrap();
+    }
+    for n in 0..20 {
+        let id = s.intern(&format!("urn:other:{n}")).unwrap();
+        s.embed_entity(id, "other", &[1.0, 0.0], "2026-01-01")
+            .unwrap();
+    }
+    s.conn
+        .execute(
+            "INSERT INTO search_graph_members VALUES(?1,?2)",
+            rusqlite::params![graph, beta],
+        )
+        .unwrap();
+    let scope = GraphScope {
+        ids: vec![graph],
+        explicit: true,
+        all: false,
+    };
+    let mut membership = scope.membership(None);
+    for id in 10_000_000..10_000_000 + super::super::MEMBERSHIP_PROBES as i64 + 1 {
+        assert!(!membership.contains(&s, id).unwrap());
+    }
+    assert!(membership.materialized());
+    assert!(!membership.contains(&s, beta).unwrap());
+    let out = crate::tool_search(&s, &serde_json::json!({
+        "mode":"semantic", "embedding":[1.0,0.0], "graph":"urn:graph:a", "limit":10, "verbose":true
+    })).unwrap();
+    assert_eq!(out["count"], 1);
+    assert_eq!(out["results"][0]["entity"], "urn:alpha");
+}
+
+#[test]
 fn missing_maintenance_falls_back_and_writer_rebuilds() {
     let s = fixture();
     s.conn

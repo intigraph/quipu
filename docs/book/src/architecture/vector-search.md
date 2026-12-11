@@ -49,6 +49,7 @@ omit its table and triggers;
 the next writer rebuilds from facts instead of trusting a transported copy.
 Each assertion write pays
 the extra membership lookups; there is no asynchronous invalidation window.
+Indexed semantic candidates are checked against facts before admission.
 Closed assertion history does not need to be scanned. Searches with `valid_at`
 use a separate historical predicate, retaining the exclusive `valid_to`
 boundary. This applies to ROOT, named graphs and explicit unions without an

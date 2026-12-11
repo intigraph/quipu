@@ -353,7 +353,7 @@ impl Membership<'_> {
             self.entities = Some(self.scope.entities(store, self.at)?);
         }
         if let Some(entities) = &self.entities {
-            return Ok(entities.contains(&entity));
+            return Ok(entities.contains(&entity) && self.scope.contains(store, entity, self.at)?);
         }
         self.probes += 1;
         let started = crate::time::Stopwatch::start();
