@@ -80,15 +80,20 @@ mod tests {
             "SELECT ?g ?a ?b WHERE { GRAPH ?g { ?a <urn:p>+ ?b } }",
         )
         .unwrap();
-        let actual: std::collections::HashSet<_> = result
+        let mut actual: Vec<_> = result
             .rows()
             .iter()
-            .map(|row| (row["g"].clone(), row["a"].clone(), row["b"].clone()))
+            .map(|row| {
+                let id = |name: &str| match row[name] {
+                    Value::Ref(id) => id,
+                    ref other => panic!("expected graph term, got {other:?}"),
+                };
+                (id("g"), id("a"), id("b"))
+            })
             .collect();
-        let expected = [(g1, a, a), (g1, a, b), (g1, b, a), (g1, b, b), (g2, b, c)]
-            .into_iter()
-            .map(|(g, s, o)| (Value::Ref(g), Value::Ref(s), Value::Ref(o)))
-            .collect();
+        let mut expected = vec![(g1, a, a), (g1, a, b), (g1, b, a), (g1, b, b), (g2, b, c)];
+        actual.sort_unstable();
+        expected.sort_unstable();
         assert_eq!(actual, expected);
     }
 
