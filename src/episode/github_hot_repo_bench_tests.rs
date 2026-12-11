@@ -125,13 +125,16 @@ fn github_hot_repository_shacl_bench() {
             .filter(|path| path.extension().is_some_and(|ext| ext == "ttl"))
             .collect();
         files.sort();
+        assert!(!files.is_empty(), "shape directory must contain Turtle sets");
+        let count = files.len();
         for path in files {
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
             let ttl = std::fs::read_to_string(&path).unwrap();
-            if let Err(error) = store.load_shapes(&name, &ttl, "2026-12-01T00:00:00Z") {
-                println!("hot_repo_shapes skipped={name} reason={error}");
-            }
+            store
+                .load_shapes(&name, &ttl, "2026-12-01T00:00:00Z")
+                .unwrap_or_else(|error| panic!("cannot load benchmark shape set {name}: {error}"));
         }
+        println!("hot_repo_shapes loaded={count}");
     }
     let shapes = store.get_combined_shapes().unwrap().unwrap_or_default();
     let reject = crate::shacl::split_shapes_by_policy(&shapes).reject;

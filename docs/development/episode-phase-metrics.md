@@ -442,6 +442,16 @@ stored-value `sh:maxCount`, `sh:class`, inverse-path `sh:maxCount` on a
 full context. quipu refuses SHACL-SPARQL shapes at load, so they never reach
 the plan. The plan still treats them as unboundable.
 
+`github_episode_batches_agree_with_full_focus_context` also compares the
+actual `/episode` entry point under per-focus and full context, with the
+GitHub shapes and a repository carrying 2,000 outgoing provenance facts and
+2,000 incoming repository edges. For each batch size (1, 2, 5 and 10), it
+submits a valid batch followed by a batch whose last delivery has an invalid
+run attempt. Admissions and sorted violation messages must agree, and the
+corpus must produce exactly four admissions and four refusals. This supplements
+the broader `/knot` constraint corpus above with the episode conversion,
+preparation and transaction path.
+
 ## Insert with the keyword and substring indexes
 
 The staging loop wrote each fact claim as its own `INSERT INTO facts`. Inside
