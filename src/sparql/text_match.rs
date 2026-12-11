@@ -14,6 +14,8 @@ fn predicate(tp: &TriplePattern, iri: &str) -> bool {
     matches!(&tp.predicate, NamedNodePattern::NamedNode(n) if n.as_str() == iri)
 }
 
+// Dependency feature unification can add LATERAL to this algebra.
+#[allow(clippy::match_wildcard_for_single_variants)]
 pub(super) fn contains(p: &GP) -> bool {
     match p {
         GP::Bgp { patterns } => patterns
