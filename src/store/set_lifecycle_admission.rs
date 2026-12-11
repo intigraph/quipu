@@ -50,8 +50,13 @@ pub fn admit(
         let legacy = Store::open_read_only(path(request.legacy)?)?;
         let owner = Store::open_read_only(path(request.owner)?)?;
         let binding = preflight(&legacy, &owner, &catalog, &bytes, request)?;
+        // Cheap and before the per-member digests: a fence installed before a
+        // later migration lacks that table's triggers; execute installs them.
+        let missing = legacy.routed_fence_triggers_missing()?;
+        check_prepared_members(&legacy, &owner, &catalog, request)?;
         return Ok(json!({"mode":"dry-run", "binding":binding,
-            "members":request.members, "authenticated":false}));
+            "members":request.members, "authenticated":false,
+            "fence_triggers_to_install":missing}));
     }
     let legacy_id = catalog.physical().legacy_store_id();
     let route = catalog.plan_read(&[request.graph])?[0].owner;
@@ -226,6 +231,29 @@ fn preflight(
         ));
     }
     legacy.routed_fence_inventory()?;
+    Ok(Binding {
+        version: 1,
+        set_id: route.store_id.clone(),
+        catalog_sha256: hex::encode(Sha256::digest(bytes)),
+        preparation_sha256: hex::encode(Sha256::digest(
+            serde_json::to_vec(status).map_err(refused)?,
+        )),
+    })
+}
+
+/// The slow half of preflight: one export and digest per member. Runs after
+/// every cheap identity and fence check, so those refuse in seconds.
+fn check_prepared_members(
+    legacy: &Store,
+    owner: &Store,
+    c: &GraphSetCatalog,
+    r: &Admit<'_>,
+) -> Result<()> {
+    let status = owner
+        .read_prepare()?
+        .ok_or_else(|| refused("sealed preparation required"))?;
+    let status = status.status();
+    let route = c.plan_read(&[r.graph])?[0].owner;
     for member in c.owner_graphs(r.graph)? {
         digest::digest_facts(legacy, member, &legacy.export_declared_set_member(member)?)?;
         let facts = owner.export_routed_graph(member)?;
@@ -245,14 +273,7 @@ fn preflight(
             ));
         }
     }
-    Ok(Binding {
-        version: 1,
-        set_id: route.store_id.clone(),
-        catalog_sha256: hex::encode(Sha256::digest(bytes)),
-        preparation_sha256: hex::encode(Sha256::digest(
-            serde_json::to_vec(status).map_err(refused)?,
-        )),
-    })
+    Ok(())
 }
 
 fn exclusive(store: &mut Store) -> Result<()> {
@@ -283,7 +304,11 @@ fn run(
     let mut owner = Store::open_enrolled(path(r.owner)?, owner_start)?;
     exclusive(&mut owner)?;
     let binding = preflight(&legacy, &owner, &c, bytes, r)?;
+    // The admission owns this file's fence: complete an existing fence over
+    // tables added since it was installed, then prove it, before the digests.
+    let installed = legacy.ownership_operation(|s| s.reinstall_routed_fence_triggers())?;
     legacy.verify_routed_fence()?;
+    check_prepared_members(&legacy, &owner, &c, r)?;
     let members = c.owner_graphs(r.graph)?;
     let route = c.plan_read(&[r.graph])?[0].owner;
     let epoch = owner.log_epoch()?;
@@ -362,7 +387,7 @@ fn run(
     }
     Ok(
         json!({"mode":"execute","authenticated":true,"binding":binding,"records":j.records,
-        "catalog_published":false}),
+        "catalog_published":false,"fence_triggers_installed":installed}),
     )
 }
 
