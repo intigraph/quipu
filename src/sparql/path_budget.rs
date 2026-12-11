@@ -1,7 +1,7 @@
 //! Bounded work for per-graph property path evaluation.
 use super::TemporalContext;
 use crate::error::{Error, Result};
-use spargebra::algebra::GraphPattern;
+use spargebra::algebra::{AggregateExpression, Expression, GraphPattern, OrderExpression};
 use std::sync::atomic::Ordering;
 
 pub(super) const MAX_GRAPHS: usize = 128;
@@ -39,20 +39,77 @@ pub(super) fn contains_path(pattern: &GraphPattern) -> bool {
     match pattern {
         GraphPattern::Path { .. } => true,
         GraphPattern::Join { left, right }
-        | GraphPattern::LeftJoin { left, right, .. }
         | GraphPattern::Union { left, right }
         | GraphPattern::Minus { left, right } => contains_path(left) || contains_path(right),
-        GraphPattern::Filter { inner, .. }
-        | GraphPattern::Graph { inner, .. }
-        | GraphPattern::Extend { inner, .. }
-        | GraphPattern::OrderBy { inner, .. }
+        GraphPattern::LeftJoin {
+            left,
+            right,
+            expression,
+        } => {
+            contains_path(left)
+                || contains_path(right)
+                || expression.as_ref().is_some_and(expression_contains_path)
+        }
+        GraphPattern::Filter { inner, expr }
+        | GraphPattern::Extend {
+            inner,
+            expression: expr,
+            ..
+        } => contains_path(inner) || expression_contains_path(expr),
+        GraphPattern::OrderBy { inner, expression } => {
+            contains_path(inner)
+                || expression.iter().any(|order| match order {
+                    OrderExpression::Asc(expr) | OrderExpression::Desc(expr) => {
+                        expression_contains_path(expr)
+                    }
+                })
+        }
+        GraphPattern::Group {
+            inner, aggregates, ..
+        } => {
+            contains_path(inner)
+                || aggregates.iter().any(|(_, aggregate)| match aggregate {
+                    AggregateExpression::CountSolutions { .. } => false,
+                    AggregateExpression::FunctionCall { expr, .. } => {
+                        expression_contains_path(expr)
+                    }
+                })
+        }
+        GraphPattern::Graph { inner, .. }
         | GraphPattern::Project { inner, .. }
         | GraphPattern::Distinct { inner }
         | GraphPattern::Reduced { inner }
         | GraphPattern::Slice { inner, .. }
-        | GraphPattern::Group { inner, .. }
         | GraphPattern::Service { inner, .. } => contains_path(inner),
-        _ => false,
+        GraphPattern::Bgp { .. } | GraphPattern::Values { .. } => false,
+    }
+}
+
+fn expression_contains_path(expr: &Expression) -> bool {
+    use Expression::*;
+    match expr {
+        Exists(inner) => contains_path(inner),
+        Or(a, b)
+        | And(a, b)
+        | Equal(a, b)
+        | SameTerm(a, b)
+        | Greater(a, b)
+        | GreaterOrEqual(a, b)
+        | Less(a, b)
+        | LessOrEqual(a, b)
+        | Add(a, b)
+        | Subtract(a, b)
+        | Multiply(a, b)
+        | Divide(a, b) => expression_contains_path(a) || expression_contains_path(b),
+        In(a, args) => expression_contains_path(a) || args.iter().any(expression_contains_path),
+        UnaryPlus(inner) | UnaryMinus(inner) | Not(inner) => expression_contains_path(inner),
+        If(a, b, c) => {
+            expression_contains_path(a)
+                || expression_contains_path(b)
+                || expression_contains_path(c)
+        }
+        Coalesce(args) | FunctionCall(_, args) => args.iter().any(expression_contains_path),
+        NamedNode(_) | Literal(_) | Variable(_) | Bound(_) => false,
     }
 }
 
@@ -115,6 +172,53 @@ mod tests {
             "SELECT * WHERE { GRAPH <urn:g0> { ?s <urn:p>+ ?o } }",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn graph_paths_nested_expressions_refuse_excess_graphs() {
+        let store = Store::open_in_memory().unwrap();
+        for i in 0..=MAX_GRAPHS {
+            store.overlay_create(&format!("urn:g{i}"), 0).unwrap();
+        }
+        for body in [
+            "FILTER EXISTS { FILTER EXISTS { ?s <urn:p>+ ?o } }",
+            "FILTER NOT EXISTS { ?s <urn:p>+ ?o }",
+            "BIND(EXISTS { ?s <urn:p>+ ?o } AS ?found)",
+            "OPTIONAL { ?s <urn:q> ?o FILTER EXISTS { ?s <urn:p>+ ?o } }",
+            "MINUS { FILTER EXISTS { ?s <urn:p>+ ?o } }",
+            "{ SELECT * WHERE { FILTER EXISTS { ?s <urn:p>+ ?o } } }",
+            "{ FILTER EXISTS { ?s <urn:p>+ ?o } } UNION { ?s <urn:q> ?o }",
+        ] {
+            let query_text = format!("SELECT * WHERE {{ GRAPH ?g {{ {body} }} }}");
+            let error = query(&store, &query_text).unwrap_err();
+            assert!(
+                error.to_string().contains("candidate graph cap"),
+                "{body}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn graph_paths_exists_preserves_step_budget() {
+        let store = Store::open_in_memory().unwrap();
+        store.overlay_create("urn:g", 0).unwrap();
+        for body in [
+            "FILTER EXISTS { ?s <urn:p>+ ?o }",
+            "FILTER NOT EXISTS { FILTER EXISTS { ?s <urn:p>+ ?o } }",
+            "FILTER EXISTS { GRAPH ?nested { ?s <urn:p>+ ?o } }",
+        ] {
+            let ctx = TemporalContext {
+                path_steps: Some(Default::default()),
+                ..Default::default()
+            };
+            ctx.path_steps
+                .as_ref()
+                .unwrap()
+                .store(MAX_STEPS, Ordering::Relaxed);
+            let query_text = format!("SELECT * WHERE {{ GRAPH ?g {{ {body} }} }}");
+            let error = super::super::query_temporal(&store, &query_text, &ctx).unwrap_err();
+            assert!(error.to_string().contains("step cap"), "{body}: {error}");
+        }
     }
 
     #[test]

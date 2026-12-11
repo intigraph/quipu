@@ -447,7 +447,7 @@ fn budget(error: &crate::error::Error) -> bool {
     matches!(
         error,
         Error::QueryTimeout { .. } | Error::RequestTimeout { .. } | Error::QueryComplexity { .. }
-    )
+    ) || matches!(error, Error::InvalidValue(message) if message.starts_with("property path ") && message.contains("cap exceeded"))
 }
 
 fn collect_conjuncts<'a>(expr: &'a Expression, out: &mut Vec<&'a Expression>) {

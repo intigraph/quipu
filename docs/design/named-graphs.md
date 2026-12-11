@@ -9,7 +9,7 @@
 > `src/mcp/mod.rs::query_result`) + 13 tests; full lib suite green.
 > Property paths follow a fixed named
 > graph or a `FROM` merge without crossing undeclared graph boundaries;
-> `GRAPH ?g` remains deliberately refused. Implicit RDFS widening was retired
+> `GRAPH ?g` evaluates bounded per-graph closures (§6.2). Implicit RDFS widening was retired
 > in favour of explicit property paths. The write side runs on the overlay
 > path, `/episode`'s `graph` field, and — since 2026-08-21 (bobbin×quipu
 > roadmap) — a strict `graph` parameter on `/knot`: the target must already be
@@ -131,7 +131,7 @@ writable target.
 Property paths follow the enclosing fixed graph scope. A `GRAPH <iri>` closure
 stays inside that graph, while `FROM <a> FROM <b>` traverses their RDF merge.
 Every scan uses the composed `facts_source`, so attached graphs obey the same
-rule. `GRAPH ?g` still fails loud for the reason in §6.2.
+rule. `GRAPH ?g` uses the per-graph bounds in §6.2.
 
 ### 6.1 What was hardcoded (historical — since fixed)
 
@@ -165,6 +165,10 @@ A path or a subclass closure evaluates **entirely within one graph**: the same
   graph and binds `?g` on every result. Dataset restrictions and a pre-bound graph
   name narrow the candidates before evaluation. Property paths refuse more than
   128 candidate graphs; use `FROM NAMED` or a fixed `GRAPH <iri>` to narrow larger datasets.
+  The per-graph wrapper already existed before these bounds were added; this change
+  primarily adds resource bounds and corrects the documentation. Paths inside
+  expressions (including nested EXISTS), subqueries and nested graph patterns
+  share the enclosing counter rather than resetting it.
   Each candidate gets a shared cap of 100,000 path evaluation steps. Node and
   literal path evaluation checks the request deadline at each recursive step;
   exceeding either budget fails the whole query without partial results.
@@ -286,7 +290,7 @@ decision is therefore about the **write gate**, not the validator:
   `write.refused` events **for any destination graph** (the payload names the
   graph IRI), and registry changes (`shapes.loaded`, `fork.*`, …) emit their
   own events. See `src/store/events.rs`.
-- Property paths under `GRAPH ?g` remain refused (§6.2).
+- Property paths under `GRAPH ?g` use bounded per-graph evaluation (§6.2).
 
 ## 9. Related
 

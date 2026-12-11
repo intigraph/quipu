@@ -392,7 +392,7 @@ fn eval_pattern_seeded_inner(
                     let mut graph_ctx = ctx.clone();
                     graph_ctx.graph = GraphScope::Named(vec![graph.g]);
                     graph_ctx.graph_candidates = None;
-                    if has_path {
+                    if has_path && graph_ctx.path_steps.is_none() {
                         graph_ctx.path_steps = Some(Default::default());
                     }
                     #[cfg(test)]
