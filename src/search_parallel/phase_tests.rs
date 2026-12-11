@@ -80,8 +80,7 @@ fn large_records_phase_probe() {
     store.conn.execute_batch("BEGIN").unwrap();
     let scale = std::env::var("QUIPU_SEARCH_PROBE_SCALE")
         .ok()
-        .map(|v| v.parse::<usize>().unwrap())
-        .unwrap_or(1);
+        .map_or(1, |v| v.parse::<usize>().unwrap());
     assert!(scale > 0);
     // At scale ten: 480k x 384-dimensional vectors, comparable to a
     // 477k-vector store. The default is a one-tenth-size offline control.
