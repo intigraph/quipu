@@ -41,7 +41,7 @@ fn reference(store: &Store, e: i64, a: i64, g: i64, tx: i64) -> Option<i64> {
 
 #[test]
 fn adaptive_attribution_matches_history_scan_in_both_graphs_and_tx_sizes() {
-    let mut store = Store::open_in_memory().unwrap();
+    let store = Store::open_in_memory().unwrap();
     let graph = store.graph_create("urn:graph:github").unwrap();
     let e = store.intern("urn:run").unwrap();
     let a = store
