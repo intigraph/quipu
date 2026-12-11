@@ -85,65 +85,56 @@ fn large_records_phase_probe() {
     assert!(scale > 0);
     // At scale ten: 480k x 384-dimensional vectors, comparable to a
     // 477k-vector store. The default is a one-tenth-size offline control.
-    for index in 0..44_000 * scale {
-        let id = store.intern(&format!("urn:fixture:root:{index}")).unwrap();
+    for (tag, count, graph, every, text) in [
+        ("root", 44_000 * scale, 0, 1, "other root text"),
+        ("record", 20_000 * scale, g, 5, "dinosaur names"),
+    ] {
+        let first: i64 = store
+            .conn
+            .query_row("SELECT max(id)+1 FROM terms", [], |r| r.get(0))
+            .unwrap();
+        let end = first + i64::try_from(count).unwrap();
         store
             .conn
             .execute(
-                "INSERT INTO vectors VALUES(?1,'other root text',?2,?3,NULL)",
-                rusqlite::params![id, embedding, AT],
+                "WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x+1<?1)
+             INSERT INTO terms(id,iri) SELECT ?2+x,?3 || x FROM n",
+                rusqlite::params![count, first, format!("urn:fixture:{tag}:")],
             )
             .unwrap();
         store
             .conn
             .execute(
-                "INSERT INTO facts(e,a,v,g,tx,valid_from,op) VALUES(?1,?2,?3,0,?4,?5,1)",
+                "INSERT INTO vectors SELECT id,?3,?4,?5,NULL FROM terms
+             WHERE id>=?1 AND id<?2 AND (id-?1)%?6=0",
+                rusqlite::params![first, end, text, embedding, AT, every],
+            )
+            .unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+             SELECT id,?3,?4,?5,?6,?7,1 FROM terms WHERE id>=?1 AND id<?2",
                 rusqlite::params![
-                    id,
+                    first,
+                    end,
                     label,
-                    crate::Value::Str("other root text".into()).to_bytes(),
+                    crate::Value::Str(text.into()).to_bytes(),
+                    graph,
                     tx,
                     AT
                 ],
             )
             .unwrap();
-    }
-    for index in 0..20_000 * scale {
-        let id = store
-            .intern(&format!("urn:fixture:record:{index}"))
-            .unwrap();
-        if index % 5 == 0 {
-            store
-                .conn
-                .execute(
-                    "INSERT INTO vectors VALUES(?1,'dinosaur names',?2,?3,NULL)",
-                    rusqlite::params![id, embedding, AT],
-                )
-                .unwrap();
+        if graph != 0 {
+            store.conn.execute(
+                "WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<49)
+                 INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+                 SELECT id,?3,CAST(?4 || x AS BLOB),?5,?6,?7,1 FROM terms CROSS JOIN n WHERE id>=?1 AND id<?2",
+                rusqlite::params![first, end, edge, crate::Value::Str("edge:".into()).to_bytes(), graph, tx, AT],
+            ).unwrap();
         }
-        store
-            .conn
-            .execute(
-                "INSERT INTO facts(e,a,v,g,tx,valid_from,op) VALUES(?1,?2,?3,?4,?5,?6,1)",
-                rusqlite::params![
-                    id,
-                    label,
-                    crate::Value::Str("dinosaur names".into()).to_bytes(),
-                    g,
-                    tx,
-                    AT
-                ],
-            )
-            .unwrap();
-        for value in 0..50 {
-            store
-                .conn
-                .execute(
-                    "INSERT INTO facts(e,a,v,g,tx,valid_from,op) VALUES(?1,?2,?3,?4,?5,?6,1)",
-                    rusqlite::params![id, edge, crate::Value::Ref(value).to_bytes(), g, tx, AT],
-                )
-                .unwrap();
-        }
+        println!("populated {tag} subjects={count}");
     }
     store.conn.execute_batch("COMMIT").unwrap();
     add(
@@ -154,6 +145,7 @@ fn large_records_phase_probe() {
     );
     store.conn.execute_batch("UPDATE lexical_progress SET cursor=0,highwater=(SELECT max(rowid) FROM facts),complete=0").unwrap();
     while !store.backfill_lexical_batch(10_000).unwrap().complete {}
+    println!("lexical backfill complete");
     let request = json!({"mode":"hybrid","query":"dinosaur names","embedding":vec![1.0;384],
         "limit":10,"explain":true,"graphs":[ROOT,"urn:memory:directives",records,"urn:memory:inferred"]});
     // Make the tiny control vectors dimension-compatible with the records.
@@ -178,6 +170,7 @@ fn large_records_phase_probe() {
             out["search_scope"]
         );
         assert_eq!(out["search_scope"]["partial"], false, "{out}");
+        assert_eq!(out["count"], 10, "{out}");
     }
     let p95 = elapsed.into_iter().max().unwrap();
     println!("six-run nearest-rank p95_ms={}", p95.as_millis());
