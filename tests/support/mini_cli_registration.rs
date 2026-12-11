@@ -1,5 +1,21 @@
 use super::*;
 
+fn list_owner(f: &Fixture, owner: &str) -> (i32, Value) {
+    let result = Command::new(env!("CARGO_BIN_EXE_quipu"))
+        .args(["mini", "list", "--owner", owner])
+        .env("QUIPU_MINI_OWNERS", f.root.path().join("owners.json"))
+        .current_dir(f.root.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(stdout.lines().count(), 1);
+    assert!(!stdout.contains(f.root.path().to_str().unwrap()));
+    (
+        result.status.code().unwrap(),
+        serde_json::from_str(&stdout).unwrap(),
+    )
+}
+
 #[test]
 fn malformed_owner_does_not_poison_other_owner_operations() {
     for bad in [
@@ -19,7 +35,7 @@ fn mixed_owner_map(bad: Value) {
     owners["owners"]["broken"] = bad;
     private_json(&path, &owners);
     f.create("register");
-    let (exit, listing) = f.call(&["list"]);
+    let (exit, listing) = list_owner(&f, "local");
     assert_eq!(exit, 0, "{listing}");
     let (exit, status) = f.call(&["status"]);
     assert_eq!(exit, 0, "{status}");
@@ -28,13 +44,8 @@ fn mixed_owner_map(bad: Value) {
     assert_eq!(exit, 0, "{merged}");
 
     let before = f.snapshot();
-    let result = Command::new(env!("CARGO_BIN_EXE_quipu"))
-        .args(["mini", "list", "--owner", "broken"])
-        .env("QUIPU_MINI_OWNERS", &path)
-        .output()
-        .unwrap();
-    assert_eq!(result.status.code(), Some(64));
-    let error: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let (exit, error) = list_owner(&f, "broken");
+    assert_eq!(exit, 64);
     assert_eq!(error["error"]["code"], "invalid-owner-configuration");
     assert_eq!(error["error"]["owner"], "broken");
     assert_eq!(f.snapshot(), before);
@@ -49,9 +60,12 @@ fn invalid_owner_map_envelope_still_refuses_all_owners_without_writes() {
     ] {
         let f = Fixture::new("urn:fixture:project");
         private_json(&f.root.path().join("owners.json"), &value);
-        let error = f.refuses(&["list"], 64);
+        let before = f.snapshot();
+        let (exit, error) = list_owner(&f, "local");
+        assert_eq!(exit, 64);
         assert_eq!(error["error"]["code"], "invalid-owner-configuration");
         assert_eq!(error["error"]["owner"], "local");
+        assert_eq!(f.snapshot(), before);
     }
 }
 
