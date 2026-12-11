@@ -78,17 +78,49 @@ fn large_records_phase_probe() {
     let tx = store.latest_tx_id().unwrap();
     let embedding = crate::vector::f32_slice_to_bytes(&vec![1.0; 384]);
     store.conn.execute_batch("BEGIN").unwrap();
-    for index in 0..20_000 {
-        let id = store
-            .intern(&format!("urn:fixture:record:{index}"))
+    let scale = std::env::var("QUIPU_SEARCH_PROBE_SCALE")
+        .ok()
+        .map(|v| v.parse::<usize>().unwrap())
+        .unwrap_or(1);
+    assert!(scale > 0);
+    // At scale ten: 480k x 384-dimensional vectors, comparable to a
+    // 477k-vector store. The default is a one-tenth-size offline control.
+    for index in 0..44_000 * scale {
+        let id = store.intern(&format!("urn:fixture:root:{index}")).unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO vectors VALUES(?1,'other root text',?2,?3,NULL)",
+                rusqlite::params![id, embedding, AT],
+            )
             .unwrap();
         store
             .conn
             .execute(
-                "INSERT INTO vectors VALUES(?1,'dinosaur names',?2,?3,NULL)",
-                rusqlite::params![id, embedding, AT],
+                "INSERT INTO facts(e,a,v,g,tx,valid_from,op) VALUES(?1,?2,?3,0,?4,?5,1)",
+                rusqlite::params![
+                    id,
+                    label,
+                    crate::Value::Str("other root text".into()).to_bytes(),
+                    tx,
+                    AT
+                ],
             )
             .unwrap();
+    }
+    for index in 0..20_000 * scale {
+        let id = store
+            .intern(&format!("urn:fixture:record:{index}"))
+            .unwrap();
+        if index % 5 == 0 {
+            store
+                .conn
+                .execute(
+                    "INSERT INTO vectors VALUES(?1,'dinosaur names',?2,?3,NULL)",
+                    rusqlite::params![id, embedding, AT],
+                )
+                .unwrap();
+        }
         store
             .conn
             .execute(
@@ -129,9 +161,17 @@ fn large_records_phase_probe() {
         .conn
         .execute("UPDATE vectors SET embedding=?1", [embedding])
         .unwrap();
-    for sample in 0..3 {
+    let mut elapsed = Vec::new();
+    println!(
+        "fixture scale={scale} vectors={} records_subjects={} records_facts={}",
+        48_000 * scale + 4,
+        20_000 * scale,
+        1_020_000 * scale
+    );
+    for sample in 0..6 {
         let start = std::time::Instant::now();
         let out = crate::tool_search(&store, &request).unwrap();
+        elapsed.push(start.elapsed());
         println!(
             "sample={sample} elapsed_ms={} scope={}",
             start.elapsed().as_millis(),
@@ -139,4 +179,7 @@ fn large_records_phase_probe() {
         );
         assert_eq!(out["search_scope"]["partial"], false, "{out}");
     }
+    let p95 = elapsed.into_iter().max().unwrap();
+    println!("six-run nearest-rank p95_ms={}", p95.as_millis());
+    assert!(p95 < std::time::Duration::from_secs(2), "{p95:?}");
 }

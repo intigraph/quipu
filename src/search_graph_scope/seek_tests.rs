@@ -61,7 +61,10 @@ fn membership_matches_distinct_across_graphs_and_temporal_boundaries() {
         .unwrap();
     for n in 0..60 {
         let entity = s.intern(&format!("urn:differential:{n}")).unwrap();
-        for g in [0, a, b] {
+        for (plane, g) in [0, a, b].into_iter().enumerate() {
+            if n % 3 == plane {
+                continue;
+            }
             for replica in 0..(n % 7) {
                 s.conn.execute(
                     "INSERT INTO facts(e,a,v,g,tx,valid_from,valid_to,op) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
