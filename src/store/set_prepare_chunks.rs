@@ -3,7 +3,7 @@ use super::*;
 use std::io::{Read, Write};
 
 const PAGE_BYTES: usize = 64 * 1024 * 1024;
-const TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+pub(super) const TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const CHUNKS: &str = "graph_set_prepare_chunks";
 
 #[derive(Serialize, Deserialize)]
@@ -40,7 +40,7 @@ impl JournalWriter<'_> {
             .conn
             .execute(
                 "INSERT INTO graph_set_prepare_chunks VALUES(?1,?2)",
-                rusqlite::params![self.manifest.pages.len(), &self.buffer],
+                rusqlite::params![self.manifest.pages.len() as i64, &self.buffer],
             )
             .map_err(std::io::Error::other)?;
         self.manifest.pages.push(Page {
@@ -113,7 +113,7 @@ impl Read for JournalReader<'_> {
                 .conn
                 .query_row(
                     "SELECT payload FROM graph_set_prepare_chunks WHERE id=?1",
-                    [self.next],
+                    [self.next as i64],
                     |r| r.get(0),
                 )
                 .map_err(std::io::Error::other)?;
@@ -129,6 +129,7 @@ impl Read for JournalReader<'_> {
 
 impl Store {
     pub(super) fn write_prepare_chunks(&self, plan: &Plan) -> Result<()> {
+        plan.journal_size(TOTAL_BYTES)?;
         self.write_prepare_chunks_bounded(plan, PAGE_BYTES, TOTAL_BYTES)
     }
 
@@ -195,13 +196,13 @@ impl Store {
             .conn
             .prepare("SELECT id, length(payload) FROM graph_set_prepare_chunks ORDER BY id")?;
         let sizes = stmt
-            .query_map([], |r| Ok((r.get::<_, usize>(0)?, r.get::<_, usize>(1)?)))?
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         if sizes.len() != manifest.pages.len()
             || sizes
                 .iter()
                 .enumerate()
-                .any(|(i, &(id, n))| id != i || n != manifest.pages[i].bytes)
+                .any(|(i, &(id, n))| id != i as i64 || n != manifest.pages[i].bytes as i64)
         {
             return Err(refused("missing, extra or oversized journal page"));
         }

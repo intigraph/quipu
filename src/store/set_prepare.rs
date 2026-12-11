@@ -15,6 +15,8 @@ use std::os::unix::fs::MetadataExt;
 mod chunks;
 #[path = "set_prepare_io.rs"]
 mod io;
+#[path = "set_prepare_size.rs"]
+mod size;
 #[cfg(test)]
 #[path = "set_prepare_tests.rs"]
 mod tests;
@@ -293,6 +295,7 @@ impl Store {
                 },
                 facts: payload,
             };
+            plan.journal_size(chunks::TOTAL_BYTES)?;
             plan.verify()?;
             Ok(plan)
         })();

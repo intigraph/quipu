@@ -484,7 +484,7 @@ fn copied_state_preserves_existing_journal_serialization() {
 
 #[test]
 fn paged_journal_roundtrip_rollback_and_corruption() {
-    let mut l = lab();
+    let l = lab();
     let p = plan(&l);
     let original = serde_json::to_vec(&p).unwrap();
     // Rollback an interrupted page write: neither manifest nor pages survive.
@@ -507,6 +507,21 @@ fn paged_journal_roundtrip_rollback_and_corruption() {
         serde_json::to_vec(&l.owner.read_prepare().unwrap().unwrap()).unwrap(),
         original
     );
+    for damage in [
+        "DELETE FROM graph_set_prepare_chunks WHERE id=1",
+        "INSERT INTO graph_set_prepare_chunks VALUES(999999, x'00')",
+        "UPDATE graph_set_prepare_chunks SET payload=zeroblob(129) WHERE id=0",
+        "UPDATE graph_set_prepare_chunks SET id=-1 WHERE id=0",
+        "UPDATE graph_set_prepare SET document=json_set(document, '$.sha256', 'wrong')",
+    ] {
+        l.owner.conn.execute_batch("SAVEPOINT damage").unwrap();
+        l.owner.conn.execute_batch(damage).unwrap();
+        assert!(l.owner.graph_set_prepare_status().is_err(), "{damage}");
+        l.owner
+            .conn
+            .execute_batch("ROLLBACK TO damage; RELEASE damage")
+            .unwrap();
+    }
     // Reopen after durable intent without contacting the source.
     let Lab {
         dir,
@@ -591,7 +606,7 @@ fn scaled_journal_size_and_time() {
         .unwrap();
     l.owner.conn.execute_batch("RELEASE scaled_pages").unwrap();
     let elapsed = start.elapsed();
-    let (pages, bytes): (usize, u64) = l
+    let (pages, bytes): (i64, i64) = l
         .owner
         .conn
         .query_row(
@@ -612,4 +627,24 @@ fn scaled_journal_size_and_time() {
         n + 6,
         read_start.elapsed()
     );
+}
+
+#[test]
+fn journal_sizing_matches_json_and_refuses_before_writing() {
+    let l = lab();
+    let mut p = plan(&l);
+    p.facts[0][0].subject = "escaped\n\t\r\u{0001}\"\\ and Unicode λ".into();
+    p.facts[0][1].source = Some(String::new());
+    p.facts[0][2].object = Err(vec![0, 9, 10, 99, 100, 255]);
+    let actual = serde_json::to_vec(&p).unwrap().len() as u64;
+    assert_eq!(p.journal_size(u64::MAX).unwrap(), actual);
+    let start = std::time::Instant::now();
+    assert!(
+        p.journal_size(256)
+            .unwrap_err()
+            .to_string()
+            .contains("measured at least")
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
 }

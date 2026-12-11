@@ -61,6 +61,7 @@ impl Store {
     /// Persist the complete sealed intent before any member import. A crash
     /// immediately after this edge can be resumed without contacting legacy.
     pub fn begin_graph_set_prepare(&mut self, plan: &Plan) -> Result<Status> {
+        plan.journal_size(chunks::TOTAL_BYTES)?;
         plan.verify()?;
         if plan.status.phase != Phase::Intent || FilePin::read(self)? != plan.status.destination {
             return Err(refused("intent does not pin this fresh destination"));
