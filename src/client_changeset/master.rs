@@ -121,6 +121,9 @@ fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<Chang
         proposal.verify(&done.public_key)?;
         return Ok(done);
     }
+    // Carried writer declarations are evidence, never authority; unscrubbed
+    // carriage refuses before any authority or merge work.
+    super::mini::carried(proposal)?;
     let public_key = grants::authorize(store, proposal, &cs)?;
     proposal.verify(&public_key)?;
     let base = base_journal(store, e.base_tx)?;

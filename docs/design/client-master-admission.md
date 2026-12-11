@@ -83,3 +83,26 @@ integration. It must call this same reserved admission path and retain its
 receipt reconciliation, scope checks and refusal semantics. This slice adds
 no route and releases no runtime-enablement hold. Real grant issuance and the
 bounded end-to-end P3 acceptance remain open.
+
+## A mini's work as a signed proposal
+
+`client_changeset::mini::propose` turns a mini-Quipu's current head of its one
+writable member into a prepared proposal for a home it cannot reach through
+the same-host owner path. The caller supplies the home member journal at the
+mini's cut; it must match the mini's registry entry (home lineage, epoch, cut,
+pinned shapes and base digest) or the call refuses. The overlay, envelope and
+signature are the existing ones; the caller signs with its own key.
+
+The mini writer's declarations travel as carried evidence, never authority.
+The origin transactions of each proposed insert are read with the merge
+carriage reader, `host` and `session` are removed as for any outward artifact,
+and the carriage states `declarations_scrubbed: ["host", "session"]`. It rides
+as one `# carried-declarations:` header line, bound by the body digest and so
+by the signature; the statement digest and envelope are unchanged. Admission
+refuses carriage that still holds an operational key or omits the statement,
+before authority or merge work. Deleted values' origins are not traced.
+
+Admission is still ROOT-only and capped at 10,000 rows. A Seeds mini writes a
+named project graph, so remote Seeds admission also needs a named-graph grant
+scope (a separate authority decision) and a larger bounded base. No key,
+grant, route or runtime is added.

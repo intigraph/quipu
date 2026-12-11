@@ -382,6 +382,9 @@ pub use rebase::{RebaseOutcome, RebasedChangeSet, Supersession};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod master;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mini;
+
 #[cfg(test)]
 #[path = "client_changeset_tests.rs"]
 mod tests;
