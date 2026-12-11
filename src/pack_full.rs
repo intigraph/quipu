@@ -65,10 +65,14 @@ pub fn regenerated() -> Vec<&'static str> {
         .collect()
 }
 
-/// Local sticky placement is not reconstruction content, including its lazy
-/// schema. Dropping it from both formats preserves portable content identity
-/// across explicit restore/adoption without changing historical table hashing.
+/// Prune local state without changing historical portable-content hashing.
+/// Derived membership and sticky placement are rebuilt by a local writer.
 pub(crate) fn prune_excluded_table(conn: &Connection, table: &str) -> Result<()> {
+    if table == "search_graph_members" {
+        crate::search_graph_scope::suspend_members(conn)?;
+        conn.execute_batch("DROP TABLE search_graph_members")?;
+        return Ok(());
+    }
     if table == "writer_graph_instances" {
         // Authority triggers must not mint excluded rows while a text reader
         // replays the carried graphs. The next local writer open reinstalls

@@ -44,8 +44,9 @@ size follows the number of subjects rather than the number or width of their
 assertions, avoiding cold reads through the much larger fact indexes.
 The writer installs and backfills it once on open. Missing maintenance
 triggers cause read-only stores to fall back to fact-index subject seeks;
-the next writer open rebuilds the projection. Reconstruction regenerates it
-from facts instead of trusting a transported copy. Each assertion write pays
+the next writer open rebuilds the projection. Packs omit its table and triggers;
+the next writer rebuilds from facts instead of trusting a transported copy.
+Each assertion write pays
 the extra membership lookups; there is no asynchronous invalidation window.
 Closed assertion history does not need to be scanned. Searches with `valid_at`
 use a separate historical predicate, retaining the exclusive `valid_to`

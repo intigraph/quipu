@@ -11,7 +11,7 @@ pub(crate) struct GraphScope {
 
 mod breadth;
 mod current;
-pub(crate) use current::initialize_members;
+pub(crate) use current::{initialize_members, suspend_members};
 #[cfg(test)]
 mod default_tests;
 #[cfg(test)]

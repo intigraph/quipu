@@ -15,6 +15,17 @@ pub(crate) fn installed(conn: &Connection) -> Result<bool> {
     )?)
 }
 
+/// Suspend derived maintenance during an owned-copy rewrite or export.
+pub(crate) fn suspend_members(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "DROP TRIGGER IF EXISTS search_members_insert;
+         DROP TRIGGER IF EXISTS search_members_update;
+         DROP TRIGGER IF EXISTS search_members_delete;
+         DELETE FROM search_graph_members;",
+    )?;
+    Ok(())
+}
+
 /// Writer-only, additive migration. Missing maintenance triggers force a rebuild.
 pub(crate) fn initialize_members(conn: &Connection) -> Result<()> {
     if installed(conn)? {

@@ -136,6 +136,21 @@ fn missing_maintenance_falls_back_and_writer_rebuilds() {
 }
 
 #[test]
+fn respacing_rebuilds_membership_from_remapped_facts() {
+    let s = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.db");
+    let target = dir.path().join("target.db");
+    s.conn
+        .execute("VACUUM INTO ?1", [source.to_str().unwrap()])
+        .unwrap();
+    crate::store::respace::respace_file(&source, &target, 7).unwrap();
+    let moved = Store::open(target.to_str().unwrap()).unwrap();
+    assert!(installed(&moved.conn).unwrap());
+    exact(&moved);
+}
+
+#[test]
 fn readonly_legacy_fallback_and_reopen_migration_are_exact() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("members.db");

@@ -227,12 +227,13 @@ fn changeset_authority_and_master_receipts_are_never_carried() {
 }
 
 #[test]
-fn graph_membership_is_regenerated_from_facts() {
+fn graph_membership_is_local_derived_state() {
     assert_eq!(
         disposition("search_graph_members"),
-        Some(Disposition::Regenerated)
+        Some(Disposition::Excluded)
     );
     assert!(!carried().contains(&"search_graph_members"));
+    assert!(crate::pack_full::excluded().contains(&"search_graph_members"));
 }
 
 #[test]

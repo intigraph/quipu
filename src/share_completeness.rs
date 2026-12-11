@@ -144,7 +144,6 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // installed; its rows and maintenance triggers are never portable content.
     ("vectors_current", Disposition::Regenerated),
     ("named_search_entities", Disposition::Regenerated),
-    ("search_graph_members", Disposition::Regenerated),
     // Derived ROOT fact text. Rebuild with the pinned FTS5 projection and
     // bounded search-index backfill, never carry SQLite physical rowids.
     ("lexical_fts", Disposition::Regenerated),
@@ -167,6 +166,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Mutation epochs and physical rowid high-water marks invalidate this
     // database's derived vector cache, never portable content or authority.
     ("vector_cache_state", Disposition::Excluded),
+    // Local graph membership is rebuilt from facts on the next writer open.
+    ("search_graph_members", Disposition::Excluded),
     // Coverage of THIS store's pruned embedding history. Reconstruction
     // regenerates vectors, so it must not inherit a foreign pruning boundary.
     ("vector_retention_state", Disposition::Excluded),
