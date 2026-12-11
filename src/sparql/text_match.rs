@@ -19,6 +19,8 @@ pub(super) fn contains(p: &GP) -> bool {
         GP::Bgp { patterns } => patterns
             .iter()
             .any(|p| predicate(p, MATCH) || predicate(p, SCORE)),
+        GP::Path { path, .. } => super::text_validate::path_reserved(path),
+        GP::Service { inner, .. } => contains(inner),
         GP::Join { left, right }
         | GP::Union { left, right }
         | GP::Minus { left, right }
@@ -36,7 +38,7 @@ pub(super) fn contains(p: &GP) -> bool {
     }
 }
 
-fn invalid(message: &str) -> Error {
+pub(super) fn invalid(message: &str) -> Error {
     Error::InvalidValue(format!("textMatch: {message}"))
 }
 

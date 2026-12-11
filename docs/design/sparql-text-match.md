@@ -39,3 +39,18 @@ The simple match relation starts in keyword rank order. SPARQL does not promise
 solution ordering without `ORDER BY`; request `ORDER BY DESC(?score) ?s` when
 ordering must survive other operators. Compare with `/search` using
 `mode: "keyword"`, the same explicit graph and sufficient result limit.
+
+## Reserved syntax validation
+
+Validate the whole parsed query before evaluating any branch, including
+expression-owned EXISTS patterns. Reject reserved IRIs as values or expression
+constants, and reject SERVICE containing text patterns. This prevents indirect
+predicate bindings from silently becoming ordinary stored-fact scans.
+
+Property paths over reserved predicates are unsupported. Inspect both algebra
+paths and source syntax: the SPARQL parser rewrites inverse and simple sequence
+paths into triples, losing the distinction needed by an algebra-only check.
+Resolve candidate path operands with the same parser and query prologue so BASE,
+prefix aliases and IRI escapes retain their normal meaning. Skip string literals,
+comments and IRI bodies when recognizing operators. Validate before query
+execution so an empty GRAPH, OPTIONAL, MINUS or EXISTS cannot hide an error.

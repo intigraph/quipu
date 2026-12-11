@@ -257,3 +257,104 @@ fn text_match_never_reads_a_different_graphs_text_or_limits_before_join() {
         2
     );
 }
+
+#[test]
+fn text_match_refuses_reserved_paths_before_evaluation() {
+    let store = fixture();
+    for predicate in ["textMatch", "textScore"] {
+        for path in [
+            format!("quipu:{predicate}+"),
+            format!("quipu:{predicate}*"),
+            format!("quipu:{predicate}?"),
+            format!("^quipu:{predicate}"),
+            format!("!(quipu:{predicate})"),
+            format!("!(^quipu:{predicate})"),
+            format!("quipu:{predicate}/<urn:p>"),
+            format!("<urn:p>/quipu:{predicate}"),
+            format!("(<urn:p>|quipu:{predicate})"),
+            format!("^(quipu:{predicate}/<urn:p>)"),
+            format!("(<urn:p>/(quipu:{predicate}))"),
+        ] {
+            for body in [
+                format!("?s {path} ?o"),
+                format!("OPTIONAL {{ ?s {path} ?o }}"),
+                format!("?s <urn:missing> ?o MINUS {{ ?s {path} ?o }}"),
+                format!("FILTER EXISTS {{ ?s {path} ?o }}"),
+                format!("FILTER NOT EXISTS {{ ?s {path} ?o }}"),
+                format!("BIND(EXISTS {{ ?s {path} ?o }} AS ?found)"),
+                format!("{{ SELECT ?s {{ ?s {path} ?o }} LIMIT 0 }}"),
+            ] {
+                let text = format!("{PREFIX}SELECT * {{ GRAPH <urn:missing> {{ {body} }} }}");
+                assert!(
+                    matches!(query(&store, &text), Err(Error::InvalidValue(ref message)) if message.contains("textMatch")),
+                    "{text}"
+                );
+            }
+        }
+    }
+    // Exact reported query, with an existing graph and a literal endpoint.
+    let text = r#"SELECT * { GRAPH <urn:g1> { ?s <urn:quipu:textMatch>+ "orchard" } }"#;
+    assert!(matches!(query(&store, text), Err(Error::InvalidValue(_))));
+    for text in [
+        r#"PREFIX q: <urn:quipu:> SELECT * { ?s ^q:textScore ?score }"#,
+        r#"BASE <urn:quipu:> SELECT * { ?s ^<textScore> ?score }"#,
+        r#"SELECT * { ?s ^<urn:quipu:textSc\u006Fre> ?score }"#,
+    ] {
+        assert!(
+            matches!(query(&store, text), Err(Error::InvalidValue(_))),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn text_match_refuses_indirect_reserved_predicates() {
+    let store = fixture();
+    for body in [
+        "VALUES ?p { quipu:textMatch } ?s ?p ?o",
+        "VALUES (?p ?x) { (quipu:textScore 1) } ?s ?p ?o",
+        "BIND(quipu:textMatch AS ?p) ?s ?p ?o",
+        "?s ?p ?o FILTER(?p = quipu:textScore)",
+        "OPTIONAL { VALUES ?p { quipu:textMatch } ?s ?p ?o }",
+        "FILTER EXISTS { VALUES ?p { quipu:textMatch } ?s ?p ?o }",
+        "SERVICE SILENT <urn:remote> { ?s quipu:textMatch \"orchard\" }",
+    ] {
+        let text = format!("{PREFIX}SELECT * {{ GRAPH <urn:missing> {{ {body} }} }}");
+        assert!(
+            matches!(query(&store, &text), Err(Error::InvalidValue(_))),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn text_match_optional_minus_and_nested_exists_are_supported() {
+    let store = fixture();
+    for body in [
+        r#"VALUES ?s { <urn:a> <urn:c> } OPTIONAL { ?s quipu:textMatch "orchard"; quipu:textScore ?score } FILTER(BOUND(?score))"#,
+        r#"VALUES ?s { <urn:a> <urn:c> } MINUS { ?s quipu:textMatch "orchard" }"#,
+        r#"VALUES ?s { <urn:a> <urn:c> } FILTER(EXISTS { ?s quipu:textMatch "orchard" } && true)"#,
+        r#"VALUES ?s { <urn:a> <urn:c> } FILTER NOT EXISTS { ?s quipu:textMatch "orchard" }"#,
+    ] {
+        assert_eq!(
+            run(
+                &store,
+                &format!("SELECT ?s {{ GRAPH <urn:g1> {{ {body} }} }}")
+            )
+            .rows()
+            .len(),
+            1,
+            "{body}"
+        );
+    }
+    // Path-looking text and unrelated ordinary paths remain ordinary data/query syntax.
+    let text = r#"SELECT * { GRAPH <urn:g1> { ?s quipu:textMatch "orchard"; quipu:textScore ?score . ?s <urn:p>* ?s } }"#;
+    assert_eq!(run(&store, text).rows().len(), 2);
+    assert!(
+        query(
+            &store,
+            &format!(r#"{PREFIX}SELECT * {{ ?s quipu:textMatch "^quipu:textMatch+" }}"#)
+        )
+        .is_ok()
+    );
+}
