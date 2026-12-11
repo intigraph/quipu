@@ -38,6 +38,8 @@ pub(super) fn check_graphs(has_path: bool, count: usize) -> Result<()> {
 pub(super) fn contains_path(pattern: &GraphPattern) -> bool {
     match pattern {
         GraphPattern::Path { .. } => true,
+        #[cfg(feature = "shacl")]
+        GraphPattern::Lateral { left, right } => contains_path(left) || contains_path(right),
         GraphPattern::Join { left, right }
         | GraphPattern::Union { left, right }
         | GraphPattern::Minus { left, right } => contains_path(left) || contains_path(right),
