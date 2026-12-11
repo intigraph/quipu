@@ -70,7 +70,7 @@ pub fn regenerated() -> Vec<&'static str> {
 pub(crate) fn prune_excluded_table(conn: &Connection, table: &str) -> Result<()> {
     if table == "search_graph_members" {
         crate::search_graph_scope::suspend_members(conn)?;
-        conn.execute_batch("DROP TABLE search_graph_members")?;
+        conn.execute_batch("DROP TABLE main.search_graph_members")?;
         return Ok(());
     }
     if table == "writer_graph_instances" {

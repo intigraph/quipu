@@ -46,6 +46,7 @@ fn tables_created_under(src: &std::path::Path) -> std::collections::BTreeSet<Str
                     .or_else(|| rest.strip_prefix("if not exists"))
                     .unwrap_or(rest)
                     .trim_start();
+                let rest = rest.strip_prefix("main.").unwrap_or(rest);
                 let table: String = rest
                     .chars()
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
@@ -224,6 +225,20 @@ fn changeset_authority_and_master_receipts_are_never_carried() {
         assert_eq!(disposition(table), Some(Disposition::Excluded));
         assert!(!carried().contains(&table));
     }
+}
+
+#[test]
+fn source_inventory_understands_main_qualified_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("schema.rs"),
+        "CREATE TABLE IF NOT EXISTS main.local_projection (id INTEGER);",
+    )
+    .unwrap();
+    assert_eq!(
+        tables_created_under(dir.path()),
+        std::collections::BTreeSet::from(["local_projection".to_owned()])
+    );
 }
 
 #[test]

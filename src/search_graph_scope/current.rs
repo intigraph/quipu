@@ -5,7 +5,7 @@ use crate::{Result, Store};
 
 pub(crate) fn installed(conn: &Connection) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT count(*)=5 FROM sqlite_master WHERE
+        "SELECT count(*)=5 FROM main.sqlite_master WHERE
          (type='table' AND name='search_graph_members') OR
          (type='index' AND name='search_graph_members_entity') OR
          (type='trigger' AND tbl_name='facts' AND name IN
@@ -18,10 +18,10 @@ pub(crate) fn installed(conn: &Connection) -> Result<bool> {
 /// Suspend derived maintenance during an owned-copy rewrite or export.
 pub(crate) fn suspend_members(conn: &Connection) -> Result<()> {
     conn.execute_batch(
-        "DROP TRIGGER IF EXISTS search_members_insert;
-         DROP TRIGGER IF EXISTS search_members_update;
-         DROP TRIGGER IF EXISTS search_members_delete;
-         DELETE FROM search_graph_members;",
+        "DROP TRIGGER IF EXISTS main.search_members_insert;
+         DROP TRIGGER IF EXISTS main.search_members_update;
+         DROP TRIGGER IF EXISTS main.search_members_delete;
+         DELETE FROM main.search_graph_members;",
     )?;
     Ok(())
 }
@@ -33,17 +33,17 @@ pub(crate) fn initialize_members(conn: &Connection) -> Result<()> {
     }
     conn.execute_batch("SAVEPOINT search_members_install")?;
     let outcome = conn.execute_batch(
-        "DROP TRIGGER IF EXISTS search_members_insert;
-         DROP TRIGGER IF EXISTS search_members_update;
-         DROP TRIGGER IF EXISTS search_members_delete;
-         CREATE TABLE IF NOT EXISTS search_graph_members (
+        "DROP TRIGGER IF EXISTS main.search_members_insert;
+         DROP TRIGGER IF EXISTS main.search_members_update;
+         DROP TRIGGER IF EXISTS main.search_members_delete;
+         CREATE TABLE IF NOT EXISTS main.search_graph_members (
              g INTEGER NOT NULL, e INTEGER NOT NULL, PRIMARY KEY(g,e)
          ) WITHOUT ROWID;
-         CREATE INDEX IF NOT EXISTS search_graph_members_entity ON search_graph_members(e,g);
-         DELETE FROM search_graph_members;
-         INSERT INTO search_graph_members SELECT DISTINCT g,e FROM facts
+         CREATE INDEX IF NOT EXISTS main.search_graph_members_entity ON search_graph_members(e,g);
+         DELETE FROM main.search_graph_members;
+         INSERT INTO main.search_graph_members SELECT DISTINCT g,e FROM main.facts
              WHERE op=1 AND valid_to IS NULL;
-         CREATE TRIGGER search_members_insert AFTER INSERT ON facts BEGIN
+         CREATE TRIGGER main.search_members_insert AFTER INSERT ON facts BEGIN
              INSERT INTO search_graph_members
                  SELECT NEW.g,NEW.e WHERE NEW.op=1 AND NEW.valid_to IS NULL
                    AND NOT EXISTS(SELECT 1 FROM search_graph_members WHERE g=NEW.g AND e=NEW.e);
@@ -51,13 +51,13 @@ pub(crate) fn initialize_members(conn: &Connection) -> Result<()> {
                AND NOT EXISTS(SELECT 1 FROM facts WHERE g=search_graph_members.g
                               AND e=search_graph_members.e AND op=1 AND valid_to IS NULL);
          END;
-         CREATE TRIGGER search_members_delete AFTER DELETE ON facts
+         CREATE TRIGGER main.search_members_delete AFTER DELETE ON facts
          WHEN OLD.op=1 AND OLD.valid_to IS NULL BEGIN
              DELETE FROM search_graph_members WHERE g=OLD.g AND e=OLD.e
                AND NOT EXISTS(SELECT 1 FROM facts WHERE g=OLD.g AND e=OLD.e
                               AND op=1 AND valid_to IS NULL);
          END;
-         CREATE TRIGGER search_members_update AFTER UPDATE ON facts BEGIN
+         CREATE TRIGGER main.search_members_update AFTER UPDATE ON facts BEGIN
              INSERT INTO search_graph_members
                  SELECT NEW.g,NEW.e WHERE NEW.op=1 AND NEW.valid_to IS NULL
                    AND NOT EXISTS(SELECT 1 FROM search_graph_members WHERE g=NEW.g AND e=NEW.e);
@@ -85,7 +85,7 @@ impl super::GraphScope {
         let mut out = std::collections::HashSet::new();
         let mut stmt = store
             .conn
-            .prepare_cached("SELECT e FROM search_graph_members WHERE g=?1")?;
+            .prepare_cached("SELECT e FROM main.search_graph_members WHERE g=?1")?;
         for graph in &self.ids {
             for entity in stmt.query_map([graph], |r| r.get::<_, i64>(0))? {
                 out.insert(entity?);
