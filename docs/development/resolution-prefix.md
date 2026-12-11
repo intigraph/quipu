@@ -21,15 +21,24 @@ just test --release --no-default-features --features shacl --lib resolution::jar
 The existing disk-backed GitHub probe measures complete library processing:
 
 ```sh
-EPISODE_SCALE_SIZE=3000000 EPISODE_SCALE_SAMPLES=5 just test --release --no-default-features --features shacl --lib github_delivery_scale -- --ignored --nocapture
+EPISODE_SCALE_SIZE=3000000 EPISODE_SCALE_SAMPLES=5 EPISODE_SCALE_BUDGET_SECONDS=10 just test --release --no-default-features --features shacl --lib github_delivery_scale -- --ignored --nocapture
 ```
 
-Before the prefix optimization, five warm deliveries averaged 2.355 seconds:
-2.069 seconds in preparation and 0.286 seconds under the writer. The fixture
-has three million historical facts, a named graph, a reused workflow run,
-SHACL and cached label resolution. Fixture construction and the cold delivery
-are excluded. This control has no embedding provider or HTTP contention;
-its result alone cannot establish deployed HTTP acceptance.
+Matched release runs on the same host, five warm deliveries per run:
+
+| Mean seconds per delivery | Before | After |
+| --- | --- | --- |
+| Complete processing | 2.355 | 0.928 |
+| Reader preparation | 2.069 | 0.846 |
+| Writer-held processing | 0.286 | 0.083 |
+
+The candidate batch took 4.642 seconds, passing the ten-second gate. Its
+individual deliveries took 0.778–1.101 seconds. Both runs use the same payloads
+and three-million-fact fixture: a named graph, a reused workflow run, SHACL
+and cached label resolution. Fixture construction and the cold delivery are
+excluded. These observed means include host and storage variation. This
+control has no embedding provider or HTTP contention; its result alone
+cannot establish deployed HTTP acceptance.
 
 ## Attribution lookup under the writer
 

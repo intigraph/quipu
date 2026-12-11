@@ -18,7 +18,7 @@ fn transaction(store: &Store) -> i64 {
     store.latest_tx_id().unwrap()
 }
 
-fn fact(store: &Store, e: i64, a: i64, v: Value, g: i64, tx: i64, op: i32) {
+fn fact(store: &Store, e: i64, a: i64, v: &Value, g: i64, tx: i64, op: i32) {
     store
         .conn
         .execute(
@@ -55,22 +55,22 @@ fn adaptive_attribution_matches_history_scan_in_both_graphs_and_tx_sizes() {
         for g in [0, graph] {
             let live = store.intern(&format!("urn:episode:{g}:live")).unwrap();
             let retracted = store.intern(&format!("urn:episode:{g}:retracted")).unwrap();
-            fact(&store, e, a, Value::Ref(live), g, tx, 1);
+            fact(&store, e, a, &Value::Ref(live), g, tx, 1);
             fact(
                 &store,
                 e,
                 a,
-                Value::Str(format!("not a reference {g}")),
+                &Value::Str(format!("not a reference {g}")),
                 g,
                 tx,
                 1,
             );
-            fact(&store, e, a, Value::Ref(retracted), g, tx, -1);
-            fact(&store, other, a, Value::Ref(live), g, tx, 1);
+            fact(&store, e, a, &Value::Ref(retracted), g, tx, -1);
+            fact(&store, other, a, &Value::Ref(live), g, tx, 1);
         }
     }
     for n in 0..1000 {
-        fact(&store, other, a, Value::Str(n.to_string()), graph, bulk, 1);
+        fact(&store, other, a, &Value::Str(n.to_string()), graph, bulk, 1);
     }
     // Attribution is historical: closing a claim must not hide its writer.
     store
@@ -133,9 +133,9 @@ fn small_tx_attribution_work_does_not_scan_the_subject_history() {
         if bytes > last.0 {
             last = (bytes, id);
         }
-        fact(&store, e, a, value, 0, bulk, 1);
+        fact(&store, e, a, &value, 0, bulk, 1);
     }
-    fact(&store, e, a, Value::Ref(last.1), 0, small, 1);
+    fact(&store, e, a, &Value::Ref(last.1), 0, small, 1);
     store.conn.execute_batch("COMMIT").unwrap();
     let (old, old_steps) = work(&store, || reference(&store, e, a, 0, small));
     let (new, new_steps) = work(&store, || {
