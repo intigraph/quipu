@@ -147,7 +147,17 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
     )
     .is_ok()
     {
-        return Err(Failure::new(47, "catalog-unbound"));
+        return super::unbound::execute(
+            a,
+            &super::config::UnboundConfiguration {
+                graph: c.graph.clone(),
+                mini_directory: c.mini_directory.clone(),
+            },
+            out,
+        );
+    }
+    if ["bind", "promote", "release"].contains(&a.verb.as_str()) {
+        return Err(Failure::new(64, "unsupported-mini-operation"));
     }
     let decisions = decision_file(a)?;
     c.validate()?;

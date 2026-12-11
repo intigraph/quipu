@@ -48,7 +48,7 @@ impl UnboundMini {
             || graphs.is_empty()
             || graphs.len() > 256
             || graphs.iter().collect::<BTreeSet<_>>().len() != graphs.len()
-            || graphs.iter().any(|g| oxrdf::NamedNode::new(g).is_err())
+            || graphs.iter().any(|g| !super::super::exact(g))
         {
             return Err(invalid());
         }
@@ -196,9 +196,12 @@ impl UnboundMini {
 pub fn list(directory: &Path, owner: &str) -> Result<Vec<UnboundEntry>> {
     file::private_confined(directory, "namespace-check")?;
     let mut entries = Vec::new();
-    for item in std::fs::read_dir(directory)? {
-        let path = item?.path();
-        if !std::fs::symlink_metadata(&path)?.is_file() {
+    for item in std::fs::read_dir(directory).map_err(|_| invalid())? {
+        let path = item.map_err(|_| invalid())?.path();
+        if !std::fs::symlink_metadata(&path)
+            .map_err(|_| invalid())?
+            .is_file()
+        {
             continue;
         }
         let Ok(mini) = UnboundMini::inspect(&path) else {

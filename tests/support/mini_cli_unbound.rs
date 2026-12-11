@@ -52,6 +52,11 @@ fn unbound_register_list_status_write_and_abandon_without_home() {
             assert_eq!(refused["error"]["code"], "catalog-unbound");
             assert_eq!(refused["error"]["writes"], "NONE");
         }
+        for verb in ["bind", "promote", "release"] {
+            let refused = f.refuses(&[verb], 47);
+            assert_eq!(refused["error"]["code"], "catalog-unbound");
+            assert_eq!(refused["error"]["writes"], "NONE");
+        }
         let refused = f.refuses(
             &["retire", "--reason", "final-merge", "--timestamp", TIME],
             47,
@@ -73,6 +78,9 @@ fn unbound_adding_catalog_fields_does_not_bind_a_proposal() {
     let original = unbind(&f);
     f.create("register");
     private_json(&f.root.path().join("owners.json"), &original);
+    let (exit, status) = f.call(&["status"]);
+    assert_eq!(exit, 0, "{status}");
+    assert_eq!(status["descriptor"]["base"], "UNBOUND");
     for verb in ["plan", "merge"] {
         let refused = f.refuses(&[verb, "--timestamp", TIME], 47);
         assert_eq!(refused["error"]["code"], "catalog-unbound");
