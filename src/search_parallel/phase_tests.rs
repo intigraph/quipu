@@ -160,6 +160,18 @@ fn large_records_phase_probe() {
         20_000 * scale,
         1_020_000 * scale
     );
+    // Report first-use I/O separately from the long-running service's steady
+    // state. Keep this cost visible; it is not a latency acceptance sample.
+    let cold_start = std::time::Instant::now();
+    let cold = crate::tool_search(&store, &request).unwrap();
+    println!(
+        "cold_elapsed_ms={} scope={}",
+        cold_start.elapsed().as_millis(),
+        cold["search_scope"]
+    );
+    assert_eq!(cold["count"], 10, "{cold}");
+    // Match the served three-second budget for every measured request.
+    store.search_config_mut().shard_timeout_ms = 3000;
     for sample in 0..6 {
         let start = std::time::Instant::now();
         let out = crate::tool_search(&store, &request).unwrap();

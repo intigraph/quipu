@@ -54,6 +54,17 @@ when necessary, an identity-only vector index scan intersects the member set
 before choosing the vector path. Ranking is unchanged either way, including
 tie order.
 
+The ignored `large_records_phase_probe` provides an offline four-graph hybrid
+control (`just test --release --no-default-features --lib
+large_records_phase_probe -- --ignored --nocapture`). Its default fixture has
+48,004 vectors at 384 dimensions; `QUIPU_SEARCH_PROBE_SCALE=10` creates
+480,004 vectors, 200,000 record subjects and 10.2 million record assertions.
+It reports the first request separately, then requires six complete conditioned
+requests with a three-second shard budget and nearest-rank p95 below two seconds.
+This measures steady state with a supplied embedding, excluding provider latency.
+Cold membership-index I/O remains visible in the first-request diagnostic;
+this control does not establish cold-start or served-endpoint acceptance.
+
 ## Storing Embeddings
 
 ```rust
