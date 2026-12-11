@@ -121,7 +121,9 @@ commit that was tagged shipped those two PRs, but the section did not list them.
    the unshipped section on the release PR. If the release PR already merged,
    submit a repair release PR for that same untagged version on `main`. Title it
    with the canonical release subject, `chore: release v<v>`, so that its squash
-   commit is a repair release commit:
+   commit is a repair release commit. The changelog PR check admits this canonical
+   title on same-repository branches, including repair branches, and still verifies
+   completeness before merge:
 
    ```sh
    scripts/fix-changelog.sh --version <v>   # rewrites only the <v> section
