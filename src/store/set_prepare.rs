@@ -263,9 +263,11 @@ impl Store {
                     "planning catalog does not match distinct live file identities/epochs",
                 ));
             }
+            let graphs = catalog.owner_graphs(graph)?;
+            source.prepare_source_size_floor(&graphs, chunks::TOTAL_BYTES)?;
             let mut members = Vec::new();
             let mut payload = Vec::new();
-            for graph in catalog.owner_graphs(graph)? {
+            for graph in graphs {
                 let facts = source.export_declared_set_member(graph)?;
                 members.push(Member {
                     state: if facts.is_empty() {

@@ -596,6 +596,9 @@ fn scaled_journal_size_and_time() {
             .unwrap(),
     );
     p.verify().unwrap();
+    let sizing_start = std::time::Instant::now();
+    let measured = p.journal_size(4 * 1024 * 1024 * 1024).unwrap();
+    let sizing_elapsed = sizing_start.elapsed();
     let start = std::time::Instant::now();
     l.owner
         .conn
@@ -615,6 +618,8 @@ fn scaled_journal_size_and_time() {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
+    assert_eq!(measured, bytes as u64);
+    eprintln!("exact sizing: {measured} bytes in {sizing_elapsed:?}");
     let read_start = std::time::Instant::now();
     let roundtrip = l.owner.read_prepare().unwrap().unwrap();
     assert_eq!(roundtrip.status, p.status);
@@ -641,6 +646,27 @@ fn journal_sizing_matches_json_and_refuses_before_writing() {
     let start = std::time::Instant::now();
     assert!(
         p.journal_size(256)
+            .unwrap_err()
+            .to_string()
+            .contains("measured at least")
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+}
+
+#[test]
+fn source_size_floor_precedes_export_and_never_exceeds_exact_json() {
+    let l = lab();
+    let actual = serde_json::to_vec(&plan(&l)).unwrap().len() as u64;
+    let floor = l
+        .source
+        .prepare_source_size_floor(&GRAPHS, u64::MAX)
+        .unwrap();
+    assert!(floor > 0 && floor < actual);
+    let start = std::time::Instant::now();
+    assert!(
+        l.source
+            .prepare_source_size_floor(&GRAPHS, 1)
             .unwrap_err()
             .to_string()
             .contains("measured at least")

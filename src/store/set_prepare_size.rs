@@ -75,3 +75,37 @@ impl Plan {
         Ok(bytes)
     }
 }
+
+impl Store {
+    /// Conservative SQL byte floor before per-term export and multiset hashing.
+    /// It excludes reference-object text and JSON escaping, so only a proven
+    /// oversize floor refuses here; the exact preflight remains mandatory.
+    pub(super) fn prepare_source_size_floor(&self, graphs: &[&str], cap: u64) -> Result<u64> {
+        let mut bytes = 0u64;
+        for graph in graphs {
+            let Some(g) = self.lookup(graph)? else {
+                continue;
+            };
+            let floor: i64 = self.conn.query_row(
+                "SELECT coalesce(sum(64 + length(CAST(e.iri AS BLOB))
+                    + length(CAST(a.iri AS BLOB)) + length(CAST(f.valid_from AS BLOB))
+                    + coalesce(length(CAST(t.source AS BLOB)),0)
+                    + max(length(f.v)-9,0)),0)
+                 FROM facts f JOIN transactions t ON f.tx=t.id
+                 JOIN terms e ON f.e=e.id JOIN terms a ON f.a=a.id
+                 WHERE f.g=?1 AND f.op=1 AND f.valid_to IS NULL",
+                [g],
+                |r| r.get(0),
+            )?;
+            bytes = bytes
+                .checked_add(u64::try_from(floor).map_err(refused)?)
+                .ok_or_else(|| refused("source size estimate overflow"))?;
+            if bytes > cap {
+                return Err(refused(format!(
+                    "source journal estimate measured at least {bytes} bytes exceeds {cap} byte aggregate bound"
+                )));
+            }
+        }
+        Ok(bytes)
+    }
+}

@@ -108,6 +108,8 @@ impl Read for JournalReader<'_> {
                 }
                 return Ok(0);
             };
+            // Release the exhausted page before SQLite materializes its successor.
+            self.buffer = std::io::Cursor::new(Vec::new());
             let bytes: Vec<u8> = self
                 .store
                 .conn
