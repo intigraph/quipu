@@ -166,7 +166,9 @@ A path or a subclass closure evaluates **entirely within one graph**: the same
   name narrow the candidates before evaluation. Property paths refuse more than
   128 candidate graphs; use `FROM NAMED` or a fixed `GRAPH <iri>` to narrow larger datasets.
   The per-graph wrapper already existed before these bounds were added; this change
-  primarily adds resource bounds and corrects the documentation. Paths inside
+  primarily adds resource bounds and corrects the documentation. The SHACL
+  bundle explicitly enables the lateral algebra variant so path detection also
+  builds when unrelated dependencies do not enable it. Paths inside
   expressions (including nested EXISTS), subqueries and nested graph patterns
   share the enclosing counter rather than resetting it.
   Each candidate gets a shared cap of 100,000 path evaluation steps. Node and
