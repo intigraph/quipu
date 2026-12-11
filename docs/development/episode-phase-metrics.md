@@ -126,6 +126,7 @@ embedding provider, same host, same command):
 
 Most of the remaining time is in-memory resolution (about 1 s per delivery)
 plus `index_maintenance` (5.6 s for the batch).
+See [shared-prefix resolution](resolution-prefix.md) for the subsequent matcher optimization.
 
 ## Offline delivery reproduction
 

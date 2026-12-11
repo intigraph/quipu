@@ -87,4 +87,11 @@ proptest! {
         a in "[a-zA-Z0-9 _/.-]{1,64}",
         b in "[a-zA-Z0-9 _/.-]{1,64}",
     ) { pair(&a, &b); }
+
+    #[test]
+    fn shared_ascii_prefix_preserves_greedy_matching(
+        prefix in "[a-z0-9./_-]{0,48}",
+        a in "[a-z0-9./_-]{0,16}",
+        b in "[a-z0-9./_-]{0,16}",
+    ) { pair(&format!("{prefix}{a}"), &format!("{prefix}{b}")); }
 }

@@ -6,17 +6,26 @@
 
 #[allow(clippy::cast_precision_loss)]
 pub(super) fn score(a: &[char], b: &[u8]) -> f64 {
+    // Greedy matching must pair every identical leading character with its
+    // own position: all earlier positions have already been consumed. Keep
+    // those matches without building or walking their occurrence bitmaps.
+    let prefix = a
+        .iter()
+        .zip(b)
+        .take_while(|(x, y)| **x == char::from(**y))
+        .count();
+    let below = |n| if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
+    let prefix_flags = below(prefix);
     let mut positions = [0u64; 128];
-    for (j, &byte) in b.iter().enumerate() {
+    for (j, &byte) in b.iter().enumerate().skip(prefix) {
         positions[usize::from(byte)] |= 1u64 << j;
     }
     let window = (a.len().max(b.len()) / 2).saturating_sub(1);
-    let mut a_flags = 0u64;
-    let mut b_flags = 0u64;
-    for (i, &c) in a.iter().enumerate() {
+    let mut a_flags = prefix_flags;
+    let mut b_flags = prefix_flags;
+    for (i, &c) in a.iter().enumerate().skip(prefix) {
         let lower = i.saturating_sub(window);
         let upper = b.len().min(i + window + 1);
-        let below = |n| if n == 64 { u64::MAX } else { (1u64 << n) - 1 };
         let available = positions[c as usize] & !b_flags & below(upper) & !below(lower);
         if available != 0 {
             a_flags |= 1u64 << i;
@@ -27,8 +36,8 @@ pub(super) fn score(a: &[char], b: &[u8]) -> f64 {
     if matches == 0 {
         return 0.0;
     }
-    let mut left = a_flags;
-    let mut right = b_flags;
+    let mut left = a_flags & !prefix_flags;
+    let mut right = b_flags & !prefix_flags;
     let mut transpositions = 0usize;
     while left != 0 {
         let i = left.trailing_zeros() as usize;
@@ -42,12 +51,7 @@ pub(super) fn score(a: &[char], b: &[u8]) -> f64 {
         + (matches as f64 / b.len() as f64)
         + ((matches - transpositions) as f64 / matches as f64))
         / 3.0;
-    let prefix = a
-        .iter()
-        .zip(b)
-        .take(4)
-        .take_while(|(x, y)| **x == char::from(**y))
-        .count() as f64;
+    let prefix = prefix.min(4) as f64;
     if sim > 0.7 {
         sim + 0.1 * prefix * (1.0 - sim)
     } else {
