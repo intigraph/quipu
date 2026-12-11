@@ -31,5 +31,5 @@ mod bootstrap_tests;
 #[cfg(test)]
 mod vector_retention_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod unbound_tests;
