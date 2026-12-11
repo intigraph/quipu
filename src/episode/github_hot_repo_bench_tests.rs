@@ -71,6 +71,46 @@ fn median(mut values: Vec<f64>) -> f64 {
 }
 
 #[test]
+fn github_episode_batches_agree_with_full_focus_context() {
+    fn outcome(result: crate::Result<serde_json::Value>) -> (bool, Vec<String>) {
+        match result {
+            Ok(_) => (true, Vec::new()),
+            Err(crate::Error::ValidationFailed { mut messages, .. }) => {
+                messages.sort();
+                (false, messages)
+            }
+            Err(error) => panic!("unexpected episode error: {error}"),
+        }
+    }
+
+    let (_narrow_dir, mut narrow) = fixture(1_000);
+    let (_full_dir, mut full) = fixture(1_000);
+    hot_repository(&mut narrow, 2_000, 2_000);
+    hot_repository(&mut full, 2_000, 2_000);
+    let mut offset = 2_000_000;
+    let mut refusals = 0;
+    for batch in [1, 2, 5, 10] {
+        for invalid in [false, true] {
+            let mut payload = batched_episode(offset, batch);
+            if invalid {
+                // Corrupt the last delivery so every batch exercises refusal.
+                payload["nodes"][(batch - 1) * 2]["properties"]["githubRunAttempt"] =
+                    serde_json::json!(0);
+            }
+            let expected = outcome(with_focus_mode(FocusMode::Full, || {
+                crate::tool_episode(&mut full, &payload)
+            }));
+            let actual = outcome(crate::tool_episode(&mut narrow, &payload));
+            assert_eq!(actual, expected, "batch={batch}, invalid={invalid}");
+            assert_eq!(actual.0, !invalid, "corpus must exercise both verdicts");
+            refusals += usize::from(!actual.0);
+            offset += batch;
+        }
+    }
+    assert_eq!(refusals, 4);
+}
+
+#[test]
 #[ignore = "explicit hot-repository SHACL benchmark"]
 fn github_hot_repository_shacl_bench() {
     let provenance = env("HOT_PROVENANCE", 100_000);
