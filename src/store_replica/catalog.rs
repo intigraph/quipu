@@ -48,6 +48,9 @@ const DATA: &[&str] = &[
     "search_default_policy",
 ];
 const LOCAL: &[&str] = &[
+    // Derived cache invalidation belongs to the receiver's physical database;
+    // source epochs and rowid high-water marks are not replicated content.
+    "vector_cache_state",
     // OWL publication acknowledgements belong to the local scratch generation;
     // forwarding them could let a different store skip its own publication.
     "owl_batch_receipts",

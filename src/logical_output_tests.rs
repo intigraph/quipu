@@ -18,6 +18,109 @@ fn admit(signed: &SignedSnapshot, key: &SigningIdentity) -> SnapshotTrust {
 }
 
 #[test]
+fn vector_cache_state_is_local_to_snapshot_bootstrap_and_journal() {
+    for source_has_cache in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let key = key(&dir, "key");
+        let source = Store::open_in_memory().unwrap();
+        if source_has_cache {
+            source
+                .conn
+                .execute_batch("UPDATE vector_cache_state SET epoch=41, high_water=123 WHERE id=1")
+                .unwrap();
+        } else {
+            // Older sources need no cache metadata to reconstruct content.
+            source
+                .conn
+                .execute_batch("DROP TABLE vector_cache_state")
+                .unwrap();
+        }
+        source.graph_create("urn:test:initial").unwrap();
+        crate::store_stream::initialize(&source).unwrap();
+        let mut spool = Vec::new();
+        let signed = snapshot(&source, &key, &mut spool, 4 * 1024 * 1024).unwrap();
+        assert!(
+            !signed
+                .manifest
+                .header
+                .catalog
+                .iter()
+                .any(|table| table.name == "vector_cache_state")
+        );
+        assert!(!String::from_utf8_lossy(&spool).contains("vector_cache_state"));
+        let mut destination = Store::open_in_memory().unwrap();
+        let mut applier = Applier::open(&destination).unwrap();
+        applier.require_logical_store(admit(&signed, &key)).unwrap();
+        crate::logical_io::bootstrap(
+            &mut applier,
+            &mut destination,
+            &signed.manifest,
+            &signed.signature,
+            Cursor::new(&spool),
+            signed.manifest.bytes,
+        )
+        .unwrap();
+        assert_eq!(
+            destination
+                .conn
+                .query_row(
+                    "SELECT epoch, high_water FROM vector_cache_state WHERE id=1",
+                    [],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+                )
+                .unwrap(),
+            (0, 0)
+        );
+        let since = applier.logical_revision().unwrap();
+        if source_has_cache {
+            source
+                .conn
+                .execute_batch("UPDATE vector_cache_state SET epoch=99, high_water=456 WHERE id=1")
+                .unwrap();
+            assert!(
+                crate::store_stream::read_revision(&source, since, 100)
+                    .unwrap()
+                    .changes
+                    .is_empty()
+            );
+        }
+        source.graph_create("urn:test:metadata-only").unwrap();
+        let tail = crate::store_stream::read_revision(&source, since, 100).unwrap();
+        assert!(!tail.changes.is_empty());
+        assert!(
+            !tail
+                .changes
+                .iter()
+                .any(|change| change.table == "vector_cache_state")
+        );
+        let mut wire = Vec::new();
+        revision(&source, &key, since, 100, MAX_LINE_BYTES, &mut wire).unwrap();
+        assert!(matches!(
+            crate::logical_io::revision(&mut applier, &mut destination, &mut Cursor::new(&wire),)
+                .unwrap(),
+            Some(Outcome::Applied { .. })
+        ));
+        assert_eq!(
+            destination
+                .conn
+                .query_row(
+                    "SELECT epoch, high_water FROM vector_cache_state WHERE id=1",
+                    [],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+                )
+                .unwrap(),
+            (0, 0)
+        );
+        assert!(
+            destination
+                .registered_graph_id("urn:test:metadata-only")
+                .unwrap()
+                .is_some()
+        );
+    }
+}
+
+#[test]
 fn producer_roundtrip_carries_metadata_and_resumes_shared_cursor() {
     let dir = tempfile::tempdir().unwrap();
     let key = key(&dir, "key");

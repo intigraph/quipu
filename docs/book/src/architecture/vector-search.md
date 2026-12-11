@@ -194,6 +194,10 @@ invalidation epoch for deletions, key/vector updates and reused rowids, includin
 the identities and rebuilds when it changes. Thus closing, pruning and reinserting
 the same entity with the same timestamp cannot reuse stale bytes, even when
 SQLite also reuses its rowid. Transaction rollback restores the epoch too.
+The `vector_cache_state` epoch and rowid high-water mark belong to the local
+database's derived cache. Reconstruction shares exclude them, and logical
+snapshots and mutation journals never transmit them. A receiving store uses
+its own cache state; a source without this table can still be reconstructed.
 Older read-only stores without the complete epoch schema use SQLite scoring
 until opened by a writer to install it. Mirror triggers
 remain installed and maintain the SQLite fallback. Both paths retain their
