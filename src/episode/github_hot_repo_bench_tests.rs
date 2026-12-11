@@ -125,7 +125,10 @@ fn github_hot_repository_shacl_bench() {
             .filter(|path| path.extension().is_some_and(|ext| ext == "ttl"))
             .collect();
         files.sort();
-        assert!(!files.is_empty(), "shape directory must contain Turtle sets");
+        assert!(
+            !files.is_empty(),
+            "shape directory must contain Turtle sets"
+        );
         let count = files.len();
         for path in files {
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
@@ -171,7 +174,7 @@ fn github_hot_repository_shacl_bench() {
                 let before = phase_values(client, "sum")[shacl_phase];
                 let started = Instant::now();
                 let result = with_focus_mode(mode, || {
-                    let prepared = crate::tool_episode_prepare(&mut store, &payload)?
+                    let prepared = crate::tool_episode_prepare(&store, &payload)?
                         .expect("benchmark deliveries must be new");
                     crate::episode_profile::observe_episode(client, || {
                         let _writer = crate::episode_profile::writer_window();
@@ -188,7 +191,9 @@ fn github_hot_repository_shacl_bench() {
                     continue; // cold
                 }
                 facts.push(profile.check_facts as f64);
-                phase_seconds.push(phase_values(client, "sum")[shacl_phase] - before);
+                let seconds = phase_values(client, "sum")[shacl_phase] - before;
+                assert!(seconds > 0., "SHACL phase observation must be active");
+                phase_seconds.push(seconds);
                 shacl.push(
                     (profile.load + profile.split + profile.plan + profile.check).as_secs_f64(),
                 );
