@@ -79,7 +79,7 @@ fn populated_unbound_mini_reconstruction_does_not_inherit_proposal_authority() {
         std::fs::set_permissions(&receiver, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     let path = receiver.join("copy.db");
-    let mut reconstructed = Store::open(&path).unwrap();
+    let mut reconstructed = Store::open(path.to_str().unwrap()).unwrap();
     let mut applier = Applier::open(&reconstructed).unwrap();
     applier.require_logical_store(trust).unwrap();
     let signature = sign_snapshot(&manifest, &key).unwrap();
