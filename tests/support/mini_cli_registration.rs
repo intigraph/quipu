@@ -1,6 +1,6 @@
 use super::*;
 
-fn list_owner(f: &Fixture, owner: &str) -> (i32, Value) {
+pub(super) fn list_owner(f: &Fixture, owner: &str) -> (i32, Value) {
     let result = Command::new(env!("CARGO_BIN_EXE_quipu"))
         .args(["mini", "list", "--owner", owner])
         .env("QUIPU_MINI_OWNERS", f.root.path().join("owners.json"))

@@ -139,6 +139,16 @@ fn observe(
 }
 
 pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i32, Failure> {
+    // Catalog configuration alone cannot convert an existing standalone proposal.
+    if quipu::store::graph_owner::mini_fork::local::unbound::UnboundMini::open_read_only(
+        &c.mini_directory.join(&a.file),
+        &a.owner,
+        &a.name,
+    )
+    .is_ok()
+    {
+        return Err(Failure::new(47, "catalog-unbound"));
+    }
     let decisions = decision_file(a)?;
     c.validate()?;
     let catalog = c.catalog()?;

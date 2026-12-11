@@ -9,6 +9,8 @@ mod config;
 mod json;
 #[path = "cli_mini_native.rs"]
 mod native;
+#[path = "cli_mini_unbound.rs"]
+mod unbound;
 #[path = "cli_mini_wire.rs"]
 mod wire;
 
@@ -67,11 +69,14 @@ fn execute(argv: &[String]) -> (Value, i32) {
     let parsed = args::Args::parse(argv);
     let mut output = json::empty(argv);
     let result = parsed.and_then(|a| {
-        let configuration = config::Configuration::load(&a.owner).map_err(|mut failure| {
+        let configuration = config::OwnerConfiguration::load(&a.owner).map_err(|mut failure| {
             failure.owner = Some(a.owner.clone());
             failure
         })?;
-        native::execute(&a, &configuration, &mut output)
+        match configuration {
+            config::OwnerConfiguration::Bound(c) => native::execute(&a, &c, &mut output),
+            config::OwnerConfiguration::Unbound(c) => unbound::execute(&a, &c, &mut output),
+        }
     });
     match result {
         Ok(exit) => (output, exit),

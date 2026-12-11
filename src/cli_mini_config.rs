@@ -43,6 +43,20 @@ fn default_base_row_budget() -> usize {
     quipu::store::graph_owner::mini_fork::DEFAULT_BASE_ROW_BUDGET
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum OwnerConfiguration {
+    Bound(Configuration),
+    Unbound(UnboundConfiguration),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct UnboundConfiguration {
+    pub graph: String,
+    pub mini_directory: PathBuf,
+}
+
 pub(super) fn protected(path: &Path, bound: u64) -> Result<Vec<u8>, Failure> {
     let mut options = OpenOptions::new();
     options.read(true);
@@ -73,7 +87,7 @@ pub(super) fn protected(path: &Path, bound: u64) -> Result<Vec<u8>, Failure> {
     Ok(bytes)
 }
 
-impl Configuration {
+impl OwnerConfiguration {
     pub fn load(owner: &str) -> Result<Self, Failure> {
         let path = std::env::var_os("QUIPU_MINI_OWNERS").ok_or_else(Failure::configuration)?;
         let mut file: File = serde_json::from_slice(&protected(Path::new(&path), 256 * 1024)?)
@@ -86,10 +100,30 @@ impl Configuration {
             .remove(owner)
             .ok_or_else(Failure::configuration)?;
         let selected: Self = serde_json::from_value(value).map_err(|_| Failure::configuration())?;
-        selected.validate()?;
+        match &selected {
+            Self::Bound(c) => c.validate()?,
+            Self::Unbound(c) => {
+                if c.mini_directory.canonicalize().ok().as_ref() != Some(&c.mini_directory)
+                    || oxrdf::NamedNode::new(&c.graph).is_err()
+                {
+                    return Err(Failure::configuration());
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let meta = std::fs::symlink_metadata(&c.mini_directory)
+                        .map_err(|_| Failure::configuration())?;
+                    if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
+                        return Err(Failure::configuration());
+                    }
+                }
+            }
+        }
         Ok(selected)
     }
+}
 
+impl Configuration {
     pub fn validate(&self) -> Result<(), Failure> {
         if !self.policy.attachments.is_empty() {
             return Err(Failure::new(26, "unsupported-owner-composition"));
