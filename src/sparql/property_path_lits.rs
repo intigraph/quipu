@@ -87,6 +87,7 @@ pub(super) fn eval_path_lits(
         PropertyPathExpression::Alternative(left, right) => {
             let mut pairs = eval_path_lits(store, left, fixed_subj, fixed_lit, ctx)?;
             for p in eval_path_lits(store, right, fixed_subj, fixed_lit, ctx)? {
+                super::super::path_budget::step(ctx)?;
                 if !pairs.contains(&p) {
                     pairs.push(p);
                 }
@@ -97,6 +98,7 @@ pub(super) fn eval_path_lits(
             let mut pairs = Vec::new();
             for (s, mid) in super::eval_path_expr(store, left, fixed_subj, None, ctx)? {
                 for (_, value) in eval_path_lits(store, right, Some(mid), fixed_lit, ctx)? {
+                    super::super::path_budget::step(ctx)?;
                     if !pairs.contains(&(s, value.clone())) {
                         pairs.push((s, value));
                     }
@@ -116,11 +118,13 @@ pub(super) fn eval_path_lits(
                 None => {
                     let mut seeds: Vec<i64> = Vec::new();
                     for (s, _) in super::eval_path_expr(store, inner, None, None, ctx)? {
+                        super::super::path_budget::step(ctx)?;
                         if !seeds.contains(&s) {
                             seeds.push(s);
                         }
                     }
                     for (s, _) in eval_path_lits(store, inner, None, fixed_lit, ctx)? {
+                        super::super::path_budget::step(ctx)?;
                         if !seeds.contains(&s) {
                             seeds.push(s);
                         }
@@ -134,6 +138,7 @@ pub(super) fn eval_path_lits(
                 nodes.extend(super::bfs_forward(store, inner, seed, ctx)?);
                 for node in nodes {
                     for (_, value) in eval_path_lits(store, inner, Some(node), fixed_lit, ctx)? {
+                        super::super::path_budget::step(ctx)?;
                         if !pairs.contains(&(seed, value.clone())) {
                             pairs.push((seed, value));
                         }

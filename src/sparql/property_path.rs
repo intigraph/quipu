@@ -44,6 +44,7 @@ pub fn eval_path_pattern(
     let mut results = Vec::new();
     if obj_id.is_none() {
         for (s_id, value) in lits::eval_path_lits(store, path, subj_id, fixed_lit.as_ref(), ctx)? {
+            super::path_budget::step(ctx)?;
             let mut new_bindings = bindings.clone();
             let mut compatible = true;
             bind_term(
@@ -61,6 +62,7 @@ pub fn eval_path_pattern(
         }
     }
     for (s_id, o_id) in pairs {
+        super::path_budget::step(ctx)?;
         let mut new_bindings = bindings.clone();
         let mut compatible = true;
         bind_term(
@@ -87,6 +89,7 @@ pub fn eval_path_pattern(
         && resolve_term_to_id(store, object, bindings)?.is_none()
     {
         for value in literal_node_values(store, ctx)? {
+            super::path_budget::step(ctx)?;
             // A constant literal object admits only its own zero-length path.
             if fixed_lit.as_ref().is_some_and(|lit| lit != &value) {
                 continue;
@@ -139,6 +142,7 @@ fn eval_path_expr(
         PropertyPathExpression::Alternative(left, right) => {
             let mut pairs = eval_path_expr(store, left, fixed_subj, fixed_obj, ctx)?;
             for p in eval_path_expr(store, right, fixed_subj, fixed_obj, ctx)? {
+                super::path_budget::step(ctx)?;
                 if !pairs.contains(&p) {
                     pairs.push(p);
                 }
@@ -204,6 +208,7 @@ fn eval_sequence(
     let mut results = Vec::new();
     for &(s, mid) in &left_pairs {
         for (_, o) in eval_path_expr(store, right, Some(mid), fixed_obj, ctx)? {
+            super::path_budget::step(ctx)?;
             let pair = (s, o);
             if !results.contains(&pair) {
                 results.push(pair);
@@ -246,6 +251,7 @@ fn eval_transitive(
         let one_step = eval_path_expr(store, inner, None, None, ctx)?;
         let mut seeds: Vec<i64> = Vec::new();
         for &(s, _) in &one_step {
+            super::path_budget::step(ctx)?;
             if !seeds.contains(&s) {
                 seeds.push(s);
             }
@@ -253,6 +259,7 @@ fn eval_transitive(
         let mut results = Vec::new();
         for seed in &seeds {
             for o in bfs_forward(store, inner, *seed, ctx)? {
+                super::path_budget::step(ctx)?;
                 push_unique(&mut results, (*seed, o));
             }
             if include_zero {
@@ -265,6 +272,7 @@ fn eval_transitive(
             // from `one_step` silently dropped isolated terms; a surrounding
             // join could therefore lose a perfectly valid `?x p* ?x` row.
             for node in all_node_ids(store, ctx)? {
+                super::path_budget::step(ctx)?;
                 push_unique(&mut results, (node, node));
             }
         }
@@ -285,6 +293,7 @@ fn bfs_forward(
     let mut reachable = Vec::new();
     while let Some(current) = queue.pop_front() {
         for (_, next) in eval_path_expr(store, path, Some(current), None, ctx)? {
+            super::path_budget::step(ctx)?;
             if visited.insert(next) {
                 reachable.push(next);
                 queue.push_back(next);
@@ -313,6 +322,7 @@ fn add_identity_pairs(
                 nodes.insert(id);
             }
             for n in nodes {
+                super::path_budget::step(ctx)?;
                 push_unique(pairs, (n, n));
             }
         }
