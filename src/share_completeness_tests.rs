@@ -226,6 +226,17 @@ fn changeset_authority_and_master_receipts_are_never_carried() {
     }
 }
 
+#[test]
+fn standalone_mini_identity_and_write_scope_are_never_carried() {
+    for table in ["mini_quipu_unbound", "mini_quipu_proposal_graphs"] {
+        assert_eq!(disposition(table), Some(Disposition::Excluded), "{table}");
+        assert!(
+            !carried().contains(&table),
+            "{table} must not grant a reconstructed copy local proposal authority"
+        );
+    }
+}
+
 /// `carried()` is Content plus Log, and excludes the rest.
 #[test]
 fn carried_is_content_and_log_only() {
