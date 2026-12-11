@@ -9,7 +9,8 @@ There must be one text match per basic graph pattern; its subject is a variable
 or an IRI and its object is a constant string. Separate groups can express
 multiple searches. A score predicate without its matching subject is refused.
 
-This follows the property-function precedent of Apache Jena's `text:query`:
+This follows the property-function precedent of
+[Apache Jena's `text:query`](https://jena.apache.org/documentation/query/text-query):
 the predicate produces bindings rather than reading asserted triples. Unlike
 Jena's list-valued arguments, two ordinary triples keep the syntax within
 SPARQL 1.1 and make the score optional without interpreting RDF collections.

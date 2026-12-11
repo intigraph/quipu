@@ -53,7 +53,29 @@ fn text_match_ranked_join_matches_keyword_search() {
             <http://www.w3.org/2000/01/rdf-schema#label> ?label }
     } ORDER BY DESC(?score) ?s"#,
     );
+    let endpoint = crate::mcp::tools::tool_search(
+        &store,
+        &serde_json::json!({
+            "mode":"keyword", "query":"orchard", "graph":"urn:g1", "verbose":true, "limit":100
+        }),
+    )
+    .unwrap();
     assert_eq!(result.rows().len(), hits.len());
+    assert_eq!(
+        result.rows().len(),
+        endpoint["results"].as_array().unwrap().len()
+    );
+    for (row, hit) in result
+        .rows()
+        .iter()
+        .zip(endpoint["results"].as_array().unwrap())
+    {
+        let Value::Ref(id) = row["s"] else {
+            panic!("expected entity")
+        };
+        assert_eq!(store.resolve(id).unwrap(), hit["entity"].as_str().unwrap());
+        assert_eq!(row["score"], Value::Float(hit["score"].as_f64().unwrap()));
+    }
     for (row, hit) in result.rows().iter().zip(hits) {
         assert_eq!(row["s"], Value::Ref(hit.matched.entity_id));
         assert_eq!(row["score"], Value::Float(hit.matched.score));
@@ -139,6 +161,99 @@ fn text_match_refuses_invalid_or_incomplete_execution() {
         ..Default::default()
     };
     assert!(query_temporal(&store, &text, &historical).is_err());
+    let all_graphs =
+        format!(r#"{PREFIX}SELECT * {{ GRAPH ?g {{ ?s quipu:textMatch "orchard" }} }}"#);
+    let cumulative = TemporalContext {
+        materialization_cap: Some(3),
+        ..Default::default()
+    };
+    assert!(matches!(
+        query_temporal(&store, &all_graphs, &cumulative),
+        Err(Error::QueryComplexity { .. })
+    ));
+    store.search_config_mut().keyword_rank_max_documents = 1;
+    assert!(
+        query(&store, &text)
+            .unwrap_err()
+            .to_string()
+            .contains("incomplete")
+    );
     store.search_config_mut().keyword = false;
     assert!(query(&store, &text).is_err());
+}
+
+#[test]
+fn text_match_never_reads_a_different_graphs_text_or_limits_before_join() {
+    let mut store = fixture();
+    let gid = store.lookup("urn:g2").unwrap().unwrap();
+    let datum = Datum {
+        entity: store.lookup("urn:a").unwrap().unwrap(),
+        attribute: store.intern("urn:detail").unwrap(),
+        value: Value::Str("classified".into()),
+        valid_from: "2026-01-01T00:00:00Z".into(),
+        valid_to: None,
+        op: Op::Assert,
+    };
+    store
+        .transact_to_graph(&[datum], "2026-01-01T00:00:00Z", None, None, gid)
+        .unwrap();
+    assert!(
+        run(
+            &store,
+            r#"SELECT * { GRAPH <urn:g1> { ?s quipu:textMatch "classified" } }"#
+        )
+        .rows()
+        .is_empty()
+    );
+    assert_eq!(
+        run(
+            &store,
+            r#"SELECT * { GRAPH <urn:g2> { ?s quipu:textMatch "classified" } }"#
+        )
+        .rows()
+        .len(),
+        1
+    );
+    let gid = store.lookup("urn:g1").unwrap().unwrap();
+    let ranked = store
+        .keyword_search_hits_in_graphs("orchard", 10, None, None, &[gid])
+        .unwrap();
+    let last = ranked.last().unwrap().matched.entity_id;
+    let datum = Datum {
+        entity: last,
+        attribute: store.intern("urn:eligible").unwrap(),
+        value: Value::Bool(true),
+        valid_from: "2026-01-01T00:00:00Z".into(),
+        valid_to: None,
+        op: Op::Assert,
+    };
+    store
+        .transact_to_graph(&[datum], "2026-01-01T00:00:00Z", None, None, gid)
+        .unwrap();
+    let result = run(
+        &store,
+        r#"SELECT ?s { GRAPH <urn:g1> {
+        ?s quipu:textMatch "orchard"; <urn:eligible> true
+    } } LIMIT 1"#,
+    );
+    assert_eq!(result.rows()[0]["s"], Value::Ref(last));
+    let seeded = run(
+        &store,
+        r#"SELECT ?s { VALUES ?s { <urn:a> } GRAPH <urn:g1> {
+        ?s quipu:textMatch "orchard"
+    } }"#,
+    );
+    assert_eq!(seeded.rows().len(), 1);
+    assert_eq!(
+        run(
+            &store,
+            r#"SELECT ?s { GRAPH <urn:g1> {
+        ?s <http://www.w3.org/2000/01/rdf-schema#label> ?label
+        FILTER EXISTS { ?s quipu:textMatch "orchard" }
+    } }"#
+        )
+        .rows()
+        .len(),
+        2
+    );
 }

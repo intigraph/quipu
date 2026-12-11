@@ -50,6 +50,16 @@ fn join(left: GP, right: GP) -> GP {
 /// Called only when the subtree contains a virtual predicate. Graph wrappers
 /// are retained, and each search receives exactly their active dataset.
 pub(super) fn lower(store: &Store, p: &GP, ctx: &TemporalContext) -> Result<GP> {
+    let mut remaining = ctx.materialization_cap.or(ctx.row_cap).unwrap_or(100_000);
+    lower_bounded(store, p, ctx, &mut remaining)
+}
+
+fn lower_bounded(
+    store: &Store,
+    p: &GP,
+    ctx: &TemporalContext,
+    remaining: &mut usize,
+) -> Result<GP> {
     super::pattern_util::check_eval_budget(ctx, 0, 0)?;
     if !contains(p) {
         return Ok(p.clone());
@@ -60,10 +70,10 @@ pub(super) fn lower(store: &Store, p: &GP, ctx: &TemporalContext) -> Result<GP> 
         ));
     }
     if let GP::Bgp { patterns } = p {
-        return bgp(store, patterns, ctx);
+        return bgp(store, patterns, ctx, remaining);
     }
     if let GP::Graph { name, inner } = p {
-        return graph(store, name, inner, ctx);
+        return graph(store, name, inner, ctx, remaining);
     }
     let mut out = p.clone();
     match &mut out {
@@ -71,8 +81,8 @@ pub(super) fn lower(store: &Store, p: &GP, ctx: &TemporalContext) -> Result<GP> 
         | GP::Union { left, right }
         | GP::Minus { left, right }
         | GP::LeftJoin { left, right, .. } => {
-            **left = lower(store, left, ctx)?;
-            **right = lower(store, right, ctx)?;
+            **left = lower_bounded(store, left, ctx, remaining)?;
+            **right = lower_bounded(store, right, ctx, remaining)?;
         }
         GP::Filter { inner, .. }
         | GP::Extend { inner, .. }
@@ -81,13 +91,19 @@ pub(super) fn lower(store: &Store, p: &GP, ctx: &TemporalContext) -> Result<GP> 
         | GP::Distinct { inner }
         | GP::Reduced { inner }
         | GP::Slice { inner, .. }
-        | GP::Group { inner, .. } => **inner = lower(store, inner, ctx)?,
+        | GP::Group { inner, .. } => **inner = lower_bounded(store, inner, ctx, remaining)?,
         _ => return Err(invalid("unsupported enclosing algebra")),
     }
     Ok(out)
 }
 
-fn graph(store: &Store, name: &NamedNodePattern, inner: &GP, ctx: &TemporalContext) -> Result<GP> {
+fn graph(
+    store: &Store,
+    name: &NamedNodePattern,
+    inner: &GP,
+    ctx: &TemporalContext,
+    remaining: &mut usize,
+) -> Result<GP> {
     if let NamedNodePattern::NamedNode(iri) = name {
         let mut ids = store.lookup_all(iri.as_str())?;
         if let Some(visible) = &ctx.named_dataset {
@@ -99,7 +115,7 @@ fn graph(store: &Store, name: &NamedNodePattern, inner: &GP, ctx: &TemporalConte
         };
         return Ok(GP::Graph {
             name: name.clone(),
-            inner: Box::new(lower(store, inner, &scoped)?),
+            inner: Box::new(lower_bounded(store, inner, &scoped, remaining)?),
         });
     }
     let NamedNodePattern::Variable(var) = name else {
@@ -125,7 +141,7 @@ fn graph(store: &Store, name: &NamedNodePattern, inner: &GP, ctx: &TemporalConte
         };
         let branch = GP::Graph {
             name: NamedNodePattern::NamedNode(node.clone()),
-            inner: Box::new(lower(store, inner, &scoped)?),
+            inner: Box::new(lower_bounded(store, inner, &scoped, remaining)?),
         };
         // Bind outside the inner projection, as GRAPH ?g normally does.
         branches.push(join(
@@ -148,7 +164,12 @@ fn graph(store: &Store, name: &NamedNodePattern, inner: &GP, ctx: &TemporalConte
         }))
 }
 
-fn bgp(store: &Store, patterns: &[TriplePattern], ctx: &TemporalContext) -> Result<GP> {
+fn bgp(
+    store: &Store,
+    patterns: &[TriplePattern],
+    ctx: &TemporalContext,
+    remaining: &mut usize,
+) -> Result<GP> {
     let matches: Vec<_> = patterns.iter().filter(|p| predicate(p, MATCH)).collect();
     if matches.len() != 1 {
         return Err(invalid(
@@ -192,7 +213,7 @@ fn bgp(store: &Store, patterns: &[TriplePattern], ctx: &TemporalContext) -> Resu
         GraphScope::Default(ids) | GraphScope::Named(ids) => ids,
         GraphScope::AnyNamed { .. } => return Err(invalid("unresolved graph scope")),
     };
-    let cap = ctx.materialization_cap.or(ctx.row_cap).unwrap_or(100_000);
+    let cap = *remaining;
     // The enclosing query owns the SQLite handler. Do not replace or clear it
     // with the independent /search timeout guard.
     let (hits, bound) = store.keyword_search_inner(
@@ -208,6 +229,7 @@ fn bgp(store: &Store, patterns: &[TriplePattern], ctx: &TemporalContext) -> Resu
     if hits.len() > cap {
         return Err(Error::QueryComplexity { limit: cap });
     }
+    *remaining -= hits.len();
     let mut bindings = Vec::new();
     for (i, hit) in hits.into_iter().enumerate() {
         super::pattern_util::check_eval_budget(ctx, i, bindings.len())?;
