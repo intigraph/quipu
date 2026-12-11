@@ -163,6 +163,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Named-graph events (event-push design §4), the same kind of log.
     ("graph_events", Disposition::Log),
     // -- excluded -----------------------------------------------------------
+    // Mutation epochs and physical rowid high-water marks invalidate this
+    // database's derived vector cache, never portable content or authority.
+    ("vector_cache_state", Disposition::Excluded),
     // Coverage of THIS store's pruned embedding history. Reconstruction
     // regenerates vectors, so it must not inherit a foreign pruning boundary.
     ("vector_retention_state", Disposition::Excluded),

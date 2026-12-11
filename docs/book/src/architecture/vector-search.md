@@ -181,6 +181,47 @@ without the mirror against 0.22 s to 0.26 s with it.
    While the triggers exist they keep the mirror correct for every writer,
    older binaries included, so step 2 can wait.
 
+## Shared current-vector copy
+
+`search.shared_vector_copy = true` (the default) keeps current vectors in
+process memory for full-store scoring. It sits on top of the compact mirror:
+when that mirror is enabled, initial loading reads its blobs joined to the
+authoritative `vectors` identities. Every search verifies
+`(rowid, entity_id, valid_from)` through `idx_vectors_current`; closed and
+appended rows refresh in place. SQLite maintenance triggers track a persistent
+invalidation epoch for deletions, key/vector updates and reused rowids, including
+`INSERT OR REPLACE`. The copy checks that epoch in the same read transaction as
+the identities and rebuilds when it changes. Thus closing, pruning and reinserting
+the same entity with the same timestamp cannot reuse stale bytes, even when
+SQLite also reuses its rowid. Transaction rollback restores the epoch too.
+The `vector_cache_state` epoch and rowid high-water mark belong to the local
+database's derived cache. Reconstruction shares exclude them, and logical
+snapshots and mutation journals never transmit them. A receiving store uses
+its own cache state; a source without this table can still be reconstructed.
+Older read-only stores without the complete epoch schema use SQLite scoring
+until opened by a writer to install it. Mirror triggers
+remain installed and maintain the SQLite fallback. Both paths retain their
+respective tie ordering. Temporal searches continue reading SQLite.
+
+The copy holds about 730 MB of vector data for 477k rows at 384 dimensions,
+plus identities, norms and bookkeeping, per database per process. Scoring also
+needs transient space. Account for this in each read worker's memory budget.
+
+To roll back, set `[quipu.search] shared_vector_copy = false` and restart to
+release the copy. Current searches then scan SQLite, using the compact mirror
+when enabled. A normal revert of the shared-copy change also leaves the mirror
+and its triggers intact.
+
+`just vector-scan shared` runs an explicit offline baseline/candidate/control
+comparison with bit-exact score and top-10 parity, scan and total vector-search
+p50/p95, cold-copy time and process RSS. By default it creates 20,000 synthetic
+384-dimensional vectors; set `QUIPU_VECTOR_BENCH_ROWS=477000` for a larger fixture
+and `QUIPU_VECTOR_BENCH_COMPACT=true` to exercise the mirror. To use a private
+restored copy instead, set `QUIPU_VECTOR_BENCH_DB` to its path; it is opened
+read-only and must already have the complete epoch schema installed. Never
+point this probe at a live database. It measures concurrency-one vector work,
+not embedding, lexical retrieval, graph hydration or endpoint acceptance.
+
 ## Temporal Vector Search
 
 Pass `valid_at` to search embeddings as they existed at a past point in time:

@@ -19,6 +19,29 @@ CREATE INDEX IF NOT EXISTS idx_vectors_valid ON vectors(valid_to);
 -- current rows per probe. This is the sqlite_metadata phase of a vector search.
 CREATE INDEX IF NOT EXISTS idx_vectors_current ON vectors(entity_id, valid_from)
     WHERE valid_to IS NULL;
+-- Identities alone cannot detect delete/reinsert or replacement of vector bytes.
+-- Keep an invalidation epoch in SQLite so every connection and older writer
+-- participates, and rollback restores both the vectors and their epoch.
+CREATE TABLE IF NOT EXISTS vector_cache_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    epoch INTEGER NOT NULL CHECK (typeof(epoch) = 'integer'),
+    high_water INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO vector_cache_state
+    SELECT 1, 0, coalesce(max(rowid), 0) FROM vectors;
+CREATE TRIGGER IF NOT EXISTS vector_cache_insert AFTER INSERT ON vectors BEGIN
+    UPDATE vector_cache_state
+       SET epoch = epoch + (NEW.rowid <= high_water),
+           high_water = max(high_water, NEW.rowid)
+     WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS vector_cache_update
+AFTER UPDATE OF entity_id, valid_from, embedding ON vectors BEGIN
+    UPDATE vector_cache_state SET epoch = epoch + 1 WHERE id = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS vector_cache_delete AFTER DELETE ON vectors BEGIN
+    UPDATE vector_cache_state SET epoch = epoch + 1 WHERE id = 1;
+END;
 -- A conservative boundary of complete historical embedding coverage. The
 -- pruning transaction advances it before committing removed rows; changing
 -- retention policy later cannot reconstruct deleted embeddings.

@@ -15,6 +15,7 @@ use crate::error::Result;
 use crate::store::Store;
 
 mod compact;
+mod current_cache;
 mod history;
 mod members;
 mod probe_sql;
@@ -314,6 +315,57 @@ impl Store {
         };
 
         let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
+        let cached = match valid_at {
+            None => self.cached_current_scores(query_embedding)?,
+            Some(_) => None,
+        };
+        let mut scored = match cached {
+            Some(scored) => scored,
+            None => self.score_vector_rows(sql, query_embedding, valid_at)?,
+        };
+
+        drop(scan_trace);
+        let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
+        // Sort by score descending, take top N.
+        if compact {
+            compact::rank(&mut scored);
+        } else {
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        }
+        // With a `keep` predicate, walk the WHOLE ranked list and keep the first
+        // `limit` entities it admits. Filtering after a truncation starves a
+        // small scope: a graph of a few thousand entities
+        // never survives a top-N cut taken over the whole store.
+        let scored = match keep {
+            None => {
+                scored.truncate(limit);
+                scored
+            }
+            Some(keep) => {
+                let mut kept = Vec::with_capacity(limit);
+                for (entity_id, score) in scored {
+                    if kept.len() >= limit {
+                        break;
+                    }
+                    if keep(entity_id)? {
+                        kept.push((entity_id, score));
+                    }
+                }
+                kept
+            }
+        };
+        drop(sort_trace);
+        let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
+        self.fetch_vector_matches(scored, valid_at)
+    }
+
+    /// Score every row `sql` selects, in its scan order, reading `SQLite`.
+    fn score_vector_rows(
+        &self,
+        sql: &str,
+        query_embedding: &[f32],
+        valid_at: Option<&str>,
+    ) -> Result<Vec<(i64, f64)>> {
         let mut stmt = self.conn.prepare(sql)?;
         let mut rows = if let Some(vt) = valid_at {
             stmt.query(params![vt])?
@@ -350,41 +402,7 @@ impl Store {
                 scoring::cosine_bytes(query_embedding, blob, query_norm),
             ));
         }
-
-        drop(scan_trace);
-        let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
-        // Sort by score descending, take top N. The compact scan has no
-        // meaningful scan order, so it breaks ties by entity id.
-        if compact {
-            compact::rank(&mut scored);
-        } else {
-            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        }
-        // With a `keep` predicate, walk the WHOLE ranked list and keep the first
-        // `limit` entities it admits. Filtering after a truncation starves a
-        // small scope (aegis-rcz5ib.10): a graph of a few thousand entities
-        // never survives a top-N cut taken over the whole store.
-        let scored = match keep {
-            None => {
-                scored.truncate(limit);
-                scored
-            }
-            Some(keep) => {
-                let mut kept = Vec::with_capacity(limit);
-                for (entity_id, score) in scored {
-                    if kept.len() >= limit {
-                        break;
-                    }
-                    if keep(entity_id)? {
-                        kept.push((entity_id, score));
-                    }
-                }
-                kept
-            }
-        };
-        drop(sort_trace);
-        let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
-        self.fetch_vector_matches(scored, valid_at)
+        Ok(scored)
     }
 
     /// One brute-force scan scoring every query; result `i` equals
