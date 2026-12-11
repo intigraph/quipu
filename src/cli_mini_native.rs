@@ -140,12 +140,13 @@ fn observe(
 
 pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i32, Failure> {
     // Catalog configuration alone cannot convert an existing standalone proposal.
-    if let Ok(mini) =
-        quipu::store::graph_owner::mini_fork::local::unbound::UnboundMini::open_read_only(
-            &c.mini_directory.join(&a.file),
-            &a.owner,
-            &a.name,
-        )
+    if a.verb != "list"
+        && let Ok(mini) =
+            quipu::store::graph_owner::mini_fork::local::unbound::UnboundMini::open_read_only(
+                &c.mini_directory.join(&a.file),
+                &a.owner,
+                &a.name,
+            )
     {
         return super::unbound::execute(
             a,

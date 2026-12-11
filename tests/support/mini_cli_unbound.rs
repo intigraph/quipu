@@ -77,7 +77,15 @@ fn unbound_adding_catalog_fields_does_not_bind_a_proposal() {
     let f = Fixture::new("urn:proposals");
     let original = unbind(&f);
     f.create("register");
+    let (exit, descriptor) = f.call_named(
+        &["register", "--writable", &f.graph, "--timestamp", TIME],
+        "listing",
+    );
+    assert_eq!(exit, 0, "{descriptor}");
     private_json(&f.root.path().join("owners.json"), &original);
+    let (exit, listing) = super::registration::list_owner(&f, "local");
+    assert_eq!(exit, 0, "{listing}");
+    assert_eq!(listing["listing"]["schema"], "quipu-mini-list/v1");
     let (exit, status) = f.call(&["status"]);
     assert_eq!(exit, 0, "{status}");
     assert_eq!(status["descriptor"]["base"], "UNBOUND");
