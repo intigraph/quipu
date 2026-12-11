@@ -93,7 +93,8 @@ fn large_records_phase_probe() {
             .conn
             .query_row("SELECT max(id)+1 FROM terms", [], |r| r.get(0))
             .unwrap();
-        let end = first + i64::try_from(count).unwrap();
+        let count = i64::try_from(count).unwrap();
+        let end = first + count;
         store
             .conn
             .execute(
