@@ -297,7 +297,7 @@ fn text_match_refuses_reserved_paths_before_evaluation() {
     assert!(matches!(query(&store, text), Err(Error::InvalidValue(_))));
     for text in [
         r#"PREFIX q: <urn:quipu:> SELECT * { ?s ^q:textScore ?score }"#,
-        r#"BASE <urn:quipu:> SELECT * { ?s ^<textScore> ?score }"#,
+        r#"BASE <urn:quipu:textScore> SELECT * { ?s ^<> ?score }"#,
         r#"SELECT * { ?s ^<urn:quipu:textSc\u006Fre> ?score }"#,
     ] {
         assert!(
@@ -311,6 +311,10 @@ fn text_match_refuses_reserved_paths_before_evaluation() {
 fn text_match_refuses_indirect_reserved_predicates() {
     let store = fixture();
     for body in [
+        "OPTIONAL { ?s quipu:textScore ?score }",
+        "?s <urn:missing> ?o MINUS { ?s quipu:textMatch ?query }",
+        "FILTER EXISTS { ?s quipu:textScore ?score }",
+        "SERVICE SILENT <urn:remote> { FILTER EXISTS { ?s quipu:textMatch \"orchard\" } }",
         "VALUES ?p { quipu:textMatch } ?s ?p ?o",
         "VALUES (?p ?x) { (quipu:textScore 1) } ?s ?p ?o",
         "BIND(quipu:textMatch AS ?p) ?s ?p ?o",
@@ -324,6 +328,17 @@ fn text_match_refuses_indirect_reserved_predicates() {
             matches!(query(&store, &text), Err(Error::InvalidValue(_))),
             "{text}"
         );
+    }
+}
+
+#[test]
+fn text_match_refuses_reserved_construct_templates() {
+    let store = fixture();
+    for predicate in ["textMatch", "textScore"] {
+        let text = format!(
+            "{PREFIX}CONSTRUCT {{ ?s quipu:{predicate} ?o }} WHERE {{ ?s <urn:missing> ?o }}"
+        );
+        assert!(matches!(query(&store, &text), Err(Error::InvalidValue(_))));
     }
 }
 

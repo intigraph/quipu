@@ -166,12 +166,24 @@ fn graph(
         }))
 }
 
-fn bgp(
-    store: &Store,
-    patterns: &[TriplePattern],
-    ctx: &TemporalContext,
-    remaining: &mut usize,
-) -> Result<GP> {
+struct TextPattern<'a> {
+    matched: &'a TriplePattern,
+    query: &'a Literal,
+    variables: Vec<spargebra::term::Variable>,
+    scores: usize,
+}
+
+pub(super) fn validate_patterns(patterns: &[TriplePattern]) -> Result<()> {
+    if patterns
+        .iter()
+        .any(|p| predicate(p, MATCH) || predicate(p, SCORE))
+    {
+        prepare(patterns)?;
+    }
+    Ok(())
+}
+
+fn prepare(patterns: &[TriplePattern]) -> Result<TextPattern<'_>> {
     let matches: Vec<_> = patterns.iter().filter(|p| predicate(p, MATCH)).collect();
     if matches.len() != 1 {
         return Err(invalid(
@@ -197,7 +209,7 @@ fn bgp(
     if let TermPattern::Variable(v) = &tp.subject {
         variables.push(v.clone());
     }
-    let mut scores = Vec::new();
+    let mut scores = 0;
     for score in patterns.iter().filter(|p| predicate(p, SCORE)) {
         if score.subject != tp.subject {
             return Err(invalid("textScore must share the textMatch subject"));
@@ -209,8 +221,28 @@ fn bgp(
             return Err(invalid("score variable must be distinct"));
         }
         variables.push(v.clone());
-        scores.push(v);
+        scores += 1;
     }
+    Ok(TextPattern {
+        matched: tp,
+        query,
+        variables,
+        scores,
+    })
+}
+
+fn bgp(
+    store: &Store,
+    patterns: &[TriplePattern],
+    ctx: &TemporalContext,
+    remaining: &mut usize,
+) -> Result<GP> {
+    let TextPattern {
+        matched: tp,
+        query,
+        variables,
+        scores,
+    } = prepare(patterns)?;
     let graphs = match &ctx.graph {
         GraphScope::Default(ids) | GraphScope::Named(ids) => ids,
         GraphScope::AnyNamed { .. } => return Err(invalid("unresolved graph scope")),
@@ -244,7 +276,7 @@ fn bgp(
             ))),
             _ => {}
         }
-        for _ in &scores {
+        for _ in 0..scores {
             row.push(Some(GroundTerm::Literal(Literal::from(hit.matched.score))));
         }
         bindings.push(row);

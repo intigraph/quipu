@@ -10,6 +10,7 @@ use spargebra::term::{GroundTerm, TermPattern};
 enum Node<'a> {
     Pattern(&'a GraphPattern),
     Expression(&'a Expression),
+    EndService,
 }
 
 pub(super) fn reserved(iri: &str) -> bool {
@@ -38,6 +39,18 @@ pub(super) fn path_reserved(path: &Path) -> bool {
 
 #[allow(clippy::match_wildcard_for_single_variants)]
 pub(super) fn check(query: &Query) -> Result<()> {
+    if let Query::Construct { template, .. } = query {
+        for tp in template {
+            if let spargebra::term::NamedNodePattern::NamedNode(n) = &tp.predicate {
+                reserved_value(n.as_str())?;
+            }
+            for term in [&tp.subject, &tp.object] {
+                if let TermPattern::NamedNode(n) = term {
+                    reserved_value(n.as_str())?;
+                }
+            }
+        }
+    }
     let pattern = match query {
         Query::Select { pattern, .. }
         | Query::Ask { pattern, .. }
@@ -45,18 +58,17 @@ pub(super) fn check(query: &Query) -> Result<()> {
         | Query::Describe { pattern, .. } => pattern,
     };
     let mut pending = vec![Node::Pattern(pattern)];
+    let mut service_depth = 0;
     while let Some(node) = pending.pop() {
         match node {
+            Node::EndService => service_depth -= 1,
             Node::Pattern(pattern) => match pattern {
-                GraphPattern::Graph { name, inner } => {
-                    let _ = name;
+                GraphPattern::Graph { inner, .. } => {
                     pending.push(Node::Pattern(inner));
                 }
                 GraphPattern::Service { inner, .. } => {
-                    if super::text_match::contains(inner) {
-                        return Err(invalid("SERVICE is unsupported"));
-                    }
-                    pending.push(Node::Pattern(inner));
+                    service_depth += 1;
+                    pending.extend([Node::EndService, Node::Pattern(inner)]);
                 }
                 GraphPattern::Join { left, right }
                 | GraphPattern::Union { left, right }
@@ -105,6 +117,13 @@ pub(super) fn check(query: &Query) -> Result<()> {
                 | GraphPattern::Reduced { inner }
                 | GraphPattern::Slice { inner, .. } => pending.push(Node::Pattern(inner)),
                 GraphPattern::Bgp { patterns } => {
+                    super::text_match::validate_patterns(patterns)?;
+                    let virtuals = patterns.iter().any(|tp| {
+                        matches!(&tp.predicate, spargebra::term::NamedNodePattern::NamedNode(n) if reserved(n.as_str()))
+                    });
+                    if virtuals && service_depth > 0 {
+                        return Err(invalid("SERVICE is unsupported"));
+                    }
                     for tp in patterns {
                         for term in [&tp.subject, &tp.object] {
                             if let TermPattern::NamedNode(n) = term {
