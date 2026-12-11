@@ -222,6 +222,34 @@ mod tests {
     }
 
     #[test]
+    fn graph_paths_exists_allocates_and_exhausts_budget() {
+        let mut store = Store::open_in_memory().unwrap();
+        let graph = store.overlay_create("urn:g", 0).unwrap();
+        let p = store.intern("urn:p").unwrap();
+        let nodes: Vec<_> = (0..400)
+            .map(|i| store.intern(&format!("urn:n{i}")).unwrap())
+            .collect();
+        for i in 0..nodes.len() {
+            store
+                .overlay_write(
+                    graph,
+                    Op::Assert,
+                    nodes[i],
+                    p,
+                    Value::Ref(nodes[(i + 1) % nodes.len()]),
+                    "2026-01-01T00:00:00Z",
+                )
+                .unwrap();
+        }
+        let error = query(
+            &store,
+            "SELECT * WHERE { GRAPH ?g { FILTER EXISTS { ?s <urn:p>+ ?o } } }",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("step cap"), "{error}");
+    }
+
+    #[test]
     fn graph_paths_step_cap_and_deadline() {
         let ctx = TemporalContext {
             path_steps: Some(Default::default()),
