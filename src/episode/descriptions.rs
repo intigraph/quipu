@@ -215,13 +215,10 @@ pub(super) fn reconcile_node_descriptions(
 /// The first `prov:wasGeneratedBy` reference asserted on `entity` in `graph` in
 /// transaction `tx`, in the value order the full-history scan used.
 ///
-/// A reused subject accumulates one attribution per delivery, so reading its
-/// whole attribution history to find one transaction grew with every delivery
-/// (~0.4 s per revision at 150k attributions). The `(e, a, v, tx)` primary key
-/// filters `tx` inside the index and fetches only the matching row; `idx_geav`
-/// would fetch every historical row to test `tx`. The unary `+` keeps the
-/// planner off `idx_geav` and off `idx_tx` (one bulk transaction can hold
-/// millions of rows) without naming the PK's generated index.
+/// For a bulk transaction, filter `tx` inside the `(e, a, v, tx)` primary
+/// key instead of fetching every historical row through `idx_geav` or walking
+/// millions of transaction rows through `idx_tx`. Small transactions use the
+/// transaction index below, avoiding even the primary key's attribution scan.
 pub(super) const SAME_TX_ATTRIBUTION_SQL: &str =
     "SELECT v FROM facts WHERE e = ?1 AND a = ?2 AND +tx = ?3 AND +g = ?4 AND op = 1 ORDER BY v";
 
@@ -232,7 +229,21 @@ fn same_tx_attribution(
     graph: i64,
     tx: i64,
 ) -> Result<Option<i64>> {
-    let mut stmt = store.conn.prepare_cached(SAME_TX_ATTRIBUTION_SQL)?;
+    // Count at most 257 covering-index entries. Ordinary episode transactions
+    // have only a few dozen rows, even when the subject has years of history.
+    // Do not infer transaction size from source metadata or planner statistics.
+    let size: i64 = store.conn.query_row(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM facts INDEXED BY idx_tx WHERE tx=?1 LIMIT 257)",
+        [tx],
+        |row| row.get(0),
+    )?;
+    let sql = if size <= 256 {
+        "SELECT v FROM facts INDEXED BY idx_tx \
+         WHERE e=?1 AND a=?2 AND tx=?3 AND g=?4 AND op=1 ORDER BY v"
+    } else {
+        SAME_TX_ATTRIBUTION_SQL
+    };
+    let mut stmt = store.conn.prepare_cached(sql)?;
     let mut rows = stmt.query(rusqlite::params![entity, generated_by, tx, graph])?;
     while let Some(row) = rows.next()? {
         let bytes: Vec<u8> = row.get(0)?;
@@ -242,3 +253,7 @@ fn same_tx_attribution(
     }
     Ok(None)
 }
+
+#[cfg(test)]
+#[path = "attribution_tests.rs"]
+mod attribution_tests;

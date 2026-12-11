@@ -60,6 +60,12 @@ fn exact_boundaries_unicode_transpositions_and_buffer_reuse() {
         pair(a, b);
     }
     pair(&"a".repeat(300), &format!("{}b", "a".repeat(299)));
+    pair(&"a".repeat(64), &"a".repeat(64));
+    pair(&"a".repeat(64), &format!("{}b", "a".repeat(63)));
+    pair(
+        &format!("{}ab", "a".repeat(62)),
+        &format!("{}ba", "a".repeat(62)),
+    );
     for a in [1, 2, 31, 32, 63, 64, 65] {
         for b in [1, 2, 31, 32, 63, 64, 65] {
             pair(&"ab".repeat(a)[..a], &"ba".repeat(b)[..b]);

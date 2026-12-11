@@ -30,3 +30,18 @@ has three million historical facts, a named graph, a reused workflow run,
 SHACL and cached label resolution. Fixture construction and the cold delivery
 are excluded. This control has no embedding provider or HTTP contention;
 its result alone cannot establish deployed HTTP acceptance.
+
+## Attribution lookup under the writer
+
+Revising a reused workflow run's description looks up the episode that wrote
+its previous text. The former primary-key scan filtered the transaction inside
+the index but still visited the subject's attribution history. It took up to
+343 ms in the same three-million-fact probe.
+
+The lookup now counts at most 257 transaction-index entries. Transactions with
+at most 256 facts use that index; larger transactions retain the former
+primary-key path, avoiding an unbounded scan of a bulk load. Both paths keep
+the original graph, assertion and transaction filters and value ordering.
+Closed historical claims remain visible to attribution. A differential test
+compares both paths with the former query, and a SQLite instruction-budget
+test checks that small transactions avoid scanning 5,000 prior attributions.
