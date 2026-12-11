@@ -77,6 +77,10 @@ const LOCAL: &[&str] = &[
     "client_changeset_receipts",
     "store_identity",
     "log_epoch",
+    // Standalone proposal identity and write membership belong to this copy.
+    // Reconstruction carries proposal content, never local mini authority.
+    "mini_quipu_unbound",
+    "mini_quipu_proposal_graphs",
     "consumers",
     "subscriptions",
     "graph_consumers",
