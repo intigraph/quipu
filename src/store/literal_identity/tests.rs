@@ -322,7 +322,9 @@ fn fresh_source_claims_survive_cleanup_in_both_orders() {
                 .transact(&[make(Value::Float(1.0))], TIME, None, Some("episode:B"))
                 .unwrap();
             assert_eq!(store.latest_event_offset().unwrap(), offset);
-            let claims: i64 = store.conn.query_row("SELECT COUNT(*) FROM facts f JOIN transactions t ON t.id=f.tx WHERE t.source='episode:B' AND f.op=1 AND f.valid_to IS NULL", [], |r| r.get(0)).unwrap();
+            // B's claim is a co-owner of A's row: ownership without a second
+            // current row (`store/claim_owners.rs`).
+            let claims: i64 = store.conn.query_row("SELECT (SELECT COUNT(*) FROM facts f JOIN transactions t ON t.id=f.tx WHERE t.source='episode:B' AND f.op=1 AND f.valid_to IS NULL) + (SELECT COUNT(*) FROM claim_owners c JOIN transactions t ON t.id=c.tx WHERE t.source='episode:B' AND c.retracted_tx IS NULL)", [], |r| r.get(0)).unwrap();
             assert_eq!(claims, 1);
             assert_eq!(store.current_facts().unwrap().len(), 2);
             assert_eq!(store.read_model().unwrap().len(), 2);

@@ -142,6 +142,8 @@ impl Store {
             )));
         }
         self.enforce_graph_authority(g)?;
+        // Co-owner claims become rows first, so the pack carries them.
+        self.materialize_claim_owners(g)?;
 
         // The canonical history and its hash, computed from main BEFORE
         // anything is written, so verification later proves the copy.

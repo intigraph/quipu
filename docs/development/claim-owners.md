@@ -1,0 +1,113 @@
+# Co-owned claims (`claim_owners`)
+
+Identical facts asserted by different sources keep independent ownership:
+a value stays visible until its last owner retracts it
+(`quipu_retract_source`, `quipu_retract_episode`). Every episode is its own
+source, `episode:<name>`. Before co-owners existed, a producer that re-sent
+an unchanged node in every delivery added one **current** `facts` row per
+value per delivery. Five deliveries gave five current label rows for one
+label. Every reader of that entity's current claims paid for all of them:
+embedding text, SHACL post-state focus reads, entity history and index
+maintenance.
+
+## Write path
+
+When an `episode:` source asserts a value that already has a current row in
+the same graph, the store records the episode as a **co-owner** in
+`claim_owners` instead of adding another `facts` row. Two other conditions
+apply: the assertion's validity is open, and it starts no earlier than the
+current row. Same-source re-assertions were already no-ops and still are.
+A changed value is unaffected: it is a different value, so it gets its own
+row, and whatever closes the old value closes it as before.
+
+| Event | Former layout | Co-owner layout |
+| --- | --- | --- |
+| Episode B re-asserts A's current value | new current row (tx B) | `claim_owners` row (tx B) |
+| B retracts | B's row closes, plus a retraction record | B's co-owner row closes |
+| A (row owner) retracts | A's row closes; B's row stays current | A's row closes; B moves into `facts` with tx B and B's `valid_from` |
+| Unscoped retraction or supersede | every row closes | every row closes; co-owners lapse with them |
+
+A co-owner is live while it is open **and** a current `facts` row with a
+smaller transaction exists for the same `(e, a, v, g)`. Any path that closes
+every current row therefore ends co-ownership without having to know about
+the table. A later re-assertion, which always has a newer transaction, never
+revives a closed co-owner.
+
+Readers that resolve ownership by source also read co-owners:
+
+- episode, source and snapshot retraction planning;
+- identity retention (`has_surviving_reference`, `has_surviving_predicate`);
+- the retraction shape gate;
+- reasoner premise exclusion;
+- description revision, which moves each owner's copy of a superseded
+  description to that owner's episode.
+
+Freeze turns a graph's co-owners back into ordinary rows before it writes the
+pack, so the pack carries their ownership.
+
+## What changes, and what does not
+
+Current state, valid-time reads and retraction outcomes are unchanged.
+`co_owners_match_the_former_layout_except_for_dropped_rows` runs one scenario
+through both layouts and compares them after every step. The scenario covers
+re-sent values, a snapshot co-owner, a revised description and owners
+retracting in turn. It compares:
+
+- current statements;
+- `valid_at` reads at every earlier step;
+- the validity intervals of every value in entity history.
+
+Entity history loses only the rows that no longer exist: a co-owner's own
+assertion and the record of its closing. Those are kept in `claim_owners`
+(`tx`, `valid_from`, `valid_to`, `retracted_tx`).
+
+Known limits:
+
+- Only `episode:` sources become co-owners. Snapshot producers already use
+  one stable source. Reasoner, OWL and mapping sources keep their rows, so
+  their own source-scoped readers did not change.
+- Routed graph moves (`routed_reverse`) and copies that select `facts` rows
+  directly (export, forks, `mini-quipu`) carry only the row owner of a
+  co-owned value.
+- Provenance listings that read `facts` by transaction source list a
+  co-owner's assertion only once it has been promoted.
+
+## Existing duplicates: proposed compaction (not run)
+
+`scripts/claim-owners/compaction.sql` moves existing duplicate current claims
+into `claim_owners`. These are rows that an earlier current row already
+covers and that were written by an `episode:` source. The result is the
+layout the write path now produces.
+`the_proposed_compaction_reaches_the_new_layout` applies it to a store written
+in the former layout. It checks that the store then reads exactly like one
+written in the new layout, and that a second run finds nothing to move.
+
+**Running it on a deployed store needs a separate go-ahead.** Procedure:
+
+1. Back up the store.
+2. Dry run (read-only): run only the first `SELECT COUNT(*)` statement.
+3. Apply: stop the writer, then run the whole file in one transaction.
+
+The validity comparison in the script compares timestamp strings. That is
+exact for the uniform UTC `Z` stamps the episode path writes. Rows with other
+spellings stay where they are.
+
+Rollback of the code change is a revert of its merge. After a revert, a
+co-owner is invisible to the reverted code, so it behaves as the former
+releases did for producers whose re-assertion was skipped. Run the reverse
+statement first to restore the former layout exactly:
+
+```sql
+-- Lapsed co-owners (open, but no earlier current row) are dropped, not revived.
+INSERT OR IGNORE INTO facts(e,a,v,g,tx,valid_from,valid_to,op,retracted_tx)
+  SELECT c.e, c.a, c.v, c.g, c.tx, c.valid_from, c.valid_to, 1, c.retracted_tx
+  FROM claim_owners c
+  WHERE c.retracted_tx IS NOT NULL OR EXISTS (SELECT 1 FROM facts p
+    WHERE p.g = c.g AND p.e = c.e AND p.a = c.a AND p.v = c.v
+      AND p.op = 1 AND p.valid_to IS NULL AND p.tx < c.tx);
+DELETE FROM claim_owners;
+```
+
+## Measurements
+
+See "Re-sent unchanged values" in `episode-phase-metrics.md`.

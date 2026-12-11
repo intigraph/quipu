@@ -60,6 +60,7 @@ fn inventory_classifies_every_graph_bearing_column() {
     assert_eq!(
         found,
         vec![
+            ("claim_owners", "g", FenceClass::All),
             ("dataset_members", "graph_iri", FenceClass::Reference),
             ("denial_quarantine", "graph", FenceClass::WritesOnly),
             ("facts", "g", FenceClass::All),

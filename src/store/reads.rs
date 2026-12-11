@@ -383,12 +383,25 @@ impl Store {
             })
             .collect::<Vec<_>>()
             .join(" OR ");
+        // An excluded owner's row stays a premise while a co-owner outside
+        // the exclusion holds the same value (`claim_owners`).
+        let co_owner_arm = !excluded_sources.is_empty() && self.has_claim_owners()?;
+        let co_owned = if co_owner_arm {
+            format!(
+                " OR EXISTS (SELECT 1 FROM claim_owners c JOIN transactions ct ON ct.id = c.tx \
+                 WHERE c.e = f.e AND c.a = f.a AND c.v = f.v AND c.g = f.g \
+                   AND c.retracted_tx IS NULL AND c.tx > f.tx \
+                   AND ct.source NOT IN ({src_placeholders}))"
+            )
+        } else {
+            String::new()
+        };
         let sql = format!(
             "SELECT f.e, f.a, f.v, f.tx, f.valid_from, f.valid_to, f.op \
              FROM facts f JOIN transactions t ON f.tx = t.id \
              WHERE f.op = 1 AND f.valid_to IS NULL AND ({attr_clause}) \
                AND f.g IN ({graph_placeholders}) \
-               AND (t.source IS NULL OR t.source NOT IN ({src_placeholders})) \
+               AND (t.source IS NULL OR t.source NOT IN ({src_placeholders}){co_owned}) \
              ORDER BY f.e, f.a"
         );
         let mut values: Vec<rusqlite::types::Value> = Vec::new();
@@ -407,8 +420,11 @@ impl Store {
         for g in graphs {
             values.push(rusqlite::types::Value::Integer(*g));
         }
-        for s in excluded_sources {
-            values.push(rusqlite::types::Value::Text(s.clone()));
+        let repeats = if co_owner_arm { 2 } else { 1 };
+        for _ in 0..repeats {
+            for s in excluded_sources {
+                values.push(rusqlite::types::Value::Text(s.clone()));
+            }
         }
         let mut stmt = self.conn.prepare(&sql)?;
         Self::collect_visible_facts(&mut stmt, rusqlite::params_from_iter(values))
@@ -646,49 +662,6 @@ impl Store {
              ORDER BY tx, a",
         )?;
         Self::collect_facts(&mut stmt, params![entity, graph])
-    }
-
-    /// List all transactions ordered by id.
-    pub fn list_transactions(&self) -> Result<Vec<crate::types::Transaction>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, timestamp, actor, source FROM transactions ORDER BY id")?;
-        let mut txns = Vec::new();
-        let mut rows = stmt.query(params![])?;
-        while let Some(row) = rows.next()? {
-            txns.push(crate::types::Transaction {
-                id: row.get(0)?,
-                timestamp: row.get(1)?,
-                actor: row.get(2)?,
-                source: row.get(3)?,
-            });
-        }
-        Ok(txns)
-    }
-
-    /// Transactions with `id > since`, ordered, capped at `limit`. This is the
-    /// cursor a watermarked poller (e.g. Shantytown's event subscription)
-    /// advances so each poll is O(new transactions), not O(whole log).
-    pub fn list_transactions_since(
-        &self,
-        since: i64,
-        limit: i64,
-    ) -> Result<Vec<crate::types::Transaction>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, timestamp, actor, source FROM transactions \
-             WHERE id > ?1 ORDER BY id LIMIT ?2",
-        )?;
-        let mut txns = Vec::new();
-        let mut rows = stmt.query(params![since, limit])?;
-        while let Some(row) = rows.next()? {
-            txns.push(crate::types::Transaction {
-                id: row.get(0)?,
-                timestamp: row.get(1)?,
-                actor: row.get(2)?,
-                source: row.get(3)?,
-            });
-        }
-        Ok(txns)
     }
 
     /// Return the full history of a specific entity+attribute pair.
