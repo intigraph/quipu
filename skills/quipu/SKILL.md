@@ -42,6 +42,32 @@ alongside exact subject/identifier and term coverage; neither rank nor a fused
 score alone admits context. See the REST API search contract for the explicit
 reasons and limits. Do not lower a floor or retry queries merely to obtain a hit.
 
+## Search scope and query shape
+
+- **A search without a graph selector covers only the default scope.** The response's
+  `search_scope.graphs` lists exactly which graphs it reached. NO CONTEXT from that search says
+  nothing about any named graph missing from that list. Check the list before you report that the
+  graph has no answer.
+- **Agent memory usually lives in a named graph.** If your agents record directives, decisions or
+  references with Camayoc (`cy record`), those records sit in a Camayoc plane graph such as
+  `https://camayoc.local/plane/crew/declared`. Unless the served `search.default_graphs`
+  includes that graph, a default search cannot find them. Read memory with `cy recall`, or search
+  that graph explicitly:
+
+  ```bash
+  curl -s ${GRAPH_URL}/search -X POST -H 'Content-Type: application/json' \
+    -d '{"query":"billing-api directive deploy","mode":"keyword","graph":"https://camayoc.local/plane/crew/declared"}'
+  ```
+
+  Over MCP, pass the same `mode` and `graph` fields to `quipu_search`.
+- **`graph` takes a graph IRI, never a provenance group name.** A group such as `${GRAPH_GROUP}`
+  labels who wrote an episode; it is not a graph and is refused as an invalid IRI. List graphs
+  with `quipu_graph_list` (or `GET /graphs`) when you do not know the IRI.
+- **Query shape: 3 to 5 terms, entity first.** Write `billing-api postgres outage`, not a
+  sentence or a long keyword list. Every extra term dilutes the embedding, and long keyword lists
+  land just under the similarity floor, so they come back as NO CONTEXT even when the fact exists.
+  Name the entity first so it is the subject term that context admission checks.
+
 ## Essential Principles
 
 1. **A PREFIX declaration is REQUIRED.** Bare `rdfs:label` or `a:depends_on` is a hard parse error
@@ -321,6 +347,8 @@ argv never accepts a home path or credentials. Preview and decision files refuse
 3. Declare every PREFIX; the endpoint declares none for you.
 4. Name the dataset: ROOT unless you pass a graph (`FROM`, `FROM NAMED`, or the `graph` field).
 5. Treat an empty or failed answer as unknown, not as proof of absence.
+   A search without a graph covers only the graphs in `search_scope.graphs`; its NO CONTEXT says nothing about other named graphs.
+   `graph` takes a graph IRI, never a provenance group name. Search with 3 to 5 terms, entity first.
 6. Write only facts you can source, through a validated path (`knot`, `episode`), never by editing the file.
 
 #### Core commands

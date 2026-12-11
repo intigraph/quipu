@@ -405,12 +405,12 @@ primitive only, not reachable from the shipped binaries · 🔜 planned.
 | ORDER BY, GROUP BY, HAVING | ✅ | |
 | Aggregates (COUNT, SUM, AVG, MIN, MAX) | ✅ | |
 | BIND / Extend | ✅ | |
-| Property paths | ✅ | ROOT default graph only; fails loud inside a named `GRAPH` |
+| Property paths | ✅ | Default graph, a fixed `GRAPH <iri>` and `FROM` merges; refused under `GRAPH ?g` |
 | `VALUES` inline relations | ✅ | Multi-column and `UNDEF` |
 | `FILTER ... IN` / `NOT IN` | ✅ | |
 | Temporal queries (valid_at, as_of_tx) | ✅ | |
 | RDFS subclass inference | ✅ | |
-| SPARQL UPDATE | 🔜 | Planned |
+| SPARQL UPDATE | ✅ | `POST /update`; W3C Update suite 93/93, see [conformance](benchmarks/conformance.md) |
 | Named graphs (`GRAPH`/`FROM`/`FROM NAMED`) | ✅ | Query side; writes go via overlays or `/episode`. See [named-graphs.md](https://github.com/intigraph/quipu/blob/main/docs/design/named-graphs.md) |
 | Full SPARQL federation (SERVICE) | 🔜 | Planned |
 | **Schema & Validation** | | |

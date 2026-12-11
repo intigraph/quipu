@@ -95,7 +95,8 @@ vector-scan command:
     set -euo pipefail
     case {{quote(command)}} in
         benchmark) cargo test --release --lib vector::scoring::benchmark::paired_sqlite_vector_scan -- --ignored --nocapture ;;
-        *) echo 'Use: just vector-scan benchmark' >&2; exit 2 ;;
+        shared) cargo test --release --no-default-features --lib vector::current_cache::benchmark::baseline_candidate_control -- --ignored --nocapture ;;
+        *) echo 'Use: just vector-scan benchmark|shared' >&2; exit 2 ;;
     esac
 
 # Offline replay controls: restart, deduplication, corruption and private files.

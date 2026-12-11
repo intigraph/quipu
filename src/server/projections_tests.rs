@@ -177,7 +177,10 @@ async fn list_advertises_rows_and_rows_answers_through_the_handler() {
         .await
         .unwrap()
         .0;
-    assert_eq!(l["actions"], json!(["aggregate", "list", "rows"]));
+    assert_eq!(
+        l["actions"],
+        json!(["aggregate", "list", "rows", "summary"])
+    );
     let r = projections(
         State(s.clone()),
         axum::Json(json!({"action": "rows", "name": "items",
@@ -270,7 +273,7 @@ async fn list_advertises_rows_and_rows_answers_through_the_handler() {
         ),
         (
             json!({"action": "nope", "name": "items"}),
-            "expected list, aggregate or rows",
+            "expected list, aggregate, rows or summary",
         ),
     ] {
         let err = projections(State(s.clone()), axum::Json(body))

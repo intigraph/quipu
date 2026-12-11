@@ -46,6 +46,42 @@ assert!(feedback.conforms);  // true -- data is valid
 
 ## Validation scope and pending post-state
 
+### Unsupported feature admission
+
+Registry loads and replacements and per-request validators refuse unsupported
+features before changing registry state. The error names the term and carrying
+node (and a containing named shape for blank nodes). The original SPARQL gate
+retains `unsupported SHACL-SPARQL`; additional features use
+`unsupported SHACL feature`. This is a bounded admission matrix, not a claim of
+SHACL 1.2 conformance. Import bundles carry shapes as evidence; importing them
+does not install or enable those shapes. Local registry shapes govern imports.
+
+The following SHACL predicates are refused wherever they occur as predicates:
+`singleLine`, `someValue`, `memberShape`, `minListLength`, `maxListLength`,
+`uniqueMembers`, `rootClass`, `uniqueValuesFor`, `condition`, `values`, `shape`,
+`sparql`, `select`, `ask`, `validator`, `nodeValidator`, `propertyValidator`,
+`sparqlExpr`, `bodyExpression`, `rule`, `construct`, `dataGraph`, `shapesGraph`,
+`conformsToShapesGraph`, and `entailment`.
+
+These SHACL classes are refused only as exact `rdf:type` objects: `ShapeClass`,
+`SPARQLConstraint`, `SPARQLSelectValidator`, `SPARQLAskValidator`,
+`ConstraintComponent`, `SPARQLConstraintComponent`, `SelectExpression`,
+`SPARQLExprExpression`, `SPARQLFunction`, `ListParameterExpressionFunction`,
+`SPARQLTarget`, `SPARQLTargetType`, and `SPARQLRule`.
+
+Value-sensitive refusals cover `closed ByTypes`, list-valued `class`, `datatype`
+and `nodeKind` (including empty and named list heads), `nodeKind TripleTerm`,
+non-IRI operands of `equals`, `disjoint`, `lessThan` and `lessThanOrEquals`, and
+blank-node computed `defaultValue`. Constraint-triple annotations of `severity`,
+`message` and `deactivated` are unsupported. Ordinary shape-level annotations,
+scalar parameters, literal/IRI defaults, prefix declarations, metadata, supported
+paths and native node expressions retain their existing behavior and guards.
+Comments and strings mentioning refused terms do not activate features. Neither
+deactivation nor an untargeted definition exempts an unsupported feature.
+Malformed Turtle remains an error.
+
+### Write validation
+
 The gates have different scopes. Do not describe all write validation as a
 whole-graph pending-post-state check:
 

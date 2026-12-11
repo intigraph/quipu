@@ -164,6 +164,7 @@ pub(super) fn semantic_response_in(
     } else {
         None
     };
+
     let mut membership =
         (narrow && graph_entities.is_none()).then(|| graph_scope.membership(valid_at));
     let mut keep = |entity_id: i64| -> Result<bool> {

@@ -237,6 +237,16 @@ fn standalone_mini_identity_and_write_scope_are_never_carried() {
     }
 }
 
+#[test]
+fn vector_cache_state_is_excluded_from_reconstruction() {
+    assert_eq!(
+        disposition("vector_cache_state"),
+        Some(Disposition::Excluded)
+    );
+    assert!(!carried().contains(&"vector_cache_state"));
+    assert!(crate::pack_full::excluded().contains(&"vector_cache_state"));
+}
+
 /// `carried()` is Content plus Log, and excludes the rest.
 #[test]
 fn carried_is_content_and_log_only() {

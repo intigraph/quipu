@@ -2308,6 +2308,28 @@ endpoint. Body `action`:
   non-integer number in `key_in` or `where`, a `limit` outside 1 to 1000, an
   `after` that is not a `next_after`) is refused; it never falls back to the
   default for an omitted field.
+- `"summary"`: a maintained project summary, for a board client that needs
+  counts by several dimensions at once (status, type, priority, assignee)
+  plus named counts such as "ready". Takes `name`, `graph`, `where` (base
+  filters applied to everything), `dimensions` (up to 8 column names or
+  `"key"`, each grouped separately), `counts` (up to 8 entries of
+  `{"<name>": {"<column>": [values]}}`, each ANDed with the base `where`; a
+  column the base `where` already filters is refused), `max_groups` (per
+  dimension; default 1000) and the optional `certificate` that `aggregate`
+  takes. `graphs`, `key_in`, `since`, `until` and `group_by` are refused.
+  Response: `total`, `dimensions` (`{"<dim>": {"groups", "truncated"}}`,
+  groups shaped as in `aggregate`), `counts` (`{"<name>": n}`),
+  `multi_valued_rows`, `certificate` when asked, `tx`, and `freshness`:
+  `{"maintained": "in-write-transaction", "snapshot": "single", "as_of_tx",
+  "as_of", "cached": false}`. Every part comes from one read snapshot, so an
+  untruncated dimension's group counts sum to `total` and the certificate
+  names the same `tx`. Every count is an index read over the projection
+  table, which the writing transaction keeps current, so the answer is as
+  fresh as `as_of_tx` and nothing is cached between calls. A named count can
+  only use declared columns: "ready" is whatever the projection can express
+  (for example `{"key": ["open"], "blocked_by": [null]}` over a
+  `blocked_by` column); a relation the projection does not carry cannot be
+  counted.
 
 A projection that is not installed at its declared definition refuses rather
 than answer stale.
@@ -2330,6 +2352,11 @@ curl -s localhost:3030/projections -X POST \
 # Items closed per UTC day in October, by priority
 curl -s localhost:3030/projections -X POST \
   -d '{"name":"board","since":{"column":"closed","at":"2026-10-01T00:00:00Z"},"until":{"column":"closed","at":"2026-11-01T00:00:00Z"},"group_by":[{"column":"closed","bucket":"day"},"priority"]}'
+
+# One snapshot's board summary: by status, type, priority and assignee, plus
+# a ready count, certified against the item class
+curl -s localhost:3030/projections -X POST \
+  -d '{"action":"summary","name":"board","graph":"http://example.org/board","dimensions":["key","type","priority","assignee"],"counts":{"ready":{"key":["open"],"blocked_by":[null]}},"certificate":{"class":"http://example.org/Item","unique":["identifier"]}}'
 
 # The open items themselves, in two graphs at once
 curl -s localhost:3030/projections -X POST \
