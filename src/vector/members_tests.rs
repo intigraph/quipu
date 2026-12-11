@@ -92,6 +92,29 @@ fn member_scan_still_applies_keep_and_falls_back_for_a_large_scope() {
 }
 
 #[test]
+fn unembedded_members_do_not_force_a_whole_store_scan() {
+    let (store, all) = store(2000);
+    let mut members: HashSet<i64> = all.iter().take(3).copied().collect();
+    for n in 0..3000 {
+        members.insert(store.intern(&format!("urn:unembedded:{n}")).unwrap());
+    }
+    let query = vector(2);
+    let before = store
+        .vector_search_where(&query, 10, None, &mut |id| Ok(members.contains(&id)))
+        .unwrap();
+    let (after, cost) = scored(|| {
+        store
+            .vector_search_among(&query, 10, None, &members, &mut |_| Ok(true))
+            .unwrap()
+    });
+    assert_eq!(ids(&after), ids(&before));
+    assert_eq!(
+        cost, 3,
+        "unembedded subjects must not inflate vector scan cost"
+    );
+}
+
+#[test]
 fn graph_scoped_semantic_search_scans_only_the_plane() {
     let (mut store, _) = store(3000);
     store.search_config_mut().named_graphs = true;

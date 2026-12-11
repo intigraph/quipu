@@ -19,6 +19,8 @@ mod membership_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod migration_tests;
 #[cfg(test)]
+mod seek_tests;
+#[cfg(test)]
 mod tests;
 
 impl GraphScope {
@@ -258,7 +260,15 @@ impl GraphScope {
             let sql = if at.is_some() {
                 "SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2)"
             } else {
-                "SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND valid_to IS NULL"
+                // Seek past all assertions of the previous subject. DISTINCT
+                // otherwise walks every live fact, even through a covering
+                // index, so assertion-heavy planes pay per fact per request.
+                "WITH RECURSIVE members(e) AS (
+                   SELECT (SELECT e FROM facts WHERE g=?1 AND op=1 AND valid_to IS NULL ORDER BY e LIMIT 1)
+                   UNION ALL
+                   SELECT (SELECT e FROM facts WHERE g=?1 AND op=1 AND valid_to IS NULL AND e>members.e ORDER BY e LIMIT 1)
+                   FROM members WHERE e IS NOT NULL
+                 ) SELECT e FROM members WHERE e IS NOT NULL"
             };
             let mut stmt = store.conn.prepare(sql)?;
             let read = |r: &rusqlite::Row<'_>| r.get::<_, i64>(0);

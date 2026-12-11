@@ -37,8 +37,10 @@ datasets, the [LanceDB backend](lancedb.md) provides ANN search with
 predicate pushdown.
 
 Explicit graph scopes prepare membership before selecting vector results.
-Current searches use the existing live-fact partial index for membership;
-closed assertion history does not need to be scanned. Searches with `valid_at`
+Current searches seek from one distinct subject to the next through the
+existing live-fact index. Repeated assertions for a subject are skipped rather
+than walked by `SELECT DISTINCT`; no member cache or index backfill is needed.
+Closed assertion history does not need to be scanned. Searches with `valid_at`
 use a separate historical predicate, retaining the exclusive `valid_to`
 boundary. This applies to ROOT, named graphs and explicit unions without an
 index rebuild or backfill.
@@ -47,7 +49,10 @@ A current search then scores only the members' vectors when the scope holds
 at most a quarter of the current vectors, reading each member's rows through
 the current-row index. The cost of a small plane follows the plane's size,
 not the store's. A larger scope, or a `valid_at` search, keeps the single
-sequential scan. Ranking is unchanged either way, including tie order.
+sequential scan. Subjects without embeddings do not inflate this threshold:
+when necessary, an identity-only vector index scan intersects the member set
+before choosing the vector path. Ranking is unchanged either way, including
+tie order.
 
 ## Storing Embeddings
 

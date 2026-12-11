@@ -46,13 +46,42 @@ impl Store {
         let mut both = |id: i64| -> Result<bool> { Ok(members.contains(&id) && keep(id)?) };
         // As-of scans keep the full-scan path: its multi-index visiting order
         // is the tie-break the ranking oracle depends on.
-        if valid_at.is_some()
-            || members.len().saturating_mul(PROBE_DIVISOR) > self.vector_count()?
-        {
+        if valid_at.is_some() {
             return self.scan_vectors(query, limit, valid_at, Some(&mut both));
         }
         self.ensure_vector_history_at(None)?;
         crate::time::check_request_deadline()?;
+        let total = self.vector_count()?;
+        // A graph can contain many subjects without embeddings. Only its
+        // current vector owners determine whether probing beats a full scan.
+        // Read identities (no blobs) only when the member count is too large
+        // to decide directly; small planes retain their bounded seeks.
+        let embedded;
+        let members = if members.len().saturating_mul(PROBE_DIVISOR) > total {
+            let mut stmt = self
+                .conn
+                .prepare_cached("SELECT entity_id FROM vectors WHERE valid_to IS NULL")?;
+            let mut rows = stmt.query([])?;
+            let mut found = HashSet::new();
+            let mut seen = 0usize;
+            while let Some(row) = rows.next()? {
+                if seen.is_multiple_of(1024) {
+                    crate::time::check_request_deadline()?;
+                }
+                seen += 1;
+                let entity = row.get::<_, i64>(0)?;
+                if members.contains(&entity) {
+                    found.insert(entity);
+                }
+            }
+            embedded = found;
+            if embedded.len().saturating_mul(PROBE_DIVISOR) > total {
+                return self.scan_vectors(query, limit, valid_at, Some(&mut both));
+            }
+            &embedded
+        } else {
+            members
+        };
         let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
         let mut stmt = self.conn.prepare_cached(
             "SELECT rowid, embedding FROM vectors WHERE entity_id = ?1 AND valid_to IS NULL",
