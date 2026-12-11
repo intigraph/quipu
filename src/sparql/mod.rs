@@ -49,6 +49,9 @@ mod string_pushdown_tests;
 mod substring_project;
 #[cfg(test)]
 mod tests;
+mod text_match;
+#[cfg(test)]
+mod text_match_tests;
 mod triple_alias;
 pub mod update_graphs;
 
