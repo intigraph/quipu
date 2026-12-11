@@ -443,6 +443,69 @@ stored-value `sh:maxCount`, `sh:class`, inverse-path `sh:maxCount` on a
 full context. quipu refuses SHACL-SPARQL shapes at load, so they never reach
 the plan. The plan still treats them as unboundable.
 
+`github_episode_batches_agree_with_full_focus_context` also compares the
+actual `/episode` entry point under per-focus and full context, with the
+GitHub shapes and a repository carrying 2,000 outgoing provenance facts and
+2,000 incoming repository edges. For each batch size (1, 2, 5 and 10), it
+submits a valid batch followed by a batch whose last delivery has an invalid
+run attempt. Admissions and sorted violation messages must agree, and the
+corpus must produce exactly four admissions and four refusals. This supplements
+the broader `/knot` constraint corpus above with the episode conversion,
+preparation and transaction path.
+
+### Served-shape reproduction without budget refusals
+
+The follow-up uses all 40 shape sets returned by the served `/shapes` registry
+on 2026-12-11 (488,437 bytes after rewriting the ontology namespace to the
+fixture namespace). Fetch each listed set with `action: get`; keep one Turtle
+file per set in `EPISODE_SHAPES_DIR`. The benchmark now fails on an empty
+directory or a shape-load error, rather than silently skipping sets.
+
+Set `HOT_PROVENANCE=80000` to stay below the 100,000-fact context budget while
+retaining the high-degree repository. Keep the default 175,000 incoming
+repository edges. This distinguishes expensive validation of an admitted
+delivery from the earlier benchmark's cheaper budget refusal. With the served
+shapes, the compiled global plan is unbounded and loads the same context as
+full mode; the per-focus plan remains bounded.
+
+```sh
+EPISODE_SHAPES_DIR=/path/to/served-shapes HOT_PROVENANCE=80000 EPISODE_SCALE_SAMPLES=3 \
+  just test --release --lib github_hot_repository_shacl_bench -- --ignored --nocapture
+```
+
+`median_shacl_s` is the post-state subtotal used by the earlier table.
+`median_shacl_phase_s` measures the complete `shacl_validation` phase through
+the same observer and writer window used by the server. Preparation runs
+outside that window when supported; resolution-disabled stores use the
+synchronous continuation. A zero phase observation fails the benchmark.
+
+Release build, medians of three warm episodes after one cold episode per mode:
+
+| Deliveries | Global plan: phase (s) | Full context: phase (s) | Per-focus: phase (s) | Per-focus context entries |
+| --- | --- | --- | --- | --- |
+| 1 | 5.9685 | 4.5193 | 0.4753 | 24 |
+| 2 | 5.2108 | 5.3847 | 0.5651 | 43 |
+| 5 | 5.9574 | 5.9303 | 0.4006 | 100 |
+| 10 | 6.0697 | 6.4533 | 0.4045 | 195 |
+
+Every mode admitted all four episodes at every batch size. The single-delivery
+phase falls 92.0% against the compiled global plan, or 89.5% against the full
+context control. Both exceed the 70% target. The two baselines load identical
+context (80,087 entries for one delivery); their timing difference shows host
+variation, so both are retained. This reproduces multi-second validation work,
+not the exact deployed 1.55 s mean: it is a synthetic store with the served
+shapes and a high-degree focus, not a restored production database.
+
+The cause is context expansion, not a need to audit the whole store. With an
+unbounded global plan, one delivery brings 80,000 unrelated repository
+provenance values into the validation graph. Per-focus reach excludes those
+values while preserving the paths its matching shapes read. These measurements
+exercise the existing per-focus implementation; the follow-up adds episode
+parity coverage and complete-phase measurement rather than another admission
+change. Remaining phase time includes work beyond the post-state subtotal
+(0.2479 s for one delivery), so that subtotal alone must not be compared with
+the production phase histogram.
+
 ## Insert with the keyword and substring indexes
 
 The staging loop wrote each fact claim as its own `INSERT INTO facts`. Inside

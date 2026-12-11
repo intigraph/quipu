@@ -7,6 +7,21 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.22] - 2026-12-11
+
+### Added
+
+- *(projections)* One-snapshot project summary action (#1601)([280b80c](https://github.com/scbrown/quipu/commit/280b80cc662d50c329a18c0e1ce0a4134c5f513d))
+
+### Documentation
+
+- *(skill)* Explain search scope, memory graphs and query shape (#1603)([12c49e3](https://github.com/scbrown/quipu/commit/12c49e305647fe5d6ea6cbd5846db26a43dc70c3))
+
+### Fixed
+
+- *(shacl)* Reconcile write-parity ledger and ratchet with explicit feature refusals (#1593)([b39148a](https://github.com/scbrown/quipu/commit/b39148a20409c94ce0c0b4a507b9694746782a60))
+- *(sharing)* Exclude local vector cache state from reconstruction (#1555)([f24febb](https://github.com/scbrown/quipu/commit/f24febb5c1af04038601d7cadd091bc41b87779c))
+
 ## [0.19.21] - 2026-12-10
 
 ### Changed
