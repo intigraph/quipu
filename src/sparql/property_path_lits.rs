@@ -52,6 +52,7 @@ pub(super) fn eval_path_lits(
     fixed_lit: Option<&Value>,
     ctx: &TemporalContext,
 ) -> Result<Vec<(i64, Value)>> {
+    super::super::path_budget::step(ctx)?;
     match path {
         PropertyPathExpression::NamedNode(pred) => {
             let Some(pred_id) = store.lookup(pred.as_str())? else {

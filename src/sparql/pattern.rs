@@ -330,9 +330,7 @@ fn eval_pattern_seeded_inner(
             path,
             object,
         } => {
-            // `GRAPH ?g` needs the graph binding carried through every step of
-            // an unknown-length closure. The fixed-graph and FROM-merge cases
-            // are scoped directly by property_path; this one remains loud.
+            // GRAPH-variable evaluation must resolve a single candidate first.
             if matches!(ctx.graph, GraphScope::AnyNamed { .. }) {
                 return Err(Error::InvalidValue(
                     "property paths under GRAPH ?g are refused: preserving one graph \
@@ -367,6 +365,7 @@ fn eval_pattern_seeded_inner(
                 });
                 let mut rows = Vec::new();
                 let mut vars = Vec::new();
+                let mut candidates = Vec::new();
                 for graph in store.list_graphs(None, None)? {
                     if graph.g == 0
                         || (ctx.named_dataset.is_none()
@@ -383,11 +382,19 @@ fn eval_pattern_seeded_inner(
                     {
                         continue;
                     }
+                    candidates.push(graph);
+                }
+                let has_path = super::path_budget::contains_path(inner);
+                super::path_budget::check_graphs(has_path, candidates.len())?;
+                for graph in candidates {
                     let mut graph_seed = seed.clone();
                     graph_seed.insert(graph_var.clone(), Value::Ref(graph.g));
                     let mut graph_ctx = ctx.clone();
                     graph_ctx.graph = GraphScope::Named(vec![graph.g]);
                     graph_ctx.graph_candidates = None;
+                    if has_path {
+                        graph_ctx.path_steps = Some(Default::default());
+                    }
                     #[cfg(test)]
                     super::graph_filter::record_scan();
                     let (mut graph_rows, graph_vars) =

@@ -124,6 +124,7 @@ fn eval_path_expr(
     fixed_obj: Option<i64>,
     ctx: &TemporalContext,
 ) -> Result<Vec<(i64, i64)>> {
+    super::path_budget::step(ctx)?;
     match path {
         PropertyPathExpression::NamedNode(pred) => {
             eval_single_edge(store, pred.as_str(), fixed_subj, fixed_obj, ctx)
