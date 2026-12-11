@@ -20,7 +20,7 @@
   {
     "name": "repository_start_here",
     "description": "Repository-owned repository start here",
-    "template": "PREFIX a: <http://aegis.gastown.local/ontology/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT * WHERE { ?s a:startHereOrder ?order . FILTER(STRSTARTS(STR(?s), \"https://w3id.org/intigraph/quipu/id/doc/\") || STRSTARTS(STR(?s), \"https://w3id.org/intigraph/quipu/id/code/\")) } ORDER BY ?s LIMIT 100",
+    "template": "PREFIX a: <http://aegis.gastown.local/ontology/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT * WHERE { ?s a:startHereOrder ?order . FILTER(STRSTARTS(STR(?s), \"https://w3id.org/intigraph/quipu/id/doc/\") || STRSTARTS(STR(?s), \"https://w3id.org/intigraph/quipu/id/code/\")) } ORDER BY ?order ?s LIMIT 100",
     "params": []
   },
   {
