@@ -37,7 +37,9 @@ fn populated_unbound_mini_reconstruction_does_not_inherit_proposal_authority() {
             .unwrap();
         assert_eq!(count, expected, "populated source {table}");
     }
+    drop(mini);
     assert_eq!(unbound::list(&minis, "local").unwrap().len(), 1);
+    let mini = UnboundMini::open(&minis.join("source.db"), "local", "seat").unwrap();
     initialize(mini.store()).unwrap();
     let mut spool = Vec::new();
     let receipt = write_snapshot(mini.store(), &mut spool, 1024 * 1024).unwrap();
