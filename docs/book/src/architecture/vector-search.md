@@ -47,6 +47,8 @@ triggers cause read-only stores to fall back to fact-index subject seeks;
 the next writer open rebuilds the projection. Full-store reconstruction packs
 omit its table and triggers;
 the next writer rebuilds from facts instead of trusting a transported copy.
+The legacy graph-owner fence classifies membership as derived state, allowing
+rebuilds from retained facts while authoritative writes remain fenced.
 Each assertion write pays
 the extra membership lookups; there is no asynchronous invalidation window.
 Indexed semantic candidates are checked against facts before admission.
