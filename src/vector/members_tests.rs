@@ -96,9 +96,14 @@ fn tiny_member_scans_do_not_count_the_entire_vector_index() {
         .vector_search_among(&vector(2), 10, None, &members, &mut |_| Ok(true))
         .unwrap();
     let callbacks = steps.swap(0, Ordering::Relaxed);
-    let count: i64 = store.conn.query_row(
-        "SELECT COUNT(*) FROM vectors WHERE valid_to IS NULL", [], |r| r.get(0)
-    ).unwrap();
+    let count: i64 = store
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM vectors WHERE valid_to IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     let full_count = steps.load(Ordering::Relaxed);
     store
         .conn
@@ -106,7 +111,10 @@ fn tiny_member_scans_do_not_count_the_entire_vector_index() {
         .unwrap();
     assert_eq!(result.len(), 3);
     assert_eq!(count, 2000);
-    assert!(full_count > callbacks * 2, "positive control must walk the current index");
+    assert!(
+        full_count > callbacks * 2,
+        "positive control must walk the current index"
+    );
     println!("tiny-member 100-step callbacks={callbacks}");
     assert!(
         callbacks < 20,
