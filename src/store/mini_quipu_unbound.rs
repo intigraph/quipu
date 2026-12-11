@@ -178,6 +178,34 @@ impl UnboundMini {
             .transact_to_graph(datums, timestamp, actor, Some("mini-proposal"), g)
     }
 
+    /// Atomically write one or several proposal graphs under one local tx id,
+    /// mirroring the bound mini's `transact_graphs`. Every membership check
+    /// precedes staging; empty or duplicate parts and a fenced mini refuse.
+    pub fn transact_graphs(
+        &mut self,
+        parts: &[(&str, Vec<crate::store::Datum>)],
+        timestamp: &str,
+        actor: Option<&str>,
+    ) -> Result<i64> {
+        if super::super::retire::fenced(&self.store)?.is_some() {
+            return Err(Refusal::RetiredFence
+                .error("unbound mini write refused (retired-writer-fenced): proposals abandoned"));
+        }
+        if parts
+            .iter()
+            .any(|(graph, _)| !self.entry.writable.iter().any(|w| w == graph))
+        {
+            return Err(Refusal::MembershipMismatch
+                .error("the graph is not a writable member of this unbound mini"));
+        }
+        let mut batches = Vec::with_capacity(parts.len());
+        for (graph, datums) in parts {
+            batches.push((super::graph_id(&self.store, graph)?, datums.clone()));
+        }
+        self.store
+            .transact_graphs_atomic(&batches, timestamp, actor, Some("mini-proposal"))
+    }
+
     /// Abandon proposals and install the native persistent writer fence.
     pub fn abandon(&self) -> Result<()> {
         super::super::retire::fence_writer(
@@ -214,3 +242,7 @@ pub fn list(directory: &Path, owner: &str) -> Result<Vec<UnboundEntry>> {
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(entries)
 }
+
+#[cfg(test)]
+#[path = "mini_quipu_unbound_tests.rs"]
+mod tests;
