@@ -618,7 +618,7 @@ fn scaled_journal_size_and_time() {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert_eq!(measured, bytes as u64);
+    assert_eq!(measured, u64::try_from(bytes).unwrap());
     eprintln!("exact sizing: {measured} bytes in {sizing_elapsed:?}");
     let read_start = std::time::Instant::now();
     let roundtrip = l.owner.read_prepare().unwrap().unwrap();
@@ -671,6 +671,30 @@ fn source_size_floor_precedes_export_and_never_exceeds_exact_json() {
             .to_string()
             .contains("measured at least")
     );
+    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+}
+
+#[test]
+fn source_preflight_counts_literal_expansion_before_export() {
+    let mut l = lab();
+    write(
+        &mut l.source,
+        GRAPHS[0],
+        None,
+        "urn:large",
+        Value::Str("z".repeat(3000)),
+    );
+    let actual = plan(&l);
+    let payload = serde_json::to_vec(&actual.facts).unwrap().len() as u64;
+    assert_eq!(
+        l.source
+            .prepare_source_size_floor(&GRAPHS, u64::MAX)
+            .unwrap(),
+        payload
+    );
+    let start = std::time::Instant::now();
+    assert!(l.source.prepare_source_size_floor(&GRAPHS, 7000).is_err());
     assert!(start.elapsed() < std::time::Duration::from_secs(1));
     assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
 }

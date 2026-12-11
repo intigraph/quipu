@@ -1,4 +1,4 @@
-//! Allocation-free JSON sizing before digest verification or journal writes.
+//! Bounded JSON sizing before digest verification or journal writes.
 use super::*;
 
 fn string_bytes(s: &str) -> u64 {
@@ -28,82 +28,105 @@ fn array_bytes(bytes: &[u8]) -> u64 {
             .sum::<u64>()
 }
 
+fn fact_bytes(row: &Fact) -> u64 {
+    b"{\"source\":,\"subject\":,\"predicate\":,\"object\":{\"Ok\":},\"valid_from\":}".len() as u64
+        + row.source.as_deref().map_or(4, string_bytes)
+        + string_bytes(&row.subject)
+        + string_bytes(&row.predicate)
+        + string_bytes(&row.valid_from)
+        + match &row.object {
+            Ok(iri) => string_bytes(iri),
+            Err(value) => 1 + array_bytes(value),
+        }
+}
+
+fn check(bytes: u64, cap: u64) -> Result<()> {
+    if bytes > cap {
+        Err(refused(format!(
+            "journal measured at least {bytes} bytes exceeds {cap} byte aggregate bound"
+        )))
+    } else {
+        Ok(())
+    }
+}
+
 impl Plan {
     /// Exact JSON byte count, stopping at the first row crossing the cap.
     pub(super) fn journal_size(&self, cap: u64) -> Result<u64> {
-        let empty = Fact {
-            source: None,
-            subject: String::new(),
-            predicate: String::new(),
-            object: Ok(String::new()),
-            valid_from: String::new(),
-        };
-        // Remove null source and four empty strings, retaining JSON punctuation.
-        let overhead = serde_json::to_vec(&empty).map_err(refused)?.len() as u64 - 12;
         let mut bytes = b"{\"status\":,\"catalog\":,\"facts\":}".len() as u64
             + serde_json::to_vec(&self.status).map_err(refused)?.len() as u64
             + array_bytes(&self.catalog)
             + 2
             + self.facts.len().saturating_sub(1) as u64;
-        let check = |n| {
-            if n > cap {
-                Err(refused(format!(
-                    "journal measured at least {n} bytes exceeds {cap} byte aggregate bound"
-                )))
-            } else {
-                Ok(())
-            }
-        };
-        check(bytes)?;
+        check(bytes, cap)?;
         for rows in &self.facts {
             bytes += 2 + rows.len().saturating_sub(1) as u64;
             for row in rows {
-                bytes += overhead
-                    + row.source.as_deref().map_or(4, string_bytes)
-                    + string_bytes(&row.subject)
-                    + string_bytes(&row.predicate)
-                    + string_bytes(&row.valid_from)
-                    + match &row.object {
-                        Ok(iri) => string_bytes(iri),
-                        // The Err variant name has one additional byte.
-                        Err(value) => 1 + array_bytes(value),
-                    };
-                check(bytes)?;
+                bytes += fact_bytes(row);
+                check(bytes, cap)?;
             }
         }
-        check(bytes)?;
+        check(bytes, cap)?;
         Ok(bytes)
     }
 }
 
 impl Store {
-    /// Conservative SQL byte floor before per-term export and multiset hashing.
-    /// It excludes reference-object text and JSON escaping, so only a proven
-    /// oversize floor refuses here; the exact preflight remains mandatory.
+    /// Stream the exact facts JSON size before ordered export or hashing.
+    /// Only one row and a bounded reference-term cache are retained. The full
+    /// plan preflight additionally accounts for the status and catalog.
     pub(super) fn prepare_source_size_floor(&self, graphs: &[&str], cap: u64) -> Result<u64> {
-        let mut bytes = 0u64;
+        let mut bytes = 2 + graphs.len().saturating_sub(1) as u64;
+        let mut cache = std::collections::HashMap::<i64, String>::new();
+        let mut cached_bytes = 0usize;
         for graph in graphs {
+            bytes += 2;
+            check(bytes, cap)?;
             let Some(g) = self.lookup(graph)? else {
                 continue;
             };
-            let floor: i64 = self.conn.query_row(
-                "SELECT coalesce(sum(64 + length(CAST(e.iri AS BLOB))
-                    + length(CAST(a.iri AS BLOB)) + length(CAST(f.valid_from AS BLOB))
-                    + coalesce(length(CAST(t.source AS BLOB)),0)
-                    + max(length(f.v)-9,0)),0)
+            let mut stmt = self.conn.prepare(
+                "SELECT e.iri, a.iri, f.v, f.valid_from, t.source
                  FROM facts f JOIN transactions t ON f.tx=t.id
-                 JOIN terms e ON f.e=e.id JOIN terms a ON f.a=a.id
+                 LEFT JOIN terms e ON f.e=e.id LEFT JOIN terms a ON f.a=a.id
                  WHERE f.g=?1 AND f.op=1 AND f.valid_to IS NULL",
-                [g],
-                |r| r.get(0),
             )?;
-            bytes = bytes
-                .checked_add(u64::try_from(floor).map_err(refused)?)
-                .ok_or_else(|| refused("source size estimate overflow"))?;
-            if bytes > cap {
-                return Err(refused(format!(
-                    "source journal estimate measured at least {bytes} bytes exceeds {cap} byte aggregate bound"
-                )));
+            let mut rows = stmt.query([g])?;
+            let mut first = true;
+            while let Some(row) = rows.next()? {
+                let encoded: Vec<u8> = row.get(2)?;
+                let object = match crate::Value::from_bytes(&encoded)? {
+                    crate::Value::Ref(id) => {
+                        let iri = if let Some(iri) = cache.get(&id) {
+                            iri.clone()
+                        } else {
+                            let iri = self.resolve(id)?;
+                            if cache.len() >= 16_384
+                                || cached_bytes.saturating_add(iri.len()) > 4 * 1024 * 1024
+                            {
+                                cache.clear();
+                                cached_bytes = 0;
+                            }
+                            if iri.len() <= 4 * 1024 * 1024 {
+                                cached_bytes += iri.len();
+                                cache.insert(id, iri.clone());
+                            }
+                            iri
+                        };
+                        Ok(iri)
+                    }
+                    literal => Err(literal.to_bytes()),
+                };
+                let fact = Fact {
+                    source: row.get(4)?,
+                    subject: row.get(0)?,
+                    predicate: row.get(1)?,
+                    object,
+                    valid_from: row.get(3)?,
+                };
+                bytes += fact_bytes(&fact) + u64::from(!first);
+                first = false;
+                check(bytes, cap)?;
             }
         }
         Ok(bytes)

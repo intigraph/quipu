@@ -337,8 +337,10 @@ member rebootstrap; witness retirement remains a separate subsequent step.
 New intents use a version 2 checksum manifest in `graph_set_prepare` and sealed
 BLOB pages in `graph_set_prepare_chunks`. Each page is at most 64 MiB, below the
 existing 256 MiB single-document ceiling. The aggregate JSON payload is limited
-to 4 GiB. A conservative SQL byte floor can refuse before per-term export and hashing.
-An allocation-free JSON size preflight then refuses oversized plans before digest
+to 4 GiB. A streaming source preflight counts the exact facts JSON bytes, including
+literal expansion and escaping, before ordered export and hashing. It retains
+one row and a reference cache bounded to 16,384 entries and 4 MiB of term bytes. A full-plan size
+preflight then refuses oversized plans before digest
 verification and journal writes. Serialization also checks its running byte
 count before accepting each write; exceeding the limit reports the measured lower bound and rolls back the
 entire intent transaction. It does not allocate an aggregate JSON string or
@@ -365,7 +367,7 @@ abandon preparation with a compatible binary before downgrading.
 
 The synthetic `scaled_journal_size_and_time` test uses 48,790 claims (about 1%
 of that reference count) with fixed-length IRI objects. Its measured journal is
-20,276,630 bytes, about 0.86% of the reference facts bytes. With 1 MiB test pages
+approximately 20.28 MB (file pins and timestamps affect the exact size), about 0.86% of the reference facts bytes. With 1 MiB test pages
 it exercised 20 pages; an unoptimized test run wrote them in 1.26 seconds and
 read, verified and compared the plan in 3.36 seconds. These are fixture timings,
 not a production throughput claim. Run the focused preparation tests with
