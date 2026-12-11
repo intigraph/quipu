@@ -227,6 +227,15 @@ fn changeset_authority_and_master_receipts_are_never_carried() {
 }
 
 #[test]
+fn graph_membership_is_regenerated_from_facts() {
+    assert_eq!(
+        disposition("search_graph_members"),
+        Some(Disposition::Regenerated)
+    );
+    assert!(!carried().contains(&"search_graph_members"));
+}
+
+#[test]
 fn vector_cache_state_is_excluded_from_reconstruction() {
     assert_eq!(
         disposition("vector_cache_state"),

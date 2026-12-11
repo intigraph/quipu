@@ -37,9 +37,16 @@ datasets, the [LanceDB backend](lancedb.md) provides ANN search with
 predicate pushdown.
 
 Explicit graph scopes prepare membership before selecting vector results.
-Current searches seek from one distinct subject to the next through the
-existing live-fact index. Repeated assertions for a subject are skipped rather
-than walked by `SELECT DISTINCT`; no member cache or index backfill is needed.
+Current searches read `search_graph_members`, a distinct `(graph, entity)`
+projection of live assertions. SQLite triggers maintain it atomically with
+fact inserts, updates and deletes, including replacements and rollback. Its
+size follows the number of subjects rather than the number or width of their
+assertions, avoiding cold reads through the much larger fact indexes.
+The writer installs and backfills it once on open. Missing maintenance
+triggers cause read-only stores to fall back to fact-index subject seeks;
+the next writer open rebuilds the projection. Reconstruction regenerates it
+from facts instead of trusting a transported copy. Each assertion write pays
+the extra membership lookups; there is no asynchronous invalidation window.
 Closed assertion history does not need to be scanned. Searches with `valid_at`
 use a separate historical predicate, retaining the exclusive `valid_to`
 boundary. This applies to ROOT, named graphs and explicit unions without an
@@ -53,6 +60,16 @@ sequential scan. Subjects without embeddings do not inflate this threshold:
 when necessary, an identity-only vector index scan intersects the member set
 before choosing the vector path. Ranking is unchanged either way, including
 tie order.
+
+The ignored `large_records_phase_probe` runs six unconditioned four-graph
+hybrid requests, using a supplied embedding and a three-second shard budget.
+It requires complete coverage in every run and nearest-rank p95 below two
+seconds. Invoke it with `just test --release --no-default-features --lib
+large_records_phase_probe -- --ignored --nocapture`. Its default fixture has
+48,004 vectors at 384 dimensions. `QUIPU_SEARCH_PROBE_SCALE=10` creates
+480,004 vectors, 200,000 record subjects and 10.2 million record assertions.
+This offline control excludes embedding-provider latency and does not replace
+served-endpoint acceptance after deployment.
 
 ## Storing Embeddings
 

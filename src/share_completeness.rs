@@ -144,6 +144,7 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // installed; its rows and maintenance triggers are never portable content.
     ("vectors_current", Disposition::Regenerated),
     ("named_search_entities", Disposition::Regenerated),
+    ("search_graph_members", Disposition::Regenerated),
     // Derived ROOT fact text. Rebuild with the pinned FTS5 projection and
     // bounded search-index backfill, never carry SQLite physical rowids.
     ("lexical_fts", Disposition::Regenerated),

@@ -153,6 +153,7 @@ fn large_records_phase_probe() {
         .conn
         .execute("UPDATE vectors SET embedding=?1", [embedding])
         .unwrap();
+    store.search_config_mut().shard_timeout_ms = 3000;
     let mut elapsed = Vec::new();
     println!(
         "fixture scale={scale} vectors={} records_subjects={} records_facts={}",

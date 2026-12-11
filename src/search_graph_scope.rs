@@ -10,6 +10,8 @@ pub(crate) struct GraphScope {
 }
 
 mod breadth;
+mod current;
+pub(crate) use current::initialize_members;
 #[cfg(test)]
 mod default_tests;
 #[cfg(test)]
@@ -255,6 +257,11 @@ impl GraphScope {
         at: Option<&str>,
     ) -> Result<std::collections::HashSet<i64>> {
         let _trace = crate::search_trace::phase(crate::search_trace::Phase::GraphMembership);
+        if at.is_none()
+            && let Some(entities) = self.indexed_entities(store)?
+        {
+            return Ok(entities);
+        }
         let mut out = std::collections::HashSet::new();
         for id in &self.ids {
             let sql = if at.is_some() {
