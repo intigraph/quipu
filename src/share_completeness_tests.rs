@@ -351,4 +351,9 @@ fn graph_set_preparation_recovery_is_never_carried() {
         Some(Disposition::Excluded)
     );
     assert!(!carried().contains(&"graph_set_prepare"));
+    assert_eq!(
+        disposition("graph_set_prepare_chunks"),
+        Some(Disposition::Excluded)
+    );
+    assert!(!carried().contains(&"graph_set_prepare_chunks"));
 }
