@@ -43,7 +43,7 @@ fn fact_bytes(row: &Fact) -> u64 {
 fn check(bytes: u64, cap: u64) -> Result<()> {
     if bytes > cap {
         Err(refused(format!(
-            "journal measured at least {bytes} bytes exceeds {cap} byte aggregate bound"
+            "journal measured at least {bytes} bytes exceeds {cap} byte preflight bound"
         )))
     } else {
         Ok(())

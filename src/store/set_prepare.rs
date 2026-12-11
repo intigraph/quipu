@@ -264,7 +264,29 @@ impl Store {
                 ));
             }
             let graphs = catalog.owner_graphs(graph)?;
-            source.prepare_source_size_floor(&graphs, chunks::TOTAL_BYTES)?;
+            // Conservative JSON headroom covers catalog byte-array expansion,
+            // escaped pins/member names, counts, seals and fixed status fields.
+            // Refuse before export even when facts fit but the complete plan cannot.
+            let pin_bytes = [
+                &source_pin.store_id,
+                &source_pin.log_epoch,
+                &destination.store_id,
+                &destination.log_epoch,
+            ]
+            .iter()
+            .map(|s| s.len() as u64)
+            .sum::<u64>();
+            let reserve = 4096u64
+                .saturating_add((catalog_bytes.len() as u64).saturating_mul(4))
+                .saturating_add(pin_bytes.saturating_mul(6))
+                .saturating_add(
+                    graphs
+                        .iter()
+                        .map(|g| 256u64.saturating_add((g.len() as u64).saturating_mul(6)))
+                        .sum::<u64>(),
+                );
+            source
+                .prepare_source_size_floor(&graphs, chunks::TOTAL_BYTES.saturating_sub(reserve))?;
             let mut members = Vec::new();
             let mut payload = Vec::new();
             for graph in graphs {

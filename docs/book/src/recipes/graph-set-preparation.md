@@ -339,7 +339,12 @@ BLOB pages in `graph_set_prepare_chunks`. Each page is at most 64 MiB, below the
 existing 256 MiB single-document ceiling. The aggregate JSON payload is limited
 to 4 GiB. A streaming source preflight counts the exact facts JSON bytes, including
 literal expansion and escaping, before ordered export and hashing. It retains
-one row and a reference cache bounded to 16,384 entries and 4 MiB of term bytes. A full-plan size
+one row and a reference cache bounded to 16,384 entries and 4 MiB of term bytes.
+The source check reserves conservative headroom for catalog/status JSON, so a
+plan close to the aggregate ceiling may refuse before its exact full size is
+known. Its error reports the measured facts prefix and available preflight
+budget. This prevents an oversize metadata envelope from deferring refusal
+until after capture. A full-plan size
 preflight then refuses oversized plans before digest
 verification and journal writes. Serialization also checks its running byte
 count before accepting each write; exceeding the limit reports the measured lower bound and rolls back the
