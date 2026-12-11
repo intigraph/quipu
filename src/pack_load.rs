@@ -97,11 +97,31 @@ pub fn unpack_verified(
         )));
     }
     let graph = opts.into.unwrap_or(&manifest.source_graph).to_string();
+    let source_policy = Store::open_immutable(pack_path)?;
+    // Check every incoming set before opening or changing the receiver. A
+    // later unsupported set must not leave earlier sets or graph facts loaded.
+    if let Some(shapes) = source_policy.get_combined_shapes()? {
+        crate::shacl_unsupported::refuse_unsupported_shapes(&shapes)?;
+    }
     let mut dest = Store::open(destination)?;
+    let mut combined: std::collections::BTreeMap<_, _> = dest
+        .list_shapes()?
+        .into_iter()
+        .map(|(name, turtle, _)| (name, turtle))
+        .collect();
+    for (name, turtle, _) in source_policy.list_shapes()? {
+        combined.insert(name, turtle);
+        crate::shacl_unsupported::refuse_unsupported_shapes(
+            &combined
+                .values()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )?;
+    }
     if let Some(config) = opts.namespace_policy {
         crate::entity_namespaces::configure(&mut dest, config)?;
     }
-    let source_policy = Store::open_immutable(pack_path)?;
     let shapes = source_policy
         .list_shapes()?
         .into_iter()

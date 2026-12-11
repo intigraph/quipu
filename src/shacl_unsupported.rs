@@ -19,6 +19,9 @@ use oxrdf::{NamedOrBlankNode, Term};
 
 use crate::{Error, Result};
 
+#[path = "shacl_feature_matrix.rs"]
+mod matrix;
+
 const SH: &str = "http://www.w3.org/ns/shacl#";
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
@@ -41,6 +44,8 @@ const CLASSES: &[&str] = &[
 
 /// The stable start of every refusal message, for callers that match on it.
 pub const REFUSAL: &str = "unsupported SHACL-SPARQL";
+/// Stable prefix for unsupported features outside the original SPARQL gate.
+pub const FEATURE_REFUSAL: &str = "unsupported SHACL feature";
 
 /// One SHACL-SPARQL use found in a shapes graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,8 +85,12 @@ pub fn find_unsupported(shapes_turtle: &str) -> Result<Option<Unsupported>> {
     let mut found: Option<(String, String)> = None;
     // Each node to one node that refers to it, to name a blank node's shape.
     let mut parent: BTreeMap<String, String> = BTreeMap::new();
-    for triple in parser.for_reader(shapes_turtle.as_bytes()) {
-        let triple = triple.map_err(|e| Error::InvalidValue(format!("SHACL parse error: {e}")))?;
+    let triples = parser
+        .for_reader(shapes_turtle.as_bytes())
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| Error::InvalidValue(format!("SHACL parse error: {e}")))?;
+    let context = matrix::Context::new(&triples);
+    for triple in &triples {
         let subject = key_of_subject(&triple.subject);
         let object = key_of_term(&triple.object);
         if let Some(object) = &object {
@@ -101,8 +110,11 @@ pub fn find_unsupported(shapes_turtle: &str) -> Result<Option<Unsupported>> {
                 .filter(|local| CLASSES.contains(local)),
             _ => None,
         };
-        if let Some(local) = feature {
-            found = Some((subject, format!("sh:{local}")));
+        if let Some(feature) = feature
+            .map(|local| format!("sh:{local}"))
+            .or_else(|| context.feature(triple))
+        {
+            found = Some((subject, feature));
         }
     }
     Ok(found.map(|(node, feature)| {
@@ -141,10 +153,15 @@ pub fn refuse_unsupported_shapes(shapes_turtle: &str) -> Result<()> {
         Some(shape) => format!("{} (in shape {shape})", found.node),
         None => found.node.clone(),
     };
+    let local = found.feature.strip_prefix("sh:").unwrap_or("");
+    let prefix = if PREDICATES.contains(&local) || CLASSES.contains(&local) {
+        REFUSAL
+    } else {
+        FEATURE_REFUSAL
+    };
     Err(Error::InvalidValue(format!(
-        "{REFUSAL}: {place} uses {}. quipu evaluates SHACL Core only, so this \
-         constraint would never be checked; it is refused rather than loaded and \
-         ignored. Express it with Core constraints, or remove it.",
+        "{prefix}: {place} uses {}. This feature is not implemented; \
+         remove it or express it with supported constraints.",
         found.feature
     )))
 }
@@ -152,3 +169,11 @@ pub fn refuse_unsupported_shapes(shapes_turtle: &str) -> Result<()> {
 #[cfg(test)]
 #[path = "shacl_unsupported_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "shacl_feature_matrix_tests.rs"]
+mod feature_matrix_tests;
+
+#[cfg(all(test, feature = "shacl"))]
+#[path = "shacl_feature_corpus_tests.rs"]
+mod corpus_tests;
