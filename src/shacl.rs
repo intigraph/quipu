@@ -14,6 +14,9 @@ use rudof_rdf::rdf_core::term::Object;
 use shacl_engine::ir::IRSchema;
 use shacl_engine::validator::store::ShaclDataManager;
 
+#[path = "shacl_policy_cache.rs"]
+mod policy_cache;
+
 #[path = "shacl_targets.rs"]
 mod targets;
 
@@ -117,6 +120,7 @@ pub struct Validator {
     shapes_turtle: String,
     /// Compiled shapes schema, reused across validation calls.
     schema: Mutex<IRSchema>,
+    write_plan: OnceLock<Arc<write_paths::CardinalityPlan>>,
 }
 
 impl Validator {
@@ -140,6 +144,7 @@ impl Validator {
         Ok(Self {
             shapes_turtle: shapes.to_string(),
             schema: Mutex::new(schema),
+            write_plan: OnceLock::new(),
         })
     }
 
@@ -310,6 +315,10 @@ pub fn validate_shapes(shapes_turtle: &str, data_turtle: &str) -> Result<Validat
 #[path = "shacl_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "shacl_artifact_tests.rs"]
+mod artifact_tests;
+
 /// The result of routing a combined shapes document by `quipu:onViolation`.
 ///
 /// Event-based P3 (design §5/§7): a shape annotated `quipu:onViolation
@@ -346,6 +355,10 @@ pub struct ShapesSplit {
 /// a conflicting or non-string policy, and unterminated trailing content.
 /// Prefix lines are replicated into both documents so each stands alone.
 pub fn split_shapes_by_policy(shapes_turtle: &str) -> ShapesSplit {
+    policy_cache::split(shapes_turtle)
+}
+
+fn split_shapes_uncached(shapes_turtle: &str) -> ShapesSplit {
     let mut prefixes = String::new();
     // (block text, the prefixes declared before it)
     let mut blocks: Vec<(String, String)> = Vec::new();

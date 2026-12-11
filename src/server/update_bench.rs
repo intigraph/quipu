@@ -118,6 +118,49 @@ fn peak_rss_kib() -> u64 {
         .unwrap_or(0)
 }
 
+/// Use the same optional schema corpus as the episode fixture. No schema
+/// load may be skipped: otherwise the timed write would have fewer guards.
+fn load_bench_shapes(store: &mut Store) {
+    let Ok(directory) = std::env::var("EPISODE_SHAPES_DIR") else {
+        return;
+    };
+    let mut paths: Vec<_> = std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "ttl"))
+        .collect();
+    paths.sort();
+    assert!(!paths.is_empty(), "the shape-set directory is empty");
+    for path in paths {
+        let name = path.file_stem().unwrap().to_string_lossy();
+        store
+            .load_shapes(
+                &name,
+                &std::fs::read_to_string(&path).unwrap(),
+                "2026-01-02T00:00:00Z",
+            )
+            .unwrap_or_else(|error| panic!("shape set {}: {error}", path.display()));
+    }
+    store
+        .load_shapes(
+            "update-bench-cas",
+            r#"
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        <https://example.org/CasShape> a sh:NodeShape ;
+          sh:targetNode <http://example.org/e/1> ;
+          sh:property [ sh:path <http://example.org/p/claimedBy> ; sh:maxCount 1 ] .
+    "#,
+            "2026-01-02T00:00:00Z",
+        )
+        .unwrap();
+    store.shacl_config_mut().validate_on_write = true;
+    println!(
+        "update_bench_shapes count={} bytes={}",
+        store.list_shapes().unwrap().len(),
+        store.get_combined_shapes().unwrap().unwrap().len()
+    );
+}
+
 #[test]
 #[ignore = "release-mode timing harness; seeds up to 10^6 facts"]
 fn update_bench() {
@@ -147,6 +190,15 @@ fn update_bench() {
         let seeded = Instant::now();
         seed(&mut store, n);
         let seed_s = seeded.elapsed().as_secs_f64();
+        if std::env::var("EPISODE_KEYWORD").is_ok_and(|value| value == "1") {
+            store.search_config_mut().keyword = true;
+            store.initialize_lexical_index().unwrap();
+            while !store.backfill_lexical_batch(10_000).unwrap().complete {}
+        }
+        if std::env::var("EPISODE_SUBSTRING").is_ok_and(|value| value == "1") {
+            while !store.backfill_substring_batch(10_000).unwrap().complete {}
+        }
+        load_bench_shapes(&mut store);
         let shared: SharedStore = Arc::new(super::super::StoreHandle::writer_only(store));
         let mut times = Vec::new();
         for run in 0..runs {
