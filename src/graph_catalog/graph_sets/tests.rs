@@ -53,6 +53,61 @@ fn request(graph: &str) -> WriteRequest<'_> {
 }
 
 #[test]
+fn weekly_horizon_requires_exact_members_and_explicit_renewal() {
+    let owner = "urn:application";
+    let last = "https://example.org/project/messages/2026-W53";
+    let next = "https://example.org/project/messages/2027-W01";
+    let make = |revision, members: &[&str]| {
+        GraphSetCatalog::new(
+            revision,
+            "legacy",
+            vec![set("application", members)],
+            budget(),
+            4,
+        )
+        .unwrap()
+    };
+    let current = make(7, &[owner, last]);
+    assert_eq!(current.plan_read(&[last]).unwrap()[0].graphs, [last]);
+    assert_eq!(
+        current.plan_batch(&[request(last)]).unwrap().owner.graph,
+        owner
+    );
+    for unknown in [
+        next,
+        "https://example.org/project/messages/2026-W52",
+        "https://example.org/project/messages/2026-W53/extra",
+        "https://example.org/other/messages/2026-W53",
+        "https://example.org/project/messages/*",
+    ] {
+        assert_eq!(current.owner_key(unknown), None);
+        assert_eq!(current.member_is_routed(unknown), None);
+        assert!(current.owner_graphs(unknown).is_err());
+        let error = current.plan_read(&[last, unknown]).unwrap_err();
+        assert!(error.to_string().contains("unregistered graph-set read"));
+        let error = current
+            .plan_batch(&[request(last), request(unknown)])
+            .unwrap_err();
+        assert!(error.to_string().contains("unregistered graph-set target"));
+    }
+
+    let renewed = make(8, &[owner, last, next]);
+    assert_eq!(renewed.owner_graphs(owner).unwrap(), [last, next, owner]);
+    assert_eq!(renewed.plan_read(&[last, next]).unwrap().len(), 1);
+    assert!(
+        renewed.plan_batch(&[request(next)]).is_err(),
+        "stale revision"
+    );
+    let mut new_request = request(next);
+    new_request.catalog_revision = 8;
+    assert_eq!(renewed.plan_batch(&[new_request]).unwrap().graphs, [next]);
+    assert!(
+        current.plan_read(&[next]).is_err(),
+        "old catalog is immutable"
+    );
+}
+
+#[test]
 fn application_data_and_provenance_plan_one_atomic_file_without_changing_old_catalog() {
     let c = catalog();
     let plan = c

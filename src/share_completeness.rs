@@ -237,6 +237,11 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // the reference set is meaningless without the identity it belongs to.
     ("mini_quipu_identity", Disposition::Excluded),
     ("mini_quipu_references", Disposition::Excluded),
+    // Unbound proposal identity and writable graph boundaries belong to this
+    // mini's fresh store identity. A reconstructed share is a different copy
+    // and must not inherit proposal lifecycle authority or local write scope.
+    ("mini_quipu_unbound", Disposition::Excluded),
+    ("mini_quipu_proposal_graphs", Disposition::Excluded),
     // The home's merge-back receipts (R7 retry: merge id -> original tx ids),
     // keyed to registry entries that are themselves Excluded. A reconstruction
     // has new tx ids and no registry; importing a receipt must never answer a

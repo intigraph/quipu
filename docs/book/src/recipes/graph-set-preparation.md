@@ -23,6 +23,47 @@ does **not** demonstrate migrating existing legacy data or reversing a cutover.
 
 ## Prepare an operator packet
 
+### Open-ended graph families
+
+Graph-set membership uses a **predeclared finite horizon of exact IRIs**.
+For a weekly family such as `https://example.org/project/messages/YYYY-Www`,
+list each intended ISO week explicitly in `sets[].graphs`, alongside the
+physical owner's graph. A horizon crossing the ISO year boundary may contain
+`https://example.org/project/messages/2026-W53` and
+`https://example.org/project/messages/2027-W01`. Use the producer's exact ISO
+week-year spelling, including valid week 53; calendar-year arithmetic can name
+the wrong graph. Empty future windows are valid declared members.
+
+Choose a finite end week covering the planned operating interval and time
+needed to prepare the next catalog. Count retained and future members, the
+owner graph, and explicit legacy members against `max_graphs`. Record the
+end week and renewal deadline in the operator packet. The catalog does not
+interpret dates, expire members or automatically extend the horizon.
+
+This retains bounded admission, complete migration manifests and one
+unambiguous owner per graph. Prefixes or templates would admit new members
+without the complete preparation, fencing and equality evidence required by
+the lifecycle below, so they are not membership rules in format version 1.
+Wildcard-looking strings, if declared as IRIs, are literal members only.
+
+A graph outside the exact manifest has no graph-set owner. `plan_batch`
+refuses with `unregistered graph-set target`; `plan_read` refuses with
+`unregistered graph-set read`. A batch or read mixing declared and undeclared
+windows refuses as a whole before execution. There is no prefix match,
+partial result or automatic fallback to ROOT or another owner. Ordinary
+legacy routing remains a separate contract, not a graph-set retry strategy.
+
+Before the first write to a new window, prepare and validate a successor
+catalog with every intended member and a new revision. Retain previous windows
+while they must remain accessible. Membership alone does not grant read access,
+transfer ownership or fence a legacy writer: qualify and complete the applicable
+preparation, admission and cutover steps for the full manifest before selecting
+that catalog in the service. Never edit a sealed planning packet to add a
+window; its journals bind the original bytes. Until that transition is complete,
+keep the family on its existing legacy writer. If a routed family reaches its
+horizon first, stop/retry new-window operations after renewal rather than
+silently splitting the family between writers.
+
 Use a build with `ownership-witness-s3`. Allocate a new, empty candidate file
 and explicitly adopt it with the existing `quipu store adopt --db OWNER`
 command. Allocation may register empty graphs, but the file must contain no
