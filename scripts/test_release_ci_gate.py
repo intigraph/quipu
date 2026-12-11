@@ -371,7 +371,25 @@ print("release CI gate contract: ok")
 # A failed release keeps its original boundary and exposes its missing tag.
 verify = release_jobs["verify-changelog"]
 assert verify["permissions"]["actions"] == "read"
-assert any(s.get("run") == "./scripts/verify-changelog.sh --main" for s in verify["steps"])
+main_verify = [s for s in verify["steps"] if s.get("run") == "./scripts/verify-changelog.sh --main"]
+assert len(main_verify) == 1
+# Changelog staleness gates the release commit (tag time) only. An ordinary merge
+# leaves the pending section stale by design; on a main push it must not go red.
+TAG_TIME = "needs.release-plz.outputs.version_state == 'release'"
+assert main_verify[0].get("if") == TAG_TIME, main_verify[0]
+pending = next(s for s in verify["steps"] if s.get("name") == "Verify the pending release PR, if there is one")
+assert pending.get("if") == TAG_TIME, pending
+# Every other step stays unconditional or always(): the self-tests must still run,
+# and a stranded release still reports on every push.
+for step in verify["steps"]:
+    if step in (main_verify[0], pending):
+        continue
+    assert step.get("if") in (None, "always()"), step
+# The release PR stays guarded before merge.
+check_wf = yaml.safe_load(Path(".github/workflows/changelog-check.yml").read_text())
+pr_steps = check_wf["jobs"]["verify"]["steps"]
+assert any("./scripts/verify-changelog.sh --main" in (s.get("run") or "") and
+           s.get("if") == "steps.scope.outputs.in_scope == 'true'" for s in pr_steps), pr_steps
 diagnostic = next(s for s in verify["steps"] if s.get("run") == "python3 scripts/report_untagged_release.py")
 assert diagnostic["if"] == "always()"
 release_action = next(s for s in steps if "release-plz-action@" in s.get("uses", ""))
