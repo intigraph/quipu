@@ -22,6 +22,14 @@ are generated from the versioned release records.
 - *(shacl)* Reconcile write-parity ledger and ratchet with explicit feature refusals (#1593)([b39148a](https://github.com/scbrown/quipu/commit/b39148a20409c94ce0c0b4a507b9694746782a60))
 - *(sharing)* Exclude local vector cache state from reconstruction (#1555)([f24febb](https://github.com/scbrown/quipu/commit/f24febb5c1af04038601d7cadd091bc41b87779c))
 
+### Miscellaneous
+
+- Release v0.19.22 (#1608)([afbc93d](https://github.com/scbrown/quipu/commit/afbc93db1d786d14e9407bf190d32200ca888078))
+
+### Testing
+
+- *(shacl)* Verify served-shape episode validation costs (#1605)([08f648b](https://github.com/scbrown/quipu/commit/08f648b922d1306fe72569c56e3e34602f378c96))
+
 ## [0.19.21] - 2026-12-10
 
 ### Changed
