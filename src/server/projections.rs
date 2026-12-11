@@ -20,6 +20,11 @@
 //!   whole `graph`: `rows`, current class `members`, `members_without_key`,
 //!   `rows_without_class`, `key_not_plain`, per-unique-column `missing`,
 //!   `not_plain` and `duplicated`, and `tx`. It reports counts, not a verdict.
+//! - `{"action": "summary", "name": "...", "graph": "<IRI>", "where": {...},
+//!   "dimensions": ["<column|key>", ...], "counts": {"<name>": {"<column>":
+//!   [values...]}}, "max_groups": N, "certificate": {...}}` → one snapshot's
+//!   `{total, dimensions: {<dim>: {groups, truncated}}, counts, certificate?,
+//!   multi_valued_rows, tx, freshness}`. The `summary` module states the contract.
 //! - `{"action": "rows", ..., "after": {"entity": IRI, "graph": IRI}}` resumes
 //!   strictly after a truncated page's `next_after`. A page whose `tx`
 //!   differs from the first page's is another snapshot: restart, never splice.
@@ -70,7 +75,7 @@ pub(crate) async fn projections(
                     .map(|d| json!({"name": d.name, "key": d.key, "columns": d.columns.iter().map(|c| json!({"name": c.name, "predicate": c.predicate, "time": c.time, "equals": c.equals})).collect::<Vec<_>>()}))
                     .collect();
                 Ok(axum::Json(json!({
-                    "actions": ["aggregate", "list", "rows"],
+                    "actions": ["aggregate", "list", "rows", "summary"],
                     "declared": declared,
                     "installed": store.installed_projections()?,
                 })))
@@ -139,8 +144,12 @@ pub(crate) async fn projections(
                 };
                 Ok(axum::Json(store.projection_rows(&def, &q)?))
             }
+            "summary" => {
+                let def = declared_def(&store, &i)?;
+                Ok(axum::Json(summary::answer(&store, &def, &i)?))
+            }
             other => Err(quipu::Error::InvalidValue(format!(
-                "unknown action {other:?}; expected list, aggregate or rows"
+                "unknown action {other:?}; expected list, aggregate, rows or summary"
             ))
             .into()),
         }
@@ -371,6 +380,9 @@ impl<'a> Scoped<'a> {
         self.graphs.clone()
     }
 }
+
+#[path = "projections_summary.rs"]
+mod summary;
 
 #[cfg(test)]
 #[path = "projections_tests.rs"]
