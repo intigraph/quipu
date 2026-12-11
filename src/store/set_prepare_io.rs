@@ -27,7 +27,7 @@ impl Store {
             [],
             |r| r.get(0),
         )?;
-        let plan: Plan = serde_json::from_str(&document).map_err(refused)?;
+        let plan = self.decode_prepare(&document)?;
         plan.verify()?;
         if FilePin::read(self)? != plan.status.destination {
             return Err(refused(
@@ -38,20 +38,7 @@ impl Store {
     }
 
     fn put_prepare(&self, plan: &Plan) -> Result<()> {
-        let text = serde_json::to_string(plan).map_err(refused)?;
-        if text.len() > MAX_BYTES {
-            return Err(refused("journal exceeds byte bound"));
-        }
-        self.conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS graph_set_prepare (
-                id INTEGER PRIMARY KEY CHECK(id=1), document TEXT NOT NULL)",
-        )?;
-        self.conn.execute(
-            "INSERT INTO graph_set_prepare VALUES(1,?1)
-             ON CONFLICT(id) DO UPDATE SET document=excluded.document",
-            [text],
-        )?;
-        Ok(())
+        self.write_prepare_chunks(plan)
     }
 
     /// Hold the cooperating writer lease exclusively for each durable edge.

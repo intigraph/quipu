@@ -481,3 +481,135 @@ fn copied_state_preserves_existing_journal_serialization() {
     let decoded: Status = serde_json::from_value(value).unwrap();
     assert_eq!(decoded, *p.status());
 }
+
+#[test]
+fn paged_journal_roundtrip_rollback_and_corruption() {
+    let mut l = lab();
+    let p = plan(&l);
+    let original = serde_json::to_vec(&p).unwrap();
+    // Rollback an interrupted page write: neither manifest nor pages survive.
+    l.owner
+        .conn
+        .execute_batch("SAVEPOINT interrupted_pages")
+        .unwrap();
+    assert!(l.owner.write_prepare_chunks_bounded(&p, 128, 256).is_err());
+    l.owner
+        .conn
+        .execute_batch("ROLLBACK TO interrupted_pages; RELEASE interrupted_pages")
+        .unwrap();
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+    l.owner.conn.execute_batch("SAVEPOINT pages").unwrap();
+    l.owner
+        .write_prepare_chunks_bounded(&p, 128, 1_000_000)
+        .unwrap();
+    l.owner.conn.execute_batch("RELEASE pages").unwrap();
+    assert_eq!(
+        serde_json::to_vec(&l.owner.read_prepare().unwrap().unwrap()).unwrap(),
+        original
+    );
+    // Reopen after durable intent without contacting the source.
+    let Lab {
+        dir,
+        source,
+        owner,
+        catalog,
+    } = l;
+    drop(source);
+    drop(owner);
+    let mut owner = Store::open(dir.path().join("owner.db").to_str().unwrap()).unwrap();
+    let status = owner.recover_graph_set_prepare(&catalog, false).unwrap();
+    assert_eq!(status.phase, Phase::AwaitingAdmission);
+    owner
+        .conn
+        .execute(
+            "UPDATE graph_set_prepare_chunks SET payload=zeroblob(length(payload)) WHERE id=0",
+            [],
+        )
+        .unwrap();
+    assert!(owner.graph_set_prepare_status().is_err());
+    assert!(owner.recover_graph_set_prepare(&catalog, false).is_err());
+}
+
+#[test]
+fn legacy_single_row_journal_still_resumes() {
+    let mut l = lab();
+    let p = plan(&l);
+    l.owner
+        .conn
+        .execute_batch(
+            "CREATE TABLE graph_set_prepare(id INTEGER PRIMARY KEY, document TEXT NOT NULL)",
+        )
+        .unwrap();
+    l.owner
+        .conn
+        .execute(
+            "INSERT INTO graph_set_prepare VALUES(1,?1)",
+            [serde_json::to_string(&p).unwrap()],
+        )
+        .unwrap();
+    assert_eq!(l.owner.read_prepare().unwrap().unwrap().status, p.status);
+    assert_eq!(
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .unwrap()
+            .phase,
+        Phase::AwaitingAdmission
+    );
+}
+
+#[test]
+fn scaled_journal_size_and_time() {
+    let l = lab();
+    let mut p = plan(&l);
+    let n = 48_784; // Approximately one percent of the reference claim count.
+    p.facts[0] = (0..n)
+        .map(|i| Fact {
+            source: Some("fixture".into()),
+            subject: format!("urn:fixture:{i}"),
+            predicate: "urn:fixture:predicate".into(),
+            object: Ok(format!("urn:fixture:{}:{i}", "x".repeat(256))),
+            valid_from: AT.into(),
+        })
+        .collect();
+    p.status.members[0].count = n;
+    p.status.members[0].multiset_sha256 = graph_multiset_sha256(
+        GRAPHS[0],
+        &p.facts[0]
+            .iter()
+            .map(Fact::unseal)
+            .collect::<Result<Vec<_>>>()
+            .unwrap(),
+    );
+    p.verify().unwrap();
+    let start = std::time::Instant::now();
+    l.owner
+        .conn
+        .execute_batch("SAVEPOINT scaled_pages")
+        .unwrap();
+    l.owner
+        .write_prepare_chunks_bounded(&p, 1024 * 1024, 4 * 1024 * 1024 * 1024)
+        .unwrap();
+    l.owner.conn.execute_batch("RELEASE scaled_pages").unwrap();
+    let elapsed = start.elapsed();
+    let (pages, bytes): (usize, u64) = l
+        .owner
+        .conn
+        .query_row(
+            "SELECT count(*), sum(length(payload)) FROM graph_set_prepare_chunks",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let read_start = std::time::Instant::now();
+    let roundtrip = l.owner.read_prepare().unwrap().unwrap();
+    assert_eq!(roundtrip.status, p.status);
+    assert_eq!(
+        serde_json::to_vec(&roundtrip).unwrap(),
+        serde_json::to_vec(&p).unwrap()
+    );
+    eprintln!(
+        "scaled journal: {} claims, {bytes} bytes, {pages} pages, write {elapsed:?}, read {:?}",
+        n + 6,
+        read_start.elapsed()
+    );
+}

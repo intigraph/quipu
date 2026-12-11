@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::os::unix::fs::MetadataExt;
 
+#[path = "set_prepare_chunks.rs"]
+mod chunks;
 #[path = "set_prepare_io.rs"]
 mod io;
 #[cfg(test)]
