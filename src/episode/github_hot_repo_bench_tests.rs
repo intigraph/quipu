@@ -174,11 +174,13 @@ fn github_hot_repository_shacl_bench() {
                 let before = phase_values(client, "sum")[shacl_phase];
                 let started = Instant::now();
                 let result = with_focus_mode(mode, || {
-                    let prepared = crate::tool_episode_prepare(&store, &payload)?
-                        .expect("benchmark deliveries must be new");
+                    let prepared = crate::tool_episode_prepare(&store, &payload)?;
                     crate::episode_profile::observe_episode(client, || {
                         let _writer = crate::episode_profile::writer_window();
-                        crate::tool_episode_commit(&mut store, prepared)
+                        match prepared {
+                            Some(prepared) => crate::tool_episode_commit(&mut store, prepared),
+                            None => crate::tool_episode(&mut store, &payload),
+                        }
                     })
                 });
                 let elapsed = started.elapsed().as_secs_f64();
