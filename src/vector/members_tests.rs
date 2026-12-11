@@ -115,6 +115,33 @@ fn unembedded_members_do_not_force_a_whole_store_scan() {
 }
 
 #[test]
+fn compact_sparse_members_preserve_full_scan_ties() {
+    let mut store = Store::open_in_memory().unwrap();
+    let all: Vec<_> = (0..40)
+        .map(|n| store.intern(&format!("urn:tie:{n}")).unwrap())
+        .collect();
+    let query = vector(2);
+    for id in all.iter().rev() {
+        store
+            .embed_entity(*id, "tied", &query, "2026-01-01")
+            .unwrap();
+    }
+    let mut members: HashSet<_> = all.iter().take(3).copied().collect();
+    for n in 0..100 {
+        members.insert(store.intern(&format!("urn:unembedded:{n}")).unwrap());
+    }
+    store.ensure_compact_vectors().unwrap();
+    store.search_config_mut().compact_vectors = true;
+    let before = store
+        .vector_search_where(&query, 10, None, &mut |id| Ok(members.contains(&id)))
+        .unwrap();
+    let after = store
+        .vector_search_among(&query, 10, None, &members, &mut |_| Ok(true))
+        .unwrap();
+    assert_eq!(ids(&after), ids(&before));
+}
+
+#[test]
 fn graph_scoped_semantic_search_scans_only_the_plane() {
     let (mut store, _) = store(3000);
     store.search_config_mut().named_graphs = true;

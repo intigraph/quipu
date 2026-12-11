@@ -8,7 +8,8 @@
 //!
 //! The ranking is unchanged: survivors are put back in table (`rowid`) order,
 //! which is the order the full scan visits them, before the same stable
-//! score sort and the same `keep` walk.
+//! score sort and the same `keep` walk. With the compact mirror active,
+//! equal scores instead retain its entity-id tie order.
 use std::collections::HashSet;
 
 use rusqlite::params;
@@ -121,7 +122,15 @@ impl Store {
         drop(scan_trace);
         let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
         scored.sort_unstable_by_key(|(rowid, _, _)| *rowid);
-        scored.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+        if self.compact_vectors_active()? {
+            scored.sort_by(|a, b| {
+                b.2.partial_cmp(&a.2)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.1.cmp(&b.1))
+            });
+        } else {
+            scored.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+        }
         let mut kept = Vec::with_capacity(limit.min(scored.len()));
         for (_, entity_id, score) in scored {
             if kept.len() >= limit {
