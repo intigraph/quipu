@@ -799,7 +799,7 @@
     },
     "core/node/uniqueValuesFor-004": {
       "feature": "sh:uniqueValuesFor",
-      "reason": "The engine does not implement uniqueness across the selected property values; the previous matching boolean did not establish support."
+      "reason": "The engine does not implement uniqueness across the selected property values. The previous pass was vacuous: both targets lack ex:id, so no selected values exercised uniqueness. This exact case is removed from the SHACL 1.2 passing-ID ratchet; admission continues to refuse sh:uniqueValuesFor."
     },
     "core/property/class-002": {
       "feature": "sh:class list parameter",
