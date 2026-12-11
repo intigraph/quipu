@@ -68,6 +68,9 @@ Every baseline ID must still pass: an equal-count replacement fails. New passes
 also fail until the author runs `just shacl12 update` and commits the baseline
 in the same PR. Updating refuses to drop old passes; CI additionally checks the
 target branch's baseline to prevent deleting an expectation to conceal a loss.
+The sole exception is `core/node/uniqueValuesFor-004`: its vacuous pass is
+retired in favor of the intended unsupported-feature refusal, as explained in
+`shacl12-results/write-parity.json`. All other passing IDs remain protected.
 The positive-control command first requires a green real measurement, then
 plants one failed baseline test in a temporary copy and requires the actual
 check command to exit 1 naming that ID. CI runs this control on every run.
