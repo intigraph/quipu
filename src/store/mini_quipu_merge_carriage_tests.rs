@@ -14,6 +14,10 @@ use crate::write_provenance::{RequestProvenance, scoped};
 #[path = "mini_quipu_declaration_binding_tests.rs"]
 mod binding;
 
+#[cfg(feature = "shacl")]
+#[path = "mini_quipu_signed_proposal_tests.rs"]
+mod signed_proposal;
+
 const WRITER: [Option<&str>; 5] = [
     Some("mini-writer"),
     Some("claude"),

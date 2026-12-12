@@ -1,23 +1,28 @@
 # Native client changeset admission
 
-The source-only `client_changeset::master` library admits conflict-free ROOT
-proposals. It installs no HTTP/MCP route, profile, signing key or production
+The source-only `client_changeset::master` library admits conflict-free
+proposals to ROOT or to ONE exact named graph that a grant names. It
+installs no HTTP/MCP route, profile, signing key or production
 grant. Grant issuance uses the existing governed signing registry; it creates
 no new trust root. Actual issuance and runtime integration remain separate
 authorized operations.
-Named graphs and resolver-selected conflicts remain unsupported and refuse.
-The existing client v1 envelope and public merge core are unchanged.
+Multi-graph scopes and resolver-selected conflicts remain unsupported and refuse.
+The client v1 envelope is unchanged; the merge core gains a graph argument
+whose ROOT path is byte-for-byte the previous one.
 
 The master reserves its writer before reading current key registration,
 lineage, shapes, historical base or operation receipt. It reconstructs the
 base from retained master history and rejects a different base hash, epoch,
 audience or shape registry. Historical rows closed after the frozen cursor
 retain their original open interval. Originally bounded intervals refuse.
-Both the base and current ROOT are limited to 10,000 rows before hydration;
+Both the base and current graph are limited to 10,000 rows before hydration;
 larger scopes require a separate bounded admission design.
 
 An owner's local `ClientWriteGrant` binds one registration, signer, public
-key, store, epoch, ROOT and explicit predicate set to a validity window.
+key, store, epoch, ONE graph (`ROOT` or an exact named graph IRI, matched by
+equality; the ROOT graph's IRI spelling refuses so ROOT has one name) and an
+explicit predicate set to a validity window. A grant for one graph never
+reaches another.
 Newer revisions revoke or replace grants. The admission reader requires a
 current governed registration holding that exact key at both issuance and
 admission. An unregistered key cannot receive a dormant grant that becomes
@@ -30,7 +35,7 @@ publishing this library.
 The existing share merge core computes and persists the three-way plan.
 Unresolved slots write nothing. Normal ownership, merge-risk, governance and
 incremental SHACL gates remain active. Admission also validates the actual
-full merged ROOT against current shapes inside the same writer reservation.
+full merged graph against current shapes inside the same writer reservation.
 A missing validator execution, error or nonconformance refuses and rolls back.
 
 Facts, provenance and the native typed `ChangesetReceipt` commit in one outer
@@ -64,7 +69,7 @@ registration facts cannot supply current authority. The shared
 `quipu-signing` primitive still verifies possession of that exact key when
 admitting the signed envelope. This does not establish a human identity.
 
-The scope remains the local grant's exact store, epoch, ROOT graph, explicit
+The scope remains the local grant's exact store, epoch, one graph, explicit
 predicate set and validity window. A registry match identifies a trusted key;
 it does not expand that grant's scope. Admission checks current registry
 membership again before merging and before committing. No existing grant is
@@ -83,3 +88,31 @@ integration. It must call this same reserved admission path and retain its
 receipt reconciliation, scope checks and refusal semantics. This slice adds
 no route and releases no runtime-enablement hold. Real grant issuance and the
 bounded end-to-end P3 acceptance remain open.
+
+## A mini's work as a signed proposal
+
+Preparing a proposal from a local mini requires the Unix graph owner.
+Native receivers on all platforms validate carried declarations.
+
+`client_changeset::mini::propose` turns a mini-Quipu's current head of its one
+writable member into a prepared proposal for a home it cannot reach through
+the same-host owner path. The caller supplies the home member journal at the
+mini's cut; it must match the mini's registry entry (home lineage, epoch, cut,
+pinned shapes and base digest) or the call refuses. The overlay, envelope and
+signature are the existing ones; the caller signs with its own key.
+
+The mini writer's declarations travel as carried evidence, never authority.
+The origin transactions of each proposed insert are read with the merge
+carriage reader, `host` and `session` are removed as for any outward artifact,
+and the carriage states `declarations_scrubbed: ["host", "session"]`. It rides
+as one `# carried-declarations:` header line, bound by the body digest and so
+by the signature; the statement digest and envelope are unchanged. Admission
+refuses carriage that still holds an operational key or omits the statement,
+before authority or merge work. Deleted values' origins are not traced.
+
+A named-graph proposal is planned and written in that graph only: base and
+current rows, row starts, the write, the validator observation and the full
+post-merge SHACL check all use the one graph. While a deployment merge-risk
+policy is active, a named-graph merge refuses, because that gate measures
+ROOT only. Admission stays capped at 10,000 rows per graph. No key, grant, route or
+runtime is added.

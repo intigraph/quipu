@@ -1,7 +1,8 @@
-//! Default-deny, owner-enrolled ROOT admission. No transport is armed.
+//! Default-deny, owner-enrolled admission into ROOT or ONE exact named graph
+//! a grant names. No transport is armed.
 //!
-//! This initial writer accepts conflict-free merges only. Resolver-signed
-//! conflict decisions, named graphs and bounded temporal proposals refuse.
+//! This writer accepts conflict-free merges only. Resolver-signed conflict
+//! decisions, multi-graph scopes and bounded temporal proposals refuse.
 #[cfg(feature = "shacl")]
 use std::collections::BTreeMap;
 
@@ -26,10 +27,29 @@ const MAX_ROWS: usize = 10_000;
 /// Future closes are restored to their open state at the requested transaction.
 /// Bounded assertions are unsupported rather than flattened into open rows.
 pub fn base_journal(store: &Store, tx: i64) -> Result<BaseJournal> {
+    graph_base_journal(store, tx, "ROOT")
+}
+
+/// The committed id of `graph` (`ROOT` is 0); an unknown graph refuses.
+fn graph_id(store: &Store, graph: &str) -> Result<i64> {
+    if graph == "ROOT" {
+        return Ok(0);
+    }
+    if !grants::exact_graph(graph) {
+        return Err(refuse("invalid graph"));
+    }
+    store
+        .committed_graph_id(graph)?
+        .ok_or_else(|| refuse("graph unavailable on the master"))
+}
+
+/// [`base_journal`] for `ROOT` or one exact named graph.
+pub fn graph_base_journal(store: &Store, tx: i64, graph: &str) -> Result<BaseJournal> {
+    let g = graph_id(store, graph)?;
     if tx < 1 || tx > store.latest_tx_id()? || store.get_transaction(tx)?.is_none() {
         return Err(refuse("base transaction unavailable"));
     }
-    if store.fact_count_as_of(0, tx)? > MAX_ROWS {
+    if store.fact_count_as_of(g, tx)? > MAX_ROWS {
         return Err(refuse("base row budget exceeded"));
     }
     let facts = store.facts_as_of_in_graph(
@@ -37,7 +57,7 @@ pub fn base_journal(store: &Store, tx: i64) -> Result<BaseJournal> {
             tx: Some(tx),
             valid_at: None,
         },
-        0,
+        g,
     )?;
     let mut rows = Vec::new();
     for fact in facts {
@@ -45,7 +65,7 @@ pub fn base_journal(store: &Store, tx: i64) -> Result<BaseJournal> {
             let closed_after = store
                 .conn
                 .prepare(
-                    "SELECT 1 FROM facts WHERE g=0 AND e=?1 AND a=?2 AND v=?3 AND tx=?4 \
+                    "SELECT 1 FROM facts WHERE g=?7 AND e=?1 AND a=?2 AND v=?3 AND tx=?4 \
                  AND valid_from=?5 AND retracted_tx>?6 LIMIT 1",
                 )?
                 .exists(rusqlite::params![
@@ -54,7 +74,8 @@ pub fn base_journal(store: &Store, tx: i64) -> Result<BaseJournal> {
                     fact.value.to_bytes(),
                     fact.tx,
                     fact.valid_from,
-                    tx
+                    tx,
+                    g
                 ])?;
             if !closed_after {
                 return Err(refuse("bounded base intervals unsupported"));
@@ -76,7 +97,7 @@ pub fn base_journal(store: &Store, tx: i64) -> Result<BaseJournal> {
         store.store_id()?,
         store.log_epoch()?,
         tx,
-        "ROOT".into(),
+        graph.into(),
         digest(shapes.as_bytes()),
         rows,
     )
@@ -104,13 +125,13 @@ pub fn admit(store: &mut Store, proposal: &SignedChangeSet) -> Result<ChangesetR
 fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<ChangesetReceipt> {
     let e = &proposal.envelope;
     let cs = proposal.changeset()?;
-    if e.graph != "ROOT"
+    if !grants::exact_graph(&e.graph)
         || e.audience != store.store_id()?
         || e.store_id != store.store_id()?
         || e.log_epoch != store.log_epoch()?
-        || e.scope_digest != scope_digest(&["ROOT".into()], &[])
+        || e.scope_digest != scope_digest(std::slice::from_ref(&e.graph), &[])
     {
-        return Err(refuse("master lineage or ROOT scope mismatch"));
+        return Err(refuse("master lineage or graph scope mismatch"));
     }
     // A prior receipt is a read-back, not fresh authority to mutate. Still
     // verify exact signed bytes using the original accepted public key.
@@ -121,16 +142,22 @@ fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<Chang
         proposal.verify(&done.public_key)?;
         return Ok(done);
     }
+    // Carried writer declarations are evidence, never authority; unscrubbed
+    // carriage refuses before any authority or merge work.
+    super::mini::carried(proposal)?;
     let public_key = grants::authorize(store, proposal, &cs)?;
     proposal.verify(&public_key)?;
-    let base = base_journal(store, e.base_tx)?;
+    let g = graph_id(store, &e.graph)?;
+    // `None` renders ROOT; a named graph renders and reads that graph only.
+    let named = (g != 0).then_some(e.graph.as_str());
+    let base = graph_base_journal(store, e.base_tx, &e.graph)?;
     let shapes = store
         .get_combined_shapes()?
         .ok_or_else(|| refuse("master shapes unavailable"))?;
     if base.slice_hash()? != e.base_slice_hash
         || base.shapes_hash != e.shapes_hash
         || digest(shapes.as_bytes()) != e.shapes_hash
-        || store.current_fact_count(0)? > MAX_ROWS
+        || store.current_fact_count(g)? > MAX_ROWS
     {
         return Err(refuse("base, current shapes or row budget mismatch"));
     }
@@ -151,13 +178,14 @@ fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<Chang
             .collect::<String>()
     };
     let b = parse_graph(&render(&base.statements()), "master base")?;
-    let ours = side_statements(store, &DiffSide::Main, None)?;
+    let ours = side_statements(store, &DiffSide::Main, named)?;
     let o = parse_graph(&render(&ours), "master current")?;
     let t = parse_graph(&render(&theirs), "master proposal")?;
     let now = crate::time::now_iso();
     // Client claimed time is not authority or the source of valid-time writes.
-    let plan = core::plan(
+    let plan = core::plan_in(
         store,
+        g,
         &core::Inputs {
             base: &b,
             ours: &o,
@@ -175,8 +203,9 @@ fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<Chang
     }
     let (result, observations) = store.observe_validator(|store| {
         store.with_write_shapes(Some(&shapes), |store| {
-            core::persist(
+            core::persist_in(
                 store,
+                g,
                 &plan,
                 &now,
                 Some(&e.signer),
@@ -188,21 +217,21 @@ fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<Chang
     if observations.is_empty()
         || observations
             .iter()
-            .any(|v| v.graph() != 0 || v.gate_error().is_some() || v.capture_error().is_some())
+            .any(|v| v.graph() != g || v.gate_error().is_some() || v.capture_error().is_some())
     {
         return Err(refuse(
             "actual post-state validator observation missing or failed",
         ));
     }
-    // Audit the actual full post-merge ROOT inside the same reserved writer,
+    // Audit the actual full post-merge graph inside the same reserved writer,
     // in addition to its unchanged incremental write guards.
-    if store.current_fact_count(0)? > MAX_ROWS {
+    if store.current_fact_count(g)? > MAX_ROWS {
         return Err(refuse("merged row budget exceeded"));
     }
-    let after = side_statements(store, &DiffSide::Main, None)?;
+    let after = side_statements(store, &DiffSide::Main, named)?;
     let feedback = crate::shacl::validate_shapes(&shapes, &render(&after))?;
     if !feedback.conforms || !feedback.results.is_empty() {
-        return Err(refuse("actual merged ROOT does not conform"));
+        return Err(refuse("actual merged graph does not conform"));
     }
     // Recheck at release time, never spend an expired/revoked grant based on
     // a pre-merge snapshot outside this transaction.
