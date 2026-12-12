@@ -19,21 +19,18 @@
 //! statement. Deleted values' origins are not traced (they name the cut).
 //! # arming: library — no HTTP route or credential enrollment is armed.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    BaseJournal, ClientOverlay, PreparedChangeSet, ProposalIdentity, SignedChangeSet, digest,
-    refuse,
-};
-use crate::schema::ROOT_GRAPH_IRI;
-use crate::share_scrub::{
-    ShareDestination, declarations_scrubbed, refuse_unscrubbed, scrub_declarations,
-};
-use crate::store::graph_owner::mini_fork::local::MiniQuipu;
-use crate::store::graph_owner::mini_fork::{base_digest, member_journal_with_budget};
-use crate::{Error, Result, Store};
+use super::{PreparedChangeSet, SignedChangeSet, digest, refuse};
+use crate::share_scrub::{ShareDestination, declarations_scrubbed, refuse_unscrubbed};
+use crate::{Error, Result};
+
+#[cfg(unix)]
+mod producer;
+#[cfg(unix)]
+pub use producer::{MiniProposal, fork_id, propose};
 
 /// The changeset header key carrying the scrubbed writer declarations.
 pub const CARRIED_HEADER: &str = "carried-declarations";
@@ -60,107 +57,6 @@ pub struct CarriedDeclarations {
     pub transactions: BTreeMap<String, CarriedWriter>,
     /// Declaration keys removed before carriage: always `["host", "session"]`.
     pub declarations_scrubbed: Vec<String>,
-}
-
-/// A prepared, unsigned proposal and the carriage it binds.
-#[derive(Debug, Clone)]
-pub struct MiniProposal {
-    /// Exact bytes to sign; the body includes the carriage header.
-    pub prepared: PreparedChangeSet,
-    /// The carriage as bound into the body.
-    pub carried: CarriedDeclarations,
-}
-
-/// The persistent overlay identity of a mini: its own store lineage.
-pub fn fork_id(mini: &MiniQuipu) -> String {
-    format!("urn:quipu:mini:{}", mini.entry().store_id)
-}
-
-fn graph_id(store: &Store, iri: &str) -> Result<i64> {
-    if iri == ROOT_GRAPH_IRI {
-        return Ok(0);
-    }
-    store
-        .committed_graph_id(iri)?
-        .ok_or_else(|| refuse("writable member is absent from the mini"))
-}
-
-/// Prepare the mini's current head of its one writable member as a proposal
-/// over `base`, the home member journal at the mini's cut.
-///
-/// # Errors
-/// Refuses a retired mini, more than one writable member, a base that is not
-/// this mini's fork base, or anything the overlay itself refuses.
-pub fn propose(
-    mini: &MiniQuipu,
-    base: BaseJournal,
-    identity: ProposalIdentity,
-) -> Result<MiniProposal> {
-    let entry = mini.entry();
-    if crate::store::graph_owner::mini_fork::retire::fenced(mini.store())?.is_some() {
-        return Err(refuse("the mini is retired"));
-    }
-    let [member] = entry.writable.as_slice() else {
-        return Err(refuse(
-            "a signed proposal covers exactly one writable member",
-        ));
-    };
-    let graph = if member == ROOT_GRAPH_IRI {
-        "ROOT"
-    } else {
-        member
-    };
-    if base.graph() != graph
-        || base.store_id() != entry.base.store_id
-        || base.log_epoch() != entry.base.log_epoch
-        || base.base_tx() != entry.base.local_tx
-        || base.shapes_hash != entry.shapes_hash
-        || base_digest(&[&base])? != entry.base_digest
-    {
-        return Err(refuse("the base journal is not this mini's fork base"));
-    }
-    let head = mini.store().latest_tx_id()?;
-    let current = member_journal_with_budget(mini.store(), head, member, entry.base_row_budget)?;
-    let mut overlay = ClientOverlay::open(base, fork_id(mini))?;
-    overlay.replace(current.rows().iter().map(|row| row.triple.clone()))?;
-    let carried = carriage(mini.store(), graph_id(mini.store(), member)?, &overlay)?;
-    let prepared = attach(overlay.prepare(identity)?, &carried)?;
-    Ok(MiniProposal { prepared, carried })
-}
-
-/// Carried writer declarations of every proposed insert, scrubbed outward.
-fn carriage(mini: &Store, g: i64, overlay: &ClientOverlay) -> Result<CarriedDeclarations> {
-    let mut written: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
-    for statement in &overlay.changeset()?.inserts {
-        let quad = statement.to_quad()?;
-        written
-            .entry((quad.subject.to_string(), quad.predicate.as_str().to_owned()))
-            .or_default()
-            .insert(quad.object.to_string());
-    }
-    let (_, carried) = crate::merge_carriage::carry_source(mini, g, &written)?;
-    let destination = ShareDestination::Outward;
-    let transactions = carried
-        .transactions
-        .into_iter()
-        .map(|(tx, c)| {
-            let declarations = c.declarations.map(|mut d| {
-                scrub_declarations(&destination, &mut d);
-                d
-            });
-            let writer = CarriedWriter {
-                actor: c.actor,
-                source: c.source,
-                declarations,
-                state: c.state,
-            };
-            (tx, writer)
-        })
-        .collect();
-    Ok(CarriedDeclarations {
-        transactions,
-        declarations_scrubbed: declarations_scrubbed(&destination),
-    })
 }
 
 /// Bind `carried` into the body as one header line before the digest line,

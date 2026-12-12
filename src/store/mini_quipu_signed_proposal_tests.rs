@@ -1,6 +1,6 @@
-//! aegis-2ndq.13 source slice: a mini whose home is not reachable through the
+//! A mini whose home is not reachable through the
 //! same-host owner path proposes its work as one signed changeset, and home
-//! admits it through the existing s24.4 admission. FAKE key and synthetic
+//! admits it through the existing admission. FAKE key and synthetic
 //! registry fixture only: no production key, grant, route or trust root.
 use super::*;
 use crate::client_changeset::master::{ClientWriteGrant, admit};
@@ -246,8 +246,8 @@ fn a_base_from_another_cut_or_lineage_refuses_before_preparing() {
     );
 }
 
-/// A mini whose one writable member is a NAMED home graph (aegis-2ndq.13 S3,
-/// D1 = A): home holds x=a in that graph at the cut; the mini changes x to c
+/// A mini whose one writable member is a named home graph.
+/// Home holds x=a in that graph at the cut. The mini changes x to c
 /// under a fully declared writer.
 fn named_pair(dir: &std::path::Path) -> (Pair, i64) {
     use crate::store::graph_owner::mini_fork::tests::LEG;

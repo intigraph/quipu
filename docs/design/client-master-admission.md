@@ -22,7 +22,7 @@ An owner's local `ClientWriteGrant` binds one registration, signer, public
 key, store, epoch, ONE graph (`ROOT` or an exact named graph IRI, matched by
 equality; the ROOT graph's IRI spelling refuses so ROOT has one name) and an
 explicit predicate set to a validity window. A grant for one graph never
-reaches another (aegis-2ndq.13, D1 = A).
+reaches another.
 Newer revisions revoke or replace grants. The admission reader requires a
 current governed registration holding that exact key at both issuance and
 admission. An unregistered key cannot receive a dormant grant that becomes
@@ -91,6 +91,9 @@ bounded end-to-end P3 acceptance remain open.
 
 ## A mini's work as a signed proposal
 
+Preparing a proposal from a local mini requires the Unix graph owner.
+Native receivers on all platforms validate carried declarations.
+
 `client_changeset::mini::propose` turns a mini-Quipu's current head of its one
 writable member into a prepared proposal for a home it cannot reach through
 the same-host owner path. The caller supplies the home member journal at the
@@ -111,6 +114,5 @@ A named-graph proposal is planned and written in that graph only: base and
 current rows, row starts, the write, the validator observation and the full
 post-merge SHACL check all use the one graph. While a deployment merge-risk
 policy is active, a named-graph merge refuses, because that gate measures
-ROOT only. Admission stays capped at 10,000 rows per graph, which the live
-Seeds project graph exceeds (see aegis-2ndq.6.1). No key, grant, route or
+ROOT only. Admission stays capped at 10,000 rows per graph. No key, grant, route or
 runtime is added.

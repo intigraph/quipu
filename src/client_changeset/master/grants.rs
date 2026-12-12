@@ -25,7 +25,7 @@ pub struct ClientWriteGrant {
     pub revoked: bool,
 }
 
-/// ROOT, or ONE exact named graph IRI (aegis-2ndq.13 D1 = A). Matching is by
+/// ROOT, or ONE exact named graph IRI. Matching is by
 /// equality, so no grant covers a prefix or pattern of graphs; the ROOT
 /// graph's IRI spelling refuses so ROOT has exactly one name.
 pub(super) fn exact_graph(graph: &str) -> bool {

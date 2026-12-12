@@ -1,5 +1,5 @@
 //! Default-deny, owner-enrolled admission into ROOT or ONE exact named graph
-//! a grant names (aegis-2ndq.13 D1 = A). No transport is armed.
+//! a grant names. No transport is armed.
 //!
 //! This writer accepts conflict-free merges only. Resolver-signed conflict
 //! decisions, multi-graph scopes and bounded temporal proposals refuse.
