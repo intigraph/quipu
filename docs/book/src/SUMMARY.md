@@ -63,6 +63,7 @@
   - [Central composed reads](reference/central-composed-reads.md)
 - [Atomic source acquisition](reference/acquisition.md)
 - [Explicit substring search](reference/substring-search.md)
+- [Ranked text matching](reference/text-match.md)
 - [Python Client](reference/python-client.md)
 - [Typed Query Builders](reference/query-builder.md)
 - [MCP Tools](reference/mcp-tools.md)

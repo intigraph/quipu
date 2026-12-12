@@ -62,6 +62,8 @@ fn query_temporal_inner(store: &Store, sparql: &str, ctx: &TemporalContext) -> R
 
     let started = crate::time::Stopwatch::start();
     root_scope::check(&parsed)?;
+    super::text_syntax::check(sparql)?;
+    super::text_validate::check(&parsed)?;
     // One read transaction: identical stars may share one scan (aegis-xdvg.6).
     let _stars = super::count_star::Cache::install();
     // One read snapshot: a graph's affordability count cannot change, so it
