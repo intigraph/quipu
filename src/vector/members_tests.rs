@@ -73,6 +73,56 @@ fn member_scan_cost_follows_scope_size_not_store_size() {
 }
 
 #[test]
+fn tiny_member_scans_do_not_count_the_entire_vector_index() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let (store, all) = store(2000);
+    let members: HashSet<_> = all.iter().take(3).copied().collect();
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counter = steps.clone();
+    store
+        .conn
+        .progress_handler(
+            100,
+            Some(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+                false
+            }),
+        )
+        .unwrap();
+    let result = store
+        .vector_search_among(&vector(2), 10, None, &members, &mut |_| Ok(true))
+        .unwrap();
+    let callbacks = steps.swap(0, Ordering::Relaxed);
+    let count: i64 = store
+        .conn
+        .query_row(
+            "SELECT COUNT(*) FROM vectors WHERE valid_to IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let full_count = steps.load(Ordering::Relaxed);
+    store
+        .conn
+        .progress_handler(0, None::<fn() -> bool>)
+        .unwrap();
+    assert_eq!(result.len(), 3);
+    assert_eq!(count, 2000);
+    assert!(
+        full_count > callbacks * 2,
+        "positive control must walk the current index"
+    );
+    println!("tiny-member 100-step callbacks={callbacks}");
+    assert!(
+        callbacks < 20,
+        "counted the entire vector index: {callbacks}"
+    );
+}
+
+#[test]
 fn member_scan_still_applies_keep_and_falls_back_for_a_large_scope() {
     let (store, all) = store(40);
     let members: HashSet<i64> = all.iter().copied().collect();
@@ -89,6 +139,56 @@ fn member_scan_still_applies_keep_and_falls_back_for_a_large_scope() {
     assert_eq!(ids(&got), ids(&want));
     assert!(got.iter().all(|m| odd(m.entity_id)));
     assert_eq!(rows, 40, "a whole-store scope is one sequential scan");
+}
+
+#[test]
+fn unembedded_members_do_not_force_a_whole_store_scan() {
+    let (store, all) = store(2000);
+    let mut members: HashSet<i64> = all.iter().take(3).copied().collect();
+    for n in 0..3000 {
+        members.insert(store.intern(&format!("urn:unembedded:{n}")).unwrap());
+    }
+    let query = vector(2);
+    let before = store
+        .vector_search_where(&query, 10, None, &mut |id| Ok(members.contains(&id)))
+        .unwrap();
+    let (after, cost) = scored(|| {
+        store
+            .vector_search_among(&query, 10, None, &members, &mut |_| Ok(true))
+            .unwrap()
+    });
+    assert_eq!(ids(&after), ids(&before));
+    assert_eq!(
+        cost, 3,
+        "unembedded subjects must not inflate vector scan cost"
+    );
+}
+
+#[test]
+fn compact_sparse_members_preserve_full_scan_ties() {
+    let mut store = Store::open_in_memory().unwrap();
+    let all: Vec<_> = (0..40)
+        .map(|n| store.intern(&format!("urn:tie:{n}")).unwrap())
+        .collect();
+    let query = vector(2);
+    for id in all.iter().rev() {
+        store
+            .embed_entity(*id, "tied", &query, "2026-01-01")
+            .unwrap();
+    }
+    let mut members: HashSet<_> = all.iter().take(3).copied().collect();
+    for n in 0..100 {
+        members.insert(store.intern(&format!("urn:unembedded:{n}")).unwrap());
+    }
+    store.ensure_compact_vectors().unwrap();
+    store.search_config_mut().compact_vectors = true;
+    let before = store
+        .vector_search_where(&query, 10, None, &mut |id| Ok(members.contains(&id)))
+        .unwrap();
+    let after = store
+        .vector_search_among(&query, 10, None, &members, &mut |_| Ok(true))
+        .unwrap();
+    assert_eq!(ids(&after), ids(&before));
 }
 
 #[test]

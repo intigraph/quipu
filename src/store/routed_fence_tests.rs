@@ -74,9 +74,42 @@ fn inventory_classifies_every_graph_bearing_column() {
             ("graph_events", "graph", FenceClass::WritesOnly),
             ("graphs", "g", FenceClass::All),
             ("pendant_repo_graphs", "graph", FenceClass::All),
+            ("search_graph_members", "g", FenceClass::Derived),
             ("snapshot_uploads", "graph", FenceClass::WritesOnly),
             ("writer_graph_instances", "g", FenceClass::All),
         ]
+    );
+}
+
+#[test]
+fn search_members_rebuild_preserves_the_fence_and_retained_members() {
+    let (_dir, _path, mut store) = legacy();
+    store.graph_create(ROUTED).unwrap();
+    store.graph_create(OTHER).unwrap();
+    knot(&mut store, ROUTED, "retained").unwrap();
+    knot(&mut store, OTHER, "other").unwrap();
+    store.fence_routed_graph(ROUTED, 7, 4).unwrap();
+    let before = count(&store, "SELECT count(*) FROM search_graph_members");
+    assert_eq!(before, 2);
+    crate::search_graph_scope::suspend_members(&store.conn).unwrap();
+    crate::search_graph_scope::initialize_members(&store.conn).unwrap();
+    store.verify_routed_fence().unwrap();
+    assert_eq!(
+        count(&store, "SELECT count(*) FROM search_graph_members"),
+        before
+    );
+    assert_fenced(
+        knot(&mut store, ROUTED, "blocked"),
+        "membership rebuild bypass",
+    );
+    assert_eq!(
+        count(&store, "SELECT count(*) FROM search_graph_members"),
+        before
+    );
+    knot(&mut store, OTHER, "new-other").unwrap();
+    assert_eq!(
+        count(&store, "SELECT count(*) FROM search_graph_members"),
+        before + 1
     );
 }
 

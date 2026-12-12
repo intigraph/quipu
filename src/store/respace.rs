@@ -399,11 +399,11 @@ fn respace_in_place(db: &Path, to_space: i64, rewrite_ids: bool) -> Result<Respa
     }
     let from_lo = from_space * SPACE_SIZE;
     let to_lo = to_space * SPACE_SIZE;
-
     let classified = classify_live_schema(&conn)?;
     assert_source_ids_are_in_space(&conn, from_space)?;
 
     let tx = conn.transaction()?;
+    crate::search_graph_scope::suspend_members(&tx)?;
     // `graphs.parent_branch` REFERENCES `graphs(g)`, so rewriting the registry
     // breaks the reference for the length of the statement. Deferring moves the
     // check to COMMIT, which both permits the rewrite and turns the constraint
@@ -500,8 +500,8 @@ fn respace_in_place(db: &Path, to_space: i64, rewrite_ids: bool) -> Result<Respa
         )?;
     }
     crate::store::Store::migrate_fluent_persistence(&tx)?;
+    crate::search_graph_scope::initialize_members(&tx)?;
     tx.commit()?;
-
     let report = RespaceReport {
         from_space,
         to_space,
