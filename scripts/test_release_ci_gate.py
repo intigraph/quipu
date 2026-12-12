@@ -385,8 +385,11 @@ for step in verify["steps"]:
     if step in (main_verify[0], pending):
         continue
     assert step.get("if") in (None, "always()"), step
-# The release PR stays guarded before merge.
-check_wf = yaml.safe_load(Path(".github/workflows/changelog-check.yml").read_text())
+# The release PR stays guarded before merge. This file is not a fixture subject, so
+# read it from this script's own checkout: the controls harness runs the gate in
+# temporary trees that carry only the workflows it mutates.
+check_wf = yaml.safe_load(
+    (Path(__file__).resolve().parents[1] / ".github/workflows/changelog-check.yml").read_text())
 pr_steps = check_wf["jobs"]["verify"]["steps"]
 assert any("./scripts/verify-changelog.sh --main" in (s.get("run") or "") and
            s.get("if") == "steps.scope.outputs.in_scope == 'true'" for s in pr_steps), pr_steps
