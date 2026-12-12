@@ -472,10 +472,21 @@ fn qualified_history_reads_a_narrow_window_of_a_large_subject_by_transaction() {
 
 #[test]
 fn qualified_history_windows_return_the_same_rows_on_either_path() {
-    let (store, _, _) = many_rows(40);
+    let (mut store, entity, graph) = many_rows(38);
+    // The transaction scan crosses a ROOT assertion for the same subject.
+    write(&mut store, None, Value::Int(99), Op::Assert);
+    write(&mut store, Some(graph), Value::Int(38), Op::Assert);
+    write(&mut store, Some(graph), Value::Int(39), Op::Assert);
     let request = input(&store);
     let whole = read_json(&store, &request).unwrap();
     assert_eq!(whole["count"], 40);
+    let receipt = &whole["source_receipt"];
+    let start = receipt["since_tx_exclusive"].as_i64().unwrap();
+    let end = receipt["until_tx_inclusive"].as_i64().unwrap();
+    assert_eq!(
+        range_sql(&store, entity, graph, start, end, PLAN_PROBE).unwrap(),
+        RANGE_BY_SUBJECT
+    );
     let all: Vec<_> = whole["history"].as_array().unwrap().clone();
     let txs: Vec<i64> = all
         .iter()
@@ -484,6 +495,11 @@ fn qualified_history_windows_return_the_same_rows_on_either_path() {
     let mut paged = Vec::new();
     let mut since = txs[0] - 1;
     for until in txs.chunks(3).map(|c| *c.last().unwrap()) {
+        assert_eq!(
+            range_sql(&store, entity, graph, since, until, PLAN_PROBE).unwrap(),
+            RANGE_BY_TX,
+            "window ({since}, {until}]"
+        );
         let mut bounded = request.clone();
         bounded["expected_generation"] = whole["source_receipt"]["generation"].clone();
         bounded["since_tx"] = json!(since);
