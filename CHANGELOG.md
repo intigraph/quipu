@@ -7,6 +7,17 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.23] - 2026-12-12
+
+### Fixed
+
+- *(store)* Page sealed graph preparation journals (#1610)([6f9b966](https://github.com/scbrown/quipu/commit/6f9b9665332fcbf91ab4d26448391c2bcda4eb29))
+- *(search)* Verify indexed candidates against graph facts (#1607)([1aee775](https://github.com/scbrown/quipu/commit/1aee7752298bf3298e14d5c90cb990ce780f70f5))
+
+### Testing
+
+- *(projections)* Pin the project summary read-cost envelope (#1612)([56178c8](https://github.com/scbrown/quipu/commit/56178c8427f76d017011b9b46592cfc17d4ec264))
+
 ## [0.19.22] - 2026-12-11
 
 ### Added
