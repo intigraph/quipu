@@ -26,6 +26,7 @@ mod order;
 mod order_pushdown;
 #[cfg(test)]
 mod order_pushdown_tests;
+mod path_budget;
 pub mod pattern;
 pub mod pattern_util;
 #[cfg(test)]
@@ -265,6 +266,8 @@ pub struct TemporalContext {
     /// via a `SQLite` progress handler, inside long-running `sqlite3_step`
     /// calls.
     pub deadline: Option<crate::time::Deadline>,
+    /// Shared work counter for paths in the current GRAPH-variable candidate.
+    pub path_steps: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     /// Abort evaluation when an intermediate binding set exceeds this many
     /// rows (None = derive from the store's `max_join_rows`; 0 there
     /// disables). A join explosion is stopped the moment it is recognizable

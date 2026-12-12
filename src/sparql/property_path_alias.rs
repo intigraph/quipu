@@ -68,7 +68,7 @@ pub(super) fn eval_single_edge_composed(
     }
     add_temporal_conditions(&mut conds, &mut params, ctx);
     let mut out = Vec::new();
-    for (s, o) in query_pairs(store, &conds, &params)? {
+    for (s, o) in query_pairs(store, &conds, &params, ctx)? {
         push_unique(&mut out, (store.canonical_id(s)?, store.canonical_id(o)?));
     }
     Ok(out)
