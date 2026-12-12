@@ -36,11 +36,12 @@ expression = " ".join(line.strip() for line in match.group(1).splitlines()) if m
 expression = expression.removeprefix("${{").removesuffix("}}").strip()
 
 
-def evaluate(head_repo, head_ref, repository="intigraph/quipu"):
+def evaluate(head_repo, head_ref, title="fix: ordinary change", repository="intigraph/quipu"):
     values = {
         "github.event.pull_request.head.repo.full_name": repr(head_repo),
         "github.event.pull_request.head.ref": repr(head_ref),
         "github.repository": repr(repository),
+        "github.event.pull_request.title": repr(title),
     }
     text = expression
     for key, value in values.items():
@@ -56,6 +57,9 @@ def evaluate(head_repo, head_ref, repository="intigraph/quipu"):
 cases = [
     ("same-repo release-plz PR", ("intigraph/quipu", "release-plz-2026-11-11T07-00-00Z"), "true"),
     ("same-repo ordinary PR touching CHANGELOG.md", ("intigraph/quipu", "ian/some-fix"), "false"),
+    ("same-repo repair release", ("intigraph/quipu", "repair/release", "chore: release v1.1.0"), "true"),
+    ("fork repair release", ("someone/quipu", "repair/release", "chore: release v1.1.0"), "false"),
+    ("ordinary release-like title", ("intigraph/quipu", "repair/release", "fix: release v1.1.0"), "false"),
     ("fork PR named release-plz-*", ("someone/quipu", "release-plz-evil"), "false"),
 ]
 for name, args, want in cases:
@@ -153,9 +157,9 @@ else:
         manifest = repo / "Cargo.toml"
         manifest.write_text(manifest.read_text().replace('version="1.0.0"', 'version="1.1.0"'))
 
-        def job_outcome(head_repo, head_ref):
+        def job_outcome(head_repo, head_ref, title="fix: ordinary change"):
             """Run the job as Actions would: Scope, then the gated verifier step."""
-            if evaluate(head_repo, head_ref) != "true":
+            if evaluate(head_repo, head_ref, title) != "true":
                 return 1, "Ordinary PRs must not edit CHANGELOG.md"
             done = subprocess.run(["./scripts/verify-changelog.sh", "--main"], cwd=repo, capture_output=True, text=True)
             return done.returncode, done.stdout + done.stderr
@@ -163,6 +167,9 @@ else:
         rc, out = job_outcome("intigraph/quipu", "release-plz-2026-11-11")
         check("release-plz PR missing a packaged commit still FAILS", rc == 1 and "is missing commits" in out,
               f"rc={rc}: {out[-300:]}")
+        rc, out = job_outcome("intigraph/quipu", "repair/release", "chore: release v1.1.0")
+        check("repair release missing a packaged commit still FAILS",
+              rc == 1 and "is missing commits" in out, f"rc={rc}: {out[-300:]}")
         rc, out = job_outcome("intigraph/quipu", "ian/ordinary-change")
         check("ordinary PR with the same CHANGELOG is refused",
               rc == 1 and "must not edit CHANGELOG.md" in out, f"rc={rc}: {out}")

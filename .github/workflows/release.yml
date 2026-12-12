@@ -177,6 +177,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
+  # Runs on every push for the self-tests and the untagged-release report; the
+  # staleness steps run only for the release commit (tag time).
   # Keep the push-side guard as well as the PR guard. A credential change is
   # accepted only after checks report on the final release PR head; an old
   # approval or an earlier head's green checks are not that proof.
@@ -216,13 +218,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/report_untagged_release.py
 
+      # Changelog staleness is checked at tag time only. An ordinary merge
+      # leaves the pending section stale BY DESIGN (git-cliff regenerates it in
+      # the release PR), so checking it on every main push could only paint main
+      # red and hold CD on a defect no ordinary merge can repair (9 red mains).
+      # The guards that can still act stay strict: changelog-check.yml on the
+      # release-plz/* and repair PRs, and the cut step above, which refuses to tag.
       - name: Verify package version on main
+        if: needs.release-plz.outputs.version_state == 'release'
         run: ./scripts/verify-changelog.sh --main
 
       # The pending release PR is the artifact that actually gets merged, and it is
       # generated daily. Check its own release boundary without rewriting it
       # when unrelated code merges.
       - name: Verify the pending release PR, if there is one
+        if: needs.release-plz.outputs.version_state == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
