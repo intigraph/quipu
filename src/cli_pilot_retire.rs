@@ -4,6 +4,9 @@
 //! placement: witness reserve, journal Retiring, witness retire, journal
 //! Retired. No activation. Dry run (the default) reports the planned request
 //! and writes nothing. The retirement is unsigned; the report says so.
+//! `--root-principal` and `--operator` are checked against the
+//! infrastructure-identity scoped registry when one is enabled, before any
+//! catalog, witness or database is read.
 use super::{Flags, Out, identity, parse, receipt};
 use quipu::graph_catalog::Catalog;
 use serde_json::json;
@@ -25,6 +28,7 @@ pub(super) fn retire(rest: &[String]) -> Out {
             "--catalog",
             "--next-catalog",
             "--witness-config",
+            "--identity-registry",
         ],
         &["--execute"],
     )?;
@@ -33,11 +37,20 @@ pub(super) fn retire(rest: &[String]) -> Out {
     };
     let (journal, legacy) = (absolute("--journal")?, absolute("--legacy-db")?);
     let owner = absolute("--owner-file")?;
+    let (config, configured) =
+        super::enroll::load_witness(Path::new(flags.get("--witness-config")?))?;
+    let registry = super::principal::registry_path(configured, flags.opt("--identity-registry"))?;
+    let verification = super::principal::verify(
+        registry.as_deref(),
+        &[
+            ("--root-principal", flags.get("--root-principal")?),
+            ("--operator", flags.get("--operator")?),
+        ],
+    )?;
     let (current, next) = (
         catalog(&flags, "--catalog")?,
         catalog(&flags, "--next-catalog")?,
     );
-    let config = super::enroll::load_config(Path::new(flags.get("--witness-config")?))?;
     let execute = flags.on("--execute");
     let request = quipu::store::PilotRetire {
         journal: &journal,
@@ -57,6 +70,6 @@ pub(super) fn retire(rest: &[String]) -> Out {
         execute,
         before,
         after,
-        json!({"retirement": report}),
+        json!({"retirement": report, "principal_verification": verification}),
     ))
 }

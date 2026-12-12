@@ -27,6 +27,8 @@ use std::path::Path;
 
 #[path = "cli_pilot_enroll.rs"]
 mod enroll;
+#[path = "cli_pilot_principal.rs"]
+mod principal;
 #[path = "cli_pilot_read_policy.rs"]
 mod read_policy;
 #[path = "cli_pilot_slice.rs"]
@@ -99,9 +101,9 @@ usage: quipu pilot <verb> [--execute]   (dry run unless --execute)
   pilot set-cutover-status (same file/config flags as set-cutover, read-only)
   pilot set-admit --db LEGACY --owner-file OWNER --graph-set PLAN --graph MEMBER --members FILE --journal J --legacy-inventory FILE --owner-inventory FILE --legacy-witness-config FILE --owner-witness-config FILE [--execute]
   pilot read-policy --file POLICY --owner IRI --grant-file INPUT --source PROVENANCE [--execute]
-  pilot enroll --db DB --journal J --unit full-store --principal P --witness-config F [--execute]
+  pilot enroll --db DB --journal J --unit full-store --principal P --witness-config F [--identity-registry R] [--execute]
   pilot reverse --db LEGACY --owner-file OWNER --graph IRI --revision R --generation G --catalog CAT_R --next-catalog CAT_R1 [--journal J] [--execute]
-  pilot retire --journal J --legacy-db LEGACY --root-principal P --operator O --owner-file OWNER --catalog CAT_R --next-catalog CAT_R1 --witness-config F [--execute]";
+  pilot retire --journal J --legacy-db LEGACY --root-principal P --operator O --owner-file OWNER --catalog CAT_R --next-catalog CAT_R1 --witness-config F [--identity-registry R] [--execute]";
 
 /// Parse `rest` against an exact allow-list. Values never echo into errors.
 pub(super) struct Flags {
