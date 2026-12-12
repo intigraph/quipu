@@ -417,3 +417,42 @@ fn pr725_code_entities_routes_exactly_its_debt_shapes() {
     assert_eq!(reject.len(), 8, "{reject:?}");
     assert!(reject.is_disjoint(&expected));
 }
+
+#[test]
+fn loaded_sets_keep_their_own_prefix_bindings_in_both_policies() {
+    let mut store = crate::Store::open_in_memory().unwrap();
+    let first = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix q: <https://example.org/first/> .
+@prefix policy: <http://quipu.dev/ontology/> .
+q:Capture a sh:NodeShape ; sh:targetClass q:Directive ;
+    sh:property [ sh:path q:text ; sh:minCount 1 ] .
+q:Advisory a sh:NodeShape ; policy:onViolation "emit" ; sh:targetClass q:Directive ;
+    sh:property [ sh:path q:note ; sh:minCount 1 ] .
+"#;
+    let second = r#"
+PREFIX q: <https://example.org/second/>
+PREFIX sh: <http://www.w3.org/ns/shacl#>
+q:Other a sh:NodeShape ; sh:targetClass q:Directive ;
+    sh:property [ sh:path q:name ; sh:maxCount 1 ] .
+"#;
+    for (name, ttl) in [("a", first), ("b", second)] {
+        store
+            .load_shapes(name, ttl, "2026-12-12T00:00:00Z")
+            .unwrap();
+    }
+    let split = split_shapes_by_policy(&store.get_combined_shapes().unwrap().unwrap());
+    assert!(split.has_emit);
+    for (doc, field) in [(&split.reject, "text"), (&split.emit, "note")] {
+        let validate = |data| super::validate_shapes(doc, data).unwrap().conforms;
+        assert!(!validate(
+            "<urn:a> a <https://example.org/first/Directive> ."
+        ));
+        assert!(validate(
+            "<urn:b> a <https://example.org/second/Directive> ."
+        ));
+        assert!(validate(&format!(
+            "<urn:c> a <https://example.org/first/Directive> ; <https://example.org/first/{field}> 1 ."
+        )));
+    }
+}
