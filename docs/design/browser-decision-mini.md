@@ -65,27 +65,48 @@ receipt and operation-id idempotency apply as for any mini.
 
 ## Browser-specific gaps
 
-### G1 Key custody (decision needed)
+### G1 Key custody (ruled: A)
 
-A changeset is signed today with an Ed25519 key the caller holds. A browser
-has two places to hold one:
+Sattler ruled A (recorded on aegis-x6g2 and #1618): a passkey (WebAuthn)
+per decision, through the verifier aegis-kzt0ql.9.2 already planned and
+built. No second WebAuthn verifier is written for this.
 
-- **A (REC): passkey (WebAuthn) per decision.** Quipu already verifies
-  WebAuthn assertions for verdicts (`verdict_schemes::webauthn`: pinned
-  credential key, RP ID and origin, user presence and user verification,
-  signature counter). The challenge would be derived from the changeset's
-  canonical signing message, so one user-verified tap signs one decision.
-  It works offline: the platform authenticator needs no network. It needs a
-  WebAuthn signature scheme on changeset admission, beside Ed25519. That is
-  a change to the authority model, so it needs dearing or sattler.
-- **B: a non-extractable WebCrypto Ed25519 key in browser storage**,
-  registered once through owner enrollment. Admission is unchanged, but the
-  key lives with the browser profile and a tap proves no user presence.
-- Not acceptable: a server-held key, or reusing a crew bearer. Either would
-  make the decision the server's, not the decider's.
+- **Verifier reused.** `src/verdict_schemes` (aegis-kzt0ql.9.2, quipu#343)
+  verifies a WebAuthn assertion over `authenticatorData ||
+  SHA256(clientDataJSON)`. Quipu derives the challenge from the signed
+  message and never takes it from the caller. It checks the origin, the RP
+  ID hash, user presence and user verification, and a non-regressing
+  counter. A registration declares its scheme, and a signature verifies only
+  against a registration that declares the scheme it names. The schemes are
+  off by default (`[quipu.governance] hardware_verdict_schemes`).
+- **Prerequisite S1 (aegis-kzt0ql.9.1, quipu#344, implemented).** Signatures
+  verify against the registry as of the instant the store recorded them, so
+  a lost or rotated phone does not invalidate decisions already admitted.
+- **Prerequisite S3 (aegis-kzt0ql.9.4, `src/governance/trust_root.rs`,
+  implemented).** Only an enrolled human-tier key may amend a human-tier
+  `VerifierRegistration`, so an agent cannot register its own key as the
+  decider's passkey. The first key is enrolled by the decider at the console
+  (`quipu trust-root bootstrap`, runbook `trust-root-ceremony.md`); a second
+  device is an amendment signed by the first. At 2026-12-12T01:5xZ the served
+  store's default scope showed no `aegis:TrustRootBootstrap` record and no
+  `trustTier "human"` registration, so the ceremony appears not to have run.
+  That is a decider ceremony, not crew work.
+- **What x6g2 adds.** Admission accepts the WebAuthn scheme for a changeset,
+  beside Ed25519. The WebAuthn challenge is derived from the changeset's
+  canonical signing message (which binds `body_sha256`), and the passkey
+  must be a human-tier registration. The same verification point S3 names
+  for hardware schemes is reused. Turning it on stays the operator decision
+  that `hardware_verdict_schemes` already is.
+- **Offline.** The platform authenticator needs no network: one
+  user-verified tap signs one decision while offline, and the exact signed
+  bytes wait in storage (G2).
+- **Rejected:** B, a WebCrypto key in browser storage (no proof of presence,
+  and the key lives with the browser profile). Also rejected: a server-held
+  key or a reused crew bearer, either of which would make the decision the
+  server's.
 
-Either way the key is registered in the existing signing registry and the
-grant is issued by the home owner; no new trust root. Real issuance stays
+No new trust root and no key minting: the decider enrols their own passkey
+through S3, and the grant is issued by the home owner. Real issuance stays
 behind the s24.4 trust-anchor gate (aegis-u5fv).
 
 ### G2 Offline storage
@@ -95,8 +116,8 @@ behind the s24.4 trust-anchor gate (aegis-u5fv).
 - The decision graph snapshot, its base journal and the pending proposals
   persist in IndexedDB (or OPFS). Proposals are stored as their exact signed
   wire bytes, so a reload never re-signs or changes an operation.
-- Private key material is never written to that storage (G1-A keeps it in
-  the authenticator; G1-B keeps it non-extractable).
+- Private key material is never written to that storage: the passkey stays
+  in the platform authenticator (G1).
 - Size is small by construction: one decider's open Asks (dozens of rows).
 - Clearing site data loses unsent decisions; the UI must show the pending
   count and warn before that is possible.
@@ -113,7 +134,7 @@ behind the s24.4 trust-anchor gate (aegis-u5fv).
 
 Re-deciding uses the existing `rebase`: catch up to the current graph,
 prepare a new operation with a fresh id and nonce, and sign again (a new
-tap under G1-A). There is no silent last-writer-wins, and no signed conflict
+passkey tap, G1). There is no silent last-writer-wins, and no signed conflict
 resolution: resolver-signed decisions are still unsupported in admission.
 
 ### G4 Transport
@@ -135,17 +156,18 @@ signature, and read a receipt.
 ## Order
 
 1. Phase 1 (i5c7) accepted.
-2. quipu#1617 (2ndq.13) landed; decision on G1.
+2. quipu#1617 (2ndq.13) landed. The decider's passkey enrolled through the
+   S3 ceremony (G1); `hardware_verdict_schemes` turned on by the operator.
 3. Home projection of one decider's open Asks into the decision graph, and a
    grant for it (owner-issued, after u5fv).
-4. wasm bindings (G5) and offline storage (G2), with fixture tests using FAKE
-   keys.
+4. WebAuthn scheme on changeset admission (G1, reusing kzt0ql.9.2), wasm
+   bindings (G5) and offline storage (G2), with fixture tests using FAKE keys
+   and the spec's test vectors.
 5. Admitted transport (G4), then the board writer reading admitted choices.
 6. Acceptance: Stiwi decides one real Ask with the network off, reconnects,
    and sees the choice recorded on the seed, with a receipt.
 
 ## Open decisions
 
-- G1: passkey per decision (REC) or a stored browser key.
 - Projection owner: brief.svc or a chaski reaction writes the decision graph.
 - Whether "Later" is a recorded choice or a local-only defer.
