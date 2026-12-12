@@ -142,6 +142,33 @@ fn member_scan_still_applies_keep_and_falls_back_for_a_large_scope() {
 }
 
 #[test]
+fn owner_planning_uses_the_current_index_even_without_statistics() {
+    let (store, _) = store(40);
+    let sql = store.current_owner_sql().unwrap();
+    let plan: String = store
+        .conn
+        .query_row(&format!("EXPLAIN QUERY PLAN {sql}"), [], |row| row.get(3))
+        .unwrap();
+    assert!(plan.contains("idx_vectors_current"), "{plan}");
+
+    // A legacy database opened without migrations still has a usable plan.
+    store
+        .conn
+        .execute_batch("DROP INDEX idx_vectors_current")
+        .unwrap();
+    let mut stmt = store
+        .conn
+        .prepare(store.current_owner_sql().unwrap())
+        .unwrap();
+    let owners = stmt
+        .query_map([], |row| row.get::<_, i64>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<HashSet<_>>>()
+        .unwrap();
+    assert_eq!(owners.len(), 40);
+}
+
+#[test]
 fn unembedded_members_do_not_force_a_whole_store_scan() {
     let (store, all) = store(2000);
     let mut members: HashSet<i64> = all.iter().take(3).copied().collect();
