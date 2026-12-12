@@ -56,9 +56,16 @@ fn early_hits_do_not_read_every_root_subject() {
         }
     });
     assert!(!membership.materialized());
-    // Positive control: the previous preparation materialized the whole graph.
+    // Positive control: a legacy reader materializes through the fact index.
+    s.conn
+        .execute_batch("SAVEPOINT legacy; DROP TRIGGER search_members_insert")
+        .unwrap();
     let mut eager = std::collections::HashSet::new();
     let control = steps(&s, || eager = scope.entities(&s, None).unwrap());
+    s.conn
+        .execute_batch("ROLLBACK TO legacy; RELEASE legacy")
+        .unwrap();
+    assert_eq!(eager, scope.entities(&s, None).unwrap());
     assert!(eager.len() as i64 >= SUBJECTS);
     println!("100-step callbacks: lazy={lazy}, materialized={control}");
     assert!(control > 1000, "positive control must read every subject");

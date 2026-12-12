@@ -67,6 +67,7 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Offline set preparation pins this physical candidate file and epoch.
     // A reconstruction cannot inherit its recovery or admission evidence.
     ("graph_set_prepare", Disposition::Excluded),
+    ("graph_set_prepare_chunks", Disposition::Excluded),
     ("dependency_pins", Disposition::Excluded),
     // Slice B: subclass-axiom pins are dependency pins for sh:class; the audit
     // rows are this participant's own post-commit judgement records.
@@ -166,6 +167,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Mutation epochs and physical rowid high-water marks invalidate this
     // database's derived vector cache, never portable content or authority.
     ("vector_cache_state", Disposition::Excluded),
+    // Local graph membership is rebuilt from facts on the next writer open.
+    ("search_graph_members", Disposition::Excluded),
     // Coverage of THIS store's pruned embedding history. Reconstruction
     // regenerates vectors, so it must not inherit a foreign pruning boundary.
     ("vector_retention_state", Disposition::Excluded),

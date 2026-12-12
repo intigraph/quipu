@@ -46,6 +46,7 @@ fn tables_created_under(src: &std::path::Path) -> std::collections::BTreeSet<Str
                     .or_else(|| rest.strip_prefix("if not exists"))
                     .unwrap_or(rest)
                     .trim_start();
+                let rest = rest.strip_prefix("main.").unwrap_or(rest);
                 let table: String = rest
                     .chars()
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
@@ -227,6 +228,30 @@ fn changeset_authority_and_master_receipts_are_never_carried() {
 }
 
 #[test]
+fn source_inventory_understands_main_qualified_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("schema.rs"),
+        "CREATE TABLE IF NOT EXISTS main.local_projection (id INTEGER);",
+    )
+    .unwrap();
+    assert_eq!(
+        tables_created_under(dir.path()),
+        std::collections::BTreeSet::from(["local_projection".to_owned()])
+    );
+}
+
+#[test]
+fn graph_membership_is_local_derived_state() {
+    assert_eq!(
+        disposition("search_graph_members"),
+        Some(Disposition::Excluded)
+    );
+    assert!(!carried().contains(&"search_graph_members"));
+    assert!(crate::pack_full::excluded().contains(&"search_graph_members"));
+}
+
+#[test]
 fn standalone_mini_identity_and_write_scope_are_never_carried() {
     for table in ["mini_quipu_unbound", "mini_quipu_proposal_graphs"] {
         assert_eq!(disposition(table), Some(Disposition::Excluded), "{table}");
@@ -351,4 +376,9 @@ fn graph_set_preparation_recovery_is_never_carried() {
         Some(Disposition::Excluded)
     );
     assert!(!carried().contains(&"graph_set_prepare"));
+    assert_eq!(
+        disposition("graph_set_prepare_chunks"),
+        Some(Disposition::Excluded)
+    );
+    assert!(!carried().contains(&"graph_set_prepare_chunks"));
 }

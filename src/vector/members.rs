@@ -8,12 +8,13 @@
 //!
 //! The ranking is unchanged: survivors are put back in table (`rowid`) order,
 //! which is the order the full scan visits them, before the same stable
-//! score sort and the same `keep` walk.
+//! score sort and the same `keep` walk. With the compact mirror active,
+//! equal scores instead retain its entity-id tie order.
 use std::collections::HashSet;
 
 use rusqlite::params;
 
-use super::{KnowledgeVectorStore, VectorMatch, scoring, squared_norm};
+use super::{VectorMatch, scoring, squared_norm};
 use crate::{Error, Result, Store};
 
 /// Probe members one by one only while they are at most 1/`PROBE_DIVISOR` of
@@ -46,13 +47,51 @@ impl Store {
         let mut both = |id: i64| -> Result<bool> { Ok(members.contains(&id) && keep(id)?) };
         // As-of scans keep the full-scan path: its multi-index visiting order
         // is the tie-break the ranking oracle depends on.
-        if valid_at.is_some()
-            || members.len().saturating_mul(PROBE_DIVISOR) > self.vector_count()?
-        {
+        if valid_at.is_some() {
             return self.scan_vectors(query, limit, valid_at, Some(&mut both));
         }
         self.ensure_vector_history_at(None)?;
         crate::time::check_request_deadline()?;
+        // Only establish whether enough vectors exist to justify probes.
+        // Counting the entire index makes even a one-member plane pay for
+        // every current vector before its bounded scan can start.
+        let needed = i64::try_from(members.len().saturating_mul(PROBE_DIVISOR)).unwrap_or(i64::MAX);
+        let total: i64 = self.conn.query_row(
+            "SELECT count(*) FROM (SELECT 1 FROM vectors WHERE valid_to IS NULL LIMIT ?1)",
+            [needed],
+            |r| r.get(0),
+        )?;
+        let total = usize::try_from(total).unwrap_or(0);
+        // A graph can contain many subjects without embeddings. Only its
+        // current vector owners determine whether probing beats a full scan.
+        // Read identities (no blobs) only when the member count is too large
+        // to decide directly; small planes retain their bounded seeks.
+        let embedded;
+        let members = if members.len().saturating_mul(PROBE_DIVISOR) > total {
+            let mut stmt = self
+                .conn
+                .prepare_cached("SELECT entity_id FROM vectors WHERE valid_to IS NULL")?;
+            let mut rows = stmt.query([])?;
+            let mut found = HashSet::new();
+            let mut seen = 0usize;
+            while let Some(row) = rows.next()? {
+                if seen.is_multiple_of(1024) {
+                    crate::time::check_request_deadline()?;
+                }
+                seen += 1;
+                let entity = row.get::<_, i64>(0)?;
+                if members.contains(&entity) {
+                    found.insert(entity);
+                }
+            }
+            embedded = found;
+            if embedded.len().saturating_mul(PROBE_DIVISOR) > total {
+                return self.scan_vectors(query, limit, valid_at, Some(&mut both));
+            }
+            &embedded
+        } else {
+            members
+        };
         let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
         let mut stmt = self.conn.prepare_cached(
             "SELECT rowid, embedding FROM vectors WHERE entity_id = ?1 AND valid_to IS NULL",
@@ -92,7 +131,15 @@ impl Store {
         drop(scan_trace);
         let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
         scored.sort_unstable_by_key(|(rowid, _, _)| *rowid);
-        scored.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+        if self.compact_vectors_active()? {
+            scored.sort_by(|a, b| {
+                b.2.partial_cmp(&a.2)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.1.cmp(&b.1))
+            });
+        } else {
+            scored.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+        }
         let mut kept = Vec::with_capacity(limit.min(scored.len()));
         for (_, entity_id, score) in scored {
             if kept.len() >= limit {
