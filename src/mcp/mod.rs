@@ -113,6 +113,24 @@ pub fn query_result(store: &Store, input: &JsonValue) -> Result<(QueryResult, bo
     query_result_with_federation(store, input, None)
 }
 
+/// [`query_result`] as one observed logical call, for embedded callers.
+///
+/// Unscoped, it records one terminal search outcome on the `library` surface
+/// (live counters, the counters-only aggregate or the private journal, as
+/// configured); inside an adapter scope it nests into that call and records
+/// nothing more. The summary comes from the typed result, never from JSON.
+/// [`query_result`] itself stays unobserved, so server-internal callers that
+/// use it add no series.
+pub fn observed_query_result(store: &Store, input: &JsonValue) -> Result<(QueryResult, bool)> {
+    use crate::search_outcome::{Operation, Summary, observation::run_with};
+    run_with(
+        Operation::Query,
+        input,
+        || query_result(store, input),
+        |(result, _)| Summary::query_result(result),
+    )
+}
+
 /// [`query_result`] with the server's configured SERVICE allowlist installed.
 pub fn query_result_with_federation(
     store: &Store,

@@ -18,6 +18,12 @@ store/evaluator calls are outside this contract. External forwarding is HTTP
 unless the native adapter establishes shared ownership. Client headers alone do
 not establish an execution surface. Remote CLI coverage is not asserted.
 
+Embedded callers that need the typed `QueryResult` use
+`quipu::observed_query_result`: one unscoped call records one `library` outcome,
+and a call inside an adapter scope nests into that adapter's record.
+`quipu::query_result` itself stays unobserved, so internal callers such as
+acquisition, provider and read-authorization views add no series.
+
 | Outcome | Meaning |
 | --- | --- |
 | `hits` | Validated nonempty retrieval, including a boolean ASK answer |
