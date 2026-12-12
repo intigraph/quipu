@@ -9,10 +9,16 @@ are generated from the versioned release records.
 
 ## [0.19.23] - 2026-12-12
 
+
+
+
+
 ### Fixed
 
 - *(store)* Page sealed graph preparation journals (#1610)([6f9b966](https://github.com/scbrown/quipu/commit/6f9b9665332fcbf91ab4d26448391c2bcda4eb29))
 - *(search)* Verify indexed candidates against graph facts (#1607)([1aee775](https://github.com/scbrown/quipu/commit/1aee7752298bf3298e14d5c90cb990ce780f70f5))
+
+
 
 ### Testing
 
@@ -27,7 +33,6 @@ are generated from the versioned release records.
 ### Documentation
 
 - *(skill)* Explain search scope, memory graphs and query shape (#1603)([12c49e3](https://github.com/scbrown/quipu/commit/12c49e305647fe5d6ea6cbd5846db26a43dc70c3))
-- *(graph-sets)* Define finite membership horizons (#1609)([a09164c](https://github.com/scbrown/quipu/commit/a09164cad4af450d418d7976e740a0227de7215d))
 
 ### Fixed
 
@@ -37,7 +42,6 @@ are generated from the versioned release records.
 ### Miscellaneous
 
 - Release v0.19.22 (#1608)([afbc93d](https://github.com/scbrown/quipu/commit/afbc93db1d786d14e9407bf190d32200ca888078))
-- Merge current base and retain reconstruction controls (#1596)([237a4a8](https://github.com/scbrown/quipu/commit/237a4a87c1601632fa2131939e1c9e76ef26d949))
 
 ### Testing
 
