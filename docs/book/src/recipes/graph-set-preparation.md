@@ -198,6 +198,17 @@ their installed policies, and fence legacy members. Witness credentials come
 from the protected files named by each configuration, never argv or environment.
 The command contacts the configured witness, never a Quipu server.
 
+A legacy file may already carry a routed-graph fence from an earlier pilot,
+installed before a later migration added a graph-bearing table such as
+`claim_owners`. That fence lacks the new table's triggers. The plan lists them
+under `fence_triggers_to_install`. `--execute` installs exactly those triggers
+in one transaction after the identity checks and before the per-member digests,
+then verifies the complete fence. Its receipt lists them under
+`fence_triggers_installed`. The installation never adds or changes a fence
+row; a repeated run installs nothing. The read-only `quipu pilot fence
+--verify --db legacy.db` refuses on the same gap, naming the first missing
+trigger.
+
 The owner-only, append-only JSON Lines journal begins with a binding to the
 exact catalog and sealed preparation. Each member then has `Admitted` followed
 by `Fenced`. The latter seals its current legacy digest, owner file epoch and

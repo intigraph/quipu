@@ -10,6 +10,8 @@ use std::path::PathBuf;
 const MEMBERS: [&str; 3] = ["urn:set:a", "urn:set:b", "urn:set:c"];
 const AT: &str = "2026-11-01T00:00:00Z";
 const PROFILE: &str = "set-test";
+/// A graph an earlier pilot routed, fenced before `claim_owners` existed.
+const PRIOR: &str = "urn:pilot:earlier";
 
 struct Lab {
     dir: tempfile::TempDir,
@@ -69,6 +71,13 @@ impl Lab {
     }
 
     fn with_empty(empty: bool) -> Self {
+        Self::build(empty, false)
+    }
+
+    /// `prior_fence` shapes the legacy file like production: one graph was
+    /// fenced while the schema had no `claim_owners`, which a later migration
+    /// then created on open, without its fence triggers.
+    fn build(empty: bool, prior_fence: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let legacy = dir.path().join("legacy.db");
         let owner = dir.path().join("owner.db");
@@ -92,6 +101,11 @@ impl Lab {
                 crate::schema::ROOT_GRAPH_IRI,
                 Value::Str("root".into()),
             );
+            if prior_fence {
+                write(&mut s, PRIOR, Value::Str("pilot".into()));
+                s.conn.execute_batch("DROP TABLE claim_owners").unwrap();
+                s.fence_routed_graph(PRIOR, 1, 1).unwrap();
+            }
             drop(Store::open(owner.to_str().unwrap()).unwrap());
         }
         Store::adopt(legacy.to_str().unwrap()).unwrap();
@@ -379,4 +393,73 @@ fn declared_empty_member_enrolls_admits_and_fences() {
     assert_eq!(result["records"].as_array().unwrap().len(), 6);
     assert_eq!(l.ro().routed_graphs_fenced().unwrap(), MEMBERS);
     assert_eq!(l.run(None).unwrap(), result);
+}
+
+const CLAIM_OWNER_TRIGGERS: [&str; 3] = [
+    "claim_owners.g (insert)",
+    "claim_owners.g (update)",
+    "claim_owners.g (delete)",
+];
+
+#[test]
+fn store_fenced_before_claim_owners_existed_completes_its_fence_and_admits() {
+    let l = Lab::build(false, true);
+    let ro = l.ro();
+    assert_eq!(
+        ro.routed_fence_triggers_missing().unwrap(),
+        CLAIM_OWNER_TRIGGERS
+    );
+    let refusal = ro.verify_routed_fence().unwrap_err().to_string();
+    assert!(refusal.contains("claim_owners.g (insert)"), "{refusal}");
+    drop(ro);
+
+    // The dry run's checks report the gap and write nothing.
+    let before = std::fs::read(&l.legacy).unwrap();
+    let legacy = l.ro();
+    let owner = Store::open_read_only(l.owner.to_str().unwrap()).unwrap();
+    let catalog = GraphSetCatalog::from_json(&l.bytes).unwrap();
+    let mut request = l.request();
+    request.execute = false;
+    preflight(&legacy, &owner, &catalog, &l.bytes, &request).unwrap();
+    assert_eq!(
+        legacy.routed_fence_triggers_missing().unwrap(),
+        CLAIM_OWNER_TRIGGERS
+    );
+    check_prepared_members(&legacy, &owner, &catalog, &request).unwrap();
+    drop((legacy, owner));
+    assert_eq!(std::fs::read(&l.legacy).unwrap(), before);
+
+    let result = l.run(None).unwrap();
+    assert_eq!(
+        result["fence_triggers_installed"],
+        json!(CLAIM_OWNER_TRIGGERS)
+    );
+    assert_eq!(result["records"].as_array().unwrap().len(), 6);
+    let after = l.ro();
+    after.verify_routed_fence().unwrap();
+    assert!(after.routed_fence_triggers_missing().unwrap().is_empty());
+    let mut fenced = MEMBERS.to_vec();
+    fenced.push(PRIOR);
+    fenced.sort_unstable();
+    assert_eq!(after.routed_graphs_fenced().unwrap(), fenced);
+    let g = after.lookup(MEMBERS[0]).unwrap().unwrap();
+    let tx = after.latest_tx_id().unwrap();
+    drop(after);
+    let conn = rusqlite::Connection::open(&l.legacy).unwrap();
+    let insert = conn.execute(
+        "INSERT INTO claim_owners(e,a,v,g,tx,valid_from) VALUES (1,1,x'00',?1,?2,?3)",
+        rusqlite::params![g, tx, AT],
+    );
+    assert!(
+        insert
+            .unwrap_err()
+            .to_string()
+            .contains(crate::store::routed_fence::MESSAGE)
+    );
+    drop(conn);
+
+    // Re-running is a no-op: nothing left to install, no new records.
+    let again = l.run(None).unwrap();
+    assert_eq!(again["fence_triggers_installed"], json!([]));
+    assert_eq!(again["records"], result["records"]);
 }
