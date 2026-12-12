@@ -79,7 +79,11 @@ fn replay(suite: &Value) -> Value {
         // Fidelity: replaying the served rule must reproduce what the server
         // said, or the capture is not the input the server judged.
         if let Some(said) = q["response"]["context"]["reason"].as_str() {
-            assert_eq!(served.reason, said, "replay diverges from capture: {}", q["id"]);
+            assert_eq!(
+                served.reason, said,
+                "replay diverges from capture: {}",
+                q["id"]
+            );
         }
         served_reasons.push(served.reason);
     }
@@ -232,17 +236,29 @@ fn replay_scores_each_rule_on_the_same_candidates() {
     // Removing the top-row veto recovers the held answer at rank 2, and also
     // admits the lower-ranked coincidence the veto exists to refuse.
     let wider = v("top3_decides");
-    assert_eq!(wider["gained_vs_served"], json!(["top-row-veto", "coincidence-below"]));
+    assert_eq!(
+        wider["gained_vs_served"],
+        json!(["top-row-veto", "coincidence-below"])
+    );
     assert_eq!(wider["wrong_first_admitted"], json!(["coincidence-below"]));
     assert_eq!(wider["query_precision"], 2.0 / 3.0);
     // Coverage-only subject admits the runbook whose subject was not first,
     // and also the top-ranked row that never names the query's subject.
     let coverage = v("coverage_subject");
-    assert_eq!(coverage["gained_vs_served"], json!(["subject-not-first", "coincidence-below"]));
-    assert_eq!(coverage["wrong_first_admitted"], json!(["coincidence-below"]));
+    assert_eq!(
+        coverage["gained_vs_served"],
+        json!(["subject-not-first", "coincidence-below"])
+    );
+    assert_eq!(
+        coverage["wrong_first_admitted"],
+        json!(["coincidence-below"])
+    );
     assert_eq!(coverage["lost_vs_served"], json!([]));
     assert_eq!(coverage["admitted_rows"]["relevant"], 2);
-    assert_eq!(report["first_admitted"]["top-row-veto"]["served"], Value::Null);
+    assert_eq!(
+        report["first_admitted"]["top-row-veto"]["served"],
+        Value::Null
+    );
     assert_eq!(
         report["first_admitted"]["top-row-veto"]["top3_decides"],
         "ex:zorbit-dawn-sweep"
