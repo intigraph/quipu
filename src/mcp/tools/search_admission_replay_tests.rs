@@ -93,6 +93,9 @@ fn replay(suite: &Value) -> Value {
         })
         .count();
     let mut report = BTreeMap::new();
+    // Query -> variant -> first admitted entity (null: NO CONTEXT). The judge
+    // grades these decision rows first; they set query precision.
+    let mut first_admitted: BTreeMap<String, BTreeMap<&str, Value>> = BTreeMap::new();
     for (name, variant) in variants() {
         let (mut context, mut rel_rows, mut irr_rows, mut unj_rows) = (0, 0, 0, 0);
         let (mut top_rel, mut top_irr, mut top_unj) = (0, 0, 0);
@@ -101,6 +104,14 @@ fn replay(suite: &Value) -> Value {
             let out = admit(&q["input"], &q["response"], variant);
             let id = q["id"].as_str().unwrap_or("").to_owned();
             let admitted = out.reason == "sufficient_context";
+            first_admitted.entry(id.clone()).or_default().insert(
+                name,
+                if admitted {
+                    json!(out.admitted.first())
+                } else {
+                    Value::Null
+                },
+            );
             match (served_reason == "sufficient_context", admitted) {
                 (false, true) => gained.push(id.clone()),
                 (true, false) => lost.push(id.clone()),
@@ -148,6 +159,7 @@ fn replay(suite: &Value) -> Value {
         "queries": queries.len(),
         "answerable": answerable,
         "variants": report,
+        "first_admitted": first_admitted,
     })
 }
 
@@ -230,6 +242,11 @@ fn replay_scores_each_rule_on_the_same_candidates() {
     assert_eq!(coverage["wrong_first_admitted"], json!(["coincidence-below"]));
     assert_eq!(coverage["lost_vs_served"], json!([]));
     assert_eq!(coverage["admitted_rows"]["relevant"], 2);
+    assert_eq!(report["first_admitted"]["top-row-veto"]["served"], Value::Null);
+    assert_eq!(
+        report["first_admitted"]["top-row-veto"]["top3_decides"],
+        "ex:zorbit-dawn-sweep"
+    );
 }
 
 #[test]
