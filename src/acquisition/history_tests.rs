@@ -413,3 +413,85 @@ fn qualified_history_keeps_frozen_providers_outside_its_coverage() {
     let refusal = read_json(&store, &input(&store)).unwrap_err().to_string();
     assert!(refusal.contains("composed alias"), "{refusal}");
 }
+
+fn many_rows(rows: usize) -> (Store, i64, i64) {
+    let mut store = Store::open_in_memory().unwrap();
+    let graph = store.graph_create(GRAPH).unwrap();
+    for i in 0..rows {
+        write(&mut store, Some(graph), Value::Int(i as i64), Op::Assert);
+    }
+    let entity = store.intern(SUBJECT).unwrap();
+    (store, entity, graph)
+}
+
+fn plan(store: &Store, sql: &str) -> Vec<String> {
+    store
+        .conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap()
+        .query_map(params![1, 2, 0, 10, 16, 2], |r| r.get::<_, String>(3))
+        .unwrap()
+        .map(|d| d.unwrap())
+        .collect()
+}
+
+#[test]
+fn qualified_history_reads_a_narrow_window_of_a_large_subject_by_transaction() {
+    let (store, entity, graph) = many_rows(40);
+    let head = store.latest_tx_id().unwrap();
+    // A two-transaction window holds fewer rows than the subject: seek it.
+    assert_eq!(
+        range_sql(&store, entity, graph, head - 2, head, PLAN_PROBE).unwrap(),
+        RANGE_BY_TX
+    );
+    // The whole range holds at least the subject's rows: seek the subject.
+    assert_eq!(
+        range_sql(&store, entity, graph, 0, head, PLAN_PROBE).unwrap(),
+        RANGE_BY_SUBJECT
+    );
+    // The probe caps both counts; a subject past it still pages by window.
+    assert_eq!(
+        range_sql(&store, entity, graph, head - 2, head, 8).unwrap(),
+        RANGE_BY_TX
+    );
+    assert!(
+        plan(&store, RANGE_BY_TX)
+            .iter()
+            .any(|d| d.contains("idx_tx") && d.contains("tx>? AND tx<?")),
+        "{:?}",
+        plan(&store, RANGE_BY_TX)
+    );
+    assert!(
+        plan(&store, RANGE_BY_SUBJECT)
+            .iter()
+            .any(|d| d.contains("idx_geav") && d.contains("g=? AND e=?")),
+        "{:?}",
+        plan(&store, RANGE_BY_SUBJECT)
+    );
+}
+
+#[test]
+fn qualified_history_windows_return_the_same_rows_on_either_path() {
+    let (store, _, _) = many_rows(40);
+    let request = input(&store);
+    let whole = read_json(&store, &request).unwrap();
+    assert_eq!(whole["count"], 40);
+    let all: Vec<_> = whole["history"].as_array().unwrap().clone();
+    let txs: Vec<i64> = all
+        .iter()
+        .map(|e| e["qualified_tx"]["local_tx"].as_i64().unwrap())
+        .collect();
+    let mut paged = Vec::new();
+    let mut since = txs[0] - 1;
+    for until in txs.chunks(3).map(|c| *c.last().unwrap()) {
+        let mut bounded = request.clone();
+        bounded["expected_generation"] = whole["source_receipt"]["generation"].clone();
+        bounded["since_tx"] = json!(since);
+        bounded["until_tx"] = json!(until);
+        let page = read_json(&store, &bounded).unwrap();
+        assert_eq!(page["source_receipt"]["complete"], true);
+        paged.extend(page["history"].as_array().unwrap().iter().cloned());
+        since = until;
+    }
+    assert_eq!(paged, all);
+}
