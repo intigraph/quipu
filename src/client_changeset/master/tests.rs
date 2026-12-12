@@ -284,8 +284,12 @@ fn owner_grant_revision_and_transaction_boundaries_are_not_caller_authority() {
     let (proposal, mut grant) = fixture(&mut store);
     store.apply_client_write_grant(&grant).unwrap();
     assert!(store.apply_client_write_grant(&grant).is_err());
-    grant.graph = "urn:other".into();
+    // One exact graph per grant (aegis-2ndq.13 D1 = A): an invalid IRI and
+    // the ROOT graph's IRI spelling (a second name for ROOT) still refuse.
     grant.revision += 1;
+    grant.graph = "not an iri".into();
+    assert!(store.apply_client_write_grant(&grant).is_err());
+    grant.graph = crate::schema::ROOT_GRAPH_IRI.into();
     assert!(store.apply_client_write_grant(&grant).is_err());
     core::atomic(&mut store, |s| {
         assert!(admit(s, &proposal).is_err());

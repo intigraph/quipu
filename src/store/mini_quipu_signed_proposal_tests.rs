@@ -27,6 +27,11 @@ fn identity(n: u8) -> ProposalIdentity {
 
 /// Synthetic governed registration and an owner-issued ROOT grant on home.
 fn enroll(home: &mut Store) {
+    enroll_graph(home, "ROOT", &[ONE, MANY]);
+}
+
+/// Synthetic governed registration and an owner-issued grant for `graph`.
+fn enroll_graph(home: &mut Store, graph: &str, predicates: &[&str]) {
     home.set_base_ns(crate::namespace::DEFAULT_BASE_NS);
     // A home transaction after the cut, so the synthetic registration rows
     // never change the frozen base the mini was materialized from.
@@ -57,15 +62,15 @@ fn enroll(home: &mut Store) {
             .unwrap();
     }
     let grant = ClientWriteGrant {
-        id: "synthetic-remote-mini".into(),
+        id: format!("synthetic-remote-mini:{graph}"),
         revision: 1,
         key_id: "urn:reg:synthetic".into(),
         signer: "synthetic".into(),
         public_key,
         store_id: home.store_id().unwrap(),
         log_epoch: home.log_epoch().unwrap(),
-        graph: "ROOT".into(),
-        predicates: [ONE.into(), MANY.into()].into(),
+        graph: graph.into(),
+        predicates: predicates.iter().map(|p| (*p).to_owned()).collect(),
         valid_from: 0,
         valid_until: 4_102_444_800,
         revoked: false,
@@ -90,9 +95,15 @@ fn footprint(home: &Store) -> (i64, i64) {
 }
 
 fn current(home: &Store, s: &str, p: &str) -> Vec<String> {
-    let e = home.lookup(s).unwrap().unwrap();
+    current_in(home, 0, s, p)
+}
+
+fn current_in(home: &Store, g: i64, s: &str, p: &str) -> Vec<String> {
+    let Some(e) = home.lookup(s).unwrap() else {
+        return Vec::new();
+    };
     let a = home.lookup(p).unwrap().unwrap();
-    home.entity_facts_in_graph(e, 0)
+    home.entity_facts_in_graph(e, g)
         .unwrap()
         .into_iter()
         .filter(|f| f.attribute == a && f.valid_to.is_none())
@@ -233,4 +244,98 @@ fn a_base_from_another_cut_or_lineage_refuses_before_preparing() {
         err.to_string().contains("not this mini's fork base"),
         "{err}"
     );
+}
+
+/// A mini whose one writable member is a NAMED home graph (aegis-2ndq.13 S3,
+/// D1 = A): home holds x=a in that graph at the cut; the mini changes x to c
+/// under a fully declared writer.
+fn named_pair(dir: &std::path::Path) -> (Pair, i64) {
+    use crate::store::graph_owner::mini_fork::tests::LEG;
+    let mut home = crate::store::graph_owner::mini_fork::tests::home();
+    home.legacy
+        .ownership_operation(|s| s.load_shapes("home-shapes", SHAPES, FROM))
+        .unwrap();
+    let g = home.legacy.committed_graph_id(LEG).unwrap().unwrap();
+    write_home(&mut home.legacy, g, &[a("urn:x", ONE, "a", T0)], T0);
+    let cut = home.legacy.latest_tx_id().unwrap();
+    let fork = home
+        .legacy
+        .ownership_operation(|s| s.fork_create("same", cut, T0, None))
+        .unwrap();
+    let path = dir.join("mini.db");
+    let spec = MaterializeSpec {
+        base_row_budget: 10_000,
+        name: "agent-n".into(),
+        members: vec![MiniForkMember {
+            iri: LEG.into(),
+            role: MemberRole::Writable,
+        }],
+        created_at: FROM.into(),
+    };
+    let mut mini = materialize_on_legacy(&home.catalog, &mut home.legacy, &spec, &path).unwrap();
+    let d = datums(
+        mini.store(),
+        &[r("urn:x", ONE, "a"), a("urn:x", ONE, "c", TT)],
+    );
+    as_request(WRITER, "urn:crew:mini-writer", || {
+        mini.transact(LEG, &d, TT, Some("writer"))
+    })
+    .unwrap();
+    (
+        Pair {
+            home,
+            mini,
+            path,
+            fork,
+        },
+        g,
+    )
+}
+
+#[test]
+fn a_named_graph_proposal_is_admitted_only_under_a_grant_for_that_exact_graph() {
+    use crate::store::graph_owner::mini_fork::tests::LEG;
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (mut p, g) = named_pair(dir.path());
+    let base = member_journal(&p.home.legacy, p.mini.entry().base.local_tx, LEG).unwrap();
+    assert_eq!(base.graph(), LEG);
+    let wire = signed(propose(&p.mini, base, identity(4)).unwrap());
+    assert_eq!(wire.envelope.graph, LEG);
+
+    // A ROOT grant does not reach a named graph: refused, nothing written.
+    enroll(&mut p.home.legacy);
+    let before = footprint(&p.home.legacy);
+    assert!(admit(&mut p.home.legacy, &wire).is_err());
+    assert_eq!(footprint(&p.home.legacy), before);
+
+    // The ROOT graph's IRI spelling is not a second name for ROOT.
+    let mut alias = ClientWriteGrant {
+        id: "alias".into(),
+        revision: 1,
+        key_id: "urn:reg:synthetic".into(),
+        signer: "synthetic".into(),
+        public_key: quipu_signing::public_key_hex(&key()),
+        store_id: p.home.legacy.store_id().unwrap(),
+        log_epoch: p.home.legacy.log_epoch().unwrap(),
+        graph: ROOT_GRAPH_IRI.into(),
+        predicates: [ONE.to_owned()].into(),
+        valid_from: 0,
+        valid_until: 4_102_444_800,
+        revoked: false,
+    };
+    assert!(p.home.legacy.apply_client_write_grant(&alias).is_err());
+    alias.graph = "urn:other-graph".into();
+    alias.id = "other".into();
+    p.home.legacy.apply_client_write_grant(&alias).unwrap();
+    assert!(admit(&mut p.home.legacy, &wire).is_err());
+    assert_eq!(footprint(&p.home.legacy), before);
+
+    // A grant naming exactly this graph admits it, into this graph only.
+    enroll_graph(&mut p.home.legacy, LEG, &[ONE]);
+    let receipt = admit(&mut p.home.legacy, &wire).unwrap();
+    assert_eq!(current_in(&p.home.legacy, g, "urn:x", ONE), ["c"]);
+    assert!(current(&p.home.legacy, "urn:x", ONE).is_empty());
+    let after = footprint(&p.home.legacy);
+    assert_eq!(admit(&mut p.home.legacy, &wire).unwrap(), receipt);
+    assert_eq!(footprint(&p.home.legacy), after);
 }
