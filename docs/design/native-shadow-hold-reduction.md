@@ -1,10 +1,13 @@
 # Native shadow hold reduction after failed qualification
 
-Status: source/design only. Dearing dispositioned qualification **FAILED** after
-the expanded run's +2.266821 ms maximum-capture p99 delta and disk stop. Measuring
-is stopped: no rerun or wider ceiling is authorized. PR #1505 remains a draft
-with the failed packet. This design proposes the next source change; it does not
-implement it or authorize its future benchmark. Activation remains **NO GO**.
+**Qualification failed. Activation remains NO GO.** The expanded run exceeded
+the p99 ceiling and stopped at the disk limit. PR #1505 (`09b9efcfa`) preserved
+the failed receipt. PR #1506 (`d4fb772f6`) subsequently implemented shared
+native input through the prepared holder in
+`src/store/attested_write/census_observer/native/input.rs`. The failed run
+predates that change. No new timing, rerun or wider ceiling is approved.
+See the [activation packet](shadow-activation-packet.md#resource-review-before-another-attempt)
+for the outstanding fixture changes and admission decision.
 
 ## Evidence and limits of attribution
 
