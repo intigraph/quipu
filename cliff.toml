@@ -60,6 +60,7 @@ commit_preprocessors = [
     { pattern = '(?m)^Fix observer route inventory and refresh REST source witness$', replace = "fix(server): include the phase observer in route coverage and refresh the REST witness" },
     # Preserve the ownership admission entry without rewriting published history.
     { pattern = '(?m)^Require opaque startup admission for ownership pins$', replace = "fix(ownership): require opaque startup admission for ownership pins" },
+    { pattern = '(?m)^Revert #1637 to restore prior heavy-read admission behavior$', replace = "revert(server): restore HTTP 408 for heavy-read admission timeouts (#1637)" },
     # Preserve the exact diagnostics rollback without rewriting published history.
     { pattern = '(?m)^Revert "fix\(diagnostics\): explain query and vocabulary refusals \(#1138\)"$', replace = "revert(diagnostics): roll back query refusal guidance during an upstream build download outage (#1138)" },
     # Keep the signed-write compatibility rollback in generated release notes.
