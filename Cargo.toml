@@ -178,6 +178,7 @@ yaml-rust2 = "0.10"
 # The sandbox validates the parser's AST; pin its explicitly unstable API.
 minijinja = { version = "=2.24.0", default-features = false, features = ["builtins", "serde", "fuel", "unstable_machinery"] }
 # `ws`: GET /feed/ws (docs/design/event-push.md §3) brings tokio-tungstenite.
+http-body = { version = "1", optional = true }
 axum = { version = "0.8", optional = true, features = ["ws"] }
 url = { version = "2", optional = true }
 oxigraph = { version = "0.5", default-features = false, optional = true }
@@ -258,7 +259,7 @@ remote = ["dep:ureq", "dep:url"]
 # selecting a bucket and principal is a deployment decision).
 ownership-witness-s3 = ["dep:ureq"]
 mcp = ["dep:url", "dep:rmcp", "dep:tower", "dep:axum", "dep:tokio", "dep:tower-http"]
-server = ["mcp", "dep:axum", "dep:tower-http", "dep:tokio", "dep:url", "dep:oxigraph", "dep:futures", "remote", "jemalloc"]
+server = ["mcp", "dep:http-body", "dep:axum", "dep:tower-http", "dep:tokio", "dep:url", "dep:oxigraph", "dep:futures", "remote", "jemalloc"]
 # quipu-server's global allocator; implied by `server` so every deployed build
 # carries it (aegis-67p0lj). Reported in /version features as `jemalloc`.
 jemalloc = ["dep:tikv-jemallocator"]

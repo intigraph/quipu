@@ -6,6 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[path = "request_completion.rs"]
 mod request_completion;
 
+#[path = "request_sizes.rs"]
+mod request_sizes;
+
 #[path = "request_command.rs"]
 mod request_command;
 
@@ -251,8 +254,9 @@ async fn log_request_tracked_stores(
     };
     eprintln!(
         "{}",
-        super::query_usage::with_process_id(command_context.annotate(attributed(
-            quipu::request_usage::structured_request_log(
+        request_sizes::start(
+            req.headers(),
+            command_context.annotate(attributed(quipu::request_usage::structured_request_log(
                 "request_start",
                 id,
                 &client,
@@ -264,8 +268,8 @@ async fn log_request_tracked_stores(
                 None,
                 quipu::request_usage::AuthOutcome::Pending,
                 None,
-            )
-        )))
+            )))
+        )
     );
     let completion_provenance = provenance.clone();
     let auth_phases = super::auth_phase::Observation::for_request(
@@ -279,6 +283,7 @@ async fn log_request_tracked_stores(
         req.extensions_mut().insert(observation.clone());
     }
     let mut completion = request_completion::Completion {
+        response_bytes: None,
         search: search.clone(),
         auth_phases,
         id,
@@ -325,18 +330,7 @@ async fn log_request_tracked_stores(
         )
         .await;
     let resp = super::knot_refusal::annotate(&endpoint, resp, id).await;
-    let status = resp.status().as_u16();
-    let auth = resp
-        .extensions()
-        .get::<quipu::request_usage::AuthOutcome>()
-        .copied()
-        .unwrap_or(quipu::request_usage::AuthOutcome::Pending);
-    let usage = resp
-        .extensions()
-        .get::<quipu::request_usage::RequestUsage>()
-        .copied();
-    completion.finish(status, auth, usage, false);
-    resp
+    completion.finish_response(resp)
 }
 
 #[cfg(test)]

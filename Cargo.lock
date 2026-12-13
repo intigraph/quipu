@@ -4769,6 +4769,7 @@ dependencies = [
  "getrandom 0.3.4",
  "glob",
  "hex",
+ "http-body",
  "js-sys",
  "lancedb",
  "libc",
