@@ -395,7 +395,8 @@ pub use sparql::{
 pub use store::forks::{ForkDiff, ForkInfo, ForkPromotion};
 pub use store::{
     Datum, GroupBy, PROJECTION_ROWS_MAX, ProjectionAggregate, ProjectionCertificate,
-    ProjectionRows, ProjectionStatus, RowsAfter, Store,
+    ProjectionRows, ProjectionStatus, ProjectionSummary, RowsAfter, SUMMARY_MAX_COUNTS,
+    SUMMARY_MAX_DIMENSIONS, Store, SummaryCount,
 };
 #[cfg(feature = "reactive-reasoner")]
 pub use store::{Delta, TransactObserver};

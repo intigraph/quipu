@@ -67,6 +67,7 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Offline set preparation pins this physical candidate file and epoch.
     // A reconstruction cannot inherit its recovery or admission evidence.
     ("graph_set_prepare", Disposition::Excluded),
+    ("graph_set_prepare_chunks", Disposition::Excluded),
     ("dependency_pins", Disposition::Excluded),
     // Slice B: subclass-axiom pins are dependency pins for sh:class; the audit
     // rows are this participant's own post-commit judgement records.
@@ -163,6 +164,11 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Named-graph events (event-push design §4), the same kind of log.
     ("graph_events", Disposition::Log),
     // -- excluded -----------------------------------------------------------
+    // Mutation epochs and physical rowid high-water marks invalidate this
+    // database's derived vector cache, never portable content or authority.
+    ("vector_cache_state", Disposition::Excluded),
+    // Local graph membership is rebuilt from facts on the next writer open.
+    ("search_graph_members", Disposition::Excluded),
     // Coverage of THIS store's pruned embedding history. Reconstruction
     // regenerates vectors, so it must not inherit a foreign pruning boundary.
     ("vector_retention_state", Disposition::Excluded),
@@ -233,6 +239,11 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // the reference set is meaningless without the identity it belongs to.
     ("mini_quipu_identity", Disposition::Excluded),
     ("mini_quipu_references", Disposition::Excluded),
+    // Unbound proposal identity and writable graph boundaries belong to this
+    // mini's fresh store identity. A reconstructed share is a different copy
+    // and must not inherit proposal lifecycle authority or local write scope.
+    ("mini_quipu_unbound", Disposition::Excluded),
+    ("mini_quipu_proposal_graphs", Disposition::Excluded),
     // The home's merge-back receipts (R7 retry: merge id -> original tx ids),
     // keyed to registry entries that are themselves Excluded. A reconstruction
     // has new tx ids and no registry; importing a receipt must never answer a

@@ -426,7 +426,35 @@ described above (Q3/Q4); cross-owner references still refuse before creation
 
 The local owner process sets `QUIPU_MINI_OWNERS` to an existing protected JSON
 file. Version 1 has `version: 1` and an `owners` object keyed by opaque owner
-handles. Each entry requires:
+handles.
+
+The file envelope (JSON syntax, version, and owners object) is checked as a
+whole. Entry fields and owner configuration are checked only for the selected
+`--owner` key. A malformed entry does not block another owner's registration,
+listing, or lifecycle operations. A configuration refusal includes the selected
+key in `error.owner`; it never exposes configured filesystem paths.
+
+An entry containing only `graph` and `mini_directory` selects **merge-held
+standalone proposal mode**. `register` and `materialize` create a fresh store
+identity and epoch with an empty base; no home store is needed. The descriptor
+and status report `base: "UNBOUND"` and state `unbound`. No home cut, catalog
+pin, shape revision, home path or policy is fabricated. The writable graph
+argument must match `graph`; references require a bound home and refuse here.
+Local writes use the ordinary store pipeline and are restricted to the declared
+graph. Listing inspects local proposal identities in the private directory;
+status reads the selected file without writes. `retire --reason abandoned`
+installs the native persistent writer fence and retains the readable file.
+
+`plan`, `merge`, `refresh`, receipt/recovery operations and final-merge retirement
+refuse with exit **47**, error code `catalog-unbound`, and `writes: "NONE"`.
+Binding, release and promotion are unavailable in this milestone. The future
+binding protocol must explicitly record a verified home base cut before any
+merge; merely adding catalog fields to the owner map does **not** bind an
+existing standalone proposal. Preserve its proposals until that protocol is
+available. Partial catalog configurations refuse; missing catalog fields never
+receive defaults.
+
+A catalog-bound entry requires:
 
 - `kind`: `legacy` or `enrolled`, explicitly; there is no fallback.
 - `catalog_file`: absolute path to the existing graph-set catalog.

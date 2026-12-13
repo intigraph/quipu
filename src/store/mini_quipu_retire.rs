@@ -137,7 +137,7 @@ pub fn fenced(store: &Store) -> Result<Option<(String, String, i64)>> {
 
 /// Step 1: record the retirement in the file and install the write fence.
 /// Rerunning it for the same retirement is a no-op.
-fn fence_writer(mini: &Store, r: &Retirement) -> Result<()> {
+pub(super) fn fence_writer(mini: &Store, r: &Retirement) -> Result<()> {
     // Reserve SQLite's writer before observing the head or installing triggers.
     // A second MiniQuipu connection may have committed since retire's initial
     // check; a deferred transaction leaves that check/fence race open.

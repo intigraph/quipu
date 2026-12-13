@@ -7,11 +7,13 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -516,6 +518,48 @@ class Knowledge(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(ValueError, "private summary"):
             self.render()
+
+    def review_after(self, text):
+        return set(re.findall(r'/reviewAfter> "([^"]+)"', text))
+
+    def test_per_record_review_date_varies_review_after(self):
+        import datetime
+        now = datetime.datetime(2027, 6, 1, tzinfo=datetime.timezone.utc)
+        self.registry["reviewed_at"] = "2027-01-01T00:00:00Z"
+        self.registry["max_age_seconds"] = 86400
+        self.registry["records"][0]["reviewed_at"] = "2027-05-31T12:00:00Z"
+        self.save()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            text = module.render(self.root, "1" * 40, lambda _: "label", now=now)
+        self.assertEqual(
+            self.review_after(text), {"2027-01-02T00:00:00Z", "2027-06-01T12:00:00Z"}
+        )
+        self.assertIn('modified> "2027-05-31T12:00:00Z"', text)
+        expired = [str(w.message) for w in caught if "past reviewAfter" in str(w.message)]
+        self.assertEqual(len(expired), 1)
+        self.assertNotIn(self.registry["records"][0]["source"], expired[0])
+        self.assertIn(self.registry["records"][1]["source"], expired[0])
+
+    def test_future_or_zoneless_review_date_refuses(self):
+        import datetime
+        now = datetime.datetime(2027, 1, 1, tzinfo=datetime.timezone.utc)
+        for bad in ("2027-02-01T00:00:00Z", "2026-12-01T00:00:00", 20261201):
+            self.registry["records"][0]["reviewed_at"] = bad
+            self.save()
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "freshness"):
+                module.render(self.root, "1" * 40, lambda _: "label", now=now)
+
+    def test_committed_registry_is_not_already_expired_at_its_review(self):
+        # The committed review date must open a future window, never ship
+        # rows that are overdue the moment they are rendered.
+        import datetime
+        reviewed = datetime.datetime.fromisoformat(
+            self.registry["reviewed_at"].replace("Z", "+00:00"))
+        text = module.render(self.root, "1" * 40, lambda _: "label", now=reviewed)
+        for after in self.review_after(text):
+            self.assertGreater(
+                datetime.datetime.fromisoformat(after.replace("Z", "+00:00")), reviewed)
 
     @unittest.skipUnless(
         os.environ.get("QUIPU_TEST_BIN"),

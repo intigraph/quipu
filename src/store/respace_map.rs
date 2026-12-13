@@ -124,6 +124,8 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("facts", "a", TermIdKind::Id),
     ("facts", "v", TermIdKind::RefBlob),
     ("facts", "g", TermIdKind::Id),
+    ("search_graph_members", "g", TermIdKind::Id),
+    ("search_graph_members", "e", TermIdKind::Id),
     ("facts", "tx", TermIdKind::None),
     ("facts", "valid_from", TermIdKind::None),
     ("facts", "valid_to", TermIdKind::None),
@@ -459,6 +461,9 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("vectors", "embedding", TermIdKind::None),
     ("vectors", "valid_from", TermIdKind::None),
     ("vectors", "valid_to", TermIdKind::None),
+    ("vector_cache_state", "id", TermIdKind::None),
+    ("vector_cache_state", "epoch", TermIdKind::None),
+    ("vector_cache_state", "high_water", TermIdKind::None),
     // Singleton key and Julian-day coverage boundary, neither a term ID.
     ("vector_retention_state", "id", TermIdKind::None),
     (

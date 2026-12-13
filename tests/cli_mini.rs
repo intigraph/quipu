@@ -474,3 +474,5 @@ fn dotted_creation_components_refuse_before_any_write() {
 mod decisions;
 #[path = "support/mini_cli_registration.rs"]
 mod registration;
+#[path = "support/mini_cli_unbound.rs"]
+mod unbound;

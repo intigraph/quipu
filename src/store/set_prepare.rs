@@ -11,8 +11,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::os::unix::fs::MetadataExt;
 
+#[path = "set_prepare_chunks.rs"]
+mod chunks;
 #[path = "set_prepare_io.rs"]
 mod io;
+#[path = "set_prepare_size.rs"]
+mod size;
 #[cfg(test)]
 #[path = "set_prepare_tests.rs"]
 mod tests;
@@ -259,9 +263,33 @@ impl Store {
                     "planning catalog does not match distinct live file identities/epochs",
                 ));
             }
+            let graphs = catalog.owner_graphs(graph)?;
+            // Conservative JSON headroom covers catalog byte-array expansion,
+            // escaped pins/member names, counts, seals and fixed status fields.
+            // Refuse before export even when facts fit but the complete plan cannot.
+            let pin_bytes = [
+                &source_pin.store_id,
+                &source_pin.log_epoch,
+                &destination.store_id,
+                &destination.log_epoch,
+            ]
+            .iter()
+            .map(|s| s.len() as u64)
+            .sum::<u64>();
+            let reserve = 4096u64
+                .saturating_add((catalog_bytes.len() as u64).saturating_mul(4))
+                .saturating_add(pin_bytes.saturating_mul(6))
+                .saturating_add(
+                    graphs
+                        .iter()
+                        .map(|g| 256u64.saturating_add((g.len() as u64).saturating_mul(6)))
+                        .sum::<u64>(),
+                );
+            source
+                .prepare_source_size_floor(&graphs, chunks::TOTAL_BYTES.saturating_sub(reserve))?;
             let mut members = Vec::new();
             let mut payload = Vec::new();
-            for graph in catalog.owner_graphs(graph)? {
+            for graph in graphs {
                 let facts = source.export_declared_set_member(graph)?;
                 members.push(Member {
                     state: if facts.is_empty() {
@@ -291,6 +319,7 @@ impl Store {
                 },
                 facts: payload,
             };
+            plan.journal_size(chunks::TOTAL_BYTES)?;
             plan.verify()?;
             Ok(plan)
         })();

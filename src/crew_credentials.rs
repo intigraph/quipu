@@ -118,6 +118,12 @@ impl CredentialRegistry {
         matched
     }
 
+    /// Whether any entry names exactly this principal IRI.
+    #[must_use]
+    pub fn lists_principal(&self, principal: &str) -> bool {
+        self.credentials.iter().any(|c| c.principal == principal)
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         self.credentials.len()

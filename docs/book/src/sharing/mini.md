@@ -2,8 +2,49 @@
 
 ## Discover and recover registrations
 
+### Merge-held standalone proposals
+
+In the protected owner map, an entry with only `graph` and `mini_directory`
+creates a standalone proposal mini without a home catalog:
+
+```json
+{"version":1,"owners":{"proposal":{"graph":"urn:example:proposals","mini_directory":"/private/minis"}}}
+```
+
+The directory must already exist, be canonical and private (mode 0700 on Unix).
+Protect the owner map with mode 0600. Then run:
+
+```sh
+quipu mini register --owner proposal --name working \
+  --writable urn:example:proposals --timestamp 2026-01-01T00:00:00Z
+quipu mini list --owner proposal
+quipu mini status --owner proposal --name working
+```
+
+`register` and `materialize` mint a new identity and epoch with an empty base.
+The descriptor and status explicitly say `base: "UNBOUND"`, state `unbound`;
+there is no home cut, catalog pin, pinned home shape revision or home path.
+Local writes use the ordinary store pipeline, restricted to the configured
+graph. Native callers use `local::unbound::UnboundMini::open` and `transact`.
+References refuse because no home is bound. Listing returns a name-sorted array
+of standalone identities in `listing`; it does not claim home registry coverage.
+
+`plan`, `merge`, `refresh`, receipt/recovery operations and final-merge retirement
+refuse with exit **47**, `error.code: "catalog-unbound"`, `writes: "NONE"`.
+Abandonment works with `retire --reason abandoned --timestamp ...`; it fences
+future writes and keeps the proposal file readable. Binding, release and
+promotion are unavailable. A future explicit bind protocol must record a
+verified home base cut; adding a full catalog configuration alone does not bind
+an existing standalone mini. Partial catalog entries refuse without defaults.
+
+### Catalog-bound registrations
+
 `quipu mini list --owner local` discovers registrations without a local mini
 filename or journal. The protected owner map still selects the home owner.
+Owner entries are validated independently: a malformed entry refuses only when
+its key is selected with `--owner`, and `error.owner` names that key. Other
+owners continue to list and operate normally. Invalid JSON, an unsupported map
+version, or an invalid file envelope still refuses the map as a whole.
 The `listing` object uses `quipu-mini-list/v1` and binds `owner` (store lineage)
 and `log_epoch`. It includes every registration, including retired ones, ordered
 by name. Each row contains `entry` (name, mini file identity, base cut and graph

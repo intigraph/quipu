@@ -50,6 +50,23 @@ fn open_after_admission(
     entry: &MiniForkEntry,
     after_admission: impl FnOnce(),
 ) -> Result<MiniQuipu> {
+    let store = open_store(
+        path,
+        |path| MiniQuipu::open_read_only(path, entry).map(|mini| mini.store),
+        after_admission,
+    )?;
+    Ok(MiniQuipu {
+        store,
+        entry: entry.clone(),
+        identity_source: super::IdentitySource::Home,
+    })
+}
+
+pub(super) fn open_store(
+    path: &Path,
+    inspect: impl FnOnce(&Path) -> Result<Store>,
+    after_admission: impl FnOnce(),
+) -> Result<Store> {
     let root = path.parent().ok_or_else(denied)?;
     let name = path
         .file_name()
@@ -68,7 +85,7 @@ fn open_after_admission(
     sidecars(path)?;
     // Validate schema, full registry descriptor and identity without recovery,
     // migrations or sidecars. Keep that inode pinned through writable open.
-    let inspected = MiniQuipu::open_read_only(path, entry)?;
+    let inspected = inspect(path)?;
     same(path, &expected)?;
     after_admission();
     let conn = Connection::open_with_flags(
@@ -86,7 +103,7 @@ fn open_after_admission(
     }
     sidecars(path)?;
     read::mounted_file_unchanged(&conn)?;
-    read::mounted_file_unchanged(&inspected.store().conn)?;
+    read::mounted_file_unchanged(&inspected.conn)?;
     // From the first writable SQL onward an I/O failure may leave sidecars.
     // Preserve UNKNOWN rather than claiming a zero-write refusal.
     let admit = || -> Result<Store> {
@@ -101,12 +118,7 @@ fn open_after_admission(
     // Closing a descriptor would release SQLite POSIX locks, so close the
     // immutable inspection handle before retirement acquires a transaction.
     drop(inspected);
-    Ok(MiniQuipu {
-        store,
-        entry: entry.clone(),
-        // Opened against the caller's HOME registry entry, not the file's own record.
-        identity_source: super::IdentitySource::Home,
-    })
+    Ok(store)
 }
 
 #[cfg(test)]
