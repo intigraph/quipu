@@ -11,6 +11,7 @@ fn plan(shapes: &str) -> FocusReachPlan {
         .cardinality_plan()
         .unwrap()
         .focus_reach
+        .clone()
 }
 
 fn set(items: &[&str]) -> BTreeSet<String> {

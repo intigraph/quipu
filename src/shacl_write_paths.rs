@@ -47,7 +47,22 @@ pub(crate) struct CardinalityPlan {
 }
 
 impl Validator {
-    pub(crate) fn cardinality_plan(&self) -> Result<CardinalityPlan> {
+    pub(crate) fn cardinality_plan(&self) -> Result<std::sync::Arc<CardinalityPlan>> {
+        // Only shape-derived obligations are immutable. Current fact context
+        // and verdicts are still rebuilt inside each transaction.
+        if !self.schema.is_poisoned()
+            && let Some(plan) = self.write_plan.get()
+        {
+            return Ok(std::sync::Arc::clone(plan));
+        }
+        let plan = std::sync::Arc::new(self.build_cardinality_plan()?);
+        // Concurrent cold readers may build the same plan; publish one and
+        // return that same immutable value without holding a cache mutex.
+        let _ = self.write_plan.set(plan);
+        Ok(std::sync::Arc::clone(self.write_plan.get().unwrap()))
+    }
+
+    fn build_cardinality_plan(&self) -> Result<CardinalityPlan> {
         let schema = self
             .schema
             .lock()

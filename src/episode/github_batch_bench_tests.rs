@@ -52,6 +52,7 @@ pub(super) struct BatchCost {
     pub(super) total: f64,
     pub(super) writer: f64,
     pub(super) phases: Vec<f64>,
+    pub(super) poststate: [f64; 4],
 }
 
 /// Commit `samples` warm episodes of `batch` deliveries each and return the
@@ -65,9 +66,11 @@ pub(super) fn measure(
 ) -> BatchCost {
     let mut totals = Vec::new();
     let mut writers = Vec::new();
+    let mut poststate: [Vec<f64>; 4] = std::array::from_fn(|_| Vec::new());
     let mut phases: Vec<Vec<f64>> = vec![Vec::new(); crate::episode_profile::Phase::ALL.len()];
     for n in 0..=samples {
         let payload = batched_episode(offset + n * batch, batch);
+        store.take_poststate_profile();
         let before = phase_values(client, "sum");
         let started = Instant::now();
         let prepared = crate::tool_episode_prepare(store, &payload)
@@ -90,8 +93,16 @@ pub(super) fn measure(
         let held = writer.elapsed().as_secs_f64();
         let total = started.elapsed().as_secs_f64();
         assert_eq!(result.unwrap()["outcome"], "created");
+        let profile = store.take_poststate_profile();
         if n == 0 {
             continue; // cold
+        }
+        for (slot, duration) in
+            poststate
+                .iter_mut()
+                .zip([profile.load, profile.split, profile.plan, profile.check])
+        {
+            slot.push(duration.as_secs_f64());
         }
         totals.push(total);
         writers.push(held);
@@ -107,6 +118,7 @@ pub(super) fn measure(
         total: median(totals),
         writer: median(writers),
         phases: phases.into_iter().map(median).collect(),
+        poststate: poststate.map(median),
     }
 }
 
@@ -195,6 +207,30 @@ fn github_batch_size_bench() {
     if std::env::var("EPISODE_ANALYZE").is_ok_and(|v| v == "1") {
         store.conn.execute_batch("ANALYZE").unwrap();
     }
+    if let Ok(directory) = std::env::var("EPISODE_SHAPES_DIR") {
+        let mut paths: Vec<_> = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "ttl"))
+            .collect();
+        paths.sort();
+        assert!(!paths.is_empty(), "the shape-set directory is empty");
+        for path in paths {
+            let name = path.file_stem().unwrap().to_string_lossy();
+            store
+                .load_shapes(
+                    &name,
+                    &std::fs::read_to_string(&path).unwrap(),
+                    "2026-12-02T00:00:00Z",
+                )
+                .unwrap_or_else(|error| panic!("shape set {}: {error}", path.display()));
+        }
+        println!(
+            "github_batch_shapes count={} bytes={}",
+            store.list_shapes().unwrap().len(),
+            store.get_combined_shapes().unwrap().unwrap().len()
+        );
+    }
     let mut offset = 1_000_000;
     for batch in [1, 2, 5, 10] {
         let client = format!("github-batch-{batch}");
@@ -212,6 +248,12 @@ fn github_batch_size_bench() {
             "github_batch_size batch={batch} median_total_s={:.6} median_writer_s={:.6}",
             cost.total, cost.writer
         );
+        for (phase, seconds) in ["load", "split", "plan", "check"]
+            .into_iter()
+            .zip(cost.poststate)
+        {
+            println!("github_batch_poststate batch={batch} phase={phase} seconds={seconds:.6}");
+        }
         for (phase, seconds) in crate::episode_profile::Phase::ALL.iter().zip(&cost.phases) {
             if *seconds > 0.0005 {
                 println!(
@@ -227,6 +269,19 @@ fn github_batch_size_bench() {
         .unwrap()
         .unwrap();
     assert!(store.entity_in_graph(repo, graph).unwrap());
+    // Outside every timed sample, prove that the loaded GitHub guards still
+    // apply. A successfully loaded but mismatched namespace is insufficient.
+    let mut invalid = batched_episode(offset, 1);
+    invalid["nodes"][0]["properties"]
+        .as_object_mut()
+        .unwrap()
+        .remove("githubActivityKey");
+    let error = crate::tool_episode(&mut store, &invalid).unwrap_err();
+    assert!(
+        matches!(error, crate::Error::ValidationFailed { violations, .. } if violations > 0),
+        "expected a SHACL refusal, got {error}"
+    );
+    println!("github_batch_shape_guard missing_activity_key=rejected");
 }
 
 /// Durable SQLite commits made by one episode commit plus its deferred
