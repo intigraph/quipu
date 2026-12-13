@@ -154,3 +154,33 @@ async fn http_search_records_final_json_serialization_and_retrieval_phases() {
         assert!(after > before);
     }
 }
+
+#[tokio::test]
+async fn actual_http_search_records_planned_shards_across_blocking_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("main.db").to_str().unwrap()).unwrap();
+    let id = store.intern("urn:memory").unwrap();
+    store
+        .embed_entity(id, "memory scheduler allocation", &[1.0, 0.0], "2026-01-01")
+        .unwrap();
+    let shared = Arc::new(crate::StoreHandle::writer_only(store));
+    let app = Router::new()
+        .route("/search", post(crate::tools::search))
+        .with_state(shared)
+        .layer(middleware::from_fn(crate::request_middleware::log_request));
+    for (body, expected) in [
+        (json!({"query":"memory","embedding":[1.0,0.0]}), Some(1)),
+        (json!({"query":"memory","mode":"bogus"}), None),
+    ] {
+        let call = Call::new(Surface::Http, Operation::Search);
+        let request = Request::builder()
+            .method("POST")
+            .uri("/search")
+            .header("content-type", "application/json")
+            .extension(call.clone())
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        app.clone().oneshot(request).await.unwrap();
+        assert_eq!(call.planned_shards(), expected, "{body}");
+    }
+}

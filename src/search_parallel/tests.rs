@@ -4,6 +4,8 @@ use super::*;
 mod parity;
 #[path = "phase_tests.rs"]
 mod phases;
+#[path = "shard_count_tests.rs"]
+mod shard_count;
 
 const AT: &str = "2026-11-30T00:00:00Z";
 const ROOT: &str = crate::schema::ROOT_GRAPH_IRI;

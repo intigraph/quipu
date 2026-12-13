@@ -95,6 +95,11 @@ impl Completion<'_> {
         let elapsed = self.started.elapsed();
         self.metrics
             .observe_request(&self.endpoint, status, elapsed.as_secs_f64());
+        if self.endpoint == "/search" {
+            let planned = self.search.as_ref().and_then(|call| call.planned_shards());
+            self.metrics
+                .observe_search_duration(planned, elapsed.as_secs_f64());
+        }
         self.metrics.observe_client(
             &self.client,
             &self.task,

@@ -55,6 +55,7 @@ pub(crate) fn run(
         ));
     }
     let shards = shards(store, &scope)?;
+    crate::search_outcome::observation::record_planned_shards(shards.len());
     if shards.len() == 1 {
         return single::run(store, input, search, &scope, &shards[0]);
     }
