@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
-from shacl12_compare import compare_nodes, compare_reports, report_graph, needs_fixture_identity
+from shacl12_compare import (UnanchoredReference, compare_nodes, compare_reports, needs_fixture_identity,
+                             report_graph)
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -146,6 +147,40 @@ def verdict(actual, expected, error=""):
     return {"status": "passed" if actual is expected else "failed", "conforms": actual}
 
 
+def fixture_graphs(case, adapter, report, timeout):
+    """Expected and engine-side fixture graphs for judging report references.
+
+    The expected side is the data and shapes files as the harness parses them,
+    in the same label space as the expected report. The engine side is what the
+    adapter validated, in the label space of its report. A missing side or a
+    blank label shared by two different fixture files is UNKNOWN, never a pass.
+    """
+    if not isinstance(report.get("data"), list) or not isinstance(report.get("shapes"), list):
+        return None, "adapter report has no fixture graphs for blank/triple identity"
+    # One file used as both data and shapes is one graph, not two copies of it.
+    actual = list({json.dumps(row, sort_keys=True): row
+                   for name in ("data", "shapes") for row in report[name]}.values())
+    paths = list(dict.fromkeys((case["data"], case["shapes"])))
+    expected, labels = [], []
+    for path in paths:
+        parsed, error = invoke(adapter, "--inspect", path, "--base", path.as_uri(), timeout=timeout)
+        if error or not isinstance((parsed or {}).get("triples"), list):
+            return None, f"fixture inspection failed: {path.name}: {error or 'no triples'}"
+        expected += parsed["triples"]
+        labels.append({b for s, _, o in parsed["triples"] for t in (s, o) for b in _term_blanks(t)})
+    if len(labels) == 2 and labels[0] & labels[1]:
+        return None, "data and shapes files share blank labels; identity is ambiguous"
+    return (expected, actual), None
+
+
+def _term_blanks(term):
+    if term["kind"] == "blank":
+        yield term["value"]
+    elif term["kind"] == "triple":
+        for part in ("subject", "predicate", "object"):
+            yield from _term_blanks(term[part])
+
+
 def measure(case, adapter, timeout, batch_only=False):
     row = {k: v for k, v in case.items() if k not in ("data", "shapes", "fixture_path", "entry", "expected_report", "expected_nodes")}
     if case["action"] == "EvalNodeExpr":
@@ -180,13 +215,23 @@ def measure(case, adapter, timeout, batch_only=False):
         if report_error or not isinstance((report or {}).get("triples"), list):
             row["batch"] = {"status": "error", "reason": report_error or "missing RDF report"}
         else:
-            if needs_fixture_identity(case["expected_report"], SH) or needs_fixture_identity(
-                    [(s, {"kind": "iri", "value": p}, o) for s, p, o in report["triples"]], SH):
-                row["batch"] = {"status": "error", "reason": "report references need fixture-scoped blank/triple identity comparison"}
-            else:
-                passed = compare_reports(case["expected_report"], report["triples"], SH)
-                row["batch"] = {"status": "passed" if passed else "failed", "comparison": "report",
-                                "conforms": batch.get("conforms")}
+            scoped = needs_fixture_identity(case["expected_report"], SH) or needs_fixture_identity(
+                [(s, {"kind": "iri", "value": p}, o) for s, p, o in report["triples"]], SH)
+            fixtures = None
+            if scoped:
+                fixtures, fixture_error = fixture_graphs(case, adapter, report, timeout)
+                if fixture_error:
+                    row["batch"] = {"status": "error", "reason": fixture_error}
+            if not scoped or fixtures:
+                try:
+                    passed = compare_reports(case["expected_report"], report["triples"], SH,
+                                             *(fixtures or (None, None)))
+                except UnanchoredReference as unanchored:
+                    row["batch"] = {"status": "error", "reason": f"fixture identity UNKNOWN: {unanchored}"}
+                else:
+                    row["batch"] = {"status": "passed" if passed else "failed",
+                                    "comparison": "report+fixture" if scoped else "report",
+                                    "conforms": batch.get("conforms")}
     # Expected failure is not satisfied by an arbitrary panic, parse error,
     # unsupported feature refusal or timeout. Preserve it as unjudged.
     if case["expected"] == "failure":
@@ -233,7 +278,7 @@ def earl(rows, subject, revision):
     for row in rows:
         for path in ("batch", "write"):
             status = row[path]["status"]
-            outcome = {"passed": "passed" if row[path].get("comparison") in ("nodes", "report") else "cantTell", "failed": "failed", "error": "cantTell",
+            outcome = {"passed": "passed" if row[path].get("comparison") in ("nodes", "report", "report+fixture") else "cantTell", "failed": "failed", "error": "cantTell",
                        "unsupported": "untested"}[status]
             info = f"{path}: {status}. Comparison: {row[path].get('comparison', 'boolean verdict only or unjudged')}."
             lines += [f'[] a earl:Assertion ; earl:assertedBy <urn:quipu:shacl12:harness> ;',
