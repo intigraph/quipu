@@ -180,6 +180,13 @@ repos:
         pass_filenames: false
         files: ^(\.github/workflows/hold-gate\.yml|scripts/test-hold-gate\.py)$
 
+      - id: dp-desires-connector
+        name: Desire Path connector groups, redacts and matches its fixtures
+        entry: python3 scripts/test-dp-desires-to-quipu.py
+        language: system
+        pass_filenames: false
+        files: ^(scripts/(test-)?dp-desires-to-quipu\.py|shapes/desire-path\.ttl|tests/fixtures/desire-path/)
+
       - id: hold-dequeue
         name: hold-dequeue workflow dequeues and disarms held PRs
         entry: python3 scripts/test-hold-dequeue.py
