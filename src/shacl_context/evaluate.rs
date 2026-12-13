@@ -30,13 +30,14 @@ pub(crate) fn evaluate_in_graph(
     // Both are bounded, and neither can add a violation — `repaired` subtracts.
     let mut context = store_type_context_in_graph(store, &scope.untyped_references, g)?;
     let mut focuses = scope.subjects.clone();
-    for predicate in object_target_predicates(shapes_turtle)? {
-        focuses.extend(scope.objects.get(&predicate).into_iter().flatten().cloned());
+    let paths = paths::get(shapes_turtle)?;
+    for predicate in &paths.objects {
+        focuses.extend(scope.objects.get(predicate).into_iter().flatten().cloned());
     }
     context.push_str(&store_property_context_in_graph(
         store,
         &focuses,
-        &required_paths(shapes_turtle)?,
+        &paths.required,
         g,
     )?);
     if context.is_empty() {
