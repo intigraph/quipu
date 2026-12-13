@@ -25,7 +25,12 @@ fn pair(a: &str, b: &str) {
         && b.len() <= 64
     {
         assert_eq!(
-            ascii::score(&a.chars().collect::<Vec<_>>(), b.as_bytes()).to_bits(),
+            ascii::score(
+                &a.chars().collect::<Vec<_>>(),
+                b.as_bytes(),
+                &ascii::positions(&a).unwrap()
+            )
+            .to_bits(),
             expected.to_bits(),
             "bitmap {a:?}/{b:?}"
         );
@@ -100,4 +105,20 @@ proptest! {
         a in "[a-z0-9./_-]{0,16}",
         b in "[a-z0-9./_-]{0,16}",
     ) { pair(&format!("{prefix}{a}"), &format!("{prefix}{b}")); }
+}
+
+#[test]
+fn reused_name_matches_repeated_characters_at_every_window_radius() {
+    for n in 1..=64 {
+        let name = &"abacaba".repeat(10)[..n];
+        let mut matcher = Matcher::new(name);
+        for m in 1..=65 {
+            let label = &"baabaca".repeat(10)[..m];
+            assert_eq!(
+                matcher.score(label, 0.0).unwrap().to_bits(),
+                strsim::jaro_winkler(name, label).to_bits(),
+                "lengths {n}, {m}"
+            );
+        }
+    }
 }

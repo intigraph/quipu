@@ -3,7 +3,7 @@
 //! strsim's integer transposition rounding and floating-point operation order.
 pub(super) struct Matcher {
     name: Vec<char>,
-    short_ascii: bool,
+    positions: Option<[u64; 128]>,
     other: Vec<char>,
     flags: Vec<bool>,
 }
@@ -19,7 +19,7 @@ impl Matcher {
     pub(super) fn new(name: &str) -> Self {
         Self {
             name: name.chars().collect(),
-            short_ascii: name.is_ascii() && !name.is_empty() && name.len() <= 64,
+            positions: ascii::positions(name),
             other: Vec::new(),
             flags: Vec::new(),
         }
@@ -27,8 +27,12 @@ impl Matcher {
 
     #[allow(clippy::cast_precision_loss)]
     pub(super) fn score(&mut self, other: &str, threshold: f64) -> Option<f64> {
-        if self.short_ascii && other.is_ascii() && !other.is_empty() && other.len() <= 64 {
-            return Some(ascii::score(&self.name, other.as_bytes()));
+        if let Some(positions) = &self.positions
+            && !other.is_empty()
+            && other.len() <= 64
+            && other.is_ascii()
+        {
+            return Some(ascii::score(&self.name, other.as_bytes(), positions));
         }
         self.other.clear();
         self.other.extend(other.chars());

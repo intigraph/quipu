@@ -1,11 +1,20 @@
 # Shared prefixes in label resolution
 
-Short ASCII label matching skips the identical leading characters when
-building Jaro occurrence bitmaps, matching positions and counting
-transpositions. Greedy matching pairs each such character with its own
-position: every earlier position was consumed by the preceding character.
-The matches still contribute to the score and to the original matching window.
-Only the first four prefix characters contribute to the Winkler boost.
+For nonempty ASCII names and labels up to 64 bytes, the matcher builds
+one occurrence bitmap per character in the incoming name. Every candidate
+label reuses those bitmaps. A shared 16 KiB table gives the positions in
+range for each of the 32 possible Jaro radii and 64 label positions.
+
+Greedy matching pairs the earliest compatible occurrences of each character.
+If one occurrence is too early for the other, it is too early for every
+later occurrence on that side. Scanning the label against the name therefore
+selects the same positions as scanning the name against the label.
+The lowest available bit selects the first match in the window.
+
+Identical leading characters pair with their own positions because every
+earlier position is already consumed. The matcher skips these positions in
+the search and transposition count. They still contribute to the score and
+the original window size. Only the first four contribute to the Winkler boost.
 
 This saves work for canonical names with a common prefix, such as
 `github.activity.`. It preserves candidate scores, thresholds and ordering.
