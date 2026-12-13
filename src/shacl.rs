@@ -347,8 +347,9 @@ pub struct ShapesSplit {
 /// Prefix lines are replicated into both documents so each stands alone.
 pub fn split_shapes_by_policy(shapes_turtle: &str) -> ShapesSplit {
     let mut prefixes = String::new();
-    // (block text, the prefixes declared before it)
-    let mut blocks: Vec<(String, String)> = Vec::new();
+    let mut reject = String::new();
+    let mut emit = String::new();
+    let mut has_emit = false;
     let mut current = String::new();
     let mut lexer = TurtleLexer::default();
 
@@ -357,8 +358,12 @@ pub fn split_shapes_by_policy(shapes_turtle: &str) -> ShapesSplit {
         if !lexer.in_literal()
             && (trimmed.starts_with("@prefix") || trimmed.to_lowercase().starts_with("prefix "))
         {
-            prefixes.push_str(line);
-            prefixes.push('\n');
+            // Keep rebindings in source order. Hoisting a later set's prefix
+            // changes the target classes and paths of earlier shapes.
+            for doc in [&mut prefixes, &mut reject, &mut emit] {
+                doc.push_str(line);
+                doc.push('\n');
+            }
             continue;
         }
         // Comments and blank lines between blocks belong to no block.
@@ -372,21 +377,15 @@ pub fn split_shapes_by_policy(shapes_turtle: &str) -> ShapesSplit {
         current.push('\n');
         let code = lexer.scan_line(line);
         if lexer.depth == 0 && !lexer.in_literal() && code.trim_end().ends_with('.') {
-            blocks.push((std::mem::take(&mut current), prefixes.clone()));
-        }
-    }
-
-    let mut reject = prefixes.clone();
-    let mut emit = prefixes;
-    let mut has_emit = false;
-    for (block, declared) in blocks {
-        if block_is_emit(&declared, &block) {
-            emit.push_str(&block);
-            emit.push('\n');
-            has_emit = true;
-        } else {
-            reject.push_str(&block);
-            reject.push('\n');
+            let destination = if block_is_emit(&prefixes, &current) {
+                has_emit = true;
+                &mut emit
+            } else {
+                &mut reject
+            };
+            destination.push_str(&current);
+            destination.push('\n');
+            current.clear();
         }
     }
     // Unterminated trailing content (unbalanced brackets, an open literal, a

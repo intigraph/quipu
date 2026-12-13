@@ -152,4 +152,14 @@ impl PreparedChangeSet {
         validate_body(&self.envelope, &self.body)?;
         self.envelope.message()
     }
+
+    /// Sign these exact bytes with a caller-owned key (shared signing crate).
+    pub fn sign(self, key: &ring::signature::Ed25519KeyPair) -> Result<SignedChangeSet> {
+        let signature = quipu_signing::sign_hex(key, &self.message()?);
+        Ok(SignedChangeSet {
+            envelope: self.envelope,
+            body: self.body,
+            signature,
+        })
+    }
 }
