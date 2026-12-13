@@ -4,10 +4,10 @@ use rusqlite::{StatementStatus, params};
 use std::collections::HashSet;
 
 const AT: &str = "2026-01-01T00:00:00Z";
-const LEGACY: &str = "SELECT f.e, -bm25(lexical_fts,8.0,1.0,1.0,8.0,8.0,1.0), f.rowid
+const LEGACY: &str = "SELECT f.e, -bm25(lexical_fts,16.0,1.0,1.0,8.0,8.0,1.0), f.rowid
             FROM lexical_fts JOIN facts f ON f.rowid=abs(lexical_fts.rowid)
             WHERE lexical_fts MATCH ?1 AND lexical_fts.rowid>0 AND f.g=0 AND f.op=1
-            ORDER BY bm25(lexical_fts,8.0,1.0,1.0,8.0,8.0,1.0), f.e, f.rowid";
+            ORDER BY bm25(lexical_fts,16.0,1.0,1.0,8.0,8.0,1.0), f.e, f.rowid";
 
 fn fixture() -> Store {
     let mut store = Store::open_in_memory().unwrap();

@@ -3,12 +3,12 @@ use super::super::LexicalMatch;
 
 pub(super) fn stream_sql(sql: &str) -> String {
     sql.replace(
-        "ORDER BY bm25(lexical_fts,8.0,1.0,1.0,8.0,8.0,1.0), f.e, f.rowid",
+        "ORDER BY bm25(lexical_fts,16.0,1.0,1.0,8.0,8.0,1.0), f.e, f.rowid",
         "ORDER BY lexical_fts.rank",
     )
     .replace(
         "WHERE lexical_fts MATCH ?1 AND",
-        "WHERE lexical_fts MATCH ?1 AND rank MATCH 'bm25(8.0,1.0,1.0,8.0,8.0,1.0)' AND",
+        "WHERE lexical_fts MATCH ?1 AND rank MATCH 'bm25(16.0,1.0,1.0,8.0,8.0,1.0)' AND",
     )
     .replace(
         "\n            FROM lexical_fts JOIN facts",

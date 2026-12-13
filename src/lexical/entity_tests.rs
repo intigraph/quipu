@@ -64,6 +64,10 @@ impl EmbeddingProvider for PrefixEncoder {
 }
 
 fn fixture() -> (Store, i64) {
+    fixture_with("container", "controls workflows")
+}
+
+fn fixture_with(kind: &str, description: &str) -> (Store, i64) {
     let mut s = Store::open_in_memory_test_ns().unwrap();
     s.set_base_ns("https://example.org/");
     s.search_config_mut().keyword = true;
@@ -71,12 +75,12 @@ fn fixture() -> (Store, i64) {
     s.embedding_config_mut().auto_embed = false;
     s.initialize_lexical_index().unwrap();
     s.backfill_lexical_batch(1).unwrap();
-    let mut ttl = String::from(
+    let mut ttl = format!(
         r#"@prefix ex: <https://example.org/> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 ex:entity a ex:Container, ex:Host ; rdfs:label "automation" ; ex:runs_on ex:site ;
-    rdfs:comment "controls workflows" .
-ex:Container rdfs:label "container" . ex:Host rdfs:label "host" .
+    rdfs:comment "{description}" .
+ex:Container rdfs:label "{kind}" . ex:Host rdfs:label "host" .
 ex:site rdfs:label "site-a" .
 "#,
     );
@@ -118,6 +122,24 @@ fn shared_entity_document_matches_vector_text_and_ranks_among_long_documents() {
         text,
         "automation | type: container, host | located in: site-a. controls workflows"
     );
+    check_search(&s, id, &text);
+}
+
+#[test]
+fn compound_type_retains_exact_match_and_exposes_words_alongside_long_prose() {
+    let (s, id) = fixture_with("LXCContainer", &"operates workflows ".repeat(50));
+    let text = build_entity_text(&s, id).unwrap();
+    assert!(
+        s.keyword_search("site-a automation LXCContainer", 20, None, None)
+            .unwrap()
+            .iter()
+            .any(|h| h.entity_id == id)
+    );
+    check_search(&s, id, &text);
+    assert_eq!(text.matches("automation").count(), 2);
+}
+
+fn check_search(s: &Store, id: i64, text: &str) {
     let indexed: String = s.conn.query_row("SELECT description FROM lexical_fts JOIN facts f ON f.rowid=-lexical_fts.rowid WHERE f.e=?1", [id], |r| r.get(0)).unwrap();
     assert_eq!(indexed, text);
     assert_eq!(
@@ -141,7 +163,7 @@ fn shared_entity_document_matches_vector_text_and_ranks_among_long_documents() {
     assert!(semantic.iter().any(|h| h.entity_id == id));
     #[cfg(feature = "mcp")]
     {
-        let out = crate::mcp::tools::tool_search(&s, &serde_json::json!({"query":"site-a automation container", "mode":"hybrid", "limit":20})).unwrap();
+        let out = crate::mcp::tools::tool_search(s, &serde_json::json!({"query":"site-a automation container", "mode":"hybrid", "limit":20})).unwrap();
         assert!(
             out["results"]
                 .as_array()
