@@ -36,9 +36,12 @@ def passing_ids(report):
     for row in rows:
         if row["batch"]["status"] not in {"passed", "failed", "error", "unsupported"}:
             raise ValueError("unknown result status")
-    comparison = {"Validate": "report", "EvalNodeExpr": "nodes", "Infer": "inference"}
+    # A Validate pass is judged on the complete report; report+fixture also
+    # judges the fixture blank nodes and triple terms the report references.
+    comparison = {"Validate": {"report", "report+fixture"}, "EvalNodeExpr": {"nodes"},
+                  "Infer": {"inference"}}
     return sorted(row["id"] for row in rows if row["batch"]["status"] == "passed"
-                  and row["batch"].get("comparison") == comparison[row["action"]])
+                  and row["batch"].get("comparison") in comparison[row["action"]])
 
 
 def inventory_digest(report):

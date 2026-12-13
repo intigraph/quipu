@@ -59,6 +59,42 @@ mod tests {
         );
     }
 
+    /// The harness judges which fixture blank node a report names by matching
+    /// the report against the validated data in ONE label space. That only
+    /// works if the engine's report keeps the data graph's blank labels.
+    #[test]
+    fn report_blank_focus_node_keeps_the_data_graph_label() {
+        let shapes = "@prefix sh: <http://www.w3.org/ns/shacl#> . <urn:S> a sh:NodeShape ; sh:targetSubjectsOf <urn:p> ; sh:property [ sh:path <urn:p> ; sh:maxInclusive 1 ] .";
+        let base = "https://example.org/test";
+        let data = "_:alice <urn:p> 42 .\n_:bob <urn:p> 1 .\n";
+        let report = quipu::Validator::from_turtle(shapes)
+            .unwrap()
+            .validate_report_turtle(data.as_bytes())
+            .unwrap();
+        let report = inspect(&report, base);
+        let focus: Vec<_> = report["triples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row[1] == "http://www.w3.org/ns/shacl#focusNode")
+            .map(|row| row[2].clone())
+            .collect();
+        assert_eq!(focus.len(), 1, "one violation: {report}");
+        let data = inspect(data, base);
+        let alice = data["triples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row[2]["value"] == "42")
+            .map(|row| row[0].clone())
+            .unwrap();
+        assert_eq!(focus[0]["kind"], "blank");
+        assert_eq!(
+            focus[0], alice,
+            "report names the data node by its own label"
+        );
+    }
+
     #[test]
     fn complete_report_preserves_typed_values() {
         let shapes = "@prefix sh: <http://www.w3.org/ns/shacl#> . <urn:S> a sh:NodeShape ; sh:targetNode <urn:n> ; sh:property [ sh:path <urn:p> ; sh:maxInclusive 1 ] .";

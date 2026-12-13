@@ -223,7 +223,13 @@ fn main() {
         let report = quipu::Validator::from_turtle(&shapes)
             .and_then(|v| v.validate_report_turtle(data.as_bytes()))
             .unwrap_or_else(|e| fail(e));
-        println!("{}", rdf::inspect(&report, &base));
+        // The data and shapes graphs exactly as validated, in the label space
+        // the engine saw, so the harness can judge which fixture blank node or
+        // triple term a report reference names, not just the report's shape.
+        let mut out = rdf::inspect(&report, &base);
+        out["data"] = rdf::inspect(&data, &base)["triples"].take();
+        out["shapes"] = rdf::inspect(&shapes, &base)["triples"].take();
+        println!("{out}");
         return;
     }
     match quipu::validate_shapes(&shapes, &data) {

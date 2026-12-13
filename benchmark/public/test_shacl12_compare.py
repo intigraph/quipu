@@ -55,5 +55,60 @@ class CompareTests(unittest.TestCase):
         self.assertFalse(compare_reports(expected, actual + [[blank("other"), RDF + "type", iri(SH + "ValidationReport")]], SH))
 
 
+class FixtureIdentityTests(unittest.TestCase):
+    """For every reference family, the right fixture node passes and a wrong one fails."""
+
+    def fixture(self, prefix):
+        # Two blank nodes that differ only by a grounded neighbour, a triple
+        # term that contains one of them, and a blank shape.
+        return [[blank(prefix + "alice"), "urn:name", literal("Alice")],
+                [blank(prefix + "bob"), "urn:name", literal("Bob")],
+                [blank(prefix + "alice"), "urn:knows", blank(prefix + "bob")],
+                [blank(prefix + "shape"), SH + "path", iri("urn:name")]]
+
+    def report(self, prefix, focus, value=None, shape="shape"):
+        rows = [[blank("r"), RDF + "type", iri(SH + "ValidationReport")],
+                [blank("r"), SH + "conforms", literal("false")],
+                [blank("r"), SH + "result", blank("res")],
+                [blank("res"), SH + "focusNode", blank(prefix + focus)],
+                [blank("res"), SH + "sourceShape", blank(prefix + shape)]]
+        if value is not None:
+            rows.append([blank("res"), SH + "value", value])
+        return rows
+
+    def judge(self, expected_rows, actual_rows):
+        expected = report_graph(expected_rows, blank("r"), SH)
+        return compare_reports(expected, actual_rows, SH, self.fixture("e-"), self.fixture("a-"))
+
+    def test_focus_node_must_be_the_same_fixture_blank_node(self):
+        self.assertTrue(self.judge(self.report("e-", "alice"), self.report("a-", "alice")))
+        self.assertFalse(self.judge(self.report("e-", "alice"), self.report("a-", "bob")))
+
+    def test_source_shape_must_be_the_same_fixture_blank_node(self):
+        self.assertTrue(self.judge(self.report("e-", "bob"), self.report("a-", "bob")))
+        self.assertFalse(self.judge(self.report("e-", "bob"), self.report("a-", "bob", shape="alice")))
+
+    def test_triple_term_value_keeps_its_nested_blank_identity(self):
+        def edge(prefix, subject):
+            return {"kind": "triple", "value": "", "subject": blank(prefix + subject),
+                    "predicate": iri("urn:knows"), "object": blank(prefix + "bob")}
+        right = self.report("a-", "alice", edge("a-", "alice"))
+        wrong = self.report("a-", "alice", edge("a-", "bob"))
+        expected = self.report("e-", "alice", edge("e-", "alice"))
+        self.assertTrue(self.judge(expected, right))
+        self.assertFalse(self.judge(expected, wrong))
+
+    def test_identity_without_its_neighbourhood_is_not_a_pass(self):
+        expected = report_graph(self.report("e-", "alice"), blank("r"), SH)
+        stripped = [row for row in self.fixture("a-") if row[0] != blank("a-alice")]
+        self.assertFalse(compare_reports(expected, self.report("a-", "alice"), SH,
+                                         self.fixture("e-"), stripped))
+
+    def test_one_sided_fixture_is_refused(self):
+        expected = report_graph(self.report("e-", "alice"), blank("r"), SH)
+        with self.assertRaises(ValueError):
+            compare_reports(expected, self.report("a-", "alice"), SH, self.fixture("e-"), None)
+
+
 if __name__ == "__main__":
     unittest.main()
