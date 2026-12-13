@@ -50,6 +50,8 @@ const DATA: &[&str] = &[
     "search_default_policy",
 ];
 const LOCAL: &[&str] = &[
+    // Current graph membership is rebuilt from facts on each receiver.
+    "search_graph_members",
     // Derived cache invalidation belongs to the receiver's physical database;
     // source epochs and rowid high-water marks are not replicated content.
     "vector_cache_state",
