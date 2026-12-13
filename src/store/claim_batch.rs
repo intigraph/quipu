@@ -90,8 +90,9 @@ impl ClaimBatch {
                     &row.op,
                 ]);
             }
-            // Only full chunks repeat often enough to earn a cache slot.
-            if chunk.len() == CHUNK {
+            // Small deliveries repeatedly compile the facts triggers for the
+            // same few batch sizes. Bound this family to 33 cache entries.
+            if chunk.len() <= 32 || chunk.len() == CHUNK {
                 store.prepare_cached(&sql)?.execute(params.as_slice())?;
             } else {
                 store.prepare(&sql)?.execute(params.as_slice())?;

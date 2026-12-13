@@ -248,3 +248,27 @@ fn buffered_claims_cut_claim_statements() {
     // than one per claim. Each statement is an FTS5 segment flush.
     assert!(buffered * 2 < eager, "buffered={buffered} eager={eager}");
 }
+
+#[test]
+fn repeated_small_batches_reuse_program_and_bind_fresh_claims() {
+    const AT: &str = "2026-12-01T00:00:00Z";
+    let mut store = Store::open_in_memory().unwrap();
+    for name in ["first", "second"] {
+        let claim = datum(&store, name, COMMENT, s(name), Op::Assert, AT);
+        let tx = store
+            .transact(std::slice::from_ref(&claim), AT, None, Some(name))
+            .unwrap();
+        let found: bool = store
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND a=?2 AND v=?3 AND tx=?4)",
+                rusqlite::params![claim.entity, claim.attribute, claim.value.to_bytes(), tx],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(found);
+    }
+    let sql = format!("{}(?,?,?,?,?,?,?,?){}", super::HEAD, super::TAIL);
+    let stmt = store.prepare_cached(&sql).unwrap();
+    assert!(stmt.get_status(rusqlite::StatementStatus::Run) >= 2);
+}
