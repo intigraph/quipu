@@ -51,3 +51,30 @@ strict gate deliberately refuses a changed request: comparisons that introduce
 new parameters such as `alpha=1` need a separately documented request equivalence
 check before claiming semantic compatibility. Keep diagnostic comparisons across
 corpus refreshes separate from regression gates.
+
+## Context-admission replay
+
+Ranking metrics do not measure the agent-facing context gate. A proposed change
+to admission (`quipu-context/v1`) is measured offline with a judged replay
+before it is served:
+
+```sh
+just search-eval admission /private/path/admission-suite.json
+```
+
+The suite (`schema: "quipu-admission-replay/v1"`) holds, per query, the search
+`input`, the captured `/search` `response` with its diagnostic `results`, and
+`relevance` grades (0–3) keyed by candidate entity. The replay re-runs the real
+admission code for every variant over the same rows. Variants are which row
+decides (the top row, as served, or the first passing row in the top 3, 5 or 20)
+and the subject rule (the first query term, as served, or term coverage alone).
+A capture whose stored `context.reason` the served rule does not reproduce is
+refused, so stale or edited captures cannot pass as evidence.
+
+The report gives, per variant, queries admitted, the grade of the first
+admitted row (query precision), row precision, recall over queries with any
+relevant candidate, the queries gained and lost against the served rule, and
+`first_admitted` per query so the judge can grade exactly the rows a decision
+turns on. Unjudged admitted rows are counted separately and never assumed
+relevant. Set `QUIPU_ADMISSION_REPORT` to also write the report to a file.
+Captures contain operational text; keep them with other private evidence.

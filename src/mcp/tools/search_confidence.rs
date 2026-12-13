@@ -36,6 +36,34 @@ pub(super) struct Policy {
     floor: f64,
 }
 
+/// Which row decides admission, and what counts as the query subject.
+/// Production serves [`Variant::SERVED`]; the other values exist so a judged
+/// replay can measure a proposed rule against the served one on identical
+/// captured candidates before anyone ships it (docs/search-evaluation.md).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Variant {
+    /// 1: the top row alone decides. N > 1: the first row within the top N
+    /// that passes every rule decides.
+    pub(crate) decide_within: usize,
+    pub(crate) subject: Subject,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum Subject {
+    /// The first non-stop query term must appear in the row.
+    FirstTerm,
+    /// No positional subject; the term-coverage requirement alone applies.
+    Coverage,
+}
+
+impl Variant {
+    pub(crate) const SERVED: Self = Self {
+        decide_within: 1,
+        subject: Subject::FirstTerm,
+    };
+}
+
 impl Policy {
     pub(super) fn parse(input: &Value) -> Result<Self> {
         let floor = input
@@ -49,6 +77,15 @@ impl Policy {
     }
 
     pub(super) fn annotate(&self, input: &Value, response: &mut Value) -> Result<()> {
+        self.annotate_with(input, response, Variant::SERVED)
+    }
+
+    pub(super) fn annotate_with(
+        &self,
+        input: &Value,
+        response: &mut Value,
+        variant: Variant,
+    ) -> Result<()> {
         let query = input["query"].as_str().unwrap_or("");
         let rows = response["results"].as_array().cloned().ok_or_else(|| {
             Error::InvalidValue("search response results must be an array".into())
@@ -74,9 +111,15 @@ impl Policy {
         };
         let evaluations: Vec<_> = rows
             .iter()
-            .map(|row| self.evaluate(row, &terms, &identifiers, rule))
+            .map(|row| self.evaluate_with(row, &terms, &identifiers, rule, variant.subject))
             .collect();
-        // A lower-ranked coincidence cannot overrule an uncorroborated top hit.
+        // Served: a lower-ranked coincidence cannot overrule an uncorroborated
+        // top hit. A wider `decide_within` is measured offline, never served.
+        let decisive = evaluations
+            .iter()
+            .take(variant.decide_within.max(1))
+            .find(|e| e.reason == "sufficient_context")
+            .or(evaluations.first());
         let reason = if query.len() > 4096 {
             "query_too_long"
         } else if terms.is_empty() {
@@ -84,7 +127,7 @@ impl Policy {
         } else if rows.is_empty() {
             "no_candidates"
         } else {
-            match evaluations[0].reason {
+            match decisive.map_or("no_candidates", |e| e.reason) {
                 "below_similarity_floor"
                     if evaluations
                         .iter()
@@ -132,6 +175,17 @@ impl Policy {
         identifiers: &[String],
         rule: Option<&str>,
     ) -> Evaluation {
+        self.evaluate_with(row, terms, identifiers, rule, Subject::FirstTerm)
+    }
+
+    fn evaluate_with(
+        &self,
+        row: &Value,
+        terms: &[String],
+        identifiers: &[String],
+        rule: Option<&str>,
+        subject: Subject,
+    ) -> Evaluation {
         let similarity = row["similarity"]
             .as_f64()
             .filter(|s| s.is_finite() && (-1.0..=1.0).contains(s));
@@ -159,7 +213,11 @@ impl Policy {
             }
             None if rule.is_none() => "similarity_unavailable",
             Some(s) if rule.is_none() && s < self.floor => "below_similarity_floor",
-            _ if !terms.first().is_some_and(|term| words.contains(term)) => "subject_not_covered",
+            _ if subject == Subject::FirstTerm
+                && !terms.first().is_some_and(|term| words.contains(term)) =>
+            {
+                "subject_not_covered"
+            }
             _ if !identifiers.iter().all(|id| exact_identifier(&text, id)) => {
                 "identifier_not_covered"
             }
@@ -328,3 +386,7 @@ fn exact_identifier(text: &str, id: &str) -> bool {
 #[cfg(test)]
 #[path = "search_confidence_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "search_admission_replay_tests.rs"]
+mod admission_replay;
