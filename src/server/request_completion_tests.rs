@@ -318,7 +318,12 @@ fn search_shard_histogram_reconciles_with_http_duration_across_outcomes() {
         if status == 499 {
             drop(guard);
         } else {
-            guard.finish(status, quipu::request_usage::AuthOutcome::NotRequired, None, false);
+            guard.finish(
+                status,
+                quipu::request_usage::AuthOutcome::NotRequired,
+                None,
+                false,
+            );
         }
     }
     // A non-search route never feeds the search histogram.
@@ -337,7 +342,8 @@ fn search_shard_histogram_reconciles_with_http_duration_across_outcomes() {
         line.rsplit(' ').next().unwrap().parse().unwrap()
     };
     let name = "quipu_search_request_duration_seconds_count";
-    let by_bucket = ["1", "2", "3+", "unknown"].map(|b| count(&format!("{name}{{shards=\"{b}\"}}")));
+    let by_bucket =
+        ["1", "2", "3+", "unknown"].map(|b| count(&format!("{name}{{shards=\"{b}\"}}")));
     assert_eq!(by_bucket, [1, 3, 2, 1]);
     let http = count("quipu_http_request_duration_seconds_count{endpoint=\"/search\"}");
     assert_eq!(by_bucket.iter().sum::<u64>(), http);

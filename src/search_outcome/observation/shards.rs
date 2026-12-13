@@ -28,12 +28,9 @@ pub fn record_planned_shards(count: usize) {
     }
     ACTIVE.with(|slot| {
         if let Some((call, _)) = slot.borrow().as_ref() {
-            let _ = call.planned_shards.compare_exchange(
-                0,
-                count,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
+            let _ =
+                call.planned_shards
+                    .compare_exchange(0, count, Ordering::AcqRel, Ordering::Acquire);
         }
     });
 }
