@@ -164,7 +164,18 @@ pub fn ingest_episode_with_resolution(
         return ingest_episode_resolved(store, episode, timestamp, base_ns, resolved);
     }
 
-    let (tx_id, count, outcome) = ingest_episode_outcome(store, episode, timestamp, base_ns)?;
+    ingest_episode_unresolved_prepared(store, episode, timestamp, base_ns, None)
+}
+
+pub(crate) fn ingest_episode_unresolved_prepared(
+    store: &mut Store,
+    episode: &Episode,
+    timestamp: &str,
+    base_ns: &str,
+    prepared: Option<preparation::PreparedAdmission>,
+) -> Result<IngestResult> {
+    let (tx_id, count, outcome) =
+        ingest_episode_outcome_prepared(store, episode, timestamp, base_ns, prepared)?;
 
     Ok(IngestResult {
         tx_id,

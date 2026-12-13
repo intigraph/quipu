@@ -40,7 +40,7 @@ pub(crate) async fn episode(
             if reader.sync_frozen_attachments().is_err() {
                 return Ok(None);
             }
-            Ok(quipu::tool_episode_prepare(&reader, &input)?)
+            Ok(quipu::mcp::tools::prepare_http_episode(&reader, &input)?)
         })
         .await?
     } else {

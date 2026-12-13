@@ -20,7 +20,8 @@ pause their parents, so phase sums are additive across the attempt's writer wind
 | --- | --- |
 | `resolution` | Resolution index loading, query embedding, vector search and commit-time revalidation, excluding nested near-duplicate work |
 | `near_duplicate` | Label candidate scoring, recorded non-identity lookups and strict new-entity adjudication |
-| `shacl_validation` | Episode preflight and staged post-state SHACL gates, including context gathering |
+| `shacl_validation` | Admission effects, retraction and staged post-state SHACL gates, including context gathering |
+| `shacl_writer_preflight` | Pure episode evaluation under the writer when preparation is unavailable or stale |
 | `shacl_preparation_check` | Writer-side comparison of prepared payload, configuration and snapshot evidence; excludes fallback evaluation |
 | `insert` | Source-claim deduplication, assertion/retraction rows and SQLite's automatic index updates |
 | `index_maintenance` | Lexical refresh, resolution label-cache maintenance and read-model maintenance |
@@ -81,8 +82,17 @@ transaction-index scan when SQLite has no statistics.
 
 ## Snapshot SHACL preparation
 
+Add `shacl_writer_preflight` to `shacl_validation` when comparing with the
+previous combined phase. Both include zero samples on attempts that skip the
+work. A positive preflight time can also mean the caller had no reader.
+
 Eligible non-strict episodes prepare their SHACL admission on the pooled
-reader, in the same main-file snapshot as resolution. The prepared plan owns
+reader, in the same main-file snapshot as resolution. With resolution off,
+inline shapes or active stored shapes still trigger reader preparation.
+Enabling resolution before commit forces the ordinary writer path.
+Repair and retraction checks share immutable path sets for identical shape
+text. Each check still reads the relevant facts in its own snapshot.
+The prepared plan owns
 the exact generated Turtle and request timestamp. Commit preserves that
 timestamp and applies the result only after writer authorization and the
 ordinary payload checks. Refusal audit and queued emit/debt effects remain
@@ -476,8 +486,7 @@ EPISODE_SHAPES_DIR=/path/to/served-shapes HOT_PROVENANCE=80000 EPISODE_SCALE_SAM
 `median_shacl_s` is the post-state subtotal used by the earlier table.
 `median_shacl_phase_s` measures the complete `shacl_validation` phase through
 the same observer and writer window used by the server. Preparation runs
-outside that window when supported; resolution-disabled stores use the
-synchronous continuation. A zero phase observation fails the benchmark.
+outside that window when supported; resolution-disabled stores with active shapes also use the reader. A zero phase observation fails the benchmark.
 
 Release build, medians of three warm episodes after one cold episode per mode:
 
