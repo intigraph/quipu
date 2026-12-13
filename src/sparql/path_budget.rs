@@ -2,7 +2,61 @@
 use super::TemporalContext;
 use crate::error::{Error, Result};
 use spargebra::algebra::{AggregateExpression, Expression, GraphPattern, OrderExpression};
-use std::sync::atomic::Ordering;
+use std::cell::RefCell;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+thread_local! {
+    // SQLite calls the progress hook synchronously on the evaluator thread.
+    // Only a path leaf may spend this budget, not unrelated joins or filters.
+    static ACTIVE: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
+}
+
+struct Restore(Option<Arc<AtomicUsize>>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        ACTIVE.set(self.0.take());
+    }
+}
+
+pub(super) fn with_scan_budget<T>(
+    ctx: &TemporalContext,
+    run: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let _restore = Restore(ACTIVE.replace(ctx.path_steps.clone()));
+    let result = run();
+    if ctx
+        .path_steps
+        .as_ref()
+        .is_some_and(|steps| steps.load(Ordering::Relaxed) > MAX_STEPS)
+    {
+        return Err(exhausted());
+    }
+    result
+}
+
+/// Charge one step per 16 VM instructions in full progress intervals.
+/// A filtered scan or DISTINCT can visit many facts before returning a row.
+pub(super) fn scan_exhausted() -> bool {
+    ACTIVE.with_borrow(|active| {
+        active
+            .as_ref()
+            .is_some_and(|steps| charge(steps, usize::from(super::progress::INTERVAL) / 16))
+    })
+}
+
+fn charge(steps: &AtomicUsize, amount: usize) -> bool {
+    steps.fetch_add(amount, Ordering::Relaxed) > MAX_STEPS - amount
+}
+
+fn exhausted() -> Error {
+    Error::InvalidValue(format!(
+        "property path per-graph step cap exceeded ({MAX_STEPS})"
+    ))
+}
 
 pub(super) const MAX_GRAPHS: usize = 128;
 pub(super) const MAX_STEPS: usize = 100_000;
@@ -17,11 +71,9 @@ pub(super) fn step(ctx: &TemporalContext) -> Result<()> {
     if ctx
         .path_steps
         .as_ref()
-        .is_some_and(|steps| steps.fetch_add(1, Ordering::Relaxed) >= MAX_STEPS)
+        .is_some_and(|steps| charge(steps, 1))
     {
-        return Err(Error::InvalidValue(format!(
-            "property path per-graph step cap exceeded ({MAX_STEPS})"
-        )));
+        return Err(exhausted());
     }
     Ok(())
 }
@@ -249,6 +301,71 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.to_string().contains("step cap"), "{error}");
+    }
+
+    #[test]
+    fn graph_paths_charge_sql_before_distinct_rows_escape() {
+        let mut store = Store::open_in_memory().unwrap();
+        let g = store.overlay_create("urn:small", 0).unwrap();
+        store.overlay_create("urn:empty", 0).unwrap();
+        let p = store
+            .intern("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+            .unwrap();
+        let class = store.intern("urn:class").unwrap();
+        for name in ["urn:a", "urn:b"] {
+            let s = store.intern(name).unwrap();
+            store
+                .overlay_write(
+                    g,
+                    Op::Assert,
+                    s,
+                    p,
+                    Value::Ref(class),
+                    "2026-01-01T00:00:00Z",
+                )
+                .unwrap();
+        }
+        // Many physical assertions collapse to two logical edges. Charging
+        // only rows returned by DISTINCT misses the entire scan.
+        let duplicate = |store: &Store, start: i64, end: i64| {
+            store.conn.execute(
+                "WITH RECURSIVE copies(i) AS (VALUES(?1) UNION ALL SELECT i+1 FROM copies WHERE i<?2)
+                 INSERT INTO transactions(id,timestamp) SELECT i,'2026-01-02' FROM copies",
+                [start, end],
+            ).unwrap();
+            store
+                .conn
+                .execute(
+                    "INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+                 SELECT e,a,v,g,id,valid_from,op FROM facts CROSS JOIN transactions
+                 WHERE g=?1 AND a=?2 AND tx<10000 AND id BETWEEN ?3 AND ?4",
+                    [g, p, start, end],
+                )
+                .unwrap();
+        };
+        duplicate(&store, 10000, 12047);
+        let text = "SELECT ?g ?a ?b FROM NAMED <urn:small> FROM NAMED <urn:empty>
+                    WHERE { GRAPH ?g { ?a a+ ?b } } LIMIT 12";
+        let ctx = TemporalContext {
+            path_steps: Some(Default::default()),
+            deadline: Some(crate::time::Deadline::after_millis(5000)),
+            ..Default::default()
+        };
+        ctx.path_steps
+            .as_ref()
+            .unwrap()
+            .store(MAX_STEPS - 128, Ordering::Relaxed);
+        let err = super::super::query_temporal(&store, text, &ctx).unwrap_err();
+        assert!(err.to_string().contains("step cap"), "{err}");
+        assert_eq!(query(&store, text).unwrap().rows().len(), 2);
+
+        // A fresh graph budget also bounds the scan with the timer disabled.
+        store.search_config_mut().query_timeout_ms = 0;
+        duplicate(&store, 12048, 45000);
+        let err = query(&store, text).unwrap_err();
+        assert!(err.to_string().contains("step cap"), "{err}");
+        let fixed = "SELECT ?a ?b WHERE { GRAPH <urn:small> { ?a a+ ?b } }";
+        assert_eq!(query(&store, fixed).unwrap().rows().len(), 2);
     }
 
     #[test]
