@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
-from shacl12_compare import compare_nodes, compare_reports, report_graph, needs_fixture_identity
+from shacl12_compare import (UnanchoredReference, compare_nodes, compare_reports, needs_fixture_identity,
+                             report_graph)
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -222,11 +223,15 @@ def measure(case, adapter, timeout, batch_only=False):
                 if fixture_error:
                     row["batch"] = {"status": "error", "reason": fixture_error}
             if not scoped or fixtures:
-                passed = compare_reports(case["expected_report"], report["triples"], SH,
-                                         *(fixtures or (None, None)))
-                row["batch"] = {"status": "passed" if passed else "failed",
-                                "comparison": "report+fixture" if scoped else "report",
-                                "conforms": batch.get("conforms")}
+                try:
+                    passed = compare_reports(case["expected_report"], report["triples"], SH,
+                                             *(fixtures or (None, None)))
+                except UnanchoredReference as unanchored:
+                    row["batch"] = {"status": "error", "reason": f"fixture identity UNKNOWN: {unanchored}"}
+                else:
+                    row["batch"] = {"status": "passed" if passed else "failed",
+                                    "comparison": "report+fixture" if scoped else "report",
+                                    "conforms": batch.get("conforms")}
     # Expected failure is not satisfied by an arbitrary panic, parse error,
     # unsupported feature refusal or timeout. Preserve it as unjudged.
     if case["expected"] == "failure":

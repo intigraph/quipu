@@ -96,6 +96,38 @@ mod tests {
     }
 
     #[test]
+    fn anonymous_focus_node_cannot_be_joined_to_a_second_parse() {
+        // `[]` gets a fresh id on every parse, so the report's focus label is
+        // absent from a re-parse of the same data. The harness must treat
+        // that reference as UNKNOWN (unanchored), never as a pass.
+        let base = "https://example.org/anon.ttl";
+        let shapes = "@prefix sh: <http://www.w3.org/ns/shacl#> . <urn:S> a sh:NodeShape ; sh:targetSubjectsOf <urn:p> ; sh:property [ sh:path <urn:p> ; sh:maxInclusive 1 ] .";
+        let data = "[ <urn:p> 42 ] .";
+        let report = quipu::Validator::from_turtle(shapes)
+            .unwrap()
+            .validate_report_turtle(data.as_bytes())
+            .unwrap();
+        let report = inspect(&report, base);
+        let focus = report["triples"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row[1] == "http://www.w3.org/ns/shacl#focusNode")
+            .map(|row| row[2].clone())
+            .unwrap();
+        assert_eq!(focus["kind"], "blank");
+        let reparsed = inspect(data, base);
+        assert!(
+            !reparsed["triples"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row[0] == focus || row[2] == focus),
+            "an anonymous focus node must not appear joinable across parses"
+        );
+    }
+
+    #[test]
     fn complete_report_preserves_typed_values() {
         let shapes = "@prefix sh: <http://www.w3.org/ns/shacl#> . <urn:S> a sh:NodeShape ; sh:targetNode <urn:n> ; sh:property [ sh:path <urn:p> ; sh:maxInclusive 1 ] .";
         let validator = quipu::Validator::from_turtle(shapes).unwrap();

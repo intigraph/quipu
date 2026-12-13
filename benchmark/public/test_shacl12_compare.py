@@ -1,6 +1,6 @@
 """Adversarial controls for complete RDF report and expression comparisons."""
 import unittest
-from shacl12_compare import compare_nodes, compare_rows, compare_reports, report_graph
+from shacl12_compare import UnanchoredReference, compare_nodes, compare_rows, compare_reports, report_graph
 from shacl12 import SH, RDF
 
 
@@ -80,6 +80,17 @@ class FixtureIdentityTests(unittest.TestCase):
         expected = report_graph(expected_rows, blank("r"), SH)
         return compare_reports(expected, actual_rows, SH, self.fixture("e-"), self.fixture("a-"))
 
+    def test_anonymous_blank_from_another_parse_is_unknown_not_a_pass(self):
+        # A [] focus node gets a fresh random id on every parse, so neither
+        # report label is in its fixture. Free report isomorphism would call
+        # this a pass; it must be UNKNOWN, on either side.
+        with self.assertRaises(UnanchoredReference):
+            self.judge(self.report("e-", "anon-7f3a"), self.report("a-", "anon-c91d"))
+        with self.assertRaises(UnanchoredReference):
+            self.judge(self.report("e-", "alice"), self.report("a-", "anon-c91d"))
+        with self.assertRaises(UnanchoredReference):
+            self.judge(self.report("e-", "alice", shape="anon-1"), self.report("a-", "alice"))
+
     def test_focus_node_must_be_the_same_fixture_blank_node(self):
         self.assertTrue(self.judge(self.report("e-", "alice"), self.report("a-", "alice")))
         self.assertFalse(self.judge(self.report("e-", "alice"), self.report("a-", "bob")))
@@ -101,8 +112,8 @@ class FixtureIdentityTests(unittest.TestCase):
     def test_identity_without_its_neighbourhood_is_not_a_pass(self):
         expected = report_graph(self.report("e-", "alice"), blank("r"), SH)
         stripped = [row for row in self.fixture("a-") if row[0] != blank("a-alice")]
-        self.assertFalse(compare_reports(expected, self.report("a-", "alice"), SH,
-                                         self.fixture("e-"), stripped))
+        with self.assertRaises(UnanchoredReference):
+            compare_reports(expected, self.report("a-", "alice"), SH, self.fixture("e-"), stripped)
 
     def test_one_sided_fixture_is_refused(self):
         expected = report_graph(self.report("e-", "alice"), blank("r"), SH)

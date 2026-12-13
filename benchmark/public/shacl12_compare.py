@@ -78,6 +78,18 @@ def _blanks(term):
             yield from _blanks(term[part])
 
 
+class UnanchoredReference(ValueError):
+    """A report references a blank node the fixture graph does not contain.
+
+    Anonymous blank nodes (``[]``, collections, reifiers) get a fresh random
+    identifier on every parse, so a report from one parse cannot be joined to
+    a fixture from another. Without the anchor, the comparison would fall back
+    to free blank-node isomorphism of the report alone. That is the unsound
+    pass fixture identity exists to refuse, so the result is UNKNOWN, never a
+    pass or a fail.
+    """
+
+
 def fixture_rows(report_rows, fixture, sh):
     """The part of the fixture graph that gives report references their identity.
 
@@ -93,6 +105,10 @@ def fixture_rows(report_rows, fixture, sh):
     wanted = {b for _, predicate, obj in report_rows
               if predicate["value"] in references for b in _blanks(obj)}
     rows = [(s, {"kind": "iri", "value": p}, o) for s, p, o in fixture]
+    present = {b for s, _, o in rows for b in (*_blanks(s), *_blanks(o))}
+    if missing := wanted - present:
+        raise UnanchoredReference(
+            f"report references {len(missing)} blank node(s) absent from the fixture graph")
     taken, chosen = set(), []
     while True:
         added = False
