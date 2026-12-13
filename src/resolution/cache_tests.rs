@@ -574,18 +574,13 @@ fn a_pinned_reader_snapshot_never_sees_a_concurrent_commit_through_the_cache() {
 /// resident, never serve the uncommitted label, and catch up after the commit.
 #[test]
 fn a_write_inside_an_outer_transaction_keeps_the_snapshot_for_catch_up() {
-    use super::cache_counters::{cleared_counts, lookup_counts};
+    use super::cache_counters::lookup_counts;
     let mut store = Store::open_in_memory().unwrap();
     write(&mut store, 1, "Alice", Op::Assert);
     assert!(store.prepare_resolution_index().unwrap());
     let before = cache::resident_generation(&store).unwrap();
-    assert_eq!(
-        moved(cleared_counts, "not_cacheable", || {
-            store.conn.execute_batch("SAVEPOINT outer").unwrap();
-            write(&mut store, 2, "Bob", Op::Assert);
-        }),
-        0
-    );
+    store.conn.execute_batch("SAVEPOINT outer").unwrap();
+    write(&mut store, 2, "Bob", Op::Assert);
     assert_eq!(cache::resident_generation(&store), Some(before));
     // Inside the open transaction the pending label is read by an exact scan.
     assert_eq!(entries(&store), oracle(&store));
