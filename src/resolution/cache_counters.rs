@@ -43,7 +43,8 @@ pub enum Warm {
 pub enum Cleared {
     /// The commit's effective datums were unknown.
     UnknownEffects,
-    /// Caching off or a transaction still open.
+    /// Caching off. A commit inside a still-open outer transaction keeps the
+    /// resident snapshot for a later catch-up instead.
     NotCacheable,
     /// The resident snapshot was not this commit's direct predecessor
     /// (interleaved commits, another store, epoch or attachment change).

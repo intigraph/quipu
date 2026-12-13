@@ -179,6 +179,16 @@ pub(crate) fn maintain(store: &Store, effective: Option<&[Datum]>, tx: i64) {
     }
 }
 fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Result<()> {
+    if store.resolution_config.cache_labels && !store.conn.is_autocommit() {
+        // An outer transaction is still open, so this commit is visible to no
+        // other connection yet. The resident snapshot still describes exactly
+        // the committed generation it is keyed to, and every reader checks that
+        // key against the database before using it. Leave it in place: once the
+        // outer transaction commits, the next reader or the warmer catches it up
+        // from the delta in milliseconds. Dropping it here sent the next
+        // `/resolve` to a full label scan after every such write.
+        return Ok(());
+    }
     let key = Key::of(store)?;
     let cached = {
         let mut cache = store.resolution_cache.lock();

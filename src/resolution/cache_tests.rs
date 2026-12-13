@@ -568,3 +568,42 @@ fn a_pinned_reader_snapshot_never_sees_a_concurrent_commit_through_the_cache() {
     assert_eq!(entries(&reader), oracle(&reader));
     assert_eq!(entries(&reader).len(), 2);
 }
+
+/// A write committed inside a still-open outer transaction used to drop the
+/// shared snapshot, so the next `/resolve` paid a full label scan. It must stay
+/// resident, never serve the uncommitted label, and catch up after the commit.
+#[test]
+fn a_write_inside_an_outer_transaction_keeps_the_snapshot_for_catch_up() {
+    use super::cache_counters::{cleared_counts, lookup_counts};
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, 1, "Alice", Op::Assert);
+    assert!(store.prepare_resolution_index().unwrap());
+    let before = cache::resident_generation(&store).unwrap();
+    assert_eq!(
+        moved(cleared_counts, "not_cacheable", || {
+            store.conn.execute_batch("SAVEPOINT outer").unwrap();
+            write(&mut store, 2, "Bob", Op::Assert);
+        }),
+        0
+    );
+    assert_eq!(cache::resident_generation(&store), Some(before));
+    // Inside the open transaction the pending label is read by an exact scan.
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 2);
+    store.conn.execute_batch("RELEASE outer").unwrap();
+    assert!(moved(lookup_counts, "catch_up", || drop(entries(&store))) >= 1);
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 2);
+    assert!(cache::resident_generation(&store).unwrap() > before);
+
+    // Rolled back instead: the resident generation is still exact.
+    store.conn.execute_batch("SAVEPOINT outer").unwrap();
+    write(&mut store, 3, "Uncommitted", Op::Assert);
+    store
+        .conn
+        .execute_batch("ROLLBACK TO outer; RELEASE outer")
+        .unwrap();
+    assert!(moved(lookup_counts, "hit", || drop(entries(&store))) >= 1);
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 2);
+}
