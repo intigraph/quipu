@@ -1,7 +1,7 @@
 //! Episode HTTP admission, resolution and scoped commit.
 use super::{
-    AppError, JsonValue, SharedStore, State, episode_read_blocking_until, finish_deferred_embed,
-    write_blocking_until,
+    AppError, JsonValue, SharedStore, State, episode_read_blocking_until,
+    finish_deferred_embed_observed, write_blocking_until,
 };
 
 #[cfg(test)]
@@ -27,16 +27,30 @@ pub(crate) async fn episode(
     State(s): State<SharedStore>,
     axum::Json(i): axum::Json<JsonValue>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
+    let timing = crate::request_middleware::episode_timing::Timeline::current();
+    let result = run(s, i, timing.clone()).await;
+    timing.enter("response");
+    result
+}
+
+async fn run(
+    s: SharedStore,
+    i: JsonValue,
+    timing: crate::request_middleware::episode_timing::Timeline,
+) -> Result<axum::Json<JsonValue>, AppError> {
     let (started, deadline) = super::super::admission::episode_budget();
     let prepared = if !super::super::auth::request_identity()
         .is_some_and(|i| i.auth_class == "scoped_named_bearer")
         && s.resolves_off_writer()
     {
         let (reader_store, input) = (s.clone(), i.clone());
+        let read = timing.clone();
         episode_read_blocking_until(started, deadline, move || {
+            read.enter("pool_wait");
             let Some(mut reader) = pooled_episode_reader(&reader_store) else {
                 return Ok(None);
             };
+            read.enter("prepare");
             if reader.sync_frozen_attachments().is_err() {
                 return Ok(None);
             }
@@ -46,12 +60,14 @@ pub(crate) async fn episode(
     } else {
         None
     };
+    timing.enter("write_permit");
     write_blocking_until(std::time::Instant::now(), deadline, move || {
         let client = quipu::write_provenance::current()
             .map_or_else(|| "unattributed".into(), |p| p.client.clone());
         quipu::episode_profile::observe_episode(&client, || {
             let (out, work) = {
-                let mut st = s.write_lock()?;
+                timing.enter("lock_wait");
+                let mut st = s.write_lock_observed(|| timing.enter("write"))?;
                 quipu::transaction_auth::refuse_if_refused()?;
                 let targets = super::super::update::writer_targets::json(&i);
                 let out = st.with_writer_scope(
@@ -73,8 +89,10 @@ pub(crate) async fn episode(
                 )
             };
             if let Some(work) = work {
-                finish_deferred_embed(&s, &work)?;
+                timing.enter("deferred");
+                finish_deferred_embed_observed(&s, &work, &timing)?;
             }
+            timing.enter("response");
             Ok(axum::Json(super::super::input_fields::annotate(
                 stringify!(quipu::tool_episode),
                 &i,

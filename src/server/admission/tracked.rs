@@ -1,6 +1,7 @@
 //! Admission and telemetry ownership follow the actual blocking closure.
 use super::{AdmissionStamp, AppError, WriteWaitGuard, reject_expired_write};
 use crate::base::blocking_pretracked;
+use crate::request_middleware::episode_timing::Timeline;
 
 pub(super) async fn admit_tracked<T, F>(
     admission: &'static tokio::sync::Semaphore,
@@ -132,6 +133,11 @@ where
             "{kind} admission is closed"
         )))
     })?;
+    match kind {
+        "episode-read" => Timeline::current().enter("read_dispatch"),
+        "write" => Timeline::current().enter("write_dispatch"),
+        _ => {}
+    }
     if let Some(stamp) = stamp {
         let _ = stamp.set(std::time::Instant::now());
     }

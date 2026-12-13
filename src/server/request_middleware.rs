@@ -3,6 +3,9 @@
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "episode_timing.rs"]
+pub(crate) mod episode_timing;
+
 #[path = "request_completion.rs"]
 mod request_completion;
 
@@ -268,16 +271,10 @@ async fn log_request_tracked_stores(
         )))
     );
     let completion_provenance = provenance.clone();
-    let auth_phases = super::auth_phase::Observation::for_request(
-        method.as_str(),
-        &endpoint,
-        req.headers()
-            .contains_key(super::auth::write_attest::HEADER),
-    );
     let mut req = req;
-    if let Some(observation) = &auth_phases {
-        req.extensions_mut().insert(observation.clone());
-    }
+    let auth_phases = super::auth_phase::Observation::install(&mut req, &endpoint);
+    let started = std::time::Instant::now();
+    let episode = episode_timing::Timeline::new(method.as_str(), &endpoint, started);
     let mut completion = request_completion::Completion {
         search: search.clone(),
         auth_phases,
@@ -290,7 +287,8 @@ async fn log_request_tracked_stores(
         declared_host,
         declared_agent,
         command_context,
-        started: std::time::Instant::now(),
+        started,
+        episode: episode.clone(),
         metrics: quipu::metrics::metrics(),
         cancellations: request_completion::cancellations(),
         emit: Box::new(move |log| {
@@ -317,8 +315,11 @@ async fn log_request_tracked_stores(
                     id,
                     super::search_observation::REQUEST.scope(
                         search,
-                        REQUEST_WRITE_PROVENANCE
-                            .scope(provenance.clone(), super::admission::shed::run(next, req)),
+                        REQUEST_WRITE_PROVENANCE.scope(
+                            provenance.clone(),
+                            episode_timing::CURRENT
+                                .scope(episode, super::admission::shed::run(next, req)),
+                        ),
                     ),
                 ),
             ),

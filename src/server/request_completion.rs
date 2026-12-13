@@ -58,6 +58,7 @@ pub(super) fn cancellations() -> &'static Cancellations {
 }
 
 pub(super) struct Completion<'a> {
+    pub(super) episode: crate::request_middleware::episode_timing::Timeline,
     pub(super) search: Option<std::sync::Arc<super::super::search_observation::Call>>,
     pub(super) auth_phases: Option<super::super::auth_phase::Observation>,
     pub(super) id: u64,
@@ -92,7 +93,11 @@ impl Completion<'_> {
         if let Some(call) = &self.search {
             super::super::search_observation::finish(call, status, usage);
         }
-        let elapsed = self.started.elapsed();
+        let episode = self.episode.finish();
+        let elapsed = episode.as_ref().map_or_else(
+            || self.started.elapsed(),
+            |(end, _)| end.duration_since(self.started),
+        );
         self.metrics
             .observe_request(&self.endpoint, status, elapsed.as_secs_f64());
         if self.endpoint == "/search" {
@@ -145,6 +150,10 @@ impl Completion<'_> {
         );
         let mut log: serde_json::Value = serde_json::from_str(&log).unwrap();
         log["completion_outcome"] = if cancelled { "cancelled" } else { "response" }.into();
+        if let Some((_, snapshot)) = episode {
+            log["episode_wall_us"] = serde_json::json!(elapsed.as_micros());
+            snapshot.annotate(&mut log, cancelled);
+        }
         if let Some(observation) = &self.auth_phases {
             observation.annotate(&mut log);
         }
