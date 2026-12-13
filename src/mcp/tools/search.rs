@@ -164,6 +164,7 @@ pub(super) fn semantic_response_in(
     } else {
         None
     };
+
     let mut membership =
         (narrow && graph_entities.is_none()).then(|| graph_scope.membership(valid_at));
     let mut keep = |entity_id: i64| -> Result<bool> {
@@ -173,7 +174,7 @@ pub(super) fn semantic_response_in(
         let in_graph = if graph_scope.all {
             graph_scope.contains(store, entity_id, valid_at)?
         } else if let Some(entities) = &graph_entities {
-            entities.contains(&entity_id)
+            entities.contains(&entity_id) && graph_scope.contains(store, entity_id, valid_at)?
         } else if let Some(membership) = membership.as_mut() {
             membership.contains(store, entity_id)?
         } else {

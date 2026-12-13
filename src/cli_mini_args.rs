@@ -25,6 +25,7 @@ impl Args {
                 "--base-row-budget",
             ],
             "status" => &[],
+            "bind" | "promote" | "release" => &[],
             "refresh" => &["--timestamp"],
             "list" => &[],
             "recover" => &["--lease-seconds"],

@@ -49,6 +49,30 @@ impl Store {
                 "a certificate covers one graph; use graph, not graphs".into(),
             ));
         }
+        // The same snapshot discipline as the aggregate: one transaction for
+        // every statement, so no write lands between the two answers.
+        let read = if self.conn.is_autocommit() {
+            Some(self.conn.unchecked_transaction()?)
+        } else {
+            None
+        };
+        let mut answer = self.aggregate_projection(def, q)?;
+        answer["certificate"] = self.certify_in_snapshot(def, q.graph, cert)?;
+        if let Some(read) = read {
+            read.commit()?;
+        }
+        Ok(answer)
+    }
+
+    /// The certificate alone, for a caller already inside its read snapshot
+    /// that has already checked the projection is installed (an aggregate
+    /// answered first does). Validates `cert` against the declaration.
+    pub(super) fn certify_in_snapshot(
+        &self,
+        def: &ProjectionConfig,
+        graph: &str,
+        cert: &ProjectionCertificate<'_>,
+    ) -> Result<JsonValue> {
         if cert.class.trim().is_empty() {
             return Err(Error::InvalidValue("certificate class is required".into()));
         }
@@ -76,19 +100,7 @@ impl Store {
             }
             unique.push(column.name.clone());
         }
-        // The same snapshot discipline as the aggregate: one transaction for
-        // every statement, so no write lands between the two answers.
-        let read = if self.conn.is_autocommit() {
-            Some(self.conn.unchecked_transaction()?)
-        } else {
-            None
-        };
-        let mut answer = self.aggregate_projection(def, q)?;
-        answer["certificate"] = self.certificate_in_snapshot(def, q.graph, cert.class, &unique)?;
-        if let Some(read) = read {
-            read.commit()?;
-        }
-        Ok(answer)
+        self.certificate_in_snapshot(def, graph, cert.class, &unique)
     }
 
     fn certificate_in_snapshot(

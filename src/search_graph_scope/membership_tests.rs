@@ -6,6 +6,59 @@ use std::sync::{
 };
 
 #[test]
+fn membership_skips_repeated_assertions_per_subject() {
+    let s = fixture();
+    let graph = s.registered_graph_id("urn:graph:a").unwrap().unwrap();
+    let entity = s.lookup("urn:alpha").unwrap().unwrap();
+    let attr = s.intern("urn:repeated").unwrap();
+    let tx: i64 = s
+        .conn
+        .query_row("SELECT min(id) FROM transactions", [], |r| r.get(0))
+        .unwrap();
+    s.conn
+        .execute(
+            "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<50000)
+         INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+         SELECT ?1,?2,CAST(?5 || x AS BLOB),?3,?4,'2026-01-01',1 FROM n",
+            rusqlite::params![
+                entity,
+                attr,
+                graph,
+                tx,
+                crate::Value::Str("repeat:".into()).to_bytes()
+            ],
+        )
+        .unwrap();
+    let scope = GraphScope::parse(&s, &json!({"graph":"urn:graph:a"})).unwrap();
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counter = steps.clone();
+    s.conn
+        .progress_handler(
+            100,
+            Some(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+                false
+            }),
+        )
+        .unwrap();
+    let actual = scope.entities(&s, None).unwrap();
+    let work = steps.load(Ordering::SeqCst);
+    s.conn.progress_handler(0, None::<fn() -> bool>).unwrap();
+    let expected = s
+        .conn
+        .prepare("SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND valid_to IS NULL")
+        .unwrap()
+        .query_map([graph], |r| r.get::<_, i64>(0))
+        .unwrap()
+        .collect::<std::result::Result<std::collections::HashSet<_>, _>>()
+        .unwrap();
+    assert_eq!(actual, expected);
+    assert_eq!(actual.len(), 1);
+    println!("membership VM callbacks (100 steps): {work}");
+    assert!(work < 20, "membership walked repeated assertions: {work}");
+}
+
+#[test]
 fn current_membership_work_does_not_grow_with_closed_history() {
     let s = fixture();
     // An entity with only closed assertions forces negative membership to

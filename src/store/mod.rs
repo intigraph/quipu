@@ -169,7 +169,8 @@ pub(crate) mod slot_read_batch;
 mod reserved_admission_fixture;
 pub use projections::{
     GroupBy, PROJECTION_ROWS_MAX, ProjectionAggregate, ProjectionCertificate, ProjectionRows,
-    ProjectionStatus, RowsAfter,
+    ProjectionStatus, ProjectionSummary, RowsAfter, SUMMARY_MAX_COUNTS, SUMMARY_MAX_DIMENSIONS,
+    SummaryCount,
 };
 mod claim_batch;
 pub(crate) mod claim_owners;

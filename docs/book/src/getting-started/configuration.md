@@ -110,6 +110,7 @@ stops being read.
 | `search.shard_timeout_ms` | `0` | Multi-shard deadline: 0 uses 80% of remaining request time (30 seconds without a request deadline); positive values set milliseconds. Single-shard searches use only the request budget. |
 | `search.max_search_shards` | `16` | Maximum graph readers per search handle, in 1..64. Excess graphs are named `capacity` in partial coverage. |
 | `search.compact_vectors` | `false` | Scan a compact `vectors_current` mirror of the current embeddings for current-only semantic search. SQLite only. When on, startup installs the mirror and its triggers in one backfill transaction; about 2 KiB more per current vector and a second blob write per embedding. Turn it off to read `vectors` again at once. See [Vector Search](../architecture/vector-search.md#compact-current-vector-mirror). |
+| `search.shared_vector_copy` | `true` | Share current vector data in process memory; `false` restores SQLite scans, including the compact mirror when enabled. About 730 MB of vector data at 477k rows × 384 dimensions, plus identities and norms, per database per process. |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |
@@ -364,7 +365,8 @@ only) is the library entry point, and `quipu pilot enroll` wraps it:
 
 ```bash
 quipu pilot enroll --db owner.db --journal owner.journal --unit full-store \
-    --principal pilot-owner --witness-config pilot.toml [--execute]
+    --principal pilot-owner --witness-config pilot.toml \
+    [--identity-registry registry.json] [--execute]
 ```
 
 `--witness-config` is a TOML file holding the same `[quipu.ingest_pilot]`
@@ -391,6 +393,36 @@ intent is retired only after that startup admits the file. A run interrupted
 at any step resumes to the identical receipt when re-run with the same
 arguments. Existing genesis bytes are accepted only when they are identical,
 and nothing is ever deleted or overwritten.
+
+#### Checking CLI principals
+
+`pilot enroll --principal`, and `pilot retire --root-principal` and
+`--operator`, are free command-line strings. They are checked against the
+infrastructure-identity scoped registry once it is enabled. The registry is
+the server's verifier-only `scoped_writer_credentials_file` (see
+[Scoped writers](../reference/scoped-writers.md)). It is enabled for these
+verbs when the `--witness-config` file is a full server configuration whose
+`[quipu.server]` table names `scoped_writer_credentials_file`, or when
+`--identity-registry FILE` names it explicitly. If both are given they must
+name the same path, or the verb refuses.
+
+With a registry enabled, each principal must equal a `principal` IRI that the
+registry lists. Otherwise the verb refuses, dry run or `--execute`, naming the
+flag but not the value. The refusal happens before any witness call or local
+write, and for `retire` before the catalogs are read. The registry must be a
+regular file that no group or other user can write, and it must parse under
+the same rules the server uses. A registry that is unreadable or invalid is
+also refused.
+
+With no registry enabled, the strings are still accepted as given. The
+receipt's `principal_verification` then reads `"state": "unverified"` with this
+note, verbatim: `principal unverified: no infrastructure-identity scoped
+registry is enabled, so the CLI principal strings were accepted as given and
+were not checked against any registry`. A checked run records
+`"state": "verified"` and the registry path. This lives in the CLI receipt, not
+in the witness object: the witness record is a byte-exact versioned encoding
+that its readers re-encode and compare, so an added field would make them
+refuse it.
 
 Enrollment refuses, and leaves the database, inventory and witness unchanged,
 when: the database already has a marker; an inventory already exists; the
@@ -544,8 +576,9 @@ The two principals are command-line input, the same as `pilot enroll
 identifier: nonempty, at most 512 bytes, with no leading or trailing
 whitespace and no control characters. Each is recorded verbatim in the witness
 record and the journal, so it can be audited. A root principal equal to the
-pilot owner's own principal is refused. Quipu does not yet check either
-principal against a principal registry.
+pilot owner's own principal is refused. Both are checked against the
+infrastructure-identity scoped registry when one is enabled; see
+[Checking CLI principals](#checking-cli-principals).
 `quipu pilot retire` wraps it, with the same `--witness-config` file as
 `pilot enroll`:
 
@@ -553,7 +586,7 @@ principal against a principal registry.
 quipu pilot retire --journal owner.journal --legacy-db legacy.db \
     --root-principal legacy-root-writer --operator pilot-operator \
     --owner-file owner.db --catalog cat-R.json --next-catalog cat-R1.json \
-    --witness-config pilot.toml [--execute]
+    --witness-config pilot.toml [--identity-registry registry.json] [--execute]
 ```
 
 It retires only a reversed, unrouted owner. Before any witness call it
