@@ -91,6 +91,50 @@ fn value(store: &Store, value: Value) -> Result<JsonValue> {
     })
 }
 
+/// Upper bound on the index entries counted to choose a range's access path.
+const PLAN_PROBE: i64 = 65_536;
+
+/// One range read per access path; both return the same rows in the same order.
+const RANGE_BY_SUBJECT: &str = "SELECT a,CASE WHEN length(v)<=?5 THEN v ELSE NULL END,tx,valid_from,valid_to,op \
+     FROM main.facts INDEXED BY idx_geav \
+     WHERE g=?2 AND e=?1 AND tx>?3 AND tx<=?4 ORDER BY tx,a,rowid LIMIT ?6";
+const RANGE_BY_TX: &str = "SELECT a,CASE WHEN length(v)<=?5 THEN v ELSE NULL END,tx,valid_from,valid_to,op \
+     FROM main.facts INDEXED BY idx_tx \
+     WHERE tx>?3 AND tx<=?4 AND e=?1 AND g=?2 ORDER BY tx,a,rowid LIMIT ?6";
+
+/// Read a range from whichever index holds fewer candidate rows.
+///
+/// Seeking the subject reads and sorts every row it has in the graph, whatever
+/// the range, so a subject with hundreds of thousands of rows could not be
+/// paged inside the read budget. A narrow transaction window over such a
+/// subject reads the window instead. Both counts are index-only and capped.
+fn range_sql(
+    store: &Store,
+    entity: i64,
+    graph: i64,
+    since: i64,
+    until: i64,
+    probe: i64,
+) -> Result<&'static str> {
+    let subject: i64 = store.conn.query_row(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM main.facts INDEXED BY idx_geav \
+         WHERE g=?1 AND e=?2 LIMIT ?3)",
+        params![graph, entity, probe],
+        |r| r.get(0),
+    )?;
+    let window: i64 = store.conn.query_row(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM main.facts INDEXED BY idx_tx \
+         WHERE tx>?1 AND tx<=?2 LIMIT ?3)",
+        params![since, until, subject],
+        |r| r.get(0),
+    )?;
+    Ok(if window < subject {
+        RANGE_BY_TX
+    } else {
+        RANGE_BY_SUBJECT
+    })
+}
+
 /// Read retained physical MAIN facts under one current policy and SQLite cut.
 ///
 /// A complete response certifies only this bounded subject/graph/range in MAIN.
@@ -213,10 +257,9 @@ pub fn read(store: &Store, request: &Request) -> Result<JsonValue> {
         return Ok(observation);
     }
     let history = {
-        let mut q = store.conn.prepare(
-            "SELECT a,CASE WHEN length(v)<=?5 THEN v ELSE NULL END,tx,valid_from,valid_to,op \
-             FROM main.facts WHERE e=?1 AND g=?2 AND tx>?3 AND tx<=?4 ORDER BY tx,a,rowid LIMIT ?6",
-        )?;
+        let mut q = store
+            .conn
+            .prepare(range_sql(store, entity, graph, since, until, PLAN_PROBE)?)?;
         let mut rows = q.query(params![
             entity,
             graph,

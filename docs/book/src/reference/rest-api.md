@@ -2530,6 +2530,10 @@ That metadata-only response has the distinct schema
 `quipu-entity-history/observation-v1`, generation, head and floor, and **no**
 history/count/completeness claim. It cannot include transaction bounds. Use its
 generation for explicit smaller ranges; the observation grants no history access.
+A range is read through whichever index holds fewer candidate rows. A narrow
+transaction window over a subject with hundreds of thousands of rows reads only
+the facts in that window, so such a subject can be paged inside the read budget.
+The window sizes that fit depend on how many facts each transaction writes.
 
 Defaults are 1000 entries and 1 MiB; `max_entries` and `max_bytes` may select
 positive caps up to 10000 entries and 4 MiB. Overflow, an expired request or the
