@@ -303,8 +303,10 @@ mod tests {
         assert!(error.to_string().contains("step cap"), "{error}");
     }
 
-    #[test]
-    fn graph_paths_charge_sql_before_distinct_rows_escape() {
+    const TYPE_PATH: &str = "SELECT ?g ?a ?b FROM NAMED <urn:small> FROM NAMED <urn:empty>
+        WHERE { GRAPH ?g { ?a a+ ?b } } LIMIT 12";
+
+    fn type_fixture() -> (Store, i64, i64) {
         let mut store = Store::open_in_memory().unwrap();
         let g = store.overlay_create("urn:small", 0).unwrap();
         store.overlay_create("urn:empty", 0).unwrap();
@@ -325,6 +327,78 @@ mod tests {
                 )
                 .unwrap();
         }
+        (store, g, p)
+    }
+
+    fn assert_type_union(store: &Store) {
+        let mut expected = Vec::new();
+        for graph in ["urn:small", "urn:empty"] {
+            let id = store.lookup(graph).unwrap().unwrap();
+            let fixed = format!("SELECT ?a ?b WHERE {{ GRAPH <{graph}> {{ ?a a+ ?b }} }}");
+            let result = query(store, &fixed).unwrap();
+            assert_eq!(
+                result.rows().len(),
+                if graph == "urn:small" { 2 } else { 0 }
+            );
+            for row in result.rows() {
+                let (Value::Ref(a), Value::Ref(b)) = (&row["a"], &row["b"]) else {
+                    panic!("expected node endpoints");
+                };
+                expected.push((id, *a, *b));
+            }
+        }
+        let result = query(store, TYPE_PATH).unwrap();
+        let mut actual = Vec::new();
+        for row in result.rows() {
+            let (Value::Ref(g), Value::Ref(a), Value::Ref(b)) = (&row["g"], &row["a"], &row["b"])
+            else {
+                panic!("expected named graph and node endpoints");
+            };
+            actual.push((*g, *a, *b));
+        }
+        actual.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn graph_paths_type_seed_ignores_unrelated_graphs() {
+        let (mut store, _, p) = type_fixture();
+        let class = store.intern("urn:other-class").unwrap();
+        store
+            .conn
+            .execute_batch(
+                "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<60000)
+             INSERT INTO terms(iri) SELECT 'urn:unrelated:' || i FROM ids;",
+            )
+            .unwrap();
+        for name in ["urn:noise1", "urn:noise2"] {
+            let other = store.overlay_create(name, 0).unwrap();
+            store
+                .conn
+                .execute(
+                    "INSERT INTO transactions(timestamp) VALUES('2026-01-02')",
+                    [],
+                )
+                .unwrap();
+            let inserted = store
+                .conn
+                .execute(
+                    "INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+                 SELECT id,?1,?2,?3,(SELECT MAX(id) FROM transactions),'2026-01-02',1
+                 FROM terms WHERE iri LIKE 'urn:unrelated:%'",
+                    rusqlite::params![p, Value::Ref(class).to_bytes(), other],
+                )
+                .unwrap();
+            assert_eq!(inserted, 60_000);
+        }
+        assert!(store.search_config().query_timeout_ms > 0);
+        assert_type_union(&store);
+    }
+
+    #[test]
+    fn graph_paths_charge_sql_before_distinct_rows_escape() {
+        let (mut store, g, p) = type_fixture();
         // Many physical assertions collapse to two logical edges. Charging
         // only rows returned by DISTINCT misses the entire scan.
         let duplicate = |store: &Store, start: i64, end: i64| {
@@ -344,8 +418,7 @@ mod tests {
                 .unwrap();
         };
         duplicate(&store, 10000, 12047);
-        let text = "SELECT ?g ?a ?b FROM NAMED <urn:small> FROM NAMED <urn:empty>
-                    WHERE { GRAPH ?g { ?a a+ ?b } } LIMIT 12";
+        let text = TYPE_PATH;
         let ctx = TemporalContext {
             path_steps: Some(Default::default()),
             deadline: Some(crate::time::Deadline::after_millis(5000)),
@@ -357,7 +430,7 @@ mod tests {
             .store(MAX_STEPS - 128, Ordering::Relaxed);
         let err = super::super::query_temporal(&store, text, &ctx).unwrap_err();
         assert!(err.to_string().contains("step cap"), "{err}");
-        assert_eq!(query(&store, text).unwrap().rows().len(), 2);
+        assert_type_union(&store);
 
         // A fresh graph budget also bounds the scan with the timer disabled.
         store.search_config_mut().query_timeout_ms = 0;
