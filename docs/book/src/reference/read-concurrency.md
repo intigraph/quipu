@@ -104,6 +104,11 @@ A shed read never touched the store, so it is always safe to retry after the
 indicated delay. A deadline that expires after execution has started still
 answers 408.
 
+For a configured heavy read, the class cap and the shared pool use one
+admission budget. With a 1500 ms limit, waiting 1100 ms for the class leaves
+at most 400 ms for a shared reader. A background heavy read must acquire
+both permits immediately. The reserve applies only to the shared pool.
+
 Callers that are not latency-critical (status displays, dashboards, pollers)
 send `X-Quipu-Priority: background`. A background read never queues: it runs
 only while more than `read_background_reserve` permits are free, otherwise it
@@ -113,7 +118,8 @@ any other value, or a duplicated header, is treated as `normal`.
 `Retry-After` is estimated as the time for the reads queued ahead to drain:
 the measured mean read service time, times the waiting reads plus one, divided
 by the pool's capacity (reads running plus permits free), rounded up and
-clamped to 1–30 seconds. Shed counts appear on `/metrics` as
+clamped to 1–30 seconds. Heavy admission refusals have a minimum delay of
+2 seconds, including when the service estimate is cold. Shed counts appear on `/metrics` as
 `quipu_read_shed_total{reason}`.
 
 With read processes on and shedding armed, `all read processes are busy` is a
