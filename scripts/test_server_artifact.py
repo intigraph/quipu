@@ -1,0 +1,141 @@
+"""Offline release rehearsal with a local HTTP service and fixture CI responses."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
+
+import server_artifact as cd
+
+OLD, NEW = "a" * 40, "b" * 40
+
+
+def binary(sha):
+    return f"#!/bin/sh\necho git_sha: {sha}\necho git_dirty: false\n"
+
+
+class Rehearsal(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir=".")
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        self.served = OLD
+        self.actions = []
+        self.bad = ""
+        self.verified = []
+        fixture = self
+
+        class Service(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(dict(
+                    git_sha=fixture.served, git_dirty=False,
+                    features=dict.fromkeys(cd.FEATURES, True))).encode())
+
+            def do_POST(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"count":1}')
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Service)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.real_run = cd.run
+        self.target = root / cd.SERVER
+        self.target.write_text(binary(OLD))
+        for p in (
+            patch.multiple(cd, TARGET=self.target, run=self.command,
+                           URL=f"http://127.0.0.1:{server.server_port}"),
+            patch.dict(os.environ, DEPLOY_LOCK=str(root / "lock"), DEPLOY_ACTOR="test",
+                       QUIPU_AUTH_TOKEN="fixture"),
+            patch("sys.argv", ["server_artifact.py", NEW, "42", OLD]),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def command(self, *args):
+        if args[0] == cd.CONTROLLER:
+            _, action, actor, sha, checksum, run_id = args
+            self.actions.append(action)
+            self.assertEqual((actor, run_id), ("test", "42"))
+            if action == "install" and self.bad == "hold":
+                raise PermissionError("restart held")
+            if action.startswith("restart"):
+                self.assertEqual(cd.digest(self.target), checksum)
+                self.assertEqual(self.target.read_text(), binary(sha))
+                self.served = sha
+                if action == "restart" and self.bad == "stale":
+                    self.served = sha[:8]
+            return ""
+        if args[:2] == ("gh", "api"):
+            return json.dumps(dict(id=42, head_sha=NEW, head_branch="main",
+                                   event="push", path=cd.WORKFLOW, status="completed",
+                                   conclusion="failure" if self.bad == "run" else "success",
+                                   head_repository=dict(full_name=cd.REPO), run_attempt=1))
+        if args[:3] == ("gh", "run", "download"):
+            folder = args[-1]
+            folder.mkdir()
+            (folder / cd.SERVER).write_text(binary(NEW))
+            (folder / "quipu").write_text("cli")
+            data = dict(schema="quipu-server-artifact/1", repository=cd.REPO,
+                        sha=OLD if self.bad == "sha" else NEW, run_id=42, run_attempt=1,
+                        workflow_ref=f"{cd.REPO}/{cd.WORKFLOW}@{cd.REF}",
+                        target="x86_64-unknown-linux-gnu", features=cd.FEATURES,
+                        default_features=True,
+                        binaries={p.name: cd.digest(p) for p in folder.iterdir()})
+            (folder / "manifest.json").write_text(json.dumps(data))
+            if self.bad == "missing":
+                (folder / cd.SERVER).unlink()
+            if self.bad == "digest":
+                (folder / cd.SERVER).write_text(binary(OLD))
+            return ""
+        if args[:3] == ("gh", "attestation", "verify"):
+            name = args[3].name
+            self.verified.append(name)
+            self.assertIn("https://github.com/intigraph/quipu/.github/workflows/server-artifact.yml@refs/heads/main", args)
+            self.assertEqual(args[args.index("--source-digest") + 1],
+                             OLD if name == "previous" else NEW)
+            if name == self.bad:
+                raise subprocess.CalledProcessError(1, args)
+            return ""
+        self.assertEqual(args[1:], ("--version",))
+        self.assertIsInstance(args[0], Path)
+        return self.real_run(*args)
+
+    def test_media_only_build_hold(self):
+        cd.main()
+        self.assertEqual(self.actions, ["install", "restart"])
+        self.assertEqual(self.verified, ["manifest.json", cd.SERVER, "quipu", "previous"])
+        self.assertEqual(self.served, NEW)
+
+    def test_refusals(self):
+        for self.bad in ("run", "missing", "sha", "digest", "manifest.json",
+                         cd.SERVER, "previous", "hold"):
+            with self.subTest(reason=self.bad):
+                self.actions.clear()
+                with self.assertRaises((ValueError, OSError, subprocess.CalledProcessError)):
+                    cd.main()
+                self.assertEqual(self.actions, ["install"] if self.bad == "hold" else [])
+                self.assertEqual(self.target.read_text(), binary(OLD))
+
+    def test_stale_after_restart_restores_verified_server(self):
+        self.bad = "stale"
+        with patch.object(cd, "ready", cd.probe), self.assertRaisesRegex(ValueError, "serving"):
+            cd.main()
+        self.assertEqual(self.actions, ["install", "restart", "restore", "restart-previous"])
+        self.assertEqual(self.served, OLD)
+        self.assertEqual(self.target.read_text(), binary(OLD))
+
+
+if __name__ == "__main__":
+    unittest.main()

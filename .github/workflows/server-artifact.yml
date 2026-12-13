@@ -1,7 +1,7 @@
 name: Server artifact
 
 # Builds the Linux x86_64 server and CLI for every push to main, uploads them
-# with a digest manifest, and attests both with Sigstore build provenance.
+# with a digest manifest, and attests all three with Sigstore build provenance.
 #
 # Why: a deployment can install the exact bytes CI built for a commit instead
 # of compiling on the serving side. The consumer verifies, all required:
@@ -122,6 +122,7 @@ jobs:
           subject-path: |
             dist/quipu-server
             dist/quipu
+            dist/manifest.json
 
       - uses: actions/upload-artifact@v4
         with:

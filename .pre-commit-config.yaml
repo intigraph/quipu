@@ -50,6 +50,12 @@ repos:
         additional_dependencies: [jsonschema==4.23.0]
         pass_filenames: false
         files: ^(cliff\.toml|CHANGELOG\.md|releases/|scripts/(breaking-changes|breaking_changes/|test_breaking_changes)|docs/book/src/reference/breaking-changes\.md|justfile)
+      - id: server-artifact-rehearsal
+        name: verified server install and rollback
+        entry: python3 -B scripts/test_server_artifact.py
+        language: system
+        pass_filenames: false
+        files: ^(scripts/(test_)?server_artifact\.py|\.github/workflows/server-artifact\.yml)$
       - id: pinned-ci-asset-mirror
         name: pinned CI mirror acquisition controls
         entry: python3 scripts/test-ci-asset-mirror.py
