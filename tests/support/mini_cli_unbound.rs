@@ -129,7 +129,7 @@ fn proposal(mini: &UnboundMini, value: &str) -> Datum {
     }
 }
 
-/// aegis-ef4.1: a Seeds write is the project graph plus its derived provenance
+/// A Seeds write is the project graph plus its derived provenance
 /// graph in ONE transaction. A catalog-free entry admits exactly that companion.
 #[test]
 fn unbound_admits_only_the_derived_provenance_companion() {
@@ -160,33 +160,47 @@ fn unbound_admits_only_the_derived_provenance_companion() {
         );
         let path = f.root.path().join("minis/seat.db");
         let mut mini = UnboundMini::open(&path, "local", "seat").unwrap();
-        let (a, b) = (proposal(&mini, "item"), proposal(&mini, "provenance"));
+        let item = proposal(&mini, "item");
+        let provenance = proposal(&mini, "provenance");
+        let rejected = proposal(&mini, "rejected");
         let tx = mini
             .transact_graphs(
-                &[(graph, vec![a.clone()]), (companion, vec![b])],
+                &[(graph, vec![item]), (companion, vec![provenance])],
                 TIME,
                 None,
             )
             .unwrap();
-        assert_eq!(
-            mini.store().latest_tx_id().unwrap(),
-            tx,
-            "both graphs in one transaction"
-        );
         assert!(
             mini.transact_graphs(
-                &[(graph, vec![a.clone()]), ("urn:outside", vec![a])],
+                &[
+                    (graph, vec![rejected.clone()]),
+                    ("urn:outside", vec![rejected])
+                ],
                 TIME,
                 None
             )
             .is_err()
         );
-        assert_eq!(
-            mini.store().latest_tx_id().unwrap(),
-            tx,
-            "a non-member graph writes nothing"
-        );
         drop(mini);
+
+        let reopened = UnboundMini::open(&path, "local", "seat").unwrap();
+        let store = reopened.store();
+        assert_eq!(store.latest_tx_id().unwrap(), tx);
+        let entity = store.lookup("urn:proposal").unwrap().unwrap();
+        let attribute = store.lookup("urn:value").unwrap().unwrap();
+        for (iri, expected) in [(graph, "item"), (companion, "provenance")] {
+            let id = store.committed_graph_id(iri).unwrap().unwrap();
+            let values: Vec<_> = store
+                .entity_facts_in_graph(entity, id)
+                .unwrap()
+                .into_iter()
+                .filter(|fact| fact.attribute == attribute)
+                .map(|fact| (fact.value, fact.tx))
+                .collect();
+            assert_eq!(values, [(TermValue::Str(expected.into()), tx)], "{iri}");
+        }
+        assert_eq!(store.committed_graph_id("urn:outside").unwrap(), None);
+        drop(reopened);
         let (code, status) = f.call(&["status"]);
         assert_eq!(code, 0, "status reopens a companion entry: {status}");
         assert_eq!(status["descriptor"]["writable"], json!([graph, companion]));
