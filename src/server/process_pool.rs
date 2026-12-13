@@ -26,6 +26,7 @@ use tokio::sync::Semaphore;
 const KEY: &str = "QUIPU_READ_WORKER_KEY";
 const PARENT: &str = "QUIPU_READ_WORKER_PARENT";
 const HEADER: &str = "x-quipu-read-worker-key";
+const SHARDS: &str = "x-quipu-read-worker-shards";
 const PID: &str = "x-quipu-read-worker-pid";
 const PEER: &str = "x-quipu-read-worker-peer";
 
@@ -269,6 +270,9 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         worker.url,
         req.uri().path_and_query().map_or("/", |p| p.as_str())
     );
+    let search = (req.uri().path() == "/search")
+        .then(super::search_observation::current)
+        .flatten();
     let expected_pid = worker.pid.to_string();
     let peer = req
         .extensions()
@@ -317,6 +321,15 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         };
         if response.header(PID) != Some(expected_pid.as_str()) {
             return unavailable("reader identity changed");
+        }
+        // Only the selected worker can supply a plan. Keep the primary's
+        // original start time and single terminal observation, even on errors.
+        if let Some(call) = search
+            && let Some(count) = response
+                .header(SHARDS)
+                .and_then(|s| s.parse::<usize>().ok())
+        {
+            call.scope(|| quipu::search_outcome::observation::record_planned_shards(count));
         }
         let status = response.status();
         let mut headers = axum::http::HeaderMap::new();

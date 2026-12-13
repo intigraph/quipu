@@ -2746,7 +2746,10 @@ the plan, recorded before any shard runs. Partial results, shard timeouts and
 whole-request timeouts keep it. `unknown` covers requests refused before
 planning (validation, admission or authentication) and execution paths that do
 not plan shards (in-memory stores, anchor, structured or filtered searches, or
-parallel search disabled). Single-shard requests use the request budget rather
+parallel search disabled). With read processes enabled, the primary counts
+the worker's plan using the full proxy duration. A cancellation or transport
+failure before the worker returns its plan counts as `unknown`.
+Single-shard requests use the request budget rather
 than the shard budget, so compare `1` with `2` and `3+` rather than pooling
 them. No graph, caller or query identifier becomes a label.
 
