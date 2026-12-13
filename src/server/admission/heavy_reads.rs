@@ -1,6 +1,6 @@
 //! Opt-in, cooperative heavy-operation cap before shared read admission.
 use super::{
-    AdmissionStamp, AppError, admit_with_deadline_observed, read_admission, request_budget, shed,
+    AdmissionStamp, AppError, admit_with_deadline_observed, read_admission, request_budget,
 };
 use std::sync::OnceLock;
 use tokio::sync::Semaphore;
@@ -74,31 +74,8 @@ where
 {
     // Class first: waiters cannot reserve shared readers. Use one original
     // deadline across BOTH waits and the eventual blocking query.
-    let policy = shed::policy();
-    let permit =
-        match shed::acquire(policy, shed::Queue::HeavyClass, cap, deadline, started).await? {
-            Some(permit) => permit,
-            None => acquire_without_shedding(cap, deadline).await?,
-        };
-    admit_with_deadline_observed(reads, "heavy-read", deadline, started, stamp, move || {
-        // Both permits must survive cancellation of the HTTP future while
-        // uncancellable blocking work remains alive.
-        let _heavy_permit = permit;
-        // Armed admission checks both clocks at worker entry in admit_tracked.
-        if policy.is_none() {
-            quipu::time::check_request_deadline()?;
-        }
-        f()
-    })
-    .await
-}
-
-async fn acquire_without_shedding(
-    cap: &'static Semaphore,
-    deadline: Option<quipu::time::Deadline>,
-) -> Result<tokio::sync::SemaphorePermit<'static>, AppError> {
     let acquire = cap.acquire();
-    if let Some(deadline) = deadline {
+    let permit = if let Some(deadline) = deadline {
         tokio::time::timeout(
             std::time::Duration::from_millis(deadline.remaining_millis()),
             acquire,
@@ -112,7 +89,15 @@ async fn acquire_without_shedding(
         AppError::from(quipu::Error::InvalidValue(
             "heavy read admission closed".into(),
         ))
+    })?;
+    admit_with_deadline_observed(reads, "heavy-read", deadline, started, stamp, move || {
+        // Both permits must survive cancellation of the HTTP future while
+        // uncancellable blocking work remains alive.
+        let _heavy_permit = permit;
+        quipu::time::check_request_deadline()?;
+        f()
     })
+    .await
 }
 
 #[cfg(test)]
