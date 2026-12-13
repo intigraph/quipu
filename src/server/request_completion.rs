@@ -61,6 +61,7 @@ pub(super) struct Completion<'a> {
     pub(super) search: Option<std::sync::Arc<super::super::search_observation::Call>>,
     pub(super) auth_phases: Option<super::super::auth_phase::Observation>,
     pub(super) id: u64,
+    pub(super) response_bytes: Option<u64>,
     pub(super) client: String,
     pub(super) task: String,
     pub(super) method: String,
@@ -77,6 +78,26 @@ pub(super) struct Completion<'a> {
 }
 
 impl Completion<'_> {
+    pub(super) fn finish_response(
+        &mut self,
+        resp: axum::response::Response,
+    ) -> axum::response::Response {
+        let status = resp.status().as_u16();
+        let auth = resp
+            .extensions()
+            .get::<quipu::request_usage::AuthOutcome>()
+            .copied()
+            .unwrap_or(quipu::request_usage::AuthOutcome::Pending);
+        let usage = resp
+            .extensions()
+            .get::<quipu::request_usage::RequestUsage>()
+            .copied();
+        let (resp, bytes) = super::request_sizes::measure(resp, self.id);
+        self.response_bytes = bytes;
+        self.finish(status, auth, usage, false);
+        resp
+    }
+
     pub(super) fn finish(
         &mut self,
         status: u16,
@@ -144,6 +165,7 @@ impl Completion<'_> {
             self.declared_agent.as_deref(),
         );
         let mut log: serde_json::Value = serde_json::from_str(&log).unwrap();
+        log["response_bytes"] = self.response_bytes.into();
         log["completion_outcome"] = if cancelled { "cancelled" } else { "response" }.into();
         if let Some(observation) = &self.auth_phases {
             observation.annotate(&mut log);

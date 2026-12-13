@@ -8,6 +8,7 @@ fn completion<'a>(
     logs: Arc<Mutex<Vec<String>>>,
 ) -> Completion<'a> {
     Completion {
+        response_bytes: None,
         search: None,
         auth_phases: None,
         id: 7,
@@ -50,6 +51,7 @@ async fn dropping_polled_pending_future_accounts_once() {
     assert_eq!(event["event"], "request_complete");
     assert_eq!(event["request_id"], 7);
     assert_eq!(event["status"], 499);
+    assert_eq!(event.get("response_bytes"), Some(&serde_json::Value::Null));
     assert_eq!(event["completion_outcome"], "cancelled");
     assert!(event["duration_ms"].is_u64());
     assert_eq!(event["auth_outcome"], "pending");
@@ -75,18 +77,19 @@ fn completed_response_disarms_drop_and_retains_metadata() {
     let counters = Cancellations::default();
     let logs = Arc::new(Mutex::new(Vec::new()));
     let mut guard = completion(&metrics, &counters, logs.clone());
-    guard.finish(
-        200,
-        quipu::request_usage::AuthOutcome::NotRequired,
-        None,
-        false,
-    );
+    let mut response = axum::response::Response::new(axum::body::Body::from("private π"));
+    response
+        .extensions_mut()
+        .insert(quipu::request_usage::AuthOutcome::NotRequired);
+    let _response = guard.finish_response(response);
     guard.finish(500, quipu::request_usage::AuthOutcome::Pending, None, false);
     drop(guard);
     let logs = logs.lock().unwrap();
     assert_eq!(logs.len(), 1);
     let event: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
     assert_eq!(event["status"], 200);
+    assert_eq!(event["response_bytes"], 10);
+    assert!(!logs[0].contains("private"));
     assert_eq!(event["completion_outcome"], "response");
     assert_eq!(event["auth_outcome"], "not_required");
     assert!(event.get("auth_phase_us").is_none());

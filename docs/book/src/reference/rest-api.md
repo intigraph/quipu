@@ -2953,6 +2953,20 @@ also add `query_shape` and `result_size`. Logs contain normalized attribution
 and bounded metadata, never the Authorization header or response body. Slow or
 failed query text retains its existing separate diagnostic line.
 
+For every route, join size fields by `server_process_id` and `request_id` within
+the same server run. On `request_start`, `content_length` is the declared
+Content-Length in bytes. A missing, repeated, invalid, or overflowing value
+gives `null`. This field does not measure bytes actually read.
+
+On `request_complete`, `response_bytes` is the exact application body length
+available when the response is created. An empty body gives zero. Cancellation
+before a response and a stream of unknown length give `null`. For such streams,
+a separate `response_body_end` event reports `response_bytes` as the sum of
+data frames yielded and `body_outcome` as `complete`, `error`, or `dropped`.
+Treat the latter two counts as partial. An open stream has no final count yet.
+These sizes exclude headers, trailers, and framing and do not prove delivery.
+The server does not buffer or log payloads to compute them.
+
 Requests may declare a finite command source with `X-Quipu-Source` and an
 underlying SDK operation with `X-Quipu-Operation`. Start and terminal logs retain
 these separately as `declared_source` and `declared_operation`; missing,
