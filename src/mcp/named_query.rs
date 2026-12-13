@@ -96,6 +96,33 @@ impl ParamKind {
     }
 }
 
+/// Refuse a relative IRI where the template binds the param as a WHOLE IRI.
+///
+/// `<{name}>` with a bare `item-42` resolves to the relative IRI `<item-42>`,
+/// which matches nothing: the query answers an empty, well-formed result for
+/// what was a caller error. A whole-IRI param therefore needs a scheme
+/// (RFC 3987 absolute IRI: `scheme ":" ...`). A param embedded inside a longer
+/// IRI (`<https://example.org/{name}>`) is a fragment and stays unconstrained.
+pub(crate) fn require_absolute_iri(template: &str, name: &str, raw: &str) -> Result<()> {
+    if !template.contains(&format!("<{{{name}}}>")) {
+        return Ok(());
+    }
+    let scheme = raw.split_once(':').map(|(scheme, _)| scheme);
+    let absolute = scheme.is_some_and(|s| {
+        let mut chars = s.chars();
+        chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    });
+    if absolute {
+        Ok(())
+    } else {
+        Err(Error::InvalidValue(format!(
+            "param '{name}': '{raw}' is not an absolute IRI (it needs a scheme, e.g. https://...); \
+             a relative IRI would match nothing"
+        )))
+    }
+}
+
 /// A single parameter of a named query.
 #[derive(Debug, Clone, Copy)]
 pub struct ParamSpec {
@@ -143,6 +170,9 @@ impl NamedQuery {
                 },
             };
             let rendered = spec.kind.render(spec.name, &raw)?;
+            if matches!(spec.kind, ParamKind::Iri) {
+                require_absolute_iri(self.template, spec.name, &raw)?;
+            }
             sparql = sparql.replace(&format!("{{{}}}", spec.name), &rendered);
         }
         Ok(sparql)
