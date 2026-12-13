@@ -18,6 +18,7 @@ use crate::types::{Op, Value};
 
 use super::store::Datum;
 mod deferred_apply;
+mod identity;
 mod text_facts;
 pub(crate) use deferred_apply::apply_deferred_embed;
 
@@ -242,7 +243,11 @@ fn document_from_facts(
     }
     types.sort();
     types.dedup();
-    let types = types.join(", ");
+    let types = types
+        .into_iter()
+        .map(identity::searchable_type)
+        .collect::<Vec<_>>()
+        .join(", ");
     if !types.is_empty() {
         parts.push(format!("type: {types}"));
     }
@@ -256,7 +261,7 @@ fn document_from_facts(
         details.extend(values);
     }
     details.extend(literals);
-    let details: String = details.join(". ").chars().take(512).collect();
+    let details = identity::description(&label, &locations, &types, &details.join(". "));
     let text = if details.is_empty() {
         prefix
     } else if prefix.is_empty() {
