@@ -188,6 +188,8 @@ mod search_scope_policy;
 mod serialize;
 mod set;
 mod settings;
+#[cfg(unix)]
+mod snapshot_file;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod snapshot_upload;
 mod source_claims;

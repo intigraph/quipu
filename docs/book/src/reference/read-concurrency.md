@@ -164,6 +164,22 @@ follows an upstream and serves its own children. These add read capacity on
 | `[quipu.search] query_timeout_ms` | `30000` | SPARQL evaluation deadline |
 | `replica` / `relay` | unset | Follower / relay serving (separate server) |
 
+### Saving an embedded replica on Unix
+
+A Rust client with a committed in-memory replica can copy the main database
+in batches of SQLite pages. Create an empty, private file exclusively in a
+private directory. Keep its handle open and call
+`store.backup_snapshot_file(path, &file)` while the replica is quiescent.
+Sync the file and verify the image before publishing it atomically. Discard
+the unpublished file if any step fails.
+
+For restart, open the trusted, standalone image and call
+`Store::open_snapshot_file(path, &file)`. Keep the file unchanged while it
+is copied. The result is a separate writable in-memory store. Check the
+replica's persisted admission and cursor before use. The copy avoids the
+SQLite single-allocation limit on whole-image buffers. It still requires
+space for the resident database.
+
 ## Choosing
 
 - Reads queue (`quipu_store_wait_seconds_total` rising, 408s with

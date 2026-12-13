@@ -132,7 +132,7 @@ pub(crate) fn open_strict(path: &Path, after_admission: impl FnOnce()) -> Result
 }
 
 #[allow(unsafe_code)]
-pub(super) fn mounted_file_unchanged(conn: &rusqlite::Connection) -> Result<()> {
+pub(crate) fn mounted_file_unchanged(conn: &rusqlite::Connection) -> Result<()> {
     let mut moved: std::os::raw::c_int = -1;
     // SAFETY: the live connection is exclusively borrowed here; SQLite writes
     // one c_int to the initialized stack slot. Unsupported VFSes fail closed.
