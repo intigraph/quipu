@@ -980,6 +980,7 @@ jobs:
           python3 scripts/test_release_ci_gate_controls.py
           python3 scripts/test_wait_release_correctness.py
           python3 scripts/test_rearm_release_correctness.py
+          python3 scripts/test_release_sbom.py
           python3 scripts/test_semver_policy.py
           python3 scripts/check-semver-policy.py
 
