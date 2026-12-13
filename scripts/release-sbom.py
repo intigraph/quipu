@@ -9,11 +9,18 @@ binary). Each component carries the SHA-256 that Cargo.lock pins for its
 crate archive. A reachable package without a pinned checksum (a path or git
 dependency) is refused: an SBOM never invents or omits a hash.
 
-Runtime crates have scope "required". Crates reached only through build
-scripts or proc macros run at build time and have scope "excluded".
+Runtime crates have scope "required". Crates that run only at build time have
+scope "excluded": those reached only through build-dependency edges, and proc
+macros with everything reached through them. Cargo reports a proc-macro
+dependency as a NORMAL edge, so a proc macro is recognised by its target kind,
+not by the edge.
 
-Usage: release-sbom.py --target <triple> --artifact <archive name> --out <file>
-Stdlib only, deterministic for a given lockfile, feature set and target.
+The application component carries the SHA-256 of the release archive itself
+(--archive-file), so the SBOM names exactly the file it describes.
+
+Usage: release-sbom.py --target <triple> --archive-file <archive> --out <file>
+Stdlib only (Python 3.11 or later, for tomllib), deterministic for a given
+lockfile, feature set, target and archive.
 """
 import argparse
 import hashlib
@@ -21,8 +28,12 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tomllib
 import uuid
+
+if sys.version_info < (3, 11):
+    sys.exit("release-sbom: needs Python 3.11 or later (tomllib); found "
+             + ".".join(map(str, sys.version_info[:3])))
+import tomllib  # noqa: E402
 
 FEATURES = ("--no-default-features", "--features", "full")
 
@@ -37,17 +48,24 @@ def lock_checksums(lock_text):
     return pinned
 
 
+def is_proc_macro(package):
+    return any("proc-macro" in target.get("kind", ()) for target in package.get("targets", ()))
+
+
 def reachable(metadata):
     """Package ids reachable from the root, and whether each is needed at run time."""
     root = metadata["resolve"]["root"]
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
+    macros = {p["id"] for p in metadata["packages"] if is_proc_macro(p)}
     runtime, seen = set(), set()
 
     def edges(node_id):
         for dep in nodes[node_id]["deps"]:
             kinds = {kind.get("kind") for kind in dep.get("dep_kinds", [])}
             if kinds - {"dev"}:
-                yield dep["pkg"], None in kinds   # cargo's normal kind is null
+                # cargo's normal kind is null; a proc macro runs in the compiler
+                normal = None in kinds and dep["pkg"] not in macros
+                yield dep["pkg"], normal
 
     stack = [(root, True)]
     while stack:
@@ -64,7 +82,7 @@ def reachable(metadata):
     return root, every, runtime
 
 
-def build(metadata, lock_text, *, target, artifact):
+def build(metadata, lock_text, *, target, artifact, archive_sha256):
     packages = {package["id"]: package for package in metadata["packages"]}
     pinned = lock_checksums(lock_text)
     root, every, runtime = reachable(metadata)
@@ -107,6 +125,7 @@ def build(metadata, lock_text, *, target, artifact):
                 "name": top["name"],
                 "version": top["version"],
                 "purl": f"pkg:cargo/{top['name']}@{top['version']}",
+                "hashes": [{"alg": "SHA-256", "content": archive_sha256}],
                 "properties": [
                     {"name": "quipu:release-archive", "value": artifact},
                     {"name": "quipu:target", "value": target},
@@ -125,7 +144,8 @@ def build(metadata, lock_text, *, target, artifact):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--target", required=True)
-    ap.add_argument("--artifact", required=True)
+    ap.add_argument("--archive-file", required=True, type=Path,
+                    help="the release archive this SBOM describes; its name and SHA-256 are recorded")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--manifest-dir", type=Path, default=Path("."))
     args = ap.parse_args(argv)
@@ -134,8 +154,13 @@ def main(argv=None):
          "--filter-platform", args.target],
         cwd=args.manifest_dir, check=True, capture_output=True, text=True).stdout)
     lock_text = (args.manifest_dir / "Cargo.lock").read_text(encoding="utf-8")
+    digest = hashlib.sha256()
+    with args.archive_file.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
     try:
-        sbom = build(metadata, lock_text, target=args.target, artifact=args.artifact)
+        sbom = build(metadata, lock_text, target=args.target, artifact=args.archive_file.name,
+                     archive_sha256=digest.hexdigest())
     except ValueError as error:
         print(f"release-sbom: {error}", file=sys.stderr)
         return 1

@@ -140,8 +140,10 @@ directory to `PATH`, or use the release installer to manage command links.
 
 Each archive also has a CycloneDX 1.5 software bill of materials beside it,
 `<archive>.cdx.json`. It lists every crate that archive's build resolved for
-its target, with the SHA-256 that `Cargo.lock` pins for each crate. Crates used
-only at build time (build scripts, proc macros) have scope `excluded`.
+its target, with the SHA-256 that `Cargo.lock` pins for each crate, and the
+archive's own SHA-256 on its top-level component. Crates used only at build
+time (build dependencies, and proc macros with everything they pull in) have
+scope `excluded`.
 
 **Upgrade:** download and verify the next bundle into a different directory;
 change your PATH or dedicated links after all three version checks succeed.
