@@ -211,7 +211,7 @@ fn is_local(c: u8) -> bool {
 /// Skip a string literal starting at `i`, short or long, with backslash
 /// escapes. Quote delimiters are unambiguous outside an IRI, and IRI-shaped
 /// regions are consumed before a quote inside them can be read.
-fn skip_string(b: &[u8], i: usize, q: u8) -> usize {
+pub(crate) fn skip_string(b: &[u8], i: usize, q: u8) -> usize {
     let long = b.len() >= i + 3 && b[i + 1] == q && b[i + 2] == q;
     let mut j = if long { i + 3 } else { i + 1 };
     while j < b.len() {
@@ -235,7 +235,7 @@ fn skip_string(b: &[u8], i: usize, q: u8) -> usize {
 
 /// The index of the `>` closing an IRIREF-shaped region that starts at `i`,
 /// using SPARQL's IRIREF character set. `None` means `<` is an operator here.
-fn iri_end(b: &[u8], i: usize) -> Option<usize> {
+pub(crate) fn iri_end(b: &[u8], i: usize) -> Option<usize> {
     let mut j = i + 1;
     while j < b.len() {
         match b[j] {

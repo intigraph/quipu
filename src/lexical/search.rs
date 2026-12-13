@@ -69,7 +69,7 @@ impl Store {
         }
     }
 
-    fn keyword_search_inner(
+    pub(crate) fn keyword_search_inner(
         &self,
         query: (&str, Option<&[String]>),
         limit: usize,
