@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn graph_paths_type_seed_ignores_unrelated_graphs() {
-        let (mut store, _, p) = type_fixture();
+        let (store, _, p) = type_fixture();
         let class = store.intern("urn:other-class").unwrap();
         store
             .conn
