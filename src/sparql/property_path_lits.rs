@@ -52,6 +52,7 @@ pub(super) fn eval_path_lits(
     fixed_lit: Option<&Value>,
     ctx: &TemporalContext,
 ) -> Result<Vec<(i64, Value)>> {
+    super::super::path_budget::step(ctx)?;
     match path {
         PropertyPathExpression::NamedNode(pred) => {
             let Some(pred_id) = store.lookup(pred.as_str())? else {
@@ -60,7 +61,7 @@ pub(super) fn eval_path_lits(
             let mut conds = vec!["a = ?1".to_string(), "op = 1".to_string()];
             let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(pred_id)];
             literal_edge_conditions(&mut conds, &mut params, fixed_subj, fixed_lit, ctx)?;
-            query_literal_pairs(store, &conds, &params)
+            query_literal_pairs(store, &conds, &params, ctx)
         }
         PropertyPathExpression::NegatedPropertySet(excluded) => {
             let mut conds = vec!["op = 1".to_string()];
@@ -80,12 +81,13 @@ pub(super) fn eval_path_lits(
                     .collect();
                 conds.push(format!("a NOT IN ({})", ph.join(", ")));
             }
-            query_literal_pairs(store, &conds, &params)
+            query_literal_pairs(store, &conds, &params, ctx)
         }
         PropertyPathExpression::Reverse(_) => Ok(vec![]),
         PropertyPathExpression::Alternative(left, right) => {
             let mut pairs = eval_path_lits(store, left, fixed_subj, fixed_lit, ctx)?;
             for p in eval_path_lits(store, right, fixed_subj, fixed_lit, ctx)? {
+                super::super::path_budget::step(ctx)?;
                 if !pairs.contains(&p) {
                     pairs.push(p);
                 }
@@ -96,6 +98,7 @@ pub(super) fn eval_path_lits(
             let mut pairs = Vec::new();
             for (s, mid) in super::eval_path_expr(store, left, fixed_subj, None, ctx)? {
                 for (_, value) in eval_path_lits(store, right, Some(mid), fixed_lit, ctx)? {
+                    super::super::path_budget::step(ctx)?;
                     if !pairs.contains(&(s, value.clone())) {
                         pairs.push((s, value));
                     }
@@ -115,11 +118,13 @@ pub(super) fn eval_path_lits(
                 None => {
                     let mut seeds: Vec<i64> = Vec::new();
                     for (s, _) in super::eval_path_expr(store, inner, None, None, ctx)? {
+                        super::super::path_budget::step(ctx)?;
                         if !seeds.contains(&s) {
                             seeds.push(s);
                         }
                     }
                     for (s, _) in eval_path_lits(store, inner, None, fixed_lit, ctx)? {
+                        super::super::path_budget::step(ctx)?;
                         if !seeds.contains(&s) {
                             seeds.push(s);
                         }
@@ -133,6 +138,7 @@ pub(super) fn eval_path_lits(
                 nodes.extend(super::bfs_forward(store, inner, seed, ctx)?);
                 for node in nodes {
                     for (_, value) in eval_path_lits(store, inner, Some(node), fixed_lit, ctx)? {
+                        super::super::path_budget::step(ctx)?;
                         if !pairs.contains(&(seed, value.clone())) {
                             pairs.push((seed, value));
                         }
@@ -169,6 +175,7 @@ fn query_literal_pairs(
     store: &Store,
     conds: &[String],
     params: &[Box<dyn rusqlite::types::ToSql>],
+    ctx: &TemporalContext,
 ) -> Result<Vec<(i64, Value)>> {
     let sql = format!(
         "SELECT DISTINCT e, v FROM {} WHERE {}",
@@ -181,6 +188,7 @@ fn query_literal_pairs(
     let mut rows = stmt.query(refs.as_slice())?;
     let mut results: Vec<(i64, Value)> = Vec::new();
     while let Some(row) = rows.next()? {
+        super::super::path_budget::step(ctx)?;
         let e_id: i64 = row.get(0)?;
         let v = Value::from_bytes(&row.get::<_, Vec<u8>>(1)?)?;
         if !matches!(v, Value::Ref(_)) && !results.contains(&(e_id, v.clone())) {

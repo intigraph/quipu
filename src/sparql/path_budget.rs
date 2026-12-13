@@ -1,0 +1,274 @@
+//! Bounded work for per-graph property path evaluation.
+use super::TemporalContext;
+use crate::error::{Error, Result};
+use spargebra::algebra::{AggregateExpression, Expression, GraphPattern, OrderExpression};
+use std::sync::atomic::Ordering;
+
+pub(super) const MAX_GRAPHS: usize = 128;
+pub(super) const MAX_STEPS: usize = 100_000;
+
+pub(super) fn step(ctx: &TemporalContext) -> Result<()> {
+    if ctx.deadline.is_some_and(|deadline| deadline.passed()) {
+        return Err(Error::QueryTimeout {
+            elapsed_ms: 0,
+            limit_ms: 0,
+        });
+    }
+    if ctx
+        .path_steps
+        .as_ref()
+        .is_some_and(|steps| steps.fetch_add(1, Ordering::Relaxed) >= MAX_STEPS)
+    {
+        return Err(Error::InvalidValue(format!(
+            "property path per-graph step cap exceeded ({MAX_STEPS})"
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn check_graphs(has_path: bool, count: usize) -> Result<()> {
+    if has_path && count > MAX_GRAPHS {
+        return Err(Error::InvalidValue(format!(
+            "property path candidate graph cap exceeded ({MAX_GRAPHS}); restrict FROM NAMED or use a fixed GRAPH"
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn contains_path(pattern: &GraphPattern) -> bool {
+    match pattern {
+        GraphPattern::Path { .. } => true,
+        #[cfg(feature = "shacl")]
+        GraphPattern::Lateral { left, right } => contains_path(left) || contains_path(right),
+        GraphPattern::Join { left, right }
+        | GraphPattern::Union { left, right }
+        | GraphPattern::Minus { left, right } => contains_path(left) || contains_path(right),
+        GraphPattern::LeftJoin {
+            left,
+            right,
+            expression,
+        } => {
+            contains_path(left)
+                || contains_path(right)
+                || expression.as_ref().is_some_and(expression_contains_path)
+        }
+        GraphPattern::Filter { inner, expr }
+        | GraphPattern::Extend {
+            inner,
+            expression: expr,
+            ..
+        } => contains_path(inner) || expression_contains_path(expr),
+        GraphPattern::OrderBy { inner, expression } => {
+            contains_path(inner)
+                || expression.iter().any(|order| match order {
+                    OrderExpression::Asc(expr) | OrderExpression::Desc(expr) => {
+                        expression_contains_path(expr)
+                    }
+                })
+        }
+        GraphPattern::Group {
+            inner, aggregates, ..
+        } => {
+            contains_path(inner)
+                || aggregates.iter().any(|(_, aggregate)| match aggregate {
+                    AggregateExpression::CountSolutions { .. } => false,
+                    AggregateExpression::FunctionCall { expr, .. } => {
+                        expression_contains_path(expr)
+                    }
+                })
+        }
+        GraphPattern::Graph { inner, .. }
+        | GraphPattern::Project { inner, .. }
+        | GraphPattern::Distinct { inner }
+        | GraphPattern::Reduced { inner }
+        | GraphPattern::Slice { inner, .. }
+        | GraphPattern::Service { inner, .. } => contains_path(inner),
+        GraphPattern::Bgp { .. } | GraphPattern::Values { .. } => false,
+    }
+}
+
+fn expression_contains_path(expr: &Expression) -> bool {
+    use Expression::*;
+    match expr {
+        Exists(inner) => contains_path(inner),
+        Or(a, b)
+        | And(a, b)
+        | Equal(a, b)
+        | SameTerm(a, b)
+        | Greater(a, b)
+        | GreaterOrEqual(a, b)
+        | Less(a, b)
+        | LessOrEqual(a, b)
+        | Add(a, b)
+        | Subtract(a, b)
+        | Multiply(a, b)
+        | Divide(a, b) => expression_contains_path(a) || expression_contains_path(b),
+        In(a, args) => expression_contains_path(a) || args.iter().any(expression_contains_path),
+        UnaryPlus(inner) | UnaryMinus(inner) | Not(inner) => expression_contains_path(inner),
+        If(a, b, c) => {
+            expression_contains_path(a)
+                || expression_contains_path(b)
+                || expression_contains_path(c)
+        }
+        Coalesce(args) | FunctionCall(_, args) => args.iter().any(expression_contains_path),
+        NamedNode(_) | Literal(_) | Variable(_) | Bound(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Op, sparql::query, store::Store, types::Value};
+
+    #[test]
+    fn graph_paths_cycles_and_isolation() {
+        let mut store = Store::open_in_memory().unwrap();
+        let p = store.intern("urn:p").unwrap();
+        let a = store.intern("urn:a").unwrap();
+        let b = store.intern("urn:b").unwrap();
+        let c = store.intern("urn:c").unwrap();
+        let g1 = store.overlay_create("urn:g1", 0).unwrap();
+        let g2 = store.overlay_create("urn:g2", 0).unwrap();
+        for (g, s, o) in [(g1, a, b), (g1, b, a), (g2, b, c)] {
+            store
+                .overlay_write(g, Op::Assert, s, p, Value::Ref(o), "2026-01-01T00:00:00Z")
+                .unwrap();
+        }
+        let result = query(
+            &store,
+            "SELECT ?g ?a ?b WHERE { GRAPH ?g { ?a <urn:p>+ ?b } }",
+        )
+        .unwrap();
+        let mut actual: Vec<_> = result
+            .rows()
+            .iter()
+            .map(|row| {
+                let id = |name: &str| match row[name] {
+                    Value::Ref(id) => id,
+                    ref other => panic!("expected graph term, got {other:?}"),
+                };
+                (id("g"), id("a"), id("b"))
+            })
+            .collect();
+        let mut expected = vec![(g1, a, a), (g1, a, b), (g1, b, a), (g1, b, b), (g2, b, c)];
+        actual.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn graph_paths_graph_cap_and_dataset_restriction() {
+        let store = Store::open_in_memory().unwrap();
+        for i in 0..=MAX_GRAPHS {
+            store.overlay_create(&format!("urn:g{i}"), 0).unwrap();
+        }
+        let error = query(&store, "SELECT * WHERE { GRAPH ?g { ?s <urn:p>+ ?o } }").unwrap_err();
+        assert!(error.to_string().contains("candidate graph cap"), "{error}");
+        query(
+            &store,
+            "SELECT * FROM NAMED <urn:g0> WHERE { GRAPH ?g { ?s <urn:p>+ ?o } }",
+        )
+        .unwrap();
+        query(
+            &store,
+            "SELECT * WHERE { GRAPH <urn:g0> { ?s <urn:p>+ ?o } }",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn graph_paths_nested_expressions_refuse_excess_graphs() {
+        let store = Store::open_in_memory().unwrap();
+        for i in 0..=MAX_GRAPHS {
+            store.overlay_create(&format!("urn:g{i}"), 0).unwrap();
+        }
+        for body in [
+            "FILTER EXISTS { FILTER EXISTS { ?s <urn:p>+ ?o } }",
+            "FILTER NOT EXISTS { ?s <urn:p>+ ?o }",
+            "BIND(EXISTS { ?s <urn:p>+ ?o } AS ?found)",
+            "OPTIONAL { ?s <urn:q> ?o FILTER EXISTS { ?s <urn:p>+ ?o } }",
+            "MINUS { FILTER EXISTS { ?s <urn:p>+ ?o } }",
+            "{ SELECT * WHERE { FILTER EXISTS { ?s <urn:p>+ ?o } } }",
+            "{ FILTER EXISTS { ?s <urn:p>+ ?o } } UNION { ?s <urn:q> ?o }",
+        ] {
+            let query_text = format!("SELECT * WHERE {{ GRAPH ?g {{ {body} }} }}");
+            let error = query(&store, &query_text).unwrap_err();
+            assert!(
+                error.to_string().contains("candidate graph cap"),
+                "{body}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn graph_paths_exists_preserves_step_budget() {
+        let store = Store::open_in_memory().unwrap();
+        store.overlay_create("urn:g", 0).unwrap();
+        for body in [
+            "FILTER EXISTS { ?s <urn:p>+ ?o }",
+            "FILTER NOT EXISTS { FILTER EXISTS { ?s <urn:p>+ ?o } }",
+            "FILTER EXISTS { GRAPH ?nested { ?s <urn:p>+ ?o } }",
+        ] {
+            let ctx = TemporalContext {
+                path_steps: Some(Default::default()),
+                ..Default::default()
+            };
+            ctx.path_steps
+                .as_ref()
+                .unwrap()
+                .store(MAX_STEPS, Ordering::Relaxed);
+            let query_text = format!("SELECT * WHERE {{ GRAPH ?g {{ {body} }} }}");
+            let error = super::super::query_temporal(&store, &query_text, &ctx).unwrap_err();
+            assert!(error.to_string().contains("step cap"), "{body}: {error}");
+        }
+    }
+
+    #[test]
+    fn graph_paths_exists_allocates_and_exhausts_budget() {
+        let mut store = Store::open_in_memory().unwrap();
+        let graph = store.overlay_create("urn:g", 0).unwrap();
+        let p = store.intern("urn:p").unwrap();
+        let nodes: Vec<_> = (0..400)
+            .map(|i| store.intern(&format!("urn:n{i}")).unwrap())
+            .collect();
+        for i in 0..nodes.len() {
+            store
+                .overlay_write(
+                    graph,
+                    Op::Assert,
+                    nodes[i],
+                    p,
+                    Value::Ref(nodes[(i + 1) % nodes.len()]),
+                    "2026-01-01T00:00:00Z",
+                )
+                .unwrap();
+        }
+        let error = query(
+            &store,
+            "SELECT * WHERE { GRAPH ?g { FILTER EXISTS { ?s <urn:p>+ ?o } } }",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("step cap"), "{error}");
+    }
+
+    #[test]
+    fn graph_paths_step_cap_and_deadline() {
+        let ctx = TemporalContext {
+            path_steps: Some(Default::default()),
+            ..Default::default()
+        };
+        ctx.path_steps
+            .as_ref()
+            .unwrap()
+            .store(MAX_STEPS, Ordering::Relaxed);
+        let store = Store::open_in_memory().unwrap();
+        let error = super::super::query_temporal(&store, "SELECT * WHERE { ?s <urn:p>+ ?o }", &ctx)
+            .unwrap_err();
+        assert!(error.to_string().contains("step cap"), "{error}");
+        let expired = TemporalContext {
+            deadline: Some(crate::time::Deadline::after_millis(0)),
+            ..Default::default()
+        };
+        assert!(matches!(step(&expired), Err(Error::QueryTimeout { .. })));
+    }
+}

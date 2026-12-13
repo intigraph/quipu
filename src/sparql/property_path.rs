@@ -16,6 +16,10 @@ use super::{Bindings, TemporalContext};
 mod alias;
 #[path = "property_path_lits.rs"]
 mod lits;
+#[path = "property_path_terms.rs"]
+mod terms;
+pub use terms::path_pattern_vars;
+use terms::{id_to_value, push_unique, resolve_term_to_id};
 
 /// Evaluate a property path pattern, returning bindings for subject/object variables.
 pub fn eval_path_pattern(
@@ -44,6 +48,7 @@ pub fn eval_path_pattern(
     let mut results = Vec::new();
     if obj_id.is_none() {
         for (s_id, value) in lits::eval_path_lits(store, path, subj_id, fixed_lit.as_ref(), ctx)? {
+            super::path_budget::step(ctx)?;
             let mut new_bindings = bindings.clone();
             let mut compatible = true;
             bind_term(
@@ -61,6 +66,7 @@ pub fn eval_path_pattern(
         }
     }
     for (s_id, o_id) in pairs {
+        super::path_budget::step(ctx)?;
         let mut new_bindings = bindings.clone();
         let mut compatible = true;
         bind_term(
@@ -87,6 +93,7 @@ pub fn eval_path_pattern(
         && resolve_term_to_id(store, object, bindings)?.is_none()
     {
         for value in literal_node_values(store, ctx)? {
+            super::path_budget::step(ctx)?;
             // A constant literal object admits only its own zero-length path.
             if fixed_lit.as_ref().is_some_and(|lit| lit != &value) {
                 continue;
@@ -124,6 +131,7 @@ fn eval_path_expr(
     fixed_obj: Option<i64>,
     ctx: &TemporalContext,
 ) -> Result<Vec<(i64, i64)>> {
+    super::path_budget::step(ctx)?;
     match path {
         PropertyPathExpression::NamedNode(pred) => {
             eval_single_edge(store, pred.as_str(), fixed_subj, fixed_obj, ctx)
@@ -138,6 +146,7 @@ fn eval_path_expr(
         PropertyPathExpression::Alternative(left, right) => {
             let mut pairs = eval_path_expr(store, left, fixed_subj, fixed_obj, ctx)?;
             for p in eval_path_expr(store, right, fixed_subj, fixed_obj, ctx)? {
+                super::path_budget::step(ctx)?;
                 if !pairs.contains(&p) {
                     pairs.push(p);
                 }
@@ -187,7 +196,7 @@ fn eval_single_edge(
         params.push(Box::new(Value::Ref(o).to_bytes()));
     }
     add_temporal_conditions(&mut conds, &mut params, ctx);
-    query_pairs(store, &conds, &params)
+    query_pairs(store, &conds, &params, ctx)
 }
 
 /// Evaluate a sequence path (left / right).
@@ -203,6 +212,7 @@ fn eval_sequence(
     let mut results = Vec::new();
     for &(s, mid) in &left_pairs {
         for (_, o) in eval_path_expr(store, right, Some(mid), fixed_obj, ctx)? {
+            super::path_budget::step(ctx)?;
             let pair = (s, o);
             if !results.contains(&pair) {
                 results.push(pair);
@@ -245,6 +255,7 @@ fn eval_transitive(
         let one_step = eval_path_expr(store, inner, None, None, ctx)?;
         let mut seeds: Vec<i64> = Vec::new();
         for &(s, _) in &one_step {
+            super::path_budget::step(ctx)?;
             if !seeds.contains(&s) {
                 seeds.push(s);
             }
@@ -252,6 +263,7 @@ fn eval_transitive(
         let mut results = Vec::new();
         for seed in &seeds {
             for o in bfs_forward(store, inner, *seed, ctx)? {
+                super::path_budget::step(ctx)?;
                 push_unique(&mut results, (*seed, o));
             }
             if include_zero {
@@ -264,6 +276,7 @@ fn eval_transitive(
             // from `one_step` silently dropped isolated terms; a surrounding
             // join could therefore lose a perfectly valid `?x p* ?x` row.
             for node in all_node_ids(store, ctx)? {
+                super::path_budget::step(ctx)?;
                 push_unique(&mut results, (node, node));
             }
         }
@@ -284,6 +297,7 @@ fn bfs_forward(
     let mut reachable = Vec::new();
     while let Some(current) = queue.pop_front() {
         for (_, next) in eval_path_expr(store, path, Some(current), None, ctx)? {
+            super::path_budget::step(ctx)?;
             if visited.insert(next) {
                 reachable.push(next);
                 queue.push_back(next);
@@ -312,6 +326,7 @@ fn add_identity_pairs(
                 nodes.insert(id);
             }
             for n in nodes {
+                super::path_budget::step(ctx)?;
                 push_unique(pairs, (n, n));
             }
         }
@@ -353,7 +368,7 @@ fn eval_negated_set(
             .collect();
         conds.push(format!("a NOT IN ({})", ph.join(", ")));
     }
-    query_pairs(store, &conds, &params)
+    query_pairs(store, &conds, &params, ctx)
 }
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -363,6 +378,7 @@ fn query_pairs(
     store: &Store,
     conds: &[String],
     params: &[Box<dyn rusqlite::types::ToSql>],
+    ctx: &TemporalContext,
 ) -> Result<Vec<(i64, i64)>> {
     // DISTINCT: dedup re-asserted duplicate current rows (GH#13).
     let sql = format!(
@@ -376,6 +392,7 @@ fn query_pairs(
     let mut rows = stmt.query(refs.as_slice())?;
     let mut results = Vec::new();
     while let Some(row) = rows.next()? {
+        super::path_budget::step(ctx)?;
         let e_id: i64 = row.get(0)?;
         let v = Value::from_bytes(&row.get::<_, Vec<u8>>(1)?)?;
         if let Value::Ref(o_id) = v {
@@ -401,6 +418,7 @@ fn all_node_ids(store: &Store, ctx: &TemporalContext) -> Result<Vec<i64>> {
     let mut rows = stmt.query(refs.as_slice())?;
     let mut ids = HashSet::new();
     while let Some(row) = rows.next()? {
+        super::path_budget::step(ctx)?;
         ids.insert(row.get(0)?);
         let value = Value::from_bytes(&row.get::<_, Vec<u8>>(1)?)?;
         if let Value::Ref(id) = value {
@@ -426,6 +444,7 @@ fn literal_node_values(store: &Store, ctx: &TemporalContext) -> Result<Vec<Value
     let mut rows = stmt.query(refs.as_slice())?;
     let mut values = Vec::new();
     while let Some(row) = rows.next()? {
+        super::path_budget::step(ctx)?;
         let value = Value::from_bytes(&row.get::<_, Vec<u8>>(0)?)?;
         if !matches!(value, Value::Ref(_)) && !values.contains(&value) {
             values.push(value);
@@ -488,63 +507,4 @@ fn add_temporal_conditions(
         conds.push(format!("tx <= ?{}", params.len() + 1));
         params.push(Box::new(tx));
     }
-}
-
-fn resolve_term_to_id(
-    store: &Store,
-    term: &TermPattern,
-    bindings: &Bindings,
-) -> Result<Option<i64>> {
-    match term {
-        // A composed store can hold an IRI only in an attached file; the
-        // local-only lookup would leave such an endpoint unfixed.
-        // `lookup_all` returns the canonical id first.
-        TermPattern::NamedNode(n) if store.has_attachments() => {
-            Ok(store.lookup_all(n.as_str())?.into_iter().next())
-        }
-        TermPattern::NamedNode(n) => Ok(store.lookup(n.as_str())?),
-        TermPattern::BlankNode(b) => match bindings.get(b.as_str()) {
-            Some(Value::Ref(id)) => Ok(Some(*id)),
-            _ => Ok(None),
-        },
-        TermPattern::Variable(v) => match bindings.get(v.as_str()) {
-            Some(Value::Ref(id)) => Ok(Some(*id)),
-            _ => Ok(None),
-        },
-        TermPattern::Literal(_) => Ok(None),
-        #[cfg(feature = "shacl")]
-        TermPattern::Triple(_) => Ok(None),
-    }
-}
-
-fn id_to_value(store: &Store, id: i64) -> Result<Value> {
-    let iri = store.resolve(id)?;
-    if iri.starts_with("_:") {
-        Ok(Value::Str(iri))
-    } else {
-        // Local id when the IRI has one, else this (attached-layer) id (aegis-gwu).
-        Ok(Value::Ref(store.lookup(&iri)?.unwrap_or(id)))
-    }
-}
-
-fn push_unique(vec: &mut Vec<(i64, i64)>, pair: (i64, i64)) {
-    if !vec.contains(&pair) {
-        vec.push(pair);
-    }
-}
-
-/// Get variable names from subject/object `TermPattern`s in a path pattern.
-pub fn path_pattern_vars(subject: &TermPattern, object: &TermPattern) -> Vec<String> {
-    let mut vars = Vec::new();
-    match subject {
-        TermPattern::Variable(v) => vars.push(v.as_str().to_string()),
-        TermPattern::BlankNode(b) => vars.push(b.as_str().to_string()),
-        _ => {}
-    }
-    match object {
-        TermPattern::Variable(v) => vars.push(v.as_str().to_string()),
-        TermPattern::BlankNode(b) => vars.push(b.as_str().to_string()),
-        _ => {}
-    }
-    vars
 }
