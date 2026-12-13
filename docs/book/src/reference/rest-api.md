@@ -2869,6 +2869,28 @@ read-pool holds only. `/knot`, `/import/promote` and `/episode` record no writer
 time yet. Each write also logs one `write_observation` or `update_observation`
 line with its wait, held, and SHACL write-gate phase timings.
 
+For write-side traffic, `quipu_http_agent_write_requests_total{client,agent,endpoint}`
+counts each completed or cancelled request to `/update`, `/identity` or `/graphs`
+once, including failed requests. It counts requests, not committed mutations.
+To split the last hour of update requests by declared agent, use
+
+```promql
+sum by (agent) (increase(quipu_http_agent_write_requests_total{client="seeds",endpoint="/update"}[1h]))
+```
+
+Set `QUIPU_WRITE_AGENTS=alpha,beta` in the server environment before startup
+to give those two names separate series. The first 31 distinct valid names
+in the comma-separated list are matched against the entire `X-Quipu-Agent`
+value, ignoring ASCII case. Names use 1–32 ASCII letters, digits, dots,
+underscores or hyphens. Labels are lowercase. Missing or unlisted values
+fall into the reserved `other` bucket. With an empty list all agents use
+`other`. These declarations are unauthenticated.
+
+Each observed client initializes all three routes for every allowed name
+and `other`, including zeros. With at most 32 clients including overflow,
+the upper bound is 32 × 32 × 3 = 3,072 series per process. Neither task nor
+outcome multiplies this counter.
+
 `/query` load is also counted by the caller's DECLARED `X-Quipu-Agent`, so a
 read-heavy client such as `seeds` can be split by the crew member it acts for.
 The value is caller-declared and unauthenticated. It is normalised like the

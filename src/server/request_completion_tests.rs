@@ -349,3 +349,52 @@ fn search_shard_histogram_reconciles_with_http_duration_across_outcomes() {
     assert_eq!(by_bucket.iter().sum::<u64>(), http);
     assert_eq!(http, cases.len() as u64);
 }
+
+#[test]
+fn write_agent_requests_count_only_selected_routes_once() {
+    // Isolate startup configuration from the other tests in this process.
+    if std::env::var("QUIPU_WRITE_AGENTS").as_deref() != Ok("alpha") {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "write_agent_requests_count_only_selected_routes_once",
+                "--nocapture",
+            ])
+            .env("QUIPU_WRITE_AGENTS", "alpha")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    for endpoint in ["/update", "/identity", "/graphs", "/query", "/untrusted"] {
+        for agent in [Some("Alpha"), Some("unknown-id"), None] {
+            let mut request = completion(&metrics, &counters, Arc::default());
+            request.endpoint = endpoint.into();
+            request.client = "seeds".into();
+            request.declared_agent = agent.map(str::to_owned);
+            if agent.is_some() {
+                request.finish(
+                    200,
+                    quipu::request_usage::AuthOutcome::NotRequired,
+                    None,
+                    false,
+                );
+            } // Otherwise drop the request to cover terminal 499 accounting.
+        }
+    }
+    let text = metrics.render(0, 0, 0, None);
+    let lines: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("quipu_http_agent_write_requests_total{"))
+        .collect();
+    assert_eq!(lines.len(), 6);
+    for endpoint in ["/update", "/identity", "/graphs"] {
+        for (agent, count) in [("alpha", 1), ("other", 2)] {
+            let expected = format!(
+                "quipu_http_agent_write_requests_total{{client=\"seeds\",agent=\"{agent}\",endpoint=\"{endpoint}\"}} {count}"
+            );
+            assert!(lines.contains(&expected.as_str()), "{lines:?}");
+        }
+    }
+}

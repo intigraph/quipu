@@ -114,6 +114,11 @@ impl Completion<'_> {
             status,
             elapsed.as_secs_f64(),
         );
+        self.metrics.observe_agent_write(
+            &self.client,
+            &self.endpoint,
+            self.declared_agent.as_deref(),
+        );
         self.metrics.observe_operation_query(
             &self.client,
             &self.endpoint,
