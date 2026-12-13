@@ -2736,6 +2736,33 @@ histogram_quantile(0.95,
   sum by (le) (rate(quipu_http_request_duration_seconds_bucket{endpoint="/search"}[1h])))
 ```
 
+`quipu_search_request_duration_seconds{shards}` splits that same end-to-end
+duration by the number of graph shards the request planned. It has exactly
+four labels: `1`, `2`, `3+` and `unknown`. Each HTTP `/search` is observed once,
+at the same point and with the same duration as the endpoint histogram, so the
+four `_count` series sum to
+`quipu_http_request_duration_seconds_count{endpoint="/search"}`. The count is
+the plan, recorded before any shard runs. Partial results, shard timeouts and
+whole-request timeouts keep it. `unknown` covers requests refused before
+planning (validation, admission or authentication) and execution paths that do
+not plan shards (in-memory stores, anchor, structured or filtered searches, or
+parallel search disabled). With read processes enabled, the primary counts
+the worker's plan using the full proxy duration. A cancellation or transport
+failure before the worker returns its plan counts as `unknown`.
+Single-shard requests use the request budget rather
+than the shard budget, so compare `1` with `2` and `3+` rather than pooling
+them. No graph, caller or query identifier becomes a label.
+
+```promql
+histogram_quantile(0.95,
+  sum by (shards, le) (rate(quipu_search_request_duration_seconds_bucket[1h])))
+
+histogram_quantile(0.99,
+  sum by (shards, le) (rate(quipu_search_request_duration_seconds_bucket[1h])))
+
+sum by (shards) (increase(quipu_search_request_duration_seconds_count[1h]))
+```
+
 Resolution label-cache counters distinguish full scans from snapshot reuse:
 
 - `quipu_resolution_label_index_total{outcome}`: `hit`, `catch_up`,

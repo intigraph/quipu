@@ -5,7 +5,8 @@ use tokio::sync::OwnedSemaphorePermit;
 pub(super) fn hop_header(name: &str) -> bool {
     matches!(
         name,
-        "host"
+        super::SHARDS
+            | "host"
             | "connection"
             | "keep-alive"
             | "proxy-authenticate"

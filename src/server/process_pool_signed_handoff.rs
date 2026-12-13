@@ -110,7 +110,23 @@ pub(super) async fn worker_guard(mut req: Request, next: Next) -> Response {
     }
     req.headers_mut().remove(PEER);
     req.headers_mut().remove(super::HEADER);
+    // Share the call with log_request so we can return the plan even for a
+    // partial result or timeout. The private header is stripped by the proxy.
+    let search = if req.uri().path() == "/search" {
+        use crate::search_observation::{Surface, start};
+        start("/search", Surface::Http)
+    } else {
+        None
+    };
+    if let Some(call) = &search {
+        req.extensions_mut().insert(call.clone());
+    }
     let mut response = next.run(req).await;
+    if let Some(count) = search.and_then(|call| call.planned_shards()) {
+        response
+            .headers_mut()
+            .insert(super::SHARDS, HeaderValue::from(count as u64));
+    }
     response.headers_mut().insert(
         PID,
         HeaderValue::from_str(&std::process::id().to_string()).expect("numeric PID"),

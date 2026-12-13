@@ -325,3 +325,36 @@ fn missing_primary_registry_still_fails_closed() {
 
 #[path = "read_worker_replication_authority/signed_pool.rs"]
 mod signed_pool;
+
+#[test]
+fn primary_counts_worker_search_plans_once() {
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (root, address, _) = fixture(1);
+    {
+        let store = quipu::Store::open(root.path().join("store.db").to_str().unwrap()).unwrap();
+        assert!(store.backfill_lexical_batch(100).unwrap().complete);
+    }
+    let mut server = spawn(root.path(), address, false);
+    ready(&mut server, root.path());
+    for (mode, expected) in [("keyword", 200), ("bogus", 400)] {
+        let body = serde_json::json!({"query":"dinosaur names","mode":mode});
+        let response = request(address, "POST", "/search", WRITER, &body.to_string()).unwrap();
+        assert_eq!(response.status(), expected, "{:?}", response.into_string());
+        assert!(response.header("x-quipu-read-worker-pid").is_some());
+        assert!(response.header("x-quipu-read-worker-shards").is_none());
+    }
+    let metrics = request(address, "GET", "/metrics", WRITER, "")
+        .unwrap()
+        .into_string()
+        .unwrap();
+    for (label, count) in [("1", 1), ("2", 0), ("3+", 0), ("unknown", 1)] {
+        let expected =
+            format!(r#"quipu_search_request_duration_seconds_count{{shards="{label}"}} {count}"#);
+        assert!(
+            metrics.lines().any(|line| line == expected),
+            "missing {expected}"
+        );
+    }
+}

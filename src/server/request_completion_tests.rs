@@ -289,3 +289,63 @@ fn query_agent_outcome_preserves_actual_status_and_synthetic_cancellation_once()
         assert!(text.contains("quipu_query_agent_deadline_interrupts_total{client=\"test-client\",agent=\"worker\"} 0\n"));
     }
 }
+
+#[test]
+fn search_shard_histogram_reconciles_with_http_duration_across_outcomes() {
+    use quipu::search_outcome::Operation;
+    use quipu::search_outcome::observation::{Call, Surface, record_planned_shards};
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    // success x3, partial success, refusal before planning, timeout, cancellation.
+    let cases = [
+        (Some(1), 200),
+        (Some(2), 200),
+        (Some(3), 200),
+        (Some(2), 200),
+        (None, 429),
+        (Some(2), 408),
+        (Some(7), 499),
+    ];
+    for (shards, status) in cases {
+        let call = Call::new(Surface::Http, Operation::Search);
+        if let Some(n) = shards {
+            call.scope(|| record_planned_shards(n));
+        }
+        let mut guard = completion(&metrics, &counters, logs.clone());
+        guard.endpoint = "/search".into();
+        guard.search = Some(call);
+        if status == 499 {
+            drop(guard);
+        } else {
+            guard.finish(
+                status,
+                quipu::request_usage::AuthOutcome::NotRequired,
+                None,
+                false,
+            );
+        }
+    }
+    // A non-search route never feeds the search histogram.
+    completion(&metrics, &counters, logs.clone()).finish(
+        200,
+        quipu::request_usage::AuthOutcome::NotRequired,
+        None,
+        false,
+    );
+    let text = metrics.render(0, 0, 0, None);
+    let count = |series: &str| -> u64 {
+        let line = text
+            .lines()
+            .find(|line| line.starts_with(series))
+            .unwrap_or_else(|| panic!("missing {series}: {text}"));
+        line.rsplit(' ').next().unwrap().parse().unwrap()
+    };
+    let name = "quipu_search_request_duration_seconds_count";
+    let by_bucket =
+        ["1", "2", "3+", "unknown"].map(|b| count(&format!("{name}{{shards=\"{b}\"}}")));
+    assert_eq!(by_bucket, [1, 3, 2, 1]);
+    let http = count("quipu_http_request_duration_seconds_count{endpoint=\"/search\"}");
+    assert_eq!(by_bucket.iter().sum::<u64>(), http);
+    assert_eq!(http, cases.len() as u64);
+}
