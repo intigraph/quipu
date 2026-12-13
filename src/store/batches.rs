@@ -30,7 +30,7 @@ impl Store {
                 return Err(crate::Error::InvalidValue("duplicate graph part".into()));
             }
             self.assert_write_target_allowed(*graph, source)?;
-            if let Err(error) = self.enforce_graph_authority(*graph) {
+            if let Err(error) = self.enforce_graph_authority_for(*graph, datums) {
                 let refusal =
                     super::events::PendingRefusal::from_error("authority", &error, datums.len());
                 self.record_refusal(

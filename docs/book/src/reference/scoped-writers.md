@@ -111,6 +111,41 @@ observation writer. A ROOT or ungranted graph is refused before any store work.
 The fluent schema, property-shape binding and event-identity checks are
 unchanged.
 
+### Predicate-scoped append (`comment_append`)
+
+A `knot` grant covers its whole graph: it can edit or close any item there.
+A producer that may only add comments and labels to work items needs the
+narrower `comment_append` operation instead. It must be the grant's only
+operation, and the grant must carry an `append_scope`:
+
+```json
+{
+  "operations": ["comment_append"],
+  "append_scope": {
+    "subject_prefix": "https://example.org/item/",
+    "predicates": [
+      "https://example.org/ontology/comment",
+      "https://example.org/ontology/label"
+    ]
+  }
+}
+```
+
+`subject_prefix` is an absolute IRI. `predicates` holds 1 to 64 absolute
+IRIs, matched exactly. An `append_scope` on any other grant is refused at
+enrollment.
+
+The grant serves `POST /knot` on its graph only. Every fact in the write must
+be a plain assertion whose predicate is in the allow-list and whose subject
+starts with the prefix and is longer than it. One fact outside that scope
+refuses the whole request with 403 before anything commits. Refused writes
+include other predicates such as status or title, other subjects, other
+graphs, and retractions, including those that snapshot replacement would
+produce. `/update`, `/episode` and every other route are refused for this
+grant. If the same principal also holds a full `knot` grant on the graph, the
+full grant applies. Enrollment, validity and withdrawal by a higher revoked
+revision work as for any other grant.
+
 `/set` currently writes ROOT only and is refused for scoped credentials, even
 when supplied a `graph` field. All other mutation routes, including graph
 creation, deletion, labeling, import, patch, and policy enrollment, are refused.

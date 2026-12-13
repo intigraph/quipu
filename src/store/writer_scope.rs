@@ -242,7 +242,7 @@ impl Store {
                 // Expiry, identity and registry are rechecked before the ONE
                 // outer commit, including no-op conditional updates.
                 for graph in ids {
-                    crate::writer_scope::check(self, graph)?;
+                    crate::writer_scope::check_capability(self, graph)?;
                 }
                 {
                     let _phase =
@@ -321,7 +321,7 @@ impl Store {
             if graphs.contains(&grant.instance.graph)
                 && grant.permits(&identity.principal, &granted, now)
                 && grant.credential_id == credential_id
-                && grant.operations.contains(&op)
+                && grant.operations.iter().any(|held| held.admits(op))
                 && grant.instance.store_id == self.store_id()?
                 && self
                     .writer_graph_instance(&grant.instance.graph)
@@ -333,10 +333,21 @@ impl Store {
                     grant.instance,
                     grant.valid_until,
                     Vec::new(),
+                    Some(Vec::new()),
                 ));
                 if let Some(scope) = grant.mint_scope {
                     entry.1 = entry.1.min(grant.valid_until);
                     entry.2.push(scope);
+                }
+                // A graph stays append-restricted only while EVERY matching
+                // grant is append-scoped; one full grant lifts it.
+                match (grant.append_scope, entry.3.as_mut()) {
+                    (Some(scope), Some(scopes)) => {
+                        entry.1 = entry.1.min(grant.valid_until);
+                        scopes.push(scope);
+                    }
+                    (Some(_), None) => {}
+                    (None, _) => entry.3 = None,
                 }
             }
         }
@@ -346,13 +357,18 @@ impl Store {
         let mut instances = BTreeMap::new();
         let mut expires = u64::MAX;
         let mut mint_scopes = BTreeMap::new();
+        let mut append_scopes = BTreeMap::new();
         for graph in graphs {
-            let (instance, expiry, mint_scope) = eligible.get(graph).ok_or_else(denied)?;
+            let (instance, expiry, mint_scope, append_scope) =
+                eligible.get(graph).ok_or_else(denied)?;
             let g = self.committed_graph_id(graph)?.ok_or_else(denied)?;
             instances.insert(g, instance.clone());
             expires = expires.min(*expiry);
             if !mint_scope.is_empty() {
                 mint_scopes.insert(g, mint_scope.clone());
+            }
+            if let Some(scopes) = append_scope.as_ref().filter(|s| !s.is_empty()) {
+                append_scopes.insert(g, scopes.clone());
             }
         }
         Ok(Capability {
@@ -363,6 +379,7 @@ impl Store {
             authorized_at: now,
             audit: Default::default(),
             mint_scopes,
+            append_scopes,
         })
     }
 }

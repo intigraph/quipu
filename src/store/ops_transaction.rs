@@ -262,7 +262,7 @@ impl Store {
         // callers share this exact pipeline and its post-rollback evidence.
         self.assert_write_target_allowed(graph, source)?;
         // Authority precedes the savepoint: its refusal survives rollback.
-        if let Err(e) = self.enforce_graph_authority(graph) {
+        if let Err(e) = self.enforce_graph_authority_for(graph, datums) {
             let refusal =
                 crate::store::events::PendingRefusal::from_error("authority", &e, datums.len());
             self.record_refusal(

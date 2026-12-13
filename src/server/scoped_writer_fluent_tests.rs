@@ -28,6 +28,7 @@ fn grant(store: &Store, who: &str, graph: &str, operations: &[WriteOperation]) -
         revision: 1,
         revoked: false,
         mint_scope: None,
+        append_scope: None,
     }
 }
 
