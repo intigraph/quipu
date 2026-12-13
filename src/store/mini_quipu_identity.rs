@@ -43,6 +43,18 @@ pub(super) fn check(store: &Store, entry: &MiniForkEntry) -> Result<()> {
 }
 
 impl MiniQuipu {
+    /// Inspect local provenance before a writable open can migrate an older mini.
+    /// This grants no home authority. Recheck the descriptor on the opened handle.
+    pub fn recorded_entry_read_only(path: &Path) -> Result<MiniForkEntry> {
+        let path = path
+            .to_str()
+            .ok_or_else(|| invalid(crate::mini_quipu_refusal::InputCause::PathEncoding))?;
+        let store = Store::open_read_only(path)?;
+        let entry = recorded_entry(&store)?;
+        check(&store, &entry)?;
+        Ok(entry)
+    }
+
     /// Open using the entry recorded at materialization.
     ///
     /// local proposal mode only; a mini vouching for itself is not authority.

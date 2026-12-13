@@ -781,7 +781,9 @@ fn recorded_open_writes_locally_and_home_merge_reverifies() {
     let (home, mq, path) = two_graph_mini(dir.path());
     assert_eq!(mq.identity_source(), IdentitySource::Home);
     drop(mq);
+    let recorded = MiniQuipu::recorded_entry_read_only(&path).unwrap();
     let mut mq = MiniQuipu::open_recorded(&path).unwrap();
+    assert_eq!(recorded.store_id, mq.entry().store_id);
     assert_eq!(mq.identity_source(), IdentitySource::Recorded);
     mq.transact_graphs(&parts(&mq), LATER, Some("agent"))
         .unwrap();
