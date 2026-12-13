@@ -36,6 +36,23 @@ pub(super) fn count_scored() {
 }
 
 impl Store {
+    // The valid_to index also finds current rows, but getting entity_id from
+    // it requires visiting the wide vectors table once per row. Older read-only
+    // stores may predate the partial index and cannot install it on open.
+    fn current_owner_sql(&self) -> Result<&'static str> {
+        let indexed: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema
+             WHERE type='index' AND name='idx_vectors_current' AND tbl_name='vectors')",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(if indexed {
+            "SELECT entity_id FROM vectors INDEXED BY idx_vectors_current WHERE valid_to IS NULL"
+        } else {
+            "SELECT entity_id FROM vectors WHERE valid_to IS NULL"
+        })
+    }
+
     pub(super) fn scan_members(
         &self,
         query: &[f32],
@@ -68,9 +85,7 @@ impl Store {
         // to decide directly; small planes retain their bounded seeks.
         let embedded;
         let members = if members.len().saturating_mul(PROBE_DIVISOR) > total {
-            let mut stmt = self
-                .conn
-                .prepare_cached("SELECT entity_id FROM vectors WHERE valid_to IS NULL")?;
+            let mut stmt = self.conn.prepare_cached(self.current_owner_sql()?)?;
             let mut rows = stmt.query([])?;
             let mut found = HashSet::new();
             let mut seen = 0usize;
@@ -80,8 +95,11 @@ impl Store {
                 }
                 seen += 1;
                 let entity = row.get::<_, i64>(0)?;
-                if members.contains(&entity) {
-                    found.insert(entity);
+                if members.contains(&entity)
+                    && found.insert(entity)
+                    && found.len() > total / PROBE_DIVISOR
+                {
+                    break;
                 }
             }
             embedded = found;
