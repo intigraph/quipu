@@ -63,8 +63,11 @@ the current-row index. The cost of a small plane follows the plane's size,
 not the store's. A larger scope, or a `valid_at` search, keeps the single
 sequential scan. Subjects without embeddings do not inflate this threshold:
 when necessary, an identity-only vector index scan intersects the member set
-before choosing the vector path. Ranking is unchanged either way, including
-tie order.
+before choosing the vector path. SQLite reads owner IDs directly from
+`idx_vectors_current` when available. The validity index alone would require
+a table lookup for each ID. The intersection stops once enough distinct
+owners qualify for a sequential scan. Both paths preserve ranking and tie
+order.
 
 The ignored `large_records_phase_probe` runs six unconditioned four-graph
 hybrid requests, using a supplied embedding and a three-second shard budget.
