@@ -96,49 +96,6 @@ impl ParamKind {
     }
 }
 
-/// Refuse a relative IRI where the template binds the param as a WHOLE IRI.
-///
-/// `<{name}>` with a bare `item-42` resolves to the relative IRI `<item-42>`,
-/// which matches nothing: the query answers an empty, well-formed result for
-/// what was a caller error. A whole-IRI param therefore needs a scheme
-/// (RFC 3987 absolute IRI: `scheme ":" ...`), and a scheme that is one of the
-/// template's own PREFIX names is refused as a prefixed name. A param embedded
-/// inside a longer IRI (`<https://example.org/{name}>`) is a fragment and stays
-/// unconstrained.
-pub(crate) fn require_absolute_iri(template: &str, name: &str, raw: &str) -> Result<()> {
-    if !template.contains(&format!("<{{{name}}}>")) {
-        return Ok(());
-    }
-    let scheme = raw.split_once(':').map(|(scheme, _)| scheme);
-    let absolute = scheme.is_some_and(|s| {
-        let mut chars = s.chars();
-        chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-    });
-    let Some(scheme) = scheme.filter(|_| absolute) else {
-        return Err(Error::InvalidValue(format!(
-            "param '{name}': '{raw}' is not an absolute IRI (it needs a scheme, e.g. https://...); \
-             a relative IRI would match nothing"
-        )));
-    };
-    // Prefixes are never expanded in a param value: `a:foo` is bound as the
-    // IRI <a:foo>, with scheme `a`. When the template declares `PREFIX a:`, the
-    // caller almost certainly meant the prefixed name, which would silently
-    // match nothing, so it is refused and the caller is asked for the full IRI.
-    let declared = template
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .windows(2)
-        .any(|w| w[0].eq_ignore_ascii_case("PREFIX") && w[1] == format!("{scheme}:"));
-    if declared {
-        return Err(Error::InvalidValue(format!(
-            "param '{name}': '{raw}' looks like a prefixed name ('{scheme}:' is a PREFIX of \
-             this query); prefixes are not expanded in params, pass the full IRI"
-        )));
-    }
-    Ok(())
-}
-
 /// A single parameter of a named query.
 #[derive(Debug, Clone, Copy)]
 pub struct ParamSpec {
@@ -185,10 +142,7 @@ impl NamedQuery {
                     None => continue,
                 },
             };
-            let rendered = spec.kind.render(spec.name, &raw)?;
-            if matches!(spec.kind, ParamKind::Iri) {
-                require_absolute_iri(self.template, spec.name, &raw)?;
-            }
+            let rendered = super::iri_param::render(spec.kind, self.template, spec.name, &raw)?;
             sparql = sparql.replace(&format!("{{{}}}", spec.name), &rendered);
         }
         Ok(sparql)
@@ -602,22 +556,6 @@ mod tests {
             .render(&args(&[("entity", "http://example.org/x"), ("limit", "5")]))
             .unwrap();
         assert!(sparql.contains("LIMIT 5"));
-    }
-
-    #[test]
-    fn a_whole_iri_param_refuses_a_bare_id() {
-        let err = query("entity_facts")
-            .render(&args(&[("entity", "item-42")]))
-            .unwrap_err();
-        assert!(
-            err.to_string().contains("'item-42' is not an absolute IRI"),
-            "{err}"
-        );
-        assert!(
-            query("entity_facts")
-                .render(&args(&[("entity", "urn:example:item-42")]))
-                .is_ok()
-        );
     }
 
     #[test]

@@ -229,7 +229,7 @@ impl StoredQuery {
                 })?;
             let rendered = kind.render(&spec.name, &raw)?;
             if matches!(kind, crate::mcp::named_query::ParamKind::Iri) {
-                crate::mcp::named_query::require_absolute_iri(&self.template, &spec.name, &raw)?;
+                crate::mcp::iri_param::require_absolute_iri(&self.template, &spec.name, &raw)?;
             }
             sparql = sparql.replace(&format!("{{{}}}", spec.name), &rendered);
         }
