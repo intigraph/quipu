@@ -469,3 +469,7 @@ mod summary_tests;
 #[cfg(test)]
 #[path = "projections_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(test)]
+#[path = "projections_summary_cost_tests.rs"]
+mod summary_cost_tests;

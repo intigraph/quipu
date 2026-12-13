@@ -36,18 +36,19 @@ fn vector_cache_state_is_local_to_snapshot_bootstrap_and_journal() {
                 .unwrap();
         }
         source.graph_create("urn:test:initial").unwrap();
+        source
+            .conn
+            .execute_batch("INSERT INTO search_graph_members VALUES(-41,-123)")
+            .unwrap();
         crate::store_stream::initialize(&source).unwrap();
         let mut spool = Vec::new();
         let signed = snapshot(&source, &key, &mut spool, 4 * 1024 * 1024).unwrap();
-        assert!(
-            !signed
-                .manifest
-                .header
-                .catalog
-                .iter()
-                .any(|table| table.name == "vector_cache_state")
-        );
+        assert!(!signed.manifest.header.catalog.iter().any(|table| matches!(
+            table.name.as_str(),
+            "vector_cache_state" | "search_graph_members"
+        )));
         assert!(!String::from_utf8_lossy(&spool).contains("vector_cache_state"));
+        assert!(!String::from_utf8_lossy(&spool).contains("search_graph_members"));
         let mut destination = Store::open_in_memory().unwrap();
         let mut applier = Applier::open(&destination).unwrap();
         applier.require_logical_store(admit(&signed, &key)).unwrap();
@@ -64,6 +65,17 @@ fn vector_cache_state_is_local_to_snapshot_bootstrap_and_journal() {
             destination
                 .conn
                 .query_row(
+                    "SELECT count(*) FROM search_graph_members WHERE g=-41",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            destination
+                .conn
+                .query_row(
                     "SELECT epoch, high_water FROM vector_cache_state WHERE id=1",
                     [],
                     |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
@@ -72,6 +84,16 @@ fn vector_cache_state_is_local_to_snapshot_bootstrap_and_journal() {
             (0, 0)
         );
         let since = applier.logical_revision().unwrap();
+        source
+            .conn
+            .execute_batch("DELETE FROM search_graph_members WHERE g=-41")
+            .unwrap();
+        assert!(
+            crate::store_stream::read_revision(&source, since, 100)
+                .unwrap()
+                .changes
+                .is_empty()
+        );
         if source_has_cache {
             source
                 .conn
@@ -87,12 +109,10 @@ fn vector_cache_state_is_local_to_snapshot_bootstrap_and_journal() {
         source.graph_create("urn:test:metadata-only").unwrap();
         let tail = crate::store_stream::read_revision(&source, since, 100).unwrap();
         assert!(!tail.changes.is_empty());
-        assert!(
-            !tail
-                .changes
-                .iter()
-                .any(|change| change.table == "vector_cache_state")
-        );
+        assert!(!tail.changes.iter().any(|change| matches!(
+            change.table.as_str(),
+            "vector_cache_state" | "search_graph_members"
+        )));
         let mut wire = Vec::new();
         revision(&source, &key, since, 100, MAX_LINE_BYTES, &mut wire).unwrap();
         assert!(matches!(

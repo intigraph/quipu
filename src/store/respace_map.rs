@@ -124,6 +124,8 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("facts", "a", TermIdKind::Id),
     ("facts", "v", TermIdKind::RefBlob),
     ("facts", "g", TermIdKind::Id),
+    ("search_graph_members", "g", TermIdKind::Id),
+    ("search_graph_members", "e", TermIdKind::Id),
     ("facts", "tx", TermIdKind::None),
     ("facts", "valid_from", TermIdKind::None),
     ("facts", "valid_to", TermIdKind::None),

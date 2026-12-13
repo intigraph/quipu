@@ -11,6 +11,9 @@
 //! Dry run (the default) is the library's read-only preflight plus the planned
 //! authority: no local file and no witness object is written. `--execute`
 //! performs or resumes enrollment and proves it through enrolled startup.
+//!
+//! `--principal` is checked against the infrastructure-identity scoped
+//! registry when one is enabled (see `cli_pilot_principal.rs`).
 use super::{Flags, Out, identity, parse, receipt};
 use quipu::config::IngestPilotConfig;
 use serde_json::json;
@@ -21,6 +24,15 @@ use std::path::Path;
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
 pub(super) fn load_config(path: &Path) -> Result<IngestPilotConfig, String> {
+    load_witness(path).map(|(config, _)| config)
+}
+
+/// The pilot table plus the infrastructure-identity scoped registry the same
+/// file enables, when it is a full server config naming
+/// `[quipu.server] scoped_writer_credentials_file`.
+pub(super) fn load_witness(
+    path: &Path,
+) -> Result<(IngestPilotConfig, Option<std::path::PathBuf>), String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|_| "--witness-config cannot be inspected".to_string())?;
     if !meta.file_type().is_file() {
@@ -36,6 +48,17 @@ pub(super) fn load_config(path: &Path) -> Result<IngestPilotConfig, String> {
         std::fs::read_to_string(path).map_err(|_| "--witness-config cannot be read".to_string())?;
     let doc: toml::Table =
         toml::from_str(&text).map_err(|_| "--witness-config is not valid TOML".to_string())?;
+    let registry = match doc
+        .get("quipu")
+        .and_then(|q| q.get("server"))
+        .and_then(|s| s.get("scoped_writer_credentials_file"))
+    {
+        None => None,
+        Some(toml::Value::String(p)) => Some(std::path::PathBuf::from(p)),
+        Some(_) => {
+            return Err("--witness-config: scoped_writer_credentials_file is not a string".into());
+        }
+    };
     let table = match doc.get("quipu").and_then(|q| q.get("ingest_pilot")) {
         Some(pilot) => pilot.clone(),
         None if doc.contains_key("quipu") => {
@@ -44,9 +67,10 @@ pub(super) fn load_config(path: &Path) -> Result<IngestPilotConfig, String> {
         None => toml::Value::Table(doc),
     };
     // Parse errors name the problem (missing or unknown key), never a value.
-    table
+    let config = table
         .try_into()
-        .map_err(|e: toml::de::Error| format!("--witness-config: {}", e.message()))
+        .map_err(|e: toml::de::Error| format!("--witness-config: {}", e.message()))?;
+    Ok((config, registry))
 }
 
 pub(super) fn enroll(rest: &[String]) -> Out {
@@ -58,6 +82,7 @@ pub(super) fn enroll(rest: &[String]) -> Out {
             "--unit",
             "--principal",
             "--witness-config",
+            "--identity-registry",
         ],
         &["--execute"],
     )?;
@@ -70,7 +95,10 @@ pub(super) fn enroll(rest: &[String]) -> Out {
     let (db, journal) = (db.as_path(), journal.as_path());
     let unit = flags.get("--unit")?;
     let principal = flags.get("--principal")?;
-    let config = load_config(Path::new(flags.get("--witness-config")?))?;
+    let (config, configured) = load_witness(Path::new(flags.get("--witness-config")?))?;
+    let registry = super::principal::registry_path(configured, flags.opt("--identity-registry"))?;
+    let verification =
+        super::principal::verify(registry.as_deref(), &[("--principal", principal)])?;
     let execute = flags.on("--execute");
     let inventory = journal.with_extension("inventory");
     let before = json!({
@@ -96,6 +124,6 @@ pub(super) fn enroll(rest: &[String]) -> Out {
         execute,
         before,
         after,
-        json!({"enrollment": report}),
+        json!({"enrollment": report, "principal_verification": verification}),
     ))
 }

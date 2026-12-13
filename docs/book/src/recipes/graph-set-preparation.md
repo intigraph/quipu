@@ -198,6 +198,17 @@ their installed policies, and fence legacy members. Witness credentials come
 from the protected files named by each configuration, never argv or environment.
 The command contacts the configured witness, never a Quipu server.
 
+A legacy file may already carry a routed-graph fence from an earlier pilot,
+installed before a later migration added a graph-bearing table such as
+`claim_owners`. That fence lacks the new table's triggers. The plan lists them
+under `fence_triggers_to_install`. `--execute` installs exactly those triggers
+in one transaction after the identity checks and before the per-member digests,
+then verifies the complete fence. Its receipt lists them under
+`fence_triggers_installed`. The installation never adds or changes a fence
+row; a repeated run installs nothing. The read-only `quipu pilot fence
+--verify --db legacy.db` refuses on the same gap, naming the first missing
+trigger.
+
 The owner-only, append-only JSON Lines journal begins with a binding to the
 exact catalog and sealed preparation. Each member then has `Admitted` followed
 by `Fenced`. The latter seals its current legacy digest, owner file epoch and
@@ -372,3 +383,50 @@ Only after all members equal the owner does reverse atomically replace and fsync
 the live catalog with revision R+1. ROOT, unrelated routes, facts and graph-local
 cursors remain unchanged. Member cursors crossing the reverse boundary require
 member rebootstrap; witness retirement remains a separate subsequent step.
+
+## Preparation journal sizing
+
+New intents use a version 2 checksum manifest in `graph_set_prepare` and sealed
+BLOB pages in `graph_set_prepare_chunks`. Each page is at most 64 MiB, below the
+existing 256 MiB single-document ceiling. The aggregate JSON payload is limited
+to 4 GiB. A streaming source preflight counts the exact facts JSON bytes, including
+literal expansion and escaping, before ordered export and hashing. It retains
+one row and a reference cache bounded to 16,384 entries and 4 MiB of term bytes.
+The source check reserves conservative headroom for catalog/status JSON, so a
+plan close to the aggregate ceiling may refuse before its exact full size is
+known. Its error reports the measured facts prefix and available preflight
+budget. This prevents an oversize metadata envelope from deferring refusal
+until after capture. A full-plan size
+preflight then refuses oversized plans before digest
+verification and journal writes. Serialization also checks its running byte
+count before accepting each write; exceeding the limit reports the measured lower bound and rolls back the
+entire intent transaction. It does not allocate an aggregate JSON string or
+attempt a multi-gigabyte SQLite value. Neither limit is silently configurable.
+
+The manifest records ordered page sizes and SHA-256 checksums plus the exact
+aggregate size and checksum. Missing, extra, reordered, oversized or changed
+pages refuse recovery. Pages and manifest commit together before import; all
+imports and completion still commit together afterward. Old single-row journals
+remain readable and upgrade to pages on their next successful recovery.
+
+This bounds serialization buffers, not total process memory: capture and recovery
+still retain the decoded plan, member export and equality-proof working data.
+Provision memory for those structures in addition to one 64 MiB page and SQLite
+transaction/WAL resources. A production reference of 4,878,388 current claims
+measured 2,370,772,510 bytes for the facts field alone; that exceeds both the old
+256 MiB document bound and SQLite's single-value limit. The aggregate cap is a
+separate safety limit, not a guarantee that every dataset of that claim count
+fits. Longer terms and metadata change the actual serialized size.
+
+Rollback of the source change is a revert. Preserve candidate databases and
+sidecars; an older binary cannot resume the new manifest format. Finish or
+abandon preparation with a compatible binary before downgrading.
+
+The synthetic `scaled_journal_size_and_time` test uses 48,790 claims (about 1%
+of that reference count) with fixed-length IRI objects. Its measured journal is
+approximately 20.28 MB (file pins and timestamps affect the exact size), about 0.86% of the reference facts bytes. With 1 MiB test pages
+it exercised 20 pages; an unoptimized test run wrote them in 1.26 seconds and
+read, verified and compared the plan in 3.36 seconds. These are fixture timings,
+not a production throughput claim. Run the focused preparation tests with
+`just test --no-default-features --lib set_prepare -- --nocapture` to reproduce
+the sizing, bounds, crash rollback and resume checks.

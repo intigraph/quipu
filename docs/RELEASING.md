@@ -121,7 +121,9 @@ commit that was tagged shipped those two PRs, but the section did not list them.
    the unshipped section on the release PR. If the release PR already merged,
    submit a repair release PR for that same untagged version on `main`. Title it
    with the canonical release subject, `chore: release v<v>`, so that its squash
-   commit is a repair release commit:
+   commit is a repair release commit. The changelog PR check admits this canonical
+   title on same-repository branches, including repair branches, and still verifies
+   completeness before merge:
 
    ```sh
    scripts/fix-changelog.sh --version <v>   # rewrites only the <v> section
@@ -303,6 +305,19 @@ curl -s 'https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.
 ```
 
 ### Changelog boundaries after a release merge
+
+**When the changelog gates.** Changelog staleness never gates an ordinary push
+to main or CD. Every ordinary merge leaves the pending section stale by design;
+git-cliff regenerates it in the release PR. The checks that block are:
+
+- the release-plz/* and repair release PRs (`Changelog check`, before merge);
+- the cut itself: Release refuses to tag a version whose section misses a
+  packaged commit;
+- on the release commit's own push, Release's `Verify changelog` job also runs
+  `--main` and re-checks any pending release PR.
+
+On any other push, that job still self-tests the guard and reports a merged but
+untagged release, but its staleness steps are skipped.
 
 On main, `just changelog-verify --main` checks the package version section up
 through its release commit, using the tag when present or the first-parent

@@ -102,11 +102,30 @@ fn store() -> Store {
     store
 }
 
-/// Verdict and violations, without tx ids or timestamps.
+/// A violation message with its blank-node labels renamed by first
+/// appearance (`_:b0`, `_:b1`, ...). Labels are minted per run, so two
+/// contexts that report the same violation name its blank nodes differently;
+/// which blank nodes are the same one, and everything else, still compares.
+fn canonical_bnodes(message: &str) -> String {
+    let label = regex::Regex::new(r"_:[A-Za-z0-9_-]+").unwrap();
+    let mut seen: Vec<String> = Vec::new();
+    label
+        .replace_all(message, |m: &regex::Captures| {
+            let found = m[0].to_string();
+            let n = seen.iter().position(|s| *s == found).unwrap_or_else(|| {
+                seen.push(found);
+                seen.len() - 1
+            });
+            format!("_:b{n}")
+        })
+        .into_owned()
+}
+
+/// Verdict and violations, without tx ids, timestamps or blank-node labels.
 fn outcome(result: &crate::Result<serde_json::Value>) -> (bool, Vec<String>) {
     match result {
         Err(crate::Error::ValidationFailed { messages, .. }) => {
-            let mut messages = messages.clone();
+            let mut messages: Vec<String> = messages.iter().map(|m| canonical_bnodes(m)).collect();
             messages.sort();
             (false, messages)
         }
@@ -116,12 +135,50 @@ fn outcome(result: &crate::Result<serde_json::Value>) -> (bool, Vec<String>) {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(ToString::to_string)
+                .map(|issue| canonical_bnodes(&issue.to_string()))
                 .collect();
             issues.sort();
             (report["conforms"] != serde_json::Value::Bool(false), issues)
         }
     }
+}
+
+#[test]
+fn blank_node_labels_do_not_decide_agreement_but_real_differences_do() {
+    let refused = |messages: &[&str]| {
+        outcome(&Err(crate::Error::ValidationFailed {
+            violations: messages.len(),
+            messages: messages.iter().map(ToString::to_string).collect(),
+        }))
+    };
+    // The #1607 CI flake: one violation, two runs, different minted labels.
+    let a = refused(&[
+        "ex:RepoShape: _:bb686137 has no ex:owner",
+        "ex:S: _:bb686137 -> _:c01",
+    ]);
+    let b = refused(&[
+        "ex:S: _:abe5ca62 -> _:f9e2",
+        "ex:RepoShape: _:abe5ca62 has no ex:owner",
+    ]);
+    assert_eq!(a, b);
+    // A different shape, path or text is still a disagreement.
+    assert_ne!(
+        a,
+        refused(&["ex:OtherShape: _:x has no ex:owner", "ex:S: _:x -> _:y"])
+    );
+    assert_ne!(
+        a,
+        refused(&["ex:RepoShape: _:x has no ex:name", "ex:S: _:x -> _:y"])
+    );
+    // So is which blank nodes are the same one: _:x -> _:x is not _:x -> _:y.
+    assert_ne!(
+        refused(&["ex:S: _:p -> _:q"]),
+        refused(&["ex:S: _:p -> _:p"])
+    );
+    // And the verdict and the number of violations.
+    assert_ne!(a, refused(&["ex:RepoShape: _:x has no ex:owner"]));
+    let admitted = outcome(&Ok(serde_json::json!({"conforms": true, "issues": []})));
+    assert_ne!(a, admitted);
 }
 
 #[test]

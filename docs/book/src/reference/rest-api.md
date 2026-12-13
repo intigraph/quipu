@@ -2330,6 +2330,17 @@ endpoint. Body `action`:
   (for example `{"key": ["open"], "blocked_by": [null]}` over a
   `blocked_by` column); a relation the projection does not carry cannot be
   counted.
+  Read cost: the summary runs a fixed number of counting statements. The
+  total and each named count take two, and each dimension takes three. A
+  certificate adds five, plus three per `unique` column. Each statement reads only the
+  projection rows of the selected `graph`. The cost is therefore linear in
+  that graph's projected rows (and, with a certificate, its class members). It
+  is not constant, and it does not depend on other graphs or on facts the
+  projection does not carry. Measured in SQLite VM instructions for a summary
+  with four dimensions and one count: about 90 per row, or 180 per row with a
+  certificate. Adding 2,000 rows to another graph and 800 unprojected facts to
+  the same graph left the cost exactly unchanged.
+  `src/store/projections_summary_cost_tests.rs` pins these bounds.
 
 A projection that is not installed at its declared definition refuses rather
 than answer stale.
