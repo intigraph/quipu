@@ -25,13 +25,21 @@ pub struct ClientWriteGrant {
     pub revoked: bool,
 }
 
+/// ROOT, or ONE exact named graph IRI. Matching is by
+/// equality, so no grant covers a prefix or pattern of graphs; the ROOT
+/// graph's IRI spelling refuses so ROOT has exactly one name.
+pub(super) fn exact_graph(graph: &str) -> bool {
+    graph == "ROOT"
+        || (graph != crate::schema::ROOT_GRAPH_IRI && oxrdf::NamedNode::new(graph).is_ok())
+}
+
 impl ClientWriteGrant {
     fn validate(&self) -> Result<()> {
         if self.id.is_empty()
             || self.id.len() > 128
             || self.revision == 0
             || self.revision > i64::MAX as u64
-            || self.graph != "ROOT"
+            || !exact_graph(&self.graph)
             || self.store_id.is_empty()
             || self.log_epoch.is_empty()
             || self.signer.is_empty()

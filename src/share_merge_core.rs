@@ -21,7 +21,7 @@ pub(crate) struct Inputs<'a> {
     pub authored_at: &'a str,
 }
 
-fn row_start(store: &Store, slot: &Slot, value: &str) -> Result<String> {
+fn row_start(store: &Store, g: i64, slot: &Slot, value: &str) -> Result<String> {
     let subject = slot
         .0
         .strip_prefix('<')
@@ -35,7 +35,7 @@ fn row_start(store: &Store, slot: &Slot, value: &str) -> Result<String> {
     let e = store.lookup(subject)?.ok_or_else(missing)?;
     let a = store.lookup(&slot.1)?.ok_or_else(missing)?;
     let mut starts = Vec::new();
-    for f in store.entity_facts(e)? {
+    for f in store.entity_facts_in_graph(e, g)? {
         if f.attribute == a && crate::rdf::value_to_term(store, &f.value)?.to_string() == value {
             starts.push(f.valid_from);
         }
@@ -45,6 +45,17 @@ fn row_start(store: &Store, slot: &Slot, value: &str) -> Result<String> {
 
 pub(crate) fn plan(
     store: &Store,
+    input: &Inputs<'_>,
+    decisions: &BTreeMap<Slot, Decision<String>>,
+    td: &str,
+) -> Result<Plan> {
+    plan_in(store, 0, input, decisions, td)
+}
+
+/// [`plan`] for one graph `g` (`0` is ROOT): row starts are read in `g`.
+pub(crate) fn plan_in(
+    store: &Store,
+    g: i64,
     input: &Inputs<'_>,
     decisions: &BTreeMap<Slot, Decision<String>>,
     td: &str,
@@ -70,7 +81,7 @@ pub(crate) fn plan(
                 base: bv.clone(),
                 ours: ov
                     .iter()
-                    .map(|v| Ok((v.clone(), row_start(store, &slot, v)?)))
+                    .map(|v| Ok((v.clone(), row_start(store, g, &slot, v)?)))
                     .collect::<Result<_>>()?,
                 theirs: tv
                     .iter()
@@ -89,7 +100,7 @@ pub(crate) fn plan(
     plan_merge(&slots, decisions, td)
 }
 
-fn datums(store: &Store, ops: &[(Slot, FactOp<String>)]) -> Result<Vec<Datum>> {
+fn datums(store: &Store, g: i64, ops: &[(Slot, FactOp<String>)]) -> Result<Vec<Datum>> {
     let mut out = Vec::new();
     for (slot, op) in ops {
         let (value, from, to, op) = match op {
@@ -97,7 +108,7 @@ fn datums(store: &Store, ops: &[(Slot, FactOp<String>)]) -> Result<Vec<Datum>> {
             FactOp::Receipt { value, at } => (value, at.clone(), Some(at.clone()), Op::Assert),
             FactOp::Close { value, at } => (
                 value,
-                row_start(store, slot, value)?,
+                row_start(store, g, slot, value)?,
                 Some(at.clone()),
                 Op::Retract,
             ),
@@ -133,24 +144,54 @@ pub(crate) fn persist(
     actor: Option<&str>,
     source: &str,
 ) -> Result<i64> {
+    persist_in(store, 0, plan, td, actor, source)
+}
+
+/// [`persist`] into one graph `g` (`0` is ROOT, written exactly as before).
+/// The deployment merge-risk gate measures ROOT only, so a named graph
+/// refuses while such a policy is active rather than passing unmeasured.
+pub(crate) fn persist_in(
+    store: &mut Store,
+    g: i64,
+    plan: &Plan,
+    td: &str,
+    actor: Option<&str>,
+    source: &str,
+) -> Result<i64> {
     if plan.held != 0 {
         return Err(Error::InvalidValue(
             "share merge: unresolved slots; nothing was written".into(),
         ));
     }
     // Lower both steps before receive changes the ROOT provenance view.
-    let receive = datums(store, &plan.receive)?;
-    let decide = datums(store, &plan.decide)?;
+    let receive = datums(store, g, &plan.receive)?;
+    let decide = datums(store, g, &plan.decide)?;
+    if g != 0 && crate::merge_plan_gate::policy()?.is_some() {
+        return Err(Error::InvalidValue(
+            "share merge: the merge risk policy measures ROOT only; a named-graph merge \
+             refuses while it is active; nothing was written"
+                .into(),
+        ));
+    }
     crate::merge_plan_gate::datums(store, &[&receive, &decide], None)?;
     let mut tx = 0;
     for (step, data) in [("receive", receive), ("decide", decide)] {
         if !data.is_empty() {
-            tx = store.transact(&data, td, actor, Some(&format!("{source};step={step}")))?;
+            let source = format!("{source};step={step}");
+            tx = if g == 0 {
+                store.transact(&data, td, actor, Some(&source))?
+            } else {
+                store.transact_to_graph(&data, td, actor, Some(&source), g)?
+            };
         }
     }
     // Keep the existing successful no-op transaction/receipt contract.
     if tx == 0 {
-        tx = store.transact(&[], td, actor, Some(source))?;
+        tx = if g == 0 {
+            store.transact(&[], td, actor, Some(source))?
+        } else {
+            store.transact_to_graph(&[], td, actor, Some(source), g)?
+        };
     }
     Ok(tx)
 }
