@@ -90,6 +90,12 @@ pub(crate) fn prepare(
         }
         crate::time::check_request_deadline()?;
         let evidence = Evidence::of(store, episode)?;
+        if !store.resolution_config().enabled
+            && episode.shapes.is_none()
+            && (!evidence.validate_on_write || evidence.shapes.is_empty())
+        {
+            return Ok(None);
+        }
         let hash = super::episode_content_hash(episode);
         let data = super::episode_to_turtle(episode, timestamp, base_ns, &hash);
         let evaluation = super::refusals::evaluate(store, episode, &data);

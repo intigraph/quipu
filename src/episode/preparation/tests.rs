@@ -372,3 +372,99 @@ fn expired_deadline_and_changed_log_epoch_do_not_reuse_a_verdict() {
     assert_eq!(store.latest_tx_id().unwrap(), tx);
     assert!(store.refusals_by_gate().unwrap().is_empty());
 }
+
+#[test]
+fn http_without_resolution_reuses_only_current_shape_admission() {
+    use crate::mcp::tools::prepare_http_episode;
+    for inline in [false, true] {
+        let mut store = store();
+        store.resolution_config_mut().enabled = false;
+        let mut input = payload();
+        assert!(prepare_http_episode(&store, &input).unwrap().is_none());
+        if inline {
+            input["shapes"] = json!(SHAPES);
+        } else {
+            store.load_shapes("required", SHAPES, NOW).unwrap();
+        }
+        let before = evaluations();
+        let plan = prepare_http_episode(&store, &input).unwrap().unwrap();
+        assert_eq!(evaluations(), before + 1);
+        assert!(store.refusals_by_gate().unwrap().is_empty());
+        assert!(matches!(
+            tool_episode_commit(&mut store, plan),
+            Err(Error::ValidationFailed { violations: 1, .. })
+        ));
+        assert_eq!(evaluations(), before + 1);
+        assert_eq!(store.refusals_by_gate().unwrap(), vec![("shacl".into(), 1)]);
+
+        let plan = prepare_http_episode(&store, &input).unwrap().unwrap();
+        store.graph_create("urn:test:destination").unwrap();
+        tool_knot(
+            &mut store,
+            &json!({"turtle":"<https://example.org/thing> <https://example.org/required> 1 .",
+            "graph":"urn:test:destination"}),
+        )
+        .unwrap();
+        let result = tool_episode_commit(&mut store, plan).unwrap();
+        assert_eq!(result["resolution_hints"], json!([]));
+        assert_eq!(evaluations(), before + 3);
+    }
+}
+
+/// Paired source probe. Same payloads and initial facts, alternating first
+/// runner. Excludes HTTP queueing, inference and production shape sets.
+#[test]
+#[ignore = "explicit paired writer benchmark"]
+fn shape_only_writer_benchmark() {
+    use super::super::github_scaling_tests::{fixture, phase_values, reused_subject_episode};
+    use crate::episode_profile::{Phase, observe_episode, writer_window};
+    use std::time::Instant;
+
+    let (_a, mut serial) = fixture(1_000);
+    let (_b, mut pooled) = fixture(1_000);
+    let mut samples = [Vec::new(), Vec::new()];
+    let clients = ["serial-shapes", "prepared-shapes"];
+    for n in 0..=200 {
+        let input = reused_subject_episode(n);
+        for index in [n % 2, 1 - n % 2] {
+            let store = if index == 0 { &mut serial } else { &mut pooled };
+            let start = Instant::now();
+            let plan = (index == 1).then(|| {
+                crate::mcp::tools::prepare_http_episode(store, &input)
+                    .unwrap()
+                    .unwrap()
+            });
+            let writer = Instant::now();
+            let result = observe_episode(clients[index], || {
+                let _window = writer_window();
+                match plan {
+                    Some(plan) => tool_episode_commit(store, plan),
+                    None => tool_episode(store, &input),
+                }
+            });
+            let held = writer.elapsed().as_secs_f64();
+            let wall = start.elapsed().as_secs_f64();
+            assert_eq!(result.unwrap()["outcome"], "created");
+            if n > 0 {
+                samples[index].push((held, wall));
+            }
+        }
+    }
+    for (index, rows) in samples.iter().enumerate() {
+        let phase = phase_values(clients[index], "sum");
+        assert_eq!(phase[Phase::ShaclWriterPreflight as usize] > 0., index == 0);
+        for (label, mut times) in [
+            ("writer", rows.iter().map(|pair| pair.0).collect::<Vec<_>>()),
+            ("wall", rows.iter().map(|pair| pair.1).collect::<Vec<_>>()),
+        ] {
+            times.sort_by(f64::total_cmp);
+            println!(
+                "{} {label} n=200 mean_s={:.6} p50_s={:.6} p95_s={:.6}",
+                clients[index],
+                times.iter().sum::<f64>() / 200.,
+                times[99],
+                times[189]
+            );
+        }
+    }
+}

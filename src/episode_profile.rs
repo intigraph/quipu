@@ -11,7 +11,7 @@ pub enum Phase {
     Resolution,
     /// Label matching, excusals and strict adjudication.
     NearDuplicate,
-    /// Preflight, retraction and post-state shape gates.
+    /// Admission effects, retraction and post-state shape gates.
     ShaclValidation,
     /// Fact/source-claim mutations and their automatic SQL indexes.
     Insert,
@@ -33,9 +33,11 @@ pub enum Phase {
     EmbeddingApply,
     /// Verify read-state evidence before reusing prepared admission.
     ShaclPreparationCheck,
+    /// Pure payload evaluation when reader preparation is unavailable or stale.
+    ShaclWriterPreflight,
 }
 impl Phase {
-    pub(crate) const ALL: [Self; 14] = [
+    pub(crate) const ALL: [Self; 15] = [
         Self::Bookkeeping,
         Self::Resolution,
         Self::NearDuplicate,
@@ -50,6 +52,7 @@ impl Phase {
         Self::EmbeddingRecheck,
         Self::EmbeddingApply,
         Self::ShaclPreparationCheck,
+        Self::ShaclWriterPreflight,
     ];
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -66,6 +69,7 @@ impl Phase {
             Self::EmbeddingText => "embedding_text",
             Self::EmbeddingRecheck => "embedding_recheck",
             Self::EmbeddingApply => "embedding_apply",
+            Self::ShaclWriterPreflight => "shacl_writer_preflight",
             Self::ShaclPreparationCheck => "shacl_preparation_check",
         }
     }

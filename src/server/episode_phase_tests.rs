@@ -177,6 +177,7 @@ async fn episode_phase_http_success_noop_refusal_and_unrelated_write() {
         "resolution",
         "near_duplicate",
         "shacl_validation",
+        "shacl_writer_preflight",
         "insert",
         "index_maintenance",
         "provenance_and_graph",
@@ -204,4 +205,60 @@ async fn episode_phase_http_success_noop_refusal_and_unrelated_write() {
     .unwrap();
     assert_eq!(metric(client, "insert", "count"), 3.);
     assert_eq!(metric(client, "insert", "sum"), before);
+}
+
+#[tokio::test]
+async fn episode_phase_shape_only_preflight_leaves_the_writer() {
+    let payload = json!({"name":"shape-only", "nodes":[{"name":"doc","type":"Document"}]});
+    for pooled in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shape-only.db");
+        let path = path.to_str().unwrap();
+        let mut store = quipu::Store::open(path).unwrap();
+        store.set_base_ns("https://example.org/");
+        store.resolution_config_mut().enabled = false;
+        store.shacl_config_mut().validate_on_write = true;
+        store
+            .load_shapes(
+                "fixture",
+                r#"
+            @prefix sh: <http://www.w3.org/ns/shacl#> .
+            <urn:shape> a sh:NodeShape ; sh:targetClass <https://example.org/Document> ;
+              sh:property [ sh:path <urn:missing> ; sh:minCount 1 ] .
+        "#,
+                "2026-01-01T00:00:00Z",
+            )
+            .unwrap();
+        let (client, state) = if pooled {
+            let readers = crate::ReadPool::open(path, &store, 1);
+            (
+                "shape-pooled",
+                crate::StoreHandle::serving(store, readers, path, Default::default()),
+            )
+        } else {
+            ("shape-serial", crate::StoreHandle::writer_only(store))
+        };
+        let state = Arc::new(state);
+        let app = Router::new()
+            .route("/episode", post(super::episode))
+            .with_state(state.clone())
+            .layer(middleware::from_fn(crate::request_middleware::log_request));
+        assert_eq!(
+            call(&app, client, payload.clone()).await,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(metric(client, "shacl_writer_preflight", "count"), 1.);
+        assert_eq!(
+            metric(client, "shacl_writer_preflight", "sum") > 0.,
+            !pooled
+        );
+        assert_eq!(
+            metric(client, "shacl_preparation_check", "sum") > 0.,
+            pooled
+        );
+        assert_eq!(
+            state.writer.lock().refusals_by_gate().unwrap(),
+            vec![("shacl".into(), 1)]
+        );
+    }
 }

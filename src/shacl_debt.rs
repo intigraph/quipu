@@ -7,15 +7,13 @@
 //! refused for that. Admission here demotes exactly that debt to a Warning;
 //! the deletion check keeps a delete from creating such a node.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use oxrdf::{NamedOrBlankNode, Term as OxTerm};
+use oxrdf::NamedOrBlankNode;
 use oxrdfio::{RdfFormat, RdfParser};
 
 use crate::error::{Error, Result};
-use crate::shacl_context::{
-    RDF_TYPE, issue_key, node_term, repaired, required_paths, store_type_context_in_graph,
-};
+use crate::shacl_context::{RDF_TYPE, issue_key, node_term, repaired, store_type_context_in_graph};
 use crate::store::Store;
 use crate::types::Value;
 
@@ -50,11 +48,11 @@ pub fn retraction_violations_in_graph(
     asserted_nt: &str,
     g: i64,
 ) -> Result<crate::shacl::ValidationFeedback> {
-    let sensitive = deletion_sensitive_paths(shapes_turtle)?;
+    let paths = crate::shacl_context::paths::get(shapes_turtle)?;
     let removed = parse_triples(removed_nt)?;
     let subjects: BTreeSet<String> = removed
         .iter()
-        .filter(|t| sensitive.contains(t.predicate.as_str()))
+        .filter(|t| paths.deletion_sensitive(t.predicate.as_str()))
         .filter_map(|t| match &t.subject {
             NamedOrBlankNode::NamedNode(s) => Some(s.as_str().to_string()),
             NamedOrBlankNode::BlankNode(_) => None,
@@ -288,37 +286,6 @@ fn debt_key(issue: &crate::shacl::ValidationIssue) -> String {
         issue.source_shape.as_deref().unwrap_or(""),
         issue.message.as_deref().unwrap_or("")
     )
-}
-
-/// Paths a delete can break: those with `sh:minCount >= 1` (see
-/// [`required_paths`]) plus those with an `sh:hasValue`.
-#[cfg(feature = "shacl")]
-fn deletion_sensitive_paths(shapes_turtle: &str) -> Result<BTreeSet<String>> {
-    const SH_PATH: &str = "http://www.w3.org/ns/shacl#path";
-    const SH_HAS_VALUE: &str = "http://www.w3.org/ns/shacl#hasValue";
-    let parser = oxttl::TurtleParser::new()
-        .with_base_iri("http://example.org/")
-        .map_err(|e| Error::InvalidValue(format!("shapes base IRI: {e}")))?;
-    let mut path_of: BTreeMap<String, String> = BTreeMap::new();
-    let mut valued: BTreeSet<String> = BTreeSet::new();
-    for triple in parser.for_reader(shapes_turtle.as_bytes()) {
-        let triple = triple.map_err(|e| Error::InvalidValue(format!("shapes parse error: {e}")))?;
-        let subject = triple.subject.to_string();
-        match triple.predicate.as_str() {
-            SH_PATH => {
-                if let OxTerm::NamedNode(path) = &triple.object {
-                    path_of.insert(subject, path.as_str().to_string());
-                }
-            }
-            SH_HAS_VALUE => {
-                valued.insert(subject);
-            }
-            _ => {}
-        }
-    }
-    let mut paths = required_paths(shapes_turtle)?;
-    paths.extend(valued.into_iter().filter_map(|s| path_of.get(&s).cloned()));
-    Ok(paths)
 }
 
 /// Identity of a post-state issue across two validations of one data set.
