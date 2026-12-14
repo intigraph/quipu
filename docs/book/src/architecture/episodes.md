@@ -195,7 +195,7 @@ echo '{"name": "test", "nodes": [...]}' | quipu episode - --db my.db
 ## Request timing
 
 The server exports `quipu_episode_phase_seconds{client,phase}` histograms
-for the full HTTP duration of `/episode`. Each request records 21 fixed
+for the full HTTP duration of `/episode`. Each request records 20 fixed
 phases, including request reading, admission, reader preparation, writer
 lock wait, deferred embedding and response handling. Nested writer phases
 pause their parents, so phase sums include reacquisitions without counting

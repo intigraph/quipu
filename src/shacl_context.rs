@@ -61,7 +61,6 @@ use crate::types::Value;
 
 #[cfg(feature = "shacl")]
 mod evaluate;
-pub(crate) mod paths;
 #[cfg(feature = "shacl")]
 use crate::shacl_debt::admit_preexisting_debt;
 #[cfg(feature = "shacl")]
@@ -205,7 +204,20 @@ pub fn store_type_context_in_graph(
 
 /// The predicates named by `sh:targetObjectsOf` in `shapes_turtle`.
 pub fn object_target_predicates(shapes_turtle: &str) -> Result<BTreeSet<String>> {
-    Ok(paths::get(shapes_turtle)?.objects.clone())
+    const SH_TARGET_OBJECTS_OF: &str = "http://www.w3.org/ns/shacl#targetObjectsOf";
+    let parser = oxttl::TurtleParser::new()
+        .with_base_iri("http://example.org/")
+        .map_err(|e| Error::InvalidValue(format!("shapes base IRI: {e}")))?;
+    let mut predicates = BTreeSet::new();
+    for triple in parser.for_reader(shapes_turtle.as_bytes()) {
+        let triple = triple.map_err(|e| Error::InvalidValue(format!("shapes parse error: {e}")))?;
+        if let OxTerm::NamedNode(p) = &triple.object
+            && triple.predicate.as_str() == SH_TARGET_OBJECTS_OF
+        {
+            predicates.insert(p.as_str().to_string());
+        }
+    }
+    Ok(predicates)
 }
 
 /// SHACL paths that some property shape REQUIRES (`sh:minCount >= 1`).
@@ -221,7 +233,46 @@ pub fn object_target_predicates(shapes_turtle: &str) -> Result<BTreeSet<String>>
 /// The set is small in practice: the shape files hold a label floor plus a
 /// handful of emitter-proven scalars.
 pub fn required_paths(shapes_turtle: &str) -> Result<BTreeSet<String>> {
-    Ok(paths::get(shapes_turtle)?.required.clone())
+    use oxttl::TurtleParser;
+    use std::collections::BTreeMap;
+
+    const SH_PATH: &str = "http://www.w3.org/ns/shacl#path";
+    const SH_MIN_COUNT: &str = "http://www.w3.org/ns/shacl#minCount";
+
+    let parser = TurtleParser::new()
+        .with_base_iri("http://example.org/")
+        .map_err(|e| Error::InvalidValue(format!("shapes base IRI: {e}")))?;
+
+    // A property shape is usually a BLANK node (`sh:property [ ... ]`), so the
+    // path and the count arrive as two triples about the same subject and have
+    // to be joined rather than read off one.
+    let mut path_of: BTreeMap<String, String> = BTreeMap::new();
+    let mut required: BTreeSet<String> = BTreeSet::new();
+
+    for triple in parser.for_reader(shapes_turtle.as_bytes()) {
+        let triple = triple.map_err(|e| Error::InvalidValue(format!("shapes parse error: {e}")))?;
+        let subject = triple.subject.to_string();
+        match triple.predicate.as_str() {
+            SH_PATH => {
+                if let OxTerm::NamedNode(path) = &triple.object {
+                    path_of.insert(subject, path.as_str().to_string());
+                }
+            }
+            SH_MIN_COUNT => {
+                if let OxTerm::Literal(lit) = &triple.object
+                    && lit.value().parse::<i64>().is_ok_and(|n| n >= 1)
+                {
+                    required.insert(subject);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(required
+        .into_iter()
+        .filter_map(|s| path_of.get(&s).cloned())
+        .collect())
 }
 
 /// The store's values for `paths` on the payload's own SUBJECTS, as N-Triples.

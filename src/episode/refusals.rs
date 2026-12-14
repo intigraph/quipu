@@ -58,7 +58,7 @@ fn evaluate_into(
     data: &str,
     evaluation: &mut Evaluation,
 ) -> Result<()> {
-    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclWriterPreflight);
+    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
     // Resolve without interning or registering a graph before admission.
     // An unknown destination has no stored facts, so only ROOT can repair it.
     let graph = match &episode.graph {
