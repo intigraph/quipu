@@ -82,6 +82,7 @@ jobs:
       - run: python3 -m pip install pyyaml==6.0.2
       - name: Check repository boundaries
         env:
+          STACK_BOUNDARY_POLICY: ${{ vars.STACK_BOUNDARY_POLICY }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           python3 ci/test_stack_boundary.py

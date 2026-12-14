@@ -3,6 +3,7 @@
 import argparse
 import ast
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -25,17 +26,27 @@ def pattern(policy):
         raise ValueError("unknown alias owner")
     for name in list(names):
         names.update(policy["aliases"].get(name, []))
+    if not names or any(not name.strip() for name in names):
+        raise ValueError("empty boundary token set or token")
+    whole_words = set(policy.get("whole_words", []))
     # Match long names in identifiers too. Short commands need word boundaries.
     terms = []
     for name in sorted(names):
         token = re.escape(name)
-        if len(name) <= 2 or name in {"seeds", "hank"}:
+        if len(name) <= 2 or name in whole_words:
             token = rf"(?<![a-z0-9]){token}(?![a-z0-9])"
         terms.append(token)
     return re.compile("|".join(terms), re.I)
 
 
 def additions(base, head):
+    # Empty and binary files need not have a +++ patch header.
+    paths = git("diff", "--no-renames", "--diff-filter=A", "--name-only", "-z",
+                base, head, "--", *SCOPE)
+    for path in paths.split("\0"):
+        if path:
+            yield path, 0, path
+
     patch = git("-c", "core.quotePath=false", "diff", "--no-renames", "--no-ext-diff",
                 "--no-color", "-U0", "--output-indicator-new=>", "--dst-prefix=b/",
                 base, head, "--", *SCOPE)
@@ -47,12 +58,6 @@ def additions(base, head):
             if name.startswith('"'):
                 name = ast.literal_eval(name)
             path = name.removeprefix("b/")
-            if new:
-                yield path, 0, path
-        elif line.startswith("diff --git "):
-            new = False
-        elif line.startswith("new file mode "):
-            new = True
         elif line.startswith("@@ "):
             number = int(line.split()[2][1:].split(",")[0])
         elif line.startswith(">"):
@@ -83,7 +88,13 @@ def main():
     parser.add_argument("head", nargs="?", default="HEAD")
     parser.add_argument("--advise", action="store_true")
     args = parser.parse_args()
-    policy = json.loads((ROOT / "ci/stack-boundaries.json").read_text())
+    raw = os.environ.get("STACK_BOUNDARY_POLICY")
+    if not raw:
+        if args.advise:
+            print("::warning::STACK_BOUNDARY_POLICY is unset. Boundary scan skipped.")
+            return 0
+        parser.error("STACK_BOUNDARY_POLICY is required")
+    policy = json.loads(raw)
     hits = list(findings(additions(args.base, args.head), policy))
     for path, number, token in hits:
         print(f"  {path!r}:{number} references {token!r}")
