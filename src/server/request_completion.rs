@@ -58,6 +58,7 @@ pub(super) fn cancellations() -> &'static Cancellations {
 }
 
 pub(super) struct Completion<'a> {
+    pub(super) episode: Option<quipu::episode_profile::Request>,
     pub(super) search: Option<std::sync::Arc<super::super::search_observation::Call>>,
     pub(super) auth_phases: Option<super::super::auth_phase::Observation>,
     pub(super) id: u64,
@@ -113,7 +114,10 @@ impl Completion<'_> {
         if let Some(call) = &self.search {
             super::super::search_observation::finish(call, status, usage);
         }
-        let elapsed = self.started.elapsed();
+        let elapsed = match self.episode.take() {
+            Some(profile) => profile.finish(self.metrics, &self.client, self.started),
+            None => self.started.elapsed(),
+        };
         self.metrics
             .observe_request(&self.endpoint, status, elapsed.as_secs_f64());
         if self.endpoint == "/search" {

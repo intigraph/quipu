@@ -8,6 +8,7 @@ fn completion<'a>(
     logs: Arc<Mutex<Vec<String>>>,
 ) -> Completion<'a> {
     Completion {
+        episode: None,
         response_bytes: None,
         search: None,
         auth_phases: None,
@@ -351,4 +352,31 @@ fn search_shard_histogram_reconciles_with_http_duration_across_outcomes() {
     let http = count("quipu_http_request_duration_seconds_count{endpoint=\"/search\"}");
     assert_eq!(by_bucket.iter().sum::<u64>(), http);
     assert_eq!(http, cases.len() as u64);
+}
+
+#[test]
+fn episode_phase_cancellation_stops_at_http_completion() {
+    use quipu::episode_profile::{Request, waiting_for_writer, writer_window};
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let mut guard = completion(&metrics, &counters, Default::default());
+    guard.endpoint = "/episode".into();
+    let profile = Request::new(guard.started);
+    guard.episode = Some(profile.clone());
+    profile.writer(|| {
+        waiting_for_writer();
+        let _window = writer_window();
+        drop(guard);
+    });
+    let rendered = metrics.render(0, 0, 0, None);
+    let sum = |prefix: &str| -> f64 {
+        rendered
+            .lines()
+            .filter(|l| l.starts_with(prefix))
+            .map(|l| l.split_whitespace().nth(1).unwrap().parse::<f64>().unwrap())
+            .sum()
+    };
+    assert_eq!(sum("quipu_episode_phase_seconds_count"), 21.);
+    let http = sum("quipu_http_request_duration_seconds_sum");
+    assert!(http > 0. && (sum("quipu_episode_phase_seconds_sum") - http).abs() < 1e-9);
 }

@@ -1,4 +1,4 @@
-//! Bounded per-client distributions for exclusive episode writer phases.
+//! Bounded per-client distributions for exclusive episode request phases.
 use super::{Hist, MAX_CLIENTS, esc};
 use crate::episode_profile::Phase;
 use std::{collections::BTreeMap, sync::Mutex};
@@ -24,7 +24,7 @@ impl EpisodeMetrics {
         }
     }
     pub(super) fn render(&self, out: &mut String) {
-        out.push_str("# HELP quipu_episode_phase_seconds Exclusive writer-held time per episode attempt; includes failed attempts and reacquired windows, excludes reader preparation, lock wait and unlocked work.\n# TYPE quipu_episode_phase_seconds histogram\n");
+        out.push_str("# HELP quipu_episode_phase_seconds Exclusive HTTP episode time per request, including refusals, cancellations and reacquired writer windows.\n# TYPE quipu_episode_phase_seconds histogram\n");
         let map = self
             .0
             .lock()
