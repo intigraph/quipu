@@ -56,7 +56,7 @@ sizes, not measurements from the allocation profiler. The expanded allocation
 phase was not reached. The known 37-byte profiler control proves that control,
 not the 83-request estimate or an allocator duration.
 
-## What is actually inside the hold
+## What was inside the measured hold
 
 The native admission body materializes the real owned Vec of datums and then
 calls [native capture](../../src/store/attested_write/census_observer/native.rs).
@@ -184,9 +184,12 @@ work approximately unchanged and leaves the copy inside the HTTP Store guard.
 It preserves the current Capture Vec representation but is not the preferred
 reduction where the broader writer hold matters.
 
-Prepared immutable scope sharing could later avoid two header String clones;
-a dedicated provenance snapshot could avoid cloning then dropping a live
-attestation Arc. Both are lower-priority, unmeasured changes. This fixture's
+The current adapter also shares one immutable store, epoch and generation
+scope prepared before the reservation. After the audience equality check,
+each accepted capture retains that scope by Arc reference. This removes two
+more String clones per handoff, leaving nonce, content hash and graph.
+The digest still serializes the same lineage values in the same order.
+No timing is attributed to this change. This fixture's
 principal is absent, so it provides no evidence of principal-copy savings.
 
 ## Source proof before any new admitted measurement
@@ -210,10 +213,17 @@ misreported as removing total serial work.
 ## Resource-fitting proposal for the later single bench
 
 The failed fixture retained OFF, ON and a third completed snapshot at about
-650 MB each. Reuse the closed ON store as the read/sink source and release the
-successful OFF copy after its parity and raw receipts are preserved. Drain each
-heavy fixture's reader/allocation phases, then release it before constructing
-the next one. Keep failed artifacts under existing custody; do not delete them
+650 MB each. The revised test fixture checks parity including warm-ups,
+reopens ON and verifies all 1,064 captures before syncing raw rows and
+releasing OFF. Allocation and read/sink phases use ON before index changes.
+ON then receives the index case challenges. Closing it and copying it once
+creates the index pair with 1,064 starting receipts on each side. Each
+later case releases its own directory after syncing its rows. A failed
+verification leaves the private case directory intact.
+
+At 650 MB per database the two arms leave 847,483,648 bytes under 2 GiB
+for growth, journals, sink, raw output and shared disk drift. This estimate
+does not establish peak disk or time fit. Keep failed artifacts under existing custody; do not delete them
 to create a new run credit.
 
 The completed maximum case alone contains about 107 seconds of timed writes.
