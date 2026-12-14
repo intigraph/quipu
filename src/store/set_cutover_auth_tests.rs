@@ -188,7 +188,12 @@ fn restart_enrolled_legacy(lp: &Path, legacy: &IngestPilotConfig, owner: &Ingest
             Ok(())
         })
         .unwrap();
-    write(&mut writer, OTHER, Value::Str("restarted".into()));
+    writer
+        .with_legacy_update(&Default::default(), |store| -> crate::Result<()> {
+            write(store, OTHER, Value::Str("restarted".into()));
+            Ok(())
+        })
+        .unwrap();
     router.recheck(&writer).unwrap();
     drop((router, writer));
     // A successful receipt cannot authorize a restart against another lineage.
