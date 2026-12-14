@@ -38,7 +38,9 @@ memory_mib = 64
         ca.display(),
         dir.join("published.json").display()
     );
-    std::fs::write(dir.join(format!("{name}.toml")), &text).unwrap();
+    let path = dir.join(format!("{name}.toml"));
+    std::fs::write(&path, &text).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     toml::from_str(&text).unwrap()
 }
 
