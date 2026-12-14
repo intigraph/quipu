@@ -19,6 +19,7 @@ pub struct CutoverFile<'a> {
 }
 
 struct Source {
+    expected: Option<crate::graph_catalog::Route>,
     profile: String,
     witness: ObjectWitness<S3Objects>,
 }
@@ -34,7 +35,17 @@ impl WitnessSource for Source {
         if profile != self.profile {
             return Reply::Unknown;
         }
-        self.witness.head_evidence(store_id, anchor)
+        let evidence = self.witness.head_evidence(store_id, anchor);
+        if let Some(route) = &self.expected {
+            match &evidence {
+                Reply::Ok((WitnessHead::Active { authority }, _))
+                    if authority.store_id == route.store_id
+                        && authority.epoch == route.log_epoch
+                        && authority.policy == route.policy => {}
+                _ => return Reply::Unknown,
+            }
+        }
+        evidence
     }
 }
 
@@ -43,9 +54,44 @@ fn source(file: &CutoverFile<'_>) -> Result<Source> {
     let id = store.store_id()?;
     let backend = super::super::ownership_enroll_pilot::pilot_backend(file.witness)?;
     Ok(Source {
+        expected: None,
         profile: file.witness.profile.clone(),
         witness: ObjectWitness::attach(id, backend),
     })
+}
+
+/// Bind the server writer to the same authority checked at cutover.
+pub(crate) fn open_legacy(
+    file: &CutoverFile<'_>,
+    catalog: &crate::graph_catalog::GraphSetCatalog,
+) -> Result<Store> {
+    let route = catalog
+        .physical()
+        .legacy_participant()
+        .ok_or_else(|| refused("missing legacy participant"))?;
+    if route.policy != file.witness.installed_policy {
+        return Err(refused("legacy policy differs from catalog"));
+    }
+    let db = path(file.db)?;
+    let verify = |store: &Store| -> Result<()> {
+        store.require_ownership()?;
+        if store.store_id()? != route.store_id || store.log_epoch()? != route.log_epoch {
+            return Err(refused("legacy identity or epoch differs from catalog"));
+        }
+        super::super::graph_owner::GraphSetRouter::verify_fence(catalog, store)
+    };
+    verify(&Store::open_read_only(db)?)?;
+    let mut witness = source(file)?;
+    witness.expected = Some(route.clone());
+    let store = Store::open_enrolled(
+        db,
+        &EnrolledStartup {
+            inventory: file.inventory,
+            witness: &witness,
+        },
+    )?;
+    verify(&store)?;
+    Ok(store)
 }
 
 fn path(p: &Path) -> Result<&str> {

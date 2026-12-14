@@ -22,7 +22,7 @@ fn replica_open_keeps_file_and_refuses_planted_write() {
     drop(primary);
     let bytes = std::fs::read(path).unwrap();
     let modified = std::fs::metadata(path).unwrap().modified().unwrap();
-    let mut reader = open_store(path, &config("http://primary.example")).unwrap();
+    let (mut reader, _) = open_store(path, &config("http://primary.example")).unwrap();
     for _ in 0..100 {
         let result = quipu::tool_query(
             &reader,

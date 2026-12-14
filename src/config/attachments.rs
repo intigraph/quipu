@@ -98,7 +98,14 @@ pub fn open_with_configured_attachments(
 ) -> Result<crate::store::Store> {
     let mut mounts = resolve_attachments(&config.attachments)?;
     super::graph_stores::resolve(&config.graph_stores, &mut mounts)?;
-    let mut store = crate::store::Store::open_with_attachments(db_path, &mounts)?;
+    let store = crate::store::Store::open_with_attachments(db_path, &mounts)?;
+    configure_writer(store, config)
+}
+
+pub(super) fn configure_writer(
+    mut store: crate::Store,
+    config: &super::QuipuConfig,
+) -> Result<crate::Store> {
     #[cfg(not(target_arch = "wasm32"))]
     store.set_attest_gateway_max_lifetime_secs(config.server.attest_gateway_max_lifetime_secs)?;
     store.configure_graph_stores(&config.graph_stores)?;
