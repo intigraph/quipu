@@ -66,10 +66,11 @@ impl Material {
 }
 
 fn receipt_count(store: &Store) -> usize {
-    store
+    let count: i64 = store
         .conn
         .query_row("SELECT count(*) FROM attest_receipts", [], |r| r.get(0))
-        .unwrap()
+        .unwrap();
+    usize::try_from(count).unwrap()
 }
 
 #[test]
