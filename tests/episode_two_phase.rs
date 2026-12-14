@@ -258,22 +258,3 @@ fn hundreds_of_resolved_nodes_commit_within_budget() {
         }
     }
 }
-
-#[cfg(feature = "shacl")]
-#[test]
-fn strict_at_commit_still_rejects_after_http_shape_only_preparation() {
-    let mut store = store(0.85);
-    tool_episode(&mut store, &episode("seed", &["document-epsilon"])).unwrap();
-    store.resolution_config_mut().enabled = false;
-    let prepared = quipu::mcp::tools::prepare_http_episode(
-        &store,
-        &episode("w", &["document-epsilon-variant"]),
-    )
-    .unwrap()
-    .unwrap();
-    store.resolution_config_mut().enabled = true;
-    store.resolution_config_mut().strict_mode = true;
-    let before = store.current_facts().unwrap();
-    assert!(tool_episode_commit(&mut store, prepared).is_err());
-    assert_eq!(store.current_facts().unwrap(), before);
-}

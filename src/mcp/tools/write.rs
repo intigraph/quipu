@@ -353,7 +353,7 @@ fn episode_json(result: &episode::IngestResult, name: &str) -> JsonValue {
     })
 }
 
-/// An episode prepared on a read connection, waiting for the writer.
+/// An episode resolved on a read connection, waiting for the writer.
 ///
 /// Phase 0 of a two-phase `/episode` (aegis-xi0). Resolution is advisory when
 /// it is not strict, and it is the expensive part (one embedding and a label
@@ -362,78 +362,53 @@ fn episode_json(result: &episode::IngestResult, name: &str) -> JsonValue {
 #[derive(Debug)]
 pub struct PreparedEpisode {
     episode: Episode,
-    resolution: Option<(
-        crate::resolution::ResolutionGeneration,
-        crate::resolution::EpisodeResolution,
-    )>,
+    resolved: crate::resolution::EpisodeResolution,
+    read_at: crate::resolution::ResolutionGeneration,
     admission: Option<crate::episode::preparation::PreparedAdmission>,
     timestamp: String,
 }
 
-/// Prepare advisory resolution on a reader. Strict or disabled resolution
-/// retains the single-phase contract for library callers.
+/// Phase 0: parse, gate the vocabulary and resolve on a READ connection.
+///
+/// Returns `None` when two phases do not apply: resolution is off (nothing to
+/// move) or strict (a refusal must see the writer's latest state). The caller
+/// then runs [`tool_episode`] under the writer, exactly as before.
 ///
 /// # Errors
-/// Propagates vocabulary, input and resolution failures.
+/// The same refusals [`tool_episode`] gives before it writes.
 pub fn tool_episode_prepare(store: &Store, input: &JsonValue) -> Result<Option<PreparedEpisode>> {
-    prepare_episode(store, input, false)
-}
-
-/// Also prepare active SHACL policies when HTTP entity resolution is off.
-/// The caller must commit through the ordinary authorized writer scope.
-///
-/// # Errors
-/// Propagates the same input and snapshot failures as [`tool_episode_prepare`].
-pub fn prepare_http_episode(store: &Store, input: &JsonValue) -> Result<Option<PreparedEpisode>> {
-    prepare_episode(store, input, true)
-}
-
-fn prepare_episode(
-    store: &Store,
-    input: &JsonValue,
-    allow_shacl_only: bool,
-) -> Result<Option<PreparedEpisode>> {
     crate::time::check_request_deadline()?;
     store
-        .query_snapshot(|_| prepare_episode_in_snapshot(store, input, allow_shacl_only))
+        .query_snapshot(|_| prepare_episode_in_snapshot(store, input))
         .map_err(request_timeout_if_expired)?
 }
 
 fn prepare_episode_in_snapshot(
     store: &Store,
     input: &JsonValue,
-    allow_shacl_only: bool,
 ) -> Result<Option<PreparedEpisode>> {
     crate::time::check_request_deadline()?;
     let opts = super::episode_admission::options(store, input)?;
-    if opts.strict_mode || (!opts.enabled && !allow_shacl_only) {
+    if !opts.enabled || opts.strict_mode {
         return Ok(None);
     }
     let episode: Episode = serde_json::from_value(input.clone())
         .map_err(|e| Error::InvalidValue(format!("invalid episode JSON: {e}")))?;
     let base_ns = store.base_ns().to_string();
-    let resolution = if opts.enabled {
-        crate::vocabulary::enforce_episode_types(
-            store,
-            episode.nodes.iter().filter_map(|n| n.node_type.as_deref()),
-            &base_ns,
-        )?;
-        let read_at = crate::resolution::ResolutionGeneration::of(store)?;
-        let resolved =
-            crate::resolution::resolve_episode_nodes(store, &episode.nodes, &base_ns, &opts)
-                .map_err(request_timeout_if_expired)?;
-        Some((read_at, resolved))
-    } else {
-        None
-    };
+    crate::vocabulary::enforce_episode_types(
+        store,
+        episode.nodes.iter().filter_map(|n| n.node_type.as_deref()),
+        &base_ns,
+    )?;
+    let read_at = crate::resolution::ResolutionGeneration::of(store)?;
+    let resolved = crate::resolution::resolve_episode_nodes(store, &episode.nodes, &base_ns, &opts)
+        .map_err(request_timeout_if_expired)?;
     let timestamp = crate::time::now_iso();
     let admission = crate::episode::preparation::prepare(store, &episode, &timestamp, &base_ns)?;
-    if resolution.is_none() && admission.is_none() {
-        return Ok(None);
-    }
     Ok(Some(PreparedEpisode {
         episode,
-        resolution,
+        resolved,
+        read_at,
         admission,
         timestamp,
     }))
@@ -452,7 +427,8 @@ pub fn tool_episode_commit(store: &mut Store, prepared: PreparedEpisode) -> Resu
     crate::time::check_request_deadline()?;
     let PreparedEpisode {
         episode: ep,
-        resolution,
+        resolved,
+        read_at,
         admission,
         timestamp,
     } = prepared;
@@ -468,17 +444,7 @@ pub fn tool_episode_commit(store: &mut Store, prepared: PreparedEpisode) -> Resu
         ep.nodes.iter().filter_map(|n| n.node_type.as_deref()),
         &base_ns,
     )?;
-    if !opts.enabled && !opts.strict_mode && resolution.is_none() {
-        let result = episode::ingest_episode_unresolved_prepared(
-            store, &ep, &timestamp, &base_ns, admission,
-        )
-        .map_err(request_timeout_if_expired)?;
-        return Ok(episode_json(&result, &ep.name));
-    }
-    let current = if opts.enabled
-        && !opts.strict_mode
-        && let Some((read_at, resolved)) = resolution
-    {
+    let current = if opts.enabled && !opts.strict_mode {
         crate::resolution::revalidate_episode_resolution(
             store, &ep.nodes, &base_ns, &opts, &read_at, resolved,
         )
