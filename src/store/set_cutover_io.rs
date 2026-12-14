@@ -51,10 +51,17 @@ impl WitnessSource for Source {
 
 fn source(file: &CutoverFile<'_>) -> Result<Source> {
     let store = Store::open_read_only(path(file.db)?)?;
-    let id = store.store_id()?;
+    witness_source(file, store.store_id()?, None)
+}
+
+fn witness_source(
+    file: &CutoverFile<'_>,
+    id: String,
+    expected: Option<crate::graph_catalog::Route>,
+) -> Result<Source> {
     let backend = super::super::ownership_enroll_pilot::pilot_backend(file.witness)?;
     Ok(Source {
-        expected: None,
+        expected,
         profile: file.witness.profile.clone(),
         witness: ObjectWitness::attach(id, backend),
     })
@@ -74,15 +81,13 @@ pub(crate) fn open_legacy(
     }
     let db = path(file.db)?;
     let verify = |store: &Store| -> Result<()> {
-        store.require_ownership()?;
         if store.store_id()? != route.store_id || store.log_epoch()? != route.log_epoch {
             return Err(refused("legacy identity or epoch differs from catalog"));
         }
         super::super::graph_owner::GraphSetRouter::verify_fence(catalog, store)
     };
     verify(&Store::open_read_only(db)?)?;
-    let mut witness = source(file)?;
-    witness.expected = Some(route.clone());
+    let witness = witness_source(file, route.store_id.clone(), Some(route.clone()))?;
     let store = Store::open_enrolled(
         db,
         &EnrolledStartup {
@@ -90,6 +95,7 @@ pub(crate) fn open_legacy(
             witness: &witness,
         },
     )?;
+    store.require_ownership()?;
     verify(&store)?;
     Ok(store)
 }

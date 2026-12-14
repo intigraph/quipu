@@ -273,7 +273,7 @@ jobs:
         shell: bash
         run: |
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --lib -- set_cutover::tests::auth graph_router::tests::enrolled graph_owner::graph_set config::graph_sets admitted_startup_grant_holds_the_lineage_scope_through_commit --test-threads=2 --color never | tee "$RUNNER_TEMP/enrolled-lib-tests.txt"
-          grep -Fx 'test store::set_cutover::tests::auth::public_entry_point_authenticates_both_files_and_keeps_dry_run_read_only ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
+          grep -Fx 'test store::set_cutover::tests::auth::authenticated_cutover_keeps_dry_run_read_only_and_requires_fresh_routed_restart ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::graph_router::tests::enrolled::tls::graph_set::an_unenrolled_file_or_a_missing_member_refuses_with_no_plain_open_fallback ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test config::graph_sets::tests::enabled_startup_refuses_in_one_line_naming_the_reason ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"
           grep -Fx 'test store::ownership_enroll::tests::admitted_startup_grant_holds_the_lineage_scope_through_commit ... ok' "$RUNNER_TEMP/enrolled-lib-tests.txt"

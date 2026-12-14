@@ -281,6 +281,9 @@ impl super::QuipuConfig {
         {
             return Err(refused("legacy placement or policy differs from catalog"));
         }
+        if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            return Err(refused("legacy witness config must be a regular file"));
+        }
         let bytes = super::ingest_pilot::read_protected(path, 64 * 1024, false)?;
         let doc: toml::Table = toml::from_str(
             std::str::from_utf8(&bytes).map_err(|_| refused("invalid legacy witness config"))?,

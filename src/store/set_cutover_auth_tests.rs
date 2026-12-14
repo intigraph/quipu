@@ -43,7 +43,7 @@ memory_mib = 64
 }
 
 #[test]
-fn public_entry_point_authenticates_both_files_and_keeps_dry_run_read_only() {
+fn authenticated_cutover_keeps_dry_run_read_only_and_requires_fresh_routed_restart() {
     let Lab {
         dir,
         legacy,
@@ -189,6 +189,13 @@ fn restart_enrolled_legacy(lp: &Path, legacy: &IngestPilotConfig, owner: &Ingest
     write(&mut writer, OTHER, Value::Str("restarted".into()));
     router.recheck(&writer).unwrap();
     drop((router, writer));
+    // A successful receipt cannot authorize a restart against another lineage.
+    let witness = legacy.root.join("legacy.toml");
+    let text = std::fs::read_to_string(&witness).unwrap();
+    std::fs::write(&witness, text.replace(&legacy.endpoint, &owner.endpoint)).unwrap();
+    let error = refusal(&config);
+    assert!(error.contains("witness"), "{error}");
+    std::fs::write(&witness, text).unwrap();
     std::fs::remove_file(&legacy.credentials_file).unwrap();
     let error = refusal(&config);
     assert!(error.contains("cannot be opened"), "{error}");
