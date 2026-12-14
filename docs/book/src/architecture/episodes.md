@@ -192,17 +192,15 @@ quipu episode deploy.json --db my.db
 echo '{"name": "test", "nodes": [...]}' | quipu episode - --db my.db
 ```
 
-## Writer timing
+## Request timing
 
-The server exports `quipu_episode_phase_seconds{client,phase}` histograms for
-work inside `/episode` writer windows, summed once per attempted episode.
-This includes reacquisitions to apply deferred embeddings. Fixed phases separate resolution,
-near-duplicate checks, SHACL, insertion, index maintenance, provenance and commit.
-Nested phases pause their parents, so their sums are additive. Client labels
-use the existing normalization and bounded client budget. Failed attempts and
-no-ops are included; reader preparation, lock wait and post-unlock inference
-are excluded. These observations help identify the live bottleneck without
-changing write behavior. See the [phase definitions and PromQL examples](../../../development/episode-phase-metrics.md).
+The server exports `quipu_episode_phase_seconds{client,phase}` histograms
+for the full HTTP duration of `/episode`. Each request records 21 fixed
+phases, including request reading, admission, reader preparation, writer
+lock wait, deferred embedding and response handling. Nested writer phases
+pause their parents, so phase sums include reacquisitions without counting
+time twice. Client labels use the existing bounded client budget. Refusals
+and cancellations count through HTTP completion. See the [phase definitions and PromQL examples](../../../development/episode-phase-metrics.md).
 
 ## Batch Ingestion
 
