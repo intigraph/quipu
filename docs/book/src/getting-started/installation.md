@@ -424,3 +424,43 @@ data directory. Never delete `.bobbin/` wholesale: other tools may use it.
 Finally run `command -v quipu`, `command -v qp` and `command -v quipu-server` in
 a new shell. Any surviving command must be attributed to another installation,
 not treated as proof that the removed copy remains installed.
+
+## Managed Linux server upgrades
+
+The Server artifact workflow publishes the server, CLI and signed digest
+manifest for each main push. For an existing attested x86-64 Linux server,
+the release controller can replace its Cargo build and install stages with
+`python3 scripts/server_artifact.py APPROVED_SHA BUILD_RUN_ID PREVIOUS_SHA`.
+Use full commit IDs and the successful Server artifact run for that push.
+This updates only the server. A source-built predecessor needs a separate
+approved migration to an attested baseline before this path can be used.
+
+Provision a trusted checkout, Python 3, GitHub CLI with
+`gh attestation verify` and source digest support, read access to artifacts
+and attestations, and write access to `/usr/local/bin/quipu-server`.
+Set `DEPLOY_ACTOR` and supply `QUIPU_AUTH_TOKEN` for protected shapes.
+Use the same `DEPLOY_LOCK` as other installers. The helper acquires it.
+
+Operations must first provision a trusted executable at
+`/usr/local/libexec/quipu-release-gate`. It receives five positional arguments
+in order, action, actor, target revision, binary SHA-256 and candidate run ID.
+Bind these to the authenticated release request independently. Require
+successful required CI for the approved revision, authorization for both
+revisions, current hold checks and audit logging. Return zero only on success.
+
+- `install` authorizes atomic replacement after verifying both binaries and
+  the previous live service. Confirm rollback eligibility here too.
+- `restart` rechecks permission and performs the service restart.
+- `restore` authorizes replacement with the verified previous bytes on failure.
+- `restart-previous` rechecks permission and restarts the restored service.
+
+A build-only hold can permit a restart. Any restart hold still applies.
+Treat failures as terminal, with no source fallback. On rollback refusal
+inspect the retained staging directory and current service before proceeding.
+A verified rollback still returns failure for the attempted upgrade.
+
+Run `python3 -B scripts/test_server_artifact.py` for an offline rehearsal.
+Before enabling automatic upgrades, run a governed canary and retain its
+elapsed time, health, full served revision, features and loaded shapes from
+the local service on port 3030. Confirm the release logs contain no Cargo
+invocations and verify the live endpoint independently.
