@@ -80,6 +80,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: python3 -m pip install pyyaml==6.0.2
+      - name: Check repository boundaries
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          python3 ci/test_stack_boundary.py
+          python3 ci/stack_boundary.py --advise "${BASE:-HEAD^}" HEAD
       - id: class
         env:
           # A merge group is classified against its base: the union of every
