@@ -469,8 +469,10 @@ a best-effort basis. A closed log pipe leaves the readiness decision and
 exit status unchanged. The controller must still maintain its audit log.
 
 A build-only hold can permit a restart. Any restart hold still applies.
-Treat failures as terminal, with no source fallback. On rollback refusal
-inspect the retained staging directory and current service before proceeding.
+Treat failures as terminal, with no source fallback. If any step after
+replacement fails before the previous service is verified, the installer
+prints `restore incomplete, retained PATH` and keeps that staging directory.
+Inspect it and the current service before proceeding.
 A verified rollback still returns failure for the attempted upgrade.
 
 Run `python3 -B scripts/test_server_artifact.py` for an offline rehearsal.

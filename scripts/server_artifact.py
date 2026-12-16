@@ -184,6 +184,9 @@ def deploy(stage, sha, run_id, previous, actor):
         result = probe(previous)
     report(result)
     gate("install", sha, candidate, checksum)
+    # Present from replacement until the candidate or a verified rollback serves.
+    pending = stage / "restore-pending"
+    pending.touch()
     os.replace(candidate, TARGET)
     try:
         gate("restart", sha, TARGET, checksum)
@@ -193,8 +196,10 @@ def deploy(stage, sha, run_id, previous, actor):
         os.replace(backup, TARGET)
         gate("restart-previous", previous, TARGET, previous_checksum)
         ready(previous)
+        pending.unlink()
         report("rollback verified")
         raise
+    pending.unlink()
 
 
 def main():
@@ -204,13 +209,14 @@ def main():
     parser.add_argument("previous")
     args = parser.parse_args()
     start = time.monotonic()
+    # Same default as build-deploy-server.sh so both installers exclude each other.
     with open(os.getenv("DEPLOY_LOCK", "/tmp/quipu-deploy.lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         stage = Path(tempfile.mkdtemp(dir=TARGET.parent, prefix=".quipu-"))
         try:
             deploy(stage, args.sha, args.run_id, args.previous, os.environ["DEPLOY_ACTOR"])
         except BaseException:
-            if (stage / "previous").exists() and not (stage / "download" / SERVER).exists():
+            if (stage / "restore-pending").exists():
                 report(f"restore incomplete, retained {stage}")
             else:
                 shutil.rmtree(stage)

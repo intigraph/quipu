@@ -18,8 +18,8 @@ import server_artifact as cd
 OLD, NEW = "a" * 40, "b" * 40
 
 
-def binary(sha):
-    return f"#!/bin/sh\necho git_sha: {sha}\necho git_dirty: false\n"
+def binary(sha, dirty="false"):
+    return f"#!/bin/sh\necho git_sha: {sha}\necho git_dirty: {dirty}\n"
 
 
 class Rehearsal(unittest.TestCase):
@@ -36,6 +36,7 @@ class Rehearsal(unittest.TestCase):
         self.executed = []
         self.bad = ""
         self.verified = []
+        self.candidate = binary(NEW)
         fixture = self
 
         class Service(BaseHTTPRequestHandler):
@@ -100,7 +101,7 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual((actor, run_id), ("test", "42"))
             if action in ("authorize", "install"):
                 self.assertEqual(sha, NEW)
-                self.assertEqual(checksum, hashlib.sha256(binary(NEW).encode()).hexdigest())
+                self.assertEqual(checksum, hashlib.sha256(self.candidate.encode()).hexdigest())
                 self.assertEqual(rollback, [OLD, hashlib.sha256(binary(OLD).encode()).hexdigest()])
                 if self.bad == "deny-previous" and rollback[0] == OLD:
                     raise PermissionError("rollback release denied")
@@ -125,8 +126,10 @@ class Rehearsal(unittest.TestCase):
                 self.served = sha
                 if action == "restart" and self.log_pipe is not None:
                     os.dup2(self.log_pipe, 1)
-                if action == "restart" and self.bad == "restart":
+                if action == "restart" and self.bad in ("restart", "restart-both"):
                     raise PermissionError("restart refused")
+                if action == "restart-previous" and self.bad == "restart-both":
+                    raise PermissionError("previous restart refused")
                 if action == "restart" and self.bad == "stale":
                     self.served = sha[:8]
             return ""
@@ -134,11 +137,13 @@ class Rehearsal(unittest.TestCase):
             return json.dumps(dict(id=42, head_sha=NEW, head_branch="main",
                                    event="push", path=cd.WORKFLOW, status="completed",
                                    conclusion="failure" if self.bad == "run" else "success",
-                                   head_repository=dict(full_name=cd.REPO), run_attempt=1))
+                                   head_repository=dict(
+                                       full_name="fork/quipu" if self.bad == "fork" else cd.REPO),
+                                   run_attempt=1))
         if args[:3] == ("gh", "run", "download"):
             folder = args[-1]
             folder.mkdir()
-            (folder / cd.SERVER).write_text(binary(NEW))
+            (folder / cd.SERVER).write_text(self.candidate)
             (folder / "quipu").write_text("cli")
             data = dict(schema="quipu-server-artifact/1", repository=cd.REPO,
                         sha=OLD if self.bad == "sha" else NEW, run_id=42, run_attempt=1,
@@ -213,7 +218,7 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(self.requests, self.probes(OLD) * 2)
 
     def test_refusals(self):
-        for self.bad in ("run", "missing", "sha", "digest", "manifest.json",
+        for self.bad in ("run", "fork", "missing", "sha", "digest", "manifest.json",
                          cd.SERVER, "previous", "hold"):
             with self.subTest(reason=self.bad):
                 self.actions.clear()
@@ -244,6 +249,45 @@ class Rehearsal(unittest.TestCase):
                 if action == "authorize":
                     self.assertEqual(self.executed, [])
                 self.assertEqual(self.target.read_text(), binary(OLD))
+
+    def test_dirty_build_refused_before_install(self):
+        self.candidate = binary(NEW, dirty="true")
+        with self.assertRaisesRegex(ValueError, "server identity mismatch"):
+            cd.main()
+        self.assertEqual(self.actions, ["authorize"])
+        self.assertEqual(self.executed, [cd.SERVER])
+        self.assertEqual(self.target.read_text(), binary(OLD))
+
+    def test_failed_rollback_retains_stage(self):
+        self.bad = "restart-both"
+        lines = []
+        with patch.object(cd, "report", lines.append):
+            with self.assertRaisesRegex(PermissionError, "previous restart refused"):
+                cd.main()
+        self.assertEqual(self.actions[-2:], ["restore", "restart-previous"])
+        self.assertEqual(self.target.read_text(), binary(OLD))
+        retained = [line for line in lines if line.startswith("restore incomplete")]
+        self.assertEqual(len(retained), 1)
+        stage = Path(retained[0].rsplit(" ", 1)[1])
+        self.assertTrue((stage / "restore-pending").exists())
+        self.assertNotIn("rollback verified", lines)
+
+    def test_success_and_verified_rollback_remove_stage(self):
+        for self.bad in ("", "restart"):
+            with self.subTest(reason=self.bad):
+                lines = []
+                with patch.object(cd, "report", lines.append):
+                    if self.bad:
+                        with self.assertRaises(PermissionError):
+                            cd.main()
+                    else:
+                        cd.main()
+                self.assertFalse(any(l.startswith("restore incomplete") for l in lines))
+                self.assertEqual(list(self.target.parent.glob(".quipu-*")), [])
+                self.target.write_text(binary(OLD))
+                self.served = OLD
+                self.executed.clear()
+                self.actions.clear()
 
     def test_late_hold_prevents_install(self):
         self.bad = "late"
