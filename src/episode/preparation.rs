@@ -95,7 +95,7 @@ pub(crate) fn prepare(
         let data = super::episode_to_turtle(episode, timestamp, base_ns, &hash);
         // Reuse the ordered rows pinned for writer revalidation. Combine only
         // if inline validation passes and stored validation is enabled.
-        let evaluation = super::refusals::evaluate(store, episode, &data, || {
+        let evaluation = super::refusals::evaluate_with_shapes(store, episode, &data, || {
             Store::combine_shapes(&evidence.shapes)
         });
         crate::time::check_request_deadline()?;

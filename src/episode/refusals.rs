@@ -28,10 +28,14 @@ pub(super) fn validate_episode(
     timestamp: &str,
 ) -> Result<()> {
     let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
-    evaluate(store, episode, data, || store.get_combined_shapes()).apply(store, episode, timestamp)
+    evaluate(store, episode, data).apply(store, episode, timestamp)
 }
 
-pub(super) fn evaluate(
+fn evaluate(store: &Store, episode: &Episode, data: &str) -> Evaluation {
+    evaluate_with_shapes(store, episode, data, || store.get_combined_shapes())
+}
+
+pub(super) fn evaluate_with_shapes(
     store: &Store,
     episode: &Episode,
     data: &str,
