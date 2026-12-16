@@ -16,6 +16,7 @@ mod tests;
 
 #[cfg(test)]
 thread_local! {
+    static SCORED: Arc<std::sync::atomic::AtomicUsize> = Arc::default();
     static INDEPENDENT_SCANS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -99,7 +100,18 @@ pub(crate) fn run(
                 .any(|s| key == &(s.path.clone(), s.graph.clone()))
     });
     // Only sibling readers of the same file can reuse a broad ranking.
-    let mut rankings = BTreeMap::<String, Arc<crate::vector::RequestRanking>>::new();
+    // A lone reader of an attached file can skip the snapshot index walk.
+    let mut rankings = BTreeMap::<&str, Option<Arc<crate::vector::RequestRanking>>>::new();
+    if semantic {
+        for shard in &shards {
+            rankings
+                .entry(&shard.path)
+                .and_modify(|slot| {
+                    slot.get_or_insert_with(Arc::default);
+                })
+                .or_default();
+        }
+    }
     for (index, shard) in shards.iter().enumerate() {
         if deadline.passed() {
             coverage.push(status(shard, "timeout", None));
@@ -117,7 +129,9 @@ pub(crate) fn run(
             continue;
         }
         let reader = reader.clone();
-        let ranking = rankings.entry(shard.path.clone()).or_default().clone();
+        let ranking = rankings.get(shard.path.as_str()).and_then(Clone::clone);
+        #[cfg(test)]
+        let scored = SCORED.with(Arc::clone);
         #[cfg(test)]
         let independent = INDEPENDENT_SCANS.get();
         let shard = shard.clone();
@@ -149,7 +163,7 @@ pub(crate) fn run(
                         *guard = Some(Store::open_read_only(&shard.path)?);
                     }
                     let reader = guard.as_mut().unwrap();
-                    reader.request_ranking = Arc::downgrade(&ranking);
+                    reader.request_ranking = ranking.as_ref().map(Arc::downgrade).unwrap_or_default();
                     #[cfg(test)]
                     if independent {
                         reader.request_ranking = Default::default();
@@ -188,6 +202,8 @@ pub(crate) fn run(
                     crate::time::check_request_deadline()?;
                     Ok(result)
                 });
+                #[cfg(test)]
+                scored.fetch_add(crate::vector::members::ROWS_SCORED.get(), std::sync::atomic::Ordering::Relaxed);
                 drop(reader);
                 let _ = tx.send((index, out));
             });

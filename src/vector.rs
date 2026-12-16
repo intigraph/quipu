@@ -17,7 +17,7 @@ use crate::store::Store;
 mod compact;
 mod current_cache;
 mod history;
-mod members;
+pub(crate) mod members;
 mod probe_sql;
 mod refresh_cursor;
 mod request_ranking;

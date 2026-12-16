@@ -260,3 +260,31 @@ fn broad_sibling_phase_probe() {
         }
     }
 }
+
+#[test]
+fn hybrid_workers_score_broad_siblings_once_per_request() {
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let (_dir, store) = fixture();
+    let request = json!({"mode":"hybrid","query":"dinosaur names","embedding":[1.0,0.0],
+        "limit":10,"explain":true,"graphs":[ROOT,"urn:memory:directives"]});
+    let run = |independent| {
+        INDEPENDENT_SCANS.set(independent);
+        SCORED.with(|count| count.store(0, Relaxed));
+        let out = crate::tool_search(&store, &request).unwrap();
+        assert_eq!(out["search_scope"]["partial"], false);
+        assert_eq!(out["count"], 2);
+        (
+            out["results"].clone(),
+            SCORED.with(|count| count.load(Relaxed)),
+        )
+    };
+    let vectors = store.vector_store().vector_count().unwrap();
+    let (oracle, before) = run(true);
+    assert_eq!(before, 2 * vectors);
+    for _ in 0..2 {
+        let (results, after) = run(false);
+        assert_eq!(results, oracle);
+        assert_eq!(after, vectors);
+    }
+}
