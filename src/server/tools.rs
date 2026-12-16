@@ -180,6 +180,21 @@ macro_rules! embed_handler {
             };
             read_blocking(move || {
                 quipu::search_trace::run(endpoint, queued, || {
+                    if stringify!($name) == "search" && quipu::neighborhood::requested(&i) {
+                        let out = quipu::search_outcome::observation::run(
+                            quipu::search_outcome::Operation::Search,
+                            &i,
+                            || {
+                                let plan = quipu::neighborhood::prepare(
+                                    &s.search_config,
+                                    &i,
+                                    s.embedding_provider.as_deref(),
+                                )?;
+                                plan.execute(&s.vector_read())
+                            },
+                        )?;
+                        return Ok(axum::response::IntoResponse::into_response(axum::Json(out)));
+                    }
                     let original = i.clone();
                     let mut i = i;
                     // Only this handler may mark an embedding as server-derived.

@@ -98,6 +98,7 @@ pub mod model_assets;
 pub mod model_backfill;
 pub mod namespace;
 mod namespace_publication;
+pub mod neighborhood;
 mod numeric_value;
 #[cfg(feature = "onnx")]
 pub mod onnx_embedder;

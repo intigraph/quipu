@@ -1588,6 +1588,15 @@ curl -s localhost:3030/explain -X POST \
 
 ### `POST /search`
 
+The experimental `neighborhood` and `ontology` objects are reserved as a pair
+for strict ROOT hybrid search. Either key selects strict validation in REST and
+native MCP. The `[quipu.search]` setting `neighborhood` defaults to false.
+Planning requires owner access under scoped authorization, explicit
+`graph: "urn:quipu:graph:root"`, `mode: "hybrid"`, the OWL build feature,
+anchored and hybrid search, a complete keyword index and local SQLite vectors.
+The scoped ranker is unavailable in this release. Strict requests return an
+error without falling back or building indexes. Omit both keys for legacy search.
+
 #### Usable context versus ranked candidates
 
 Every successful response also carries the `quipu-context/v1` contract:

@@ -226,7 +226,7 @@ impl McpServer {
             call.response(&input, &value);
         }
         let text = if success && name == "quipu_search" {
-            match search_context::render(&text) {
+            match search_context::render_for(&text, crate::neighborhood::requested(&input)) {
                 Ok(text) => text,
                 Err(reason) => return Ok(CallToolResult::error(vec![Content::text(reason)])),
             }
