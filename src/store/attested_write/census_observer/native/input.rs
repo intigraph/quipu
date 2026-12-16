@@ -17,24 +17,59 @@ impl AsRef<[Datum]> for Input {
     }
 }
 
-pub(in crate::store::attested_write) struct Prepared(Option<Arc<Vec<Datum>>>);
+pub(in crate::store::attested_write) struct Prepared {
+    holder: Option<Arc<Vec<Datum>>>,
+    nonce: String,
+    content_hash: String,
+    graph: String,
+}
 
 impl Prepared {
     pub(in crate::store::attested_write) fn new() -> Self {
-        Self(super::super::current().and_then(|observer| {
+        let holder = super::super::current().and_then(|observer| {
             observer.native.scope.as_ref()?;
             Some(Arc::new(Vec::new()))
-        }))
+        });
+        // Native nonces and SHA-256 digests each have 32 hex-encoded bytes.
+        // These capacities are hints only. Capture still checks actual lengths.
+        let armed = holder.is_some();
+        Self {
+            holder,
+            nonce: String::with_capacity(if armed { 64 } else { 0 }),
+            content_hash: String::with_capacity(if armed { "sha256:".len() + 64 } else { 0 }),
+            // Cover short graph IRIs without retaining the full metadata limit per row.
+            graph: String::with_capacity(if armed { 64 } else { 0 }),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn identity_buffers(&self) -> (*const u8, *const u8, *const u8) {
+        (
+            self.nonce.as_ptr(),
+            self.content_hash.as_ptr(),
+            self.graph.as_ptr(),
+        )
+    }
+
+    pub(super) fn identity(&mut self, receipt: &super::Receipt) -> (String, String, String) {
+        self.nonce.push_str(&receipt.challenge.nonce);
+        self.content_hash.push_str(&receipt.content_hash);
+        self.graph.push_str(&receipt.challenge.proposal.graph);
+        (
+            std::mem::take(&mut self.nonce),
+            std::mem::take(&mut self.content_hash),
+            std::mem::take(&mut self.graph),
+        )
     }
 
     /// A failed uniqueness check leaves the native input intact. No allocation
     /// occurs here: only the already materialized Vec is moved into its holder.
     pub(super) fn share(&mut self, datums: Vec<Datum>) -> Result<Arc<Vec<Datum>>, Vec<Datum>> {
-        let Some(holder) = self.0.as_mut().and_then(Arc::get_mut) else {
+        let Some(holder) = self.holder.as_mut().and_then(Arc::get_mut) else {
             return Err(datums);
         };
         *holder = datums;
-        Ok(self.0.take().expect("unique prepared holder"))
+        Ok(self.holder.take().expect("unique prepared holder"))
     }
 }
 
@@ -50,7 +85,10 @@ mod tests {
 
     #[test]
     fn unavailable_or_aliased_holder_returns_the_same_owned_input() {
-        let mut empty = Prepared(None);
+        let mut empty = Prepared::new();
+        assert!(empty.holder.is_none());
+        assert_eq!(empty.graph.capacity(), 0);
+        assert_eq!(empty.nonce.capacity() + empty.content_hash.capacity(), 0);
         let datums = vec![Datum {
             entity: 1,
             attribute: 2,
@@ -68,7 +106,10 @@ mod tests {
         );
         let holder = Arc::new(Vec::new());
         let alias = Arc::clone(&holder);
-        let mut aliased = Prepared(Some(holder));
+        let mut aliased = Prepared {
+            holder: Some(holder),
+            ..empty
+        };
         assert!(aliased.share(Vec::new()).is_err());
         assert!(alias.is_empty());
     }
