@@ -125,6 +125,8 @@ class Rehearsal(unittest.TestCase):
                 self.served = sha
                 if action == "restart" and self.log_pipe is not None:
                     os.dup2(self.log_pipe, 1)
+                if action == "restart" and self.bad == "restart":
+                    raise PermissionError("restart refused")
                 if action == "restart" and self.bad == "stale":
                     self.served = sha[:8]
             return ""
@@ -202,13 +204,13 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(self.requests, self.probes(OLD) + self.probes(NEW))
 
     def test_closed_log_during_rollback_preserves_original_failure(self):
-        self.bad = "stale"
+        self.bad = "restart"
         with self.closed_log_after_restart(), patch.object(cd, "READY_SECONDS", 0.5):
-            with self.assertRaises(cd.ProbeDeadline):
+            with self.assertRaisesRegex(PermissionError, "restart refused"):
                 cd.main()
         self.assertEqual(self.actions[-2:], ["restore", "restart-previous"])
         self.assertEqual(self.served, OLD)
-        self.assertEqual(self.requests, self.probes(OLD) + self.probes(NEW)[:2] + self.probes(OLD))
+        self.assertEqual(self.requests, self.probes(OLD) * 2)
 
     def test_refusals(self):
         for self.bad in ("run", "missing", "sha", "digest", "manifest.json",
