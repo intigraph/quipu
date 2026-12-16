@@ -1,27 +1,30 @@
-# Episode writer phase metrics
+# Episode request phase metrics
 
-`quipu_episode_phase_seconds{client,phase}` is a Prometheus histogram for the
-blocking `/episode` continuation's writer-held work. Collection begins after
-each writer acquisition and pauses before unlocking, including later locks
-for deferred embedding application. All windows sum into one episode sample,
-emitted after the blocking continuation ends. Reader-side preparation,
-admission, lock acquisition wait and unlocked embedding inference are excluded.
-The client uses the existing normalization and 32-client budget (including the
-reserved `other` overflow). Payload names, graph IRIs and entity IDs are never
-metric labels. No store reads are added to the metrics scrape.
+`quipu_episode_phase_seconds{client,phase}` partitions the HTTP duration of
+`/episode`. Each completion emits one observation for each of 20 fixed
+phases, including zero for skipped work. The client uses the existing
+normalization and 32-client budget (including the reserved `other` overflow).
+Payload names, graph IRIs and entity IDs never become metric labels.
 
-Each attempt that acquired the writer contributes one observation for every fixed phase, including zero
-for work it did not perform. Refusals, no-ops and unwinds count as attempts.
-Requests refused before acquiring the writer do not contribute. Synchronous
-work continues to be measured if its HTTP future is cancelled. Nested phases
-pause their parents, so phase sums are additive across the attempt's writer windows.
+The request and phase clocks share both endpoints. This includes middleware
+refusals, JSON errors, no-ops and cancellations. A rejection before handler
+entry stays in `request_read`. When cancellation interrupts a writer window,
+the partial hold counts as `bookkeeping`. Detached work after HTTP completion
+cannot add another sample. Completed writer windows, including reacquisitions,
+retain their exclusive nested breakdown. Standalone writer benchmarks still
+measure only their explicit writer windows.
 
 | Phase | Work measured |
 | --- | --- |
+| `request_read` | Inbound middleware, authentication, body extraction and setup before the first admission |
+| `admission_wait` | Reader and writer permits and blocking queue through dispatch or rejection |
+| `reader_preparation` | Reader pool acquisition, frozen attachment sync, resolution and shape preparation |
+| `writer_lock_wait` | Waiting for the writer mutex across initial and deferred acquisitions |
+| `deferred_embedding` | Deferred work outside writer windows, including provider inference |
+| `response` | Continuation handoffs, result annotation, serialization and outbound middleware through HTTP completion |
 | `resolution` | Resolution index loading, query embedding, vector search and commit-time revalidation, excluding nested near-duplicate work |
 | `near_duplicate` | Label candidate scoring, recorded non-identity lookups and strict new-entity adjudication |
-| `shacl_validation` | Admission effects, retraction and staged post-state SHACL gates, including context gathering |
-| `shacl_writer_preflight` | Pure episode evaluation under the writer when preparation is unavailable or stale |
+| `shacl_validation` | Episode preflight and staged post-state SHACL gates, including context gathering |
 | `shacl_preparation_check` | Writer-side comparison of prepared payload, configuration and snapshot evidence; excludes fallback evaluation |
 | `insert` | Source-claim deduplication, assertion/retraction rows and SQLite's automatic index updates |
 | `index_maintenance` | Lexical refresh, resolution label-cache maintenance and read-model maintenance |
@@ -51,17 +54,33 @@ sum by (phase) (rate(quipu_episode_phase_seconds_sum{client="github-ingress"}[10
 sum by (phase) (rate(quipu_episode_phase_seconds_count{client="github-ingress"}[10m]))
 ```
 
-Writer-capacity seconds consumed per second, by phase:
+Handler seconds consumed per second, by phase:
 
 ```promql
 sum by (phase) (rate(quipu_episode_phase_seconds_sum{client="github-ingress"}[10m]))
 ```
 
 The phase histogram shares the existing duration bucket edges (5 ms through
-30 s, then `+Inf`). Compare phase sums with writer-held counters and HTTP
-duration separately; post-unlock work and queueing explain differences. A zero
-phase means that scope performed no measurable work in an observed attempt;
-an absent caller series means no observed writer window in this process.
+30 s, then `+Inf`). To verify coverage, select one instance running the
+instrumented build for the full hour and use the same scrape and time
+filters for both metrics. The ratio should be between 0.95 and 1.05.
+
+```promql
+sum(increase(quipu_episode_phase_seconds_sum[1h]))
+/
+sum(increase(quipu_http_request_duration_seconds_sum{endpoint="/episode"}[1h]))
+```
+
+Compare HTTP p95 against an equivalent baseline hour with similar load and
+request mix. Use the same histogram buckets and quantile estimator.
+
+```promql
+histogram_quantile(0.95,
+  sum by (le) (rate(quipu_http_request_duration_seconds_bucket{endpoint="/episode"}[1h])))
+```
+
+For a writer-only comparison with older builds, exclude the first six rows
+of the table. Counts now include attempts that never reached the writer.
 
 This instrumentation leaves admission, authorization, validation and commit
 ordering unchanged. Local tests establish timing scope and bounded exposition.
@@ -82,17 +101,8 @@ transaction-index scan when SQLite has no statistics.
 
 ## Snapshot SHACL preparation
 
-Add `shacl_writer_preflight` to `shacl_validation` when comparing with the
-previous combined phase. Both include zero samples on attempts that skip the
-work. A positive preflight time can also mean the caller had no reader.
-
 Eligible non-strict episodes prepare their SHACL admission on the pooled
-reader, in the same main-file snapshot as resolution. With resolution off,
-inline shapes or active stored shapes still trigger reader preparation.
-Enabling resolution before commit forces the ordinary writer path.
-Repair and retraction checks share immutable path sets for identical shape
-text. Each check still reads the relevant facts in its own snapshot.
-The prepared plan owns
+reader, in the same main-file snapshot as resolution. The prepared plan owns
 the exact generated Turtle and request timestamp. Commit preserves that
 timestamp and applies the result only after writer authorization and the
 ordinary payload checks. Refusal audit and queued emit/debt effects remain
@@ -486,7 +496,8 @@ EPISODE_SHAPES_DIR=/path/to/served-shapes HOT_PROVENANCE=80000 EPISODE_SCALE_SAM
 `median_shacl_s` is the post-state subtotal used by the earlier table.
 `median_shacl_phase_s` measures the complete `shacl_validation` phase through
 the same observer and writer window used by the server. Preparation runs
-outside that window when supported; resolution-disabled stores with active shapes also use the reader. A zero phase observation fails the benchmark.
+outside that window when supported; resolution-disabled stores use the
+synchronous continuation. A zero phase observation fails the benchmark.
 
 Release build, medians of three warm episodes after one cold episode per mode:
 

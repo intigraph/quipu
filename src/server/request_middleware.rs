@@ -15,6 +15,7 @@ mod request_command;
 static REQUEST_STARTS: AtomicU64 = AtomicU64::new(0);
 
 tokio::task_local! {
+    pub(crate) static EPISODE: quipu::episode_profile::Request;
     static REQUEST_ID: u64;
 }
 
@@ -282,7 +283,9 @@ async fn log_request_tracked_stores(
     if let Some(observation) = &auth_phases {
         req.extensions_mut().insert(observation.clone());
     }
+    let started = std::time::Instant::now();
     let mut completion = request_completion::Completion {
+        episode: (endpoint == "/episode").then(|| quipu::episode_profile::Request::new(started)),
         response_bytes: None,
         search: search.clone(),
         auth_phases,
@@ -295,7 +298,7 @@ async fn log_request_tracked_stores(
         declared_host,
         declared_agent,
         command_context,
-        started: std::time::Instant::now(),
+        started,
         metrics: quipu::metrics::metrics(),
         cancellations: request_completion::cancellations(),
         emit: Box::new(move |log| {
@@ -310,25 +313,27 @@ async fn log_request_tracked_stores(
         }),
         finished: false,
     };
-    let resp = STORE_WORK
-        .scope(
-            StoreWorkContext {
-                lane,
-                registry: store_registry,
-            },
-            REQUEST_WRITE_KIND.scope(
-                quipu::write_kind::WriteKind::for_route(&endpoint),
-                REQUEST_ID.scope(
-                    id,
-                    super::search_observation::REQUEST.scope(
-                        search,
-                        REQUEST_WRITE_PROVENANCE
-                            .scope(provenance.clone(), super::admission::shed::run(next, req)),
-                    ),
+    let dispatch = STORE_WORK.scope(
+        StoreWorkContext {
+            lane,
+            registry: store_registry,
+        },
+        REQUEST_WRITE_KIND.scope(
+            quipu::write_kind::WriteKind::for_route(&endpoint),
+            REQUEST_ID.scope(
+                id,
+                super::search_observation::REQUEST.scope(
+                    search,
+                    REQUEST_WRITE_PROVENANCE
+                        .scope(provenance.clone(), super::admission::shed::run(next, req)),
                 ),
             ),
-        )
-        .await;
+        ),
+    );
+    let resp = match &completion.episode {
+        Some(profile) => EPISODE.scope(profile.clone(), dispatch).await,
+        None => dispatch.await,
+    };
     let resp = super::knot_refusal::annotate(&endpoint, resp, id).await;
     completion.finish_response(resp)
 }

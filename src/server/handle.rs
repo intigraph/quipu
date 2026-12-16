@@ -302,6 +302,7 @@ impl StoreHandle {
     /// The callback only records fixed-size timing; it must not acquire a store.
     #[track_caller]
     pub(crate) fn lock_observed(&self, acquired: impl FnOnce()) -> writer_timing::StoreGuard<'_> {
+        quipu::episode_profile::waiting_for_writer();
         let guard = writer_timing::StoreGuard::new(self.writer.lock());
         acquired();
         // A signed write settles HERE, in the same lock hold as its work: its
@@ -357,6 +358,7 @@ impl StoreHandle {
     pub(crate) fn write_lock(
         &self,
     ) -> Result<writer_timing::StoreGuard<'_>, super::base::AppError> {
+        quipu::episode_profile::waiting_for_writer();
         let guard = writer_timing::StoreGuard::new(self.writer.lock());
         super::admission::reject_expired_write()?;
         if let Some(pending) = quipu::transaction_auth::current_attestation() {
