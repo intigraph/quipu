@@ -404,7 +404,11 @@ fn prepare_episode_in_snapshot(
     let resolved = crate::resolution::resolve_episode_nodes(store, &episode.nodes, &base_ns, &opts)
         .map_err(request_timeout_if_expired)?;
     let timestamp = crate::time::now_iso();
-    let admission = crate::episode::preparation::prepare(store, &episode, &timestamp, &base_ns)?;
+    let admission = {
+        let _admission =
+            crate::episode_profile::reader::step(crate::episode_profile::reader::Step::Admission);
+        crate::episode::preparation::prepare(store, &episode, &timestamp, &base_ns)?
+    };
     Ok(Some(PreparedEpisode {
         episode,
         resolved,

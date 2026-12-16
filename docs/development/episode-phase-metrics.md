@@ -99,6 +99,55 @@ Episode label and description history also use the graph/entity/predicate
 index explicitly; ordering by transaction must not select a store-wide
 transaction-index scan when SQLite has no statistics.
 
+## Reader preparation steps
+
+`quipu_episode_reader_step_seconds{step}` divides each pooled reader
+preparation into exclusive steps. It has no client label; GitHub ingress
+sends nearly all two-phase episodes. The steps of one preparation sum to
+its duration, which the `reader_preparation` phase also measures.
+
+| Step | Work measured |
+| --- | --- |
+| `pool_wait` | Waiting for a pooled reader connection |
+| `attachment_sync` | Bringing mounted frozen layers up to date |
+| `embedding` | Query embedding inference for each node |
+| `vector_scan` | The batched vector scan and candidate metadata |
+| `matching` | Label index loading and per-node candidate matching |
+| `admission` | Snapshot SHACL admission preparation |
+| `other` | Parsing, vocabulary checks and snapshot setup |
+
+Mean seconds per preparation, by step:
+
+```promql
+sum by (step) (rate(quipu_episode_reader_step_seconds_sum[10m]))
+/
+sum by (step) (rate(quipu_episode_reader_step_seconds_count[10m]))
+```
+
+On the 0.19.25 deployment, reader preparation took 2,057 s of the 3,286 s
+spent on 622 GitHub ingress episodes, at least 1.5 s each. The writer phases
+summed to under 1,100 s. Before this step metric existed, the vector scan was
+the suspected cost: it computed an exact sequential f64 cosine for every
+current vector and every node. The batch now rejects rows with a bounded f32
+estimate and reads the shared vector copy (see
+[vector search](../book/src/architecture/vector-search.md)). The step metric
+verifies that attribution after deployment.
+
+Synthetic 200,000 × 384 vector store, 20 queries per batch, release build,
+same host and payloads, ten interleaved samples per arm:
+
+| p50 per batch | Before | After |
+| --- | --- | --- |
+| SQLite batch scan | 1,377 ms | 437 ms |
+| Shared vector copy | 1,467 ms | 240 ms |
+
+Every arm returned bit-identical rankings. Reproduce with:
+
+```sh
+QUIPU_VECTOR_BENCH_ROWS=200000 cargo test --release --lib \
+  batch_scan_against_shared_copy -- --ignored --nocapture
+```
+
 ## Snapshot SHACL preparation
 
 Eligible non-strict episodes prepare their SHACL admission on the pooled

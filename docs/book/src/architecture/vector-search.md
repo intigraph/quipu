@@ -32,7 +32,14 @@ vectors(entity_id, text, embedding, valid_from, valid_to)
 ```
 
 Search computes cosine similarity between a query vector and all current
-embeddings, returning the top-N matches ranked by score. For larger
+embeddings, returning the top-N matches ranked by score.
+Episode resolution searches for every node of a write in one batch. The
+batch reads the shared in-memory copy of the current vectors when one is
+available. It first scores each row with a single-precision dot product
+whose rounding error is bounded. A row whose upper bound is below a query's
+current top-N cutoff cannot rank, so its exact score is not computed. Every
+returned score is exact, and results and tie order match one search per
+query. For larger
 datasets, the [LanceDB backend](lancedb.md) provides ANN search with
 predicate pushdown.
 

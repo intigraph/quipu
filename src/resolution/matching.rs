@@ -92,8 +92,12 @@ pub fn resolve_nodes(
     top_k: usize,
     strict_mode: bool,
 ) -> Result<EpisodeResolution> {
+    use crate::episode_profile::reader::{Step, step};
     crate::time::check_request_deadline()?;
-    let index = LabelIndex::build(store)?;
+    let index = {
+        let _matching = step(Step::Matching);
+        LabelIndex::build(store)?
+    };
     let mut hints = Vec::new();
     let mut refusal = None;
     // (contested iri, claiming node, score) — accumulated across nodes.
@@ -105,6 +109,7 @@ pub fn resolve_nodes(
         .collect();
     let vector_matches = super::batch_vector_matches(store, &texts, top_k)?;
 
+    let _matching = step(Step::Matching);
     for (node, matches) in nodes.iter().zip(vector_matches.iter()) {
         crate::time::check_request_deadline()?;
         // A write may declare a pairing distinct inline; the graph may already

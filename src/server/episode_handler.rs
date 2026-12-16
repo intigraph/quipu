@@ -3,7 +3,7 @@ use super::{
     AppError, JsonValue, SharedStore, State, episode_read_blocking_until, finish_deferred_embed,
     write_blocking_until,
 };
-use quipu::episode_profile::Phase;
+use quipu::episode_profile::{Phase, reader, reader::Step};
 
 #[cfg(test)]
 #[path = "episode_phase_tests.rs"]
@@ -48,13 +48,25 @@ pub(crate) async fn episode(
             if let Some(p) = reader_profile {
                 p.enter(Phase::ReaderPreparation);
             }
-            let Some(mut reader) = pooled_episode_reader(&reader_store) else {
-                return Ok(None);
-            };
-            if reader.sync_frozen_attachments().is_err() {
-                return Ok(None);
-            }
-            Ok(quipu::tool_episode_prepare(&reader, &input)?)
+            let (prepared, steps) = reader::observe(|| {
+                let pooled = {
+                    let _wait = reader::step(Step::PoolWait);
+                    pooled_episode_reader(&reader_store)
+                };
+                let Some(mut reader) = pooled else {
+                    return Ok(None);
+                };
+                let synced = {
+                    let _sync = reader::step(Step::AttachmentSync);
+                    reader.sync_frozen_attachments()
+                };
+                if synced.is_err() {
+                    return Ok(None);
+                }
+                quipu::tool_episode_prepare(&reader, &input)
+            });
+            quipu::metrics::metrics().observe_episode_reader_steps(&steps);
+            Ok(prepared?)
         })
         .await;
         enter(Phase::Response);

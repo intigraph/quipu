@@ -1,6 +1,9 @@
 //! Exclusive HTTP episode timing with thread-local nested writer phases.
 use std::{cell::RefCell, marker::PhantomData, rc::Rc, time::Instant};
 
+#[path = "episode_profile/reader.rs"]
+pub mod reader;
+
 /// Fixed labels: payload values can never introduce a phase series.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]

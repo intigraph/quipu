@@ -202,6 +202,11 @@ pause their parents, so phase sums include reacquisitions without counting
 time twice. Client labels use the existing bounded client budget. Refusals
 and cancellations count through HTTP completion. See the [phase definitions and PromQL examples](../../../development/episode-phase-metrics.md).
 
+`quipu_episode_reader_step_seconds{step}` divides reader preparation into
+pool wait, frozen-layer sync, query embedding, the vector scan, label
+matching, snapshot admission and other work. The steps of one preparation
+sum to its duration.
+
 ## Batch Ingestion
 
 Multiple episodes can be ingested sequentially. Processing stops on the

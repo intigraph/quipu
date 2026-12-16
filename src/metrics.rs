@@ -147,6 +147,7 @@ fn request_key<V>(
 #[derive(Default)]
 pub struct Metrics {
     episode_phases: episode::EpisodeMetrics,
+    episode_reader_steps: episode::ReaderStepMetrics,
     caller_retention: Mutex<caller_retention::Retention>,
     search_outcomes: search::SearchMetrics,
     search_phases: std::sync::Arc<search_phases::Registry>,
@@ -421,6 +422,7 @@ impl Metrics {
         self.search_phases.render(&mut out);
         self.search_shards.render(&mut out);
         self.episode_phases.render(&mut out);
+        self.episode_reader_steps.render(&mut out);
         crate::search_outcome::render_capture_health(&mut out);
         crate::search_outcome::render_counter_health(&mut out);
         crate::search_outcome::render_counter_aggregate(&mut out);
