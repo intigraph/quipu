@@ -188,7 +188,12 @@ The current adapter also shares one immutable store, epoch and generation
 scope prepared before the reservation. After the audience equality check,
 each accepted capture retains that scope by Arc reference. This removes two
 more String clones per handoff, leaving nonce, content hash and graph.
-The digest still serializes the same lineage values in the same order.
+For armed calls the prepared holder now reserves the 64-byte nonce and
+71-byte prefixed hash buffers before the savepoint. Capture fills them only
+after admission and the existing budget checks. This moves two allocations
+outside the reservation and the isolated allocation window. It still copies
+the bytes and allocates the graph inside the reservation. Unarmed calls
+reserve no buffers. The digest still serializes the same lineage values in the same order.
 No timing is attributed to this change. This fixture's
 principal is absent, so it provides no evidence of principal-copy savings.
 
@@ -220,6 +225,11 @@ ON then receives the index case challenges. Closing it and copying it once
 creates the index pair with 1,064 starting receipts on each side. Each
 later case releases its own directory after syncing its rows. A failed
 verification leaves the private case directory intact.
+
+Before each copy the fixture counts the logical lengths of files under
+the private run root plus the proposed copy. It refuses a projection at or
+above 2 GiB. This includes existing sidecars and raw output. The supervisor
+must still account for filesystem allocation, subsequent growth and drift.
 
 At 650 MB per database the two arms leave 847,483,648 bytes under 2 GiB
 for growth, journals, sink, raw output and shared disk drift. This estimate

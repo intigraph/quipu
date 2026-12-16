@@ -2,6 +2,27 @@
 //! An interrupted case leaves its private directory for inspection.
 use super::*;
 
+// Preflight the next copy against the entire private run, including raw
+// output and sidecars. The supervisor still guards growth and shared drift.
+fn scratch_bytes(root: &Path) -> u64 {
+    std::fs::read_dir(root).unwrap().fold(0u64, |total, entry| {
+        let entry = entry.unwrap();
+        let metadata = entry.metadata().unwrap();
+        let bytes = if metadata.is_dir() {
+            scratch_bytes(&entry.path())
+        } else {
+            assert!(metadata.is_file(), "unexpected fixture entry");
+            metadata.len()
+        };
+        total.checked_add(bytes).unwrap()
+    })
+}
+
+fn projected_bytes(root: &Path, seed: &Path) -> u64 {
+    let used = scratch_bytes(root);
+    used.saturating_add(seed.metadata().unwrap().len())
+}
+
 impl Material {
     pub(super) fn new(root: &Path) -> Self {
         let dir = tempfile::tempdir_in(root).unwrap().keep();
@@ -33,8 +54,8 @@ impl Material {
         let wal = self.path.with_extension("db-wal");
         assert!(!wal.try_exists().unwrap() || wal.metadata().unwrap().len() == 0);
         assert!(
-            self.path.metadata().unwrap().len() < 1024 * 1024 * 1024,
-            "pair alone exceeds disk budget"
+            projected_bytes(self.dir.parent().unwrap(), &self.path) < 2 * 1024 * 1024 * 1024,
+            "fixture copy would exhaust disk budget"
         );
         std::fs::copy(&self.path, &paths[0]).unwrap();
         let stores = paths.each_ref().map(|path| {
@@ -110,4 +131,15 @@ fn only_verified_on_survives_until_index_pair_reuses_it() {
     drop(stores);
     fixture.release(&out);
     assert!(paths.iter().all(|p| !p.exists()));
+}
+
+#[test]
+fn copy_budget_includes_other_run_artifacts() {
+    let root = tempfile::tempdir().unwrap();
+    let case = tempfile::tempdir_in(root.path()).unwrap();
+    let seed = case.path().join("on.db");
+    std::fs::write(&seed, b"seed").unwrap();
+    assert_eq!(projected_bytes(root.path(), &seed), 8);
+    std::fs::write(root.path().join("expanded.jsonl"), b"{}").unwrap();
+    assert_eq!(projected_bytes(root.path(), &seed), 10);
 }

@@ -174,9 +174,14 @@ fn owned_values_survive_caller_mutation_and_byte_overflow_counts_a_gap() {
     let _armed = Armed::new(observer.clone());
     let mut datums = original.incoming.as_ref().clone();
     let mut prepared = Prepared::new();
+    let (nonce, hash) = prepared.identity_buffers();
     let (write, pending) = capture(&receipt, datums.clone(), &mut prepared);
     let pending = pending.unwrap();
     assert_eq!(write.as_ref().as_ptr(), pending.0.incoming().as_ptr());
+    assert_eq!(pending.0.nonce.as_ptr(), nonce);
+    assert_eq!(pending.0.content_hash.as_ptr(), hash);
+    assert_eq!(pending.0.nonce, receipt.challenge.nonce);
+    assert_eq!(pending.0.content_hash, receipt.content_hash);
     assert_eq!(
         format!("{:?}", write.as_ref()),
         format!("{:?}", original.incoming())
