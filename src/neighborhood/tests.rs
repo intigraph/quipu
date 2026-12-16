@@ -26,6 +26,30 @@ fn paired_controls_and_defaults() {
 }
 
 #[test]
+fn rejects_positional_arrays_for_strict_objects() {
+    for (key, array) in [
+        (
+            "neighborhood",
+            json!([
+                "strict",
+                "engine",
+                "keyword",
+                3,
+                2,
+                "both",
+                ["urn:affects"],
+                false
+            ]),
+        ),
+        ("ontology", json!([["architecture"], [], true, true, false])),
+    ] {
+        let mut request = input();
+        request[key] = array;
+        assert!(parse(&request).is_err(), "{key}");
+    }
+}
+
+#[test]
 fn invalid_controls() {
     for key in [
         "anchor",

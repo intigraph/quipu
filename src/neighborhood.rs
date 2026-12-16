@@ -129,6 +129,10 @@ fn parse(input: &Value) -> Result<Request> {
     {
         return Err(invalid("null controls are unsupported"));
     }
+    // Serde also accepts positional arrays for structs. The wire format requires objects.
+    if !input["neighborhood"].is_object() || !input["ontology"].is_object() {
+        return Err(invalid("neighborhood and ontology must be objects"));
+    }
     let mut request = Request::deserialize(input).map_err(invalid)?;
     let walk = &request.neighborhood;
     let vocab = &request.ontology;
