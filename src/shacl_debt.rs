@@ -14,7 +14,7 @@ use oxrdfio::{RdfFormat, RdfParser};
 
 use crate::error::{Error, Result};
 use crate::shacl_context::{
-    RDF_TYPE, issue_key, node_term, repaired, required_paths, store_type_context_in_graph,
+    RDF_TYPE, issue_key, node_term, required_paths, store_type_context_in_graph,
 };
 use crate::store::Store;
 use crate::types::Value;
@@ -219,12 +219,14 @@ fn describe(store: &Store, iris: &BTreeSet<String>, graphs: &[i64]) -> Result<De
             continue;
         };
         for &scope in graphs {
-            for fact in store.entity_facts_in_graph(entity, scope)? {
-                let attr = store.resolve(fact.attribute)?;
-                let Ok(term) = crate::rdf::value_to_term(store, &fact.value) else {
+            for (attribute, value) in
+                crate::store::claim_values::visible(store, entity, scope, None)?
+            {
+                let attr = store.resolve(attribute)?;
+                let Ok(term) = crate::rdf::value_to_term(store, &value) else {
                     continue;
                 };
-                if let (Value::Ref(id), true) = (&fact.value, attr != RDF_TYPE) {
+                if let (Value::Ref(id), true) = (&value, attr != RDF_TYPE) {
                     parts.referenced.insert(store.resolve(*id)?);
                 }
                 parts

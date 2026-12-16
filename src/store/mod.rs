@@ -174,6 +174,7 @@ pub use projections::{
 };
 mod claim_batch;
 pub(crate) mod claim_owners;
+pub(crate) mod claim_values;
 #[cfg(feature = "owl")]
 mod ontology_window;
 mod query_snapshot;

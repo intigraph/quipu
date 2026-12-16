@@ -5,10 +5,8 @@ use super::*;
 #[cfg(feature = "shacl")]
 pub(crate) fn admit_preexisting_debt(
     store: &Store,
-    shapes_turtle: &str,
-    feedback: crate::shacl::ValidationFeedback,
-    payload: &str,
-    augmented: Option<&str>,
+    validator: &crate::shacl::Validator,
+    mut feedback: crate::shacl::ValidationFeedback,
     g: i64,
     events: &mut Vec<crate::store::PendingWriteEvent>,
 ) -> Result<crate::shacl::ValidationFeedback> {
@@ -24,20 +22,7 @@ pub(crate) fn admit_preexisting_debt(
     if existing.is_empty() {
         return Ok(feedback);
     }
-    // ONE compiled validator for every run compared below. An anonymous shape
-    // gets a fresh blank-node label per compile, and the shared cache can be
-    // cleared between two calls, so the verdict being judged is re-derived from
-    // the same instance as the pre-state: their source shapes are then
-    // comparable, and two different anonymous shapes never share a key.
-    let validator = crate::shacl::cached_validator(shapes_turtle)?;
-    let baseline = validator.validate(payload.as_bytes())?;
-    let mut feedback = match augmented {
-        Some(doc) => repaired(baseline, &validator.validate(doc.as_bytes())?),
-        None => baseline,
-    };
-    if feedback.conforms {
-        return Ok(feedback);
-    }
+    // The caller holds the same validator that produced this feedback.
     let before = validator.validate(pre_state.as_bytes())?;
     let debt: BTreeSet<String> = before
         .results

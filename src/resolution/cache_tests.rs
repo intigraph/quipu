@@ -602,3 +602,31 @@ fn a_write_inside_an_outer_transaction_keeps_the_snapshot_for_catch_up() {
     assert_eq!(entries(&store), oracle(&store));
     assert_eq!(entries(&store).len(), 2);
 }
+
+#[test]
+fn repeated_label_claims_are_scored_once_on_scan_and_refresh() {
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, 1, "Shared", Op::Assert);
+    write(&mut store, 2, "Shared", Op::Assert);
+    let entity = store.lookup("urn:test:1").unwrap().unwrap();
+    let label = store.lookup(namespace::RDFS_LABEL).unwrap().unwrap();
+    store
+        .conn
+        .execute(
+            "INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+         SELECT e,a,v,g,?1,valid_from,op FROM facts WHERE e=?2 AND a=?3",
+            rusqlite::params![store.latest_tx_id().unwrap(), entity, label],
+        )
+        .unwrap();
+    let index = LabelIndex::scan(&store).unwrap();
+    assert_eq!(index.entries.len(), 2);
+    let refreshed = super::cache_delta::rebuild(
+        &store,
+        std::sync::Arc::new(index),
+        &HashSet::from([entity]),
+        &[label],
+    )
+    .unwrap();
+    assert_eq!(refreshed.entries.len(), 2);
+    assert_eq!(refreshed.entity_ids().collect::<HashSet<_>>().len(), 2);
+}

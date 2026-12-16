@@ -51,6 +51,7 @@ impl EmbeddingProvider for LengthEmbedder {
 pub(super) struct BatchCost {
     pub(super) total: f64,
     pub(super) writer: f64,
+    reader: f64,
     pub(super) phases: Vec<f64>,
     pub(super) poststate: [f64; 4],
 }
@@ -63,13 +64,15 @@ pub(super) fn measure(
     samples: usize,
     offset: usize,
     client: &str,
+    make_payload: fn(usize, usize) -> serde_json::Value,
 ) -> BatchCost {
     let mut totals = Vec::new();
+    let mut readers = Vec::new();
     let mut writers = Vec::new();
     let mut poststate: [Vec<f64>; 4] = std::array::from_fn(|_| Vec::new());
     let mut phases: Vec<Vec<f64>> = vec![Vec::new(); crate::episode_profile::Phase::ALL.len()];
     for n in 0..=samples {
-        let payload = batched_episode(offset + n * batch, batch);
+        let payload = make_payload(offset + n * batch, batch);
         store.take_poststate_profile();
         let before = phase_values(client, "sum");
         let started = Instant::now();
@@ -105,6 +108,7 @@ pub(super) fn measure(
             slot.push(duration.as_secs_f64());
         }
         totals.push(total);
+        readers.push(total - held);
         writers.push(held);
         for ((slot, after), before) in phases
             .iter_mut()
@@ -117,6 +121,7 @@ pub(super) fn measure(
     BatchCost {
         total: median(totals),
         writer: median(writers),
+        reader: median(readers),
         phases: phases.into_iter().map(median).collect(),
         poststate: poststate.map(median),
     }
@@ -129,6 +134,13 @@ fn median(mut values: Vec<f64>) -> f64 {
 
 pub(super) fn embedding_store(size: usize) -> (tempfile::TempDir, crate::Store) {
     let (dir, mut store) = fixture(size);
+    configure(&mut store);
+    (dir, store)
+}
+
+fn configure(store: &mut crate::Store) {
+    store.set_base_ns(NS);
+    store.shacl_config_mut().validate_on_write = true;
     store.resolution_config_mut().enabled = true;
     store.resolution_config_mut().strict_mode = false;
     store.resolution_config_mut().cache_labels = true;
@@ -136,7 +148,6 @@ pub(super) fn embedding_store(size: usize) -> (tempfile::TempDir, crate::Store) 
     store.set_embedding_provider(Arc::new(LengthEmbedder));
     store.embedding_config_mut().auto_embed = true;
     store.set_defer_auto_embed(true);
-    (dir, store)
 }
 
 /// Activate and fully backfill the keyword index, like a server whose search
@@ -238,7 +249,7 @@ fn github_batch_size_bench() {
         if profile {
             store.conn.profile(Some(sql_profile));
         }
-        let cost = measure(&mut store, batch, samples, offset, &client);
+        let cost = measure(&mut store, batch, samples, offset, &client, batched_episode);
         if profile {
             store.conn.profile(None);
             print_sql(batch);
@@ -406,4 +417,57 @@ fn github_episode_refusal_rolls_back_new_terms() {
             .unwrap()
             .is_some()
     );
+}
+
+/// Restore identical history for each batch. Run on both revisions with the
+/// same inputs. No external model or network access is needed.
+#[test]
+#[ignore = "disk-backed GitHub repository replay"]
+fn github_repository_restore_bench() {
+    use super::github_embedding_text_bench_tests::{delivery, repeat_repository_claims};
+    let count = |name, default| std::env::var(name).map_or(default, |s| s.parse().unwrap());
+    let samples = count("EPISODE_SCALE_SAMPLES", 7);
+    assert!(samples > 0);
+    let (dir, mut seed) = fixture(count("EPISODE_SCALE_SIZE", 30_000));
+    let extra = count("EPISODE_EXTRA_SHAPES", 1500);
+    if extra > 0 {
+        seed.load_shapes("other", &unrelated_shapes(extra), "2026-12-02T00:00:00Z")
+            .unwrap();
+    }
+    repeat_repository_claims(&seed, count("EPISODE_REPO_CLAIMS", 100_000));
+    let image = dir.path().join("image.db");
+    seed.conn
+        .execute("VACUUM INTO ?1", [image.to_str().unwrap()])
+        .unwrap();
+    drop(seed);
+    let mut single = 0.;
+    for batch in [1, 2, 5, 10] {
+        let path = dir.path().join(format!("batch-{batch}.db"));
+        std::fs::copy(&image, &path).unwrap();
+        let mut store = crate::Store::open(path.to_str().unwrap()).unwrap();
+        configure(&mut store);
+        let cost = measure(
+            &mut store,
+            batch,
+            samples,
+            1_000_000,
+            &format!("github-restore-{batch}"),
+            delivery,
+        );
+        if batch == 1 {
+            single = cost.total;
+        }
+        println!(
+            "restore batch={batch} total={:.6} reader={:.6} writer={:.6} ratio={:.3}",
+            cost.total,
+            cost.reader,
+            cost.writer,
+            cost.total / single
+        );
+        for (phase, seconds) in crate::episode_profile::Phase::ALL.iter().zip(cost.phases) {
+            if seconds > 0. {
+                println!("restore_phase batch={batch} {}={seconds:.6}", phase.name());
+            }
+        }
+    }
 }

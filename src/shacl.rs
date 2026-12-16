@@ -121,9 +121,28 @@ pub struct Validator {
     /// Compiled shapes schema, reused across validation calls.
     schema: Mutex<IRSchema>,
     write_plan: OnceLock<Arc<write_paths::CardinalityPlan>>,
+    repair_paths: OnceLock<RepairPaths>,
+}
+
+pub(crate) struct RepairPaths {
+    pub(crate) object_targets: std::collections::BTreeSet<String>,
+    pub(crate) required: std::collections::BTreeSet<String>,
 }
 
 impl Validator {
+    // Parse only when a payload actually needs repair. A racing initializer
+    // sees the same immutable Turtle. Failed parses never populate the cell.
+    pub(crate) fn repair_paths(&self) -> Result<&RepairPaths> {
+        if let Some(paths) = self.repair_paths.get() {
+            return Ok(paths);
+        }
+        let paths = RepairPaths {
+            object_targets: crate::shacl_context::object_target_predicates(&self.shapes_turtle)?,
+            required: crate::shacl_context::required_paths(&self.shapes_turtle)?,
+        };
+        Ok(self.repair_paths.get_or_init(|| paths))
+    }
+
     /// Create a new validator from SHACL shapes in Turtle format.
     pub fn from_turtle(shapes: &str) -> Result<Self> {
         // Every validation, per-request shapes included, is built here, so this
@@ -145,6 +164,7 @@ impl Validator {
             shapes_turtle: shapes.to_string(),
             schema: Mutex::new(schema),
             write_plan: OnceLock::new(),
+            repair_paths: OnceLock::new(),
         })
     }
 

@@ -22,7 +22,7 @@ impl EmbeddingProvider for LengthEmbedder {
 }
 
 /// `batch` deliveries re-sending the repository node, as deployed.
-fn delivery(first: usize, batch: usize) -> Value {
+pub(super) fn delivery(first: usize, batch: usize) -> Value {
     let mut payload = batched_episode(first, batch);
     let repo = json!({"name":"github.R_repo", "type":"GitHubRepository",
         "description":"example/project"});
@@ -52,7 +52,7 @@ fn commit(store: &mut crate::Store, payload: &Value, client: &str) {
 
 /// Copy the repository's current text-bearing rows into `claims` earlier
 /// deliveries' transactions, as repeated identical claims leave them.
-fn repeat_repository_claims(store: &crate::Store, claims: usize) {
+pub(super) fn repeat_repository_claims(store: &crate::Store, claims: usize) {
     let repo = store
         .lookup(&format!("{NS}github.R_repo"))
         .unwrap()

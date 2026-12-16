@@ -2,7 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::namespace;
-use crate::store::{Datum, Store};
+use crate::store::{Datum, Store, claim_values};
 use crate::types::{Op, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -109,12 +109,9 @@ pub(super) fn keep_existing_node_labels(
 
     let mut existing: HashMap<i64, Vec<Value>> = HashMap::new();
     for entity in labelled {
-        // aegis-7aee: read only the label history, not the entity's every fact.
-        let current: Vec<Value> = store
-            .attribute_history_in_graph(entity, label, graph)?
+        let current: Vec<Value> = claim_values::values(store, entity, graph, Some(&[label]))?
             .into_iter()
-            .filter(|f| f.op == Op::Assert && f.valid_to.is_none())
-            .map(|f| f.value)
+            .map(|(_, value)| value)
             .collect();
         if !current.is_empty() {
             existing.insert(entity, current);
@@ -159,8 +156,13 @@ pub(super) fn reconcile_node_descriptions(
         if !reconciled.insert((entity, new_text)) {
             continue;
         }
-        // aegis-7aee: read the comment history only; the attribution history
-        // is read below, and only when a description actually changes.
+        // Only a changed description needs the individual owner transactions.
+        if !claim_values::values(store, entity, graph, Some(&[comment]))?
+            .iter()
+            .any(|(_, value)| matches!(value, Value::Str(old) if old != new_text))
+        {
+            continue;
+        }
         let comments = store.attribute_history_in_graph(entity, comment, graph)?;
         let superseded: Vec<_> = comments
             .iter()

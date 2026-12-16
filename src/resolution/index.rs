@@ -14,7 +14,7 @@ use crate::{error::Result, namespace, store::Store};
 /// — because `store.resolve` is a query per id and most labels match nothing.
 #[derive(Clone)]
 pub(crate) struct LabelIndex {
-    /// One entry per current `rdfs:label` fact, lowercased and profiled ONCE.
+    /// Profile each distinct current (entity, encoded label) once on a full scan.
     ///
     /// `candidates` runs per node over every label. Comparing each with
     /// Jaro-Winkler was ~1 us per label, ~7 s for a 20-node episode against a
@@ -176,8 +176,10 @@ impl LabelIndex {
         // the `UNION ALL` over local + layers with them, so this one statement
         // reads the composition without knowing whether there is one.
         let sql = match after_tx {
+            // Repeated claims have identical scores and identity. Collapse
+            // them before the per-node scan. Keep the ordered delta unchanged.
             None => format!(
-                "SELECT e, v FROM {} WHERE a IN ({}) AND valid_to IS NULL AND op = 1",
+                "SELECT DISTINCT e, v FROM {} WHERE a IN ({}) AND valid_to IS NULL AND op = 1",
                 store.facts_source(),
                 id_list(&label_ids),
             ),

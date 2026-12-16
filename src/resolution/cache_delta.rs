@@ -135,7 +135,7 @@ pub(super) fn rebuild(
         ));
     }
     let sql = format!(
-        "SELECT e,v FROM {} WHERE a IN ({}) AND e IN ({}) AND valid_to IS NULL AND op=1",
+        "SELECT DISTINCT e,v FROM {} WHERE a IN ({}) AND e IN ({}) AND valid_to IS NULL AND op=1",
         store.facts_source(),
         id_list(labels),
         id_list(&ids)

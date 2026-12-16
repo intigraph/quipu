@@ -59,6 +59,7 @@ use crate::error::{Error, Result};
 use crate::store::Store;
 use crate::types::Value;
 
+use crate::store::claim_values;
 #[cfg(feature = "shacl")]
 mod evaluate;
 #[cfg(feature = "shacl")]
@@ -187,12 +188,8 @@ pub fn store_type_context_in_graph(
             continue;
         };
         for &scope in &graphs {
-            for fact in store.current_facts_for_attributes_and_entities_in_graphs(
-                &[type_attr],
-                &[entity],
-                &[scope],
-            )? {
-                if let Value::Ref(type_id) = fact.value {
+            for (_, value) in claim_values::visible(store, entity, scope, Some(&[type_attr]))? {
+                if let Value::Ref(type_id) = value {
                     let (node, class) = (node_term(store, entity)?, node_term(store, type_id)?);
                     lines.insert(format!("{node} <{RDF_TYPE}> {class} .\n"));
                 }
@@ -340,16 +337,12 @@ pub fn store_property_context_in_graph(
             continue;
         };
         for &scope in &graphs {
-            for fact in store.current_facts_for_attributes_and_entities_in_graphs(
-                &wanted,
-                &[entity],
-                &[scope],
-            )? {
-                let attr = store.resolve(fact.attribute)?;
+            for (attribute, value) in claim_values::visible(store, entity, scope, Some(&wanted))? {
+                let attr = store.resolve(attribute)?;
                 // A value this store holds but cannot render as an RDF term
                 // (raw bytes) is skipped, never fatal: this is a repair pass
                 // beside a write that has already been judged once.
-                let Ok(term) = crate::rdf::value_to_term(store, &fact.value) else {
+                let Ok(term) = crate::rdf::value_to_term(store, &value) else {
                     continue;
                 };
                 lines.insert(format!("{} <{attr}> {term} .\n", node_term(store, entity)?));

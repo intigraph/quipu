@@ -109,3 +109,71 @@ fn context_lookup_bounds_unrelated_subject_facts() {
         })
         .unwrap();
 }
+
+#[test]
+fn repair_and_debt_skip_duplicate_claims_without_losing_page_boundaries() {
+    let store = Store::open_in_memory().unwrap();
+    let graph = store.graph_create("urn:test:claims").unwrap();
+    let entity = store.intern("urn:test:focus").unwrap();
+    let first = store.intern("urn:test:first").unwrap();
+    let second = store.intern("urn:test:second").unwrap();
+    store.conn.execute_batch("BEGIN").unwrap();
+    store
+        .conn
+        .execute_batch(
+            "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000)
+         INSERT INTO transactions(timestamp, source)
+         SELECT '2026-12-01T00:00:00Z', 'repeated' FROM n;",
+        )
+        .unwrap();
+    store
+        .conn
+        .execute(
+            "INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+         SELECT ?1,?2,?3,?4,id,timestamp,1 FROM transactions WHERE source='repeated'",
+            rusqlite::params![entity, first, Value::Str("middle".into()).to_bytes(), graph],
+        )
+        .unwrap();
+    let tx = store.latest_tx_id().unwrap();
+    for i in 0..140 {
+        store
+            .conn
+            .execute(
+                "INSERT INTO facts(e,a,v,g,tx,valid_from,op) VALUES(?1,?2,?3,?4,?5,?6,1)",
+                rusqlite::params![
+                    entity,
+                    if i == 139 { second } else { first },
+                    Value::Str(format!("{}{i}", if i < 70 { "a" } else { "z" })).to_bytes(),
+                    graph,
+                    tx,
+                    TS
+                ],
+            )
+            .unwrap();
+    }
+    store.conn.execute_batch("COMMIT").unwrap();
+    let expected: Vec<_> = store
+        .entity_facts_in_graph(entity, graph)
+        .unwrap()
+        .into_iter()
+        .map(|f| (f.attribute, f.value))
+        .collect();
+    assert_eq!(expected.len(), 141);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    store
+        .conn
+        .progress_handler(
+            1000,
+            Some(move || counter.fetch_add(1, Ordering::Relaxed) >= 30),
+        )
+        .unwrap();
+    let all = claim_values::visible(&store, entity, graph, None);
+    let one = claim_values::visible(&store, entity, graph, Some(&[first]));
+    store
+        .conn
+        .progress_handler(0, None::<fn() -> bool>)
+        .unwrap();
+    assert_eq!(all.unwrap(), expected);
+    assert_eq!(one.unwrap(), expected[..140]);
+}
