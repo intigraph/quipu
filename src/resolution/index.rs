@@ -12,7 +12,7 @@ use crate::{error::Result, namespace, store::Store};
 ///
 /// The IRI is resolved lazily — only for rows that actually clear the threshold
 /// — because `store.resolve` is a query per id and most labels match nothing.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct LabelIndex {
     /// One entry per current `rdfs:label` fact, lowercased and profiled ONCE.
     ///
@@ -20,6 +20,8 @@ pub(crate) struct LabelIndex {
     /// Jaro-Winkler was ~1 us per label, ~7 s for a 20-node episode against a
     /// 361k-label store (aegis-nmuwsi); [`LabelProfile`] lets it skip, exactly,
     /// the labels that cannot reach the threshold.
+    // May overestimate after removals. Only a strict excess proves a miss.
+    pub(super) entity_ceiling: i64,
     pub(super) entries: Vec<std::sync::Arc<LabelEntry>>,
 }
 
@@ -125,6 +127,11 @@ pub(crate) fn delta_sql(tx: i64, label: i64) -> String {
 }
 
 impl LabelIndex {
+    pub(super) fn push(&mut self, entry: LabelEntry) {
+        self.entity_ceiling = self.entity_ceiling.max(entry.entity_id);
+        self.entries.push(std::sync::Arc::new(entry));
+    }
+
     /// Scan the composed fact source for current `rdfs:label` values.
     ///
     /// # Errors
@@ -166,9 +173,7 @@ impl LabelIndex {
         let rdfs_label_iri = format!("{}label", namespace::RDFS);
         let label_ids = store.lookup_all(&rdfs_label_iri)?;
         if label_ids.is_empty() {
-            return Ok(Self {
-                entries: Vec::new(),
-            }); // No labels interned yet.
+            return Ok(Self::default()); // No labels interned yet.
         }
 
         // Schema: facts(e, a, v BLOB, tx, valid_from, valid_to, op).
@@ -183,9 +188,7 @@ impl LabelIndex {
             ),
             Some(tx) => {
                 let Some(local) = store.lookup(&rdfs_label_iri)? else {
-                    return Ok(Self {
-                        entries: Vec::new(),
-                    });
+                    return Ok(Self::default());
                 };
                 delta_sql(tx, local)
             }
@@ -198,7 +201,7 @@ impl LabelIndex {
             Ok((entity_id, v_bytes))
         })?;
 
-        let mut entries = Vec::new();
+        let mut index = Self::default();
         for row in rows {
             crate::time::check_request_deadline()?;
             let (entity_id, v_bytes) = row?;
@@ -211,13 +214,13 @@ impl LabelIndex {
             // different ids; canonicalising here means one entity yields one
             // candidate rather than one per layer that mentions it.
             let lower = label.to_lowercase();
-            entries.push(std::sync::Arc::new(LabelEntry {
+            index.push(LabelEntry {
                 entity_id: store.canonical_id(entity_id)?,
                 profile: LabelProfile::of(&lower),
                 lower,
-            }));
+            });
         }
-        Ok(Self { entries })
+        Ok(index)
     }
 
     /// The canonical entity id of every label in this index.

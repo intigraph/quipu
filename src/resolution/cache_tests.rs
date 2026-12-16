@@ -602,3 +602,23 @@ fn a_write_inside_an_outer_transaction_keeps_the_snapshot_for_catch_up() {
     assert_eq!(entries(&store), oracle(&store));
     assert_eq!(entries(&store).len(), 2);
 }
+
+#[test]
+fn new_labels_raise_the_ceiling_before_later_retractions() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.resolution_config_mut().cache_labels = true;
+    write(&mut store, 1, "original", Op::Assert);
+    store.prepare_resolution_index().unwrap();
+    for n in 2..=4 {
+        let ceiling = LabelIndex::build(&store).unwrap().entity_ceiling;
+        write(&mut store, n, "new", Op::Assert);
+        let id = store.lookup(&format!("urn:test:{n}")).unwrap().unwrap();
+        assert!(id > ceiling);
+        assert_eq!(LabelIndex::build(&store).unwrap().entity_ceiling, id);
+        assert_eq!(entries(&store), oracle(&store));
+        write(&mut store, n, "new", Op::Retract);
+        assert_eq!(entries(&store), oracle(&store));
+    }
+    write(&mut store, 1, "original", Op::Retract);
+    assert!(entries(&store).is_empty());
+}

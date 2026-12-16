@@ -248,3 +248,26 @@ fn buffered_claims_cut_claim_statements() {
     // than one per claim. Each statement is an FTS5 segment flush.
     assert!(buffered * 2 < eager, "buffered={buffered} eager={eager}");
 }
+
+#[test]
+fn short_claim_batches_reuse_insert_and_rebind_graph_and_values() {
+    let mut store = indexed_store();
+    let at = "2026-12-01T00:00:00Z";
+    let sql = format!("{}(?,?,?,?,?,?,?,?){}", super::HEAD, super::TAIL);
+    store.conn.flush_prepared_statement_cache();
+    let mut steps = 0;
+    for name in ["alpha", "beta"] {
+        let graph = store.intern(&format!("{NS}graph/{name}")).unwrap();
+        let claim = datum(&store, "shared", LABEL, s(name), Op::Assert, at);
+        store
+            .transact_to_graph(std::slice::from_ref(&claim), at, None, Some(name), graph)
+            .unwrap();
+        let stmt = store.prepare_cached(&sql).unwrap();
+        let total = stmt.get_status(rusqlite::StatementStatus::VmStep);
+        assert!(total > steps, "insert was not reused");
+        steps = total;
+        let facts = store.entity_facts_in_graph(claim.entity, graph).unwrap();
+        assert_eq!(facts.len(), 1);
+        assert_eq!(facts[0].value, claim.value);
+    }
+}
