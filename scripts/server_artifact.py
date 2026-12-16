@@ -27,6 +27,14 @@ MAX_RESPONSE = 8 * 1024 * 1024
 URL = "http://localhost:3030"
 
 
+def report(message):
+    # Avoid buffered stdout retrying a failed flush at interpreter shutdown.
+    try:
+        os.write(1, (message + "\n").encode())
+    except OSError:
+        pass
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -128,17 +136,18 @@ def probe(sha):
             "wrong serving revision or features")
     count = json.loads(request("/shapes", b'{"action":"list"}'))["count"]
     require(type(count) is int and count > 0, "no shapes loaded")
-    print(f"health=200 served_sha={sha} shapes={count}", flush=True)
+    return f"health=200 served_sha={sha} shapes={count}"
 
 
 def ready(sha):
     with probe_budget():
         while True:
             try:
-                probe(sha)
-                return
+                result = probe(sha)
+                break
             except (OSError, ValueError, KeyError):
                 time.sleep(1)
+    report(result)
 
 
 def deploy(stage, sha, run_id, previous, actor):
@@ -172,7 +181,8 @@ def deploy(stage, sha, run_id, previous, actor):
     require(digest(backup) == previous_checksum, "rollback binary changed")
     check_server(backup, previous)
     with probe_budget():
-        probe(previous)
+        result = probe(previous)
+    report(result)
     gate("install", sha, candidate, checksum)
     os.replace(candidate, TARGET)
     try:
@@ -183,7 +193,7 @@ def deploy(stage, sha, run_id, previous, actor):
         os.replace(backup, TARGET)
         gate("restart-previous", previous, TARGET, previous_checksum)
         ready(previous)
-        print("rollback verified", flush=True)
+        report("rollback verified")
         raise
 
 
@@ -201,14 +211,14 @@ def main():
             deploy(stage, args.sha, args.run_id, args.previous, os.environ["DEPLOY_ACTOR"])
         except BaseException:
             if (stage / "previous").exists() and not (stage / "download" / SERVER).exists():
-                print(f"restore incomplete, retained {stage}", flush=True)
+                report(f"restore incomplete, retained {stage}")
             else:
                 shutil.rmtree(stage)
             raise
         else:
             shutil.rmtree(stage)
         finally:
-            print(f"elapsed_seconds={time.monotonic() - start:.3f}", flush=True)
+            report(f"elapsed_seconds={time.monotonic() - start:.3f}")
 
 
 if __name__ == "__main__":

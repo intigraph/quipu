@@ -464,6 +464,9 @@ revisions, current hold checks and audit logging. Return zero only on success.
 Each readiness check has a 60-second total budget including retries and an
 8 MiB limit per response. A failed restart or readiness check triggers the
 rollback sequence with a fresh readiness budget for the previous service.
+The installer writes probe results and elapsed time to standard output on
+a best-effort basis. A closed log pipe leaves the readiness decision and
+exit status unchanged. The controller must still maintain its audit log.
 
 A build-only hold can permit a restart. Any restart hold still applies.
 Treat failures as terminal, with no source fallback. On rollback refusal

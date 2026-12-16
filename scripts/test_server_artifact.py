@@ -1,5 +1,6 @@
 """Offline release rehearsal with a local HTTP service and fixture CI responses."""
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -28,6 +29,10 @@ class Rehearsal(unittest.TestCase):
         root = Path(tmp.name).resolve()
         self.served = OLD
         self.actions = []
+        self.log_pipe = None
+        self.holds = set()
+        self.decisions = []
+        self.requests = []
         self.executed = []
         self.bad = ""
         self.verified = []
@@ -35,6 +40,9 @@ class Rehearsal(unittest.TestCase):
 
         class Service(BaseHTTPRequestHandler):
             def do_GET(self):
+                fixture.requests.append((fixture.served, "GET", self.path))
+                if self.path not in ("/health", "/version"):
+                    return self.send_error(404)
                 self.send_response(200)
                 self.end_headers()
                 if fixture.bad == "slow" and fixture.served == NEW:
@@ -45,11 +53,22 @@ class Rehearsal(unittest.TestCase):
                     except OSError:
                         pass
                     return
+                if self.path == "/health":
+                    self.wfile.write(b"ok")
+                    return
                 self.wfile.write(json.dumps(dict(
                     git_sha=fixture.served, git_dirty=False,
                     features=dict.fromkeys(cd.FEATURES, True))).encode())
 
             def do_POST(self):
+                fixture.requests.append((fixture.served, "POST", self.path))
+                if self.path != "/shapes":
+                    return self.send_error(404)
+                if self.headers.get("Authorization") != "Bearer fixture":
+                    return self.send_error(401)
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if json.loads(body) != {"action": "list"}:
+                    return self.send_error(400)
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(b'{"count":1}')
@@ -92,12 +111,20 @@ class Rehearsal(unittest.TestCase):
             if action == "authorize" and self.bad == "hold":
                 raise PermissionError("release denied")
             if action == "install" and self.bad == "late":
-                raise PermissionError("restart held")
+                self.holds.add("restart")
+            if action in ("authorize", "install", "restart", "restart-previous"):
+                build_allowed = "build" not in self.holds
+                restart_allowed = "restart" not in self.holds
+                self.decisions.append((action, build_allowed, restart_allowed))
+                if not restart_allowed:
+                    raise PermissionError("restart held")
             if action.startswith("restart"):
                 self.assertEqual(cd.digest(self.target), checksum)
                 self.assertEqual(self.executed, [cd.SERVER, "previous"])
                 self.assertEqual(self.target.read_text(), binary(sha))
                 self.served = sha
+                if action == "restart" and self.log_pipe is not None:
+                    os.dup2(self.log_pipe, 1)
                 if action == "restart" and self.bad == "stale":
                     self.served = sha[:8]
             return ""
@@ -141,11 +168,47 @@ class Rehearsal(unittest.TestCase):
         self.executed.append(args[0].name)
         return self.real_run(*args, env=env)
 
+    def probes(self, sha):
+        return [(sha, "GET", "/health"), (sha, "GET", "/version"),
+                (sha, "POST", "/shapes")]
+
     def test_media_only_build_hold(self):
+        self.holds.add("build")
         cd.main()
+        self.assertEqual(self.decisions, [
+            ("authorize", False, True), ("install", False, True), ("restart", False, True)])
+        self.assertEqual(self.requests, self.probes(OLD) + self.probes(NEW))
         self.assertEqual(self.actions, ["authorize", "install", "restart"])
         self.assertEqual(self.verified, ["manifest.json", cd.SERVER, "quipu", "previous"])
         self.assertEqual(self.served, NEW)
+
+    @contextmanager
+    def closed_log_after_restart(self):
+        saved = os.dup(1)
+        reader, self.log_pipe = os.pipe()
+        os.close(reader)
+        try:
+            yield
+        finally:
+            os.dup2(saved, 1)
+            os.close(saved)
+            os.close(self.log_pipe)
+
+    def test_closed_log_after_restart_keeps_healthy_candidate(self):
+        with self.closed_log_after_restart(), patch.object(cd, "READY_SECONDS", 1):
+            cd.main()
+        self.assertEqual(self.actions, ["authorize", "install", "restart"])
+        self.assertEqual(self.served, NEW)
+        self.assertEqual(self.requests, self.probes(OLD) + self.probes(NEW))
+
+    def test_closed_log_during_rollback_preserves_original_failure(self):
+        self.bad = "stale"
+        with self.closed_log_after_restart(), patch.object(cd, "READY_SECONDS", 0.5):
+            with self.assertRaises(cd.ProbeDeadline):
+                cd.main()
+        self.assertEqual(self.actions[-2:], ["restore", "restart-previous"])
+        self.assertEqual(self.served, OLD)
+        self.assertEqual(self.requests, self.probes(OLD) + self.probes(NEW)[:2] + self.probes(OLD))
 
     def test_refusals(self):
         for self.bad in ("run", "missing", "sha", "digest", "manifest.json",
