@@ -7,6 +7,30 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.26] - 2026-12-16
+
+### Added
+
+- *(owl)* Compute bounded schema closure with deterministic proofs (#1669)([d5043fd](https://github.com/scbrown/quipu/commit/d5043fd5e901731d8c42fb2dc07e25fa51a98cb5))
+
+### Changed
+
+- *(episode)* Preserve the store-backed evaluation entry point (#1668)([ade77c1](https://github.com/scbrown/quipu/commit/ade77c14122acd08f8eefecc568ba92a90ef8822))
+
+
+
+
+
+### Testing
+
+- *(writer-scope)* Verify grant replacement, withdrawal and renewal independently (#1666)([a975dd4](https://github.com/scbrown/quipu/commit/a975dd40a4512df73671b9dfc4022b9d6447a28e))
+- *(search)* Distinguish outer alias exhaustion and overlapping walk limits (#1670)([d8c89b1](https://github.com/scbrown/quipu/commit/d8c89b16e5bf2a24d3e12274b92c5fa5f88e0967))
+
+### Perf
+
+- *(resolution)* Skip label eviction scans for fresh episode identities (#1673)([d0fe26b](https://github.com/scbrown/quipu/commit/d0fe26bc945e3704f9b26a251f4c3e47c98bacdc))
+- *(store)* Prepare shadow receipt buffers before writer reservation (#1665)([2068e95](https://github.com/scbrown/quipu/commit/2068e957c8b29a609c34c6ebb1a1f0a14659b5b7))
+
 ## [0.19.25] - 2026-12-16
 
 ### Documentation
