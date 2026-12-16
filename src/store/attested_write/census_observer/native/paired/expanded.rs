@@ -159,7 +159,7 @@ fn debug_build_refuses_before_measuring() {
         let payload = std::panic::catch_unwind(run).unwrap_err();
         let message = payload
             .downcast_ref::<&str>()
-            .map(|s| s.to_string())
+            .map(ToString::to_string)
             .or_else(|| payload.downcast_ref::<String>().cloned())
             .unwrap();
         assert!(message.contains("refuses a debug build"), "{message}");
