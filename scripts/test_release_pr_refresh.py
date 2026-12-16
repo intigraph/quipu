@@ -33,6 +33,27 @@ class RefreshTests(unittest.TestCase):
         self.assertTrue(policy.decide({**self.pr, "autoMergeRequest": None}, 0,
                                       self.now, ["pass"], self.now))
 
+    def test_armed_stale_freshness_refreshes(self):
+        for buckets in (["pass"], ["pending"]):
+            self.assertTrue(policy.decide(self.pr, 0, self.now, buckets, self.now, ["fail"]))
+            self.assertTrue(policy.decide(self.pr, 0, self.now, buckets, self.now,
+                                          ["pass", "fail"]))
+
+    def test_armed_fresh_pending_or_absent_freshness_protected(self):
+        for freshness in (["pass"], ["pending"], [], ()):
+            self.assertFalse(policy.decide(self.pr, 0, self.now, ["pass"], self.now,
+                                           freshness))
+        self.assertTrue(policy.decide({**self.pr, "autoMergeRequest": None}, 0,
+                                      self.now, ["pass"], self.now, ["pass"]))
+
+    def test_freshness_matched_by_check_or_workflow_name(self):
+        checks = [{"name": "Release PR freshness", "bucket": "fail"},
+                  {"name": "Check release PR freshness", "workflow": "Release PR freshness",
+                   "bucket": "pass"},
+                  {"name": "Tests", "workflow": "CI", "bucket": "fail"}]
+        self.assertEqual(policy.freshness_buckets(checks), ["fail", "pass"])
+        self.assertEqual(policy.freshness_buckets(None), [])
+
     def test_missing_required_set_is_unknown(self):
         with self.assertRaises(ValueError):
             policy.decide(self.pr, 0, self.now, [], self.now)
@@ -50,7 +71,7 @@ class RefreshTests(unittest.TestCase):
     def responses(self, age=1, behind=0):
         return [[self.pr], {"ahead_by": behind},
                 {"commit": {"committer": {"date": (self.now - timedelta(hours=age)).isoformat()}}},
-                [{"bucket": "pending"}], {"headRefOid": self.pr["headRefOid"]}]
+                [{"bucket": "pending"}], [], {"headRefOid": self.pr["headRefOid"]}]
 
     def test_main_push_never_reads_or_refreshes(self):
         output, calls = self.run_policy("push", [])
@@ -66,6 +87,15 @@ class RefreshTests(unittest.TestCase):
             self.assertEqual(output, "refresh=true\n")
             output, _ = self.run_policy(event, self.responses(age=25))
             self.assertEqual(output, "refresh=true\n")
+            stale = self.responses()
+            stale[4] = [{"name": "Release PR freshness", "bucket": "fail"}]
+            output, calls = self.run_policy(event, stale)
+            self.assertEqual(output, "refresh=true\n")
+            self.assertNotIn("--required", calls[4].args)
+            for bucket in ("pass", "pending"):
+                fresh = self.responses()
+                fresh[4] = [{"name": "Release PR freshness", "bucket": bucket}]
+                self.assertEqual(self.run_policy(event, fresh)[0], "refresh=false\n")
         # A refreshed head resets age; PR creation age never enters the policy.
         output, _ = self.run_policy("schedule", self.responses(age=0))
         self.assertEqual(output, "refresh=false\n")
@@ -122,7 +152,11 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(recheck["id"], "refresh")
         self.assertEqual(recheck["run"], "python3 scripts/release_pr_refresh.py")
         self.assertEqual(recheck["env"]["GH_TOKEN"], "${{ secrets.GITHUB_TOKEN }}")
-        self.assertEqual(workflow["jobs"]["release-pr"]["permissions"]["checks"], "read")
+        for job in ("refresh", "release-pr"):
+            permissions = workflow["jobs"][job]["permissions"]
+            self.assertEqual(permissions["checks"], "read")
+            # The freshness verdict is a commit status, not a check run.
+            self.assertEqual(permissions["statuses"], "read")
         for step in steps[generation:]:
             self.assertEqual(step["if"], "steps.refresh.outputs.refresh == 'true'")
         correction = steps[-1]["run"]
