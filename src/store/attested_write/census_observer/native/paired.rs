@@ -72,6 +72,7 @@ fn system_receipt() -> serde_json::Value {
 #[test]
 #[ignore = "explicit resource-admitted disposable benchmark only"]
 fn paired_writer_measurement() {
+    super::durable::qualification::require_release_build(cfg!(debug_assertions));
     let output = std::env::var("QUIPU_PAIRED_OUTPUT").expect("private output file");
     let source = std::env::var("QUIPU_PAIRED_SOURCE").expect("exact source revision");
     assert_eq!(source.len(), 40);
