@@ -20,7 +20,6 @@ mod history;
 mod members;
 mod probe_sql;
 mod pruned;
-use pruned::TopK;
 mod refresh_cursor;
 mod retention;
 mod schema;
