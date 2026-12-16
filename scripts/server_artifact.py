@@ -148,17 +148,28 @@ def deploy(stage, sha, run_id, previous, actor):
     candidate, checksum = fetch(stage / "download", sha, run_id)
     backup = stage / "previous"
     shutil.copyfile(TARGET, backup)
-    attest(backup, previous)
     previous_checksum = digest(backup)
+    attest(backup, previous)
 
     def gate(action, revision, path, expected):
         # The controller owns policy and the actual service restart.
-        require(digest(path) == expected, "verified binary changed")
-        run(CONTROLLER, action, actor, revision, expected, str(run_id))
-        require(digest(path) == expected, "authorized binary changed")
+        files = [(path, expected)]
+        args = [CONTROLLER, action, actor, revision, expected, str(run_id)]
+        if action in ("authorize", "install"):
+            files.append((backup, previous_checksum))
+            args.extend((previous, previous_checksum))
+
+        def verify(message):
+            for binary, checksum in files:
+                require(digest(binary) == checksum, message)
+
+        verify("verified binary changed")
+        run(*args)
+        verify("authorized binary changed")
 
     gate("authorize", sha, candidate, checksum)
     check_server(candidate, sha)
+    require(digest(backup) == previous_checksum, "rollback binary changed")
     check_server(backup, previous)
     with probe_budget():
         probe(previous)

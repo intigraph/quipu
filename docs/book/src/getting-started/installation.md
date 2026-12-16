@@ -442,8 +442,12 @@ Set `DEPLOY_ACTOR` and supply `QUIPU_AUTH_TOKEN` for protected shapes.
 Use the same `DEPLOY_LOCK` as other installers. The helper acquires it.
 
 Operations must first provision a trusted executable at
-`/usr/local/libexec/quipu-release-gate`. It receives five positional arguments
-in order, action, actor, target revision, binary SHA-256 and candidate run ID.
+`/usr/local/libexec/quipu-release-gate`. The first five arguments are action,
+actor, target revision, binary SHA-256 and candidate run ID, in that order.
+For `authorize` and `install`, the target is the candidate. Two required
+arguments follow, the rollback revision and the staged rollback SHA-256.
+The installer checks both staged digests before and after each of these calls.
+Reject unexpected argument counts and upgrade the controller before use.
 Bind these to the authenticated release request independently. Require
 successful required CI for the approved revision, authorization for both
 revisions, current hold checks and audit logging. Return zero only on success.

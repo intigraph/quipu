@@ -76,12 +76,19 @@ class Rehearsal(unittest.TestCase):
 
     def command(self, *args, env=None):
         if args[0] == cd.CONTROLLER:
-            _, action, actor, sha, checksum, run_id = args
+            _, action, actor, sha, checksum, run_id, *rollback = args
             self.actions.append(action)
             self.assertEqual((actor, run_id), ("test", "42"))
             if action in ("authorize", "install"):
                 self.assertEqual(sha, NEW)
                 self.assertEqual(checksum, hashlib.sha256(binary(NEW).encode()).hexdigest())
+                self.assertEqual(rollback, [OLD, hashlib.sha256(binary(OLD).encode()).hexdigest()])
+                if self.bad == "deny-previous" and rollback[0] == OLD:
+                    raise PermissionError("rollback release denied")
+                if self.bad == ("change-previous", action):
+                    self.backup.write_text("changed")
+            else:
+                self.assertEqual(rollback, [])
             if action == "authorize" and self.bad == "hold":
                 raise PermissionError("release denied")
             if action == "install" and self.bad == "late":
@@ -118,6 +125,8 @@ class Rehearsal(unittest.TestCase):
             return ""
         if args[:3] == ("gh", "attestation", "verify"):
             name = args[3].name
+            if name == "previous":
+                self.backup = args[3]
             self.verified.append(name)
             self.assertIn("https://github.com/intigraph/quipu/.github/workflows/server-artifact.yml@refs/heads/main", args)
             self.assertEqual(args[args.index("--source-digest") + 1],
@@ -147,6 +156,28 @@ class Rehearsal(unittest.TestCase):
                     cd.main()
                 self.assertEqual(self.actions, ["authorize"] if self.bad == "hold" else [])
                 self.assertEqual(self.executed, [])
+                self.assertEqual(self.target.read_text(), binary(OLD))
+
+    def test_attested_but_denied_rollback_prevents_execution(self):
+        self.bad = "deny-previous"
+        with self.assertRaisesRegex(PermissionError, "rollback release denied"):
+            cd.main()
+        self.assertIn("previous", self.verified)
+        self.assertEqual(self.actions, ["authorize"])
+        self.assertEqual(self.executed, [])
+        self.assertEqual(self.target.read_text(), binary(OLD))
+
+    def test_changed_rollback_stops_at_gate(self):
+        for action in ("authorize", "install"):
+            with self.subTest(action=action):
+                self.actions.clear()
+                self.executed.clear()
+                self.bad = ("change-previous", action)
+                with self.assertRaisesRegex(ValueError, "authorized binary changed"):
+                    cd.main()
+                self.assertEqual(self.actions[-1], action)
+                if action == "authorize":
+                    self.assertEqual(self.executed, [])
                 self.assertEqual(self.target.read_text(), binary(OLD))
 
     def test_late_hold_prevents_install(self):
