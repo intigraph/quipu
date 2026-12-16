@@ -2,7 +2,7 @@
 use crate::{Result, Store, Value};
 use rusqlite::{OptionalExtension, params};
 
-/// Match the term identity used by Store::collect_visible_facts after
+/// Match the term identity used by `Store::collect_visible_facts` after
 /// collapsing identical encodings. A literal can have several encodings.
 #[cfg(feature = "shacl")]
 pub(crate) fn visible(

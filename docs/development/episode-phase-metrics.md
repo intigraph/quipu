@@ -575,3 +575,66 @@ This fixture does not reproduce the deployed magnitude: production measured
 give single-digit milliseconds. Per-segment merge cost grows with the size of
 the FTS indexes. The deployed index configuration and size were not available
 to this probe. Confirm the effect with the deployed phase histogram.
+
+## Replaying GitHub deliveries with repeated repository claims
+
+The producer sends one repository alongside the activity and run nodes in
+each batch. Older databases can have many current claims for the same
+repository label, type and comment. The original repair and debt checks
+decoded every claim before deduplicating. Label and comment reconciliation
+also read whole histories, even for an unchanged repository.
+
+Admission now reads pages in value order for one graph, entity and predicate
+at a time. It resumes strictly beyond the last value on the page. This skips
+the rest of a run of identical claims while preserving distinct values and
+the existing RDF term equivalence check. A changed description still reads
+all owners for attribution. The label index collapses identical entity and
+label pairs before scoring candidates for each new node.
+
+The episode vocabulary check still reads the current shape registry on both
+connections. It can reuse one parsed vocabulary when all rows match. SHACL
+repair reuses the validator's object targets and required paths. Holding that
+validator through the debt check lets the pre-state comparison use the
+original feedback, including anonymous shape identities, without repeating
+the payload and augmented validations.
+
+Run the same test on each revision, copying the two benchmark test files to
+the earlier revision if needed.
+
+```sh
+EPISODE_SCALE_SAMPLES=5 just test --no-default-features --features shacl --lib github_repository_restore_bench -- --ignored --nocapture
+```
+
+The test restores a fresh copy of one SQLite image per batch size. Defaults
+are 30,000 historical facts, 100,000 earlier repository claims per text
+value, the GitHub shapes and 1,500 unrelated shapes. It uses non-strict
+cached resolution, SHACL on write and deferred automatic embedding with a
+deterministic eight-dimensional provider. Each row reports independent
+medians in milliseconds after one cold episode. Reader preparation includes
+resolution and SHACL admission. Writer SHACL covers the staged checks when
+the prepared result is reusable. The test prints every nonzero writer phase.
+
+| Revision | Batch | Total | Reader | Writer | Writer SHACL | Provenance | Insert | Index | Embedding text |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before | 1 | 4782 | 3076 | 1645 | 242 | 879 | 210 | 3.9 | 3.2 |
+| Before | 2 | 5226 | 3075 | 1864 | 234 | 835 | 222 | 3.6 | 5.8 |
+| Before | 5 | 6460 | 4651 | 1702 | 267 | 830 | 295 | 3.9 | 9.5 |
+| Before | 10 | 10195 | 7689 | 2272 | 362 | 1004 | 388 | 5.2 | 30.2 |
+| After | 1 | 797 | 329 | 559 | 175 | 20 | 338 | 1.3 | 6.9 |
+| After | 2 | 747 | 373 | 354 | 144 | 15 | 166 | 1.3 | 3.6 |
+| After | 5 | 1106 | 731 | 481 | 196 | 14 | 202 | 1.2 | 8.3 |
+| After | 10 | 1641 | 1160 | 495 | 211 | 17 | 188 | 1.2 | 17.9 |
+
+In this local debug build, single-delivery p50 fell 83.3% and ten deliveries
+cost 2.06 times one. Before the change, reader preparation dominated. It
+combines a shared repository check per write with label scoring per node.
+Provenance was the largest writer phase and stayed roughly flat with batch
+size. Embedding text grew with the number of nodes but took only a few
+milliseconds for one delivery. Shared host load varied during the runs,
+so small differences and the faster two-delivery median need replication.
+
+This synthetic restore measures library processing. It cannot establish
+production p50 or explain HTTP timeouts. Repeat with the deployed provider,
+shape registry and restored data. Compare the HTTP admission, writer lock
+and response phases above under concurrent load to quantify queueing and
+response costs omitted here.
