@@ -88,7 +88,7 @@ class Rehearsal(unittest.TestCase):
                 raise PermissionError("restart held")
             if action.startswith("restart"):
                 self.assertEqual(cd.digest(self.target), checksum)
-                self.assertEqual(self.executed, [])
+                self.assertEqual(self.executed, [cd.SERVER, "previous"])
                 self.assertEqual(self.target.read_text(), binary(sha))
                 self.served = sha
                 if action == "restart" and self.bad == "stale":
