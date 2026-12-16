@@ -90,8 +90,10 @@ impl ClaimBatch {
                     &row.op,
                 ]);
             }
-            // Only full chunks repeat often enough to earn a cache slot.
-            if chunk.len() == CHUNK {
+            // Repeated episode shapes also produce the same short tail on
+            // every delivery. Bound the number of cached tail sizes so large
+            // imports cannot fill the connection cache with insert variants.
+            if chunk.len() <= 32 || chunk.len() == CHUNK {
                 store.prepare_cached(&sql)?.execute(params.as_slice())?;
             } else {
                 store.prepare(&sql)?.execute(params.as_slice())?;
