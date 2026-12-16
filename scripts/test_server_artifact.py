@@ -1,13 +1,15 @@
 """Offline release rehearsal with a local HTTP service and fixture CI responses."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 import server_artifact as cd
@@ -26,6 +28,7 @@ class Rehearsal(unittest.TestCase):
         root = Path(tmp.name).resolve()
         self.served = OLD
         self.actions = []
+        self.executed = []
         self.bad = ""
         self.verified = []
         fixture = self
@@ -34,6 +37,14 @@ class Rehearsal(unittest.TestCase):
             def do_GET(self):
                 self.send_response(200)
                 self.end_headers()
+                if fixture.bad == "slow" and fixture.served == NEW:
+                    try:
+                        for _ in range(100):
+                            self.wfile.write(b" ")
+                            time.sleep(0.05)
+                    except OSError:
+                        pass
+                    return
                 self.wfile.write(json.dumps(dict(
                     git_sha=fixture.served, git_dirty=False,
                     features=dict.fromkeys(cd.FEATURES, True))).encode())
@@ -46,7 +57,7 @@ class Rehearsal(unittest.TestCase):
             def log_message(self, *args):
                 pass
 
-        server = HTTPServer(("127.0.0.1", 0), Service)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Service)
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(server.shutdown)
@@ -63,15 +74,21 @@ class Rehearsal(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def command(self, *args):
+    def command(self, *args, env=None):
         if args[0] == cd.CONTROLLER:
             _, action, actor, sha, checksum, run_id = args
             self.actions.append(action)
             self.assertEqual((actor, run_id), ("test", "42"))
-            if action == "install" and self.bad == "hold":
+            if action in ("authorize", "install"):
+                self.assertEqual(sha, NEW)
+                self.assertEqual(checksum, hashlib.sha256(binary(NEW).encode()).hexdigest())
+            if action == "authorize" and self.bad == "hold":
+                raise PermissionError("release denied")
+            if action == "install" and self.bad == "late":
                 raise PermissionError("restart held")
             if action.startswith("restart"):
                 self.assertEqual(cd.digest(self.target), checksum)
+                self.assertEqual(self.executed, [])
                 self.assertEqual(self.target.read_text(), binary(sha))
                 self.served = sha
                 if action == "restart" and self.bad == "stale":
@@ -110,11 +127,14 @@ class Rehearsal(unittest.TestCase):
             return ""
         self.assertEqual(args[1:], ("--version",))
         self.assertIsInstance(args[0], Path)
-        return self.real_run(*args)
+        self.assertEqual(self.actions, ["authorize"])
+        self.assertEqual(env, {})
+        self.executed.append(args[0].name)
+        return self.real_run(*args, env=env)
 
     def test_media_only_build_hold(self):
         cd.main()
-        self.assertEqual(self.actions, ["install", "restart"])
+        self.assertEqual(self.actions, ["authorize", "install", "restart"])
         self.assertEqual(self.verified, ["manifest.json", cd.SERVER, "quipu", "previous"])
         self.assertEqual(self.served, NEW)
 
@@ -125,14 +145,38 @@ class Rehearsal(unittest.TestCase):
                 self.actions.clear()
                 with self.assertRaises((ValueError, OSError, subprocess.CalledProcessError)):
                     cd.main()
-                self.assertEqual(self.actions, ["install"] if self.bad == "hold" else [])
+                self.assertEqual(self.actions, ["authorize"] if self.bad == "hold" else [])
+                self.assertEqual(self.executed, [])
                 self.assertEqual(self.target.read_text(), binary(OLD))
+
+    def test_late_hold_prevents_install(self):
+        self.bad = "late"
+        with self.assertRaises(PermissionError):
+            cd.main()
+        self.assertEqual(self.actions, ["authorize", "install"])
+        self.assertEqual(self.target.read_text(), binary(OLD))
+
+    def test_response_limit(self):
+        with patch.object(cd, "MAX_RESPONSE", 8), self.assertRaisesRegex(ValueError, "too large"):
+            cd.main()
+        self.assertEqual(self.actions, ["authorize"])
+        self.assertEqual(self.target.read_text(), binary(OLD))
+
+    def test_streaming_after_restart_restores_verified_server(self):
+        self.bad = "slow"
+        start = time.monotonic()
+        with patch.object(cd, "READY_SECONDS", 0.5), self.assertRaises(cd.ProbeDeadline):
+            cd.main()
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertEqual(self.actions, ["authorize", "install", "restart", "restore", "restart-previous"])
+        self.assertEqual(self.served, OLD)
+        self.assertEqual(self.target.read_text(), binary(OLD))
 
     def test_stale_after_restart_restores_verified_server(self):
         self.bad = "stale"
         with patch.object(cd, "ready", cd.probe), self.assertRaisesRegex(ValueError, "serving"):
             cd.main()
-        self.assertEqual(self.actions, ["install", "restart", "restore", "restart-previous"])
+        self.assertEqual(self.actions, ["authorize", "install", "restart", "restore", "restart-previous"])
         self.assertEqual(self.served, OLD)
         self.assertEqual(self.target.read_text(), binary(OLD))
 

@@ -448,11 +448,18 @@ Bind these to the authenticated release request independently. Require
 successful required CI for the approved revision, authorization for both
 revisions, current hold checks and audit logging. Return zero only on success.
 
+- `authorize` must approve the exact verified candidate and rollback release
+  before either staged server runs `--version`. These checks run with an
+  empty environment. Reject unknown actions.
 - `install` authorizes atomic replacement after verifying both binaries and
   the previous live service. Confirm rollback eligibility here too.
 - `restart` rechecks permission and performs the service restart.
 - `restore` authorizes replacement with the verified previous bytes on failure.
 - `restart-previous` rechecks permission and restarts the restored service.
+
+Each readiness check has a 60-second total budget including retries and an
+8 MiB limit per response. A failed restart or readiness check triggers the
+rollback sequence with a fresh readiness budget for the previous service.
 
 A build-only hold can permit a restart. Any restart hold still applies.
 Treat failures as terminal, with no source fallback. On rollback refusal

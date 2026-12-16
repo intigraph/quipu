@@ -1,6 +1,7 @@
 """Install an approved server on Linux through the host release controller."""
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -20,6 +22,8 @@ FEATURES = ["shacl", "onnx", "owl", "reactive-reasoner", "server"]
 SERVER = "quipu-server"
 CONTROLLER = "/usr/local/libexec/quipu-release-gate"
 TARGET = Path("/usr/local/bin/quipu-server")
+READY_SECONDS = 60
+MAX_RESPONSE = 8 * 1024 * 1024
 URL = "http://localhost:3030"
 
 
@@ -28,8 +32,8 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def run(*args):
-    return subprocess.check_output(args, text=True, timeout=180)
+def run(*args, env=None):
+    return subprocess.check_output(args, text=True, timeout=180, env=env)
 
 
 def digest(path):
@@ -49,7 +53,7 @@ def attest(path, sha):
 
 def check_server(path, sha):
     path.chmod(0o755)
-    report = run(path, "--version").splitlines()
+    report = run(path, "--version", env={}).splitlines()
     require(f"git_sha: {sha}" in report and "git_dirty: false" in report,
             "server identity mismatch")
 
@@ -75,8 +79,26 @@ def fetch(stage, sha, run_id):
         path = stage / name
         require(digest(path) == data["binaries"][name], f"{name} checksum mismatch")
         attest(path, sha)
-    check_server(stage / SERVER, sha)
-    return stage / SERVER
+    return stage / SERVER, data["binaries"][SERVER]
+
+
+class ProbeDeadline(Exception):
+    """Terminal timeout, distinct from retryable socket errors."""
+
+
+@contextmanager
+def probe_budget():
+    # Linux CLI runs on the main thread. Bound headers, body and retries together.
+    def expired(*args):
+        raise ProbeDeadline("service readiness deadline exceeded")
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, READY_SECONDS)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def probe(sha):
@@ -95,7 +117,9 @@ def probe(sha):
                 req.add_header("Authorization", "Bearer " + os.environ["QUIPU_AUTH_TOKEN"])
         with client.open(req, timeout=5) as response:
             require(response.status == 200, f"{route} failed")
-            return response.read()
+            data = response.read(MAX_RESPONSE + 1)
+            require(len(data) <= MAX_RESPONSE, f"{route} response too large")
+            return data
 
     request("/health")
     version = json.loads(request("/version"))
@@ -108,41 +132,45 @@ def probe(sha):
 
 
 def ready(sha):
-    deadline = time.monotonic() + 60
-    while True:
-        try:
-            probe(sha)
-            return
-        except (OSError, ValueError, KeyError):
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(1)
+    with probe_budget():
+        while True:
+            try:
+                probe(sha)
+                return
+            except (OSError, ValueError, KeyError):
+                time.sleep(1)
 
 
 def deploy(stage, sha, run_id, previous, actor):
     require(all(re.fullmatch("[0-9a-f]{40}", rev) for rev in (sha, previous))
             and run_id > 0 and actor.strip(), "need full revisions, run ID and actor")
     require(TARGET.is_file() and not TARGET.is_symlink(), "need existing regular server")
-    candidate = fetch(stage / "download", sha, run_id)
+    candidate, checksum = fetch(stage / "download", sha, run_id)
     backup = stage / "previous"
     shutil.copyfile(TARGET, backup)
     attest(backup, previous)
-    check_server(backup, previous)
-    probe(previous)
+    previous_checksum = digest(backup)
 
-    def gate(action, revision, path):
+    def gate(action, revision, path, expected):
         # The controller owns policy and the actual service restart.
-        run(CONTROLLER, action, actor, revision, digest(path), str(run_id))
+        require(digest(path) == expected, "verified binary changed")
+        run(CONTROLLER, action, actor, revision, expected, str(run_id))
+        require(digest(path) == expected, "authorized binary changed")
 
-    gate("install", sha, candidate)
+    gate("authorize", sha, candidate, checksum)
+    check_server(candidate, sha)
+    check_server(backup, previous)
+    with probe_budget():
+        probe(previous)
+    gate("install", sha, candidate, checksum)
     os.replace(candidate, TARGET)
     try:
-        gate("restart", sha, TARGET)
+        gate("restart", sha, TARGET, checksum)
         ready(sha)
     except BaseException:
-        gate("restore", previous, backup)
+        gate("restore", previous, backup, previous_checksum)
         os.replace(backup, TARGET)
-        gate("restart-previous", previous, TARGET)
+        gate("restart-previous", previous, TARGET, previous_checksum)
         ready(previous)
         print("rollback verified", flush=True)
         raise
