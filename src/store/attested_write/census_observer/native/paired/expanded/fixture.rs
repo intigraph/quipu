@@ -23,6 +23,14 @@ fn projected_bytes(root: &Path, seed: &Path) -> u64 {
     used.saturating_add(seed.metadata().unwrap().len())
 }
 
+fn copy_arm(root: &Path, seed: &Path, destination: &Path, limit: u64) {
+    assert!(
+        projected_bytes(root, seed) < limit,
+        "fixture copy would exhaust disk budget"
+    );
+    std::fs::copy(seed, destination).unwrap();
+}
+
 impl Material {
     pub(super) fn new(root: &Path) -> Self {
         let dir = tempfile::tempdir_in(root).unwrap().keep();
@@ -53,11 +61,12 @@ impl Material {
         drop(seed);
         let wal = self.path.with_extension("db-wal");
         assert!(!wal.try_exists().unwrap() || wal.metadata().unwrap().len() == 0);
-        assert!(
-            projected_bytes(self.dir.parent().unwrap(), &self.path) < 2 * 1024 * 1024 * 1024,
-            "fixture copy would exhaust disk budget"
+        copy_arm(
+            self.dir.parent().unwrap(),
+            &self.path,
+            &paths[0],
+            2 * 1024 * 1024 * 1024,
         );
-        std::fs::copy(&self.path, &paths[0]).unwrap();
         let stores = paths.each_ref().map(|path| {
             let mut store = Store::open(path.to_str().unwrap()).unwrap();
             store.set_base_ns(crate::namespace::DEFAULT_BASE_NS);
@@ -141,5 +150,9 @@ fn copy_budget_includes_other_run_artifacts() {
     std::fs::write(&seed, b"seed").unwrap();
     assert_eq!(projected_bytes(root.path(), &seed), 8);
     std::fs::write(root.path().join("expanded.jsonl"), b"{}").unwrap();
-    assert_eq!(projected_bytes(root.path(), &seed), 10);
+    let off = case.path().join("off.db");
+    assert!(std::panic::catch_unwind(|| copy_arm(root.path(), &seed, &off, 10)).is_err());
+    assert!(!off.exists());
+    copy_arm(root.path(), &seed, &off, 11);
+    assert_eq!(scratch_bytes(root.path()), 10);
 }

@@ -21,6 +21,7 @@ pub(in crate::store::attested_write) struct Prepared {
     holder: Option<Arc<Vec<Datum>>>,
     nonce: String,
     content_hash: String,
+    graph: String,
 }
 
 impl Prepared {
@@ -36,20 +37,28 @@ impl Prepared {
             holder,
             nonce: String::with_capacity(if armed { 64 } else { 0 }),
             content_hash: String::with_capacity(if armed { "sha256:".len() + 64 } else { 0 }),
+            // Cover short graph IRIs without retaining the full metadata limit per row.
+            graph: String::with_capacity(if armed { 64 } else { 0 }),
         }
     }
 
     #[cfg(test)]
-    pub(super) fn identity_buffers(&self) -> (*const u8, *const u8) {
-        (self.nonce.as_ptr(), self.content_hash.as_ptr())
+    pub(super) fn identity_buffers(&self) -> (*const u8, *const u8, *const u8) {
+        (
+            self.nonce.as_ptr(),
+            self.content_hash.as_ptr(),
+            self.graph.as_ptr(),
+        )
     }
 
-    pub(super) fn identity(&mut self, receipt: &super::Receipt) -> (String, String) {
+    pub(super) fn identity(&mut self, receipt: &super::Receipt) -> (String, String, String) {
         self.nonce.push_str(&receipt.challenge.nonce);
         self.content_hash.push_str(&receipt.content_hash);
+        self.graph.push_str(&receipt.challenge.proposal.graph);
         (
             std::mem::take(&mut self.nonce),
             std::mem::take(&mut self.content_hash),
+            std::mem::take(&mut self.graph),
         )
     }
 
@@ -78,6 +87,7 @@ mod tests {
     fn unavailable_or_aliased_holder_returns_the_same_owned_input() {
         let mut empty = Prepared::new();
         assert!(empty.holder.is_none());
+        assert_eq!(empty.graph.capacity(), 0);
         assert_eq!(empty.nonce.capacity() + empty.content_hash.capacity(), 0);
         let datums = vec![Datum {
             entity: 1,

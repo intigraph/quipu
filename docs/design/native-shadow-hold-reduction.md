@@ -189,11 +189,11 @@ scope prepared before the reservation. After the audience equality check,
 each accepted capture retains that scope by Arc reference. This removes two
 more String clones per handoff, leaving nonce, content hash and graph.
 For armed calls the prepared holder now reserves the 64-byte nonce and
-71-byte prefixed hash buffers before the savepoint. Capture fills them only
-after admission and the existing budget checks. This moves two allocations
-outside the reservation and the isolated allocation window. It still copies
-the bytes and allocates the graph inside the reservation. Unarmed calls
-reserve no buffers. The digest still serializes the same lineage values in the same order.
+71-byte prefixed hash buffers plus 64 bytes for the graph IRI before the savepoint. Capture fills them only
+after admission and the existing budget checks. For the fixture this moves three allocations
+outside the reservation and the isolated allocation window. Capture still
+copies the bytes. Longer graph IRIs can grow the buffer inside the reservation
+under the unchanged 4 KiB metadata limit. Unarmed calls reserve no buffers. The digest still serializes the same lineage values in the same order.
 No timing is attributed to this change. This fixture's
 principal is absent, so it provides no evidence of principal-copy savings.
 

@@ -211,12 +211,12 @@ pub(in crate::store::attested_write) fn capture(
     } else {
         incoming
     };
-    let (nonce, content_hash) = prepared.identity(receipt);
+    let (nonce, content_hash, graph) = prepared.identity(receipt);
     let pending = Pending(Capture {
         scope: Arc::clone(scope),
         nonce,
         content_hash,
-        graph: receipt.challenge.proposal.graph.clone(),
+        graph,
         principal,
         incoming,
         completion: Completion::Unknown,
