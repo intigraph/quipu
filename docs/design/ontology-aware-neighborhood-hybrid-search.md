@@ -366,19 +366,43 @@ percentage points on the paired difference. Require warm p95 within budget and f
 calls at target concurrency. Set the concurrency target from platform traces before the run. Report cost and tail
 latency even on failure.
 
+### Keep legacy search measurable
+
+Neighborhood requests share `/search` with legacy traffic, so the endpoint histogram alone cannot attribute a
+regression. Legacy `/search` latency is currently above its 1 s p95 target at very low load. The six
+`quipu_search_phase_seconds` labels identify its dominant cost. Keep that evidence usable while the switch is off,
+during shadowing and after canary:
+
+- **Leave legacy series unchanged.** With the switch off, a neighborhood field is rejected during parsing, before any
+  phase runs. Legacy requests keep their six phase labels, their `quipu_search_request_duration_seconds{shards}`
+  observation and the same `quipu_http_request_duration_seconds{endpoint="/search"}` series. Do not add phase values
+  or labels to existing series for neighborhood work.
+- **Export neighborhood work separately.** Record admitted neighborhood requests in their own histograms with a
+  fixed phase vocabulary for scope resolution, seed discovery, walk, scoped ranking, evidence admission and
+  serialization, plus a fixed scope label of `strict` or `expanded`. Exclude these requests from the legacy phase
+  and shard histograms. Give the neighborhood request histogram the endpoint histogram's bucket boundaries. Legacy
+  buckets are then the endpoint buckets minus the neighborhood buckets. Use no query, graph, seed or caller
+  identifiers as labels.
+- **Measure legacy first.** Record the dominant legacy phase from a one-hour window before proposing a legacy
+  fix or starting a neighborhood comparison. Use an authorized offline fixture for profiling. Run shadow comparisons
+  on a replica, never in the serving process, so they add no load to the legacy measurement.
+- **Gate on legacy as well as v1.** Before canary and for 24 hours after it, require legacy `/search` p95 below 1 s
+  at load comparable to the baseline. The search latency alert must stay quiet with its threshold unchanged. A
+  legacy regression blocks or rolls back the canary even when every neighborhood criterion passes.
+
 ## Delivery and rollback
 
 1. Add the guarded parser and snapshot planner at [search dispatch](../../src/mcp/tools/search.rs). Register REST
    and MCP fields, bypass parallel fan-out and fresh-store fallback. Test rejected controls, disabled builds and
-   unchanged legacy responses.
+   unchanged legacy responses and metric series.
 2. Extend the walker and scoped ranker behind the switch. Add regression tests for two seeds converging, an excluded
    global winner, a locally first hit below the global pool, multiple vectors per entity, expired labels and
    changing axioms.
 3. Carry evidence through fusion and admission. Check REST/MCP parity, replay after retraction, inaccessible sources
    and timeout behavior. Document the final schemas in the book before exposing the switch.
-4. Run offline comparisons, then shadow representative traffic without feeding shadow rows to agents. Canary on
-   opted-in workflows after the criteria pass. Disable the switch on leakage, unsupported citations or latency
-   regressions. Callers remove the new fields to return to legacy search. No fact migration.
+4. Run offline comparisons, then shadow representative traffic on a replica without feeding shadow rows to agents.
+   Canary on opted-in workflows after the criteria and the legacy latency gate pass. Disable the switch on leakage,
+   unsupported citations or latency regressions in either neighborhood or legacy search. Callers remove the new fields to return to legacy search. No fact migration.
 
 ## Implementation precedents
 
