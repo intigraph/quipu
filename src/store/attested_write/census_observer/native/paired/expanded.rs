@@ -3,6 +3,7 @@ use super::*;
 use crate::store::attested_write::Challenge;
 use std::path::{Path, PathBuf};
 
+mod fixture;
 mod writer;
 
 pub(super) fn emit(out: &mut std::fs::File, row: &serde_json::Value) {
@@ -22,7 +23,7 @@ pub(super) fn io() -> serde_json::Value {
 }
 
 pub(super) struct Material {
-    _dir: tempfile::TempDir,
+    dir: PathBuf,
     path: PathBuf,
     auth: Authenticator,
     captures: Vec<Capture>,
@@ -98,34 +99,42 @@ fn expanded_qualification_run() {
     );
     // Missing receipts come first so a final negative variance verdict does
     // not discard them. No production or remote source is opened.
-    let captured = writer::measure(&mut out, &root, "max-captured-writer", 0, false);
-    drop(writer::measure(
-        &mut out,
-        &root,
-        "max-admitted-writer",
-        0,
-        false,
-    ));
-    drop(writer::measure(
-        &mut out,
-        &root,
-        "sqlite-contention",
-        0,
-        false,
-    ));
-    writer::index_cost(&mut out, &root, &captured);
+    let mut captured = Material::new(&root);
+    writer::run(&mut out, &mut captured, "max-captured-writer", 0);
+    captured.release_off(&out, 1064);
+    allocation(&mut out, &captured, &root);
+    let sink = tempfile::tempdir_in(&captured.dir).unwrap().keep();
     super::super::durable::qualification::measure(
         &mut out,
         &captured.path,
         &captured.captures,
         &source,
-        &root,
+        &sink,
     );
-    allocation(&mut out, &captured, &root);
+    out.sync_all().unwrap();
+    std::fs::remove_dir_all(sink).unwrap();
+    captured.captures.clear();
+    let pass = writer::run(&mut out, &mut captured, "index-write", 0);
+    emit(
+        &mut out,
+        &json!({"kind":"index_cost_disposition","numerical_pass":pass}),
+    );
+    captured.release(&out);
+    for mode in ["max-admitted-writer", "sqlite-contention"] {
+        let mut fixture = Material::new(&root);
+        writer::run(&mut out, &mut fixture, mode, 0);
+        fixture.release(&out);
+    }
     let mut verdicts = Vec::new();
     for repetition in 0..3 {
-        let (_, verdict) = writer::variance(&mut out, &root, repetition);
-        verdicts.push(verdict);
+        let mut fixture = Material::new(&root);
+        verdicts.push(writer::run(
+            &mut out,
+            &mut fixture,
+            "success-variance",
+            repetition,
+        ));
+        fixture.release(&out);
     }
     emit(
         &mut out,

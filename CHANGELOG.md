@@ -7,6 +7,80 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.25] - 2026-12-16
+
+### Documentation
+
+- *(metrics)* Explain episode phase coverage and latency checks (#1657)([ca745a4](https://github.com/scbrown/quipu/commit/ca745a4c83481faf0825f737b65b8e8696d7f5d1))
+
+### Fixed
+
+- *(test)* Convert SQLite receipt counts with a checked integer conversion (#1653)([c5aa905](https://github.com/scbrown/quipu/commit/c5aa905caa7116ed6196da4d410d6d526ffd0c4b))
+
+
+
+### Reverted
+
+- Perf(episode): prepare HTTP shape checks independently of resolution (#1651) (#1655)([91d9c3d](https://github.com/scbrown/quipu/commit/91d9c3dfd9307d652b791b9483bc0387b33c94bc))
+
+### Testing
+
+- *(mini)* Verify persisted provenance and item facts by graph and transaction (#1649)([48a816e](https://github.com/scbrown/quipu/commit/48a816ed376c2fe0d66bad437f929ffe1c15b157))
+
+### Perf
+
+- *(episode)* Prepare HTTP shape checks independently of resolution (#1651)([a8631ee](https://github.com/scbrown/quipu/commit/a8631eea5d539bcab02a6928bf643815a0b21924))
+
+## [0.19.24] - 2026-12-13
+
+### Added
+
+- *(pilot)* Check enroll and retire principals against the scoped registry (#1627)([6e80ff1](https://github.com/scbrown/quipu/commit/6e80ff1cf8dbca61bcc0be7c86e59183803bc1c8))
+- *(mini)* Atomic multi-graph writes for standalone (UNBOUND) minis (#1613)([2e3d357](https://github.com/scbrown/quipu/commit/2e3d357ecf310cf1fcc6dd8e39441891f465e5b4))
+- *(search-outcome)* Observed query_result entry point for embedded callers (#1614)([7fa6c64](https://github.com/scbrown/quipu/commit/7fa6c64f74343054d33754e1fbf7a02e15ce331d))
+- *(search)* Measure /search duration by planned shard count (#1635)([11cc439](https://github.com/scbrown/quipu/commit/11cc439de780d1ca857cd2984970d2eef037403f))
+- *(feedback)* Land grouped Desire Path desires as per-host snapshots (#1642)([572b54e](https://github.com/scbrown/quipu/commit/572b54e764d556f1bb2f2c94311061ab509155de))
+- *(server)* Log request lengths and response body sizes by request ID (#1639)([b703427](https://github.com/scbrown/quipu/commit/b7034273aa1554b502e1ac07271e4589784c71f9))
+
+
+
+### Documentation
+
+- *(shacl)* Plan SHACL 1.2 support from the measured baseline (#1628) (#1637)([f34624b](https://github.com/scbrown/quipu/commit/f34624b13584d6b14d8ab3afb6c6626558ed0acb))
+
+### Fixed
+
+- *(set-admit)* Complete a pre-migration legacy fence before admission digests (#1615)([b39a259](https://github.com/scbrown/quipu/commit/b39a259597bc190eb49b445c7faa3bd70095791f))
+- *(shacl)* Preserve prefix scope when routing shape policies (#1623)([ca7366b](https://github.com/scbrown/quipu/commit/ca7366b2a7ab5ffe0206e50288aa712538637303))
+- *(client_changeset)* Isolate Unix mini access from portable admission (#1617)([1a99df5](https://github.com/scbrown/quipu/commit/1a99df5036e28c6fc3211307cd3b2fd6fd032bc7))
+- *(sparql)* Stabilize path budget build surfaces (#1599)([686f98c](https://github.com/scbrown/quipu/commit/686f98c36267ebe19897aa02eb8125d6b9f9511c))
+- *(shacl12)* Compare blank-node reports with their fixture graphs (#1633)([d85d045](https://github.com/scbrown/quipu/commit/d85d0452a0ba07c5d410b098b2ce43456ef5935a))
+- *(search)* Match compound type words and give entity labels more weight (#1634)([05df304](https://github.com/scbrown/quipu/commit/05df30436f995357646beddd9b2ec2fb1b6ddae5))
+
+### Miscellaneous
+
+- Merge current main (#1606)([eb2a1b3](https://github.com/scbrown/quipu/commit/eb2a1b3eb3d05645a03b96dc32b5af88980811d9))
+
+### Reverted
+
+- *(server)* Restore HTTP 408 for heavy-read admission timeouts (#1637) (#1640)([2e91bda](https://github.com/scbrown/quipu/commit/2e91bda4fca906c8dbda5a32f0d96eb09190c9a3))
+
+### Testing
+
+- *(shacl)* Compare focus-context outcomes without blank-node labels (#1622)([9862f2c](https://github.com/scbrown/quipu/commit/9862f2c7dc95974ef28c8452b797cff6e7f99fe2))
+- *(history)* Verify each page uses the transaction index and respects graph scope (#1620)([c4205e6](https://github.com/scbrown/quipu/commit/c4205e69e2c065d6a2a0e60a9f31ce7155f5a661))
+- *(sparql)* Prove search parity and bound text relations (#1598)([da83cd8](https://github.com/scbrown/quipu/commit/da83cd897aa10b37858b7b746622314e7bb94d98))
+- *(resolution)* Drop the racy process-wide counter assertion from the outer-transaction test (#1630)([790ab22](https://github.com/scbrown/quipu/commit/790ab22b4bc2429c76861981a4c53b876b559180))
+
+### Perf
+
+- *(search)* Read scoped vector owners from the current index (#1624)([5ff3669](https://github.com/scbrown/quipu/commit/5ff3669a2da1e68b697bcb33e5a3d8bf58a3f4db))
+- *(shacl)* Reuse immutable policy splits and write plans (#1604)([156559b](https://github.com/scbrown/quipu/commit/156559b47c0d78f2f87783e7782ddc7773a5c9c1))
+
+### Style
+
+- *(search)* Format the admission replay tests (#1625)([07fa152](https://github.com/scbrown/quipu/commit/07fa15242d27cc09f33551bb0638db6c816007d0))
+
 ## [0.19.23] - 2026-12-12
 
 

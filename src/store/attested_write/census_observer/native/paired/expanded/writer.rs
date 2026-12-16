@@ -49,35 +49,18 @@ fn proposed(template: &Challenge, mode: &str, n: usize) -> crate::store::atteste
     p
 }
 
-struct Run {
-    material: Material,
-    pass: bool,
-}
-
-fn run(
+pub(super) fn run(
     out: &mut std::fs::File,
-    root: &Path,
+    material: &mut Material,
     mode: &str,
     rep: usize,
-    interleaved: bool,
-    auth: &Authenticator,
-    base: Option<&Path>,
-) -> Run {
+) -> bool {
     FIXED.with(|s| s.set(true));
-    let dir = tempfile::tempdir_in(root).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let mut seed = if let Some(base) = base {
-        let source = Store::open(base.to_str().unwrap()).unwrap();
-        let path = dir.path().join("seed.db");
-        source
-            .conn
-            .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
-            .unwrap();
-        let mut store = Store::open(path.to_str().unwrap()).unwrap();
+    let auth = &material.auth;
+    let index = mode == "index-write";
+    let interleaved = mode == "success-variance";
+    let mut seed = if index {
+        let mut store = Store::open(material.path.to_str().unwrap()).unwrap();
         store.set_base_ns(crate::namespace::DEFAULT_BASE_NS);
         store
     } else {
@@ -95,24 +78,12 @@ fn run(
             let signed = sign(
                 auth,
                 &challenge,
-                if base.is_some() { 2_000_000 } else { 1_000_000 } + u32::try_from(n).unwrap(),
+                if index { 2_000_000 } else { 1_000_000 } + u32::try_from(n).unwrap(),
             );
             (challenge, signed)
         })
         .collect();
-    let paths = [dir.path().join("off.db"), dir.path().join("on.db")];
-    let mut stores: Vec<Store> = paths
-        .iter()
-        .map(|path| {
-            seed.conn
-                .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
-                .unwrap();
-            let mut store = Store::open(path.to_str().unwrap()).unwrap();
-            store.set_base_ns(crate::namespace::DEFAULT_BASE_NS);
-            store
-        })
-        .collect();
-    drop(seed);
+    let (paths, mut stores) = material.pair(seed, if index { 1064 } else { 0 });
     if mode == "index-write" {
         for (on, store) in stores.iter_mut().enumerate() {
             store
@@ -155,7 +126,7 @@ fn run(
         out,
         &json!({"kind":"order_seed","case":mode,"repetition":rep,"seed":rng}),
     );
-    let mut captures = Vec::new();
+
     let mut parity: [Vec<_>; 2] = std::array::from_fn(|_| Vec::new());
     let mut timings: [Vec<(u128, u128)>; 2] = std::array::from_fn(|_| Vec::new());
     let mut busies = [0u64; 2];
@@ -236,9 +207,9 @@ fn run(
                 let busy = BUSY.with(Cell::get);
                 if !warm {
                     timings[arm].push((hold, wall));
-                    parity[arm].push((sql.clone(), returned.clone()));
                     busies[arm] += u64::from(busy > 0);
                 }
+                parity[arm].push((sql.clone(), returned.clone()));
                 let mut payload = 0;
                 if observer_on && mode != "max-admitted-writer" {
                     let Read::Capture(capture) = observers[arm].try_take_native() else {
@@ -257,7 +228,7 @@ fn run(
                         })
                         .sum::<usize>();
                     if mode == "max-captured-writer" {
-                        captures.push(*capture);
+                        material.captures.push(*capture);
                     }
                 }
                 while matches!(
@@ -308,54 +279,7 @@ fn run(
         "off_p99_ns":p99[0],"on_p99_ns":p99[1],"wall_ns":wall,"numerical_pass":pass,
         "confirmed_busy_samples":busies,"drops_including_warmup":observers[1].health().dropped}),
     );
-    let path = dir.path().join("completed.db");
-    stores[1]
-        .conn
-        .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
-        .unwrap();
-    Run {
-        material: Material {
-            _dir: dir,
-            path,
-            auth: Authenticator::es256(),
-            captures,
-        },
-        pass,
-    }
-}
-
-pub(super) fn measure(
-    out: &mut std::fs::File,
-    root: &Path,
-    mode: &str,
-    rep: usize,
-    interleaved: bool,
-) -> Material {
-    let auth = Authenticator::es256();
-    let mut result = run(out, root, mode, rep, interleaved, &auth, None);
-    result.material.auth = auth;
-    result.material
-}
-pub(super) fn variance(out: &mut std::fs::File, root: &Path, rep: usize) -> (Material, bool) {
-    let auth = Authenticator::es256();
-    let mut result = run(out, root, "success-variance", rep, true, &auth, None);
-    result.material.auth = auth;
-    (result.material, result.pass)
-}
-pub(super) fn index_cost(out: &mut std::fs::File, root: &Path, material: &Material) {
-    let result = run(
-        out,
-        root,
-        "index-write",
-        0,
-        false,
-        &material.auth,
-        Some(&material.path),
-    );
-    emit(
-        out,
-        &json!({"kind":"index_cost_disposition","numerical_pass":result.pass}),
-    );
+    pass
 }
 
 #[test]
