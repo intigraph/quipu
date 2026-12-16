@@ -154,6 +154,12 @@ fn scanned_budget_includes_rejected_edges_and_detects_unread_outer_alias() {
     assert_eq!(exact.scanned, 50000);
     assert_eq!(exact.status(), "ok");
     root.assert_fact(60001, SameAs, 60000);
+    let outer = walk(&root, &req);
+    assert_eq!(outer.reasons, [EdgeLimit].into());
+    assert_eq!(outer.first_incomplete, Some(1));
+    assert_eq!(outer.eligible, [60000].into());
+
+    // Even with an unread edge on the first seed, the second got a turn.
     root.assert_fact(0, Object(9), 50001);
     let over = walk(&root, &req);
     assert_eq!(over.scanned, 50000);
@@ -161,4 +167,19 @@ fn scanned_budget_includes_rejected_edges_and_detects_unread_outer_alias() {
     assert_eq!(over.status(), "partial");
     assert_eq!(over.reasons, [EdgeLimit].into());
     assert_eq!(over.first_incomplete, Some(1));
+}
+
+#[test]
+fn later_hub_skip_preserves_the_first_incomplete_hop() {
+    let mut root = Root::default();
+    for id in 1..=5000 {
+        root.assert_fact(0, Object(1), id);
+    }
+    for id in 2..=151 {
+        root.assert_fact(1, Object(1), id);
+    }
+    let result = walk(&root, &request());
+    assert_eq!(result.reasons, [NodeLimit, Hub].into());
+    assert_eq!(result.first_incomplete, Some(1));
+    assert_eq!(result.hubs, 1);
 }
