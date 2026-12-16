@@ -91,6 +91,15 @@ async fn comment_append_admits_comment_and_label_and_refuses_everything_else() {
     store
         .writer_grant_apply(&append_grant(&store, ITEMS, 1, false))
         .unwrap();
+    // Retire a broader grant and verify its old revision cannot return.
+    let mut broad = super::grant(&store, "alice", ITEMS);
+    broad.operations = BTreeSet::from([WriteOperation::Knot]);
+    store.writer_grant_apply(&broad).unwrap();
+    let mut withdrawn = broad.clone();
+    withdrawn.revision += 1;
+    withdrawn.revoked = true;
+    store.writer_grant_apply(&withdrawn).unwrap();
+    assert!(store.writer_grant_apply(&broad).is_err());
     let shared = Arc::new(crate::StoreHandle::writer_only(store));
     let policy = BearerPolicy::new(Some("fixture-operator".into()), None, None, 0)
         .unwrap()
@@ -214,6 +223,20 @@ async fn comment_append_admits_comment_and_label_and_refuses_everything_else() {
             assert_eq!(status, 403, "{update}: {out}");
             assert_eq!(shared.lock().latest_tx_id().unwrap(), before);
         }
+        let before = shared.lock().latest_tx_id().unwrap();
+        // Withdrawal by a higher revoked revision refuses the next append.
+        let revoke = append_grant(&shared.lock(), ITEMS, 2, true);
+        shared.lock().writer_grant_apply(&revoke).unwrap();
+        let body = knot(ITEMS, format!("<{ITEM}a1> <{COMMENT}> \"again\" ."));
+        let (status, out) = request(&address, "alice", "/knot", &body, mime);
+        assert_eq!(status, 403, "{out}");
+        assert_eq!(shared.lock().latest_tx_id().unwrap(), before);
+        let stale = append_grant(&shared.lock(), ITEMS, 1, false);
+        assert!(shared.lock().writer_grant_apply(&stale).is_err());
+        let renewed = append_grant(&shared.lock(), ITEMS, 3, false);
+        shared.lock().writer_grant_apply(&renewed).unwrap();
+        let (status, out) = request(&address, "alice", "/knot", &body, mime);
+        assert_eq!(status, 200, "{out}");
         #[cfg(feature = "owl")]
         {
             let mut store = shared.lock();
@@ -226,21 +249,15 @@ async fn comment_append_admits_comment_and_label_and_refuses_everything_else() {
                 <urn:extra> a owl:Class .
             "#), "2026-01-01T00:00:00Z").unwrap();
             store.invalidate_owl_cache();
+            let before = store.latest_tx_id().unwrap();
             drop(store);
             for predicate in [LABEL, COMMENT] {
                 let body = knot(ITEMS, format!(r#"<{ITEM}a1> <{predicate}> "new" ."#));
                 let (status, out) = request(&address, "alice", "/knot", &body, mime);
                 assert_eq!(status, 403, "{predicate}: {out}");
+                assert_eq!(shared.lock().latest_tx_id().unwrap(), before);
             }
         }
-        let before = shared.lock().latest_tx_id().unwrap();
-        // Withdrawal by a higher revoked revision refuses the next append.
-        let revoke = append_grant(&shared.lock(), ITEMS, 2, true);
-        shared.lock().writer_grant_apply(&revoke).unwrap();
-        let body = knot(ITEMS, format!("<{ITEM}a1> <{COMMENT}> \"again\" ."));
-        let (status, out) = request(&address, "alice", "/knot", &body, mime);
-        assert_eq!(status, 403, "{out}");
-        assert_eq!(shared.lock().latest_tx_id().unwrap(), before);
     })
     .await
     .unwrap();
