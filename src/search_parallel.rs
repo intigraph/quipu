@@ -93,6 +93,8 @@ pub(crate) fn run(
                 .iter()
                 .any(|s| key == &(s.path.clone(), s.graph.clone()))
     });
+    // Only sibling readers of the same file can reuse a broad ranking.
+    let mut rankings = BTreeMap::<String, Arc<crate::vector::RequestRanking>>::new();
     for (index, shard) in shards.iter().enumerate() {
         if deadline.passed() {
             coverage.push(status(shard, "timeout", None));
@@ -110,6 +112,7 @@ pub(crate) fn run(
             continue;
         }
         let reader = reader.clone();
+        let ranking = rankings.entry(shard.path.clone()).or_default().clone();
         let shard = shard.clone();
         let mut request = request.clone();
         let object = request.as_object_mut().expect("validated object");
@@ -139,6 +142,7 @@ pub(crate) fn run(
                         *guard = Some(Store::open_read_only(&shard.path)?);
                     }
                     let reader = guard.as_mut().unwrap();
+                    reader.request_ranking = Arc::downgrade(&ranking);
                     reader.search_config = config;
                     reader.search_config.parallel = false;
                     reader.base_ns = base;

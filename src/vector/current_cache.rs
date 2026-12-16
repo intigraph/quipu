@@ -307,7 +307,7 @@ impl Drop for ReadTransaction<'_> {
 
 impl Store {
     /// Older read-only stores without the epoch schema must scan SQLite.
-    fn vector_cache_epoch(&self) -> Result<Option<Version>> {
+    pub(super) fn vector_cache_epoch(&self) -> Result<Option<Version>> {
         let installed: bool = self.conn.query_row(
             "SELECT count(*) = 4 FROM sqlite_master WHERE \
              (type = 'table' AND name = 'vector_cache_state') OR \

@@ -20,10 +20,12 @@ mod history;
 mod members;
 mod probe_sql;
 mod refresh_cursor;
+mod request_ranking;
 mod retention;
 mod schema;
 mod scoped;
 mod scoring;
+pub(crate) use request_ranking::RequestRanking;
 
 pub(crate) use schema::VECTORS_SQL;
 
@@ -314,46 +316,46 @@ impl Store {
             "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL"
         };
 
-        let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
-        let cached = match valid_at {
-            None => self.cached_current_scores(query_embedding)?,
-            Some(_) => None,
+        let rank = || {
+            let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
+            let cached = match valid_at {
+                None => self.cached_current_scores(query_embedding)?,
+                Some(_) => None,
+            };
+            let mut scored = match cached {
+                Some(scored) => scored,
+                None => self.score_vector_rows(sql, query_embedding, valid_at)?,
+            };
+            drop(scan_trace);
+            let _sort = crate::search_trace::phase(crate::search_trace::Phase::Sort);
+            if compact {
+                compact::rank(&mut scored);
+            } else {
+                scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            }
+            Ok(scored)
         };
-        let mut scored = match cached {
-            Some(scored) => scored,
-            None => self.score_vector_rows(sql, query_embedding, valid_at)?,
+        let ranked = match self.request_ranking.upgrade() {
+            Some(shared) if valid_at.is_none() && !compact => {
+                shared.rank(self, query_embedding, rank)?
+            }
+            _ => std::sync::Arc::new(rank()?),
         };
-
-        drop(scan_trace);
         let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
-        // Sort by score descending, take top N.
-        if compact {
-            compact::rank(&mut scored);
-        } else {
-            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        // Each graph walks the full ranking until its own limit is satisfied.
+        let mut scored = Vec::with_capacity(limit.min(ranked.len()));
+        let mut keep = keep;
+        for &(entity_id, score) in ranked.iter() {
+            if scored.len() >= limit {
+                break;
+            }
+            if let Some(predicate) = keep.as_mut()
+                && !predicate(entity_id)?
+            {
+                continue;
+            }
+            scored.push((entity_id, score));
         }
-        // With a `keep` predicate, walk the WHOLE ranked list and keep the first
-        // `limit` entities it admits. Filtering after a truncation starves a
-        // small scope: a graph of a few thousand entities
-        // never survives a top-N cut taken over the whole store.
-        let scored = match keep {
-            None => {
-                scored.truncate(limit);
-                scored
-            }
-            Some(keep) => {
-                let mut kept = Vec::with_capacity(limit);
-                for (entity_id, score) in scored {
-                    if kept.len() >= limit {
-                        break;
-                    }
-                    if keep(entity_id)? {
-                        kept.push((entity_id, score));
-                    }
-                }
-                kept
-            }
-        };
         drop(sort_trace);
         let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
         self.fetch_vector_matches(scored, valid_at)

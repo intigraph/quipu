@@ -303,3 +303,41 @@ fn member_scan_timing() {
         );
     }
 }
+
+#[test]
+fn broad_siblings_score_once_and_walk_independent_rankings() {
+    let (mut store, all) = store(100);
+    let shared = std::sync::Arc::new(super::super::RequestRanking::default());
+    store.request_ranking = std::sync::Arc::downgrade(&shared);
+    let query = vector(2);
+    let search = |query: &[f32], even: bool| {
+        store
+            .vector_search_where(query, 13, None, &mut |id| Ok((id % 2 == 0) == even))
+            .unwrap()
+    };
+    let expected = search(&query, false);
+    let tx = store.conn.unchecked_transaction().unwrap();
+    let (first, cost) = scored(|| search(&query, true));
+    assert_eq!(cost, 100);
+    assert!(first.iter().all(|m| m.entity_id % 2 == 0));
+    let (second, cost) = scored(|| search(&query, false));
+    assert_eq!(ids(&second), ids(&expected));
+    assert_eq!(cost, 0, "sibling repeated the full vector scan");
+    assert_eq!(scored(|| search(&vector(1), false)).1, 100);
+
+    // Closing a current row does not bump the mutation epoch.
+    tx.execute(
+        "UPDATE vectors SET valid_to='2026-02-01' WHERE entity_id=?1",
+        [all[0]],
+    )
+    .unwrap();
+    assert_eq!(scored(|| search(&query, false)).1, 99);
+    tx.rollback().unwrap();
+    let tx = store.conn.unchecked_transaction().unwrap();
+    tx.execute(
+        "UPDATE vectors SET embedding=zeroblob(32) WHERE entity_id=?1",
+        [all[0]],
+    )
+    .unwrap();
+    assert_eq!(scored(|| search(&query, false)).1, 100);
+}
