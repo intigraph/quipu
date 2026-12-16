@@ -43,7 +43,12 @@ fn committed() -> (Store, Capture) {
     store
         .attest_commit(&challenge.nonce, &sign(&auth, &challenge, 1).as_assertion())
         .unwrap();
-    (store, take(&observer))
+    let capture = take(&observer);
+    assert!(Arc::ptr_eq(
+        &capture.scope,
+        observer.native.scope.as_ref().unwrap()
+    ));
+    (store, capture)
 }
 
 #[test]
@@ -278,9 +283,9 @@ fn capture_bytes(capture: &Capture) -> Vec<u8> {
         })
         .collect();
     serde_json::to_vec(&(
-        &capture.store,
-        &capture.epoch,
-        capture.generation,
+        &capture.scope.store,
+        &capture.scope.epoch,
+        capture.scope.generation,
         &capture.nonce,
         &capture.content_hash,
         &capture.graph,

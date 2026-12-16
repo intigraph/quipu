@@ -438,10 +438,18 @@ An entry containing only `graph` and `mini_directory` selects **merge-held
 standalone proposal mode**. `register` and `materialize` create a fresh store
 identity and epoch with an empty base; no home store is needed. The descriptor
 and status report `base: "UNBOUND"` and state `unbound`. No home cut, catalog
-pin, shape revision, home path or policy is fabricated. The writable graph
-argument must match `graph`; references require a bound home and refuse here.
-Local writes use the ordinary store pipeline and are restricted to the declared
-graph. Listing inspects local proposal identities in the private directory;
+pin, shape revision, home path or policy is fabricated. The writable members
+are the graph and its derived provenance companion: exactly `--writable graph`,
+or `--writable graph --writable <companion>` in that order. The companion is
+derived from `graph` with the function Seeds uses for its provenance graph
+(`graph` + `-seeds-provenance` when it already has a fragment, otherwise
+`graph` + `#seeds-provenance`); it is never free text. Anything else (a third
+graph, a reordered pair, a lookalike companion) refuses with exit 64
+`invalid-unbound-members` and `writes: "NONE"`. One project write and its
+provenance therefore stay one logical graph, so a merge-held mini still cannot
+scatter writes. References require a bound home and refuse here.
+Local writes use the ordinary store pipeline and are restricted to the
+registered members. Listing inspects local proposal identities in the private directory;
 status reads the selected file without writes. `retire --reason abandoned`
 installs the native persistent writer fence and retains the readable file.
 

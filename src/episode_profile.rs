@@ -1,4 +1,4 @@
-//! Exclusive phase timing, enabled only inside an episode's writer window.
+//! Exclusive HTTP episode timing with thread-local nested writer phases.
 use std::{cell::RefCell, marker::PhantomData, rc::Rc, time::Instant};
 
 /// Fixed labels: payload values can never introduce a phase series.
@@ -11,7 +11,7 @@ pub enum Phase {
     Resolution,
     /// Label matching, excusals and strict adjudication.
     NearDuplicate,
-    /// Admission effects, retraction and post-state shape gates.
+    /// Preflight, retraction and post-state shape gates.
     ShaclValidation,
     /// Fact/source-claim mutations and their automatic SQL indexes.
     Insert,
@@ -33,11 +33,21 @@ pub enum Phase {
     EmbeddingApply,
     /// Verify read-state evidence before reusing prepared admission.
     ShaclPreparationCheck,
-    /// Pure payload evaluation when reader preparation is unavailable or stale.
-    ShaclWriterPreflight,
+    /// Request middleware and JSON extraction.
+    RequestRead,
+    /// Read and write admission through blocking dispatch.
+    AdmissionWait,
+    /// Pooled reader acquisition, sync and preparation.
+    ReaderPreparation,
+    /// Waiting for the writer, including reacquisitions.
+    WriterLockWait,
+    /// Unlocked deferred embedding work.
+    DeferredEmbedding,
+    /// Response construction and return through middleware.
+    Response,
 }
 impl Phase {
-    pub(crate) const ALL: [Self; 15] = [
+    pub(crate) const ALL: [Self; 20] = [
         Self::Bookkeeping,
         Self::Resolution,
         Self::NearDuplicate,
@@ -52,10 +62,21 @@ impl Phase {
         Self::EmbeddingRecheck,
         Self::EmbeddingApply,
         Self::ShaclPreparationCheck,
-        Self::ShaclWriterPreflight,
+        Self::RequestRead,
+        Self::AdmissionWait,
+        Self::ReaderPreparation,
+        Self::WriterLockWait,
+        Self::DeferredEmbedding,
+        Self::Response,
     ];
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Self::Response => "response",
+            Self::DeferredEmbedding => "deferred_embedding",
+            Self::WriterLockWait => "writer_lock_wait",
+            Self::ReaderPreparation => "reader_preparation",
+            Self::AdmissionWait => "admission_wait",
+            Self::RequestRead => "request_read",
             Self::Bookkeeping => "bookkeeping",
             Self::Resolution => "resolution",
             Self::NearDuplicate => "near_duplicate",
@@ -69,26 +90,98 @@ impl Phase {
             Self::EmbeddingText => "embedding_text",
             Self::EmbeddingRecheck => "embedding_recheck",
             Self::EmbeddingApply => "embedding_apply",
-            Self::ShaclWriterPreflight => "shacl_writer_preflight",
             Self::ShaclPreparationCheck => "shacl_preparation_check",
         }
     }
 }
 
-struct State {
+struct Clock {
     phase: Phase,
     last: Instant,
     seconds: [f64; Phase::ALL.len()],
-    depth: usize,
-    windows: usize,
 }
-impl State {
+impl Clock {
+    fn new(phase: Phase, last: Instant) -> Self {
+        Self {
+            phase,
+            last,
+            seconds: [0.; Phase::ALL.len()],
+        }
+    }
+
     fn switch(&mut self, phase: Phase, now: Instant) -> Phase {
         self.seconds[self.phase as usize] += now.duration_since(self.last).as_secs_f64();
         self.last = now;
         std::mem::replace(&mut self.phase, phase)
     }
 }
+/// Shared only across HTTP and blocking boundaries. Nested writer spans
+/// accumulate locally so they never take the request mutex.
+#[derive(Clone)]
+pub struct Request(std::sync::Arc<std::sync::Mutex<Clock>>);
+
+impl Request {
+    /// Start at the HTTP duration timer's origin.
+    pub fn new(started: Instant) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(Clock::new(
+            Phase::RequestRead,
+            started,
+        ))))
+    }
+
+    fn clock(&self) -> std::sync::MutexGuard<'_, Clock> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Start the next exclusive interval.
+    pub fn enter(&self, phase: Phase) -> Phase {
+        self.clock().switch(phase, Instant::now())
+    }
+
+    /// Snapshot once at HTTP completion. Detached work cannot emit again.
+    pub fn finish(
+        self,
+        metrics: &crate::metrics::Metrics,
+        client: &str,
+        started: Instant,
+    ) -> std::time::Duration {
+        let mut clock = self.clock();
+        let now = Instant::now();
+        clock.switch(Phase::Response, now);
+        let seconds = clock.seconds;
+        drop(clock);
+        metrics.observe_episode_phases(client, &seconds);
+        now.duration_since(started)
+    }
+
+    /// Install the writer profiler on the blocking thread.
+    pub fn writer<T>(&self, work: impl FnOnce() -> T) -> T {
+        self.enter(Phase::Response);
+        observe(None, Some(self.clone()), work)
+    }
+}
+
+struct State {
+    clock: Clock,
+    depth: usize,
+    windows: usize,
+    request: Option<Request>,
+    resume: Phase,
+}
+
+/// Call immediately before a blocking writer acquisition.
+pub fn waiting_for_writer() {
+    CURRENT.with(|c| {
+        if let Some(s) = c.borrow_mut().as_mut()
+            && let Some(request) = &s.request
+        {
+            s.resume = request.enter(Phase::WriterLockWait);
+        }
+    });
+}
+
 thread_local! { static CURRENT: RefCell<Option<State>> = const { RefCell::new(None) }; }
 
 /// A lexical phase; nested phases pause their parent's clock rather than
@@ -105,7 +198,7 @@ pub fn phase(phase: Phase) -> Span {
             c.borrow_mut()
                 .as_mut()
                 .filter(|s| s.depth > 0)
-                .map(|s| s.switch(phase, Instant::now()))
+                .map(|s| s.clock.switch(phase, Instant::now()))
         }),
         _thread: PhantomData,
     }
@@ -115,7 +208,7 @@ impl Drop for Span {
         if let Some(previous) = self.previous {
             CURRENT.with(|c| {
                 if let Some(s) = c.borrow_mut().as_mut().filter(|s| s.depth > 0) {
-                    s.switch(previous, Instant::now());
+                    s.clock.switch(previous, Instant::now());
                 }
             });
         }
@@ -124,13 +217,15 @@ impl Drop for Span {
 
 struct Scope {
     previous: Option<State>,
-    client: String,
+    client: Option<String>,
 }
 impl Drop for Scope {
     fn drop(&mut self) {
         let state = CURRENT.with(|c| c.replace(self.previous.take())).unwrap();
-        if state.windows > 0 {
-            crate::metrics::metrics().observe_episode_phases(&self.client, &state.seconds);
+        if state.windows > 0
+            && let Some(client) = &self.client
+        {
+            crate::metrics::metrics().observe_episode_phases(client, &state.clock.seconds);
         }
     }
 }
@@ -140,19 +235,24 @@ impl Drop for Scope {
 /// Every exit after an acquisition, including errors and unwinding, is recorded.
 /// Reader preparation, lock wait and post-unlock inference are excluded.
 pub fn observe_episode<T>(client: &str, work: impl FnOnce() -> T) -> T {
+    observe(
+        Some(crate::metrics::normalize_client(Some(client), None)),
+        None,
+        work,
+    )
+}
+
+fn observe<T>(client: Option<String>, request: Option<Request>, work: impl FnOnce() -> T) -> T {
     let previous = CURRENT.with(|c| {
         c.replace(Some(State {
-            phase: Phase::Bookkeeping,
-            last: Instant::now(),
-            seconds: [0.; Phase::ALL.len()],
+            clock: Clock::new(Phase::Bookkeeping, Instant::now()),
+            request,
+            resume: Phase::Response,
             depth: 0,
             windows: 0,
         }))
     });
-    let _scope = Scope {
-        previous,
-        client: crate::metrics::normalize_client(Some(client), None),
-    };
+    let _scope = Scope { previous, client };
     work()
 }
 
@@ -170,8 +270,12 @@ pub fn writer_window() -> WriterWindow {
             return false;
         };
         if s.depth == 0 {
-            s.last = Instant::now();
-            s.phase = Phase::Bookkeeping;
+            let now = Instant::now();
+            if let Some(request) = &s.request {
+                request.clock().switch(Phase::Bookkeeping, now);
+            }
+            s.clock.last = now;
+            s.clock.phase = Phase::Bookkeeping;
             s.windows += 1;
         }
         s.depth += 1;
@@ -189,7 +293,20 @@ impl Drop for WriterWindow {
                 if let Some(s) = c.borrow_mut().as_mut() {
                     s.depth -= 1;
                     if s.depth == 0 {
-                        s.switch(Phase::Bookkeeping, Instant::now());
+                        let now = Instant::now();
+                        s.clock.switch(Phase::Bookkeeping, now);
+                        if let Some(request) = &s.request {
+                            // Replace the running bookkeeping interval with its
+                            // exclusive breakdown. Until unlock a cancellation
+                            // sees just the partial hold as bookkeeping.
+                            let mut outer = request.clock();
+                            outer.last = now;
+                            outer.phase = s.resume;
+                            for (total, local) in outer.seconds.iter_mut().zip(&mut s.clock.seconds)
+                            {
+                                *total += std::mem::take(local);
+                            }
+                        }
                     }
                 }
             });
@@ -204,13 +321,7 @@ mod tests {
     #[test]
     fn nested_phases_partition_time_and_restore_parent() {
         let start = Instant::now();
-        let mut s = State {
-            phase: Phase::Resolution,
-            last: start,
-            seconds: [0.; Phase::ALL.len()],
-            depth: 1,
-            windows: 1,
-        };
+        let mut s = Clock::new(Phase::Resolution, start);
         let parent = s.switch(Phase::NearDuplicate, start + Duration::from_secs(2));
         s.switch(parent, start + Duration::from_secs(5));
         s.switch(Phase::Bookkeeping, start + Duration::from_secs(7));
@@ -244,7 +355,7 @@ mod tests {
                 let _inner = phase(Phase::Commit);
             });
             assert_eq!(
-                CURRENT.with(|c| c.borrow().as_ref().unwrap().phase),
+                CURRENT.with(|c| c.borrow().as_ref().unwrap().clock.phase),
                 Phase::Resolution
             );
         });
@@ -259,12 +370,12 @@ mod tests {
                 let _writer = writer_window();
                 let _insert = phase(Phase::Insert);
             }
-            let first = CURRENT.with(|c| c.borrow().as_ref().unwrap().seconds);
+            let first = CURRENT.with(|c| c.borrow().as_ref().unwrap().clock.seconds);
             {
                 let _inactive = phase(Phase::Resolution);
             }
             assert_eq!(
-                CURRENT.with(|c| c.borrow().as_ref().unwrap().seconds),
+                CURRENT.with(|c| c.borrow().as_ref().unwrap().clock.seconds),
                 first
             );
             {
@@ -276,9 +387,9 @@ mod tests {
                 let s = c.as_ref().unwrap();
                 assert_eq!(s.windows, 2);
                 assert_eq!(s.depth, 0);
-                assert_eq!(s.seconds[Phase::Resolution as usize], 0.);
-                assert!(s.seconds[Phase::Insert as usize] > 0.);
-                assert!(s.seconds[Phase::Embedding as usize] > 0.);
+                assert_eq!(s.clock.seconds[Phase::Resolution as usize], 0.);
+                assert!(s.clock.seconds[Phase::Insert as usize] > 0.);
+                assert!(s.clock.seconds[Phase::Embedding as usize] > 0.);
             });
         });
     }

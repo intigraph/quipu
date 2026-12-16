@@ -3,6 +3,7 @@ use super::{
     AppError, JsonValue, SharedStore, State, episode_read_blocking_until, finish_deferred_embed,
     write_blocking_until,
 };
+use quipu::episode_profile::Phase;
 
 #[cfg(test)]
 #[path = "episode_phase_tests.rs"]
@@ -28,28 +29,43 @@ pub(crate) async fn episode(
     axum::Json(i): axum::Json<JsonValue>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
     let (started, deadline) = super::super::admission::episode_budget();
+    let profile = crate::request_middleware::EPISODE
+        .try_with(Clone::clone)
+        .ok();
+    let enter = |phase| {
+        if let Some(p) = &profile {
+            p.enter(phase);
+        }
+    };
     let prepared = if !super::super::auth::request_identity()
         .is_some_and(|i| i.auth_class == "scoped_named_bearer")
         && s.resolves_off_writer()
     {
         let (reader_store, input) = (s.clone(), i.clone());
-        episode_read_blocking_until(started, deadline, move || {
+        let reader_profile = profile.clone();
+        enter(Phase::AdmissionWait);
+        let result = episode_read_blocking_until(started, deadline, move || {
+            if let Some(p) = reader_profile {
+                p.enter(Phase::ReaderPreparation);
+            }
             let Some(mut reader) = pooled_episode_reader(&reader_store) else {
                 return Ok(None);
             };
             if reader.sync_frozen_attachments().is_err() {
                 return Ok(None);
             }
-            Ok(quipu::mcp::tools::prepare_http_episode(&reader, &input)?)
+            Ok(quipu::tool_episode_prepare(&reader, &input)?)
         })
-        .await?
+        .await;
+        enter(Phase::Response);
+        result?
     } else {
         None
     };
-    write_blocking_until(std::time::Instant::now(), deadline, move || {
-        let client = quipu::write_provenance::current()
-            .map_or_else(|| "unattributed".into(), |p| p.client.clone());
-        quipu::episode_profile::observe_episode(&client, || {
+    let writer_profile = profile.clone();
+    enter(Phase::AdmissionWait);
+    let result = write_blocking_until(std::time::Instant::now(), deadline, move || {
+        let work = || {
             let (out, work) = {
                 let mut st = s.write_lock()?;
                 quipu::transaction_auth::refuse_if_refused()?;
@@ -73,16 +89,29 @@ pub(crate) async fn episode(
                 )
             };
             if let Some(work) = work {
-                finish_deferred_embed(&s, &work)?;
+                if let Some(p) = &writer_profile {
+                    p.enter(Phase::DeferredEmbedding);
+                }
+                let result = finish_deferred_embed(&s, &work);
+                if let Some(p) = &writer_profile {
+                    p.enter(Phase::Response);
+                }
+                result?;
             }
             Ok(axum::Json(super::super::input_fields::annotate(
                 stringify!(quipu::tool_episode),
                 &i,
                 out,
             )))
-        })
+        };
+        match &writer_profile {
+            Some(p) => p.writer(work),
+            None => work(),
+        }
     })
-    .await
+    .await;
+    enter(Phase::Response);
+    result
 }
 
 /// Preparation must never inherit the ordinary reader's writer fallback.
