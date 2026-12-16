@@ -154,6 +154,8 @@ pub struct SearchConfig {
     /// default until its evaluation gate passes; an anchored request on a
     /// server with this off is refused, never silently answered unanchored.
     pub anchored: bool,
+    /// Strict ROOT neighborhood planning. Disabled by default.
+    pub neighborhood: bool,
     /// SQLite FTS5 keyword search. Automatic activation is new-store only;
     /// an existing store requires explicit configuration to install triggers.
     pub keyword: bool,
@@ -250,6 +252,7 @@ impl<'de> serde::Deserialize<'de> for SearchConfig {
             episode_request_timeout_ms,
             max_join_rows,
             anchored,
+            neighborhood,
             keyword,
             keyword_rank_max_documents,
             structured,

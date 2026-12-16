@@ -226,6 +226,11 @@ impl McpServer {
             call.response(&input, &value);
         }
         let text = if success && name == "quipu_search" {
+            if crate::neighborhood::requested(&input) && !search_context::strict_contract(&text) {
+                return Ok(CallToolResult::error(vec![Content::text(
+                    "UNKNOWN: strict neighborhood contract unavailable",
+                )]));
+            }
             match search_context::render(&text) {
                 Ok(text) => text,
                 Err(reason) => return Ok(CallToolResult::error(vec![Content::text(reason)])),
