@@ -10,6 +10,11 @@
 #[path = "owl_parse.rs"]
 mod owl_parse;
 
+// Compile only for tests until snapshot selection is available.
+#[cfg(test)]
+#[path = "owl_schema_closure.rs"]
+mod schema_closure;
+
 #[path = "owl_materialize.rs"]
 mod owl_materialize;
 
