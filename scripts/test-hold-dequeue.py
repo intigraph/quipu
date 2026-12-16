@@ -3,7 +3,8 @@
 
 The step is extracted from .github/workflows/hold-dequeue.yml verbatim. Cases:
 a queued PR is dequeued, an armed PR is disarmed, a PR that is neither is left
-alone, and a refused mutation fails the job and says so on the PR.
+alone, and a refused mutation fails the job and says so on the PR. The
+`enqueued` cases cover a PR that enters the queue while it already carries hold.
 """
 import json
 import os
@@ -96,7 +97,8 @@ class HoldDequeue(unittest.TestCase):
             env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOLD_FIXTURE": str(fixture),
                    "HOLD_CALLS": str(calls), "REPO": "o/r", "PR_NUMBER": "7",
                    "HOLD_LABEL": declared["HOLD_LABEL"], "TOKEN_SOURCE": "GITHUB_TOKEN",
-                   "IS_FORK": str(extra.get("fork", False)).lower()}
+                   "IS_FORK": str(extra.get("fork", False)).lower(),
+                   "ACTION": extra.get("action", "labeled")}
             result = subprocess.run(["bash", "-c", script], env=env,
                                     capture_output=True, text=True, check=False)
             log = [json.loads(line) for line in calls.read_text().splitlines()]
@@ -112,10 +114,11 @@ class HoldDequeue(unittest.TestCase):
 
     def test_declares_trigger_token_and_label_filter(self):
         workflow = load()
-        self.assertEqual(workflow["on"], {"pull_request": {"types": ["labeled"]}})
+        self.assertEqual(workflow["on"], {"pull_request": {"types": ["labeled", "enqueued"]}})
         self.assertEqual(workflow["permissions"], {})
         job = workflow["jobs"]["hold-dequeue"]
-        self.assertEqual(job["if"], "github.event.label.name == 'hold'")
+        self.assertEqual(job["if"],
+                         "github.event.action == 'enqueued' || github.event.label.name == 'hold'")
         self.assertEqual(job["permissions"], {"contents": "write", "pull-requests": "write"})
         # No PR code is ever checked out or run under the write token.
         self.assertEqual([s for s in job["steps"] if "uses" in s], [])
@@ -123,6 +126,7 @@ class HoldDequeue(unittest.TestCase):
         self.assertEqual(env["IS_FORK"],
                          "${{ github.event.pull_request.head.repo.full_name != github.repository }}")
         self.assertEqual(env["HOLD_LABEL"], "hold")
+        self.assertEqual(env["ACTION"], "${{ github.event.action }}")
         self.assertEqual(env["GH_TOKEN"], "${{ secrets.HOLD_DEQUEUE_TOKEN || github.token }}")
         self.assertIn("HOLD_DEQUEUE_TOKEN", env["TOKEN_SOURCE"])
 
@@ -204,6 +208,51 @@ class HoldDequeue(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertEqual(self.mutations(log), [])
                 self.assertNotIn("PASS", result.stdout)
+
+    def test_enqueued_with_hold_is_dequeued_and_told_why(self):
+        result, log = self.run_step(state=pr_state(queued=True, armed=False), action="enqueued")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(log[0], {"labels": "repos/o/r/issues/7/labels"})
+        self.assertEqual(self.mutations(log), ["dequeuePullRequest"])
+        (body,) = self.comments(log)
+        self.assertIn("entered the merge queue while it carries the `hold` label", body)
+        self.assertIn("removed it from the merge queue", body)
+        self.assertNotIn("label was added", body)
+        self.assertIn("PASS", result.stdout)
+
+    def test_enqueued_without_hold_is_left_alone(self):
+        result, log = self.run_step(labels=("ready",), state=pr_state(queued=True, armed=True),
+                                    action="enqueued")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(log, [{"labels": "repos/o/r/issues/7/labels"}])
+        self.assertIn("no longer carries 'hold'", result.stdout)
+
+    def test_enqueued_with_hold_refused_dequeue_fails_loudly(self):
+        result, log = self.run_step(state=pr_state(queued=True, armed=False), action="enqueued",
+                                    refuse=["dequeuePullRequest"])
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("::error::dequeuePullRequest was refused for #7 with GITHUB_TOKEN",
+                      result.stdout)
+        self.assertNotIn("PASS", result.stdout)
+        (body,) = self.comments(log)
+        self.assertIn("entered the merge queue", body)
+        self.assertIn("could NOT remove it from the merge queue", body)
+        self.assertIn("by hand", body)
+
+    def test_enqueued_but_already_dequeued_still_disarms(self):
+        result, log = self.run_step(state=pr_state(queued=False, armed=True), action="enqueued")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.mutations(log), ["disablePullRequestAutoMerge"])
+        (body,) = self.comments(log)
+        self.assertIn("disarmed auto-merge", body)
+        self.assertNotIn("removed it from the merge queue", body)
+        self.assertNotIn("::warning::", result.stdout)
+
+    def test_enqueued_neither_queued_nor_armed_warns(self):
+        result, log = self.run_step(state=pr_state(queued=False, armed=False), action="enqueued")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.mutations(log), [])
+        self.assertIn("::warning::#7 was enqueued but no longer reads as queued", result.stdout)
 
     def test_comment_failure_fails_the_job(self):
         result, log = self.run_step(state=pr_state(queued=False, armed=True), comment_fail=True)
