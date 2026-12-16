@@ -402,6 +402,7 @@ fn preparation_reads_stored_shapes_once_and_writer_checks_again() {
         Err(Error::ValidationFailed { violations: 1, .. })
     ));
     store.conn.trace_v2(TraceEventCodes::empty(), None);
-    assert_eq!(READS.with(std::cell::Cell::get), 2);
+    // The writer independently enforces vocabulary and checks snapshot evidence.
+    assert_eq!(READS.with(std::cell::Cell::get), 3);
     assert_eq!(evaluations(), before + 1);
 }

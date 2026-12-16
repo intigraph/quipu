@@ -22,13 +22,13 @@ struct Evidence {
 
 #[cfg(feature = "shacl")]
 impl Evidence {
-    fn of(store: &Store, episode: &Episode) -> Result<Self> {
+    fn of(store: &Store, episode: &Episode, shapes: Vec<(String, String, String)>) -> Result<Self> {
         Ok(Self {
             store: store.store_id()?,
             epoch: store.log_epoch()?,
             tx: store.latest_tx_id()?,
             namespace: store.base_ns().to_owned(),
-            shapes: store.list_shapes()?,
+            shapes,
             validate_on_write: store.shacl_config().validate_on_write,
             reference_graphs: store.write_reference_graphs.clone(),
             destination: destination(store, episode)?,
@@ -82,6 +82,7 @@ pub(crate) fn prepare(
     episode: &Episode,
     timestamp: &str,
     base_ns: &str,
+    shapes: Vec<(String, String, String)>,
 ) -> Result<Option<PreparedAdmission>> {
     #[cfg(feature = "shacl")]
     {
@@ -89,7 +90,7 @@ pub(crate) fn prepare(
             return Ok(None);
         }
         crate::time::check_request_deadline()?;
-        let evidence = Evidence::of(store, episode)?;
+        let evidence = Evidence::of(store, episode, shapes)?;
         let hash = super::episode_content_hash(episode);
         let data = super::episode_to_turtle(episode, timestamp, base_ns, &hash);
         // Reuse the ordered rows pinned for writer revalidation. Combine only
@@ -113,7 +114,7 @@ pub(crate) fn prepare(
     }
     #[cfg(not(feature = "shacl"))]
     {
-        let _ = (store, episode, timestamp, base_ns);
+        let _ = (store, episode, timestamp, base_ns, shapes);
         Ok(None)
     }
 }
