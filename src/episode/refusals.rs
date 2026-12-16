@@ -28,10 +28,15 @@ pub(super) fn validate_episode(
     timestamp: &str,
 ) -> Result<()> {
     let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
-    evaluate(store, episode, data).apply(store, episode, timestamp)
+    evaluate(store, episode, data, || store.get_combined_shapes()).apply(store, episode, timestamp)
 }
 
-pub(super) fn evaluate(store: &Store, episode: &Episode, data: &str) -> Evaluation {
+pub(super) fn evaluate(
+    store: &Store,
+    episode: &Episode,
+    data: &str,
+    stored_shapes: impl FnOnce() -> Result<Option<String>>,
+) -> Evaluation {
     #[cfg(test)]
     EVALUATIONS.with(|count| count.set(count.get() + 1));
     #[cfg(test)]
@@ -46,7 +51,7 @@ pub(super) fn evaluate(store: &Store, episode: &Episode, data: &str) -> Evaluati
         events: Vec::new(),
         error: None,
     };
-    if let Err(error) = evaluate_into(store, episode, data, &mut evaluation) {
+    if let Err(error) = evaluate_into(store, episode, data, &mut evaluation, stored_shapes) {
         evaluation.error = Some(error);
     }
     evaluation
@@ -57,6 +62,7 @@ fn evaluate_into(
     episode: &Episode,
     data: &str,
     evaluation: &mut Evaluation,
+    stored_shapes: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<()> {
     let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ShaclValidation);
     // Resolve without interning or registering a graph before admission.
@@ -84,7 +90,7 @@ fn evaluate_into(
     // Unannotated shapes reject; emit shapes queue advisory results for the
     // write's savepoint. The existing event routing decides where they persist.
     if store.shacl_config().validate_on_write
-        && let Some(stored) = store.get_combined_shapes()?
+        && let Some(stored) = stored_shapes()?
     {
         let split = crate::shacl::split_shapes_by_policy(&stored);
         let feedback = crate::shacl_context::evaluate_in_graph(

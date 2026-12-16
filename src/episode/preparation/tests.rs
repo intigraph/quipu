@@ -372,3 +372,36 @@ fn expired_deadline_and_changed_log_epoch_do_not_reuse_a_verdict() {
     assert_eq!(store.latest_tx_id().unwrap(), tx);
     assert!(store.refusals_by_gate().unwrap().is_empty());
 }
+
+#[test]
+fn preparation_reads_stored_shapes_once_and_writer_checks_again() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    thread_local! {
+        static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    fn trace(event: TraceEvent<'_>) {
+        if let TraceEvent::Stmt(statement, _) = event
+            && let Some(sql) = statement.expanded_sql()
+            && sql.contains("SELECT name, turtle, loaded_at FROM shapes")
+        {
+            READS.with(|count| count.set(count.get() + 1));
+        }
+    }
+
+    let mut store = store();
+    store.load_shapes("required", SHAPES, NOW).unwrap();
+    READS.with(|count| count.set(0));
+    store
+        .conn
+        .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(trace));
+    let before = evaluations();
+    let plan = tool_episode_prepare(&store, &payload()).unwrap().unwrap();
+    assert_eq!(READS.with(std::cell::Cell::get), 1);
+    assert!(matches!(
+        tool_episode_commit(&mut store, plan),
+        Err(Error::ValidationFailed { violations: 1, .. })
+    ));
+    store.conn.trace_v2(TraceEventCodes::empty(), None);
+    assert_eq!(READS.with(std::cell::Cell::get), 2);
+    assert_eq!(evaluations(), before + 1);
+}

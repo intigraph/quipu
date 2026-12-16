@@ -92,7 +92,11 @@ pub(crate) fn prepare(
         let evidence = Evidence::of(store, episode)?;
         let hash = super::episode_content_hash(episode);
         let data = super::episode_to_turtle(episode, timestamp, base_ns, &hash);
-        let evaluation = super::refusals::evaluate(store, episode, &data);
+        // Reuse the ordered rows pinned for writer revalidation. Combine only
+        // if inline validation passes and stored validation is enabled.
+        let evaluation = super::refusals::evaluate(store, episode, &data, || {
+            Store::combine_shapes(&evidence.shapes)
+        });
         crate::time::check_request_deadline()?;
         // A failed reader operation is not an admission verdict. Retry through
         // the original writer path rather than caching a connection-local error.

@@ -109,17 +109,17 @@ impl Store {
 
     /// Get all stored shapes concatenated as a single Turtle string.
     pub fn get_combined_shapes(&self) -> Result<Option<String>> {
-        Self::combine(&self.list_shapes()?)
+        Self::combine_shapes(&self.list_shapes()?)
     }
 
     /// The combined shapes as they stood at `as_of` — the `as_of` twin
     /// `POST /validate` and the MCP tool use to validate against a prior
     /// version's semantics.
     pub fn get_combined_shapes_as_of(&self, as_of: &AsOf) -> Result<Option<String>> {
-        Self::combine(&self.list_shapes_as_of(as_of)?)
+        Self::combine_shapes(&self.list_shapes_as_of(as_of)?)
     }
 
-    fn combine(rows: &[(String, String, String)]) -> Result<Option<String>> {
+    pub(crate) fn combine_shapes(rows: &[(String, String, String)]) -> Result<Option<String>> {
         if rows.is_empty() {
             return Ok(None);
         }
