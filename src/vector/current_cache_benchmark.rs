@@ -141,3 +141,69 @@ fn baseline_candidate_control() {
         rss_kib()
     );
 }
+
+/// Episode resolution's batched search, `SQLite` scan against the shared copy.
+/// `QUIPU_VECTOR_BENCH_QUERIES` sets the episode's node count (default 20).
+#[test]
+#[ignore = "explicit offline release benchmark; optional private restored-copy path"]
+fn batch_scan_against_shared_copy() {
+    let mut store = if let Ok(path) = std::env::var("QUIPU_VECTOR_BENCH_DB") {
+        Store::open_read_only(&path).unwrap()
+    } else {
+        let rows = std::env::var("QUIPU_VECTOR_BENCH_ROWS")
+            .ok()
+            .map_or(20_000, |n| n.parse::<usize>().unwrap());
+        let store = Store::open_in_memory().unwrap();
+        store.conn.execute_batch("BEGIN").unwrap();
+        for id in 0..rows {
+            let embedding: Vec<f32> = (0..384)
+                .map(|d| ((id * 17 + d * 3) as f32 * 0.01).sin())
+                .collect();
+            store.conn.execute(
+                "INSERT INTO vectors(entity_id,text,embedding,valid_from) VALUES(?1,'fixture',?2,'2026-01-01')",
+                rusqlite::params![id as i64, f32_slice_to_bytes(&embedding)],
+            ).unwrap();
+        }
+        store.conn.execute_batch("COMMIT").unwrap();
+        store
+    };
+    let count = std::env::var("QUIPU_VECTOR_BENCH_QUERIES")
+        .ok()
+        .map_or(20, |n| n.parse::<usize>().unwrap());
+    let queries: Vec<Vec<f32>> = (0..count)
+        .map(|q| {
+            (0..384)
+                .map(|d| ((q * 31 + d) as f32 * 0.013).cos())
+                .collect()
+        })
+        .collect();
+    let refs: Vec<&[f32]> = queries.iter().map(Vec::as_slice).collect();
+    let start = Instant::now();
+    assert!(store.cached_current_top_k(&refs, 30).unwrap().is_some());
+    println!(
+        "rows={} queries={count} cold_copy_and_batch_ms={:.3}",
+        store.vector_count().unwrap(),
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    let mut samples: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    let mut expected = None;
+    for round in 0..10 {
+        for offset in 0..2 {
+            let arm = (round + offset) % 2;
+            store.search_config_mut().shared_vector_copy = arm == 1;
+            let start = Instant::now();
+            let batch = store.vector_search_batch(&refs, 30, None).unwrap();
+            samples[arm].push(start.elapsed().as_secs_f64() * 1000.0);
+            let got: Vec<Vec<_>> = batch.iter().map(|rows| signature(rows)).collect();
+            let got = format!("{got:?}");
+            assert_eq!(expected.get_or_insert_with(|| got.clone()), &got);
+        }
+    }
+    for (arm, label) in ["sqlite_scan", "shared_copy"].iter().enumerate() {
+        println!(
+            "arm={label} batch_p50_p95_ms={:?} samples={} parity=bit_exact",
+            percentiles(&mut samples[arm]),
+            samples[arm].len()
+        );
+    }
+}

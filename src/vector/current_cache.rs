@@ -44,6 +44,8 @@ type Key = (String, String);
 type Slot = Arc<RwLock<Option<Snapshot>>>;
 /// Mutation epoch and schema cookie, both read from the search's SQL snapshot.
 type Version = (i64, i64);
+/// One query's `(entity_id, score)` survivors, best first.
+type RankedScores = Vec<(i64, f64)>;
 
 static CACHES: Mutex<Vec<(Key, Slot)>> = Mutex::new(Vec::new());
 
@@ -234,12 +236,20 @@ impl Snapshot {
 
     /// Every live row's `(entity_id, score)`, in `rowid` order.
     fn score(&self, query: &[f32]) -> Result<Option<Vec<(i64, f64)>>> {
-        if !self.usable {
-            return Ok(None);
-        }
         let mut out = Vec::with_capacity(self.rows.len() - self.dead);
+        Ok(self
+            .score_each(query, |entity_id, score| out.push((entity_id, score)))?
+            .then_some(out))
+    }
+
+    /// Visit every live row's `(entity_id, score)` in `rowid` order.
+    /// `false` means the copy is unusable and the caller scans `SQLite`.
+    fn score_each(&self, query: &[f32], mut visit: impl FnMut(i64, f64)) -> Result<bool> {
+        if !self.usable {
+            return Ok(false);
+        }
         let Some(first) = self.rows.iter().zip(&self.live).find(|(_, l)| **l) else {
-            return Ok(Some(out));
+            return Ok(true);
         };
         if self.dims != query.len() {
             return Err(Error::Store(format!(
@@ -288,11 +298,61 @@ impl Snapshot {
                 let index = base + offset;
                 if self.live[index] {
                     members::count_scored();
-                    out.push((self.rows[index].entity_id, finish(*dot, self.norms[index])));
+                    visit(self.rows[index].entity_id, finish(*dot, self.norms[index]));
                 }
             }
         }
-        Ok(Some(out))
+        Ok(true)
+    }
+
+    /// Offer every live row, in `rowid` order, to each query's top-k. Scores
+    /// are exact; rows that provably cannot rank are not scored exactly.
+    /// `false` means the copy is unusable and the caller scans `SQLite`.
+    fn top_k(&self, queries: &mut [super::pruned::Query<'_>]) -> Result<bool> {
+        if !self.usable {
+            return Ok(false);
+        }
+        let dims = self.dims;
+        if let Some(first) = self.rows.iter().zip(&self.live).find(|(_, l)| **l)
+            && let Some(query) = queries.iter().find(|q| q.values().len() != dims)
+        {
+            return Err(Error::Store(format!(
+                "embedding dimension mismatch: query has {} dims but the stored \
+                 vector for entity {} has {} — re-embed after changing the \
+                 embedding model/dimension",
+                query.values().len(),
+                first.0.entity_id,
+                dims
+            )));
+        }
+        let mut seq = 0usize;
+        for (index, row) in self.data.chunks_exact(dims.max(1)).enumerate() {
+            if index.is_multiple_of(2048) {
+                crate::time::check_request_deadline()?;
+            }
+            if !self.live[index] {
+                continue;
+            }
+            let norm = self.norms[index];
+            for query in queries.iter_mut() {
+                if !query.may_rank(row, norm) {
+                    continue;
+                }
+                let mut dot = 0.0f64;
+                for (x, y) in query.values().iter().zip(row) {
+                    dot += f64::from(*x) * f64::from(*y);
+                }
+                let denominator = query.norm() * norm;
+                let score = if denominator == 0.0 {
+                    0.0
+                } else {
+                    dot / denominator
+                };
+                query.top.offer(score, seq, self.rows[index].entity_id);
+            }
+            seq += 1;
+        }
+        Ok(true)
     }
 }
 
@@ -376,6 +436,38 @@ impl Store {
     /// Every current vector's `(entity_id, score)` in `SQL` scan order, from
     /// the shared copy. `None` means the caller scans `SQLite`.
     pub(super) fn cached_current_scores(&self, query: &[f32]) -> Result<Option<Vec<(i64, f64)>>> {
+        self.with_current_snapshot(|snapshot| snapshot.score(query))
+    }
+
+    /// Each query's top `limit` current vectors from the shared copy, ranked
+    /// exactly as the `SQLite` batch scan ranks them: score descending, scan
+    /// order breaking ties. The copy is checked against the current rows once
+    /// for the whole batch. `None` means the caller scans `SQLite`.
+    pub(super) fn cached_current_top_k(
+        &self,
+        queries: &[&[f32]],
+        limit: usize,
+    ) -> Result<Option<Vec<RankedScores>>> {
+        self.with_current_snapshot(|snapshot| {
+            let mut ranked: Vec<_> = queries
+                .iter()
+                .map(|query| super::pruned::Query::new(query, limit))
+                .collect();
+            if !snapshot.top_k(&mut ranked)? {
+                return Ok(None);
+            }
+            Ok(Some(
+                ranked.into_iter().map(|q| q.top.into_sorted()).collect(),
+            ))
+        })
+    }
+
+    /// Run `use_copy` on the shared copy once it matches the current rows,
+    /// refreshing or rebuilding it first when this connection may.
+    fn with_current_snapshot<T>(
+        &self,
+        use_copy: impl FnOnce(&Snapshot) -> Result<Option<T>>,
+    ) -> Result<Option<T>> {
         if !self.search_config().shared_vector_copy {
             return Ok(None);
         }
@@ -399,7 +491,7 @@ impl Store {
             && snapshot.matches(&current)
         {
             drop(transaction);
-            return snapshot.score(query);
+            return use_copy(snapshot);
         }
         if !autocommit {
             return Ok(None);
@@ -414,9 +506,9 @@ impl Store {
             snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?, epoch)?;
         }
         drop(transaction);
-        let scores = snapshot.score(query);
+        let result = use_copy(&snapshot);
         *guard = Some(snapshot);
-        scores
+        result
     }
 }
 

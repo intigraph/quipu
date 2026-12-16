@@ -344,3 +344,47 @@ fn compact_and_legacy_paths_preserve_ranking_and_follow_trigger_updates() {
         }
     }
 }
+
+/// Episode resolution's batched search reads the shared copy, once checked per
+/// batch, and ranks exactly like the `SQLite` batch scan, ties included.
+#[test]
+fn batch_search_uses_the_copy_and_matches_the_sql_batch_scan() {
+    // `seed % 5` repeats, so most scores tie and scan order decides them.
+    let (mut store, ids) = store(203);
+    for id in ids.iter().step_by(11) {
+        store.close_embedding(*id, "2026-02-01").unwrap();
+    }
+    let queries: Vec<Vec<f32>> = (0..6).map(vector).collect();
+    let refs: Vec<&[f32]> = queries.iter().map(Vec::as_slice).collect();
+    let signature = |batch: Vec<Vec<crate::vector::VectorMatch>>| -> Vec<Vec<(i64, u64, String)>> {
+        batch
+            .into_iter()
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|m| (m.entity_id, m.score.to_bits(), m.text))
+                    .collect()
+            })
+            .collect()
+    };
+    for limit in [0, 1, 7, 40, 500] {
+        store.search_config_mut().shared_vector_copy = false;
+        BUILDS.with(|c| c.set(0));
+        let sql = signature(store.vector_search_batch(&refs, limit, None).unwrap());
+        assert_eq!(BUILDS.with(std::cell::Cell::get), 0);
+        store.search_config_mut().shared_vector_copy = true;
+        let copy = signature(store.vector_search_batch(&refs, limit, None).unwrap());
+        assert_eq!(copy, sql, "limit {limit}");
+        for (query, rows) in refs.iter().zip(&copy) {
+            let single = signature(vec![store.vector_search(query, limit, None).unwrap()]);
+            assert_eq!(&single[0], rows, "limit {limit}");
+        }
+    }
+    BUILDS.with(|c| c.set(0));
+    let ranked = store.cached_current_top_k(&refs, 7).unwrap().unwrap();
+    assert_eq!(ranked.len(), refs.len());
+    assert_eq!(
+        BUILDS.with(std::cell::Cell::get),
+        0,
+        "an unchanged store reuses the copy for the whole batch"
+    );
+}
