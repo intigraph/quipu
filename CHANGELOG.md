@@ -7,6 +7,20 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.25] - 2026-12-16
+
+### Documentation
+
+- *(metrics)* Explain episode phase coverage and latency checks (#1657)([ca745a4](https://github.com/scbrown/quipu/commit/ca745a4c83481faf0825f737b65b8e8696d7f5d1))
+
+### Fixed
+
+- *(test)* Convert SQLite receipt counts with a checked integer conversion (#1653)([c5aa905](https://github.com/scbrown/quipu/commit/c5aa905caa7116ed6196da4d410d6d526ffd0c4b))
+
+### Testing
+
+- *(mini)* Verify persisted provenance and item facts by graph and transaction (#1649)([48a816e](https://github.com/scbrown/quipu/commit/48a816ed376c2fe0d66bad437f929ffe1c15b157))
+
 ## [0.19.24] - 2026-12-13
 
 ### Added
