@@ -20,9 +20,10 @@
 //! on deletion, byte/key updates and inserts at or below the persistent high
 //! water mark, detecting reuse even when all three identity fields are equal.
 //!
-//! **Consistency.** The copy changes only from a connection with no open
-//! transaction, inside a read transaction, so it never holds uncommitted rows.
-//! A connection inside a transaction may use the copy when it matches exactly,
+//! **Consistency.** The copy changes only inside a read transaction with no
+//! pending write: one this module opens, or a caller's read snapshot such as
+//! the one each `/search` shard holds. It never holds uncommitted rows. A
+//! connection with a pending write may use the copy when it matches exactly,
 //! and otherwise scans `SQLite`. Locks are only tried, never awaited: a search
 //! that finds the copy busy scans `SQLite` as before.
 use std::collections::hash_map::DefaultHasher;
@@ -401,7 +402,16 @@ impl Store {
             drop(transaction);
             return snapshot.score(query);
         }
-        if !autocommit {
+        // A read-only snapshot holds committed rows only, so it may build the
+        // copy. `/search` runs every shard inside one; refusing it there left
+        // the copy cold and every request scanning `SQLite`. A pending write
+        // still scans.
+        if !autocommit
+            && !matches!(
+                self.conn.transaction_state(Some(rusqlite::MAIN_DB)),
+                Ok(rusqlite::TransactionState::None | rusqlite::TransactionState::Read)
+            )
+        {
             return Ok(None);
         }
         let Ok(mut guard) = slot.try_write() else {
