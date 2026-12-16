@@ -119,11 +119,7 @@ pub(crate) fn run(
         let reader = reader.clone();
         let ranking = rankings.entry(shard.path.clone()).or_default().clone();
         #[cfg(test)]
-        let ranking = if INDEPENDENT_SCANS.get() {
-            Arc::default()
-        } else {
-            ranking
-        };
+        let independent = INDEPENDENT_SCANS.get();
         let shard = shard.clone();
         let mut request = request.clone();
         let object = request.as_object_mut().expect("validated object");
@@ -154,6 +150,10 @@ pub(crate) fn run(
                     }
                     let reader = guard.as_mut().unwrap();
                     reader.request_ranking = Arc::downgrade(&ranking);
+                    #[cfg(test)]
+                    if independent {
+                        reader.request_ranking = Default::default();
+                    }
                     reader.search_config = config;
                     reader.search_config.parallel = false;
                     reader.base_ns = base;
