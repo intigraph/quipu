@@ -239,7 +239,16 @@ class HoldDequeue(unittest.TestCase):
         self.assertIn("could NOT remove it from the merge queue", body)
         self.assertIn("by hand", body)
 
-    def test_enqueued_but_no_longer_queued_warns(self):
+    def test_enqueued_but_already_dequeued_still_disarms(self):
+        result, log = self.run_step(state=pr_state(queued=False, armed=True), action="enqueued")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.mutations(log), ["disablePullRequestAutoMerge"])
+        (body,) = self.comments(log)
+        self.assertIn("disarmed auto-merge", body)
+        self.assertNotIn("removed it from the merge queue", body)
+        self.assertNotIn("::warning::", result.stdout)
+
+    def test_enqueued_neither_queued_nor_armed_warns(self):
         result, log = self.run_step(state=pr_state(queued=False, armed=False), action="enqueued")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.mutations(log), [])
