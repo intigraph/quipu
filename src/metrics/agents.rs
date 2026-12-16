@@ -22,6 +22,10 @@ pub const MAX_AGENTS: usize = 32;
 
 /// Normalise a declared agent into a bounded label. Same character rules as
 /// the client label; absent or empty after cleaning is `undeclared`.
+///
+/// Ephemeral job agents are named `eph-<job>-<name>`, one fresh name per job.
+/// Left as-is, a burst of them exhausts [`MAX_AGENTS`] and lands in `other`,
+/// so they are bucketed by job kind: `eph-review-x7` counts as `eph-review`.
 #[must_use]
 pub fn normalize_agent(declared: Option<&str>) -> String {
     let cleaned: String = declared
@@ -37,8 +41,15 @@ pub fn normalize_agent(declared: Option<&str>) -> String {
     if cleaned.is_empty() {
         "undeclared".to_string()
     } else {
-        cleaned
+        ephemeral_job_bucket(&cleaned).unwrap_or(cleaned)
     }
+}
+
+/// `eph-<job>-<name>` -> `eph-<job>`; anything else, including a bare
+/// `eph-<job>`, is not an ephemeral agent name and keeps its own label.
+fn ephemeral_job_bucket(agent: &str) -> Option<String> {
+    let (job, name) = agent.strip_prefix("eph-")?.split_once('-')?;
+    (!job.is_empty() && !name.is_empty()).then(|| format!("eph-{job}"))
 }
 
 #[derive(Default)]

@@ -11,6 +11,48 @@ fn missing_and_unusable_agents_are_undeclared() {
 }
 
 #[test]
+fn ephemeral_agents_bucket_by_job_kind() {
+    assert_eq!(normalize_agent(Some("eph-review-raptor-3")), "eph-review");
+    assert_eq!(normalize_agent(Some("eph-task-compy-18")), "eph-task");
+    assert_eq!(normalize_agent(Some("EPH-Review-X")), "eph-review");
+    // Not `eph-<job>-<name>`: keep the declared label.
+    assert_eq!(normalize_agent(Some("eph-review")), "eph-review");
+    assert_eq!(normalize_agent(Some("eph--x")), "eph--x");
+    assert_eq!(normalize_agent(Some("eph-review-")), "eph-review-");
+    assert_eq!(normalize_agent(Some("ephemera-x-y")), "ephemera-x-y");
+    assert_eq!(normalize_agent(Some("dearing")), "dearing");
+}
+
+#[test]
+fn many_ephemeral_agents_do_not_exhaust_the_budget() {
+    let m = AgentQueryMetrics::default();
+    for i in 0..MAX_AGENTS * 4 {
+        m.observe(
+            "seeds",
+            "/query",
+            Some(&format!("eph-review-r{i}")),
+            200,
+            0.5,
+        );
+    }
+    m.observe("seeds", "/query", Some("eph-task-t1"), 200, 0.5);
+    m.observe("seeds", "/query", Some("tim"), 200, 0.5);
+    let mut out = String::new();
+    m.render(&mut out);
+    assert!(out.contains(&format!(
+        "quipu_http_agent_query_requests_total{{client=\"seeds\",agent=\"eph-review\"}} {}\n",
+        MAX_AGENTS * 4
+    )));
+    assert!(out.contains(
+        "quipu_http_agent_query_requests_total{client=\"seeds\",agent=\"eph-task\"} 1\n"
+    ));
+    assert!(
+        out.contains("quipu_http_agent_query_requests_total{client=\"seeds\",agent=\"tim\"} 1\n")
+    );
+    assert!(!out.contains("agent=\"other\""));
+}
+
+#[test]
 fn agents_fold_into_other_at_the_cap_and_existing_ones_keep_counting() {
     let m = AgentQueryMetrics::default();
     for i in 0..MAX_AGENTS + 10 {
