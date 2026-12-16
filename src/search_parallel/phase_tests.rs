@@ -177,3 +177,86 @@ fn large_records_phase_probe() {
     println!("six-run nearest-rank p95_ms={}", p95.as_millis());
     assert!(p95 < std::time::Duration::from_secs(2), "{p95:?}");
 }
+
+// Two broad planes share one file. Alternate their rows so a stable tie
+// exercises both candidate walks without starving either graph.
+#[test]
+#[ignore = "offline broad-shard phase comparison; run with --nocapture"]
+fn broad_sibling_phase_probe() {
+    let (_dir, mut store) = fixture();
+    let records = "urn:memory:records";
+    let inferred = "urn:memory:inferred";
+    add(
+        &mut store,
+        Some(inferred),
+        "urn:fixture:inferred",
+        "dinosaur names",
+    );
+    let graph = store.graph_create(records).unwrap();
+    let label = store
+        .intern("http://www.w3.org/2000/01/rdf-schema#label")
+        .unwrap();
+    let tx = store.latest_tx_id().unwrap();
+    let embedding = crate::vector::f32_slice_to_bytes(&vec![1.0; 384]);
+    let first: i64 = store
+        .conn
+        .query_row("SELECT max(id)+1 FROM terms", [], |r| r.get(0))
+        .unwrap();
+    let count = 48_000;
+    store.conn.execute_batch("BEGIN").unwrap();
+    store
+        .conn
+        .execute(
+            "WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x+1<?1)
+         INSERT INTO terms(id,iri) SELECT ?2+x,'urn:fixture:item:' || x FROM n",
+            [count, first],
+        )
+        .unwrap();
+    store
+        .conn
+        .execute("UPDATE vectors SET embedding=?1", [&embedding])
+        .unwrap();
+    store.conn.execute(
+        "INSERT INTO vectors SELECT id,'dinosaur names',?2,?3,NULL FROM terms WHERE id>=?1 AND id<?4 ORDER BY id",
+        rusqlite::params![first,embedding,AT,first+count],
+    ).unwrap();
+    store.conn.execute(
+        "INSERT INTO facts(e,a,v,g,tx,valid_from,op)
+         SELECT id,?2,?3,CASE WHEN id%3=0 THEN ?4 ELSE 0 END,?5,?6,1 FROM terms WHERE id>=?1 AND id<?7",
+        rusqlite::params![first,label,crate::Value::Str("dinosaur names".into()).to_bytes(),graph,tx,AT,first+count],
+    ).unwrap();
+    store.conn.execute_batch("COMMIT; UPDATE lexical_progress SET cursor=0,highwater=(SELECT max(rowid) FROM facts),complete=0").unwrap();
+    while !store.backfill_lexical_batch(10_000).unwrap().complete {}
+    store.search_config_mut().shard_timeout_ms = 3000;
+    let request = json!({"mode":"hybrid","query":"dinosaur names","embedding":vec![1.0;384],
+        "limit":10,"explain":true,"graphs":[ROOT,"urn:memory:directives",records,inferred]});
+    let mut oracle = None;
+    for shared in [false, true] {
+        super::super::INDEPENDENT_SCANS.set(!shared);
+        let mut p95 = std::time::Duration::ZERO;
+        for sample in 0..6 {
+            let start = std::time::Instant::now();
+            let out = crate::tool_search(&store, &request).unwrap();
+            let elapsed = start.elapsed();
+            p95 = p95.max(elapsed);
+            println!(
+                "shared={shared} sample={sample} elapsed_ms={} scope={}",
+                elapsed.as_millis(),
+                out["search_scope"]
+            );
+            assert_eq!(out["search_scope"]["partial"], false);
+            assert_eq!(out["count"], 10);
+            assert_eq!(
+                oracle.get_or_insert_with(|| out["results"].clone()),
+                &out["results"]
+            );
+        }
+        println!(
+            "shared={shared} six-run nearest-rank p95_ms={}",
+            p95.as_millis()
+        );
+        if shared {
+            assert!(p95 < std::time::Duration::from_secs(2), "{p95:?}");
+        }
+    }
+}

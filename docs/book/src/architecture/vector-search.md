@@ -211,6 +211,21 @@ without the mirror against 0.22 s to 0.26 s with it.
    While the triggers exist they keep the mirror correct for every writer,
    older binaries included, so step 2 can wait.
 
+## Parallel graph searches
+
+Small graph scopes probe their members directly. When multiple broad graphs
+in one request need a full scan of the same SQLite file, they can share one
+sorted list of cosine scores. Each reader walks that list independently until
+its own filters admit enough results. The list expires with the request.
+
+Readers compare the query embedding, store identity, schema version, vector
+mutation epoch and current row IDs in their own read transactions. If those
+checks disagree or are unavailable, each reader scores independently. Temporal
+and compact mirror scans keep their existing paths. With `explain`, the shard
+that builds the ranking reports the scan and sort work. Other shards report
+their snapshot checks under `sqlite_scan_decode_score` and include time waiting
+for the ranking in the overall semantic duration.
+
 ## Shared current-vector copy
 
 `search.shared_vector_copy = true` (the default) keeps current vectors in

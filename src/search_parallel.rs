@@ -14,6 +14,11 @@ mod single;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+thread_local! {
+    static INDEPENDENT_SCANS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 type Reader = Arc<Mutex<Option<Store>>>;
 pub(crate) type Readers = BTreeMap<(String, String), Reader>;
 
@@ -113,6 +118,12 @@ pub(crate) fn run(
         }
         let reader = reader.clone();
         let ranking = rankings.entry(shard.path.clone()).or_default().clone();
+        #[cfg(test)]
+        let ranking = if INDEPENDENT_SCANS.get() {
+            Arc::default()
+        } else {
+            ranking
+        };
         let shard = shard.clone();
         let mut request = request.clone();
         let object = request.as_object_mut().expect("validated object");
