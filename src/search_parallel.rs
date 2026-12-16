@@ -163,7 +163,7 @@ pub(crate) fn run(
                         *guard = Some(Store::open_read_only(&shard.path)?);
                     }
                     let reader = guard.as_mut().unwrap();
-                    reader.request_ranking = ranking.as_ref().map(Arc::downgrade).unwrap_or_default();
+                    reader.request_ranking = ranking.as_ref().map_or_else(std::sync::Weak::new, Arc::downgrade);
                     #[cfg(test)]
                     if independent {
                         reader.request_ranking = Default::default();
