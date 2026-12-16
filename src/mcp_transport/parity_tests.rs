@@ -307,3 +307,37 @@ async fn search_mcp_unknown_contract_is_an_error_not_an_empty_success() {
     assert!(text.contains("UNKNOWN"));
     assert!(!text.contains("legacy neighbor"));
 }
+
+#[tokio::test]
+async fn neighborhood_rejects_legacy_ignored_and_fallback_results() {
+    for extra in [
+        json!({}),
+        json!({"neighborhood":{"contract":"quipu-neighborhood/v1"},"ignored_fields":["ontology"]}),
+        json!({"neighborhood":{"contract":"quipu-neighborhood/v1"},"retrieval":{"contract":"quipu-lexical-results/v1"}}),
+    ] {
+        let app=Router::new().route("/search",post(move || async move {
+            let mut body=json!({"context":{"contract":"quipu-context/v1","outcome":"NO CONTEXT","similarity_floor":0.52},
+                "context_results":[],"insufficient_context":true});
+            body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            axum::Json(body)
+        }));
+        let result = McpServer::new(app)
+            .dispatch(
+                "quipu_search",
+                json!({"query":"costs","mode":"hybrid","graph":"urn:quipu:graph:root",
+                "neighborhood":{"scope":"strict","seed_query":"engine","via":["urn:p"]},
+                "ontology":{"names":["architecture"]}}),
+                &HeaderMap::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.is_error, Some(true));
+        assert!(
+            result.content[0]
+                .as_text()
+                .unwrap()
+                .text
+                .contains("strict neighborhood")
+        );
+    }
+}

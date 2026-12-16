@@ -164,3 +164,85 @@ fn snapshot_and_no_activation() {
     );
     assert!(store.conn.is_autocommit());
 }
+
+#[test]
+fn search_route_remains_owner_only() {
+    use crate::read_authorization::routes::{RouteClass, classify};
+    assert_eq!(classify("/search", "POST"), RouteClass::OwnerOnly);
+}
+
+#[cfg(feature = "owl")]
+#[test]
+fn guards_run_before_embedding() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Counter(AtomicUsize);
+    impl EmbeddingProvider for Counter {
+        fn dimension(&self) -> usize {
+            2
+        }
+        fn embed_text(&self, text: &str) -> Result<Vec<f32>> {
+            assert_eq!(text, "costs");
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![1., 0.])
+        }
+    }
+    let provider = Counter(AtomicUsize::new(0));
+    let mut cfg: SearchConfig = toml::from_str("anchored=true\nneighborhood=true").unwrap();
+    let mut i = input();
+    i.as_object_mut().unwrap().remove("embedding");
+    cfg.exclude_graphs
+        .push(crate::schema::ROOT_GRAPH_IRI.into());
+    assert!(prepare(&cfg, &i, Some(&provider)).is_err());
+    cfg.exclude_graphs.clear();
+    cfg.max_limit = 9;
+    assert!(prepare(&cfg, &i, Some(&provider)).is_err());
+    cfg.max_limit = 1000;
+    cfg.hybrid = false;
+    assert!(prepare(&cfg, &i, Some(&provider)).is_err());
+    cfg.hybrid = true;
+    assert!(prepare(&cfg, &input(), Some(&provider)).is_ok());
+    assert_eq!(provider.0.load(Ordering::SeqCst), 0);
+    assert!(prepare(&cfg, &i, Some(&provider)).is_ok());
+    assert_eq!(provider.0.load(Ordering::SeqCst), 1);
+}
+
+#[cfg(feature = "owl")]
+#[test]
+fn concurrent_commit_cannot_shift_the_read_snapshot() {
+    use crate::vector::KnowledgeVectorStore as _;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("snapshot.db");
+    let path = file.to_str().unwrap();
+    let mut writer = Store::open(path).unwrap();
+    writer.initialize_lexical_index().unwrap();
+    writer.backfill_lexical_batch(10).unwrap();
+    let at = "2026-01-01T00:00:00Z";
+    let id = writer.intern("urn:a").unwrap();
+    writer.embed_entity(id, "engine", &[1., 0.], at).unwrap();
+    writer
+        .load_ontology("architecture", "<urn:a> <urn:p> <urn:b> .", at)
+        .unwrap();
+    let mut reader = Store::open_read_only(path).unwrap();
+    reader.search_config_mut().anchored = true;
+    reader.search_config_mut().neighborhood = true;
+    let plan = prepare(reader.search_config(), &input(), None).unwrap();
+    let before = reader.latest_tx_id().unwrap();
+    plan.with_snapshot(&reader, |store, snapshot| {
+        crate::ingest_rdf(
+            &mut writer,
+            b"<urn:x> <urn:p> <urn:y> .".as_slice(),
+            oxrdfio::RdfFormat::Turtle,
+            None,
+            at,
+            None,
+            None,
+        )?;
+        assert!(writer.latest_tx_id()? > before);
+        assert_eq!(snapshot.snapshot_tx, before);
+        assert_eq!(store.latest_tx_id()?, before);
+        assert!(store.lookup("urn:x")?.is_none());
+        Ok(())
+    })
+    .unwrap();
+    assert!(reader.latest_tx_id().unwrap() > before);
+}

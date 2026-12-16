@@ -35,6 +35,7 @@ struct Walk {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(not(test), allow(dead_code))] // Expansion switches are consumed by the scoped walker.
 struct Vocabulary {
     names: Vec<String>,
     #[serde(default)]
@@ -66,6 +67,7 @@ struct Request {
     #[serde(default = "ten")]
     limit: usize,
     #[serde(default)]
+    #[cfg_attr(not(test), allow(dead_code))] // Retained for the scoped explanation stage.
     explain: bool,
 }
 
@@ -227,9 +229,12 @@ impl Plan {
     ) -> Result<T> {
         crate::time::check_request_deadline()?;
         guard(store.search_config(), self.request.limit)?;
-        if store.has_vector_delegate() || store.has_local_vector_backend() {
+        if !store.has_sqlite_vector_backend() {
             return Err(invalid("requires local SQLite vectors"));
         }
+        let _budget = crate::time::request_deadline()
+            .map(|deadline| crate::sparql::ProgressGuard::install(&store.conn, deadline))
+            .transpose()?;
         store.with_change_snapshot(|store| {
             let snapshot_tx = store.latest_tx_id()?;
             let valid_at = self.request.valid_at.as_deref();
@@ -238,13 +243,15 @@ impl Plan {
             }
             store
                 .conn
-                .prepare("SELECT rowid FROM lexical_fts LIMIT 0")?;
+                .prepare("SELECT rowid, label, graph_id FROM lexical_fts LIMIT 0")?;
             store.ensure_vector_history_at(valid_at)?;
+            let bytes = i64::try_from(std::mem::size_of_val(self.vector.as_slice()))
+                .map_err(|_| invalid("embedding too large"))?;
             let compatible: bool = store.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM vectors WHERE length(embedding)=?1 AND
+                "SELECT coalesce(min(typeof(embedding)='blob' AND length(embedding)=?1),0) FROM vectors WHERE
                 ((?2 IS NULL AND valid_to IS NULL) OR
-                (valid_from <= ?2 AND (valid_to IS NULL OR valid_to > ?2))))",
-                rusqlite::params![std::mem::size_of_val(self.vector.as_slice()), valid_at],
+                (valid_from <= ?2 AND (valid_to IS NULL OR valid_to > ?2)))",
+                rusqlite::params![bytes, valid_at],
                 |row| row.get(0),
             )?;
             if !compatible {
