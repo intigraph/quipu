@@ -233,6 +233,11 @@ until opened by a writer to install it. Mirror triggers
 remain installed and maintain the SQLite fallback. Both paths retain their
 respective tie ordering. Temporal searches continue reading SQLite.
 
+A search may build or refresh the copy from its own read snapshot, as each
+HTTP `/search` shard does, provided that transaction has no pending write. A
+connection with uncommitted writes uses the copy only when it matches exactly,
+and otherwise scans SQLite, so the copy never holds uncommitted rows.
+
 The copy holds about 730 MB of vector data for 477k rows at 384 dimensions,
 plus identities, norms and bookkeeping, per database per process. Scoring also
 needs transient space. Account for this in each read worker's memory budget.
