@@ -125,6 +125,7 @@ const STATE: &[&str] = &[
     "SELECT rowid, * FROM substring_fts ORDER BY rowid",
     "SELECT * FROM substring_facts ORDER BY fact_id",
     "SELECT * FROM qp_proj_items ORDER BY g, e",
+    "SELECT * FROM search_graph_members ORDER BY g, e",
     "SELECT type, name, sql FROM sqlite_master ORDER BY type, name",
 ];
 
@@ -132,14 +133,16 @@ fn delete_triggers(s: &Store) -> Vec<(String, String)> {
     s.conn
         .prepare(
             "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'facts' \
-             AND (sql LIKE '% DELETE ON facts %' OR sql LIKE '% DELETE ON \"facts\" %') \
              ORDER BY rowid",
         )
         .unwrap()
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
         .unwrap()
-        .collect::<std::result::Result<_, _>>()
+        .collect::<std::result::Result<Vec<(String, String)>, _>>()
         .unwrap()
+        .into_iter()
+        .filter(|(_, sql)| super::normalise(sql).contains(" DELETE ON "))
+        .collect()
 }
 
 #[test]
@@ -174,6 +177,7 @@ fn assert_recognised(s: &Store) {
     let triggers = delete_triggers(s);
     let names: Vec<&str> = triggers.iter().map(|(n, _)| n.as_str()).collect();
     for expected in [
+        "search_members_delete",
         "substring_delete",
         "lexical_delete",
         "entity_lexical_delete",

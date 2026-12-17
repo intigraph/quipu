@@ -47,6 +47,12 @@ const ENTITY_LEXICAL_DELETE: &str = "CREATE TRIGGER entity_lexical_delete BEFORE
      (SELECT -fact_id FROM entity_lexical_documents WHERE entity_id=OLD.e AND graph_id=OLD.g); \
      DELETE FROM entity_lexical_documents WHERE entity_id=OLD.e AND graph_id=OLD.g; END";
 
+const SEARCH_MEMBERS_DELETE: &str = "CREATE TRIGGER search_members_delete AFTER DELETE ON facts
+    WHEN OLD.op=1 AND OLD.valid_to IS NULL BEGIN
+    DELETE FROM search_graph_members WHERE g=OLD.g AND e=OLD.e
+    AND NOT EXISTS(SELECT 1 FROM facts WHERE g=OLD.g AND e=OLD.e
+    AND op=1 AND valid_to IS NULL); END";
+
 const FLUENT_MESSAGE: &str = "fluent immutable record cannot be deleted";
 
 /// What one recognised DELETE trigger maintains, as set-based work.
@@ -54,6 +60,7 @@ enum Upkeep {
     Substring,
     Lexical,
     EntityLexical,
+    SearchMembers,
     Fluent,
     Fence,
     /// A projection table and the attribute ids its trigger fires on.
@@ -75,6 +82,7 @@ fn recognise(name: &str, sql: &str) -> Option<Upkeep> {
         (SUBSTRING_DELETE, Upkeep::Substring),
         (LEXICAL_DELETE, Upkeep::Lexical),
         (ENTITY_LEXICAL_DELETE, Upkeep::EntityLexical),
+        (SEARCH_MEMBERS_DELETE, Upkeep::SearchMembers),
     ];
     for (text, upkeep) in known {
         if sql == normalise(text) {
@@ -277,6 +285,13 @@ fn apply(conn: &Connection, g: i64, upkeep: &Upkeep) -> Result<()> {
             if fenced {
                 return Err(Error::PolicyDenied(super::routed_fence::MESSAGE.into()));
             }
+        }
+        Upkeep::SearchMembers => {
+            conn.execute(
+                "DELETE FROM main.search_graph_members WHERE g = ?1 AND e IN
+                 (SELECT e FROM main.facts WHERE g = ?1 AND op=1 AND valid_to IS NULL)",
+                params![g],
+            )?;
         }
         Upkeep::EntityLexical => {
             let entities = "SELECT e FROM main.facts WHERE g = ?1";
