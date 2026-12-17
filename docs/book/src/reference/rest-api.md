@@ -2976,6 +2976,33 @@ Treat the latter two counts as partial. An open stream has no final count yet.
 These sizes exclude headers, trailers, and framing and do not prove delivery.
 The server does not buffer or log payloads to compute them.
 
+### Request memory attribution
+
+Each request's store work runs on its own worker thread, and the server reads
+that thread's allocator counters (jemalloc `thread.allocated` and
+`thread.peak`) when the work starts and ends. `request_complete` adds
+`request_alloc_bytes`, the bytes the request's worker work allocated (freed or
+not), and `request_peak_alloc_bytes`, the highest live allocation above the
+work's starting point. Query observation end records carry the same two
+figures for the query worker as `alloc_bytes_total` and `peak_alloc_bytes`.
+A field is `null` when no worker work ran, such as a request refused before
+dispatch, or when the build has no allocator counters. A cancelled request's
+`request_alloc_bytes` counts only what its worker had allocated when the HTTP
+future was dropped. Allocation on other threads, such as parallel search
+helpers or response serialization on the async runtime, is not attributed.
+
+When process resident memory reaches `server.inflight_snapshot_rss_bytes`
+(default 6 GiB; `0` disables), the server writes one
+`request_inflight_snapshot` record per in-flight request, at most once every
+10 seconds. Each record names `request_id`, `client`, `task`, `endpoint` and
+`elapsed_ms`, and reports `alloc_bytes_so_far`, `live_net_alloc_bytes` (bytes
+allocated and not yet freed by running worker work), `live_workers`, and
+`http_open` (false once the HTTP future is gone while its worker still runs).
+`rss_bytes`, `threshold_bytes` and `inflight_requests` describe the trigger.
+With nothing in flight, one record with a null `request_id` is written. The
+watcher samples resident memory once per second on its own thread, so it
+still records while the async runtime is saturated.
+
 Requests may declare a finite command source with `X-Quipu-Source` and an
 underlying SDK operation with `X-Quipu-Operation`. Start and terminal logs retain
 these separately as `declared_source` and `declared_operation`; missing,
