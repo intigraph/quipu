@@ -170,6 +170,49 @@ class FixtureCases(unittest.TestCase):
         write(self.root, "src/gated.rs", '#![cfg(test)]\nconst Z: &str = include_str!("../tests/z");\n')
         self.assertGreaterEqual(self.assert_passes()["test_only_items_skipped"], 3)
 
+    def test_outer_cfg_test_after_inner_attribute_covers_only_its_item(self):
+        write(self.root, "src/tests.rs", "")
+        write(self.root, "src/a.rs",
+              '#![allow(dead_code)]\n#[cfg(test)]\nmod tests;\n'
+              'pub const X: &str = include_str!("../docs/design/x.md");\n')
+        self.assert_fails("src/a.rs: include_str! -> docs/design/x.md")
+
+    def test_inner_cfg_test_after_other_inner_attributes_still_skips_module(self):
+        write(self.root, "src/a.rs",
+              '#![allow(dead_code)]\n#![cfg(test)]\nconst X: &str = include_str!("../tests/x");\n')
+        self.assertGreaterEqual(self.assert_passes()["test_only_items_skipped"], 1)
+
+    def test_inner_cfg_test_after_items_does_not_skip_module(self):
+        write(self.root, "src/a.rs",
+              'pub const X: &str = include_str!("../docs/book/x.md");\n'
+              'fn f() { #![cfg(test)] }\n')
+        self.assert_fails("include_str! -> docs/book/x.md")
+
+    def test_include_of_non_rs_file_is_censused(self):
+        write(self.root, "src/payload.inc", 'pub const X: &[u8] = include_bytes!("../tests/x");\n')
+        write(self.root, "src/a.rs", 'include!("payload.inc");\n')
+        self.assert_fails("src/payload.inc: include_bytes! -> tests/x")
+
+    def test_include_of_missing_non_rs_file_fails_closed(self):
+        write(self.root, "src/a.rs", 'include!("absent.inc");\n')
+        self.assert_fails("missing source")
+
+    def test_symlinked_include_target_is_resolved(self):
+        write(self.root, "docs/book/src/help.md", "help\n")
+        (self.root / "src/help.md").symlink_to("../docs/book/src/help.md")
+        write(self.root, "src/a.rs", 'pub const HELP: &str = include_str!("help.md");\n')
+        self.assert_fails(r"include_str! -> docs/book/src/help.md \(via src/help.md\)")
+
+    def test_symlinked_directory_include_and_module_are_resolved(self):
+        write(self.root, "tests/gen/x.bin", "x")
+        write(self.root, "tests/gen/mod.rs", "")
+        (self.root / "src/gen").symlink_to("../tests/gen")
+        write(self.root, "src/a.rs", 'const X: &[u8] = include_bytes!("gen/x.bin");\n')
+        self.assert_fails(r"include_bytes! -> tests/gen/x.bin \(via src/gen/x.bin\)")
+        write(self.root, "src/a.rs", "")
+        write(self.root, "src/lib.rs", "mod gen;\n", append=True)
+        self.assert_fails("shipped source -> tests/gen/mod.rs")
+
     def test_fail_closed_inputs(self):
         cases = [
             ("src/a.rs", 'const X: &str = include_str!(PATH);', "unresolvable include argument"),

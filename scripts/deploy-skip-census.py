@@ -14,8 +14,12 @@ references those paths. It fails when any of these resolve under a prefix:
   path entries in [dependencies] / [build-dependencies] (shipping path
   dependencies are censused recursively).
 
-Items under #[cfg(test)] and Cargo test/bench/example targets never ship, so
-they are not censused. Arguments the census cannot resolve, unresolvable
+Every path is checked both lexically and with symlinks resolved, and include!
+targets are censused as Rust source whatever their extension.
+
+Items under #[cfg(test)] (an outer attribute covers only its item; an inner
+#![cfg(test)] at the start of a module covers that module) and Cargo
+test/bench/example targets never ship, so they are not censused. Arguments the census cannot resolve, unresolvable
 modules and nonregular files fail closed. This is a literal census, not an
 analysis of runtime filesystem access.
 """
@@ -135,6 +139,10 @@ def test_only(pred):
     return False
 
 
+def is_test_cfg(attr):
+    return attr[:2] == [("ident", "cfg"), ("punct", "(")] and test_only(attr[2:-1])
+
+
 def item_end(tokens, i):
     """End of the item or statement at i: `;`, `,`, its first block, or an outer closer."""
     while i < len(tokens):
@@ -168,9 +176,14 @@ class Census:
     def guarded(self, rel):
         return any((rel + "/").startswith(prefix) for prefix in PREFIXES)
 
-    def hit(self, where, what, rel):
-        if self.guarded(rel):
-            self.hits.append(f"{where}: {what} -> {rel}")
+    def hit(self, where, what, target):
+        """Record a hit when the lexical or the symlink-resolved target is guarded."""
+        lexical, resolved = self.rel(target), self.rel(Path(target).resolve())
+        for rel in dict.fromkeys((lexical, resolved)):
+            if self.guarded(rel):
+                via = "" if rel == lexical else f" (via {lexical})"
+                self.hits.append(f"{where}: {what} -> {rel}{via}")
+        return self.guarded(lexical) or self.guarded(resolved)
 
     def read(self, path):
         if path.is_symlink() or not path.is_file():
@@ -210,6 +223,7 @@ class Census:
             return
         self.files.add(key)
         where = self.rel(path)
+        self.hit(where, "shipped source", path)  # e.g. a module under a symlinked directory
         tokens = lex(self.read(path))
         if build:
             for kind, value in tokens:
@@ -219,19 +233,23 @@ class Census:
 
     def walk(self, tokens, i, end, path, crate, child_dir, path_base, build, depth):
         where = self.rel(path)
+        module_start = True  # inner attributes here belong to the module itself
         while i < end:
             attrs, start = [], i
             while i < end and tokens[i] == ("punct", "#"):
                 inner = tokens[i + 1] == ("punct", "!")
                 close = balanced(tokens, i + 1 + inner)
-                attrs.append(tokens[i + 2 + inner:close - 1])
+                attr = tokens[i + 2 + inner:close - 1]
+                self.walk_includes(tokens, i, close, path, crate, child_dir, path_base, build, depth)
                 i = close
-            if attrs:
-                self.walk_includes(tokens, start, i, path, crate, child_dir, path_base, build, depth)
-            if any(a[:2] == [("ident", "cfg"), ("punct", "(")] and test_only(a[2:-1]) for a in attrs):
-                if tokens[start + 1] == ("punct", "!"):  # #![cfg(test)]: the whole module
+                if not inner:
+                    attrs.append(attr)
+                elif module_start and is_test_cfg(attr):  # #![cfg(test)]: the whole module
                     self.skipped += 1
                     return
+            if i == start or attrs:
+                module_start = False
+            if any(is_test_cfg(a) for a in attrs):  # outer: only the next item
                 self.skipped += 1
                 i = item_end(tokens, i)
                 continue
@@ -245,7 +263,7 @@ class Census:
                 if tokens[j + 2] == ("punct", ";"):
                     if explicit:
                         target = path_base / explicit[0][1]
-                        self.hit(where, f"#[path] mod {name}", self.rel(target))
+                        self.hit(where, f"#[path] mod {name}", target)
                         self.scan(target, crate, target.parent, target.parent, build, depth + 1)
                     else:
                         target = child_dir / f"{name}.rs"
@@ -277,9 +295,9 @@ class Census:
             self.includes += 1
             if target is None:
                 continue
-            rel = self.rel(target)
-            self.hit(self.rel(path), f"{value}!", rel)
-            if value == "include" and rel.endswith(".rs") and not self.guarded(rel):
+            guarded = self.hit(self.rel(path), f"{value}!", target)
+            # include! splices any file as Rust source, whatever its extension.
+            if value == "include" and not guarded:
                 self.scan(target, crate, child_dir, path_base, build, depth + 1)
 
     def manifest(self, crate, lib_only=False):
@@ -294,7 +312,7 @@ class Census:
             if not isinstance(value, str):
                 raise CensusError(f"{where}: {what} is not a path string")
             target = crate / value
-            self.hit(where, what, self.rel(target))
+            self.hit(where, what, target)
             return target
 
         for field in ("include", "exclude"):
@@ -337,7 +355,7 @@ class Census:
             for name, spec in table.items():
                 if isinstance(spec, dict) and "path" in spec:
                     dep = path_of(spec["path"], f"dependency {name} path")
-                    if not self.guarded(self.rel(dep)):
+                    if not self.guarded(self.rel(dep)) and not self.guarded(self.rel(dep.resolve())):
                         self.manifest(dep.resolve(), lib_only=True)
 
 
