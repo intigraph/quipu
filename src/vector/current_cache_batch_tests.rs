@@ -112,7 +112,7 @@ fn disabled_copy_or_empty_batch_scans_nothing_from_memory() {
 #[test]
 fn dimension_mismatch_fails_on_both_paths() {
     let (mut store, _) = store(10);
-    let wrong = vec![vec![1.0f32; DIM + 1]];
+    let wrong = [vec![1.0f32; DIM + 1]];
     for copy in [false, true] {
         store.search_config_mut().shared_vector_copy = copy;
         let refs: Vec<&[f32]> = wrong.iter().map(Vec::as_slice).collect();

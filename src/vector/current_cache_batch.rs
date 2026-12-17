@@ -101,7 +101,7 @@ fn widen(block: &[f32], dims: usize, wide: &mut [f64]) {
 /// the dimensions as `cosine_with_norms` takes it.
 fn block_dots(query64: &[f64], wide: &[f64]) -> [f64; BLOCK] {
     let mut dots = [0.0f64; BLOCK];
-    for (x, column) in query64.iter().zip(wide.chunks_exact(BLOCK)) {
+    for (x, column) in query64.iter().zip(wide.as_chunks::<BLOCK>().0) {
         for (dot, y) in dots.iter_mut().zip(column) {
             *dot += x * y;
         }
