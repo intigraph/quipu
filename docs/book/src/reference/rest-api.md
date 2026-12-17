@@ -2327,8 +2327,10 @@ endpoint. Body `action`:
   means no write has touched a projected predicate in those graphs, and no
   rebuild has run. The token covers whole graphs, whatever filters a page
   used, so a change it reports may not have touched a held row. An equal
-  token is never issued for different rows. With the flag on, each projected
-  fact write also bumps one counter row inside the writing transaction.
+  token is never issued for different rows. Each matching fact
+  write adds one counter upsert per enabled projection in the same transaction.
+  A set-based freeze adds just one upsert per enabled projection for the
+  deleted graph, independent of the number of facts.
   Nothing is retained between requests. Design:
   `docs/design/projection-page-validity.md`.
 - `"summary"`: a maintained project summary, for a board client that needs

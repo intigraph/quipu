@@ -40,11 +40,15 @@ pub(super) fn bump_sql(def: &ProjectionConfig, g: &str) -> String {
     if !def.validity {
         return String::new();
     }
-    // `def.name` passed `validate`: lowercase letters, digits and `_` only.
+    version_upsert(&def.name, g)
+}
+
+/// Shared by projection triggers and bulk delete. Callers validate the
+/// projection identifier and supply a fixed graph expression.
+pub(in crate::store) fn version_upsert(name: &str, g: &str) -> String {
     format!(
-        "INSERT INTO projection_versions (name, g, v) VALUES ('{}', {g}, 1) \
-         ON CONFLICT (name, g) DO UPDATE SET v = v + 1;",
-        def.name
+        " INSERT INTO projection_versions (name, g, v) VALUES ('{name}', {g}, 1) \
+         ON CONFLICT (name, g) DO UPDATE SET v = v + 1;"
     )
 }
 

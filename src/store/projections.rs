@@ -357,7 +357,7 @@ impl Store {
             .collect::<Vec<_>>()
             .join(",");
         let body = format!(
-            "DELETE FROM {t} WHERE g = NEW.g AND e = NEW.e; INSERT INTO {t} {}; {}",
+            "DELETE FROM {t} WHERE g = NEW.g AND e = NEW.e; INSERT INTO {t} {};{}",
             recompute_select(&attrs, def, "NEW.g", "NEW.e"),
             validity::bump_sql(def, "NEW.g")
         );
@@ -366,7 +366,7 @@ impl Store {
              CREATE TRIGGER {t}_upd AFTER UPDATE OF valid_to, op, v ON facts WHEN NEW.a IN ({ids}) OR OLD.a IN ({ids}) BEGIN {body} END;
              CREATE TRIGGER {t}_del AFTER DELETE ON facts WHEN OLD.a IN ({ids}) BEGIN
                  DELETE FROM {t} WHERE g = OLD.g AND e = OLD.e;
-                 INSERT INTO {t} {old}; {bump_old}
+                 INSERT INTO {t} {old};{bump_old}
              END;",
             old = recompute_select(&attrs, def, "OLD.g", "OLD.e"),
             bump_old = validity::bump_sql(def, "OLD.g")
@@ -461,6 +461,7 @@ mod summary;
 #[path = "projections_validity.rs"]
 mod validity;
 pub use summary::{ProjectionSummary, SUMMARY_MAX_COUNTS, SUMMARY_MAX_DIMENSIONS, SummaryCount};
+pub(super) use validity::version_upsert;
 
 #[cfg(test)]
 #[path = "projections_tests.rs"]

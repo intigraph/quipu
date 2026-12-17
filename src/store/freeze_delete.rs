@@ -27,6 +27,7 @@
 
 use rusqlite::{Connection, params};
 
+use super::projections::version_upsert;
 use crate::error::{Error, Result};
 
 /// Fact rowids of the graph, as a reusable subquery over `?1 = g`.
@@ -59,6 +60,7 @@ enum Upkeep {
     Projection {
         table: String,
         ids: String,
+        bump: Option<String>,
     },
 }
 
@@ -110,10 +112,10 @@ fn fluent_delete_sql() -> String {
 /// entity that had a fact of `g` carrying one of `ids`.
 fn recognise_projection(name: &str, sql: &str) -> Option<Upkeep> {
     let table = name.strip_suffix("_del")?;
-    if !table.starts_with("qp_proj_")
-        || !table
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    let projection = table.strip_prefix("qp_proj_")?;
+    if !projection
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
     {
         return None;
     }
@@ -124,12 +126,17 @@ fn recognise_projection(name: &str, sql: &str) -> Option<Upkeep> {
         .split(',')
         .map(|id| id.trim().parse().ok())
         .collect::<Option<_>>()?;
+    let body = body.strip_suffix(" END")?;
+    let (body, bump) = match body.strip_suffix(&version_upsert(projection, "OLD.g")) {
+        Some(body) => (body, Some(version_upsert(projection, "?1"))),
+        None => (body, None),
+    };
     let body = body
         .strip_prefix(&format!(
             "DELETE FROM {table} WHERE g = OLD.g AND e = OLD.e; INSERT INTO {table} SELECT * FROM \
              (SELECT OLD.g AS g, OLD.e AS e, "
         ))?
-        .strip_suffix(") WHERE key IS NOT NULL; END")?;
+        .strip_suffix(") WHERE key IS NOT NULL;")?;
     // Every read of facts is scoped to this (g, e) and to one of the ids.
     let mut reads = body.split("FROM facts WHERE ").skip(1).peekable();
     reads.peek()?;
@@ -148,6 +155,7 @@ fn recognise_projection(name: &str, sql: &str) -> Option<Upkeep> {
     Some(Upkeep::Projection {
         table: table.to_string(),
         ids,
+        bump,
     })
 }
 
@@ -312,7 +320,12 @@ fn apply(conn: &Connection, g: i64, upkeep: &Upkeep) -> Result<()> {
                 params![g],
             )?;
         }
-        Upkeep::Projection { table, ids } => {
+        Upkeep::Projection { table, ids, bump } => {
+            // One invalidation covers the entire graph, even if no projected
+            // key survives or only historical facts match.
+            if let Some(sql) = bump {
+                conn.execute(sql, params![g])?;
+            }
             conn.execute(
                 &format!(
                     "DELETE FROM \"{table}\" WHERE g = ?1 AND e IN \

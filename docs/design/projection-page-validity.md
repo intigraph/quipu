@@ -25,7 +25,7 @@ of N across requests until the pin expires.
 | | A: validity token | B: pinned snapshot |
 |---|---|---|
 | Read cost | One extra indexed point read per selected graph per page | None per page, but each pin is a held SQLite read transaction or a rebuilt as-of view |
-| Write cost | One upsert per projected fact write, inside the existing trigger | None directly |
+| Write cost | One counter upsert per matching fact write per enabled projection. Bulk freeze uses one per enabled projection for the whole graph | None directly |
 | Memory and WAL | One row per (projection, graph). Nothing is retained between requests | A held read transaction stops WAL checkpointing past N, so the WAL grows with every write for the pin's lifetime. Each pin also holds a pooled read connection |
 | Memory-constrained hosts | No new resident state and no WAL retention | Needs TTL, per-client count caps and a global cap, plus a fail-closed path when any is hit |
 | Failure mode | False "changed" costs a re-read. An equal token for different rows is never issued | Expired or evicted pin. The client must detect it and fail closed to a full re-read |
@@ -55,6 +55,9 @@ A reuses the one place every projected write already passes through.
   (insert, update, delete on `facts` for the projected predicates) also runs
   `INSERT … ON CONFLICT DO UPDATE SET v = v + 1` for the touched graph. It runs
   in the writing transaction, so a rolled-back or refused write bumps nothing.
+  During set-based freeze, the store replaces per-row triggers with one
+  counter upsert per enabled projection for the deleted graph, even if no
+  projected facts match. Unknown triggers still force per-row deletion.
 - **Epoch:** every build or rebuild of a validity projection bumps a
   per-projection epoch row (graph id `-1`, never a real graph). A token from
   before a rebuild, or from before validity was toggled back on, never equals
