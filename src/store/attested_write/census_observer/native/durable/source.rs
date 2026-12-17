@@ -178,6 +178,11 @@ fn read_budget(
             return Err(refuse("record byte budget"));
         }
         records.push(Record {
+            context: capture.map(|_| classification::Context {
+                actor: receipt.challenge.actor,
+                timestamp: transaction.timestamp,
+                proposal_len: receipt.challenge.proposal.datums.len(),
+            }),
             position,
             payload,
             kind,
