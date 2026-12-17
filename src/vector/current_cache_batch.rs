@@ -91,7 +91,9 @@ impl Snapshot {
                     } else {
                         dots[offset] / denominator
                     };
-                    query.top.offer(score, seq, self.rows[base + offset].entity_id);
+                    query
+                        .top
+                        .offer(score, seq, self.rows[base + offset].entity_id);
                 }
             }
         }
