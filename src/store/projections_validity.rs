@@ -65,14 +65,15 @@ pub(super) fn bump_epoch(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<(
 }
 
 impl Store {
-    /// The validity token of `named` graphs of a projection, read in the
+    /// The validity token of the selected graphs of a projection, read in the
     /// caller's snapshot. `None` when the declaration does not maintain one,
     /// or when its counters are missing (a store built before they existed):
     /// the caller then has no proof and re-reads in full.
     pub(super) fn validity_token(
         &self,
         def: &ProjectionConfig,
-        named: &[&str],
+        graph: &str,
+        graphs: &[&str],
     ) -> Result<Option<String>> {
         if !def.validity {
             return Ok(None);
@@ -99,6 +100,11 @@ impl Store {
             return Ok(None);
         };
         let mut parts = vec![format!("v1:{epoch}")];
+        let named = if graphs.is_empty() {
+            std::slice::from_ref(&graph)
+        } else {
+            graphs
+        };
         for iri in named {
             let g = if iri.trim().is_empty() || *iri == crate::schema::ROOT_GRAPH_IRI {
                 Some(crate::schema::ROOT_GRAPH)
@@ -125,11 +131,6 @@ impl Store {
         graph: &str,
         graphs: &[&str],
     ) -> Result<JsonValue> {
-        let named: Vec<&str> = if graphs.is_empty() {
-            vec![graph]
-        } else {
-            graphs.to_vec()
-        };
         let read = if self.conn.is_autocommit() {
             Some(self.conn.unchecked_transaction()?)
         } else {
@@ -148,7 +149,7 @@ impl Store {
             },
         )?;
         let answer = json!({
-            "validity": self.validity_token(def, &named)?,
+            "validity": self.validity_token(def, graph, graphs)?,
             "tx": self.latest_tx_id()?,
         });
         if let Some(read) = read {

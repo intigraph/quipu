@@ -377,6 +377,12 @@ async fn validity_proves_held_pages_and_is_absent_when_off() {
         .0;
     let held = page["validity"].clone();
     assert!(held.is_string(), "{page}");
+    let aggregate = json!({"action": "aggregate", "name": "items", "group_by": "priority"});
+    let counts = projections(State(s.clone()), axum::Json(aggregate.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(counts["validity"], held);
     let write = |ttl: &str| {
         let mut store = s.lock();
         quipu::tool_knot(
@@ -398,4 +404,9 @@ async fn validity_proves_held_pages_and_is_absent_when_off() {
         .unwrap()
         .0;
     assert_ne!(v["validity"], held, "a projected write ends the proof");
+    let counts = projections(State(s), axum::Json(aggregate))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(counts["validity"], v["validity"]);
 }

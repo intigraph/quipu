@@ -30,7 +30,7 @@ of N across requests until the pin expires.
 | Memory-constrained hosts | No new resident state and no WAL retention | Needs TTL, per-client count caps and a global cap, plus a fail-closed path when any is hit |
 | Failure mode | False "changed" costs a re-read. An equal token for different rows is never issued | Expired or evicted pin. The client must detect it and fail closed to a full re-read |
 | Existing primitives | The write-maintained projection triggers and their in-transaction commit and rollback, plus `tx` ids on each answer | `tx` ids and `/share/asof` cut bounds (time and WAL ceilings). The projection table holds only current state, so as-of reads of it do not exist yet |
-| API | `validity` on `rows` answers, plus `{"action": "validity"}` | A pin id on the first page, a pin TTL, and pin refusals |
+| API | `validity` on `rows` and `aggregate` answers, plus `{"action": "validity"}` | A pin id on the first page, a pin TTL, and pin refusals |
 
 The change stream (`GET /changes`) could answer "did anything this projection
 reads change between N and M" without new write work. It would cost a scan of
@@ -65,18 +65,23 @@ A reuses the one place every projected write already passes through.
 - **Token:** opaque string built from the epoch and each selected graph's
   counter, in request order. A graph with no counter, or not yet interned,
   reads as 0. Its first projected write interns it and makes the counter 1
-  or more. The token is read in the same snapshot as the page.
+  or more. The token is read in the same snapshot as the page or aggregate.
 - **Conservative:** a counter covers the whole graph of that projection,
   regardless of the page's `where`, `key_in` or window. Any write to a
   projected predicate bumps it, even one that leaves the row unchanged.
-- **Fail closed:** a store without the counter table, or a declaration
-  without the flag, answers no token (`validity` absent on rows, `null` from
+- **Fail closed:** a store without the counter table or epoch, or a declaration
+  without the flag, answers no token (`validity` absent on rows and aggregates, `null` from
   the check). The client then has no proof and re-reads.
 
 ## API
 
 - `rows` answers from a validity projection carry `"validity": "<token>"`.
-  Pages whose tokens are equal splice even when their `tx` differs.
+  The same applies to `aggregate`, including empty and grouped results.
+  Compare tokens only for the same store, projection and ordered graph list.
+  Equal tokens prove the underlying rows agree across pages and aggregates
+  even when their filters or `tx` differ. If any token is missing or differs,
+  restart the full read. A certificate also reads class membership outside
+  the projection, so its counts are outside this proof.
 - `{"action": "validity", "name", "graph" | "graphs"}` returns
   `{"validity", "tx"}` from one snapshot. A client holding pages compares the
   token and reuses them when it is unchanged. It refuses an uninstalled or
@@ -88,5 +93,4 @@ A reuses the one place every projected write already passes through.
 
 No deployment enables the flag, and no admission limit changes. Adoption
 belongs to the client: keep pages whose token matches, and re-read only on a
-mismatch. The `aggregate` and `summary` answers do not carry the token yet.
-Each is a single snapshot already, so they have no splice to prove.
+mismatch. The separate `summary` action does not carry a token.

@@ -224,3 +224,74 @@ fn the_check_refuses_an_uninstalled_declaration() {
     let err = store.projection_validity(&def(true), G1, &[]).unwrap_err();
     assert!(err.to_string().contains("not installed"), "{err}");
 }
+
+#[test]
+fn aggregates_and_rows_share_the_selected_graphs_watermark() {
+    use super::{GroupBy, ProjectionAggregate};
+
+    let mut store = seeded(true);
+    let read = |s: &Store, graphs: &[&str]| {
+        let rows = s
+            .projection_rows(
+                &def(true),
+                &ProjectionRows {
+                    graphs,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(rows["validity"].is_string());
+        for dims in [
+            &[][..],
+            &[GroupBy::Column("priority")],
+            &[GroupBy::Column("key"), GroupBy::Column("priority")],
+        ] {
+            let aggregate = s
+                .aggregate_projection(
+                    &def(true),
+                    &ProjectionAggregate {
+                        graphs,
+                        group_by: dims,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert_eq!(aggregate["validity"], rows["validity"]);
+        }
+        rows["validity"].clone()
+    };
+    let both = read(&store, &[G1, G2]);
+    let one = read(&store, &[G1]);
+    knot(&mut store, G1, r#"ex:a ex:note "other" ."#);
+    assert_eq!(read(&store, &[G1, G2]), both);
+    knot(&mut store, G2, r#"ex:z ex:priority 9 ."#);
+    assert_ne!(read(&store, &[G1, G2]), both);
+    assert_eq!(read(&store, &[G1]), one);
+}
+
+#[test]
+fn empty_aggregates_require_evidence_too() {
+    let graph = "http://ex.test/g/unknown";
+    let q = super::ProjectionAggregate {
+        graph,
+        ..Default::default()
+    };
+    let off = seeded(false).aggregate_projection(&def(false), &q).unwrap();
+    assert!(off.get("validity").is_none());
+    let store = seeded(true);
+    let aggregate = || store.aggregate_projection(&def(true), &q).unwrap();
+    let empty = aggregate();
+    assert_eq!(empty["total"], 0);
+    assert!(empty["validity"].is_string());
+    assert_eq!(empty["validity"], page(&store, graph, None, 0)["validity"]);
+    store
+        .conn
+        .execute("DELETE FROM projection_versions WHERE g = -1", [])
+        .unwrap();
+    assert!(aggregate().get("validity").is_none());
+    store
+        .conn
+        .execute("DROP TABLE projection_versions", [])
+        .unwrap();
+    assert!(aggregate().get("validity").is_none());
+}

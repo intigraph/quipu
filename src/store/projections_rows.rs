@@ -122,12 +122,7 @@ impl Store {
         };
         // Read in this page's snapshot: an equal token on two pages proves
         // they read identical rows for these graphs.
-        let named: Vec<&str> = if q.graphs.is_empty() {
-            vec![q.graph]
-        } else {
-            q.graphs.to_vec()
-        };
-        let validity = self.validity_token(def, &named)?;
+        let validity = self.validity_token(def, q.graph, q.graphs)?;
         if scope.matches_nothing {
             let mut answer = json!({ "rows": [], "truncated": false, "multi_valued_rows": 0, "tx": self.latest_tx_id()? });
             if let Some(v) = validity {
