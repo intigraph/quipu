@@ -1,9 +1,6 @@
 //! Exclusive HTTP episode timing with thread-local nested writer phases.
 use std::{cell::RefCell, marker::PhantomData, rc::Rc, time::Instant};
 
-#[path = "episode_profile/reader.rs"]
-pub mod reader;
-
 /// Fixed labels: payload values can never introduce a phase series.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
@@ -40,8 +37,20 @@ pub enum Phase {
     RequestRead,
     /// Read and write admission through blocking dispatch.
     AdmissionWait,
-    /// Pooled reader acquisition, sync and preparation.
+    /// Reader snapshot, options, shapes and vocabulary outside sub-phases.
     ReaderPreparation,
+    /// Waiting for a pooled reader connection held by other reads.
+    ReaderAcquire,
+    /// Syncing the reader's frozen attachments.
+    ReaderSync,
+    /// Loading the resolution label index on the reader.
+    ReaderLabelIndex,
+    /// Query embedding and vector search on the reader.
+    ReaderVectorMatch,
+    /// Per-node candidate matching on the reader.
+    ReaderMatching,
+    /// Prepared SHACL admission on the reader.
+    ReaderShacl,
     /// Waiting for the writer, including reacquisitions.
     WriterLockWait,
     /// Unlocked deferred embedding work.
@@ -50,7 +59,7 @@ pub enum Phase {
     Response,
 }
 impl Phase {
-    pub(crate) const ALL: [Self; 20] = [
+    pub(crate) const ALL: [Self; 26] = [
         Self::Bookkeeping,
         Self::Resolution,
         Self::NearDuplicate,
@@ -68,6 +77,12 @@ impl Phase {
         Self::RequestRead,
         Self::AdmissionWait,
         Self::ReaderPreparation,
+        Self::ReaderAcquire,
+        Self::ReaderSync,
+        Self::ReaderLabelIndex,
+        Self::ReaderVectorMatch,
+        Self::ReaderMatching,
+        Self::ReaderShacl,
         Self::WriterLockWait,
         Self::DeferredEmbedding,
         Self::Response,
@@ -78,6 +93,12 @@ impl Phase {
             Self::DeferredEmbedding => "deferred_embedding",
             Self::WriterLockWait => "writer_lock_wait",
             Self::ReaderPreparation => "reader_preparation",
+            Self::ReaderAcquire => "reader_acquire",
+            Self::ReaderSync => "reader_sync",
+            Self::ReaderLabelIndex => "reader_label_index",
+            Self::ReaderVectorMatch => "reader_vector_match",
+            Self::ReaderMatching => "reader_matching",
+            Self::ReaderShacl => "reader_shacl",
             Self::AdmissionWait => "admission_wait",
             Self::RequestRead => "request_read",
             Self::Bookkeeping => "bookkeeping",
@@ -317,83 +338,42 @@ impl Drop for WriterWindow {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-    #[test]
-    fn nested_phases_partition_time_and_restore_parent() {
-        let start = Instant::now();
-        let mut s = Clock::new(Phase::Resolution, start);
-        let parent = s.switch(Phase::NearDuplicate, start + Duration::from_secs(2));
-        s.switch(parent, start + Duration::from_secs(5));
-        s.switch(Phase::Bookkeeping, start + Duration::from_secs(7));
-        assert_eq!(s.seconds[Phase::Resolution as usize], 4.);
-        assert_eq!(s.seconds[Phase::NearDuplicate as usize], 3.);
-        assert_eq!(s.seconds.iter().sum::<f64>(), 7.);
-    }
-    #[test]
-    fn inactive_spans_errors_and_unwinds_do_not_leak_context() {
-        assert!(phase(Phase::Commit).previous.is_none());
-        assert_eq!(
-            observe_episode("profile-test", || {
-                let _writer = writer_window();
-                Err::<(), _>(7)
-            }),
-            Err(7)
-        );
-        let _ = std::panic::catch_unwind(|| {
-            observe_episode("profile-test", || {
-                let _writer = writer_window();
-                let _phase = phase(Phase::Insert);
-                panic!("fixture");
-            })
-        });
-        assert!(CURRENT.with(|c| c.borrow().is_none()));
-        observe_episode("profile-test", || {
-            let _writer = writer_window();
-            let _outer = phase(Phase::Resolution);
-            observe_episode("nested-profile-test", || {
-                let _writer = writer_window();
-                let _inner = phase(Phase::Commit);
-            });
-            assert_eq!(
-                CURRENT.with(|c| c.borrow().as_ref().unwrap().clock.phase),
-                Phase::Resolution
-            );
-        });
-        assert!(CURRENT.with(|c| c.borrow().is_none()));
-    }
+thread_local! { static PREPARING: RefCell<Option<Request>> = const { RefCell::new(None) }; }
 
-    #[test]
-    fn unlocked_intervals_do_not_advance_any_phase() {
-        observe_episode("profile-windows", || {
-            assert!(phase(Phase::Insert).previous.is_none());
-            {
-                let _writer = writer_window();
-                let _insert = phase(Phase::Insert);
-            }
-            let first = CURRENT.with(|c| c.borrow().as_ref().unwrap().clock.seconds);
-            {
-                let _inactive = phase(Phase::Resolution);
-            }
-            assert_eq!(
-                CURRENT.with(|c| c.borrow().as_ref().unwrap().clock.seconds),
-                first
-            );
-            {
-                let _writer = writer_window();
-                let _embedding = phase(Phase::Embedding);
-            }
-            CURRENT.with(|c| {
-                let c = c.borrow();
-                let s = c.as_ref().unwrap();
-                assert_eq!(s.windows, 2);
-                assert_eq!(s.depth, 0);
-                assert_eq!(s.clock.seconds[Phase::Resolution as usize], 0.);
-                assert!(s.clock.seconds[Phase::Insert as usize] > 0.);
-                assert!(s.clock.seconds[Phase::Embedding as usize] > 0.);
-            });
-        });
+/// Run pooled-reader preparation with `request` visible to [`reader_phase`].
+/// Writer-window spans stay inactive here; the request clock is charged directly.
+pub fn preparing<T>(request: Option<Request>, work: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Request>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PREPARING.with(|c| *c.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(PREPARING.with(|c| c.replace(request)));
+    work()
+}
+
+/// A reader sub-phase; a no-op outside [`preparing`] (writer, CLI, library).
+#[must_use]
+pub struct ReaderSpan {
+    restore: Option<(Request, Phase)>,
+    _thread: PhantomData<Rc<()>>,
+}
+/// Charge reader preparation time to `phase` until the span drops.
+pub fn reader_phase(phase: Phase) -> ReaderSpan {
+    ReaderSpan {
+        restore: PREPARING.with(|c| c.borrow().as_ref().map(|r| (r.clone(), r.enter(phase)))),
+        _thread: PhantomData,
     }
 }
+impl Drop for ReaderSpan {
+    fn drop(&mut self) {
+        if let Some((request, previous)) = self.restore.take() {
+            request.enter(previous);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "episode_profile_tests.rs"]
+mod tests;

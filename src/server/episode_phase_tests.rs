@@ -99,7 +99,6 @@ async fn episode_phase_reader_preparation_and_deferred_inference_are_outside_win
         .route("/episode", post(super::episode))
         .with_state(state)
         .layer(middleware::from_fn(crate::request_middleware::log_request));
-    let steps_before = reader_steps();
     assert_eq!(
         call(
             &app,
@@ -111,14 +110,6 @@ async fn episode_phase_reader_preparation_and_deferred_inference_are_outside_win
         StatusCode::OK
     );
     assert!(provider.calls.load(std::sync::atomic::Ordering::SeqCst) > 1);
-    // Other tests share the process registry, so compare growth only.
-    let steps_after = reader_steps();
-    for (step, before) in &steps_before {
-        assert!(steps_after[step].0 > before.0, "{step} counted");
-    }
-    for step in ["embedding", "vector_scan", "matching", "admission"] {
-        assert!(steps_after[step].1 > steps_before[step].1, "{step} timed");
-    }
     assert_eq!(metric("episode-phase-pool", "insert", "count"), 1.);
     assert_eq!(metric("episode-phase-pool", "near_duplicate", "sum"), 0.);
     assert!(metric("episode-phase-pool", "embedding", "sum") > 0.);
@@ -130,6 +121,12 @@ async fn episode_phase_reader_preparation_and_deferred_inference_are_outside_win
         "request_read",
         "admission_wait",
         "reader_preparation",
+        "reader_acquire",
+        "reader_sync",
+        "reader_label_index",
+        "reader_vector_match",
+        "reader_matching",
+        "reader_shacl",
         "writer_lock_wait",
         "deferred_embedding",
         "response",
@@ -137,27 +134,6 @@ async fn episode_phase_reader_preparation_and_deferred_inference_are_outside_win
         assert_eq!(metric("episode-phase-pool", phase, "count"), 1.);
         assert!(metric("episode-phase-pool", phase, "sum") > 0.);
     }
-}
-
-/// `step -> (count, sum)` of the process-wide reader step histogram.
-fn reader_steps() -> std::collections::BTreeMap<String, (f64, f64)> {
-    let rendered = quipu::metrics::metrics().render(0, 0, 0, None);
-    quipu::episode_profile::reader::Step::ALL
-        .iter()
-        .map(|step| {
-            let read = |suffix: &str| {
-                let prefix = format!(
-                    "quipu_episode_reader_step_seconds_{suffix}{{step=\"{}\"}} ",
-                    step.name()
-                );
-                rendered
-                    .lines()
-                    .find_map(|line| line.strip_prefix(&prefix))
-                    .map_or(0., |v| v.parse().unwrap())
-            };
-            (step.name().to_owned(), (read("count"), read("sum")))
-        })
-        .collect()
 }
 
 fn metric(client: &str, phase: &str, suffix: &str) -> f64 {
@@ -227,6 +203,16 @@ async fn episode_phase_http_success_noop_refusal_and_unrelated_write() {
     ] {
         assert_eq!(metric(client, phase, "count"), 1., "{phase}");
         assert!(metric(client, phase, "sum") > 0., "{phase}");
+    }
+    // Single-phase writer resolution never charges the pooled-reader split.
+    for phase in [
+        "reader_label_index",
+        "reader_vector_match",
+        "reader_matching",
+        "reader_shacl",
+    ] {
+        assert_eq!(metric(client, phase, "count"), 1., "{phase}");
+        assert_eq!(metric(client, phase, "sum"), 0., "{phase}");
     }
     let inserted = metric(client, "insert", "sum");
     assert_eq!(call(&app, client, payload.clone()).await, StatusCode::OK);

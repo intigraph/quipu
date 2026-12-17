@@ -1,7 +1,7 @@
 # Episode request phase metrics
 
 `quipu_episode_phase_seconds{client,phase}` partitions the HTTP duration of
-`/episode`. Each completion emits one observation for each of 20 fixed
+`/episode`. Each completion emits one observation for each of 26 fixed
 phases, including zero for skipped work. The client uses the existing
 normalization and 32-client budget (including the reserved `other` overflow).
 Payload names, graph IRIs and entity IDs never become metric labels.
@@ -18,7 +18,13 @@ measure only their explicit writer windows.
 | --- | --- |
 | `request_read` | Inbound middleware, authentication, body extraction and setup before the first admission |
 | `admission_wait` | Reader and writer permits and blocking queue through dispatch or rejection |
-| `reader_preparation` | Reader pool acquisition, frozen attachment sync, resolution and shape preparation |
+| `reader_preparation` | Reader snapshot, admission options, shape listing, vocabulary gate and generation read outside the reader sub-phases |
+| `reader_acquire` | Waiting for a pooled reader connection that other reads hold |
+| `reader_sync` | Syncing the pooled reader's frozen attachments |
+| `reader_label_index` | Loading the resolution label index on the reader, including a cache miss scan |
+| `reader_vector_match` | Query embedding and the batched vector search on the reader |
+| `reader_matching` | Per-node label candidate scoring and recorded non-identity lookups on the reader |
+| `reader_shacl` | Prepared SHACL admission on the reader, before writer admission |
 | `writer_lock_wait` | Waiting for the writer mutex across initial and deferred acquisitions |
 | `deferred_embedding` | Deferred work outside writer windows, including provider inference |
 | `response` | Continuation handoffs, result annotation, serialization and outbound middleware through HTTP completion |
@@ -36,6 +42,13 @@ measure only their explicit writer windows.
 | `embedding_recheck` | Current entity text reconstruction and graph ownership checks before applying deferred vectors |
 | `embedding_apply` | Vector retirement and persistence, including named-search bookkeeping |
 | `bookkeeping` | Remaining writer-window work, including authorization, telemetry, callbacks and audit processing outside the named scopes |
+
+The six `reader_*` sub-phases partition the former `reader_preparation`
+total. Sum all seven when comparing with older processes. They run only on
+the pooled reader before writer admission, so single-phase writer resolution
+reports zero for them and keeps its time in `resolution` and
+`near_duplicate`. A large `reader_acquire` means the episode waited behind
+other reads for a connection, not that its own preparation was slow.
 
 The categories describe code scopes, not individual SQL opcodes. SQLite index
 work during inserts stays in `insert`; fsync cannot be separated from commit
@@ -98,55 +111,6 @@ subject with 10,000 unrelated assertions and checks graph isolation.
 Episode label and description history also use the graph/entity/predicate
 index explicitly; ordering by transaction must not select a store-wide
 transaction-index scan when SQLite has no statistics.
-
-## Reader preparation steps
-
-`quipu_episode_reader_step_seconds{step}` divides each pooled reader
-preparation into exclusive steps. It has no client label; GitHub ingress
-sends nearly all two-phase episodes. The steps of one preparation sum to
-its duration, which the `reader_preparation` phase also measures.
-
-| Step | Work measured |
-| --- | --- |
-| `pool_wait` | Waiting for a pooled reader connection |
-| `attachment_sync` | Bringing mounted frozen layers up to date |
-| `embedding` | Query embedding inference for each node |
-| `vector_scan` | The batched vector scan and candidate metadata |
-| `matching` | Label index loading and per-node candidate matching |
-| `admission` | Snapshot SHACL admission preparation |
-| `other` | Parsing, vocabulary checks and snapshot setup |
-
-Mean seconds per preparation, by step:
-
-```promql
-sum by (step) (rate(quipu_episode_reader_step_seconds_sum[10m]))
-/
-sum by (step) (rate(quipu_episode_reader_step_seconds_count[10m]))
-```
-
-On the 0.19.25 deployment, reader preparation took 2,057 s of the 3,286 s
-spent on 622 GitHub ingress episodes, at least 1.5 s each. The writer phases
-summed to under 1,100 s. Before this step metric existed, the vector scan was
-the suspected cost: it computed an exact sequential f64 cosine for every
-current vector and every node. The batch now rejects rows with a bounded f32
-estimate and reads the shared vector copy (see
-[vector search](../book/src/architecture/vector-search.md)). The step metric
-verifies that attribution after deployment.
-
-Synthetic 200,000 × 384 vector store, 20 queries per batch, release build,
-same host and payloads, ten interleaved samples per arm:
-
-| p50 per batch | Before | After |
-| --- | --- | --- |
-| SQLite batch scan | 1,377 ms | 437 ms |
-| Shared vector copy | 1,467 ms | 240 ms |
-
-Every arm returned bit-identical rankings. Reproduce with:
-
-```sh
-QUIPU_VECTOR_BENCH_ROWS=200000 cargo test --release --lib \
-  batch_scan_against_shared_copy -- --ignored --nocapture
-```
 
 ## Snapshot SHACL preparation
 

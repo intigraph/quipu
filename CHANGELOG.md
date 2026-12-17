@@ -7,6 +7,49 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.27] - 2026-12-17
+
+### Fixed
+
+- *(search)* Build the shared vector copy from search shard snapshots (#1674)([5284790](https://github.com/scbrown/quipu/commit/52847905addf41eff1dde783c6ef54d5f8a5f7a1))
+- *(search)* Reject positional arrays in strict neighborhood requests (#1664)([d6cf52a](https://github.com/scbrown/quipu/commit/d6cf52a520969ad93d33b01d8ccc4d51878f73fa))
+
+### Miscellaneous
+
+- Release v0.19.27 (#1682)([27d1cb6](https://github.com/scbrown/quipu/commit/27d1cb61136096ccac22961a0970e84023fc3e31))
+
+### Perf
+
+- *(episode)* Split reader preparation into measured sub-phases (#1678)([1191157](https://github.com/scbrown/quipu/commit/1191157b1b6d99780fa7f69a9fffac91967352f0))
+
+### Style
+
+- *(store)* Satisfy clippy in the debug-build gate test (#1677)([ff54fb5](https://github.com/scbrown/quipu/commit/ff54fb5544cf04c8b5365b80aa7ac9cfda849938))
+
+## [0.19.26] - 2026-12-16
+
+### Added
+
+- *(owl)* Compute bounded schema closure with deterministic proofs (#1669)([d5043fd](https://github.com/scbrown/quipu/commit/d5043fd5e901731d8c42fb2dc07e25fa51a98cb5))
+
+### Changed
+
+- *(episode)* Preserve the store-backed evaluation entry point (#1668)([ade77c1](https://github.com/scbrown/quipu/commit/ade77c14122acd08f8eefecc568ba92a90ef8822))
+
+
+
+
+
+### Testing
+
+- *(writer-scope)* Verify grant replacement, withdrawal and renewal independently (#1666)([a975dd4](https://github.com/scbrown/quipu/commit/a975dd40a4512df73671b9dfc4022b9d6447a28e))
+- *(search)* Distinguish outer alias exhaustion and overlapping walk limits (#1670)([d8c89b1](https://github.com/scbrown/quipu/commit/d8c89b16e5bf2a24d3e12274b92c5fa5f88e0967))
+
+### Perf
+
+- *(resolution)* Skip label eviction scans for fresh episode identities (#1673)([d0fe26b](https://github.com/scbrown/quipu/commit/d0fe26bc945e3704f9b26a251f4c3e47c98bacdc))
+- *(store)* Prepare shadow receipt buffers before writer reservation (#1665)([2068e95](https://github.com/scbrown/quipu/commit/2068e957c8b29a609c34c6ebb1a1f0a14659b5b7))
+
 ## [0.19.25] - 2026-12-16
 
 ### Documentation

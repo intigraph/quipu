@@ -88,6 +88,7 @@ stops being read.
 | `server.memory_budget_mib` | unset | One aggregate memory budget (MiB) for the primary and every read worker; sizes SQLite caches. Required for `read_processes`. |
 | `server.read_processes` | `0` | Separate read-only worker processes. Off by default: with workers on, every read endpoint is forwarded to them, each worker takes one request at a time, and overflow is an immediate 503 (429 + `Retry-After` when `read_admission_wait_ms` is set). See [Read concurrency](../reference/read-concurrency.md). |
 | `server.read_process_base_port` | `3031` | First loopback port for read workers |
+| `server.inflight_snapshot_rss_bytes` | `6442450944` (6 GiB) | Resident-memory threshold for in-flight request snapshots. At or over it, the server logs one `request_inflight_snapshot` record per in-flight request (request id, client, task, endpoint, elapsed time, allocation so far), at most once every 10 s. `0` disables the watcher. See [Request memory attribution](../reference/rest-api.md#request-memory-attribution). |
 | `server.update_full_copy_max_facts` | `250000` | Facts an unsliceable `/update` (open subject AND open predicate) may copy before it is refused with advice; 0 = unbounded |
 | `events.retention_days` | `30` | Prune events older than N days, never past any registered consumer's committed offset; `0` keeps every event |
 | `labels.min_freshness` | unset | Graph-label floor: refuse results staler than this |

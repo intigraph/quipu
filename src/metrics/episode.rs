@@ -1,6 +1,6 @@
 //! Bounded per-client distributions for exclusive episode request phases.
 use super::{Hist, MAX_CLIENTS, esc};
-use crate::episode_profile::{Phase, reader, reader::Step};
+use crate::episode_profile::Phase;
 use std::{collections::BTreeMap, sync::Mutex};
 
 #[derive(Default)]
@@ -41,41 +41,9 @@ impl EpisodeMetrics {
     }
 }
 
-/// Process-wide distributions of the steps inside reader preparation.
-#[derive(Default)]
-pub(super) struct ReaderStepMetrics(Mutex<[Hist; Step::ALL.len()]>);
-impl ReaderStepMetrics {
-    pub(super) fn render(&self, out: &mut String) {
-        out.push_str("# HELP quipu_episode_reader_step_seconds Exclusive steps of /episode reader preparation; they sum to the reader_preparation phase.\n# TYPE quipu_episode_reader_step_seconds histogram\n");
-        let hist = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for step in Step::ALL {
-            hist[step as usize].render(
-                out,
-                "quipu_episode_reader_step_seconds",
-                &format!("step=\"{}\"", step.name()),
-            );
-        }
-    }
-}
-
 impl super::Metrics {
     pub(crate) fn observe_episode_phases(&self, client: &str, seconds: &[f64; Phase::ALL.len()]) {
         self.episode_phases.observe(client, seconds);
-    }
-
-    /// One reader preparation's steps.
-    pub fn observe_episode_reader_steps(&self, seconds: &reader::Seconds) {
-        let mut hist = self
-            .episode_reader_steps
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for (hist, seconds) in hist.iter_mut().zip(seconds) {
-            hist.observe(*seconds);
-        }
     }
 }
 
@@ -105,16 +73,5 @@ mod tests {
         ));
         assert!(out.contains("client=\"other\""));
         assert!(!out.contains("client-99"));
-        let steps = ReaderStepMetrics::default();
-        let mut reader = [0.; Step::ALL.len()];
-        reader[Step::VectorScan as usize] = 2.0;
-        steps.0.lock().unwrap()[Step::VectorScan as usize]
-            .observe(reader[Step::VectorScan as usize]);
-        let mut out = String::new();
-        steps.render(&mut out);
-        assert!(out.contains(
-            "quipu_episode_reader_step_seconds_bucket{step=\"vector_scan\",le=\"2.5\"} 1"
-        ));
-        assert!(out.contains("quipu_episode_reader_step_seconds_count{step=\"pool_wait\"} 0"));
     }
 }

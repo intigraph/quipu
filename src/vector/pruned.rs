@@ -61,10 +61,6 @@ impl<'a> Query<'a> {
         }
     }
 
-    pub(super) fn values(&self) -> &[f32] {
-        self.values
-    }
-
     pub(super) fn norm(&self) -> f64 {
         self.norm
     }

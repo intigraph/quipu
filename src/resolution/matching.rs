@@ -92,10 +92,10 @@ pub fn resolve_nodes(
     top_k: usize,
     strict_mode: bool,
 ) -> Result<EpisodeResolution> {
-    use crate::episode_profile::reader::{Step, step};
+    use crate::episode_profile::{Phase, reader_phase};
     crate::time::check_request_deadline()?;
     let index = {
-        let _matching = step(Step::Matching);
+        let _span = reader_phase(Phase::ReaderLabelIndex);
         LabelIndex::build(store)?
     };
     let mut hints = Vec::new();
@@ -107,9 +107,12 @@ pub fn resolve_nodes(
         .iter()
         .map(|n| super::build_resolution_text(n.name, &n.properties))
         .collect();
-    let vector_matches = super::batch_vector_matches(store, &texts, top_k)?;
+    let vector_matches = {
+        let _span = reader_phase(Phase::ReaderVectorMatch);
+        super::batch_vector_matches(store, &texts, top_k)?
+    };
+    let _matching = reader_phase(Phase::ReaderMatching);
 
-    let _matching = step(Step::Matching);
     for (node, matches) in nodes.iter().zip(vector_matches.iter()) {
         crate::time::check_request_deadline()?;
         // A write may declare a pairing distinct inline; the graph may already

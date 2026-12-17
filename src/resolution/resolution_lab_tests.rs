@@ -15,6 +15,7 @@ fn length_pruning_preserves_candidate_scores_and_order() {
         }
     }
     let index = LabelIndex {
+        entity_ceiling: i64::MAX,
         entries: labels
             .iter()
             .enumerate()
@@ -115,7 +116,10 @@ fn offline_existing_labels_score_bits_and_order() {
             lower,
         }));
     }
-    let index = LabelIndex { entries };
+    let index = LabelIndex {
+        entries,
+        entity_ceiling: i64::MAX,
+    };
     assert!(index.entries.len() >= 600_000, "wrong fixture coverage");
     let fixture: serde_json::Value =
         serde_json::from_slice(&std::fs::read(payload).unwrap()).unwrap();

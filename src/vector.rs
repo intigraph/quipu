@@ -423,24 +423,10 @@ impl Store {
         if queries.is_empty() {
             return Ok(Vec::new());
         }
-        // Episode resolution runs this once per write. Reading every current
-        // blob from SQLite took seconds on a production-size store; the shared
-        // copy that full-store search already uses gives identical rankings.
-        if valid_at.is_none() {
-            let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
-            let cached = self.cached_current_top_k(queries, limit)?;
-            drop(scan_trace);
-            if let Some(ranked) = cached {
-                let _metadata_trace =
-                    crate::search_trace::phase(crate::search_trace::Phase::Metadata);
-                return ranked
-                    .into_iter()
-                    .map(|scored| {
-                        crate::time::check_request_deadline()?;
-                        self.fetch_vector_matches(scored, None)
-                    })
-                    .collect();
-            }
+        if valid_at.is_none()
+            && let Some(matches) = self.cached_batch_matches(queries, limit)?
+        {
+            return Ok(matches);
         }
         let sql = if valid_at.is_some() {
             "SELECT entity_id, embedding FROM vectors \

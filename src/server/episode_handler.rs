@@ -3,7 +3,7 @@ use super::{
     AppError, JsonValue, SharedStore, State, episode_read_blocking_until, finish_deferred_embed,
     write_blocking_until,
 };
-use quipu::episode_profile::{Phase, reader, reader::Step};
+use quipu::episode_profile::Phase;
 
 #[cfg(test)]
 #[path = "episode_phase_tests.rs"]
@@ -45,28 +45,22 @@ pub(crate) async fn episode(
         let reader_profile = profile.clone();
         enter(Phase::AdmissionWait);
         let result = episode_read_blocking_until(started, deadline, move || {
-            if let Some(p) = reader_profile {
+            if let Some(p) = &reader_profile {
                 p.enter(Phase::ReaderPreparation);
             }
-            let (prepared, steps) = reader::observe(|| {
-                let pooled = {
-                    let _wait = reader::step(Step::PoolWait);
-                    pooled_episode_reader(&reader_store)
-                };
-                let Some(mut reader) = pooled else {
+            quipu::episode_profile::preparing(reader_profile, || {
+                let acquire = quipu::episode_profile::reader_phase(Phase::ReaderAcquire);
+                let Some(mut reader) = pooled_episode_reader(&reader_store) else {
                     return Ok(None);
                 };
-                let synced = {
-                    let _sync = reader::step(Step::AttachmentSync);
-                    reader.sync_frozen_attachments()
-                };
-                if synced.is_err() {
+                drop(acquire);
+                let sync = quipu::episode_profile::reader_phase(Phase::ReaderSync);
+                if reader.sync_frozen_attachments().is_err() {
                     return Ok(None);
                 }
-                quipu::tool_episode_prepare(&reader, &input)
-            });
-            quipu::metrics::metrics().observe_episode_reader_steps(&steps);
-            Ok(prepared?)
+                drop(sync);
+                Ok(quipu::tool_episode_prepare(&reader, &input)?)
+            })
         })
         .await;
         enter(Phase::Response);

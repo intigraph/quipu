@@ -196,18 +196,13 @@ pub(crate) fn batch_vector_matches(
     texts: &[String],
     top_k: usize,
 ) -> Result<Vec<Option<Vec<VectorMatch>>>> {
-    use crate::episode_profile::reader::{Step, step};
     let mut embeddings = Vec::with_capacity(texts.len());
-    {
-        let _embedding = step(Step::Embedding);
-        for text in texts {
-            crate::time::check_request_deadline()?;
-            embeddings.push(store.embed_query(text)?);
-        }
+    for text in texts {
+        crate::time::check_request_deadline()?;
+        embeddings.push(store.embed_query(text)?);
     }
     crate::time::check_request_deadline()?;
     let queries: Vec<&[f32]> = embeddings.iter().flatten().map(Vec::as_slice).collect();
-    let _scan = step(Step::VectorScan);
     let mut searched = store
         .vector_store()
         .vector_search_batch(&queries, top_k * 3, None)?

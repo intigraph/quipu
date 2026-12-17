@@ -32,14 +32,7 @@ vectors(entity_id, text, embedding, valid_from, valid_to)
 ```
 
 Search computes cosine similarity between a query vector and all current
-embeddings, returning the top-N matches ranked by score.
-Episode resolution searches for every node of a write in one batch. The
-batch reads the shared in-memory copy of the current vectors when one is
-available. It first scores each row with a single-precision dot product
-whose rounding error is bounded. A row whose upper bound is below a query's
-current top-N cutoff cannot rank, so its exact score is not computed. Every
-returned score is exact, and results and tie order match one search per
-query. For larger
+embeddings, returning the top-N matches ranked by score. For larger
 datasets, the [LanceDB backend](lancedb.md) provides ANN search with
 predicate pushdown.
 
@@ -239,6 +232,11 @@ Older read-only stores without the complete epoch schema use SQLite scoring
 until opened by a writer to install it. Mirror triggers
 remain installed and maintain the SQLite fallback. Both paths retain their
 respective tie ordering. Temporal searches continue reading SQLite.
+
+A search may build or refresh the copy from its own read snapshot, as each
+HTTP `/search` shard does, provided that transaction has no pending write. A
+connection with uncommitted writes uses the copy only when it matches exactly,
+and otherwise scans SQLite, so the copy never holds uncommitted rows.
 
 The copy holds about 730 MB of vector data for 477k rows at 384 dimensions,
 plus identities, norms and bookkeeping, per database per process. Scoring also

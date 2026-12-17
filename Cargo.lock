@@ -4751,7 +4751,7 @@ dependencies = [
 
 [[package]]
 name = "quipu-ai"
-version = "0.19.25"
+version = "0.19.27"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -4805,6 +4805,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror",
+ "tikv-jemalloc-sys",
  "tikv-jemallocator",
  "tokenizers",
  "tokio",

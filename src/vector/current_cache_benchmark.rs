@@ -179,7 +179,7 @@ fn batch_scan_against_shared_copy() {
         .collect();
     let refs: Vec<&[f32]> = queries.iter().map(Vec::as_slice).collect();
     let start = Instant::now();
-    assert!(store.cached_current_top_k(&refs, 30).unwrap().is_some());
+    assert!(store.cached_current_tops(&refs, 30).unwrap().is_some());
     println!(
         "rows={} queries={count} cold_copy_and_batch_ms={:.3}",
         store.vector_count().unwrap(),

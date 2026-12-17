@@ -133,6 +133,43 @@ fn an_open_transaction_never_changes_the_copy() {
 }
 
 #[test]
+fn a_search_shard_read_snapshot_builds_and_reuses_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let path = path.to_str().unwrap();
+    let writer = Store::open(path).unwrap();
+    for n in 0..40 {
+        let id = writer.intern(&format!("urn:shard:{n}")).unwrap();
+        writer
+            .embed_entity(id, "e", &vector(n % 5), "2026-01-01")
+            .unwrap();
+    }
+    // Each `/search` shard reads inside its own snapshot transaction.
+    let reader = Store::open_read_only(path).unwrap();
+    let query = vector(1);
+    let first = reader.conn.unchecked_transaction().unwrap();
+    let (scores, builds) = cached(&reader, &query);
+    assert_eq!(builds, 1, "a committed read snapshot builds the copy");
+    assert_eq!(scores.unwrap(), sql(&reader, &query));
+    first.rollback().unwrap();
+    let second = reader.conn.unchecked_transaction().unwrap();
+    let (scores, builds) = cached(&reader, &query);
+    assert_eq!(builds, 0, "the next shard snapshot reuses it");
+    assert_eq!(scores.unwrap(), sql(&reader, &query));
+    second.rollback().unwrap();
+    // A write committed between requests is applied in place, not rebuilt.
+    let id = writer.intern("urn:shard:new").unwrap();
+    writer
+        .embed_entity(id, "new", &vector(7), "2026-02-01")
+        .unwrap();
+    let third = reader.conn.unchecked_transaction().unwrap();
+    let (scores, builds) = cached(&reader, &query);
+    assert_eq!(builds, 0);
+    assert_eq!(scores.unwrap(), sql(&reader, &query));
+    third.rollback().unwrap();
+}
+
+#[test]
 fn mixed_dimensions_fall_back_and_a_query_mismatch_errors_like_sql() {
     let (store, _) = store(10);
     let wrong = vec![1.0f32; DIM + 1];
@@ -296,10 +333,11 @@ fn pooled_readers_observe_pruning_and_reinsertion_in_their_own_snapshot() {
             .embed_entity(id, "new", &[0.0, 1.0], "2026-01-01")
             .unwrap();
         assert_eq!(cached(&new, &query).0.unwrap(), sql(&new, &query));
+        // An older read snapshot scores its own committed rows exactly.
         assert_eq!(
-            cached(&old, &query),
-            (None, 0),
-            "old transactions fall back"
+            cached(&old, &query).0.unwrap(),
+            sql(&old, &query),
+            "old transactions score their own snapshot"
         );
         assert_eq!(sql(&old, &query), original.unwrap());
         old.conn.execute_batch("ROLLBACK").unwrap();
@@ -380,7 +418,7 @@ fn batch_search_uses_the_copy_and_matches_the_sql_batch_scan() {
         }
     }
     BUILDS.with(|c| c.set(0));
-    let ranked = store.cached_current_top_k(&refs, 7).unwrap().unwrap();
+    let ranked = store.cached_current_tops(&refs, 7).unwrap().unwrap();
     assert_eq!(ranked.len(), refs.len());
     assert_eq!(
         BUILDS.with(std::cell::Cell::get),

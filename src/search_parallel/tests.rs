@@ -567,3 +567,6 @@ fn automatic_shard_budget_tracks_request_budget() {
     assert_eq!(shard_budget(750, Some(10_000)), 750);
     assert_eq!(shard_budget(750, Some(100)), 100);
 }
+
+#[path = "shared_tests.rs"]
+mod shared_tests;
