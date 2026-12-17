@@ -141,6 +141,13 @@ jobs:
       - uses: extractions/setup-just@v2
       - run: just deploy-skip test
       - run: just deploy-skip check
+      # Standing census for deploy_skip_paths: nothing shipped in a binary may
+      # embed or reference docs/design/, docs/book/ or tests/. The self-test
+      # plants such a reference in a temp copy and proves the census fails.
+      - name: Deploy-skip prefix census self-test
+        run: just deploy-skip census-test
+      - name: Deploy-skip prefix census
+        run: just deploy-skip census
 
   query-builders:
     if: ${{ needs.classify.result == 'success' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.classify.outputs.ci_query_builders == 'true' }}
