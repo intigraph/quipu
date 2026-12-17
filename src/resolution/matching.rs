@@ -92,8 +92,12 @@ pub fn resolve_nodes(
     top_k: usize,
     strict_mode: bool,
 ) -> Result<EpisodeResolution> {
+    use crate::episode_profile::{Phase, reader_phase};
     crate::time::check_request_deadline()?;
-    let index = LabelIndex::build(store)?;
+    let index = {
+        let _span = reader_phase(Phase::ReaderLabelIndex);
+        LabelIndex::build(store)?
+    };
     let mut hints = Vec::new();
     let mut refusal = None;
     // (contested iri, claiming node, score) — accumulated across nodes.
@@ -103,7 +107,11 @@ pub fn resolve_nodes(
         .iter()
         .map(|n| super::build_resolution_text(n.name, &n.properties))
         .collect();
-    let vector_matches = super::batch_vector_matches(store, &texts, top_k)?;
+    let vector_matches = {
+        let _span = reader_phase(Phase::ReaderVectorMatch);
+        super::batch_vector_matches(store, &texts, top_k)?
+    };
+    let _matching = reader_phase(Phase::ReaderMatching);
 
     for (node, matches) in nodes.iter().zip(vector_matches.iter()) {
         crate::time::check_request_deadline()?;

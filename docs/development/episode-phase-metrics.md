@@ -1,7 +1,7 @@
 # Episode request phase metrics
 
 `quipu_episode_phase_seconds{client,phase}` partitions the HTTP duration of
-`/episode`. Each completion emits one observation for each of 20 fixed
+`/episode`. Each completion emits one observation for each of 26 fixed
 phases, including zero for skipped work. The client uses the existing
 normalization and 32-client budget (including the reserved `other` overflow).
 Payload names, graph IRIs and entity IDs never become metric labels.
@@ -18,7 +18,13 @@ measure only their explicit writer windows.
 | --- | --- |
 | `request_read` | Inbound middleware, authentication, body extraction and setup before the first admission |
 | `admission_wait` | Reader and writer permits and blocking queue through dispatch or rejection |
-| `reader_preparation` | Reader pool acquisition, frozen attachment sync, resolution and shape preparation |
+| `reader_preparation` | Reader snapshot, admission options, shape listing, vocabulary gate and generation read outside the reader sub-phases |
+| `reader_acquire` | Waiting for a pooled reader connection that other reads hold |
+| `reader_sync` | Syncing the pooled reader's frozen attachments |
+| `reader_label_index` | Loading the resolution label index on the reader, including a cache miss scan |
+| `reader_vector_match` | Query embedding and the batched vector search on the reader |
+| `reader_matching` | Per-node label candidate scoring and recorded non-identity lookups on the reader |
+| `reader_shacl` | Prepared SHACL admission on the reader, before writer admission |
 | `writer_lock_wait` | Waiting for the writer mutex across initial and deferred acquisitions |
 | `deferred_embedding` | Deferred work outside writer windows, including provider inference |
 | `response` | Continuation handoffs, result annotation, serialization and outbound middleware through HTTP completion |
@@ -36,6 +42,13 @@ measure only their explicit writer windows.
 | `embedding_recheck` | Current entity text reconstruction and graph ownership checks before applying deferred vectors |
 | `embedding_apply` | Vector retirement and persistence, including named-search bookkeeping |
 | `bookkeeping` | Remaining writer-window work, including authorization, telemetry, callbacks and audit processing outside the named scopes |
+
+The six `reader_*` sub-phases partition the former `reader_preparation`
+total. Sum all seven when comparing with older processes. They run only on
+the pooled reader before writer admission, so single-phase writer resolution
+reports zero for them and keeps its time in `resolution` and
+`near_duplicate`. A large `reader_acquire` means the episode waited behind
+other reads for a connection, not that its own preparation was slow.
 
 The categories describe code scopes, not individual SQL opcodes. SQLite index
 work during inserts stays in `insert`; fsync cannot be separated from commit
