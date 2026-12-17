@@ -1,4 +1,4 @@
-//! The same pooled read and JSON projection as ro_handler, with explicit
+//! The same pooled read and JSON projection as `ro_handler`, with explicit
 //! response conversion so serialization belongs to the handler interval.
 use crate::{
     SharedStore,
