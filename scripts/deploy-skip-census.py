@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Deploy-skip prefix census: nothing that ships in a binary lives under a census prefix.
+
+Deployment may skip a commit that touches only docs/design/, docs/book/ or
+tests/ only while this census proves that no shipped build input embeds or
+references those paths. It fails when any of these resolve under a prefix:
+
+* include_str! / include_bytes! / include! arguments, including
+  concat!(env!("CARGO_MANIFEST_DIR"), ...), reached from the lib or a [[bin]];
+* #[path] module files of those targets;
+* build.rs (and its modules): include arguments and any string literal that
+  names a docs/ or tests/ root at all, since a build script can join paths;
+* Cargo.toml: package.build, [lib]/[[bin]] path, package include/exclude, and
+  path entries in [dependencies] / [build-dependencies] (shipping path
+  dependencies are censused recursively).
+
+Items under #[cfg(test)] and Cargo test/bench/example targets never ship, so
+they are not censused. Arguments the census cannot resolve, unresolvable
+modules and nonregular files fail closed. This is a literal census, not an
+analysis of runtime filesystem access.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import sys
+import tomllib
+
+PREFIXES = ("docs/design/", "docs/book/", "tests/")
+INCLUDES = {"include_str", "include_bytes", "include"}
+BUILD_LITERAL = re.compile(r"(^|[^A-Za-z0-9_.-])(\.\./)*(docs|tests)(/|$)")
+OPEN, CLOSE = "([{", ")]}"
+
+
+class CensusError(ValueError):
+    pass
+
+
+def lex(text):
+    """Tokens as (kind, value): kinds are str, ident, punct. Comments drop."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c.isspace():
+            i += 1
+        elif text.startswith("//", i):
+            i = text.find("\n", i)
+            i = n if i < 0 else i
+        elif text.startswith("/*", i):
+            depth, i = 1, i + 2
+            while depth and i < n:
+                if text.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif text.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+        elif m := re.match(r'(?:b|c)?r(#*)"', text[i:]):
+            end = text.find('"' + m.group(1), i + m.end())
+            if end < 0:
+                raise CensusError("unterminated raw string")
+            out.append(("str", text[i + m.end():end]))
+            i = end + 1 + len(m.group(1))
+        elif c == '"' or (c in "bc" and text.startswith('"', i + 1)):
+            i += 1 if c == '"' else 2
+            value = []
+            while i < n and text[i] != '"':
+                if text[i] == "\\":
+                    nxt = text[i + 1:i + 2]
+                    value.append({"n": "\n", "t": "\t", "\n": ""}.get(nxt, nxt))
+                    i += 2
+                else:
+                    value.append(text[i])
+                    i += 1
+            out.append(("str", "".join(value)))
+            i += 1
+        elif c == "'" or (c == "b" and text.startswith("'", i + 1)):
+            j = i + (1 if c == "'" else 2)
+            if text.startswith("\\", j):
+                i = text.index("'", j + 2) + 1
+            elif text.startswith("'", j + 1):
+                i = j + 2
+            else:  # lifetime or label
+                i = j
+                while i < n and (text[i].isalnum() or text[i] == "_"):
+                    i += 1
+        elif m := re.match(r"(?:r#)?[A-Za-z_][A-Za-z0-9_]*", text[i:]):
+            out.append(("ident", m.group(0).removeprefix("r#")))
+            i += m.end()
+        elif c.isdigit():
+            m = re.match(r"[0-9][0-9A-Za-z_]*", text[i:])
+            i += m.end()
+        else:
+            out.append(("punct", c))
+            i += 1
+    return out
+
+
+def balanced(tokens, i):
+    """Index one past the group opening at tokens[i]."""
+    depth = 0
+    for j in range(i, len(tokens)):
+        kind, value = tokens[j]
+        if kind == "punct" and value in OPEN:
+            depth += 1
+        elif kind == "punct" and value in CLOSE:
+            depth -= 1
+            if not depth:
+                return j + 1
+    raise CensusError("unbalanced delimiters")
+
+
+def split_args(tokens):
+    args, start, depth = [], 0, 0
+    for j, (kind, value) in enumerate(tokens):
+        if kind == "punct" and value in OPEN:
+            depth += 1
+        elif kind == "punct" and value in CLOSE:
+            depth -= 1
+        elif kind == "punct" and value == "," and not depth:
+            args.append(tokens[start:j])
+            start = j + 1
+    args.append(tokens[start:])
+    return [arg for arg in args if arg]
+
+
+def test_only(pred):
+    """cfg predicate that can only hold under `cargo test`."""
+    if pred == [("ident", "test")]:
+        return True
+    if len(pred) > 3 and pred[0] == ("ident", "all") and pred[1] == ("punct", "("):
+        return any(test_only(arg) for arg in split_args(pred[2:-1]))
+    return False
+
+
+def item_end(tokens, i):
+    """End of the item or statement at i: `;`, `,`, its first block, or an outer closer."""
+    while i < len(tokens):
+        kind, value = tokens[i]
+        if kind == "punct" and value in "{([":
+            i = balanced(tokens, i)
+            if value == "{":
+                return i + (tokens[i:i + 1] == [("punct", ";")])
+        elif kind == "punct" and value in ";,":
+            return i + 1
+        elif kind == "punct" and value in CLOSE:
+            return i
+        else:
+            i += 1
+    return i
+
+
+class Census:
+    def __init__(self, root):
+        self.root = root.resolve()
+        self.hits, self.files, self.includes, self.skipped = [], set(), 0, 0
+        self.crates = set()
+
+    def rel(self, path):
+        path = Path(os.path.normpath(path))
+        try:
+            return PurePosixPath(path.relative_to(self.root)).as_posix()
+        except ValueError:
+            raise CensusError(f"path escapes the repository: {path}") from None
+
+    def guarded(self, rel):
+        return any((rel + "/").startswith(prefix) for prefix in PREFIXES)
+
+    def hit(self, where, what, rel):
+        if self.guarded(rel):
+            self.hits.append(f"{where}: {what} -> {rel}")
+
+    def read(self, path):
+        if path.is_symlink() or not path.is_file():
+            raise CensusError(f"nonregular or missing source: {self.rel(path)}")
+        return path.read_text()
+
+    def include_target(self, args, source, crate):
+        """Resolve include!-style arguments; None for OUT_DIR (build.rs output)."""
+        pieces, j = [], 0
+        while j < len(args):
+            kind, value = args[j]
+            if kind == "str":
+                pieces.append(value)
+                j += 1
+            elif args[j:j + 3] in ([("ident", "concat"), ("punct", "!"), ("punct", "(")],):
+                j += 2
+            elif args[j:j + 2] == [("ident", "env"), ("punct", "!")] and len(args) > j + 4:
+                var = args[j + 3]
+                if var == ("str", "OUT_DIR"):
+                    return None
+                if var != ("str", "CARGO_MANIFEST_DIR") or pieces:
+                    raise CensusError(f"{self.rel(source)}: unresolvable include env {var[1]}")
+                pieces.append(str(crate) + "/")
+                j += 5
+            elif kind == "punct" and value in "(),":
+                j += 1
+            else:
+                raise CensusError(f"{self.rel(source)}: unresolvable include argument {value}")
+        if not pieces:
+            raise CensusError(f"{self.rel(source)}: empty include argument")
+        joined = "".join(pieces)
+        return Path(joined) if joined.startswith("/") else source.parent / joined
+
+    def scan(self, path, crate, child_dir, path_base, build=False, depth=0):
+        key = (path, child_dir, build)
+        if key in self.files or depth > 64:
+            return
+        self.files.add(key)
+        where = self.rel(path)
+        tokens = lex(self.read(path))
+        if build:
+            for kind, value in tokens:
+                if kind == "str" and BUILD_LITERAL.search(value):
+                    self.hits.append(f"{where}: build script literal {value!r}")
+        self.walk(tokens, 0, len(tokens), path, crate, child_dir, path_base, build, depth)
+
+    def walk(self, tokens, i, end, path, crate, child_dir, path_base, build, depth):
+        where = self.rel(path)
+        while i < end:
+            attrs, start = [], i
+            while i < end and tokens[i] == ("punct", "#"):
+                inner = tokens[i + 1] == ("punct", "!")
+                close = balanced(tokens, i + 1 + inner)
+                attrs.append(tokens[i + 2 + inner:close - 1])
+                i = close
+            if attrs:
+                self.walk_includes(tokens, start, i, path, crate, child_dir, path_base, build, depth)
+            if any(a[:2] == [("ident", "cfg"), ("punct", "(")] and test_only(a[2:-1]) for a in attrs):
+                if tokens[start + 1] == ("punct", "!"):  # #![cfg(test)]: the whole module
+                    self.skipped += 1
+                    return
+                self.skipped += 1
+                i = item_end(tokens, i)
+                continue
+            j = i
+            while j < end and tokens[j] in (("ident", "pub"), ("ident", "unsafe")):
+                j = balanced(tokens, j + 1) if tokens[j + 1] == ("punct", "(") else j + 1
+            if j + 2 < end and tokens[j] == ("ident", "mod") and tokens[j + 1][0] == "ident":
+                name = tokens[j + 1][1]
+                explicit = [a[2] for a in attrs if len(a) == 3 and a[0] == ("ident", "path")
+                            and a[1] == ("punct", "=") and a[2][0] == "str"]
+                if tokens[j + 2] == ("punct", ";"):
+                    if explicit:
+                        target = path_base / explicit[0][1]
+                        self.hit(where, f"#[path] mod {name}", self.rel(target))
+                        self.scan(target, crate, target.parent, target.parent, build, depth + 1)
+                    else:
+                        target = child_dir / f"{name}.rs"
+                        nested = child_dir / name
+                        if not target.is_file():
+                            target = child_dir / name / "mod.rs"
+                            nested = target.parent
+                        self.scan(target, crate, nested, target.parent, build, depth + 1)
+                    i = j + 3
+                    continue
+                if tokens[j + 2] == ("punct", "{"):
+                    close = balanced(tokens, j + 2)
+                    inner = child_dir / name
+                    self.walk(tokens, j + 3, close - 1, path, crate, inner, inner, build, depth)
+                    i = close
+                    continue
+            if i == start:
+                self.walk_includes(tokens, i, i + 1, path, crate, child_dir, path_base, build, depth)
+                i += 1
+
+    def walk_includes(self, tokens, i, end, path, crate, child_dir, path_base, build, depth):
+        for j in range(i, end):
+            kind, value = tokens[j]
+            if (kind != "ident" or value not in INCLUDES or j + 2 >= len(tokens)
+                    or tokens[j + 1] != ("punct", "!") or tokens[j + 2][1] not in OPEN):
+                continue
+            close = balanced(tokens, j + 2)
+            target = self.include_target(tokens[j + 3:close - 1], path, crate)
+            self.includes += 1
+            if target is None:
+                continue
+            rel = self.rel(target)
+            self.hit(self.rel(path), f"{value}!", rel)
+            if value == "include" and rel.endswith(".rs") and not self.guarded(rel):
+                self.scan(target, crate, child_dir, path_base, build, depth + 1)
+
+    def manifest(self, crate, lib_only=False):
+        if crate in self.crates:
+            return
+        self.crates.add(crate)
+        where = self.rel(crate / "Cargo.toml")
+        data = tomllib.loads(self.read(crate / "Cargo.toml"))
+        package = data.get("package", {})
+
+        def path_of(value, what):
+            if not isinstance(value, str):
+                raise CensusError(f"{where}: {what} is not a path string")
+            target = crate / value
+            self.hit(where, what, self.rel(target))
+            return target
+
+        for field in ("include", "exclude"):
+            for pattern in package.get(field, []):
+                rel = self.rel(crate / pattern.lstrip("!/"))
+                base = re.split(r"[*?\[]", rel)[0]
+                globbed = base != rel
+                if self.guarded(rel) or field == "include" and any(
+                        prefix.startswith(base if globbed else rel.rstrip("/") + "/")
+                        for prefix in PREFIXES):
+                    self.hits.append(f"{where}: package.{field} {pattern!r}")
+        build = package.get("build", "build.rs" if (crate / "build.rs").exists() else False)
+        if build is not False:
+            script = path_of(build, "package.build")
+            self.scan(script, crate, script.parent, script.parent, build=True)
+        roots = []
+        lib = data.get("lib", {})
+        if "path" in lib or (crate / "src/lib.rs").exists():
+            roots.append(path_of(lib.get("path", "src/lib.rs"), "[lib] path"))
+        if not lib_only:
+            bins = data.get("bin", [])
+            for entry in bins:
+                default = f"src/bin/{entry.get('name')}.rs"
+                if entry.get("name") == package.get("name"):
+                    default = "src/main.rs"
+                roots.append(path_of(entry.get("path", default), f"[[bin]] {entry.get('name')} path"))
+            if package.get("autobins", True):
+                found = [crate / "src/main.rs", *sorted((crate / "src/bin").glob("*.rs")),
+                         *sorted((crate / "src/bin").glob("*/main.rs"))]
+                roots.extend(p for p in found if p.is_file() and p not in roots)
+        if not roots:
+            raise CensusError(f"{where}: no shipping lib or bin target")
+        for root in roots:
+            self.scan(root, crate, root.parent, root.parent)
+        tables = [data.get("dependencies", {}), data.get("build-dependencies", {}),
+                  data.get("workspace", {}).get("dependencies", {})]
+        for target in data.get("target", {}).values():
+            tables += [target.get("dependencies", {}), target.get("build-dependencies", {})]
+        for table in tables:
+            for name, spec in table.items():
+                if isinstance(spec, dict) and "path" in spec:
+                    dep = path_of(spec["path"], f"dependency {name} path")
+                    if not self.guarded(self.rel(dep)):
+                        self.manifest(dep.resolve(), lib_only=True)
+
+
+def census(root):
+    run = Census(Path(root))
+    run.manifest(run.root)
+    if run.hits:
+        raise CensusError("census prefix embedded or referenced by a shipped build input:\n  "
+                          + "\n  ".join(sorted(set(run.hits))))
+    if not run.includes:
+        raise CensusError("positive control missing: no include macro was censused")
+    return {"check": "Deploy-skip prefix census", "prefixes": list(PREFIXES),
+            "crates": len(run.crates), "files": len({key[0] for key in run.files}),
+            "includes": run.includes, "test_only_items_skipped": run.skipped}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    args = parser.parse_args()
+    try:
+        print(json.dumps(census(args.root)))
+    except (CensusError, OSError, tomllib.TOMLDecodeError) as error:
+        print(f"Deploy-skip prefix census FAILED: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
