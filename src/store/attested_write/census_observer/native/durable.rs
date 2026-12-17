@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+mod classification;
+pub use classification::Witness;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -50,12 +52,20 @@ pub struct Position {
 pub struct Totals {
     /// Unique verified positive-data receipt identities accounted for.
     pub receipts: i64,
-    /// Verified captures, all currently unclassified.
+    /// Verified captures without a complete plan.
     pub unclassified: i64,
     /// Missing captures with unprovable enrollment membership.
     pub ambiguous: i64,
     /// Byte collisions preserved without overwriting accepted evidence.
     pub quarantined: i64,
+}
+
+impl Totals {
+    /// Verified receipts with a complete plan, counted once regardless of slot count.
+    #[must_use]
+    pub fn classified(&self) -> i64 {
+        self.receipts - self.unclassified - self.ambiguous
+    }
 }
 
 /// A committed page acknowledgement. Lost acknowledgements replay safely.
@@ -79,6 +89,7 @@ struct Record {
     position: Position,
     payload: Vec<u8>,
     kind: &'static str,
+    context: Option<classification::Context>,
 }
 
 #[derive(Debug)]
@@ -246,6 +257,7 @@ impl Ledger {
         }
         let mut inserted = 0;
         let mut unclassified = 0;
+        let mut ambiguous = 0;
         for record in &page.records {
             let added = transaction.execute(
                 "INSERT OR IGNORE INTO records VALUES(?1,?2,?3,?4)",
@@ -257,15 +269,17 @@ impl Ledger {
                 ],
             )?;
             inserted += added;
-            if record.kind == "unclassified" {
-                unclassified += added;
+            match record.kind {
+                "ambiguous-missing-capture" => ambiguous += added,
+                "classified" => {}
+                _ => unclassified += added,
             }
         }
         // Recompute only this bounded page's insert deltas, never an in-memory
         // aggregate before a fallible durable insert.
         if inserted > 0 {
             transaction.execute("UPDATE totals SET receipts=receipts+?1,unclassified=unclassified+?2,ambiguous=ambiguous+?3 WHERE id=1",
-                params![i64::try_from(inserted).map_err(|_| refuse("row count"))?, i64::try_from(unclassified).map_err(|_| refuse("row count"))?, i64::try_from(inserted-unclassified).map_err(|_| refuse("row count"))?])?;
+                params![i64::try_from(inserted).map_err(|_| refuse("row count"))?, i64::try_from(unclassified).map_err(|_| refuse("row count"))?, i64::try_from(ambiguous).map_err(|_| refuse("row count"))?])?;
         }
         if let Some(last) = page.records.last().filter(|r| r.position > page.start) {
             transaction.execute(
