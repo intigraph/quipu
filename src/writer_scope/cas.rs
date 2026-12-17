@@ -7,12 +7,17 @@ use super::{CAPABILITY, WriteGrant, WriteOperation, check_capability, denied};
 use crate::store::{Datum, conditional::ExpectedValue};
 use crate::{Error, Op, Result, Store, Value};
 
+/// Owner-selected bounds for conditional additions on one graph.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CasScope {
+    /// Absolute IRI prefix that the parent subject must extend.
     pub subject_prefix: String,
+    /// Predicates callers may add to the parent or its empty child.
     pub predicates: BTreeSet<String>,
+    /// Server-managed integer incremented on success.
     pub revision_predicate: String,
+    /// Server-managed modification timestamp.
     pub modified_predicate: String,
 }
 
@@ -53,9 +58,11 @@ pub(super) fn validate(grant: &WriteGrant) -> Result<()> {
     }
 }
 
+/// Conditional additions submitted to `POST /cas`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
+    /// Named graph used to select the owner and authorization policy.
     pub graph: String,
     subject: String,
     expected_revision: i64,
@@ -101,10 +108,14 @@ impl Object {
     }
 }
 
+/// Metadata returned after a successful conditional write.
 #[derive(Debug, Serialize)]
 pub struct Receipt {
+    /// Transaction ID local to the owning store.
     pub tx: i64,
+    /// Parent revision after the increment.
     pub revision: i64,
+    /// Timestamp stored on the parent.
     pub modified: String,
 }
 
@@ -252,7 +263,7 @@ impl Store {
                 op,
                 valid_from: now.clone(),
                 valid_to: None,
-            })
+            });
         };
         push(
             entity,

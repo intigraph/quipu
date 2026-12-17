@@ -22,12 +22,19 @@ fn seed_graph(address: &str) {
 }
 
 fn body() -> Value {
-    json!({"graph":"urn:g:a","subject":"urn:record:1","expected_revision":7,
-    "absent_subject":"urn:record:1/entry/1",
-    "additions":[
-        {"subject":"urn:record:1","predicate":"urn:tag","value":{"string":"yes"}},
-        {"subject":"urn:record:1/entry/1","predicate":"urn:text","value":{"string":"hello"}}
-    ]})
+    body_for("urn:record:1")
+}
+
+fn body_for(parent: &str) -> Value {
+    let child = format!("{parent}/entry/1");
+    json!({
+        "graph":"urn:g:a", "subject":parent, "expected_revision":7,
+        "absent_subject":child,
+        "additions":[
+            {"subject":parent,"predicate":"urn:tag","value":{"string":"yes"}},
+            {"subject":child,"predicate":"urn:text","value":{"string":"hello"}}
+        ]
+    })
 }
 
 fn send(address: &str, body: &Value) -> (u16, Value) {
@@ -140,6 +147,7 @@ fn exercise_cas(
 ) {
     seed_graph(&address);
     let before = shared.lock().latest_tx_id().unwrap();
+    assert_eq!(send(&address, &body_for("urn:foreign:1")).0, 403);
     for (path, value) in [
         ("/graph", "urn:g:b"),
         ("/subject", "urn:foreign"),
