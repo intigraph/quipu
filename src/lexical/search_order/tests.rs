@@ -61,7 +61,7 @@ fn rank_stream_eliminates_the_general_sort_without_changing_scores() {
     let (mut after, sorts_after) = read(
         &store,
         &stream_sql(
-            "f.e, -bm25(lexical_fts,16.0,1.0,1.0,8.0,8.0,1.0)",
+            "f.e, -bm25(lexical_fts,16.0,1.0,1.0,8.0,8.0,1.0), f.rowid",
             "lexical_fts.rowid>0 AND f.g=0 AND f.op=1",
         ),
     );
