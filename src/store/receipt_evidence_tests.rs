@@ -371,3 +371,164 @@ fn every_read_seeks_an_index_on_its_bound_keys() {
         "{receipt} / {slot}"
     );
 }
+
+thread_local! {
+    static AFTER_PIN: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        std::cell::RefCell::new(None);
+}
+
+/// Runs once, right after the lookup has pinned its snapshot head.
+pub(super) fn after_pin() {
+    if let Some(hook) = AFTER_PIN.with(|h| h.borrow_mut().take()) {
+        hook();
+    }
+}
+
+fn on_pin(hook: impl FnOnce() + 'static) {
+    AFTER_PIN.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
+}
+
+#[test]
+fn aliased_attributes_never_let_one_row_fill_two_slots() {
+    let mut store = Store::open_in_memory().unwrap();
+    write(
+        &mut store,
+        Some(TRUSTED),
+        GRAPH,
+        &[("urn:run:9", RECEIPT, "rcpt-9")],
+    );
+    let aliased = Err(ReceiptRefusal::InvalidRequest(
+        "evidence attributes resolve to one term",
+    ));
+    let all = ask_with(&store, "rcpt-9", |r| {
+        r.result_attribute = RECEIPT;
+        r.revision_attribute = RECEIPT;
+    });
+    assert_eq!(
+        all, aliased,
+        "one trusted row must not be result and revision"
+    );
+    let result = ask_with(&store, "rcpt-9", |r| r.result_attribute = RECEIPT);
+    assert_eq!(result, aliased);
+    let revision = ask_with(&store, "rcpt-9", |r| r.revision_attribute = RECEIPT);
+    assert_eq!(revision, aliased);
+    let seeded = seeded();
+    let pair = ask_with(&seeded, "rcpt-1", |r| r.revision_attribute = RESULT);
+    assert_eq!(pair, aliased, "result and revision aliased to each other");
+}
+
+fn file_stores() -> (tempfile::TempDir, Store, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("evidence.db");
+    let path = path.to_str().unwrap();
+    let reader = Store::open(path).unwrap();
+    let writer = Store::open(path).unwrap();
+    (dir, reader, writer)
+}
+
+#[test]
+fn a_graph_registered_mid_call_is_outside_the_pinned_snapshot() {
+    let (_dir, reader, mut writer) = file_stores();
+    on_pin(move || {
+        write(
+            &mut writer,
+            Some(TRUSTED),
+            GRAPH,
+            &rows(&evidence("1", "succeeded", "rev-a")),
+        );
+    });
+    let head = reader.latest_tx_id().unwrap();
+    assert_eq!(ask(&reader, "rcpt-1"), Err(ReceiptRefusal::UnknownGraph));
+    let after = ask(&reader, "rcpt-1").unwrap();
+    assert!(after.head_tx > head, "the later call sees the later write");
+}
+
+#[test]
+fn terms_interned_mid_call_are_outside_the_pinned_snapshot() {
+    let (_dir, mut reader, mut writer) = file_stores();
+    write(
+        &mut reader,
+        Some(TRUSTED),
+        GRAPH,
+        &[("urn:run:0", "urn:p:unrelated", "x")],
+    );
+    let head = reader.latest_tx_id().unwrap();
+    on_pin(move || {
+        write(
+            &mut writer,
+            Some(TRUSTED),
+            GRAPH,
+            &rows(&evidence("1", "succeeded", "rev-a")),
+        );
+    });
+    assert_eq!(ask(&reader, "rcpt-1"), Err(ReceiptRefusal::Absent));
+    let after = ask(&reader, "rcpt-1").unwrap();
+    assert!(after.head_tx > head);
+}
+
+#[test]
+fn zero_time_and_tiny_work_refuse_a_unique_hit_without_decoys() {
+    let store = seeded();
+    let time = ask_with(&store, "rcpt-1", |r| r.limits.max_millis = 0);
+    assert_eq!(time, Err(ReceiptRefusal::OverBudget(EvidenceBound::Time)));
+    for steps in [0, 1, 8] {
+        let work = ask_with(&store, "rcpt-1", |r| r.limits.max_vm_steps = steps);
+        assert_eq!(
+            work,
+            Err(ReceiptRefusal::OverBudget(EvidenceBound::Work)),
+            "{steps} steps"
+        );
+    }
+    on_pin(|| std::thread::sleep(Duration::from_millis(40)));
+    let late = ask_with(&store, "rcpt-1", |r| r.limits.max_millis = 20);
+    assert_eq!(late, Err(ReceiptRefusal::OverBudget(EvidenceBound::Time)));
+    assert!(ask(&store, "rcpt-1").is_ok(), "the handler is released");
+}
+
+#[test]
+fn the_encoded_receipt_is_what_counts_against_the_cap() {
+    let mut store = Store::open_in_memory().unwrap();
+    let receipt = "r".repeat(64);
+    let e = "urn:run:cap";
+    let evidence = [
+        (e, RECEIPT, receipt.as_str()),
+        (e, RESULT, "ok"),
+        (e, REVISION, "r"),
+    ];
+    write(&mut store, Some(TRUSTED), GRAPH, &evidence);
+    let at_raw_cap = ask_with(&store, &receipt, |r| r.limits.max_value_bytes = 64);
+    assert_eq!(
+        at_raw_cap,
+        Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes))
+    );
+    let total = ask_with(&store, &receipt, |r| r.limits.max_total_bytes = 64);
+    assert_eq!(total, Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes)));
+    let encoded = ask_with(&store, &receipt, |r| r.limits.max_value_bytes = 65);
+    assert!(encoded.is_ok(), "{encoded:?}");
+}
+
+#[test]
+fn a_tiny_total_refuses_large_individually_allowed_values() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (big_a, big_b) = ("a".repeat(3000), "b".repeat(3000));
+    write(
+        &mut store,
+        Some(TRUSTED),
+        GRAPH,
+        &rows(&evidence("big", &big_a, &big_b)),
+    );
+    assert!(
+        ask(&store, "rcpt-big").is_ok(),
+        "each value fits on its own"
+    );
+    let bytes = Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes));
+    for total in [16, 3000, 3008, 6008] {
+        let got = ask_with(&store, "rcpt-big", |r| r.limits.max_total_bytes = total);
+        assert_eq!(got, bytes, "total {total}");
+    }
+    let exact = ask_with(&store, "rcpt-big", |r| r.limits.max_total_bytes = 6011);
+    assert!(
+        exact.is_ok(),
+        "receipt 9 + 3001 + 3001 fits exactly: {exact:?}"
+    );
+}

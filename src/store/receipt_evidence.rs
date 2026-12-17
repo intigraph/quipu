@@ -7,13 +7,21 @@
 //! refuses with a reason. It never picks a "latest" row, never falls back to
 //! ROOT or to other graphs, and never returns partial rows.
 //!
+//! Every database read, graph eligibility and term resolution included, runs
+//! inside one read transaction pinned by the head read, so no part of the
+//! answer can come from a different snapshot than `head_tx`.
+//!
 //! Bounds, all enforced before any value is decoded:
 //! - rows: each of the three slot reads fetches at most [`CANDIDATE_ROWS`]
 //!   rows from a current-facts index; a second row is a conflict, not a choice;
-//! - bytes: values longer than `max_value_bytes`, or a total above
-//!   `max_total_bytes`, refuse without allocating the value;
-//! - work and time: an SQLite progress handler interrupts the read after
-//!   `max_vm_steps` virtual-machine steps or after `max_millis`.
+//! - bytes: the ENCODED receipt and every slot value are measured with
+//!   `length(v)` before any value is fetched; each slot is checked against
+//!   `max_value_bytes` and against what remains of `max_total_bytes`, and only
+//!   the two unique, admitted values are ever materialised;
+//! - work and time: the clock starts when the call starts. An SQLite progress
+//!   handler counts every virtual-machine step of every read and interrupts at
+//!   `max_vm_steps` or at the deadline, and the deadline is checked once more
+//!   before an answer is returned.
 //!
 //! Writer provenance is the locally recorded `transaction_auth` principal.
 //! The caller-declared `actor` and `source` columns are never trusted here.
@@ -22,7 +30,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 use super::Store;
 use crate::{Error, Result, Value};
@@ -38,9 +46,11 @@ pub struct ReceiptEvidenceLimits {
     pub max_value_bytes: usize,
     /// Largest sum of the three encoded values.
     pub max_total_bytes: usize,
-    /// SQLite virtual-machine steps across every read of one lookup.
+    /// SQLite virtual-machine steps across every read of one lookup, the
+    /// snapshot head, graph and term reads included.
     pub max_vm_steps: u64,
-    /// Wall-clock deadline for the whole lookup, in milliseconds.
+    /// Wall-clock deadline for the whole call, in milliseconds, measured from
+    /// entry and checked again before success.
     pub max_millis: u64,
 }
 
@@ -123,7 +133,8 @@ pub enum EvidenceBound {
 /// Why no answer was returned. Every variant means "do not act on this".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReceiptRefusal {
-    /// The request itself is malformed.
+    /// The request itself is malformed, including attributes that resolve to
+    /// one term, so a single row could fill two slots.
     InvalidRequest(&'static str),
     /// The graph is not a registered committed named graph.
     UnknownGraph,
@@ -150,19 +161,27 @@ pub type ReceiptAnswer = std::result::Result<ReceiptEvidence, ReceiptRefusal>;
 
 struct Row {
     entity: i64,
-    value: Option<Vec<u8>>,
+    rowid: i64,
     length: i64,
     tx: i64,
     valid_from: String,
 }
 
-const RECEIPT_ROWS: &str = "SELECT e, NULL, 0, tx, valid_from FROM facts INDEXED BY idx_active_vge \
+const RECEIPT_ROWS: &str = "SELECT e, rowid, length(v), tx, valid_from \
+     FROM facts INDEXED BY idx_active_vge \
      WHERE v = ?1 AND g = ?2 AND a = ?3 AND op = 1 AND valid_to IS NULL \
      ORDER BY e, tx LIMIT ?4";
 
-const SLOT_ROWS: &str = "SELECT e, CASE WHEN length(v) <= ?4 THEN v END, length(v), tx, valid_from \
+/// Measures each candidate with `length(v)`; the value itself is not fetched.
+const SLOT_ROWS: &str = "SELECT e, rowid, length(v), tx, valid_from \
      FROM facts WHERE g = ?1 AND e = ?2 AND a = ?3 AND op = 1 AND valid_to IS NULL \
-     ORDER BY v LIMIT ?5";
+     ORDER BY v LIMIT ?4";
+
+/// Fetches one admitted value, only if it still has the length it was admitted at.
+const VALUE_AT: &str = "SELECT v FROM facts WHERE rowid = ?1 AND length(v) = ?2";
+
+const TERM_ID: &str = "SELECT id FROM terms WHERE iri = ?1";
+const GRAPH_CLASS: &str = "SELECT class FROM graphs WHERE g = ?1";
 
 const OK: u8 = 0;
 const WORK: u8 = 1;
@@ -172,13 +191,11 @@ fn canonical(time: &str) -> bool {
     time.len() == 20 && crate::time::normalize_rfc3339_utc(time).as_deref() == Some(time)
 }
 
-fn validate(req: &ReceiptEvidenceRequest<'_>) -> std::result::Result<(), ReceiptRefusal> {
+/// Checks the request and returns the encoded receipt it will match.
+fn validate(req: &ReceiptEvidenceRequest<'_>) -> std::result::Result<Vec<u8>, ReceiptRefusal> {
     let invalid = ReceiptRefusal::InvalidRequest;
     if req.receipt.is_empty() {
         return Err(invalid("empty receipt"));
-    }
-    if req.receipt.len() > req.limits.max_value_bytes {
-        return Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes));
     }
     if req.trusted_writers.is_empty() {
         return Err(invalid("no trusted writers"));
@@ -186,7 +203,41 @@ fn validate(req: &ReceiptEvidenceRequest<'_>) -> std::result::Result<(), Receipt
     if !canonical(req.now) || !canonical(req.fresh_from) || req.fresh_from > req.now {
         return Err(invalid("freshness window is not canonical UTC"));
     }
-    Ok(())
+    let encoded = Value::Str(req.receipt.to_owned()).to_bytes();
+    if encoded.len() > req.limits.max_value_bytes || encoded.len() > req.limits.max_total_bytes {
+        return Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes));
+    }
+    Ok(encoded)
+}
+
+/// The work and time budget of one call, started on entry.
+struct Budget {
+    state: Arc<AtomicU8>,
+    deadline: Option<Instant>,
+}
+
+impl Budget {
+    fn start(limits: ReceiptEvidenceLimits) -> Self {
+        Self {
+            state: Arc::new(AtomicU8::new(OK)),
+            deadline: Instant::now().checked_add(Duration::from_millis(limits.max_millis)),
+        }
+    }
+
+    /// The bound already reached, if any.
+    fn spent(&self) -> Option<EvidenceBound> {
+        match self.state.load(Ordering::SeqCst) {
+            WORK => Some(EvidenceBound::Work),
+            TIME => Some(EvidenceBound::Time),
+            _ if self.deadline.is_some_and(|d| Instant::now() >= d) => Some(EvidenceBound::Time),
+            _ => None,
+        }
+    }
+}
+
+fn interrupted(error: &Error) -> bool {
+    matches!(error, Error::Sqlite(rusqlite::Error::SqliteFailure(e, _))
+        if e.code == rusqlite::ErrorCode::OperationInterrupted)
 }
 
 impl Store {
@@ -195,54 +246,59 @@ impl Store {
     /// `Ok(Err(_))` is a refusal; `Err(_)` is a storage failure. Both mean the
     /// caller has no evidence.
     pub fn receipt_evidence(&self, req: &ReceiptEvidenceRequest<'_>) -> Result<ReceiptAnswer> {
-        if let Err(refusal) = validate(req) {
-            return Ok(Err(refusal));
-        }
-        let Some(g) = self.lookup(req.graph)? else {
-            return Ok(Err(ReceiptRefusal::UnknownGraph));
+        let budget = Budget::start(req.limits);
+        let receipt = match validate(req) {
+            Ok(encoded) => encoded,
+            Err(refusal) => return Ok(Err(refusal)),
         };
-        if g == 0 || self.graph_class(g)?.as_deref() != Some("committed") {
-            return Ok(Err(ReceiptRefusal::UnknownGraph));
+        if let Some(bound) = budget.spent() {
+            return Ok(Err(ReceiptRefusal::OverBudget(bound)));
         }
-        let terms = [
-            self.lookup(req.receipt_attribute)?,
-            self.lookup(req.result_attribute)?,
-            self.lookup(req.revision_attribute)?,
-        ];
-        let [Some(receipt_a), result_a, revision_a] = terms else {
-            return Ok(Err(ReceiptRefusal::Absent));
-        };
-        let state = Arc::new(AtomicU8::new(OK));
-        self.install_bounds(req.limits, Arc::clone(&state))?;
-        let answer = self.query_snapshot(|head| {
-            self.bounded_lookup(req, g, receipt_a, result_a, revision_a, head)
+        // A caller-owned transaction keeps its own snapshot and lifetime.
+        let transaction = self
+            .conn
+            .is_autocommit()
+            .then(|| self.conn.unchecked_transaction())
+            .transpose()?;
+        self.install_bounds(req.limits, &budget)?;
+        // The head read is the first read: it pins the snapshot every later
+        // read, graph and term lookups included, is answered from.
+        let outcome = self.latest_tx_id().and_then(|head| {
+            #[cfg(test)]
+            tests::after_pin();
+            self.pinned_lookup(req, &receipt, head)
         });
-        self.conn.progress_handler(0, None::<fn() -> bool>)?;
-        match answer? {
-            Err(Error::Sqlite(rusqlite::Error::SqliteFailure(e, _)))
-                if e.code == rusqlite::ErrorCode::OperationInterrupted =>
-            {
-                let bound = match state.load(Ordering::SeqCst) {
-                    TIME => EvidenceBound::Time,
-                    _ => EvidenceBound::Work,
-                };
-                Ok(Err(ReceiptRefusal::OverBudget(bound)))
-            }
-            other => other,
+        // Released before the transaction ends, so COMMIT cannot be interrupted.
+        let released = self.conn.progress_handler(0, None::<fn() -> bool>);
+        if let Some(transaction) = transaction {
+            transaction.commit()?;
+        }
+        released?;
+        match outcome {
+            Err(e) if interrupted(&e) => Ok(Err(ReceiptRefusal::OverBudget(
+                budget.spent().unwrap_or(EvidenceBound::Work),
+            ))),
+            Err(e) => Err(e),
+            Ok(Ok(evidence)) => Ok(match budget.spent() {
+                Some(bound) => Err(ReceiptRefusal::OverBudget(bound)),
+                None => Ok(evidence),
+            }),
+            Ok(refusal) => Ok(refusal),
         }
     }
 
-    fn install_bounds(&self, limits: ReceiptEvidenceLimits, state: Arc<AtomicU8>) -> Result<()> {
-        const STRIDE: u64 = 64;
+    /// Counts every VM step, so a short statement cannot escape accounting.
+    fn install_bounds(&self, limits: ReceiptEvidenceLimits, budget: &Budget) -> Result<()> {
         let steps = AtomicU64::new(0);
-        let deadline = Instant::now() + Duration::from_millis(limits.max_millis);
+        let state = Arc::clone(&budget.state);
+        let deadline = budget.deadline;
         self.conn.progress_handler(
-            STRIDE as i32,
+            1,
             Some(move || {
-                let done = steps.fetch_add(STRIDE, Ordering::Relaxed) + STRIDE;
+                let done = steps.fetch_add(1, Ordering::Relaxed) + 1;
                 let reason = if done > limits.max_vm_steps {
                     WORK
-                } else if Instant::now() >= deadline {
+                } else if deadline.is_some_and(|d| Instant::now() >= d) {
                     TIME
                 } else {
                     return false;
@@ -254,12 +310,18 @@ impl Store {
         Ok(())
     }
 
+    /// Resolves a term in the pinned snapshot, bypassing the term cache.
+    fn pinned_term(&self, iri: &str) -> Result<Option<i64>> {
+        let mut stmt = self.conn.prepare_cached(TERM_ID)?;
+        Ok(stmt.query_row(params![iri], |r| r.get(0)).optional()?)
+    }
+
     fn evidence_rows(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<Row>> {
         let mut stmt = self.conn.prepare_cached(sql)?;
         let rows = stmt.query_map(args, |r| {
             Ok(Row {
                 entity: r.get(0)?,
-                value: r.get(1)?,
+                rowid: r.get(1)?,
                 length: r.get(2)?,
                 tx: r.get(3)?,
                 valid_from: r.get(4)?,
@@ -268,38 +330,71 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// One slot's unique row, admitted only if its length fits both the
+    /// per-value cap and what remains of the total.
     fn slot(
         &self,
-        g: i64,
-        entity: i64,
+        (g, entity): (i64, i64),
         attribute: Option<i64>,
         which: EvidenceSlot,
-        limits: ReceiptEvidenceLimits,
+        max_value: i64,
+        remaining: &mut i64,
     ) -> Result<std::result::Result<Row, ReceiptRefusal>> {
         let Some(a) = attribute else {
             return Ok(Err(ReceiptRefusal::Incomplete(which)));
         };
-        let max = i64::try_from(limits.max_value_bytes).unwrap_or(i64::MAX);
-        let mut rows = self.evidence_rows(SLOT_ROWS, params![g, entity, a, max, CANDIDATE_ROWS])?;
+        let mut rows = self.evidence_rows(SLOT_ROWS, params![g, entity, a, CANDIDATE_ROWS])?;
         Ok(match rows.len() {
             0 => Err(ReceiptRefusal::Incomplete(which)),
-            1 if rows[0].value.is_none() => Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes)),
-            1 => Ok(rows.remove(0)),
+            1 if rows[0].length > max_value || rows[0].length > *remaining => {
+                Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes))
+            }
+            1 => {
+                *remaining -= rows[0].length;
+                Ok(rows.remove(0))
+            }
             _ => Err(ReceiptRefusal::Conflict(which)),
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn bounded_lookup(
+    fn admitted_value(&self, row: &Row) -> Result<Value> {
+        let mut stmt = self.conn.prepare_cached(VALUE_AT)?;
+        let bytes: Vec<u8> = stmt.query_row(params![row.rowid, row.length], |r| r.get(0))?;
+        Value::from_bytes(&bytes)
+    }
+
+    fn pinned_lookup(
         &self,
         req: &ReceiptEvidenceRequest<'_>,
-        g: i64,
-        receipt_a: i64,
-        result_a: Option<i64>,
-        revision_a: Option<i64>,
+        receipt: &[u8],
         head: i64,
     ) -> Result<ReceiptAnswer> {
-        let receipt = Value::Str(req.receipt.to_owned()).to_bytes();
+        let Some(g) = self.pinned_term(req.graph)? else {
+            return Ok(Err(ReceiptRefusal::UnknownGraph));
+        };
+        let class: Option<String> = self
+            .conn
+            .prepare_cached(GRAPH_CLASS)?
+            .query_row(params![g], |r| r.get(0))
+            .optional()?;
+        if g == 0 || class.as_deref() != Some("committed") {
+            return Ok(Err(ReceiptRefusal::UnknownGraph));
+        }
+        let Some(receipt_a) = self.pinned_term(req.receipt_attribute)? else {
+            return Ok(Err(ReceiptRefusal::Absent));
+        };
+        let result_a = self.pinned_term(req.result_attribute)?;
+        let revision_a = self.pinned_term(req.revision_attribute)?;
+        let ids = [Some(receipt_a), result_a, revision_a];
+        if (0..3).any(|i| ids[i].is_some() && ids[i + 1..].contains(&ids[i])) {
+            return Ok(Err(ReceiptRefusal::InvalidRequest(
+                "evidence attributes resolve to one term",
+            )));
+        }
+        let limits = req.limits;
+        let max_value = i64::try_from(limits.max_value_bytes).unwrap_or(i64::MAX);
+        let total = i64::try_from(limits.max_total_bytes).unwrap_or(i64::MAX);
+        let mut remaining = total.saturating_sub(receipt.len() as i64);
         let rows =
             self.evidence_rows(RECEIPT_ROWS, params![receipt, g, receipt_a, CANDIDATE_ROWS])?;
         let anchor = match rows.as_slice() {
@@ -307,20 +402,16 @@ impl Store {
             [one] => one,
             _ => return Ok(Err(ReceiptRefusal::Conflict(EvidenceSlot::Receipt))),
         };
-        let limits = req.limits;
-        let result = match self.slot(g, anchor.entity, result_a, EvidenceSlot::Result, limits)? {
+        let key = (g, anchor.entity);
+        let left = &mut remaining;
+        let result = match self.slot(key, result_a, EvidenceSlot::Result, max_value, left)? {
             Ok(row) => row,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let revision =
-            match self.slot(g, anchor.entity, revision_a, EvidenceSlot::Revision, limits)? {
-                Ok(row) => row,
-                Err(refusal) => return Ok(Err(refusal)),
-            };
-        let total = receipt.len() as i64 + result.length + revision.length;
-        if total > i64::try_from(limits.max_total_bytes).unwrap_or(i64::MAX) {
-            return Ok(Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes)));
-        }
+        let revision = match self.slot(key, revision_a, EvidenceSlot::Revision, max_value, left)? {
+            Ok(row) => row,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
         if result.tx != anchor.tx || revision.tx != anchor.tx {
             return Ok(Err(ReceiptRefusal::SplitProvenance));
         }
@@ -341,15 +432,14 @@ impl Store {
         if anchor.valid_from.as_str() < req.fresh_from {
             return Ok(Err(ReceiptRefusal::Stale));
         }
-        let decode = |row: Row| Value::from_bytes(&row.value.unwrap_or_default());
         Ok(Ok(ReceiptEvidence {
             head_tx: head,
             entity: self.resolve(anchor.entity)?,
             tx: anchor.tx,
             valid_from: anchor.valid_from.clone(),
             principal,
-            result: decode(result)?,
-            target_revision: decode(revision)?,
+            result: self.admitted_value(&result)?,
+            target_revision: self.admitted_value(&revision)?,
         }))
     }
 }
