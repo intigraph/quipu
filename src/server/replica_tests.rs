@@ -298,3 +298,52 @@ fn replica_keyword_intent_does_not_mutate_an_old_unindexed_store() {
     drop(reader);
     assert_eq!(std::fs::read(path).unwrap(), before);
 }
+
+/// Server startup wiring: a configured legacy witness routes the writer open
+/// through enrolled admission, so a refusal there never falls back to a plain
+/// writable open of the same file.
+#[cfg(all(unix, feature = "ownership-witness-s3"))]
+#[test]
+fn configured_legacy_witness_routes_server_open_through_enrolled_admission() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("legacy.db");
+    let path = db.to_str().unwrap();
+    drop(quipu::Store::open(path).unwrap());
+    let before = std::fs::read(&db).unwrap();
+    let mut config = QuipuConfig {
+        graph_sets: Some(quipu::config::GraphSetsConfig {
+            enabled: true,
+            catalog_file: dir.path().join("missing-catalog.json"),
+            root: dir.path().to_path_buf(),
+            installed_policy: "test-policy".into(),
+            memory_mib: 64,
+            inventory: dir.path().join("missing.inventory"),
+            legacy_witness_config: Some(dir.path().join("missing-legacy.toml")),
+            profile: "test-witness".into(),
+            endpoint: "https://127.0.0.1:1".into(),
+            bucket: "witness".into(),
+            region: "us-east-1".into(),
+            timeout_secs: 1,
+            witness_ca_file: None,
+            credentials_file: dir.path().join("missing.credentials"),
+            prefixes: Default::default(),
+            reads: None,
+            central_reads: false,
+        }),
+        ..Default::default()
+    };
+    let error = open_store(path, &config)
+        .err()
+        .expect("enrolled admission refuses without a catalog or witness");
+    // The refusal names the graph-set catalog: only enrolled admission reads it.
+    assert!(
+        matches!(&error, quipu::Error::PolicyDenied(m) if m.contains("missing-catalog.json")),
+        "{error}"
+    );
+    assert_eq!(before, std::fs::read(&db).unwrap(), "refusal wrote nothing");
+    // Control: without the witness, the same unenrolled file opens plainly
+    // and no admitted catalog is handed to graph-set startup.
+    config.graph_sets.as_mut().unwrap().legacy_witness_config = None;
+    let (_store, catalog) = open_store(path, &config).unwrap();
+    assert!(catalog.is_none());
+}
