@@ -143,7 +143,7 @@ impl RequestRanking {
                 while let Some(row) = rows.next()? {
                     #[cfg(test)]
                     members::SQL_ROWS.update(|n| n + 1);
-                    let (index, slot) = &mut pending[row.get::<_, usize>(0)?];
+                    let (index, slot) = &mut pending[usize::from(row.get::<_, u16>(0)?)];
                     let (entity, score) = &mut out[*index];
                     *score = score_row(row, *entity, query, query_norm)?;
                     **slot = Some(*score);
