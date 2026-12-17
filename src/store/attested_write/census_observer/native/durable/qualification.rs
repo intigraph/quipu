@@ -93,15 +93,26 @@ pub(in crate::store::attested_write::census_observer::native) fn measure(
     assert_eq!(totals.receipts, 1064);
     assert_eq!(totals.unclassified, 1064);
     assert_eq!(totals.ambiguous, 0);
+    assert_eq!(totals.quarantined, 0);
     writeln!(
         out,
         "{}",
-        serde_json::json!({"kind":"reader_sink_complete","receipts":1064,
-        "tier":"capture-observed","classified":0,"enrollment_complete":false,
-        "source_database_bytes":std::fs::metadata(path).unwrap().len(),
-        "sink_database_bytes":std::fs::metadata(sink_path).unwrap().len()})
+        complete_record(
+            &totals,
+            std::fs::metadata(path).unwrap().len(),
+            std::fs::metadata(sink_path).unwrap().len(),
+        )
     )
     .unwrap();
+}
+
+/// The closing record, with the gap ledger read from the sink's own totals so
+/// an empty ledger is stated explicitly rather than implied by absence.
+fn complete_record(totals: &Totals, source_bytes: u64, sink_bytes: u64) -> serde_json::Value {
+    serde_json::json!({"kind":"reader_sink_complete","receipts":totals.receipts,
+    "tier":"capture-observed","classified":0,"enrollment_complete":false,
+    "ambiguous":totals.ambiguous,"quarantined":totals.quarantined,
+    "source_database_bytes":source_bytes,"sink_database_bytes":sink_bytes})
 }
 
 #[cfg(unix)]
@@ -146,4 +157,29 @@ fn release_gate_refuses_only_a_debug_build() {
     require_release_build(false);
     let refused = std::panic::catch_unwind(|| require_release_build(true));
     assert!(refused.is_err());
+}
+
+#[test]
+fn complete_record_states_an_empty_gap_ledger() {
+    let root = tempfile::tempdir().unwrap();
+    let sink = private_sink_dir(root.path());
+    let binding = Binding {
+        store_id: "fixture-store".into(),
+        log_epoch: "fixture-epoch".into(),
+        generation: 1,
+        source_revision: "0123456789012345678901234567890123456789".into(),
+    };
+    let ledger = Ledger::open(&sink.join("phase-sink.db"), binding).unwrap();
+    let record = complete_record(&ledger.totals().unwrap(), 7, 9);
+    assert_eq!(record["kind"], "reader_sink_complete");
+    assert_eq!(record["ambiguous"], serde_json::json!(0));
+    assert_eq!(record["quarantined"], serde_json::json!(0));
+    let gaps = Totals {
+        ambiguous: 2,
+        quarantined: 3,
+        ..Totals::default()
+    };
+    let record = complete_record(&gaps, 7, 9);
+    assert_eq!(record["ambiguous"], serde_json::json!(2));
+    assert_eq!(record["quarantined"], serde_json::json!(3));
 }
