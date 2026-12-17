@@ -6,7 +6,12 @@ queries and recipes belong in the ingress pack or the producer repository.
 
 CI checks added lines and new file names under `src/`, `scripts/`, `queries/`,
 `shapes/` and `docs/book/src/recipes/`. Existing lines remain grandfathered
-until edited. CI runs synthetic tests with `python3 ci/test_stack_boundary.py`
+until edited. The scan skips names and contents under `tests/` and `fixtures/`,
+plus `tests.rs`, `*_test.rs`, `*_tests.rs`, `test_*.py`, `test-*.py` and
+`*_test.ttl`. Comments and inline Rust `#[cfg(test)]` modules still count.
+An additions-only patch can omit the enclosing module declaration.
+
+CI runs synthetic tests with `python3 ci/test_stack_boundary.py`
 and reads the policy from the Actions configuration variable
 `STACK_BOUNDARY_POLICY`. Keep the inventory, exceptions and historical
 replay cases in the external policy owner's CI.
@@ -29,7 +34,7 @@ policy detects a client and its command alias.
       "path": "src/demo.rs",
       "token": "xt",
       "literal": "format-xt",
-      "reason": "Unrelated format"
+      "reason": "Quipu storage row permits this unrelated format"
     }
   ]
 }
@@ -40,7 +45,8 @@ List registered names in `repositories` and permitted dependencies in
 Aliases follow their owner's permissions. Names match case-insensitively
 inside identifiers unless listed in `whole_words` or at most two characters
 long. Each exception requires an exact path, lowercase token, case-sensitive
-literal and reason. Other matches on the same line still count.
+literal and a reason citing the relevant map row. Use one entry per reviewed
+literal, even when two citations share a path and token. Other matches on the same line still count.
 
 ## Calibration and replay
 

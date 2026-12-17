@@ -36,6 +36,35 @@ class BoundaryTest(unittest.TestCase):
         self.assertEqual(list(scan.findings(lines, self.policy)),
                          [(path, 2, "xt"), ("src/example.rs", 3, "xt")])
 
+    def test_test_paths_skip_names_and_content(self):
+        paths = ["src/tests/orchard.rs", "scripts/fixtures/orchard.txt",
+                 "src/orchard_test.rs", "src/orchard_tests.rs", "src/orchard/tests.rs",
+                 "scripts/test_orchard.py", "scripts/test-orchard.py", "shapes/orchard_test.ttl"]
+        lines = [(path, n, text) for path in paths for n, text in [(0, path), (1, "orchard")]]
+        self.assertEqual(list(scan.findings(lines, self.policy)), [])
+
+    def test_comments_and_similar_production_paths_still_count(self):
+        paths = ["src/contests/demo.rs", "src/fixtures.rs", "src/test_demo.rs",
+                 "scripts/tester.py", "scripts/test-demo.py.in", "shapes/demo_test.ttl.in"]
+        lines = [(path, 1, "// orchard") for path in paths]
+        self.assertEqual(list(scan.findings(lines, self.policy)),
+                         [(path, 1, "orchard") for path in paths])
+
+    def test_distinct_citations_for_same_token(self):
+        path = "src/demo.rs"
+        self.policy["allow"].append(dict(self.policy["allow"][0], literal="other-xt"))
+        lines = [(path, 1, "format-xt other-xt"), (path, 2, "Format-xt"),
+                 (path, 3, "other-xt orchard"), (path, 4, "other-xt xt")]
+        self.assertEqual(list(scan.findings(lines, self.policy)),
+                         [(path, 2, "xt"), (path, 3, "orchard"), (path, 4, "xt")])
+
+    def test_exception_requires_reason_and_matching_token(self):
+        entry = self.policy["allow"][0]
+        for change in ({"reason": " "}, {"literal": "text"}, {"token": "XT"}, {}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.policy["allow"] = [dict(entry, **change)] if change else [entry, entry]
+                list(scan.findings([], self.policy))
+
     def run_scan(self, policy, *flags):
         env = dict(os.environ, STACK_BOUNDARY_POLICY=policy)
         return subprocess.run([sys.executable, scan.__file__, "HEAD", "HEAD", *flags],

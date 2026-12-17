@@ -65,19 +65,36 @@ def additions(base, head):
             number += 1
 
 
+def is_test_path(path):
+    file = Path(path)
+    return (
+        "tests" in file.parts[:-1] or "fixtures" in file.parts[:-1]
+        or file.name == "tests.rs"
+        or file.name.endswith(("_test.rs", "_tests.rs", "_test.ttl"))
+        or (file.name.startswith(("test_", "test-")) and file.suffix == ".py")
+    )
+
+
 def findings(lines, policy):
     tokens = pattern(policy)
     exceptions = {}
     for entry in policy["allow"]:
         key = entry["path"], entry["token"]
-        if not entry["reason"].strip() or key[1] not in entry["literal"] or key in exceptions:
+        literal = entry["literal"]
+        literals = exceptions.setdefault(key, set())
+        if (not entry["reason"].strip() or literal in literals
+                or not any(m.group().lower() == key[1] for m in tokens.finditer(literal))):
             raise ValueError(f"invalid exception for {key}")
-        exceptions[key] = entry["literal"]
+        literals.add(literal)
     for path, number, line in lines:
+        if is_test_path(path):
+            continue
         for token in sorted(set(m.group().lower() for m in tokens.finditer(line))):
-            literal = exceptions.get((path, token))
-            if literal and not any(m.group().lower() == token
-                                   for m in tokens.finditer(line.replace(literal, ""))):
+            remaining = line
+            for literal in sorted(exceptions.get((path, token), ()), key=len, reverse=True):
+                remaining = remaining.replace(literal, " ")
+            if remaining != line and not any(m.group().lower() == token
+                                             for m in tokens.finditer(remaining)):
                 continue
             yield path, number, token
 
