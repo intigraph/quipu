@@ -29,6 +29,16 @@ class BoundaryTest(unittest.TestCase):
         self.policy["may_depend_on"].append("example-tool")
         self.assertNotRegex("example-tool example_tool xt pear", scan.pattern(self.policy))
 
+    def test_prefix_name_does_not_hide_longer_name(self):
+        self.policy["additional_names"].append("sampleclientkit")
+        found = scan.pattern(self.policy).search("use sampleclientkit")
+        self.assertEqual(found.group(), "sampleclientkit")
+        self.policy["allow"] = [{"path": "src/demo.rs", "token": "sampleclientkit",
+                                 "literal": "sampleclientkit", "reason": "Cited"}]
+        lines = [("src/demo.rs", 1, "sampleclientkit"), ("src/demo.rs", 2, "sampleclient")]
+        self.assertEqual(list(scan.findings(lines, self.policy)),
+                         [("src/demo.rs", 2, "sampleclient")])
+
     def test_exception_is_local(self):
         path = "src/demo.rs"
         lines = [(path, 1, "format-xt"), (path, 2, "format-xt xt"),

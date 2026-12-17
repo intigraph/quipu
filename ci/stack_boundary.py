@@ -30,8 +30,9 @@ def pattern(policy):
         raise ValueError("empty boundary token set or token")
     whole_words = set(policy.get("whole_words", []))
     # Match long names in identifiers too. Short commands need word boundaries.
+    # Longest first, so a name that prefixes another cannot hide the longer one.
     terms = []
-    for name in sorted(names):
+    for name in sorted(names, key=lambda n: (-len(n), n)):
         token = re.escape(name)
         if len(name) <= 2 or name in whole_words:
             token = rf"(?<![a-z0-9]){token}(?![a-z0-9])"
