@@ -192,7 +192,7 @@ impl Store {
             valid_at,
             allowed,
             graphs,
-            query.1.map(|_| predicates),
+            query.1.map(|_| predicates.as_slice()),
             false,
         )?;
         Ok((hits.remove(&0).unwrap_or_default(), bound))
@@ -207,7 +207,7 @@ impl Store {
         valid_at: Option<&str>,
         allowed: Option<&std::collections::HashSet<String>>,
         graphs: &[i64],
-        predicates: Option<Vec<&str>>,
+        predicates: Option<&[&str]>,
         split: bool,
     ) -> Result<shared::Hits> {
         use std::collections::BTreeMap;

@@ -106,12 +106,9 @@ impl Batch {
             }
             return Ok(hits.remove(&graph));
         }
-        let mut hits = match scan(&self.graphs) {
-            Ok(hits) => hits,
-            Err(_) => {
-                crate::time::check_request_deadline()?;
-                return Ok(None);
-            }
+        let Ok(mut hits) = scan(&self.graphs) else {
+            crate::time::check_request_deadline()?;
+            return Ok(None);
         };
         let mine = hits.remove(&graph);
         *slot = Some((key, hits));
