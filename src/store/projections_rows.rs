@@ -9,7 +9,8 @@ use super::*;
 /// Largest listing one answer returns. A bigger selection answers
 /// `truncated` with a `next_after` cursor. A later page is a new snapshot:
 /// every page carries `tx`, and a page whose `tx` differs from the first
-/// page's means the caller restarts rather than splicing.
+/// page's means the caller restarts rather than splicing, unless the
+/// projection declares `validity` and both pages carry the same token.
 pub const PROJECTION_ROWS_MAX: usize = 1000;
 
 /// Where a page resumes: strictly after this (entity, graph), the last row a
@@ -119,10 +120,20 @@ impl Store {
                 Some((e, g))
             }
         };
+        // Read in this page's snapshot: an equal token on two pages proves
+        // they read identical rows for these graphs.
+        let named: Vec<&str> = if q.graphs.is_empty() {
+            vec![q.graph]
+        } else {
+            q.graphs.to_vec()
+        };
+        let validity = self.validity_token(def, &named)?;
         if scope.matches_nothing {
-            return Ok(
-                json!({ "rows": [], "truncated": false, "multi_valued_rows": 0, "tx": self.latest_tx_id()? }),
-            );
+            let mut answer = json!({ "rows": [], "truncated": false, "multi_valued_rows": 0, "tx": self.latest_tx_id()? });
+            if let Some(v) = validity {
+                answer["validity"] = json!(v);
+            }
+            return Ok(answer);
         }
         let t = &scope.table;
         let mut binds = scope.binds.clone();
@@ -184,6 +195,9 @@ impl Store {
             "multi_valued_rows": multi,
             "tx": self.latest_tx_id()?,
         });
+        if let Some(v) = validity {
+            answer["validity"] = json!(v);
+        }
         if let (true, Some((e, g))) = (truncated, last) {
             answer["next_after"] =
                 json!({ "entity": self.resolve(e)?, "graph": scope.graph_iris.get(&g) });

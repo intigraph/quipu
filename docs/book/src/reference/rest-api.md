@@ -2312,11 +2312,25 @@ endpoint. Body `action`:
   `next_after` back as `after`; the next page starts strictly after that row.
   Each page is its own snapshot: when a page's `tx` differs from the first
   page's, the store changed in between, and the client restarts rather than
-  splicing. A malformed explicit field (a `graph` that is not an IRI, a
+  splicing. The exception is a projection declared with `validity = true`
+  (off by default). Its pages also carry `validity`, an opaque token for the
+  selected graphs, and pages with equal tokens read identical rows, so they
+  splice even when their `tx` differs. A malformed explicit field (a `graph` that is not an IRI, a
   non-array `key_in`, a `since` or `until` without `column` and `at`, a
   non-integer number in `key_in` or `where`, a `limit` outside 1 to 1000, an
   `after` that is not a `next_after`) is refused; it never falls back to the
   default for an omitted field.
+- `"validity"`: the cheap check before reusing held pages. Takes `name` and
+  `graph` or `graphs`. Response: `validity` (the token a `rows` page from
+  this projection would carry now, or `null` when the declaration does not
+  set `validity = true`) and `tx`, from one read snapshot. An unchanged token
+  means no write has touched a projected predicate in those graphs, and no
+  rebuild has run. The token covers whole graphs, whatever filters a page
+  used, so a change it reports may not have touched a held row. An equal
+  token is never issued for different rows. With the flag on, each projected
+  fact write also bumps one counter row inside the writing transaction.
+  Nothing is retained between requests. Design:
+  `docs/design/projection-page-validity.md`.
 - `"summary"`: a maintained project summary, for a board client that needs
   counts by several dimensions at once (status, type, priority, assignee)
   plus named counts such as "ready". Takes `name`, `graph`, `where` (base

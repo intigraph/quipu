@@ -39,6 +39,7 @@ fn fixture() -> (Store, i64) {
     let gone = s.graph_create(GONE).unwrap();
     let kept = s.graph_create(KEPT).unwrap();
     s.install_projections(&[ProjectionConfig {
+        validity: false,
         name: "items".into(),
         key: STATUS.into(),
         columns: vec![ProjectionColumnConfig {
