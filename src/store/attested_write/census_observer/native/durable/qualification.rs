@@ -1,8 +1,34 @@
 //! Separate source/sink phase receipts for the disposable qualification only.
 use super::*;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+/// Refuse to measure from a debug build: its writer cost is not the code under
+/// test, so any receipt it produced could not resolve the admitted threshold.
+/// Called first, before any output file or fixture exists.
+pub(in crate::store::attested_write::census_observer::native) fn require_release_build(
+    debug: bool,
+) {
+    assert!(
+        !debug,
+        "qualification harness refuses a debug build; rerun with --release"
+    );
+}
+
+/// Private sink directory, 0700 whatever the process umask. `tempdir_in`
+/// leaves the mode to the umask, and `Ledger::open` requires a private parent.
+pub(in crate::store::attested_write::census_observer::native) fn private_sink_dir(
+    parent: &Path,
+) -> PathBuf {
+    let dir = tempfile::tempdir_in(parent).unwrap().keep();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    dir
+}
 
 fn io() -> serde_json::Value {
     let text = std::fs::read_to_string("/proc/self/io").unwrap();
@@ -76,4 +102,48 @@ pub(in crate::store::attested_write::census_observer::native) fn measure(
         "sink_database_bytes":std::fs::metadata(sink_path).unwrap().len()})
     )
     .unwrap();
+}
+
+#[cfg(unix)]
+struct Umask(rustix::fs::Mode);
+#[cfg(unix)]
+impl Drop for Umask {
+    fn drop(&mut self) {
+        rustix::process::umask(self.0);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn sink_directory_is_private_under_a_permissive_umask() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let binding = || Binding {
+        store_id: "fixture-store".into(),
+        log_epoch: "fixture-epoch".into(),
+        generation: 1,
+        source_revision: "0123456789012345678901234567890123456789".into(),
+    };
+    // Hold the permissive umask only while the directories are created.
+    let (plain, sink) = {
+        let _restore = Umask(rustix::process::umask(rustix::fs::Mode::from_raw_mode(
+            0o002,
+        )));
+        (
+            tempfile::tempdir_in(root.path()).unwrap().keep(),
+            private_sink_dir(root.path()),
+        )
+    };
+    // The defect: an umask-derived directory is refused by the private check.
+    assert!(Ledger::open(&plain.join("phase-sink.db"), binding()).is_err());
+    let mode = std::fs::metadata(&sink).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    Ledger::open(&sink.join("phase-sink.db"), binding()).unwrap();
+}
+
+#[test]
+fn release_gate_refuses_only_a_debug_build() {
+    require_release_build(false);
+    let refused = std::panic::catch_unwind(|| require_release_build(true));
+    assert!(refused.is_err());
 }
