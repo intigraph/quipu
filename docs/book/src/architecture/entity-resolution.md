@@ -69,7 +69,8 @@ candidate carries an explanation:
 
 `matched_on` is one of `canonical_name:exact`,
 `canonical_name:jaro_winkler:<score>`, or `embedding:<score>` — agents use it
-to decide how much to trust the match.
+to decide how much to trust the match. An ingest hint for a node that already
+exists by IRI reads `exact_iri` (see [Ingest-time hints](#ingest-time-hints)).
 
 ## Two surfaces
 
@@ -115,6 +116,25 @@ do not block the write — they ride along in the response as
 
 The same field appears on `POST /episode` and the episode MCP tools, which
 share one handler.
+
+A node whose own IRI already has current facts is not searched. It already
+is that entity, and its write updates it rather than minting a second
+identity, so embedding it and scoring it against every vector and label
+could not change the answer. Strict admission exempts such a node for the
+same reason. Its hint is a single candidate, itself:
+
+```json
+{ "node": "github.PR_kwDO…", "candidates": [
+  { "iri": "http://…/github.PR_kwDO…", "score": 1.0, "matched_on": "exact_iri" }
+] }
+```
+
+Other near-duplicates of an existing entity are therefore not repeated on
+every write that updates it; `POST /resolve` still reports them on demand. A
+node new to the graph, including one whose IRI so far appears only as the
+object of a fact, is resolved exactly as before. Producers that re-send the
+same subject on every event, such as GitHub ingress, skip most of their
+reader preparation this way.
 
 ## What it does not do
 

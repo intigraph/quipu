@@ -48,6 +48,10 @@ mod jaro;
 mod matching;
 #[cfg(test)]
 mod perf_tests;
+mod reused;
+#[cfg(test)]
+#[path = "reused_tests.rs"]
+mod reused_tests;
 mod selection;
 pub(crate) use index::LabelIndex;
 #[cfg(test)]
