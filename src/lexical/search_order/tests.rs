@@ -58,7 +58,13 @@ fn read(store: &Store, sql: &str) -> (Vec<(i64, f64, i64)>, i32) {
 fn rank_stream_eliminates_the_general_sort_without_changing_scores() {
     let store = fixture();
     let (before, sorts_before) = read(&store, LEGACY);
-    let (mut after, sorts_after) = read(&store, &stream_sql(LEGACY));
+    let (mut after, sorts_after) = read(
+        &store,
+        &stream_sql(
+            "f.e, -bm25(lexical_fts,16.0,1.0,1.0,8.0,8.0,1.0)",
+            "lexical_fts.rowid>0 AND f.g=0 AND f.op=1",
+        ),
+    );
     after.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)).then(a.2.cmp(&b.2)));
     assert_eq!(
         before.len(),

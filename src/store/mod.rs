@@ -246,6 +246,8 @@ pub struct Store {
     /// these from `[quipu.search]` at startup so callers can't request
     /// unbounded result sets (hq-gkd).
     pub(crate) search_config: SearchConfig,
+    pub(crate) rank_batch:
+        std::cell::RefCell<Option<std::sync::Arc<crate::lexical::shared::Batch>>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) attest_gateway_max_lifetime_secs: u64,
     #[cfg(not(target_arch = "wasm32"))]
