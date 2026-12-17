@@ -977,6 +977,7 @@ jobs:
           python3 docs/demos/terminal/test_harness_origin.py -v
           python3 scripts/test_sync_python_binding.py
           python3 scripts/test_release_schedule.py
+          python3 scripts/test_arm_release_pr.py
           python3 scripts/test_release_ci_gate_controls.py
           python3 scripts/test_wait_release_correctness.py
           python3 scripts/test_rearm_release_correctness.py

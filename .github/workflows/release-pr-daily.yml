@@ -216,5 +216,7 @@ jobs:
 
           # Arm the final corrected head. Required checks and the merge queue
           # decide when it can merge; extended jobs do not delay queue entry.
+          # The pushed head reaches the PR asynchronously, so the script waits
+          # until the PR reports this exact head before arming with it.
           HEAD="$(git rev-parse HEAD)"
-          gh pr merge "$BR" --auto --squash --match-head-commit "$HEAD"
+          python3 scripts/arm_release_pr.py "$BR" "$HEAD"

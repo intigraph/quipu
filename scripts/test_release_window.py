@@ -64,6 +64,31 @@ class RevertWindow(unittest.TestCase):
                 with self.subTest(subject=subject):
                     self.check_subject(subject, False)
 
+    def test_corrected_speedup_subject_reads_as_performance(self):
+        with tempfile.TemporaryDirectory(prefix="release-perf-") as scratch:
+            repo = Path(scratch)
+            shutil.copy2(ROOT / "cliff.toml", repo / "cliff.toml")
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+            git("init", "-q")
+            git("config", "user.name", "Release test")
+            git("config", "user.email", "test@example.invalid")
+            git("add", ".")
+            git("commit", "-qm", "feat: released")
+            git("tag", "quipu-ai-v1.0.0")
+            git("commit", "--allow-empty", "-qm",
+                "style(vector): satisfy clippy in the batched copy ranking (#1686)")
+            section = subprocess.check_output(
+                ["git-cliff", "--config", "cliff.toml", "quipu-ai-v1.0.0..HEAD"],
+                cwd=repo, text=True)
+            performance = section.split("### Performance", 1)[1]
+            self.assertIn("- *(vector)* Rank resolution candidates on the shared in-memory "
+                          "vector copy (#1686)", performance)
+            self.assertNotIn("### Style", section)
+            self.assertNotIn("satisfy clippy", section)
+
 
 if __name__ == "__main__":
     unittest.main()
