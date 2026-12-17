@@ -45,11 +45,19 @@ pub(super) struct Observation {
 }
 
 impl Observation {
-    pub(super) fn new(input: &Value, request_id: Option<u64>, log_admission: bool) -> Self {
+    pub(super) fn new(
+        input: &Value,
+        request_id: Option<u64>,
+        log_admission: bool,
+        headers: &axum::http::HeaderMap,
+    ) -> Self {
         Self::with_sink(
             input,
             request_id,
             log_admission,
+            quipu::request_usage::client_header_present(
+                headers.get("x-quipu-client").and_then(|v| v.to_str().ok()),
+            ),
             Box::new(|record| eprintln!("{record}")),
         )
     }
@@ -58,6 +66,7 @@ impl Observation {
         input: &Value,
         request_id: Option<u64>,
         log_admission: bool,
+        client_header_present: bool,
         emit: Box<dyn FnMut(Value) + Send>,
     ) -> Self {
         let serialized = input.to_string();
@@ -69,6 +78,11 @@ impl Observation {
                 "request_id": request_id,
                 "query_sha256": query.map(|q| digest(q.as_bytes())),
                 "query_bytes": query.map(str::len),
+                "query_bytes_class": query
+                    .map(|q| quipu::request_usage::bytes_class(q.len() as u64)),
+                // Whether X-Quipu-Client was sent; `client` falls back to the
+                // User-Agent or `unattributed` and cannot tell.
+                "client_header_present": client_header_present,
                 // Includes graph/temporal/protocol options; same query alone
                 // is not proof of the same logical read.
                 "input_sha256": digest(serialized.as_bytes()),
@@ -308,6 +322,7 @@ mod tests {
         let observation = Observation::with_sink(
             input,
             id,
+            false,
             false,
             Box::new(move |record| sink.lock().unwrap().push(record)),
         );

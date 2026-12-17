@@ -8,6 +8,7 @@ fn capture(input: &Value, id: Option<u64>) -> (Observation, Arc<Mutex<Vec<Value>
         input,
         id,
         false,
+        false,
         Box::new(move |record| sink.lock().unwrap().push(record)),
     );
     (observation, records)
@@ -64,4 +65,41 @@ fn an_observation_outside_a_worker_span_reports_unknown_allocation() {
     let end = records.lock().unwrap()[1].clone();
     assert!(end["peak_alloc_bytes"].is_null(), "{end}");
     assert!(end["alloc_bytes_total"].is_null(), "{end}");
+}
+
+#[test]
+fn observation_end_classifies_query_bytes_and_counts_untagged_callers() {
+    for (query_len, header, class) in [
+        (10, false, "<1K"),
+        (5_000, true, "1-8K"),
+        (20_000, false, "8-64K"),
+        (70_000, true, ">64K"),
+    ] {
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let sink = records.clone();
+        let input = json!({ "query": "A".repeat(query_len) });
+        drop(Observation::with_sink(
+            &input,
+            Some(5),
+            false,
+            header,
+            Box::new(move |record| sink.lock().unwrap().push(record)),
+        ));
+        let records = records.lock().unwrap();
+        let end = &records[1];
+        assert_eq!(end["event"], "query_observation_end");
+        assert_eq!(end["query_bytes"], query_len);
+        assert_eq!(end["query_bytes_class"], class);
+        assert_eq!(end["client_header_present"], header);
+    }
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink = records.clone();
+    drop(Observation::with_sink(
+        &json!({}),
+        None,
+        false,
+        false,
+        Box::new(move |record| sink.lock().unwrap().push(record)),
+    ));
+    assert_eq!(records.lock().unwrap()[1]["query_bytes_class"], Value::Null);
 }

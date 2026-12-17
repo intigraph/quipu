@@ -2966,6 +2966,16 @@ For every route, join size fields by `server_process_id` and `request_id` within
 the same server run. On `request_start`, `content_length` is the declared
 Content-Length in bytes. A missing, repeated, invalid, or overflowing value
 gives `null`. This field does not measure bytes actually read.
+`content_length_class` buckets the same value as `<1K`, `1-8K`, `8-64K`, or
+`>64K` (KiB, lower bound inclusive), and is `null` when `content_length` is.
+Query observation records carry the exact `query_bytes` and the same buckets as
+`query_bytes_class`.
+
+`request_start` and query observation records also carry
+`client_header_present`: `true` only when the caller sent a non-blank
+`X-Quipu-Client` header. The `client` label cannot show this, because a missing
+header falls back to the User-Agent or to `unattributed`. Count records with
+`client_header_present: false` to find untagged callers.
 
 On `request_complete`, `response_bytes` is the exact application body length
 available when the response is created. An empty body gives zero. Cancellation
