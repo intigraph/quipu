@@ -101,7 +101,16 @@ impl Report {
         match (self.handler_start_ns, self.handler_end_ns, self.handler_ns) {
             (None, None, None) => !self.phases_ns.keys().any(|p| p.handler()),
             (Some(start), Some(end), Some(ns)) => {
-                end <= self.worker_ns.unwrap_or(self.total_ns)
+                let (ingress, egress, elapsed) = match self.worker_ns {
+                    Some(worker) => (WorkerIngress, WorkerEgress, worker),
+                    None => (Ingress, Egress, self.total_ns),
+                };
+                self.phases_ns.get(&ingress) == Some(&start)
+                    && self
+                        .phases_ns
+                        .get(&egress)
+                        .and_then(|ns| end.checked_add(*ns))
+                        == Some(elapsed)
                     && end.checked_sub(start) == Some(ns)
                     && ns == handler
             }

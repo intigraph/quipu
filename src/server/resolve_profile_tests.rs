@@ -104,6 +104,15 @@ fn routed_worker_is_exclusive_and_rejects_gaps_and_overlaps() {
     assert!(report.valid && report.reconciles());
     assert_eq!(report.worker_ns, Some(nested.total_ns));
     assert_eq!(report.route, Route::Routed);
+    // Shifting both boundaries preserves all duration sums but creates
+    // a gap at entry and overlap at exit.
+    let mut shifted = nested.clone();
+    shifted.total_ns += 1;
+    *shifted.phases_ns.get_mut(&Egress).unwrap() += 1;
+    assert!(shifted.reconciles());
+    shifted.handler_start_ns = shifted.handler_start_ns.map(|ns| ns + 1);
+    shifted.handler_end_ns = shifted.handler_end_ns.map(|ns| ns + 1);
+    assert!(!shifted.reconciles());
     let mut broken = nested.clone();
     broken.total_ns += 1;
     assert!(!broken.reconciles());
