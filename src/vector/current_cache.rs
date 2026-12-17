@@ -60,6 +60,8 @@ pub(super) struct RowIdentity {
     since: u64,
 }
 
+type DenseVectors<'a> = (&'a [RowIdentity], &'a [f32], &'a [f64]);
+
 fn since_hash(valid_from: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     valid_from.hash(&mut hasher);
@@ -376,14 +378,14 @@ impl Store {
     }
 
     /// A dense copy can be addressed by the same ordinal as the verified
-    /// current identities. With tombstones, use rowid seeks instead.
+    /// current identities. With tombstones, use the ordered SQL scan.
     pub(super) fn with_dense_vectors<T>(
         &self,
         epoch: Version,
-        current: &[RowIdentity],
+        current: &[i64],
         dims: usize,
-        run: impl FnOnce(Option<(&[f32], &[f64])>) -> T,
-    ) -> T {
+        run: impl FnOnce(Option<DenseVectors<'_>>) -> Result<T>,
+    ) -> Result<T> {
         if self.search_config().shared_vector_copy
             && let Some(slot) = self.vector_cache_slot()
             && let Ok(guard) = slot.try_read()
@@ -392,9 +394,14 @@ impl Store {
             && copy.usable
             && copy.dead == 0
             && copy.dims == dims
-            && copy.matches(current)
+            && copy
+                .rows
+                .iter()
+                .map(|r| r.rowid)
+                .eq(current.iter().copied())
+            && copy.matches(&self.current_vector_identities()?)
         {
-            return run(Some((&copy.data, &copy.norms)));
+            return run(Some((&copy.rows, &copy.data, &copy.norms)));
         }
         run(None)
     }

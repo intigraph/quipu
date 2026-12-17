@@ -447,3 +447,37 @@ fn sibling_expiry_keeps_pinned_current_and_historical_rankings_separate() {
     assert_eq!(ids(&still_pinned), ids(&before));
     assert_eq!(cost, 0);
 }
+
+#[test]
+fn cold_broad_siblings_use_one_embedding_statement_each() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    thread_local! {
+        static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    let (mut store, all) = store(300);
+    let shared = std::sync::Arc::new(super::super::RequestRanking::default());
+    store.request_ranking = std::sync::Arc::downgrade(&shared);
+    let _tx = store.conn.unchecked_transaction().unwrap();
+    READS.set(0);
+    store.conn.trace_v2(
+        TraceEventCodes::SQLITE_TRACE_STMT,
+        Some(|event| {
+            if let TraceEvent::Stmt(_, sql) = event
+                && sql.contains("embedding FROM vectors")
+            {
+                READS.update(|n| n + 1);
+            }
+        }),
+    );
+    for part in [&all[..200], &all[200..]] {
+        let members = part.iter().copied().collect();
+        let (_, cost) = scored(|| {
+            store
+                .vector_search_among(&vector(2), 10, None, &members, &mut |_| Ok(true))
+                .unwrap()
+        });
+        assert_eq!(cost, part.len());
+    }
+    store.conn.trace_v2(TraceEventCodes::empty(), None);
+    assert_eq!(READS.get(), 2);
+}

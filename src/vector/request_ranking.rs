@@ -6,7 +6,6 @@ use std::sync::OnceLock;
 
 use parking_lot::Mutex;
 
-use super::current_cache::RowIdentity;
 use super::{members, score_row, squared_norm};
 use crate::{Result, Store};
 
@@ -15,7 +14,7 @@ struct Snapshot {
     store_id: String,
     epoch: (i64, i64),
     query: Vec<u32>,
-    current: Vec<RowIdentity>,
+    current: Vec<i64>,
 }
 
 #[derive(Default)]
@@ -42,13 +41,31 @@ impl Snapshot {
         // The epoch covers deletes, rowid reuse and embedding/key updates.
         // Appends and expiry can leave it unchanged. Compare the complete
         // current index in rowid order before addressing scores by ordinal.
+        // The validity index already orders current rowids. Avoid fetching
+        // owner keys, hashing timestamps and sorting on every cold reader.
+        let mut stmt = store
+            .conn
+            .prepare_cached("SELECT rowid FROM vectors WHERE valid_to IS NULL ORDER BY rowid")?;
+        let mut rows = stmt.query([])?;
+        let mut current = Vec::new();
+        while let Some(row) = rows.next()? {
+            if current.len().is_multiple_of(4096) {
+                crate::time::check_request_deadline()?;
+            }
+            current.push(row.get(0)?);
+        }
         Ok(Some(Self {
             store_id,
             epoch,
             query: query.iter().map(|x| x.to_bits()).collect(),
-            current: store.current_vector_identities()?,
+            current,
         }))
     }
+}
+
+enum Embedding<'a> {
+    Sql(&'a rusqlite::Row<'a>),
+    Dense(&'a [f32], f64),
 }
 
 impl RequestRanking {
@@ -74,58 +91,74 @@ impl RequestRanking {
             .get_or_init(|| (0..current.len()).map(|_| Mutex::new(None)).collect());
         let query_norm = squared_norm(query).sqrt();
         let mut stmt = store.conn.prepare_cached(
-            "SELECT entity_id, embedding FROM vectors WHERE rowid=?1 AND valid_to IS NULL",
+            "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL ORDER BY rowid",
         )?;
         let mut out =
             Vec::with_capacity(members.map_or(current.len(), |s| s.len().min(current.len())));
         store.with_dense_vectors(snapshot.epoch, current, query.len(), |copy| {
-            for (i, row) in current.iter().enumerate() {
+            // This cursor and the rowid list use the same pinned transaction
+            // and order. Advance once per ordinal, even on a shared hit.
+            let mut rows = if copy.is_none() {
+                Some(stmt.query([])?)
+            } else {
+                None
+            };
+            for (i, slot) in scores.iter().enumerate() {
                 if i.is_multiple_of(256) {
                     crate::time::check_request_deadline()?;
                 }
-                if members.is_some_and(|set| !set.contains(&row.entity_id)) {
+                let (entity_id, embedding) = if let Some((owners, data, norms)) = copy {
+                    let start = i * query.len();
+                    let vector = &data[start..start + query.len()];
+                    (owners[i].entity_id, Embedding::Dense(vector, norms[i]))
+                } else {
+                    let row = rows
+                        .as_mut()
+                        .expect("SQL cursor")
+                        .next()?
+                        .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+                    (row.get(0)?, Embedding::Sql(row))
+                };
+                if members.is_some_and(|set| !set.contains(&entity_id)) {
                     continue;
                 }
                 // Only overlapping readers can contend, for a single dot.
-                let mut slot = if let Some(slot) = scores[i].try_lock() {
+                let mut slot = if let Some(slot) = slot.try_lock() {
                     slot
                 } else if let Some(deadline) = crate::time::request_deadline() {
-                    let Some(slot) = scores[i].try_lock_for(deadline.remaining_duration()) else {
+                    let Some(slot) = slot.try_lock_for(deadline.remaining_duration()) else {
                         crate::time::check_request_deadline()?;
                         return Ok(None);
                     };
                     slot
                 } else {
-                    scores[i].lock()
+                    slot.lock()
                 };
                 let score = if let Some(score) = *slot {
                     score
                 } else {
                     #[cfg(test)]
                     members::ROWS_VISITED.update(|n| n + 1);
-                    let score = if let Some((data, norms)) = copy {
-                        members::count_scored(row.entity_id);
-                        let start = i * query.len();
-                        let vector = &data[start..start + query.len()];
-                        let dot = query
-                            .iter()
-                            .zip(vector)
-                            .fold(0.0, |sum, (&x, &y)| sum + f64::from(x) * f64::from(y));
-                        let denominator = query_norm * norms[i];
-                        if denominator == 0.0 {
-                            0.0
-                        } else {
-                            dot / denominator
+                    let score = match embedding {
+                        Embedding::Sql(row) => score_row(row, entity_id, query, query_norm)?,
+                        Embedding::Dense(vector, norm) => {
+                            members::count_scored(entity_id);
+                            let dot = query
+                                .iter()
+                                .zip(vector)
+                                .fold(0.0, |sum, (&x, &y)| sum + f64::from(x) * f64::from(y));
+                            let denominator = query_norm * norm;
+                            if denominator == 0.0 {
+                                0.0
+                            } else {
+                                dot / denominator
+                            }
                         }
-                    } else {
-                        let mut rows = stmt.query([row.rowid])?;
-                        let record = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-                        score_row(record, row.entity_id, query, query_norm)?
                     };
                     *slot = Some(score);
                     score
                 };
-                out.push((row.entity_id, score));
+                out.push((entity_id, score));
             }
             Ok(Some(out))
         })
