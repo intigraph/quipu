@@ -67,7 +67,7 @@ impl Usage {
 #[cfg(all(feature = "jemalloc", not(target_env = "msvc")))]
 #[allow(unsafe_code)]
 mod counters {
-    use std::ffi::c_void;
+    use std::ffi::{CStr, c_void};
     use std::ptr::null_mut;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -82,8 +82,7 @@ mod counters {
     // inside the span that published them; see the module documentation.
     unsafe impl Send for Thread {}
 
-    fn ctl<T>(name: &[u8], mut value: T) -> Option<T> {
-        debug_assert_eq!(name.last(), Some(&0));
+    fn ctl<T>(name: &CStr, mut value: T) -> Option<T> {
         let mut len = size_of::<T>();
         // SAFETY: `name` is NUL-terminated and `value`/`len` describe a buffer
         // of exactly the type jemalloc documents for each name used here.
@@ -100,8 +99,8 @@ mod counters {
     }
 
     pub(super) fn current() -> Option<Thread> {
-        let allocated = ctl(b"thread.allocatedp\0", null_mut::<u64>())?;
-        let deallocated = ctl(b"thread.deallocatedp\0", null_mut::<u64>())?;
+        let allocated = ctl(c"thread.allocatedp", null_mut::<u64>())?;
+        let deallocated = ctl(c"thread.deallocatedp", null_mut::<u64>())?;
         (!allocated.is_null() && !deallocated.is_null()).then_some(Thread {
             allocated,
             deallocated,
@@ -112,7 +111,7 @@ mod counters {
         // SAFETY: a NUL-terminated name, with no value read or written.
         let _ = unsafe {
             tikv_jemalloc_sys::mallctl(
-                b"thread.peak.reset\0".as_ptr().cast(),
+                c"thread.peak.reset".as_ptr().cast(),
                 null_mut(),
                 null_mut(),
                 null_mut(),
@@ -122,7 +121,7 @@ mod counters {
     }
 
     pub(super) fn peak() -> Option<u64> {
-        ctl(b"thread.peak.read\0", 0_u64)
+        ctl(c"thread.peak.read", 0_u64)
     }
 
     fn load(counter: *mut u64) -> u64 {
