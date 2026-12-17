@@ -70,6 +70,8 @@ pub(super) struct Completion<'a> {
     pub(super) endpoint: String,
     pub(super) declared_host: Option<String>,
     pub(super) declared_agent: Option<String>,
+    /// Caller-declared metrics bucket for the agent; see `metrics::agents`.
+    pub(super) declared_agent_class: Option<String>,
     pub(super) command_context: super::request_command::CommandContext,
     pub(super) started: Instant,
     pub(super) metrics: &'a quipu::metrics::Metrics,
@@ -135,7 +137,10 @@ impl Completion<'_> {
         self.metrics.observe_agent_query(
             &self.client,
             &self.endpoint,
-            self.declared_agent.as_deref(),
+            quipu::metrics::agents::metrics_agent(
+                self.declared_agent.as_deref(),
+                self.declared_agent_class.as_deref(),
+            ),
             status,
             elapsed.as_secs_f64(),
         );

@@ -20,15 +20,19 @@ use std::sync::Mutex;
 /// Distinct declared agents retained per process before folding into `other`.
 pub const MAX_AGENTS: usize = 32;
 
-/// Normalise a declared agent into a bounded label. Same character rules as
-/// the client label; absent or empty after cleaning is `undeclared`.
+/// Header a caller sets to declare the bucket its agent is counted under.
 ///
-/// Ephemeral job agents are named `eph-<job>-<name>`, one fresh name per job.
-/// Left as-is, a burst of them exhausts [`MAX_AGENTS`] and lands in `other`,
-/// so they are bucketed by job kind: `eph-review-x7` counts as `eph-review`.
-#[must_use]
-pub fn normalize_agent(declared: Option<&str>) -> String {
-    let cleaned: String = declared
+/// A caller that mints a fresh agent name per run (one name per job, say)
+/// would exhaust [`MAX_AGENTS`] and fold into `other`. It may instead declare
+/// a stable class here, such as `worker-review`, and the agent metrics count
+/// that class. Quipu knows no caller's naming scheme: without this header the
+/// declared agent is the label, exactly as before. The value is as
+/// unauthenticated as `X-Quipu-Agent` and is bounded by the same rules.
+pub const AGENT_CLASS_HEADER: &str = "x-quipu-agent-class";
+
+/// Same character rules as the client label, capped at 32 characters.
+fn clean_agent(declared: Option<&str>) -> String {
+    declared
         .unwrap_or("")
         .split(['/', ' ', '\t', '\n', '\r'])
         .next()
@@ -37,19 +41,27 @@ pub fn normalize_agent(declared: Option<&str>) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         .take(32)
-        .collect();
+        .collect()
+}
+
+/// Normalise a declared agent into a bounded label. Same character rules as
+/// the client label; absent or empty after cleaning is `undeclared`.
+#[must_use]
+pub fn normalize_agent(declared: Option<&str>) -> String {
+    let cleaned = clean_agent(declared);
     if cleaned.is_empty() {
         "undeclared".to_string()
     } else {
-        ephemeral_job_bucket(&cleaned).unwrap_or(cleaned)
+        cleaned
     }
 }
 
-/// `eph-<job>-<name>` -> `eph-<job>`; anything else, including a bare
-/// `eph-<job>`, is not an ephemeral agent name and keeps its own label.
-fn ephemeral_job_bucket(agent: &str) -> Option<String> {
-    let (job, name) = agent.strip_prefix("eph-")?.split_once('-')?;
-    (!job.is_empty() && !name.is_empty()).then(|| format!("eph-{job}"))
+/// The value the agent metrics count: the caller's declared class
+/// ([`AGENT_CLASS_HEADER`]) when it survives normalisation, otherwise the
+/// declared agent. Request logs keep the declared agent either way.
+#[must_use]
+pub fn metrics_agent<'a>(agent: Option<&'a str>, class: Option<&'a str>) -> Option<&'a str> {
+    class.filter(|c| !clean_agent(Some(c)).is_empty()).or(agent)
 }
 
 #[derive(Default)]

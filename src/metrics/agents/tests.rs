@@ -11,40 +11,67 @@ fn missing_and_unusable_agents_are_undeclared() {
 }
 
 #[test]
-fn ephemeral_agents_bucket_by_job_kind() {
-    assert_eq!(normalize_agent(Some("eph-review-raptor-3")), "eph-review");
-    assert_eq!(normalize_agent(Some("eph-task-compy-18")), "eph-task");
-    assert_eq!(normalize_agent(Some("EPH-Review-X")), "eph-review");
-    // Not `eph-<job>-<name>`: keep the declared label.
-    assert_eq!(normalize_agent(Some("eph-review")), "eph-review");
-    assert_eq!(normalize_agent(Some("eph--x")), "eph--x");
-    assert_eq!(normalize_agent(Some("eph-review-")), "eph-review-");
-    assert_eq!(normalize_agent(Some("ephemera-x-y")), "ephemera-x-y");
-    assert_eq!(normalize_agent(Some("dearing")), "dearing");
+fn declared_class_replaces_the_agent_only_when_usable() {
+    assert_eq!(
+        metrics_agent(Some("worker-review-x7"), Some("worker-review")),
+        Some("worker-review")
+    );
+    assert_eq!(metrics_agent(Some("tim"), None), Some("tim"));
+    // A class that cleans to nothing must not hide the declared agent.
+    assert_eq!(metrics_agent(Some("tim"), Some("")), Some("tim"));
+    assert_eq!(metrics_agent(Some("tim"), Some("/// ")), Some("tim"));
+    assert_eq!(
+        metrics_agent(None, Some("worker-task")),
+        Some("worker-task")
+    );
+    assert_eq!(metrics_agent(None, None), None);
+    // No naming scheme is built in: a per-run name keeps its own label.
+    assert_eq!(
+        normalize_agent(Some("worker-review-x7")),
+        "worker-review-x7"
+    );
+    // The class is bounded exactly like the agent.
+    assert_eq!(
+        normalize_agent(metrics_agent(Some("tim"), Some(&"X".repeat(80)))),
+        "x".repeat(32)
+    );
 }
 
 #[test]
-fn many_ephemeral_agents_do_not_exhaust_the_budget() {
+fn declared_classes_keep_per_run_agents_within_the_budget() {
     let m = AgentQueryMetrics::default();
     for i in 0..MAX_AGENTS * 4 {
+        let agent = format!("worker-review-r{i}");
         m.observe(
             "seeds",
             "/query",
-            Some(&format!("eph-review-r{i}")),
+            metrics_agent(Some(&agent), Some("worker-review")),
             200,
             0.5,
         );
     }
-    m.observe("seeds", "/query", Some("eph-task-t1"), 200, 0.5);
-    m.observe("seeds", "/query", Some("tim"), 200, 0.5);
+    m.observe(
+        "seeds",
+        "/query",
+        metrics_agent(Some("worker-task-t1"), Some("worker-task")),
+        200,
+        0.5,
+    );
+    m.observe(
+        "seeds",
+        "/query",
+        metrics_agent(Some("tim"), None),
+        200,
+        0.5,
+    );
     let mut out = String::new();
     m.render(&mut out);
     assert!(out.contains(&format!(
-        "quipu_http_agent_query_requests_total{{client=\"seeds\",agent=\"eph-review\"}} {}\n",
+        "quipu_http_agent_query_requests_total{{client=\"seeds\",agent=\"worker-review\"}} {}\n",
         MAX_AGENTS * 4
     )));
     assert!(out.contains(
-        "quipu_http_agent_query_requests_total{client=\"seeds\",agent=\"eph-task\"} 1\n"
+        "quipu_http_agent_query_requests_total{client=\"seeds\",agent=\"worker-task\"} 1\n"
     ));
     assert!(
         out.contains("quipu_http_agent_query_requests_total{client=\"seeds\",agent=\"tim\"} 1\n")

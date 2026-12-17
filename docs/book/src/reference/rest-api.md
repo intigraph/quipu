@@ -2873,11 +2873,14 @@ line with its wait, held, and SHACL write-gate phase timings.
 read-heavy client such as `seeds` can be split by the crew member it acts for.
 The value is caller-declared and unauthenticated. It is normalised like the
 client label and capped at 32 agents; a missing or unusable value is
-`undeclared` and overflow folds into `other`. Ephemeral job agents, declared
-as `eph-<job>-<name>`, are counted under their job kind, so
-`eph-review-raptor-3` appears as `agent="eph-review"`; each job mints a new
-name, and counting them individually would exhaust the budget. A bare
-`eph-<job>` keeps its own label. There is no task or endpoint
+`undeclared` and overflow folds into `other`. A caller that mints a fresh
+agent name per run can declare a stable bucket in `X-Quipu-Agent-Class`: when
+that header survives the same normalisation, the metrics count it instead of
+the agent, so `X-Quipu-Agent: worker-review-x7` with
+`X-Quipu-Agent-Class: worker-review` appears as `agent="worker-review"`.
+Quipu applies no naming convention of its own; without the header the agent
+is the label. The class is equally unauthenticated, and request logs keep the
+declared agent. There is no task or endpoint
 dimension, so the series count stays at most clients x 32:
 
 - `quipu_http_agent_query_requests_total{client,agent}` — completed `/query`

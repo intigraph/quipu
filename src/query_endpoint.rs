@@ -267,6 +267,10 @@ async fn answer_query(
         .get("x-quipu-agent")
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    let declared_agent_class = headers
+        .get(quipu::metrics::agents::AGENT_CLASS_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let require_substring = match headers.get("x-quipu-require-substring") {
         None => false,
         Some(value) if value.as_bytes() == b"v6" => true,
@@ -577,8 +581,13 @@ async fn answer_query(
             .is_some_and(AppError::is_query_timeout)
         {
             quipu::metrics::metrics().observe_deadline_interrupt(&client);
-            quipu::metrics::metrics()
-                .observe_agent_deadline_interrupt(&client, declared_agent.as_deref());
+            quipu::metrics::metrics().observe_agent_deadline_interrupt(
+                &client,
+                quipu::metrics::agents::metrics_agent(
+                    declared_agent.as_deref(),
+                    declared_agent_class.as_deref(),
+                ),
+            );
         }
         // The request line above has method+status+duration; only a slow or
         // failed query earns its TEXT in the log — that is the one thing the

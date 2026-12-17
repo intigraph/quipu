@@ -236,6 +236,11 @@ async fn log_request_tracked_stores(
         .get("x-quipu-agent")
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
+    let declared_agent_class = req
+        .headers()
+        .get(quipu::metrics::agents::AGENT_CLASS_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     let command_context = request_command::CommandContext::from_headers(req.headers());
     let peer = req
         .extensions()
@@ -297,6 +302,7 @@ async fn log_request_tracked_stores(
         endpoint: endpoint.clone(),
         declared_host,
         declared_agent,
+        declared_agent_class,
         command_context,
         started,
         metrics: quipu::metrics::metrics(),
@@ -527,6 +533,15 @@ mod tests {
             app.clone()
                 .oneshot(req.body(axum::body::Body::empty()).unwrap())
         };
+        let classed = axum::http::Request::builder()
+            .method("POST")
+            .uri("/query")
+            .header("x-quipu-client", "ufw-agent-probe")
+            .header("x-quipu-agent", "worker-review-x7")
+            .header(quipu::metrics::agents::AGENT_CLASS_HEADER, "worker-review")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        app.clone().oneshot(classed).await.unwrap();
         send("/query", Some("Tim")).await.unwrap();
         send("/query", Some("tim")).await.unwrap();
         send("/query", None).await.unwrap();
@@ -538,6 +553,10 @@ mod tests {
         assert!(metrics.contains(
             "quipu_http_agent_query_requests_total{client=\"ufw-agent-probe\",agent=\"undeclared\"} 1\n"
         ));
+        assert!(metrics.contains(
+            "quipu_http_agent_query_requests_total{client=\"ufw-agent-probe\",agent=\"worker-review\"} 1\n"
+        ), "{metrics}");
+        assert!(!metrics.contains("agent=\"worker-review-x7\""), "{metrics}");
     }
 }
 

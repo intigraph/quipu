@@ -188,6 +188,7 @@ impl McpServer {
             "authorization",
             "x-quipu-task",
             "x-quipu-agent",
+            crate::metrics::agents::AGENT_CLASS_HEADER,
             "x-quipu-session",
             "x-quipu-harness",
             "x-quipu-host",
