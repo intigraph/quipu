@@ -96,3 +96,28 @@ fn scoped_vector_search_preserves_ranking_and_records_only_executed_phases() {
     })
     .unwrap();
 }
+
+#[test]
+fn batched_vector_search_records_its_scan_on_both_paths() {
+    use crate::vector::KnowledgeVectorStore;
+    let mut store = crate::Store::open_in_memory().unwrap();
+    let entity = store.intern("http://example.org/batch").unwrap();
+    store
+        .embed_entity(entity, "batch text", &[1.0, 0.0], "2026-01-01")
+        .unwrap();
+    let query: &[f32] = &[1.0, 0.0];
+    for copy in [true, false] {
+        store.search_config_mut().shared_vector_copy = copy;
+        run::<_, crate::Error>(Endpoint::Search, Stopwatch::start(), || {
+            let result = store.vector_search_batch(&[query], 3, None)?;
+            assert_eq!(result[0][0].entity_id, entity, "copy {copy}");
+            let state = ACTIVE.with(|active| active.borrow().clone().unwrap());
+            let values = state.lock();
+            for phase in [Phase::Scan, Phase::Metadata] {
+                assert!(values[phase as usize].is_some(), "copy {copy}");
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+}
