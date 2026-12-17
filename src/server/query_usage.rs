@@ -5,6 +5,17 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+#[path = "request_alloc.rs"]
+pub(crate) mod request_alloc;
+
+/// Apply the server's observation settings and start the in-flight memory
+/// watcher, which names running requests when RSS crosses its threshold.
+pub(super) fn configure(handle: &mut super::StoreHandle, server: &quipu::config::ServerConfig) {
+    handle.log_query_admission = server.log_query_admission;
+    handle.log_query_phases = server.log_query_phases;
+    request_alloc::start_watcher(server.inflight_snapshot_rss_bytes);
+}
+
 /// Server-issued request numbers restart with the process; log both identities.
 pub(super) fn with_process_id(log: String) -> String {
     let Ok(mut record) = serde_json::from_str::<Value>(&log) else {
@@ -183,7 +194,12 @@ impl Drop for Observation {
         if self.held_ms.is_none() {
             self.held_ms = self.acquired.map(|t| t.elapsed().as_secs_f64() * 1_000.0);
         }
-        let record = self.record("query_observation_end");
+        let mut record = self.record("query_observation_end");
+        // Heap allocated on this worker thread while the request ran: total
+        // and high-water. Null when the work never reached a worker span.
+        let usage = request_alloc::thread_usage();
+        record["alloc_bytes_total"] = json!(usage.map(|u| u.alloc_bytes_total));
+        record["peak_alloc_bytes"] = json!(usage.map(|u| u.peak_alloc_bytes));
         (self.emit)(record);
     }
 }
@@ -529,6 +545,10 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "query_usage/alloc_tests.rs"]
+mod alloc_tests;
 
 #[cfg(test)]
 #[path = "query_usage/admission_tests.rs"]
