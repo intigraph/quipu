@@ -539,6 +539,12 @@ formats, including term spelling and escaping. For `CONSTRUCT` and `DESCRIBE`, r
 `text/turtle` or `application/n-triples`. All transports share the configured
 query deadline and return HTTP 408 when evaluation exceeds it.
 
+### `POST /cas`
+
+Use [conditional additions](scoped-writers.md#conditional-additions) to fill an
+empty child subject and advance its parent's revision atomically. This JSON
+endpoint requires a scoped writer and an explicit owner policy.
+
 ### `POST /update`
 
 Execute SPARQL 1.1 Update using either `application/sparql-update` or an
