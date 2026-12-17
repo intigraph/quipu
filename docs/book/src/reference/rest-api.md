@@ -2312,11 +2312,34 @@ endpoint. Body `action`:
   `next_after` back as `after`; the next page starts strictly after that row.
   Each page is its own snapshot: when a page's `tx` differs from the first
   page's, the store changed in between, and the client restarts rather than
-  splicing. A malformed explicit field (a `graph` that is not an IRI, a
+  splicing. The exception is a projection declared with `validity = true`
+  (off by default). Its pages also carry `validity`, an opaque token for the
+  selected graphs, and pages with equal tokens read identical rows, so they
+  splice even when their `tx` differs. A malformed explicit field (a `graph` that is not an IRI, a
   non-array `key_in`, a `since` or `until` without `column` and `at`, a
   non-integer number in `key_in` or `where`, a `limit` outside 1 to 1000, an
   `after` that is not a `next_after`) is refused; it never falls back to the
   default for an omitted field.
+  With the flag enabled, `aggregate` also returns `validity` from the same
+  snapshot as its counts and `tx`, including for empty results. Compare tokens
+  only for the same store, projection and ordered graph list. Equal tokens
+  let a client combine aggregates and pages across transactions. If any token
+  is missing or differs, repeat the full read. The proof excludes optional
+  certificate counts, which also depend on facts outside the projection.
+- `"validity"`: the cheap check before reusing held pages. Takes `name` and
+  `graph` or `graphs`. Response: `validity` (the token a `rows` page from
+  this projection would carry now, or `null` when the declaration does not
+  set `validity = true` or the counter table, epoch or a populated graph’s
+  counter is missing) and `tx`, from one read snapshot. An unchanged token
+  means no write has touched a projected predicate in those graphs, and no
+  rebuild has run. The token covers whole graphs, whatever filters a page
+  used, so a change it reports may not have touched a held row. An equal
+  token is never issued for different rows. Each matching fact
+  write adds one counter upsert per enabled projection in the same transaction.
+  A set-based freeze adds just one upsert per enabled projection for the
+  deleted graph, independent of the number of facts.
+  Nothing is retained between requests. Design:
+  `docs/design/projection-page-validity.md`.
 - `"summary"`: a maintained project summary, for a board client that needs
   counts by several dimensions at once (status, type, priority, assignee)
   plus named counts such as "ready". Takes `name`, `graph`, `where` (base

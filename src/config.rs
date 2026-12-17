@@ -693,6 +693,12 @@ pub struct ProjectionConfig {
     /// Further predicates projected as columns.
     #[serde(default)]
     pub columns: Vec<ProjectionColumnConfig>,
+    /// Maintain a change watermark per (projection, graph), so a `rows`
+    /// listing carries a `validity` token: two pages with the same token read
+    /// identical projection rows even when their `tx` differs. Off by default;
+    /// on, every write to a projected predicate also bumps one counter row.
+    #[serde(default)]
+    pub validity: bool,
 }
 
 /// A projected column. `time = true` also stores the value as UTC epoch

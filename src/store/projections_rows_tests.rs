@@ -12,6 +12,7 @@ const G2: &str = "http://ex.test/g/inbox#ephemeral";
 
 fn def() -> ProjectionConfig {
     ProjectionConfig {
+        validity: false,
         name: "items".into(),
         key: format!("{EX}status"),
         columns: vec![

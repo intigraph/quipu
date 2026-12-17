@@ -31,7 +31,7 @@ fn datum(s: &Store, e: &str, a: &str, value: Value, op: Op, at: &str) -> Datum {
 /// Two graphs sharing entities, with labels (FTS and substring documents),
 /// projected attributes, references and retracted history, and every derived
 /// index the store can carry.
-fn fixture() -> (Store, i64) {
+fn fixture(validity: bool) -> (Store, i64) {
     let mut s = Store::open_in_memory().unwrap();
     s.search_config_mut().keyword = true;
     s.initialize_lexical_index().unwrap();
@@ -39,6 +39,7 @@ fn fixture() -> (Store, i64) {
     let gone = s.graph_create(GONE).unwrap();
     let kept = s.graph_create(KEPT).unwrap();
     s.install_projections(&[ProjectionConfig {
+        validity,
         name: "items".into(),
         key: STATUS.into(),
         columns: vec![ProjectionColumnConfig {
@@ -124,6 +125,7 @@ const STATE: &[&str] = &[
     "SELECT rowid, * FROM substring_fts ORDER BY rowid",
     "SELECT * FROM substring_facts ORDER BY fact_id",
     "SELECT * FROM qp_proj_items ORDER BY g, e",
+    "SELECT * FROM search_graph_members ORDER BY g, e",
     "SELECT type, name, sql FROM sqlite_master ORDER BY type, name",
 ];
 
@@ -131,24 +133,51 @@ fn delete_triggers(s: &Store) -> Vec<(String, String)> {
     s.conn
         .prepare(
             "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'facts' \
-             AND (sql LIKE '% DELETE ON facts %' OR sql LIKE '% DELETE ON \"facts\" %') \
              ORDER BY rowid",
         )
         .unwrap()
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
         .unwrap()
-        .collect::<std::result::Result<_, _>>()
+        .collect::<std::result::Result<Vec<(String, String)>, _>>()
         .unwrap()
+        .into_iter()
+        .filter(|(_, sql)| super::normalise(sql).contains(" DELETE ON "))
+        .collect()
 }
 
 #[test]
 fn the_bulk_path_is_taken_for_every_shipped_delete_trigger() {
-    let (s, _) = fixture();
+    for validity in [false, true] {
+        let (s, g) = fixture(validity);
+        assert_recognised(&s);
+        if validity {
+            let version = |graph: i64| -> i64 {
+                s.conn
+                    .query_row(
+                        "SELECT v FROM projection_versions WHERE name = 'items' AND g = ?1",
+                        [graph],
+                        |row| row.get(0),
+                    )
+                    .unwrap()
+            };
+            let kept = s.intern(KEPT).unwrap();
+            let before = (version(g), version(kept));
+            s.conn.execute_batch("SAVEPOINT t").unwrap();
+            assert!(delete_graph_rows(&s.conn, g).unwrap() > 100);
+            s.conn.execute_batch("RELEASE t").unwrap();
+            // A fallback would increment once per matching fact.
+            assert_eq!((version(g), version(kept)), (before.0 + 1, before.1));
+        }
+    }
+}
+
+fn assert_recognised(s: &Store) {
     s.fence_routed_graph("urn:test:freeze-delete/elsewhere", 1, 1)
         .unwrap();
-    let triggers = delete_triggers(&s);
+    let triggers = delete_triggers(s);
     let names: Vec<&str> = triggers.iter().map(|(n, _)| n.as_str()).collect();
     for expected in [
+        "search_members_delete",
         "substring_delete",
         "lexical_delete",
         "entity_lexical_delete",
@@ -171,8 +200,8 @@ fn the_bulk_path_is_taken_for_every_shipped_delete_trigger() {
 
 #[test]
 fn the_bulk_delete_leaves_what_the_per_row_delete_leaves() {
-    let (bulk, g) = fixture();
-    let (per_row, g2) = fixture();
+    let (bulk, g) = fixture(false);
+    let (per_row, g2) = fixture(false);
     assert_eq!(g, g2);
     let before: Vec<_> = STATE.iter().map(|q| dump(&bulk, q)).collect();
     assert!(before[1].len() > 40 && before[5].len() > 20 && before[6].len() > 5);
@@ -208,7 +237,7 @@ fn the_bulk_delete_leaves_what_the_per_row_delete_leaves() {
 
 #[test]
 fn an_unrecognised_delete_trigger_falls_back_to_the_per_row_delete() {
-    let (s, g) = fixture();
+    let (s, g) = fixture(false);
     s.conn
         .execute_batch(
             "CREATE TABLE audit (fact INTEGER); \
@@ -236,7 +265,7 @@ fn an_unrecognised_delete_trigger_falls_back_to_the_per_row_delete() {
 #[test]
 fn the_guards_still_refuse_for_the_whole_graph() {
     // Routed-graph fence on the graph being deleted.
-    let (s, g) = fixture();
+    let (s, g) = fixture(false);
     s.fence_routed_graph(GONE, 1, 1).unwrap();
     s.conn.execute_batch("SAVEPOINT t").unwrap();
     let err = delete_graph_rows(&s.conn, g).unwrap_err().to_string();
@@ -245,7 +274,7 @@ fn the_guards_still_refuse_for_the_whole_graph() {
     assert!(plain_delete(&s.conn, g).is_err(), "the trigger refuses too");
 
     // A fluent immutable record among the graph's entities.
-    let (mut s, g) = fixture();
+    let (mut s, g) = fixture(false);
     let kind = s.intern("urn:test:fluent-kind").unwrap();
     let e = "urn:test:item/3";
     let typed = datum(

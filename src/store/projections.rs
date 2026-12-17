@@ -101,6 +101,11 @@ fn def_hash(def: &ProjectionConfig) -> String {
     }
     // The trigger body is part of the definition: bump when it changes.
     "v1".hash(&mut h);
+    // Only a validity projection hashes it, so existing declarations keep
+    // their hash; toggling it rebuilds the triggers.
+    if def.validity {
+        "validity2".hash(&mut h);
+    }
     format!("{:016x}", h.finish())
 }
 
@@ -265,6 +270,9 @@ impl Store {
                 .find(|(n, _)| n == &d.name)
                 .map(|(_, h)| h.as_str());
             if current == Some(hash.as_str()) {
+                if d.validity {
+                    validity::install_versions(&tx, &d.name, false)?;
+                }
                 let rows: i64 = tx.query_row(
                     &format!("SELECT count(*) FROM {}", table(&d.name)),
                     [],
@@ -352,18 +360,23 @@ impl Store {
             .collect::<Vec<_>>()
             .join(",");
         let body = format!(
-            "DELETE FROM {t} WHERE g = NEW.g AND e = NEW.e; INSERT INTO {t} {};",
-            recompute_select(&attrs, def, "NEW.g", "NEW.e")
+            "DELETE FROM {t} WHERE g = NEW.g AND e = NEW.e; INSERT INTO {t} {};{}",
+            recompute_select(&attrs, def, "NEW.g", "NEW.e"),
+            validity::bump_sql(def, "NEW.g")
         );
         tx.execute_batch(&format!(
             "CREATE TRIGGER {t}_ins AFTER INSERT ON facts WHEN NEW.a IN ({ids}) BEGIN {body} END;
              CREATE TRIGGER {t}_upd AFTER UPDATE OF valid_to, op, v ON facts WHEN NEW.a IN ({ids}) OR OLD.a IN ({ids}) BEGIN {body} END;
              CREATE TRIGGER {t}_del AFTER DELETE ON facts WHEN OLD.a IN ({ids}) BEGIN
                  DELETE FROM {t} WHERE g = OLD.g AND e = OLD.e;
-                 INSERT INTO {t} {old};
+                 INSERT INTO {t} {old};{bump_old}
              END;",
-            old = recompute_select(&attrs, def, "OLD.g", "OLD.e")
+            old = recompute_select(&attrs, def, "OLD.g", "OLD.e"),
+            bump_old = validity::bump_sql(def, "OLD.g")
         ))?;
+        if def.validity {
+            validity::install_versions(tx, &def.name, true)?;
+        }
         Ok(tx.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))?)
     }
 
@@ -448,7 +461,10 @@ use aggregate::set_after_total;
 pub use rows::{PROJECTION_ROWS_MAX, ProjectionRows, RowsAfter};
 #[path = "projections_summary.rs"]
 mod summary;
+#[path = "projections_validity.rs"]
+mod validity;
 pub use summary::{ProjectionSummary, SUMMARY_MAX_COUNTS, SUMMARY_MAX_DIMENSIONS, SummaryCount};
+pub(super) use validity::version_upsert;
 
 #[cfg(test)]
 #[path = "projections_tests.rs"]
@@ -473,3 +489,7 @@ mod windows_tests;
 #[cfg(test)]
 #[path = "projections_summary_cost_tests.rs"]
 mod summary_cost_tests;
+
+#[cfg(test)]
+#[path = "projections_validity_tests.rs"]
+mod validity_tests;
