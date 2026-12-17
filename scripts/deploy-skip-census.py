@@ -20,7 +20,8 @@ targets are censused as Rust source whatever their extension.
 Items under #[cfg(test)] (an outer attribute covers only its item; an inner
 #![cfg(test)] at the start of a module covers that module) and Cargo
 test/bench/example targets never ship, so they are not censused. Arguments the census cannot resolve, unresolvable
-modules and nonregular files fail closed. This is a literal census, not an
+modules, conditional module paths, source nesting beyond 64 edges and
+nonregular files fail closed. This is a literal census, not an
 analysis of runtime filesystem access.
 """
 
@@ -40,6 +41,25 @@ OPEN, CLOSE = "([{", ")]}"
 
 class CensusError(ValueError):
     pass
+
+
+def escape(text, i):
+    """Decode one Rust string escape starting just after the backslash."""
+    code = text[i:i + 1]
+    if code == "\n":
+        while i < len(text) and text[i] in " \t\n\r":
+            i += 1
+        return "", i
+    if code == "x" and (m := re.match(r"x([0-9a-fA-F]{2})", text[i:])):
+        return chr(int(m[1], 16)), i + 3
+    if code == "u" and (m := re.match(r"u\{((?:[0-9a-fA-F]_*){1,6})\}", text[i:])):
+        value = int(m[1].replace("_", ""), 16)
+        if value <= 0x10FFFF and not 0xD800 <= value <= 0xDFFF:
+            return chr(value), i + m.end()
+    simple = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
+    if code in simple:
+        return simple[code], i + 1
+    raise CensusError(f"unsupported Rust string escape: \\{code}")
 
 
 def lex(text):
@@ -72,9 +92,8 @@ def lex(text):
             value = []
             while i < n and text[i] != '"':
                 if text[i] == "\\":
-                    nxt = text[i + 1:i + 2]
-                    value.append({"n": "\n", "t": "\t", "\n": ""}.get(nxt, nxt))
-                    i += 2
+                    decoded, i = escape(text, i + 1)
+                    value.append(decoded)
                 else:
                     value.append(text[i])
                     i += 1
@@ -218,9 +237,11 @@ class Census:
         return Path(joined) if joined.startswith("/") else source.parent / joined
 
     def scan(self, path, crate, child_dir, path_base, build=False, depth=0):
-        key = (path, child_dir, build)
-        if key in self.files or depth > 64:
+        key = (path, crate, child_dir, path_base, build)
+        if key in self.files:
             return
+        if depth > 64:
+            raise CensusError(f"{self.rel(path)}: source depth limit exceeded (64)")
         self.files.add(key)
         where = self.rel(path)
         self.hit(where, "shipped source", path)  # e.g. a module under a symlinked directory
@@ -258,12 +279,20 @@ class Census:
                 j = balanced(tokens, j + 1) if tokens[j + 1] == ("punct", "(") else j + 1
             if j + 2 < end and tokens[j] == ("ident", "mod") and tokens[j + 1][0] == "ident":
                 name = tokens[j + 1][1]
-                explicit = [a[2] for a in attrs if len(a) == 3 and a[0] == ("ident", "path")
-                            and a[1] == ("punct", "=") and a[2][0] == "str"]
+                # An inactive fallback file cannot prove which source rustc selects.
+                if any(a[:1] == [("ident", "cfg_attr")] and ("ident", "path") in a
+                       for a in attrs):
+                    raise CensusError(f"{where}: conditional module path for mod {name}")
+                explicit = [a for a in attrs if a[:1] == [("ident", "path")]]
+                if explicit:
+                    attr = explicit[0]
+                    if (len(explicit) != 1 or len(attr) != 3 or attr[1] != ("punct", "=")
+                            or attr[2][0] != "str"):
+                        raise CensusError(f"{where}: unresolved path for mod {name}")
+                    target = path_base / attr[2][1]
+                    self.hit(where, f"#[path] mod {name}", target)
                 if tokens[j + 2] == ("punct", ";"):
                     if explicit:
-                        target = path_base / explicit[0][1]
-                        self.hit(where, f"#[path] mod {name}", target)
                         self.scan(target, crate, target.parent, target.parent, build, depth + 1)
                     else:
                         target = child_dir / f"{name}.rs"
@@ -276,7 +305,7 @@ class Census:
                     continue
                 if tokens[j + 2] == ("punct", "{"):
                     close = balanced(tokens, j + 2)
-                    inner = child_dir / name
+                    inner = target if explicit else child_dir / name
                     self.walk(tokens, j + 3, close - 1, path, crate, inner, inner, build, depth)
                     i = close
                     continue

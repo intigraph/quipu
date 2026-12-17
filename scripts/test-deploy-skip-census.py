@@ -213,6 +213,36 @@ class FixtureCases(unittest.TestCase):
         write(self.root, "src/lib.rs", "mod gen;\n", append=True)
         self.assert_fails("shipped source -> tests/gen/mod.rs")
 
+    def test_conditional_module_path_cannot_hide_behind_fallback(self):
+        write(self.root, "src/shared.rs", "")
+        write(self.root, "tests/shared.rs", "")
+        for attr in ['path = "../tests/shared.rs"', 'cfg_attr(unix, path = "../tests/shared.rs")']:
+            with self.subTest(attr=attr):
+                write(self.root, "src/lib.rs",
+                      f'#[cfg_attr(not(test), {attr})] mod shared;\n'
+                      'const SAFE: &str = include_str!("shared.rs");\n')
+                self.assert_fails("conditional module path")
+
+    def test_inline_module_path_selects_child_directory(self):
+        write(self.root, "src/lib.rs", '#[path = "alt"] mod outer { mod child; }', append=True)
+        write(self.root, "src/outer/child.rs", "")
+        write(self.root, "src/alt/child.rs", 'const X: &str = include_str!("../../tests/x");')
+        self.assert_fails("src/alt/child.rs: include_str! -> tests/x")
+
+    def test_escaped_include_paths(self):
+        for target in [r"../\x64ocs/design/x.md", r"../\u{0_064}ocs/design/x.md",
+                       "../do\\\n   cs/design/x.md"]:
+            with self.subTest(target=target):
+                write(self.root, "src/a.rs", f'const X: &str = include_str!("{target}");')
+                self.assert_fails("include_str! -> docs/design/x.md")
+
+    def test_deep_source_chain_fails_closed(self):
+        write(self.root, "src/a.rs", 'include!("0.inc");')
+        for i in range(64):
+            write(self.root, f"src/{i}.inc", f'include!("{i + 1}.inc");')
+        write(self.root, "src/64.inc", 'const X: &str = include_str!("../tests/x");')
+        self.assert_fails("source depth limit")
+
     def test_fail_closed_inputs(self):
         cases = [
             ("src/a.rs", 'const X: &str = include_str!(PATH);', "unresolvable include argument"),
