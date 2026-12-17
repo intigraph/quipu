@@ -164,6 +164,9 @@ async fn identical_fixture_wire_and_observer_cost() {
                 let profile = Call::new(start, false);
                 let response = REQUEST.scope(profile.clone(), dispatch).await.unwrap();
                 let report = profile.finish();
+                assert!(report.valid && report.reconciles());
+                assert_eq!(report.cache, Cache::Hit);
+                assert!(report.phases_ns.contains_key(&Labels));
                 metrics::observe("test", &report);
                 std::hint::black_box(serde_json::json!(report));
                 response
@@ -177,11 +180,76 @@ async fn identical_fixture_wire_and_observer_cost() {
             }
         }
     }
+    // Pair before sorting to cancel drift between alternating probes.
+    let mut deltas: Vec<i128> = samples[1]
+        .iter()
+        .zip(&samples[0])
+        .map(|(&on, &off)| on as i128 - off as i128)
+        .collect();
+    deltas.sort_unstable();
     for sample in &mut samples {
         sample.sort_unstable();
     }
+    let median = deltas[49];
+    let mut deviations = deltas
+        .iter()
+        .map(|d| (d - median).abs())
+        .collect::<Vec<_>>();
+    deviations.sort_unstable();
     eprintln!(
-        "warm probe median ns without={} observed={}",
-        samples[0][49], samples[1][49]
+        "100 warm pairs ns without={} observed={} paired_delta={median} MAD={} p10={} p90={}",
+        samples[0][49], samples[1][49], deviations[49], deltas[9], deltas[89]
     );
+    // Allow scheduling noise and slow builds, catch sustained large regressions.
+    assert!(
+        median <= 100_000.max(samples[0][49] as i128 / 2),
+        "paired overhead {median} ns"
+    );
+}
+
+#[tokio::test]
+async fn worker_guard_returns_private_profile() {
+    // Run with a private key in a child so parallel tests never see worker mode.
+    const KEY: &str = "QUIPU_READ_WORKER_KEY";
+    if std::env::var(KEY).as_deref() != Ok("fixture-key") {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "resolve_profile::tests::worker_guard_returns_private_profile",
+            ])
+            .env(KEY, "fixture-key")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
+        return;
+    }
+    let worker = crate::process_pool::protect_worker(
+        app(true, false).layer(middleware::from_fn(crate::request_middleware::log_request)),
+    );
+    let primary = Call::new(Instant::now(), false);
+    primary.phase(Routing);
+    primary.phase(Ipc);
+    let response = worker
+        .oneshot(
+            Request::post("/resolve")
+                .header("content-type", "application/json")
+                .header("x-quipu-read-worker-key", "fixture-key")
+                .header(HEADER, "spoof")
+                .body(Body::from(r#"{"name":"example"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(response.extensions().get::<Report>().is_none());
+    primary.receive(Some(response.headers()[HEADER].to_str().unwrap()));
+    primary.phase(Egress);
+    let report = primary.finish();
+    assert!(report.valid && report.reconciles(), "{report:?}");
+    assert_eq!(report.route, Route::Routed);
+    assert_eq!(report.cache, Cache::Hit);
+    assert!(report.phases_ns.contains_key(&Labels));
 }

@@ -111,14 +111,17 @@ a mismatch sets `valid` to false. Late work increments
 `quipu_resolve_late_total` once per affected call.
 
 Check coverage and aggregate exclusive seconds over the same hour with
-these PromQL queries. Client labels are grouped into `seeds`,
-`unattributed` and `other`. Only complete profiles contribute to phase sums
+these PromQL queries. Replace `<client>` in both examples with the
+normalized HTTP client name. Missing names become `unattributed`. Each
+process retains up to 31 names for resolve metrics and groups additional
+names under `other`. Filter logs by the original normalized name even
+when metrics overflow. Only complete profiles contribute to phase sums
 and counts. Each phase counts once per call that reached it.
 
 ```promql
-sum by (shape, coverage) (increase(quipu_resolve_requests_total{client="seeds"}[1h]))
-sum by (shape, phase) (increase(quipu_resolve_phase_seconds_sum{client="seeds"}[1h]))
-sum by (shape, phase) (increase(quipu_resolve_phase_seconds_count{client="seeds"}[1h]))
+sum by (shape, coverage) (increase(quipu_resolve_requests_total{client="<client>"}[1h]))
+sum by (shape, phase) (increase(quipu_resolve_phase_seconds_sum{client="<client>"}[1h]))
+sum by (shape, phase) (increase(quipu_resolve_phase_seconds_count{client="<client>"}[1h]))
 ```
 
 For exact samples, filter primary JSON logs to the same hour. Group by
@@ -140,7 +143,7 @@ jq -s '
          ({}; .[$p.key] += $p.value))}
     end;
   map(select(.event=="request_complete" and .endpoint=="/resolve"
-             and .client=="seeds"))
+             and .client=="<client>"))
   | {missing:map(select(.resolve==null))|length,
      groups:[map(.resolve | select(.!=null)) | group_by(.shape)[]
        | {shape:.[0].shape, all:summary,
