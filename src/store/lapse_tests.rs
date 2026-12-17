@@ -55,11 +55,24 @@ fn lapses(store: &Store) -> Vec<(String, String)> {
 fn a_stale_entity_lapses_once_and_an_active_one_never() {
     let mut store = Store::open_in_memory().unwrap();
     // Both PRs carry a 48h bound from their last activity on 12-17.
-    set_deadline(&mut store, STALE, "2026-12-19T10:00:00Z", "2026-12-17T10:00:00Z");
-    set_deadline(&mut store, ACTIVE, "2026-12-19T10:00:00Z", "2026-12-17T10:00:00Z");
+    set_deadline(
+        &mut store,
+        STALE,
+        "2026-12-19T10:00:00Z",
+        "2026-12-17T10:00:00Z",
+    );
+    set_deadline(
+        &mut store,
+        ACTIVE,
+        "2026-12-19T10:00:00Z",
+        "2026-12-17T10:00:00Z",
+    );
     // Inside the window nothing has lapsed.
     assert_eq!(
-        store.emit_lapses("2026-12-19T09:59:59Z", 100).unwrap().emitted,
+        store
+            .emit_lapses("2026-12-19T09:59:59Z", 100)
+            .unwrap()
+            .emitted,
         0
     );
     // The active PR makes progress on 12-18, pushing its bound out.
@@ -72,14 +85,23 @@ fn a_stale_entity_lapses_once_and_an_active_one_never() {
     );
     // One window past the stale PR's last activity it fires; the active does not.
     let sweep = store.emit_lapses("2026-12-19T10:00:00Z", 100).unwrap();
-    assert_eq!(sweep, LapseSweep { emitted: 1, unparseable: 0 });
+    assert_eq!(
+        sweep,
+        LapseSweep {
+            emitted: 1,
+            unparseable: 0
+        }
+    );
     assert_eq!(
         lapses(&store),
         vec![(STALE.to_string(), "2026-12-19T10:00:00Z".to_string())]
     );
     // Later sweeps never repeat it.
     assert_eq!(
-        store.emit_lapses("2026-12-19T12:00:00Z", 100).unwrap().emitted,
+        store
+            .emit_lapses("2026-12-19T12:00:00Z", 100)
+            .unwrap()
+            .emitted,
         0
     );
     assert_eq!(lapses(&store).len(), 1);
@@ -90,8 +112,19 @@ fn a_stale_entity_lapses_once_and_an_active_one_never() {
 #[test]
 fn a_refreshed_deadline_that_passes_fires_again() {
     let mut store = Store::open_in_memory().unwrap();
-    set_deadline(&mut store, STALE, "2026-12-19T10:00:00Z", "2026-12-17T10:00:00Z");
-    assert_eq!(store.emit_lapses("2026-12-19T10:00:00Z", 10).unwrap().emitted, 1);
+    set_deadline(
+        &mut store,
+        STALE,
+        "2026-12-19T10:00:00Z",
+        "2026-12-17T10:00:00Z",
+    );
+    assert_eq!(
+        store
+            .emit_lapses("2026-12-19T10:00:00Z", 10)
+            .unwrap()
+            .emitted,
+        1
+    );
     refresh(
         &mut store,
         STALE,
@@ -99,8 +132,20 @@ fn a_refreshed_deadline_that_passes_fires_again() {
         "2026-12-21T12:00:00+02:00",
         "2026-12-19T11:00:00Z",
     );
-    assert_eq!(store.emit_lapses("2026-12-21T09:59:59Z", 10).unwrap().emitted, 0);
-    assert_eq!(store.emit_lapses("2026-12-21T10:00:00Z", 10).unwrap().emitted, 1);
+    assert_eq!(
+        store
+            .emit_lapses("2026-12-21T09:59:59Z", 10)
+            .unwrap()
+            .emitted,
+        0
+    );
+    assert_eq!(
+        store
+            .emit_lapses("2026-12-21T10:00:00Z", 10)
+            .unwrap()
+            .emitted,
+        1
+    );
     assert_eq!(lapses(&store).len(), 2);
 }
 
@@ -115,11 +160,22 @@ fn sweeps_are_bounded_and_refuse_to_guess() {
     );
     for i in 0..3 {
         let e = format!("http://example.org/branch/{i}");
-        set_deadline(&mut store, &e, "2026-12-01T00:00:00Z", "2026-11-24T00:00:00Z");
+        set_deadline(
+            &mut store,
+            &e,
+            "2026-12-01T00:00:00Z",
+            "2026-11-24T00:00:00Z",
+        );
     }
     set_deadline(&mut store, ACTIVE, "next tuesday", "2026-11-24T00:00:00Z");
     let first = store.emit_lapses("2026-12-19T10:00:00Z", 2).unwrap();
-    assert_eq!(first, LapseSweep { emitted: 2, unparseable: 1 });
+    assert_eq!(
+        first,
+        LapseSweep {
+            emitted: 2,
+            unparseable: 1
+        }
+    );
     let second = store.emit_lapses("2026-12-19T10:00:00Z", 2).unwrap();
     assert_eq!(second.emitted, 1);
     assert_eq!(lapses(&store).len(), 3);

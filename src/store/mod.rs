@@ -118,7 +118,6 @@ pub mod demotions;
 mod demotions_tests;
 pub mod events;
 mod events_retention;
-pub mod lapse;
 pub mod fluent_guard;
 mod fluent_persistence;
 #[cfg(all(test, feature = "shacl"))]
@@ -136,6 +135,7 @@ pub mod import;
 pub mod inferred;
 pub mod labels;
 pub mod labels_advisory;
+pub mod lapse;
 mod literal_identity;
 mod literal_overlay;
 mod mapping_atomic;

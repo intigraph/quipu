@@ -76,16 +76,18 @@ impl Store {
                  ORDER BY f.tx, f.e",
             )?;
             let rows = stmt.query_map(params![attr], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, i64>(2)?))
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Vec<u8>>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
             })?;
             for row in rows {
                 let (e, v, tx) = row?;
-                let lexical = match Value::from_bytes(&v)? {
-                    Value::Str(s) | Value::Typed { lexical: s, .. } => s,
-                    _ => {
-                        sweep.unparseable += 1;
-                        continue;
-                    }
+                let (Value::Str(lexical) | Value::Typed { lexical, .. }) = Value::from_bytes(&v)?
+                else {
+                    sweep.unparseable += 1;
+                    continue;
                 };
                 match crate::time::epoch_of_rfc3339(&lexical) {
                     Some(at) if at <= now_secs => due.push((e, lexical, tx)),
