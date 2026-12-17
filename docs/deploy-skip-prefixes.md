@@ -44,9 +44,11 @@ resolves under one of those prefixes:
   names a `docs/` or `tests/` root at all, because a build script can join
   paths;
 - `Cargo.toml`: `package.build`, `[lib]` and `[[bin]]` paths, package
-  `include` and `exclude` entries, and `path` entries of `[dependencies]` and
-  `[build-dependencies]` (including target-specific tables). Shipping path
-  dependencies are censused recursively.
+  `include` and `exclude` entries, and every `path = ...` value in any other
+  table, including `[patch.*]` and `[replace]`. Shipping path crates of
+  `[dependencies]`, `[build-dependencies]` (including target-specific tables),
+  `[patch.*]` and `[replace]` are censused recursively;
+- `[patch]` path entries in the repository's `.cargo/config.toml`.
 
 Code under `#[cfg(test)]` or `#[cfg(all(test, ...))]`, `[dev-dependencies]` and
 Cargo `[[test]]`, `[[bench]]` and `[[example]]` targets never ship, so
@@ -62,3 +64,7 @@ it copies the repository's real build inputs to a temporary directory, plants
 exits nonzero. It also plants each other reference kind in a fixture crate.
 Like the prefix proof above, this is a literal census, not an analysis of
 runtime filesystem access.
+
+The census proves that ordinary source cannot accidentally embed or build from
+those prefixes. It is not a sandbox against deliberately obfuscated Rust:
+renaming a builtin include macro through `use`, for example, is a non-goal.

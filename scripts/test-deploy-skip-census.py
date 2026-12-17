@@ -161,6 +161,33 @@ class FixtureCases(unittest.TestCase):
         write(self.root, "crates/dep/src/lib.rs", 'const X: &str = include_str!("../../../tests/x");\n')
         self.assert_fails("crates/dep/src/lib.rs: include_str! -> tests/x")
 
+    def test_patch_and_replace_path_entries_fail(self):
+        cases = [
+            ('[package]\nname = "fixture"\n[dependencies]\nh = "1"\n'
+             '[patch.crates-io]\nh = { path = "tests/h" }\n', "dependency h path -> tests/h"),
+            ('[package]\nname = "fixture"\n[patch."https://example.invalid/h"]\n'
+             'h = { path = "docs/design/h" }\n', "patch.https://example.invalid/h.h.path"),
+            ('[package]\nname = "fixture"\n[replace]\n"h:1.0.0" = { path = "docs/book/h" }\n',
+             "dependency h:1.0.0 path -> docs/book/h"),
+            ('[package]\nname = "fixture"\n[package.metadata.x]\npath = "tests/x"\n',
+             "package.metadata.x.path -> tests/x"),
+        ]
+        for manifest, pattern in cases:
+            with self.subTest(manifest=manifest):
+                write(self.root, "Cargo.toml", manifest)
+                self.assert_fails(pattern)
+
+    def test_shipping_patch_crate_is_censused(self):
+        write(self.root, "Cargo.toml", '[package]\nname = "fixture"\n'
+              '[dependencies]\ndep = "1"\n[patch.crates-io]\ndep = { path = "crates/dep" }\n')
+        write(self.root, "crates/dep/Cargo.toml", '[package]\nname = "dep"\n')
+        write(self.root, "crates/dep/src/lib.rs", 'const X: &str = include_str!("../../../tests/x");\n')
+        self.assert_fails("crates/dep/src/lib.rs: include_str! -> tests/x")
+
+    def test_cargo_config_patch_fails(self):
+        write(self.root, ".cargo/config.toml", '[patch.crates-io]\nh = { path = "tests/h" }\n')
+        self.assert_fails(r"\.cargo/config\.toml: .*tests/h")
+
     def test_test_only_code_may_embed_tests(self):
         write(self.root, "src/lib.rs",
               '\n#[cfg(test)]\nmod tests { const X: &str = include_str!("../tests/x"); }\n'

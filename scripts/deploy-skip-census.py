@@ -11,8 +11,10 @@ references those paths. It fails when any of these resolve under a prefix:
 * build.rs (and its modules): include arguments and any string literal that
   names a docs/ or tests/ root at all, since a build script can join paths;
 * Cargo.toml: package.build, [lib]/[[bin]] path, package include/exclude, and
-  path entries in [dependencies] / [build-dependencies] (shipping path
-  dependencies are censused recursively).
+  every `path = ...` value in any table except [[test]]/[[bench]]/[[example]]
+  and dev-dependencies; [dependencies], [build-dependencies], [patch.*] and
+  [replace] path crates are censused recursively, as is [patch] in the root
+  .cargo/config.toml.
 
 Every path is checked both lexically and with symlinks resolved, and include!
 targets are censused as Rust source whatever their extension.
@@ -23,6 +25,11 @@ test/bench/example targets never ship, so they are not censused. Arguments the c
 modules, conditional module paths, source nesting beyond 64 edges and
 nonregular files fail closed. This is a literal census, not an
 analysis of runtime filesystem access.
+
+Threat model: the census proves that ordinary source cannot accidentally embed
+or build from a census prefix. It is not a sandbox against deliberately
+obfuscated Rust; for example, renaming a builtin include macro through `use`
+(`use core::include_str as e;`) is a non-goal.
 """
 
 import argparse
@@ -35,6 +42,8 @@ import tomllib
 
 PREFIXES = ("docs/design/", "docs/book/", "tests/")
 INCLUDES = {"include_str", "include_bytes", "include"}
+DEV_ONLY_TARGETS = {"test", "bench", "example"}
+DEV_ONLY_TABLES = {"dev-dependencies", "dev_dependencies"}
 BUILD_LITERAL = re.compile(r"(^|[^A-Za-z0-9_.-])(\.\./)*(docs|tests)(/|$)")
 OPEN, CLOSE = "([{", ")]}"
 
@@ -376,21 +385,54 @@ class Census:
             raise CensusError(f"{where}: no shipping lib or bin target")
         for root in roots:
             self.scan(root, crate, root.parent, root.parent)
+        self.sweep(data, crate, where)
         tables = [data.get("dependencies", {}), data.get("build-dependencies", {}),
-                  data.get("workspace", {}).get("dependencies", {})]
+                  data.get("workspace", {}).get("dependencies", {}), data.get("replace", {}),
+                  *data.get("patch", {}).values()]
         for target in data.get("target", {}).values():
             tables += [target.get("dependencies", {}), target.get("build-dependencies", {})]
+        self.path_deps(tables, crate, where)
+
+    def path_deps(self, tables, base, where):
+        """Census shipping path dependencies, [patch.*] and [replace] entries recursively."""
         for table in tables:
             for name, spec in table.items():
                 if isinstance(spec, dict) and "path" in spec:
-                    dep = path_of(spec["path"], f"dependency {name} path")
-                    if not self.guarded(self.rel(dep)) and not self.guarded(self.rel(dep.resolve())):
+                    if not isinstance(spec["path"], str):
+                        raise CensusError(f"{where}: dependency {name} path is not a path string")
+                    dep = base / spec["path"]
+                    if not self.hit(where, f"dependency {name} path", dep):
                         self.manifest(dep.resolve(), lib_only=True)
+
+    def sweep(self, node, base, where, key=""):
+        """Every `path = ...` in the manifest, except test/bench/example and dev-only tables."""
+        if isinstance(node, list):
+            for item in node:
+                self.sweep(item, base, where, key)
+        elif isinstance(node, dict):
+            for name, value in node.items():
+                if (not key and name in DEV_ONLY_TARGETS) or name in DEV_ONLY_TABLES:
+                    continue
+                if name == "path" and isinstance(value, str):
+                    self.hit(where, f"{key}.path", base / value)
+                else:
+                    self.sweep(value, base, where, f"{key}.{name}" if key else name)
+
+    def cargo_config(self):
+        """[patch] in the root .cargo/config.toml; its paths resolve from the repository root."""
+        for name in ("config.toml", "config"):
+            config = self.root / ".cargo" / name
+            if config.exists():
+                where = self.rel(config)
+                data = tomllib.loads(self.read(config))
+                self.sweep(data.get("patch", {}), self.root, where, "patch")
+                self.path_deps(data.get("patch", {}).values(), self.root, where)
 
 
 def census(root):
     run = Census(Path(root))
     run.manifest(run.root)
+    run.cargo_config()
     if run.hits:
         raise CensusError("census prefix embedded or referenced by a shipped build input:\n  "
                           + "\n  ".join(sorted(set(run.hits))))
