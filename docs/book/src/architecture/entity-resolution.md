@@ -91,6 +91,57 @@ The response is `has_matches`, `candidates`, and `count`. Optional `top_k` and
 `threshold` default to the `[quipu.resolution]` config, so the probe and the
 ingest path agree by construction.
 
+### Probe timing
+
+For each `POST /resolve`, the primary adds a `resolve` object to its
+`request_complete` log. The response body is unchanged. The profile only
+classifies the input as `name`, `properties` (nonempty object), or `unknown`.
+The cache outcome covers the label lookup, including the generation check.
+`uncertified` groups scans without a certified snapshot. A missing provider
+still incurs an embedding check but skips vector search.
+
+Use `total_ns` for HTTP elapsed through response construction. Add only
+`phases_ns` entries. Handler start and end are offsets within the serving
+hop, after JSON extraction and through response conversion. `handler_ns`
+and `worker_ns` are inclusive cross-checks. On routed calls, IPC excludes
+the verified worker interval. Worker ingress and egress appear separately.
+An unobserved route has no verified breakdown. An interrupted handler or
+a mismatch sets `valid` to false. Late work increments
+`quipu_resolve_late_total` once per affected call.
+
+Check coverage and aggregate exclusive seconds over the same hour with
+these PromQL queries. Client labels are grouped into `seeds`,
+`unattributed` and `other`. Only complete profiles contribute to phase sums
+and counts. Each phase counts once per call that reached it.
+
+```promql
+sum by (shape, coverage) (increase(quipu_resolve_requests_total{client="seeds"}[1h]))
+sum by (shape, phase) (increase(quipu_resolve_phase_seconds_sum{client="seeds"}[1h]))
+sum by (shape, phase) (increase(quipu_resolve_phase_seconds_count{client="seeds"}[1h]))
+```
+
+For exact samples, filter primary JSON logs to the same hour. Group by
+shape and repeat for calls over five seconds. Compute nearest-rank
+percentiles from individual totals and sum phase durations separately.
+
+```sh
+jq -s '
+  def summary:
+    sort_by(.total_ns) | length as $n |
+    if $n == 0 then {n:0} else
+      {n:$n, p50_ns:.[($n*0.50|ceil)-1].total_ns,
+       p99_ns:.[($n*0.99|ceil)-1].total_ns,
+       sums_ns:(reduce (.[].phases_ns | to_entries[]) as $p
+         ({}; .[$p.key] += $p.value))}
+    end;
+  map(select(.client=="seeds" and .resolve != null) | .resolve)
+  | group_by(.shape)[] | . as $calls
+  | map(select(.valid and .route!="unobserved"))
+  | {shape:$calls[0].shape, received:($calls|length), all:summary,
+     slow:(map(select(.total_ns>5000000000))|summary)}
+' primary-hour.jsonl
+```
+
 ### Ingest-time hints
 
 When resolution is enabled, episode ingest

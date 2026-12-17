@@ -103,6 +103,8 @@ mod relay;
 mod replica;
 #[path = "server/request_middleware.rs"]
 mod request_middleware;
+#[path = "server/resolve_profile.rs"]
+mod resolve_profile;
 #[path = "server/scoped_reads.rs"]
 mod scoped_reads;
 #[path = "server/search_observation.rs"]

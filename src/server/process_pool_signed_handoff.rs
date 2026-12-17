@@ -121,7 +121,17 @@ pub(super) async fn worker_guard(mut req: Request, next: Next) -> Response {
     if let Some(call) = &search {
         req.extensions_mut().insert(call.clone());
     }
+    req.extensions_mut().insert(crate::resolve_profile::Worker);
     let mut response = next.run(req).await;
+    if let Some(report) = response
+        .extensions_mut()
+        .remove::<crate::resolve_profile::Report>()
+        && let Ok(header) = HeaderValue::from_str(&serde_json::to_string(&report).unwrap())
+    {
+        response
+            .headers_mut()
+            .insert(crate::resolve_profile::HEADER, header);
+    }
     if let Some(count) = search.and_then(|call| call.planned_shards()) {
         response
             .headers_mut()

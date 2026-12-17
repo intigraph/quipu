@@ -58,6 +58,8 @@ pub(super) fn cancellations() -> &'static Cancellations {
 }
 
 pub(super) struct Completion<'a> {
+    pub(super) resolve: Option<crate::resolve_profile::Call>,
+    pub(super) worker_report: Option<crate::resolve_profile::Report>,
     pub(super) episode: Option<quipu::episode_profile::Request>,
     pub(super) search: Option<std::sync::Arc<super::super::search_observation::Call>>,
     pub(super) auth_phases: Option<super::super::auth_phase::Observation>,
@@ -93,9 +95,12 @@ impl Completion<'_> {
             .extensions()
             .get::<quipu::request_usage::RequestUsage>()
             .copied();
-        let (resp, bytes) = super::request_sizes::measure(resp, self.id);
+        let (mut resp, bytes) = super::request_sizes::measure(resp, self.id);
         self.response_bytes = bytes;
         self.finish(status, auth, usage, false);
+        if let Some(report) = self.worker_report.take() {
+            resp.extensions_mut().insert(report);
+        }
         resp
     }
 
@@ -114,9 +119,11 @@ impl Completion<'_> {
         if let Some(call) = &self.search {
             super::super::search_observation::finish(call, status, usage);
         }
-        let elapsed = match self.episode.take() {
-            Some(profile) => profile.finish(self.metrics, &self.client, self.started),
-            None => self.started.elapsed(),
+        let profile = self.resolve.take().map(|call| (call.worker, call.finish()));
+        let elapsed = match (&profile, self.episode.take()) {
+            (Some((_, report)), _) => report.elapsed(),
+            (_, Some(profile)) => profile.finish(self.metrics, &self.client, self.started),
+            _ => self.started.elapsed(),
         };
         self.metrics
             .observe_request(&self.endpoint, status, elapsed.as_secs_f64());
@@ -169,6 +176,14 @@ impl Completion<'_> {
             self.declared_agent.as_deref(),
         );
         let mut log: serde_json::Value = serde_json::from_str(&log).unwrap();
+        if let Some((worker, report)) = profile {
+            if worker {
+                self.worker_report = Some(report);
+            } else {
+                crate::resolve_profile::metrics::observe(&self.client, &report);
+                log["resolve"] = serde_json::json!(report);
+            }
+        }
         log["response_bytes"] = self.response_bytes.into();
         log["completion_outcome"] = if cancelled { "cancelled" } else { "response" }.into();
         if let Some(observation) = &self.auth_phases {

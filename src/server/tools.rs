@@ -293,7 +293,9 @@ ro_handler!(search_facts, quipu::tool_search_facts);
 // vector search; its only compute is embedding the QUERY text (one short name,
 // tens of ms — not the episode-embed class), and it commits nothing. The
 // read-only claim is asserted by test, not just this comment.
-ro_handler!(resolve_probe, quipu::tool_resolve_entity);
+#[path = "resolve_handler.rs"]
+mod resolve_handler;
+pub(crate) use resolve_handler::resolve_probe;
 ro_handler!(
     graphiti_search_nodes,
     quipu::mcp::graphiti::tool_search_nodes
