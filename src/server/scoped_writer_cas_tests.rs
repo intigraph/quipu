@@ -134,20 +134,20 @@ async fn scoped_cas_one_winner_no_partial_writes_or_replay() {
     let grant = narrow(&store);
     store.writer_grant_apply(&grant).unwrap();
     let (shared, address, serving) = serve(store, crate::update::routes()).await;
-    tokio::task::spawn_blocking(move || exercise_cas(shared, address, grant))
+    tokio::task::spawn_blocking(move || exercise_cas(&shared, &address, grant))
         .await
         .unwrap();
     serving.abort();
 }
 
 fn exercise_cas(
-    shared: crate::SharedStore,
-    address: String,
+    shared: &crate::SharedStore,
+    address: &str,
     mut grant: quipu::writer_scope::WriteGrant,
 ) {
-    seed_graph(&address);
+    seed_graph(address);
     let before = shared.lock().latest_tx_id().unwrap();
-    assert_eq!(send(&address, &body_for("urn:foreign:1")).0, 403);
+    assert_eq!(send(address, &body_for("urn:foreign:1")).0, 403);
     for (path, value) in [
         ("/graph", "urn:g:b"),
         ("/subject", "urn:foreign"),
@@ -160,14 +160,14 @@ fn exercise_cas(
     ] {
         let mut bad = body();
         *bad.pointer_mut(path).unwrap() = json!(value);
-        assert_eq!(send(&address, &bad).0, 403, "{bad}");
+        assert_eq!(send(address, &bad).0, 403, "{bad}");
     }
     let mut mixed = body();
     mixed["delete"] = json!([]);
-    assert_eq!(send(&address, &mixed).0, 422);
+    assert_eq!(send(address, &mixed).0, 422);
     assert_eq!(
         request(
-            &address,
+            address,
             "alice",
             "/update",
             SEED,
@@ -181,7 +181,7 @@ fn exercise_cas(
     let mut results = std::thread::scope(|s| {
         let run = || {
             barrier.wait();
-            send(&address, &body())
+            send(address, &body())
         };
         let other = s.spawn(run);
         [run(), other.join().unwrap()]
@@ -205,13 +205,13 @@ fn exercise_cas(
         assert!(facts.iter().any(|f| f.value == quipu::Value::Int(8)));
         assert!(facts.iter().any(|f| matches!(&f.value,quipu::Value::Typed{lexical,..} if lexical==report["modified"].as_str().unwrap())));
     }
-    assert_eq!(send(&address, &body()).0, 409);
+    assert_eq!(send(address, &body()).0, 409);
     let mut occupied = body();
     occupied["expected_revision"] = json!(8);
-    assert_eq!(send(&address, &occupied).0, 409);
+    assert_eq!(send(address, &occupied).0, 409);
     grant.revision += 1;
     grant.revoked = true;
     shared.lock().writer_grant_apply(&grant).unwrap();
-    assert_eq!(send(&address, &occupied).0, 403);
+    assert_eq!(send(address, &occupied).0, 403);
     assert_eq!(shared.lock().latest_tx_id().unwrap(), tx);
 }
