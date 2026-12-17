@@ -50,6 +50,9 @@ mod matching;
 mod perf_tests;
 mod reused;
 #[cfg(test)]
+#[path = "reused_scope_tests.rs"]
+mod reused_scope_tests;
+#[cfg(test)]
 #[path = "reused_tests.rs"]
 mod reused_tests;
 mod selection;

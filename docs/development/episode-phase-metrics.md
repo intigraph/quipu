@@ -596,7 +596,9 @@ about: a pull request, issue or run that an earlier delivery already wrote.
 Resolution searched that subject like a new node. It embedded the subject,
 ranked it against every stored vector, scored its name against every label
 and read its `distinctFrom` records. None of that can change the answer for a
-node whose IRI already holds current facts. Such a node now skips the search
+node whose IRI already holds current facts in ROOT or in the delivery's
+destination graph. Facts in another named graph or an attached layer do not
+count, because the `exact_iri` hint would disclose them. Such a node now skips the search
 and carries one `exact_iri` hint naming itself. If every node is reused, the
 label index is not built at all. A new node is resolved exactly as before.
 The in-writer revalidation keeps the exact hint, or resolves in full if the

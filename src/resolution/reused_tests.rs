@@ -180,7 +180,7 @@ fn revalidation_resolves_again_when_a_reused_subject_was_retracted() {
     };
     let nodes = [node("Alice")];
     let read_at = ResolutionGeneration::of(&store).unwrap();
-    let resolved = resolve_episode_nodes(&store, &nodes, BASE, &opts).unwrap();
+    let resolved = resolve_episode_nodes(&store, &nodes, None, BASE, &opts).unwrap();
     assert_eq!(resolved.reused, vec![format!("{BASE}Alice")]);
     // Another write commits in between, leaving Alice in place.
     crate::rdf::ingest_rdf(
@@ -199,7 +199,7 @@ fn revalidation_resolves_again_when_a_reused_subject_was_retracted() {
     assert_eq!(kept.hints[0].1[0].matched_on, "exact_iri");
     // Now Alice is retracted between the phases: never searched, so resolve in full.
     let read_at = ResolutionGeneration::of(&store).unwrap();
-    let resolved = resolve_episode_nodes(&store, &nodes, BASE, &opts).unwrap();
+    let resolved = resolve_episode_nodes(&store, &nodes, None, BASE, &opts).unwrap();
     let alice = store.lookup(&format!("{BASE}Alice")).unwrap().unwrap();
     store
         .retract_entity(alice, None, "2026-01-03", None)

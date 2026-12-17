@@ -103,6 +103,14 @@ fn github_batch_reader_profile() {
     for n in 1..=samples {
         let result = deliver(&mut store, client, &reused_subject_episode(n));
         assert_eq!(result["outcome"], "created");
+        // The run lives in the delivery's own graph, so it is reused unsearched.
+        let shared = result["resolution_hints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["node"] == "github.WFR_shared")
+            .expect("the shared run carries a hint");
+        assert_eq!(shared["candidates"][0]["matched_on"], "exact_iri");
     }
     let total = started.elapsed().as_secs_f64();
     for ((phase, after), before) in Phase::ALL

@@ -117,7 +117,9 @@ do not block the write — they ride along in the response as
 The same field appears on `POST /episode` and the episode MCP tools, which
 share one handler.
 
-A node whose own IRI already has current facts is not searched. It already
+A node whose own IRI already has current facts in the write's own dataset is
+not searched. That dataset is ROOT plus the episode's destination graph
+(`graph`, or ROOT when absent), read from the local store. It already
 is that entity, and its write updates it rather than minting a second
 identity, so embedding it and scoring it against every vector and label
 could not change the answer. Strict admission exempts such a node for the
@@ -132,7 +134,10 @@ same reason. Its hint is a single candidate, itself:
 Other near-duplicates of an existing entity are therefore not repeated on
 every write that updates it; `POST /resolve` still reports them on demand. A
 node new to the graph, including one whose IRI so far appears only as the
-object of a fact, is resolved exactly as before. Producers that re-send the
+object of a fact, is resolved exactly as before. So is a node whose IRI
+holds facts only in some other named graph or an attached layer: the hint is
+returned to the writer, so counting those facts would disclose that the IRI
+exists in a graph the write did not select. Producers that re-send the
 same subject on every event, such as GitHub ingress, skip most of their
 reader preparation this way.
 
