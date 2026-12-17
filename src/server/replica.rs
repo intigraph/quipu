@@ -31,7 +31,10 @@ pub(crate) fn claim_writer_lock(
     })
 }
 
-pub(crate) fn open_store(path: &str, config: &QuipuConfig) -> quipu::Result<quipu::Store> {
+pub(crate) fn open_store(
+    path: &str,
+    config: &QuipuConfig,
+) -> quipu::Result<(quipu::Store, Option<quipu::graph_catalog::GraphSetCatalog>)> {
     if let Some(replica) = &config.server.replica {
         let url = url::Url::parse(&replica.primary_url).map_err(|_| {
             quipu::Error::InvalidValue("replica primary_url must be an HTTP URL".into())
@@ -55,9 +58,12 @@ pub(crate) fn open_store(path: &str, config: &QuipuConfig) -> quipu::Result<quip
         let mut store = quipu::Store::open_read_only(path)?;
         quipu::entity_namespaces::configure(&mut store, config)?;
         store.set_busy_timeout(Duration::from_secs(1))?;
-        Ok(store)
+        Ok((store, None))
     } else {
-        quipu::open_with_configured_attachments(path, config)
+        #[cfg(all(unix, feature = "ownership-witness-s3"))]
+        return config.open_server_writer(path);
+        #[cfg(not(all(unix, feature = "ownership-witness-s3")))]
+        quipu::open_with_configured_attachments(path, config).map(|store| (store, None))
     }
 }
 

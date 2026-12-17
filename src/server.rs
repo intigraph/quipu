@@ -169,7 +169,7 @@ async fn main() {
     }
 
     let _writer_lock = replica::claim_writer_lock(&db_path, &config);
-    let mut store = replica::open_store(&db_path, &config).unwrap_or_else(|e| {
+    let (mut store, set_catalog) = replica::open_store(&db_path, &config).unwrap_or_else(|e| {
         eprintln!("error opening store {db_path}: {e}");
         std::process::exit(1);
     });
@@ -439,7 +439,7 @@ async fn main() {
     }
 
     let attest_store = state.clone();
-    let graph_set_reads = graph_sets_startup::start(&config, &state);
+    let graph_set_reads = graph_sets_startup::start(&config, &state, set_catalog);
     let app = knot_durable::mount_pilot(api_routes(), &config, &state);
     let app = graph_sets_startup::mount_reads(app, graph_set_reads);
     let app = protected_app(
