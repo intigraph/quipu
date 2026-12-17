@@ -5,6 +5,8 @@ use std::fmt::Write as _;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
+pub(super) use super::super::query_usage::request_alloc::Registration as Alloc;
+
 #[derive(Default)]
 pub(super) struct Cancellations(Mutex<BTreeMap<(String, String), u64>>);
 
@@ -61,6 +63,7 @@ pub(super) struct Completion<'a> {
     pub(super) episode: Option<quipu::episode_profile::Request>,
     pub(super) search: Option<std::sync::Arc<super::super::search_observation::Call>>,
     pub(super) auth_phases: Option<super::super::auth_phase::Observation>,
+    pub(super) alloc: Alloc,
     pub(super) id: u64,
     pub(super) response_bytes: Option<u64>,
     pub(super) client: String,
@@ -182,6 +185,7 @@ impl Completion<'_> {
         if let Some(observation) = &self.auth_phases {
             observation.annotate(&mut log);
         }
+        self.alloc.annotate(&mut log);
         (self.emit)(self.command_context.annotate(log.to_string()));
     }
 }

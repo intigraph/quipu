@@ -4805,6 +4805,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror",
+ "tikv-jemalloc-sys",
  "tikv-jemallocator",
  "tokenizers",
  "tokio",

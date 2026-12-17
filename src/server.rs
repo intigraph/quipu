@@ -373,8 +373,7 @@ async fn main() {
     handle.query_flights = query_flights;
     handle.process_writer_lock = _writer_lock;
     handle.relay = relay.clone();
-    handle.log_query_admission = config.server.log_query_admission;
-    handle.log_query_phases = config.server.log_query_phases;
+    query_usage::configure(&mut handle, &config.server);
     handle.signed_route_switches(&config.server);
     handle.query_capture = query_capture::start(config.server.query_capture.as_ref(), &db_path);
     handle.replica = config.server.replica.as_ref().map(|r| {

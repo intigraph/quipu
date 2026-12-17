@@ -12,6 +12,12 @@ fn completion<'a>(
         response_bytes: None,
         search: None,
         auth_phases: None,
+        alloc: crate::query_usage::request_alloc::Registration::begin(
+            7,
+            "test-client",
+            "unattributed",
+            "/pending",
+        ),
         id: 7,
         client: "test-client".into(),
         task: "unattributed".into(),
@@ -408,4 +414,43 @@ fn episode_phase_cancellation_stops_at_http_completion() {
     assert_eq!(sum("quipu_episode_phase_seconds_count"), 26.);
     let http = sum("quipu_http_request_duration_seconds_sum");
     assert!(http > 0. && (sum("quipu_episode_phase_seconds_sum") - http).abs() < 1e-9);
+}
+
+/// The request's worker allocation reaches `request_complete`, and a request
+/// whose work never reached a worker reports null rather than zero.
+#[test]
+fn request_complete_carries_the_worker_allocation() {
+    use crate::query_usage::request_alloc::Span;
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut idle = completion(&metrics, &counters, logs.clone());
+    idle.finish(200, quipu::request_usage::AuthOutcome::Pending, None, false);
+    let mut worked = completion(&metrics, &counters, logs.clone());
+    let slot = futures::executor::block_on(
+        worked
+            .alloc
+            .scope(async { crate::query_usage::request_alloc::current() }),
+    );
+    std::thread::spawn(move || {
+        let _span = Span::begin(slot);
+        let buffer = std::hint::black_box(vec![1_u8; 4 << 20]);
+        drop(buffer);
+    })
+    .join()
+    .unwrap();
+    worked.finish(200, quipu::request_usage::AuthOutcome::Pending, None, false);
+    let logs = logs.lock().unwrap();
+    let idle: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    let worked: serde_json::Value = serde_json::from_str(&logs[1]).unwrap();
+    assert!(idle["request_alloc_bytes"].is_null(), "{idle}");
+    assert!(idle["request_peak_alloc_bytes"].is_null(), "{idle}");
+    assert!(
+        worked["request_alloc_bytes"].as_u64().unwrap() >= 4 << 20,
+        "{worked}"
+    );
+    assert!(
+        worked["request_peak_alloc_bytes"].as_u64().unwrap() >= 4 << 20,
+        "{worked}"
+    );
 }

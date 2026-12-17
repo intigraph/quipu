@@ -209,6 +209,29 @@ pub fn request_label(value: &str) -> bool {
         })
 }
 
+/// Coarse size bucket logged beside an exact byte count, so request logs can
+/// be grouped without parsing numbers: `<1K`, `1-8K`, `8-64K`, `>64K`
+/// (binary KiB; each lower bound inclusive).
+#[must_use]
+pub fn bytes_class(bytes: u64) -> &'static str {
+    match bytes {
+        0..1024 => "<1K",
+        1024..8192 => "1-8K",
+        8192..65536 => "8-64K",
+        _ => ">64K",
+    }
+}
+
+/// Whether the caller sent a usable `X-Quipu-Client` header, given its value
+/// (`None` when absent or not UTF-8). The `client` label alone cannot say: a
+/// missing header falls back to the User-Agent or to `unattributed`, which
+/// hides untagged callers. A blank value counts as absent, as it does for the
+/// label.
+#[must_use]
+pub fn client_header_present(value: Option<&str>) -> bool {
+    value.is_some_and(|v| !v.trim().is_empty())
+}
+
 /// Add bounded caller-declared host/agent metadata, never authenticated identity.
 /// These values belong in logs, not high-cardinality metric labels.
 #[must_use]
@@ -325,6 +348,30 @@ pub fn with_request_context(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_class_boundaries_are_inclusive_lower_bounds() {
+        for (bytes, class) in [
+            (0, "<1K"),
+            (1023, "<1K"),
+            (1024, "1-8K"),
+            (8191, "1-8K"),
+            (8192, "8-64K"),
+            (65535, "8-64K"),
+            (65536, ">64K"),
+            (u64::MAX, ">64K"),
+        ] {
+            assert_eq!(bytes_class(bytes), class, "{bytes}");
+        }
+    }
+
+    #[test]
+    fn client_header_present_only_for_a_nonblank_value() {
+        assert!(client_header_present(Some("seeds")));
+        assert!(!client_header_present(None));
+        assert!(!client_header_present(Some("")));
+        assert!(!client_header_present(Some("  \t")));
+    }
 
     #[test]
     fn socket_observation_does_not_authenticate_declared_identity() {

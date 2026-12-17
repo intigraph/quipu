@@ -28,7 +28,12 @@ The end record distinguishes:
 - `store_held_ms`: the observed interval after acquisition through query result
   preparation, including parsing, evaluation and response serialization.
 
-These are monotonic elapsed milliseconds, not a CPU profile. Early exits may
+It also records `alloc_bytes_total` and `peak_alloc_bytes`: heap bytes the
+query's worker thread allocated, and the high-water of its live allocation,
+read from jemalloc's per-thread counters. They are null when the observation
+did not end on a worker thread.
+
+The stage timings are monotonic elapsed milliseconds, not a CPU profile. Early exits may
 include guard cleanup in the held interval. Null means the stage was not
 observed; it must not be interpreted as zero. `worker_outcome` is `ok`, `error`,
 `unfinished`, or `not_started`. An early exit without a final result is
