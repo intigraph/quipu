@@ -20,6 +20,8 @@ const DATA: &[&str] = &[
     "shapes",
     "ontologies",
     "schema_terms",
+    // Which expiry facts already fired, so a promoted replica never re-alerts.
+    "lapse_marks",
     // Version-pinned mapping definitions/history are replicated content;
     // local enrollment and write authority remain in LOCAL.
     "shape_mapping_pins",

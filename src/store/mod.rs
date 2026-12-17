@@ -118,6 +118,7 @@ pub mod demotions;
 mod demotions_tests;
 pub mod events;
 mod events_retention;
+pub mod lapse;
 pub mod fluent_guard;
 mod fluent_persistence;
 #[cfg(all(test, feature = "shacl"))]

@@ -124,6 +124,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("proposal_migrations", Disposition::Content),
     ("term_spaces", Disposition::Content),
     ("schema_terms", Disposition::Content),
+    // Fired-expiry marks travel with the events they suppress repeats of.
+    ("lapse_marks", Disposition::Content),
     ("store_identity", Disposition::Content),
     // Whole-store reconstruction retains its explicit search-default intent.
     // RDF share imports carry facts, not this local policy, and preserve the
