@@ -12,9 +12,9 @@
 //! answer can come from a different snapshot than `head_tx`.
 //!
 //! Bounds, all enforced before any value is decoded:
-//! - rows: each of the three slot reads fetches at most [`CANDIDATE_ROWS`]
+//! - rows: the exact receipt probe and each slot read fetch at most [`CANDIDATE_ROWS`]
 //!   rows from a current-facts index; a second row is a conflict, not a choice;
-//! - bytes: the ENCODED receipt and every slot value are measured with
+//! - bytes: the receipt size is checked before encoding. Slot reads use
 //!   `length(v)` before any value is fetched; each slot is checked against
 //!   `max_value_bytes` and against what remains of `max_total_bytes`, and only
 //!   the two unique, admitted values are ever materialised;
@@ -133,8 +133,8 @@ pub enum EvidenceBound {
 /// Why no answer was returned. Every variant means "do not act on this".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReceiptRefusal {
-    /// The request itself is malformed, including attributes that resolve to
-    /// one term, so a single row could fill two slots.
+    /// The caller already has a transaction or the request is malformed,
+    /// including attributes that resolve to one term.
     InvalidRequest(&'static str),
     /// The graph is not a registered committed named graph.
     UnknownGraph,
@@ -200,14 +200,15 @@ fn validate(req: &ReceiptEvidenceRequest<'_>) -> std::result::Result<Vec<u8>, Re
     if req.trusted_writers.is_empty() {
         return Err(invalid("no trusted writers"));
     }
+    // Value::Str stores one tag byte followed by the UTF-8 bytes.
+    let cap = req.limits.max_value_bytes.min(req.limits.max_total_bytes);
+    if req.receipt.len().checked_add(1).is_none_or(|len| len > cap) {
+        return Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes));
+    }
     if !canonical(req.now) || !canonical(req.fresh_from) || req.fresh_from > req.now {
         return Err(invalid("freshness window is not canonical UTC"));
     }
-    let encoded = Value::Str(req.receipt.to_owned()).to_bytes();
-    if encoded.len() > req.limits.max_value_bytes || encoded.len() > req.limits.max_total_bytes {
-        return Err(ReceiptRefusal::OverBudget(EvidenceBound::Bytes));
-    }
-    Ok(encoded)
+    Ok(Value::Str(req.receipt.to_owned()).to_bytes())
 }
 
 /// The work and time budget of one call, started on entry.
@@ -217,10 +218,10 @@ struct Budget {
 }
 
 impl Budget {
-    fn start(limits: ReceiptEvidenceLimits) -> Self {
+    fn start(started: Instant, limits: ReceiptEvidenceLimits) -> Self {
         Self {
             state: Arc::new(AtomicU8::new(OK)),
-            deadline: Instant::now().checked_add(Duration::from_millis(limits.max_millis)),
+            deadline: started.checked_add(Duration::from_millis(limits.max_millis)),
         }
     }
 
@@ -246,20 +247,21 @@ impl Store {
     /// `Ok(Err(_))` is a refusal; `Err(_)` is a storage failure. Both mean the
     /// caller has no evidence.
     pub fn receipt_evidence(&self, req: &ReceiptEvidenceRequest<'_>) -> Result<ReceiptAnswer> {
-        let budget = Budget::start(req.limits);
+        let started = Instant::now();
+        if !self.conn.is_autocommit() {
+            return Ok(Err(ReceiptRefusal::InvalidRequest(
+                "receipt lookup requires a fresh transaction",
+            )));
+        }
         let receipt = match validate(req) {
             Ok(encoded) => encoded,
             Err(refusal) => return Ok(Err(refusal)),
         };
+        let budget = Budget::start(started, req.limits);
         if let Some(bound) = budget.spent() {
             return Ok(Err(ReceiptRefusal::OverBudget(bound)));
         }
-        // A caller-owned transaction keeps its own snapshot and lifetime.
-        let transaction = self
-            .conn
-            .is_autocommit()
-            .then(|| self.conn.unchecked_transaction())
-            .transpose()?;
+        let transaction = self.conn.unchecked_transaction()?;
         self.install_bounds(req.limits, &budget)?;
         // The head read is the first read: it pins the snapshot every later
         // read, graph and term lookups included, is answered from.
@@ -270,9 +272,7 @@ impl Store {
         });
         // Released before the transaction ends, so COMMIT cannot be interrupted.
         let released = self.conn.progress_handler(0, None::<fn() -> bool>);
-        if let Some(transaction) = transaction {
-            transaction.commit()?;
-        }
+        transaction.commit()?;
         released?;
         match outcome {
             Err(e) if interrupted(&e) => Ok(Err(ReceiptRefusal::OverBudget(
@@ -393,8 +393,7 @@ impl Store {
         }
         let limits = req.limits;
         let max_value = i64::try_from(limits.max_value_bytes).unwrap_or(i64::MAX);
-        let total = i64::try_from(limits.max_total_bytes).unwrap_or(i64::MAX);
-        let mut remaining = total.saturating_sub(receipt.len() as i64);
+        let mut remaining = i64::try_from(limits.max_total_bytes).unwrap_or(i64::MAX);
         let rows =
             self.evidence_rows(RECEIPT_ROWS, params![receipt, g, receipt_a, CANDIDATE_ROWS])?;
         let anchor = match rows.as_slice() {
@@ -404,6 +403,13 @@ impl Store {
         };
         let key = (g, anchor.entity);
         let left = &mut remaining;
+        // The literal identifies one entity. That entity must also have only
+        // one current receipt, so charge its bytes here with the other slots.
+        if let Err(refusal) =
+            self.slot(key, Some(receipt_a), EvidenceSlot::Receipt, max_value, left)?
+        {
+            return Ok(Err(refusal));
+        }
         let result = match self.slot(key, result_a, EvidenceSlot::Result, max_value, left)? {
             Ok(row) => row,
             Err(refusal) => return Ok(Err(refusal)),

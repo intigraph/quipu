@@ -532,3 +532,77 @@ fn a_tiny_total_refuses_large_individually_allowed_values() {
         "receipt 9 + 3001 + 3001 fits exactly: {exact:?}"
     );
 }
+
+#[test]
+fn a_caller_snapshot_cannot_hide_a_committed_conflict() {
+    let (_dir, reader, mut writer) = file_stores();
+    let head = write(
+        &mut writer,
+        Some(TRUSTED),
+        GRAPH,
+        &rows(&evidence("1", "succeeded", "rev-a")),
+    );
+    let pinned = reader.conn.unchecked_transaction().unwrap();
+    assert_eq!(reader.latest_tx_id().unwrap(), head);
+    write(
+        &mut writer,
+        Some(TRUSTED),
+        GRAPH,
+        &[("urn:run:1", RESULT, "failed")],
+    );
+    assert_eq!(reader.latest_tx_id().unwrap(), head);
+    assert!(matches!(
+        ask(&reader, "rcpt-1"),
+        Err(ReceiptRefusal::InvalidRequest(_))
+    ));
+    pinned.rollback().unwrap();
+    assert_eq!(
+        ask(&reader, "rcpt-1"),
+        Err(ReceiptRefusal::Conflict(EvidenceSlot::Result))
+    );
+}
+
+#[test]
+fn a_caller_write_transaction_cannot_supply_uncommitted_evidence() {
+    let store = seeded();
+    let pending = store.conn.unchecked_transaction().unwrap();
+    let changed = store
+        .conn
+        .execute(
+            "UPDATE facts SET v = ?1 WHERE v = ?2",
+            params![
+                Value::Str("pending".into()).to_bytes(),
+                Value::Str("rcpt-1".into()).to_bytes()
+            ],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+    assert!(matches!(
+        ask(&store, "pending"),
+        Err(ReceiptRefusal::InvalidRequest(_))
+    ));
+    pending.rollback().unwrap();
+    assert_eq!(ask(&store, "pending"), Err(ReceiptRefusal::Absent));
+    assert!(ask(&store, "rcpt-1").is_ok());
+}
+
+#[test]
+fn a_second_literal_on_the_same_receipt_slot_conflicts() {
+    for at in [T1, T0] {
+        let mut store = seeded();
+        write_at(
+            &mut store,
+            Some(TRUSTED),
+            GRAPH,
+            &[("urn:run:1", RECEIPT, "other")],
+            at,
+            Op::Assert,
+        );
+        for literal in ["rcpt-1", "other"] {
+            assert_eq!(
+                ask(&store, literal),
+                Err(ReceiptRefusal::Conflict(EvidenceSlot::Receipt))
+            );
+        }
+    }
+}
