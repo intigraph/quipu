@@ -7,6 +7,19 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.27] - 2026-12-17
+
+### Fixed
+
+- *(search)* Build the shared vector copy from search shard snapshots (#1674)([5284790](https://github.com/scbrown/quipu/commit/52847905addf41eff1dde783c6ef54d5f8a5f7a1))
+- *(search)* Reject positional arrays in strict neighborhood requests (#1664)([d6cf52a](https://github.com/scbrown/quipu/commit/d6cf52a520969ad93d33b01d8ccc4d51878f73fa))
+
+
+
+### Style
+
+- *(store)* Satisfy clippy in the debug-build gate test (#1677)([ff54fb5](https://github.com/scbrown/quipu/commit/ff54fb5544cf04c8b5365b80aa7ac9cfda849938))
+
 ## [0.19.26] - 2026-12-16
 
 ### Added
