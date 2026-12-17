@@ -76,6 +76,16 @@ pub(crate) fn run(
     let (tx, rx) = mpsc::channel();
     let mut pending = BTreeMap::new();
     let mut coverage = Vec::new();
+    let batch = if shards.len() > 1
+        && matches!(mode, "keyword" | "hybrid" | "auto")
+        && shards
+            .iter()
+            .all(|s| s.source == "main" && Some(s.path.as_str()) == store.conn.path())
+    {
+        crate::lexical::shared::Batch::start(&shards[0].path, &scope.ids)
+    } else {
+        None
+    };
     let traces: BTreeMap<_, _> = shards
         .iter()
         .map(|s| {
@@ -110,6 +120,7 @@ pub(crate) fn run(
             continue;
         }
         let reader = reader.clone();
+        let batch = batch.clone();
         let shard = shard.clone();
         let mut request = request.clone();
         let object = request.as_object_mut().expect("validated object");
@@ -151,6 +162,7 @@ pub(crate) fn run(
                     crate::time::check_request_deadline()?;
                     let snapshot = reader.conn.unchecked_transaction()?;
                     let as_of_tx = reader.latest_tx_id()?;
+                    let _rank = batch.as_ref().and_then(|b| b.attach(reader));
                     if automatic {
                         prepare_automatic(reader, &mut request)?;
                     }
