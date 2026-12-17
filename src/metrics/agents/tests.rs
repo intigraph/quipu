@@ -188,3 +188,25 @@ fn worker_only_identity_has_zero_response_baselines_and_shared_caps() {
     assert_eq!(map.values().map(|v| v.interrupts).sum::<u64>(), 1601);
     assert_eq!(map.values().flat_map(|v| v.outcomes).sum::<u64>(), 1600);
 }
+
+#[cfg(feature = "server")]
+#[test]
+fn header_helpers_read_the_class_and_fall_back_to_the_agent() {
+    use axum::http::{HeaderMap, HeaderValue};
+    let mut headers = HeaderMap::new();
+    assert_eq!(declared_class(&headers), None);
+    assert_eq!(metrics_agent_for(&headers), None);
+    headers.insert("x-quipu-agent", HeaderValue::from_static("worker-task-x7"));
+    assert_eq!(
+        metrics_agent_for(&headers).as_deref(),
+        Some("worker-task-x7")
+    );
+    headers.insert(AGENT_CLASS_HEADER, HeaderValue::from_static("  "));
+    assert_eq!(
+        metrics_agent_for(&headers).as_deref(),
+        Some("worker-task-x7")
+    );
+    headers.insert(AGENT_CLASS_HEADER, HeaderValue::from_static("worker-task"));
+    assert_eq!(declared_class(&headers).as_deref(), Some("worker-task"));
+    assert_eq!(metrics_agent_for(&headers).as_deref(), Some("worker-task"));
+}

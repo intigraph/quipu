@@ -64,6 +64,25 @@ pub fn metrics_agent<'a>(agent: Option<&'a str>, class: Option<&'a str>) -> Opti
     class.filter(|c| !clean_agent(Some(c)).is_empty()).or(agent)
 }
 
+/// Read the caller's declared class ([`AGENT_CLASS_HEADER`]) from a request.
+/// The single place the header is read, so every surface agrees on it.
+#[cfg(feature = "server")]
+#[must_use]
+pub fn declared_class(headers: &axum::http::HeaderMap) -> Option<String> {
+    let value = headers.get(AGENT_CLASS_HEADER)?;
+    value.to_str().ok().map(str::to_owned)
+}
+
+/// The metrics bucket a request is counted under: [`metrics_agent`] over its
+/// declared agent (`X-Quipu-Agent`) and its [`declared_class`].
+#[cfg(feature = "server")]
+#[must_use]
+pub fn metrics_agent_for(headers: &axum::http::HeaderMap) -> Option<String> {
+    let agent = headers.get("x-quipu-agent").and_then(|v| v.to_str().ok());
+    let class = declared_class(headers);
+    metrics_agent(agent, class.as_deref()).map(str::to_owned)
+}
+
 #[derive(Default)]
 pub(crate) struct AgentQueryMetrics {
     map: Mutex<BTreeMap<(String, String), QueryCounts>>,
