@@ -24,7 +24,7 @@ of N across requests until the pin expires.
 
 | | A: validity token | B: pinned snapshot |
 |---|---|---|
-| Read cost | One extra indexed point read per selected graph per page | None per page, but each pin is a held SQLite read transaction or a rebuilt as-of view |
+| Read cost | One indexed counter lookup per selected graph, plus an indexed row check if a known graph lacks a counter | None per page, but each pin is a held SQLite read transaction or a rebuilt as-of view |
 | Write cost | One counter upsert per matching fact write per enabled projection. Bulk freeze uses one per enabled projection for the whole graph | None directly |
 | Memory and WAL | One row per (projection, graph). Nothing is retained between requests | A held read transaction stops WAL checkpointing past N, so the WAL grows with every write for the pin's lifetime. Each pin also holds a pooled read connection |
 | Memory-constrained hosts | No new resident state and no WAL retention | Needs TTL, per-client count caps and a global cap, plus a fail-closed path when any is hit |
@@ -61,16 +61,21 @@ A reuses the one place every projected write already passes through.
 - **Epoch:** every build or rebuild of a validity projection bumps a
   per-projection epoch row (graph id `-1`, never a real graph). A token from
   before a rebuild, or from before validity was toggled back on, never equals
-  one from after it.
+  one from after it. Installation seeds counters for all populated graphs.
+  Deleting a graph counter advances the epoch in that transaction, so even
+  the next fact write cannot recreate a previously issued token. Reinstalling
+  repairs missing counters and advances the epoch on repair. If the epoch
+  itself was lost, installation starts with a fresh random epoch.
 - **Token:** opaque string built from the epoch and each selected graph's
-  counter, in request order. A graph with no counter, or not yet interned,
-  reads as 0. Its first projected write interns it and makes the counter 1
+  counter, in request order. Only an empty or unknown graph can
+  use zero for an absent counter. Its first projected write sets the counter to 1
   or more. The token is read in the same snapshot as the page or aggregate.
 - **Conservative:** a counter covers the whole graph of that projection,
   regardless of the page's `where`, `key_in` or window. Any write to a
   projected predicate bumps it, even one that leaves the row unchanged.
-- **Fail closed:** a store without the counter table or epoch, or a declaration
-  without the flag, answers no token (`validity` absent on rows and aggregates, `null` from
+- **Fail closed:** a missing counter table, epoch or populated graph counter,
+  or a declaration without the flag, yields no token (`validity` absent on rows
+  and aggregates, `null` from
   the check). The client then has no proof and re-reads.
 
 ## API

@@ -2329,7 +2329,8 @@ endpoint. Body `action`:
 - `"validity"`: the cheap check before reusing held pages. Takes `name` and
   `graph` or `graphs`. Response: `validity` (the token a `rows` page from
   this projection would carry now, or `null` when the declaration does not
-  set `validity = true` or the counter table or epoch is missing) and `tx`, from one read snapshot. An unchanged token
+  set `validity = true` or the counter table, epoch or a populated graph’s
+  counter is missing) and `tx`, from one read snapshot. An unchanged token
   means no write has touched a projected predicate in those graphs, and no
   rebuild has run. The token covers whole graphs, whatever filters a page
   used, so a change it reports may not have touched a held row. An equal

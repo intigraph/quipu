@@ -29,9 +29,13 @@ use super::*;
 /// or interned term ids (positive), so -1 never names a graph.
 const EPOCH_ROW: i64 = -1;
 
-pub(super) const CREATE_VERSIONS: &str = "CREATE TABLE IF NOT EXISTS projection_versions (
+const CREATE_VERSIONS: &str = "CREATE TABLE IF NOT EXISTS projection_versions (
      name TEXT NOT NULL, g INTEGER NOT NULL, v INTEGER NOT NULL,
-     PRIMARY KEY (name, g)) WITHOUT ROWID";
+     PRIMARY KEY (name, g)) WITHOUT ROWID;
+     CREATE TRIGGER IF NOT EXISTS projection_version_deleted
+     AFTER DELETE ON projection_versions WHEN OLD.g >= 0 BEGIN
+         UPDATE projection_versions SET v = v + 1 WHERE name = OLD.name AND g = -1;
+     END;";
 
 /// The trigger statement that marks graph `g` (an SQL expression such as
 /// `NEW.g`) of projection `name` as changed. Empty when validity is off, so a
@@ -52,14 +56,28 @@ pub(in crate::store) fn version_upsert(name: &str, g: &str) -> String {
     )
 }
 
-/// Start a new epoch for `name`, so a token issued before a build or rebuild
-/// never equals one issued after it.
-pub(super) fn bump_epoch(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<()> {
+/// Seed existing rows and advance the epoch on build or repair. The delete
+/// trigger also advances it immediately on counter loss: a fact write can
+/// recreate that counter before the next install. If the epoch itself was
+/// lost, starting again at a fixed value would replay old tokens.
+pub(super) fn install_versions(
+    tx: &rusqlite::Transaction<'_>,
+    name: &str,
+    rebuilt: bool,
+) -> Result<()> {
     tx.execute_batch(CREATE_VERSIONS)?;
+    let seeded = tx.execute(
+        &format!(
+            "INSERT OR IGNORE INTO projection_versions (name, g, v) \
+             SELECT ?1, g, 1 FROM {} GROUP BY g",
+            table(name)
+        ),
+        [name],
+    )?;
     tx.execute(
-        "INSERT INTO projection_versions (name, g, v) VALUES (?1, ?2, 1) \
-         ON CONFLICT (name, g) DO UPDATE SET v = v + 1",
-        params![name, EPOCH_ROW],
+        "INSERT INTO projection_versions (name, g, v) VALUES (?1, ?2, random()) \
+         ON CONFLICT (name, g) DO UPDATE SET v = v + 1 WHERE ?3",
+        params![name, EPOCH_ROW, rebuilt || seeded > 0],
     )?;
     Ok(())
 }
@@ -114,7 +132,23 @@ impl Store {
             // An unknown graph has no rows and no counter: 0. Its first
             // projected write interns it and bumps its counter to 1 or more.
             let v = match g {
-                Some(g) => read(g)?.unwrap_or(0),
+                Some(g) => match read(g)? {
+                    Some(v) => v,
+                    None => {
+                        let populated: bool = self.conn.query_row(
+                            &format!(
+                                "SELECT EXISTS(SELECT 1 FROM {} WHERE g = ?1)",
+                                table(&def.name)
+                            ),
+                            [g],
+                            |r| r.get(0),
+                        )?;
+                        if populated {
+                            return Ok(None);
+                        }
+                        0
+                    }
+                },
                 None => 0,
             };
             parts.push(v.to_string());

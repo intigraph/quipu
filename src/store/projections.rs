@@ -104,7 +104,7 @@ fn def_hash(def: &ProjectionConfig) -> String {
     // Only a validity projection hashes it, so existing declarations keep
     // their hash; toggling it rebuilds the triggers.
     if def.validity {
-        "validity1".hash(&mut h);
+        "validity2".hash(&mut h);
     }
     format!("{:016x}", h.finish())
 }
@@ -270,6 +270,9 @@ impl Store {
                 .find(|(n, _)| n == &d.name)
                 .map(|(_, h)| h.as_str());
             if current == Some(hash.as_str()) {
+                if d.validity {
+                    validity::install_versions(&tx, &d.name, false)?;
+                }
                 let rows: i64 = tx.query_row(
                     &format!("SELECT count(*) FROM {}", table(&d.name)),
                     [],
@@ -372,7 +375,7 @@ impl Store {
             bump_old = validity::bump_sql(def, "OLD.g")
         ))?;
         if def.validity {
-            validity::bump_epoch(tx, &def.name)?;
+            validity::install_versions(tx, &def.name, true)?;
         }
         Ok(tx.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))?)
     }

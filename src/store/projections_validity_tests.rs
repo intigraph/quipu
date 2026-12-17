@@ -295,3 +295,90 @@ fn empty_aggregates_require_evidence_too() {
         .unwrap();
     assert!(aggregate().get("validity").is_none());
 }
+
+#[test]
+fn missing_graph_counter_cannot_replay_an_earlier_token() {
+    for reinstall in [false, true] {
+        let mut store = seeded(true);
+        let initial = token(&store, G1);
+        assert!(initial.is_string());
+        knot(&mut store, G1, r#"ex:d ex:status "open" ."#);
+        let changed = token(&store, G1);
+        assert_ne!(changed, initial);
+        let g = store.lookup(G1).unwrap().unwrap();
+        assert_eq!(
+            store
+                .conn
+                .execute(
+                    "DELETE FROM projection_versions WHERE name = 'items' AND g = ?1",
+                    [g],
+                )
+                .unwrap(),
+            1
+        );
+        let check = |s: &Store, total: i64| {
+            let rows = page(s, G1, None, 0);
+            let agg = s
+                .aggregate_projection(
+                    &def(true),
+                    &super::ProjectionAggregate {
+                        graph: G1,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert_eq!(agg["total"], total);
+            assert_eq!(rows["validity"], agg["validity"]);
+            assert_eq!(rows["validity"], token(s, G1));
+            rows["validity"].clone()
+        };
+        assert_eq!(check(&store, 4), JsonValue::Null);
+        assert!(
+            store
+                .projection_validity(&def(true), "", &[G2, G1])
+                .unwrap()["validity"]
+                .is_null()
+        );
+        if reinstall {
+            store.install_projections(&[def(true)]).unwrap();
+        } else {
+            knot(&mut store, G1, r#"ex:e ex:status "open" ."#);
+        }
+        let recovered = check(&store, if reinstall { 4 } else { 5 });
+        assert!(recovered.is_string());
+        assert_ne!(recovered, initial);
+        assert_ne!(recovered, changed);
+    }
+}
+
+#[test]
+fn install_seeds_populated_graphs_and_repairs_lost_epochs() {
+    let store = seeded(true);
+    let count = || {
+        store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM projection_versions WHERE name = 'items' AND g >= 0",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(count(), 2);
+    let mut prior = token(&store, G1);
+    store.install_projections(&[def(true)]).unwrap();
+    assert_eq!(token(&store, G1), prior);
+    for sql in [
+        "DELETE FROM projection_versions WHERE g = -1",
+        "DROP TABLE projection_versions",
+    ] {
+        store.conn.execute(sql, []).unwrap();
+        assert!(token(&store, G1).is_null());
+        store.install_projections(&[def(true)]).unwrap();
+        assert_eq!(count(), 2);
+        let repaired = token(&store, G1);
+        assert!(repaired.is_string());
+        assert_ne!(repaired, prior);
+        prior = repaired;
+    }
+}
