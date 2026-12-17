@@ -45,16 +45,22 @@ pub(crate) async fn episode(
         let reader_profile = profile.clone();
         enter(Phase::AdmissionWait);
         let result = episode_read_blocking_until(started, deadline, move || {
-            if let Some(p) = reader_profile {
+            if let Some(p) = &reader_profile {
                 p.enter(Phase::ReaderPreparation);
             }
-            let Some(mut reader) = pooled_episode_reader(&reader_store) else {
-                return Ok(None);
-            };
-            if reader.sync_frozen_attachments().is_err() {
-                return Ok(None);
-            }
-            Ok(quipu::tool_episode_prepare(&reader, &input)?)
+            quipu::episode_profile::preparing(reader_profile, || {
+                let acquire = quipu::episode_profile::reader_phase(Phase::ReaderAcquire);
+                let Some(mut reader) = pooled_episode_reader(&reader_store) else {
+                    return Ok(None);
+                };
+                drop(acquire);
+                let sync = quipu::episode_profile::reader_phase(Phase::ReaderSync);
+                if reader.sync_frozen_attachments().is_err() {
+                    return Ok(None);
+                }
+                drop(sync);
+                Ok(quipu::tool_episode_prepare(&reader, &input)?)
+            })
         })
         .await;
         enter(Phase::Response);

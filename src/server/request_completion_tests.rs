@@ -376,7 +376,7 @@ fn episode_phase_cancellation_stops_at_http_completion() {
             .map(|l| l.split_whitespace().nth(1).unwrap().parse::<f64>().unwrap())
             .sum()
     };
-    assert_eq!(sum("quipu_episode_phase_seconds_count"), 20.);
+    assert_eq!(sum("quipu_episode_phase_seconds_count"), 26.);
     let http = sum("quipu_http_request_duration_seconds_sum");
     assert!(http > 0. && (sum("quipu_episode_phase_seconds_sum") - http).abs() < 1e-9);
 }
