@@ -191,9 +191,23 @@ fn verified_post_commit_six_predicates_redacted_replay_and_collision() {
 
 #[test]
 fn incomplete_or_mixed_evidence_never_classifies_part_of_a_receipt() {
-    let (store, capture, mut witness) = fixture();
+    let (store, mut capture, mut witness) = fixture();
     let dir = private_dir();
     let mut sink = Ledger::open(&dir.path().join("ledger"), binding(&store)).unwrap();
+    // A retraction or bounded interval is not an incoming current value,
+    // even when the sealed sides happen to contain the same term.
+    let incomplete_datum = |capture: &mut Capture, edit: fn(&mut crate::store::Datum)| {
+        let mut page =
+            source::read(&store, &binding(&store), Position::default(), &[&*capture]).unwrap();
+        let original = capture.incoming.clone();
+        edit(&mut Arc::make_mut(&mut capture.incoming)[0]);
+        let record = &mut page.records[0];
+        witness.apply(capture, record).unwrap();
+        capture.incoming = original;
+        assert_eq!(record.kind, "unclassified");
+    };
+    incomplete_datum(&mut capture, |d| d.op = crate::types::Op::Retract);
+    incomplete_datum(&mut capture, |d| d.valid_to = Some(TIME.into()));
     witness.record[0] ^= 1;
     assert!(
         sink.consume_with_witnesses(&store, &[(&capture, Some(&witness))])

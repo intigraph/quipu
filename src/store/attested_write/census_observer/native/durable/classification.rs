@@ -140,7 +140,12 @@ impl Witness {
         }
         // Terms use the native typed encoding within this store and epoch.
         // Each proposed assertion must occur on the normalized incoming side.
+        // Only open-ended assertions map onto the incoming current side.
+        // Retractions, tombstones and bounded intervals stay unclassified.
         for datum in proposal {
+            if datum.op != crate::types::Op::Assert || datum.valid_to.is_some() {
+                return Ok(());
+            }
             let slot = &self.slots[&(datum.entity, datum.attribute)];
             if slot
                 .sides
