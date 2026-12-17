@@ -4,6 +4,62 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use sha2::{Digest, Sha256};
+
+/// Own the explicit named assertions for one registry row. Parsing before
+/// OWL extraction avoids the synthetic reverse pairs added for inverseOf.
+pub(crate) struct Version {
+    name: String,
+    loaded_at: String,
+    digest: String,
+    triples: Vec<(String, Relation, String)>,
+}
+
+impl Version {
+    pub(crate) fn parse(name: String, turtle: String, loaded_at: String) -> crate::Result<Self> {
+        let mut triples = Vec::new();
+        for (subject, predicate, object) in super::parse_turtle_triples(&turtle)? {
+            let relation = match predicate.as_str() {
+                super::RDFS_SUB_CLASS_OF => Relation::Subclass,
+                super::RDFS_SUB_PROPERTY_OF => Relation::Subproperty,
+                super::OWL_INVERSE_OF => Relation::Inverse,
+                _ => continue,
+            };
+            // Anonymous restrictions are outside the named vocabulary.
+            if oxrdf::NamedNodeRef::new(&subject).is_ok()
+                && oxrdf::NamedNodeRef::new(&object).is_ok()
+            {
+                triples.push((subject, relation, object));
+            }
+        }
+        Ok(Self {
+            name,
+            loaded_at,
+            digest: format!("{:x}", Sha256::digest(turtle.as_bytes())),
+            triples,
+        })
+    }
+
+    pub(crate) fn source(&self) -> Source<'_> {
+        Source {
+            name: &self.name,
+            version: &self.loaded_at,
+            turtle_digest: &self.digest,
+        }
+    }
+
+    pub(crate) fn assertions(&self) -> impl Iterator<Item = Axiom<'_>> {
+        self.triples
+            .iter()
+            .map(|(subject, relation, object)| Axiom {
+                subject,
+                relation: *relation,
+                object,
+                source: self.source(),
+            })
+    }
+}
+
 const MAX_STATES: usize = 4096;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -59,6 +115,7 @@ pub(crate) struct Closure<'a> {
 
 impl<'a> Closure<'a> {
     /// Return the requested root and the ordered assertions from it to the match.
+    #[cfg_attr(not(test), allow(dead_code))] // Consumed by the scoped explanation stage.
     pub fn proof(&self, mut state: State<'a>) -> Option<(State<'a>, Vec<Axiom<'a>>)> {
         let mut path = Vec::new();
         while let Some((parent, assertion)) = *self.parents.get(&state)? {
