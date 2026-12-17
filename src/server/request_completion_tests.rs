@@ -8,6 +8,8 @@ fn completion<'a>(
     logs: Arc<Mutex<Vec<String>>>,
 ) -> Completion<'a> {
     Completion {
+        resolve: None,
+        worker_report: None,
         episode: None,
         response_bytes: None,
         search: None,
@@ -379,4 +381,19 @@ fn episode_phase_cancellation_stops_at_http_completion() {
     assert_eq!(sum("quipu_episode_phase_seconds_count"), 20.);
     let http = sum("quipu_http_request_duration_seconds_sum");
     assert!(http > 0. && (sum("quipu_episode_phase_seconds_sum") - http).abs() < 1e-9);
+}
+
+#[test]
+fn resolve_profile_cancelled_once() {
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut guard = completion(&metrics, &counters, logs.clone());
+    guard.endpoint = "/resolve".into();
+    guard.resolve = Some(crate::resolve_profile::Call::new(guard.started, false));
+    drop(guard);
+    let logs = logs.lock().unwrap();
+    assert_eq!(logs.len(), 1);
+    let log: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    assert!(log["resolve"]["total_ns"].is_u64());
 }

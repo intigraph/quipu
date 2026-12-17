@@ -62,6 +62,7 @@ pub(crate) fn render_request_starts(out: &mut String) {
         "quipu_http_requests_started_total {}",
         REQUEST_STARTS.load(Ordering::Relaxed)
     );
+    crate::resolve_profile::metrics::render(out);
     request_completion::cancellations().render(out);
     quipu::metrics::inflight::http().render(out, false);
     quipu::metrics::inflight::store().render(out, true);
@@ -284,7 +285,17 @@ async fn log_request_tracked_stores(
         req.extensions_mut().insert(observation.clone());
     }
     let started = std::time::Instant::now();
+    let resolve = (endpoint == "/resolve").then(|| {
+        crate::resolve_profile::Call::new(
+            started,
+            req.extensions()
+                .get::<crate::resolve_profile::Worker>()
+                .is_some(),
+        )
+    });
     let mut completion = request_completion::Completion {
+        resolve: resolve.clone(),
+        worker_report: None,
         episode: (endpoint == "/episode").then(|| quipu::episode_profile::Request::new(started)),
         response_bytes: None,
         search: search.clone(),
@@ -332,7 +343,10 @@ async fn log_request_tracked_stores(
     );
     let resp = match &completion.episode {
         Some(profile) => EPISODE.scope(profile.clone(), dispatch).await,
-        None => dispatch.await,
+        None => match resolve {
+            Some(call) => crate::resolve_profile::REQUEST.scope(call, dispatch).await,
+            None => dispatch.await,
+        },
     };
     let resp = super::knot_refusal::annotate(&endpoint, resp, id).await;
     completion.finish_response(resp)

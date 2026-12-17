@@ -244,6 +244,11 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
     if !routed(req.uri().path(), req.method().as_str()) {
         return next.run(req).await;
     }
+    use crate::resolve_profile::{self, Phase};
+    let profile = resolve_profile::current();
+    if let Some(call) = &profile {
+        call.phase(Phase::Routing);
+    }
     let Ok(handoff) = signed_handoff::for_forward(&req) else {
         return unavailable("signed reader identity was not admitted");
     };
@@ -282,7 +287,8 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
     let Ok(body) = to_bytes(body, 4 * 1024 * 1024).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    match tokio::task::spawn_blocking(move || {
+    let transport = profile.clone();
+    let result = match tokio::task::spawn_blocking(move || {
         let _permit = permit; // Client cancellation cannot free a still-running worker slot.
         let client = ureq::AgentBuilder::new()
             .timeout(routing.timeout)
@@ -315,6 +321,9 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         if let Some(peer) = peer {
             request = request.set(PEER, &peer);
         }
+        if let Some(call) = &transport {
+            call.phase(Phase::Ipc);
+        }
         let (Ok(response) | Err(ureq::Error::Status(_, response))) = request.send_bytes(&body)
         else {
             return unavailable("reader transport failed; request was not retried");
@@ -331,6 +340,7 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         {
             call.scope(|| quipu::search_outcome::observation::record_planned_shards(count));
         }
+        let timing = response.header(resolve_profile::HEADER).map(str::to_owned);
         let status = response.status();
         let mut headers = axum::http::HeaderMap::new();
         for name in response.headers_names() {
@@ -356,6 +366,9 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         {
             return unavailable("reader response exceeded its budget or was incomplete");
         }
+        if let Some(call) = transport {
+            call.receive(timing.as_deref());
+        }
         let mut result = Response::new(Body::from(bytes));
         *result.status_mut() = StatusCode::from_u16(status).expect("HTTP status");
         *result.headers_mut() = headers;
@@ -365,7 +378,11 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
     {
         Ok(response) => response,
         Err(_) => unavailable("reader forwarding task failed"),
+    };
+    if let Some(call) = profile {
+        call.phase(Phase::Egress);
     }
+    result
 }
 
 #[cfg(test)]
