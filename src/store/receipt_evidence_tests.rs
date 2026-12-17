@@ -534,6 +534,38 @@ fn a_tiny_total_refuses_large_individually_allowed_values() {
 }
 
 #[test]
+fn an_unfinished_select_cannot_hide_a_committed_conflict() {
+    let (_dir, reader, mut writer) = file_stores();
+    let head = write(
+        &mut writer,
+        Some(TRUSTED),
+        GRAPH,
+        &rows(&evidence("1", "succeeded", "rev-a")),
+    );
+    let mut statement = reader.conn.prepare("SELECT e FROM facts").unwrap();
+    let mut cursor = statement.query([]).unwrap();
+    assert!(cursor.next().unwrap().is_some());
+    assert_eq!(reader.latest_tx_id().unwrap(), head);
+    write(
+        &mut writer,
+        Some(TRUSTED),
+        GRAPH,
+        &[("urn:run:1", RESULT, "failed")],
+    );
+    assert_eq!(reader.latest_tx_id().unwrap(), head);
+    assert!(reader.conn.is_autocommit());
+    assert!(matches!(
+        ask(&reader, "rcpt-1"),
+        Err(ReceiptRefusal::ActiveTransaction)
+    ));
+    drop(cursor);
+    assert_eq!(
+        ask(&reader, "rcpt-1"),
+        Err(ReceiptRefusal::Conflict(EvidenceSlot::Result))
+    );
+}
+
+#[test]
 fn a_caller_snapshot_cannot_hide_a_committed_conflict() {
     let (_dir, reader, mut writer) = file_stores();
     let head = write(
@@ -553,7 +585,7 @@ fn a_caller_snapshot_cannot_hide_a_committed_conflict() {
     assert_eq!(reader.latest_tx_id().unwrap(), head);
     assert!(matches!(
         ask(&reader, "rcpt-1"),
-        Err(ReceiptRefusal::InvalidRequest(_))
+        Err(ReceiptRefusal::ActiveTransaction)
     ));
     pinned.rollback().unwrap();
     assert_eq!(
@@ -579,7 +611,7 @@ fn a_caller_write_transaction_cannot_supply_uncommitted_evidence() {
     assert_eq!(changed, 1);
     assert!(matches!(
         ask(&store, "pending"),
-        Err(ReceiptRefusal::InvalidRequest(_))
+        Err(ReceiptRefusal::ActiveTransaction)
     ));
     pending.rollback().unwrap();
     assert_eq!(ask(&store, "pending"), Err(ReceiptRefusal::Absent));

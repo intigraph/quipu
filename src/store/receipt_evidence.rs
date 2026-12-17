@@ -30,7 +30,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{MAIN_DB, OptionalExtension, TransactionState, params};
 
 use super::Store;
 use crate::{Error, Result, Value};
@@ -133,8 +133,9 @@ pub enum EvidenceBound {
 /// Why no answer was returned. Every variant means "do not act on this".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReceiptRefusal {
-    /// The caller already has a transaction or the request is malformed,
-    /// including attributes that resolve to one term.
+    /// A caller transaction or unfinished cursor prevents a fresh snapshot.
+    ActiveTransaction,
+    /// The request is malformed, including attributes that resolve to one term.
     InvalidRequest(&'static str),
     /// The graph is not a registered committed named graph.
     UnknownGraph,
@@ -248,10 +249,12 @@ impl Store {
     /// caller has no evidence.
     pub fn receipt_evidence(&self, req: &ReceiptEvidenceRequest<'_>) -> Result<ReceiptAnswer> {
         let started = Instant::now();
-        if !self.conn.is_autocommit() {
-            return Ok(Err(ReceiptRefusal::InvalidRequest(
-                "receipt lookup requires a fresh transaction",
-            )));
+        // An unfinished SELECT can pin a snapshot in autocommit mode.
+        // Conversely, a deferred BEGIN has no SQLite transaction state until first use.
+        if self.conn.transaction_state(Some(MAIN_DB))? != TransactionState::None
+            || !self.conn.is_autocommit()
+        {
+            return Ok(Err(ReceiptRefusal::ActiveTransaction));
         }
         let receipt = match validate(req) {
             Ok(encoded) => encoded,
