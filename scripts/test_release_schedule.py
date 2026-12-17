@@ -88,7 +88,8 @@ def binding_control(command, *, cargo_mode="sync", no_release=False):
             'version = 4\n[[package]]\nname = "quipu-ai"\nversion = "0.1.0"\n'
             '[[package]]\nname = "quipu-kg"\nversion = "0.1.0"\n')
         (repo / "CHANGELOG.md").write_text("Already correct.\n")
-        shutil.copyfile("scripts/sync-python-binding.py", repo / "scripts/sync-python-binding.py")
+        for name in ("sync-python-binding.py", "arm_release_pr.py"):
+            shutil.copyfile("scripts/" + name, repo / "scripts" / name)
         for name in ("fix-changelog.sh", "verify-changelog.sh"):
             path = repo / "scripts" / name
             path.write_text("#!/bin/sh\nexit 0\n")
@@ -99,6 +100,11 @@ def binding_control(command, *, cargo_mode="sync", no_release=False):
             '  [ "$3" = release-plz-fixture ] && [ "$4" = --auto ] && '
             '[ "$5" = --squash ] && [ "$6" = --match-head-commit ] && '
             '[ "$7" = "$(git rev-parse HEAD)" ]\n'
+            '  exit $?\nfi\n'
+            '# The PR reports the head the remote branch actually holds.\n'
+            'if [ "$1 $2 $3 $4 $5" = "pr view release-plz-fixture --json headRefOid" ]; then\n'
+            '  oid="$(git ls-remote origin refs/heads/release-plz-fixture | cut -f1)"\n'
+            '  [ -n "$oid" ] && printf \'{"headRefOid": "%s"}\\n\' "$oid"\n'
             '  exit $?\nfi\n'
             '[ "$1 $2" = "pr list" ] || exit 9\n'
             '[ "$FIXTURE_NO_RELEASE" = 1 ] || echo release-plz-fixture\n')
