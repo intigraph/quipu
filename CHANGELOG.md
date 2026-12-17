@@ -15,6 +15,10 @@ are generated from the versioned release records.
 - *(server)* Log body size class and client header presence (#1687)([fc99860](https://github.com/scbrown/quipu/commit/fc99860f6f7258ae4a2d2ad79d0da276baaf57e6))
 - *(ci)* Add a stack-boundary lint and remove the Desire Path connector from quipu (#1658)([6f6aaef](https://github.com/scbrown/quipu/commit/6f6aaefe8e2e4fcd94a16991185a14c227679b16))
 
+
+
+
+
 ### Testing
 
 - *(census)* State the empty gap ledger in the qualification record (#1693)([c6a52f1](https://github.com/scbrown/quipu/commit/c6a52f1d8454d2fd62cd4620180998cbb3f79f30))
