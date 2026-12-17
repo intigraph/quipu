@@ -242,7 +242,7 @@ impl KnowledgeVectorStore for Store {
         limit: usize,
         valid_at: Option<&str>,
     ) -> Result<Vec<VectorMatch>> {
-        self.scan_vectors(query_embedding, limit, valid_at, None)
+        self.scan_vectors(query_embedding, limit, valid_at, None, None)
     }
 
     fn vector_search_where(
@@ -252,7 +252,7 @@ impl KnowledgeVectorStore for Store {
         valid_at: Option<&str>,
         keep: &mut dyn FnMut(i64) -> Result<bool>,
     ) -> Result<Vec<VectorMatch>> {
-        self.scan_vectors(query, limit, valid_at, Some(keep))
+        self.scan_vectors(query, limit, valid_at, None, Some(keep))
     }
 
     fn vector_search_among(
@@ -293,11 +293,12 @@ impl Store {
         query_embedding: &[f32],
         limit: usize,
         valid_at: Option<&str>,
+        members: Option<&std::collections::HashSet<i64>>,
         keep: Option<&mut dyn FnMut(i64) -> Result<bool>>,
     ) -> Result<Vec<VectorMatch>> {
         self.ensure_vector_history_at(valid_at)?;
         // Score WITHOUT loading the `text` column. This is a
-        // brute-force scan over EVERY vector; for a ~150k-entity store the text
+        // brute-force scan over eligible vectors; for a ~150k-entity store the text
         // of every entity dwarfs the vectors, and the old code materialized a
         // `VectorMatch { text, .. }` for ALL of them before truncating to top-K —
         // holding the whole store's text in RAM per search (the measured ~12GB
@@ -313,39 +314,39 @@ impl Store {
         } else if compact {
             compact::SCAN_SQL
         } else {
-            "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL"
+            "SELECT entity_id, embedding, rowid FROM vectors WHERE valid_to IS NULL"
         };
 
-        let rank = || {
+        let scan = |mut reuse: Option<&mut request_ranking::Scores>| {
             let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
             let cached = match valid_at {
-                None => self.cached_current_scores(query_embedding)?,
+                None => {
+                    self.cached_current_scores(query_embedding, members, reuse.as_deref_mut())?
+                }
                 Some(_) => None,
             };
-            let mut scored = match cached {
+            let scored = match cached {
                 Some(scored) => scored,
-                None => self.score_vector_rows(sql, query_embedding, valid_at)?,
+                None => self.score_vector_rows(sql, query_embedding, valid_at, members, reuse)?,
             };
             drop(scan_trace);
-            let _sort = crate::search_trace::phase(crate::search_trace::Phase::Sort);
-            if compact {
-                compact::rank(&mut scored);
-            } else {
-                scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-            }
             Ok(scored)
         };
-        let ranked = match self.request_ranking.upgrade() {
+        let mut ranked = match self.request_ranking.upgrade() {
             Some(shared) if valid_at.is_none() && !compact => {
-                shared.rank(self, query_embedding, rank)?
+                shared.score(self, query_embedding, scan)?
             }
-            _ => std::sync::Arc::new(rank()?),
+            _ => scan(None)?,
         };
         let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
-        // Each graph walks the full ranking until its own limit is satisfied.
+        if compact {
+            compact::rank(&mut ranked);
+        } else {
+            ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        }
         let mut scored = Vec::with_capacity(limit.min(ranked.len()));
         let mut keep = keep;
-        for &(entity_id, score) in ranked.iter() {
+        for (entity_id, score) in ranked {
             if scored.len() >= limit {
                 break;
             }
@@ -361,12 +362,14 @@ impl Store {
         self.fetch_vector_matches(scored, valid_at)
     }
 
-    /// Score every row `sql` selects, in its scan order, reading `SQLite`.
+    /// Score eligible rows in the order `sql` visits them.
     fn score_vector_rows(
         &self,
         sql: &str,
         query_embedding: &[f32],
         valid_at: Option<&str>,
+        members: Option<&std::collections::HashSet<i64>>,
+        mut reuse: Option<&mut request_ranking::Scores>,
     ) -> Result<Vec<(i64, f64)>> {
         let mut stmt = self.conn.prepare(sql)?;
         let mut rows = if let Some(vt) = valid_at {
@@ -379,6 +382,20 @@ impl Store {
         let mut scored: Vec<(i64, f64)> = Vec::new();
         while let Some(row) = rows.next()? {
             let entity_id: i64 = row.get(0)?;
+            if members.is_some_and(|set| !set.contains(&entity_id)) {
+                continue;
+            }
+            let entry = if let Some(scores) = reuse.as_deref_mut() {
+                match scores.entry(row.get(2)?) {
+                    std::collections::hash_map::Entry::Occupied(hit) => {
+                        scored.push((entity_id, *hit.get()));
+                        continue;
+                    }
+                    std::collections::hash_map::Entry::Vacant(entry) => Some(entry),
+                }
+            } else {
+                None
+            };
             let value = row.get_ref(1)?;
             let blob = value.as_blob().map_err(|_| {
                 rusqlite::Error::InvalidColumnType(1, "embedding".into(), value.data_type())
@@ -398,17 +415,18 @@ impl Store {
                     dimensions
                 )));
             }
-            members::count_scored();
-            scored.push((
-                entity_id,
-                scoring::cosine_bytes(query_embedding, blob, query_norm),
-            ));
+            members::count_scored(entity_id);
+            let score = scoring::cosine_bytes(query_embedding, blob, query_norm);
+            if let Some(entry) = entry {
+                entry.insert(score);
+            }
+            scored.push((entity_id, score));
         }
         Ok(scored)
     }
 
     /// One brute-force scan scoring every query; result `i` equals
-    /// `scan_vectors(queries[i], limit, valid_at, None)`.
+    /// `scan_vectors(queries[i], limit, valid_at, None, None)`.
     ///
     /// Each query keeps a bounded top-`limit` instead of a score per row, and the
     /// survivors are ordered by score descending with scan order breaking ties,

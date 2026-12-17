@@ -1,11 +1,13 @@
-//! Share one current-vector ranking across broad shards in one search.
+//! Share current-vector scores across broad shards in one search.
 //! Sparse probes never enter this path. Readers retain independent snapshots,
 //! so a common path and transaction number alone cannot authorize reuse.
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use crate::{Result, Store};
 
-type Scores = Arc<Vec<(i64, f64)>>;
+/// Key by physical row, since one owner may have multiple versions.
+pub(super) type Scores = HashMap<i64, f64>;
 
 #[derive(PartialEq)]
 struct Snapshot {
@@ -18,7 +20,7 @@ struct Snapshot {
 #[derive(Default)]
 pub(crate) struct RequestRanking {
     snapshot: OnceLock<Snapshot>,
-    scores: parking_lot::Mutex<Option<Scores>>,
+    scores: parking_lot::Mutex<Scores>,
 }
 
 impl Snapshot {
@@ -59,41 +61,36 @@ impl Snapshot {
 }
 
 impl RequestRanking {
-    pub(super) fn rank(
+    pub(super) fn score(
         &self,
         store: &Store,
         query: &[f32],
-        compute: impl FnOnce() -> Result<Vec<(i64, f64)>>,
-    ) -> Result<Scores> {
+        compute: impl FnOnce(Option<&mut Scores>) -> Result<Vec<(i64, f64)>>,
+    ) -> Result<Vec<(i64, f64)>> {
         let scan = crate::search_trace::phase(crate::search_trace::Phase::Scan);
         let snapshot = Snapshot::read(store, query);
         drop(scan);
         let Ok(Some(snapshot)) = snapshot else {
             crate::time::check_request_deadline()?;
-            return compute().map(Arc::new);
+            return compute(None);
         };
         if let Err(other) = self.snapshot.set(snapshot)
             && self.snapshot.get() != Some(&other)
         {
-            return compute().map(Arc::new);
+            return compute(None);
         }
-        // Only the first successful ranking is shared. A failed scan
-        // releases the slot so siblings can try their own connection.
+        // Each sibling fills only its missing scores in its own scan order.
+        // A deadline can interrupt the scan without invalidating completed dots.
         let mut slot = if let Some(deadline) = crate::time::request_deadline() {
             let Some(slot) = self.scores.try_lock_for(deadline.remaining_duration()) else {
                 crate::time::check_request_deadline()?;
-                return compute().map(Arc::new);
+                return compute(None);
             };
             slot
         } else {
             self.scores.lock()
         };
         crate::time::check_request_deadline()?;
-        if let Some(scores) = slot.as_ref() {
-            return Ok(scores.clone());
-        }
-        let scores = Arc::new(compute()?);
-        *slot = Some(scores.clone());
-        Ok(scores)
+        compute(Some(&mut slot))
     }
 }

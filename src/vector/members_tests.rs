@@ -220,46 +220,50 @@ fn compact_sparse_members_preserve_full_scan_ties() {
 
 #[test]
 fn graph_scoped_semantic_search_scans_only_the_plane() {
-    let (mut store, _) = store(3000);
-    store.search_config_mut().named_graphs = true;
-    let graph = store.graph_create("urn:graph:plane").unwrap();
-    let turtle = (0..3)
-        .map(|n| {
-            format!("<urn:plane:{n}> <http://www.w3.org/2000/01/rdf-schema#label> \"plane {n}\" .")
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    crate::rdf::ingest_rdf_to_graph(
-        &mut store,
-        turtle.as_bytes(),
-        oxrdfio::RdfFormat::Turtle,
-        None,
-        "2026-01-01T00:00:00Z",
-        None,
-        None,
-        graph,
-    )
-    .unwrap();
-    for n in 0..3 {
-        let id = store.intern(&format!("urn:plane:{n}")).unwrap();
-        store
-            .embed_entity(id, &format!("plane {n}"), &vector(n), "2026-01-01")
-            .unwrap();
+    for total in [2, 3000] {
+        let (mut store, _) = store(total);
+        store.search_config_mut().named_graphs = true;
+        let graph = store.graph_create("urn:graph:plane").unwrap();
+        let turtle = (0..3)
+            .map(|n| {
+                format!(
+                    "<urn:plane:{n}> <http://www.w3.org/2000/01/rdf-schema#label> \"plane {n}\" ."
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        crate::rdf::ingest_rdf_to_graph(
+            &mut store,
+            turtle.as_bytes(),
+            oxrdfio::RdfFormat::Turtle,
+            None,
+            "2026-01-01T00:00:00Z",
+            None,
+            None,
+            graph,
+        )
+        .unwrap();
+        for n in 0..3 {
+            let id = store.intern(&format!("urn:plane:{n}")).unwrap();
+            store
+                .embed_entity(id, &format!("plane {n}"), &vector(n), "2026-01-01")
+                .unwrap();
+        }
+        let request = json!({
+            "mode": "semantic", "embedding": vector(1), "limit": 3,
+            "graph": "urn:graph:plane", "verbose": true,
+        });
+        let (response, rows) = scored(|| crate::tool_search(&store, &request).unwrap());
+        let found: HashSet<_> = response["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["entity"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(found, (0..3).map(|n| format!("urn:plane:{n}")).collect());
+        assert_eq!(response["results"][0]["entity"], "urn:plane:1");
+        assert_eq!(rows, 3, "unexpected scan cost with {total} outsiders");
     }
-    let request = json!({
-        "mode": "semantic", "embedding": vector(1), "limit": 3,
-        "graph": "urn:graph:plane", "verbose": true,
-    });
-    let (response, rows) = scored(|| crate::tool_search(&store, &request).unwrap());
-    let found: HashSet<_> = response["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r["entity"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(found, (0..3).map(|n| format!("urn:plane:{n}")).collect());
-    assert_eq!(response["results"][0]["entity"], "urn:plane:1");
-    assert!(rows <= 3, "a 3-entity plane scored {rows} of 3003 vectors");
 }
 
 /// `cargo test --release -p quipu-ai --lib member_scan_timing -- --ignored --nocapture`
@@ -340,4 +344,59 @@ fn broad_siblings_score_once_and_walk_independent_rankings() {
     )
     .unwrap();
     assert_eq!(scored(|| search(&query, false)).1, 100);
+}
+
+#[test]
+fn broad_members_never_score_outsiders() {
+    let (store, all) = store(100);
+    let query = vector(2);
+    let members: HashSet<_> = all.iter().copied().step_by(2).collect();
+    for at in [None, Some("2026-02-01")] {
+        let expected = store
+            .vector_search_where(&query, 13, at, &mut |id| {
+                Ok(members.contains(&id) && id % 3 != 0)
+            })
+            .unwrap();
+        super::SCORED_IDS.set(Some(Vec::new()));
+        let (got, cost) = scored(|| {
+            store
+                .vector_search_among(&query, 13, at, &members, &mut |id| Ok(id % 3 != 0))
+                .unwrap()
+        });
+        assert_eq!(ids(&got), ids(&expected));
+        assert_eq!(cost, members.len());
+        let scored = super::SCORED_IDS.take().unwrap();
+        assert_eq!(scored.into_iter().collect::<HashSet<_>>(), members);
+    }
+}
+
+#[test]
+fn overlapping_broad_scopes_score_only_the_union_in_scan_order() {
+    for cached in [false, true] {
+        let (mut store, all) = store(100);
+        store.search_config_mut().shared_vector_copy = cached;
+        let query = vector(2);
+        let left: HashSet<_> = all[..52].iter().copied().collect();
+        let right: HashSet<_> = all[25..87].iter().copied().collect();
+        let oracle = |set: &HashSet<i64>| {
+            store
+                .vector_search_where(&query, 41, None, &mut |id| Ok(set.contains(&id)))
+                .unwrap()
+        };
+        let expected = [oracle(&left), oracle(&right)];
+        let shared = std::sync::Arc::new(super::super::RequestRanking::default());
+        store.request_ranking = std::sync::Arc::downgrade(&shared);
+        let _tx = store.conn.unchecked_transaction().unwrap();
+        for ((scope, want), expected_cost) in
+            [&left, &right].into_iter().zip(expected).zip([52, 35])
+        {
+            let (got, cost) = scored(|| {
+                store
+                    .vector_search_among(&query, 41, None, scope, &mut |_| Ok(true))
+                    .unwrap()
+            });
+            assert_eq!(ids(&got), ids(&want));
+            assert_eq!(cost, expected_cost);
+        }
+    }
 }

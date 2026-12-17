@@ -1,20 +1,7 @@
-//! Whether a graph scope owns so much of the vector table that reading its
-//! members first costs more than it saves.
-//!
-//! A scoped semantic search may read the scope's member ids so that it can
-//! score only those entities' vectors. When the scope owns most current
-//! vectors (ROOT on a deployed store: ~74%), the scan reads every row anyway
-//! and nearly every top candidate is a member, so checking each candidate as
-//! the walk reaches it costs a handful of index lookups. Reading every member
-//! first cost 300-460ms warm and seconds cold on a 477k-vector store.
-//!
-//! The decision samples a fixed, evenly spaced set of current vector rows and
-//! asks the same membership question the walk would ask. Member count is the
-//! wrong signal: a scope with many unembedded subjects can have more members
-//! than a quarter of the vectors while owning few of them, and walking such a
-//! scope candidate by candidate meets mostly non-members (measured: a records
-//! plane went from 0.8s to 2s that way). Neither path changes which entities
-//! qualify: the per-candidate check is the predicate the member set answers.
+//! SQLite needs exact membership before scoring, even for a broad graph.
+//! For backends that filter ranked candidates instead, a deterministic
+//! sample estimates whether individual probes will be cheaper than loading
+//! the whole set. Unembedded subjects do not contribute to that estimate.
 use std::collections::HashSet;
 
 use crate::{Result, Store};
@@ -31,8 +18,8 @@ pub(crate) const BROAD_DIVISOR: usize = 4;
 
 #[cfg(test)]
 thread_local! {
-    /// Forces the member-set path so tests can compare both paths' answers.
-    pub(super) static FORCE_NARROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Forces the candidate walk so tests can compare both paths' answers.
+    pub(super) static FORCE_LAZY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl GraphScope {
@@ -40,10 +27,10 @@ impl GraphScope {
     /// current vectors and members should be checked per candidate instead.
     pub fn member_set(&self, store: &Store, at: Option<&str>) -> Result<Option<HashSet<i64>>> {
         #[cfg(test)]
-        if FORCE_NARROW.with(std::cell::Cell::get) {
-            return self.entities(store, at).map(Some);
+        if FORCE_LAZY.with(std::cell::Cell::get) {
+            return Ok(None);
         }
-        if self.is_broad(store, at)? {
+        if !store.has_sqlite_vector_backend() && self.is_broad(store, at)? {
             return Ok(None);
         }
         self.entities(store, at).map(Some)

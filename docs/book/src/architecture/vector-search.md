@@ -57,11 +57,11 @@ use a separate historical predicate, retaining the exclusive `valid_to`
 boundary. This applies to ROOT, named graphs and explicit unions without an
 index rebuild or backfill.
 
-A current search then scores only the members' vectors when the scope holds
-at most a quarter of the current vectors, reading each member's rows through
-the current-row index. The cost of a small plane follows the plane's size,
-not the store's. A larger scope, or a `valid_at` search, keeps the single
-sequential scan. Subjects without embeddings do not inflate this threshold:
+SQLite scores only graph members. When a current scope holds at most a
+quarter of the current vectors, it probes each member through the
+current-row index. Larger scopes and historical searches scan sequentially,
+skipping nonmembers before decoding and scoring their embeddings.
+Subjects without embeddings do not inflate this threshold:
 when necessary, an identity-only vector index scan intersects the member set
 before choosing the vector path. SQLite reads owner IDs directly from
 `idx_vectors_current` when available. The validity index alone would require
@@ -213,18 +213,18 @@ without the mirror against 0.22 s to 0.26 s with it.
 
 ## Parallel graph searches
 
-Small graph scopes probe their members directly. When multiple broad graphs
-in one request need a full scan of the same SQLite file, they can share one
-sorted list of cosine scores. Each reader walks that list independently until
-its own filters admit enough results. The list expires with the request.
+Broad graphs in one request can reuse cosine scores for overlapping rows
+in the same SQLite file. Each reader checks membership first, computes any
+missing scores and sorts its own candidates in scan order for stable ties.
+The row ID to score mapping expires with the request.
 
 Readers compare the query embedding, store identity, schema version, vector
 mutation epoch and current row IDs in their own read transactions. If those
-checks disagree or are unavailable, each reader scores independently. Temporal
-and compact mirror scans keep their existing paths. With `explain`, the shard
-that builds the ranking reports the scan and sort work. Other shards report
-their snapshot checks under `sqlite_scan_decode_score` and include time waiting
-for the ranking in the overall semantic duration.
+checks disagree or are unavailable, each reader scores independently. Sparse
+probes, historical searches and compact mirror scans also run independently.
+With `explain`, each shard reports its own snapshot checks and scoring under
+`sqlite_scan_decode_score`. Its overall semantic duration includes any time
+waiting for another reader.
 
 ## Shared current-vector copy
 

@@ -1,7 +1,7 @@
 //! Breadth picks the cheaper membership check and never changes the answer.
 use serde_json::json;
 
-use super::{BREADTH_SAMPLES, FORCE_NARROW};
+use super::{BREADTH_SAMPLES, FORCE_LAZY};
 use crate::search_graph_scope::GraphScope;
 use crate::{Store, schema::ROOT_GRAPH_IRI};
 
@@ -152,13 +152,13 @@ fn broad_and_narrow_paths_return_identical_rankings() {
                 input["valid_at"] = json!(at);
             }
             let chosen = crate::tool_search(&s, &input).unwrap();
-            FORCE_NARROW.with(|f| f.set(true));
-            let narrow = crate::tool_search(&s, &input);
-            FORCE_NARROW.with(|f| f.set(false));
-            let narrow = narrow.unwrap();
+            FORCE_LAZY.with(|f| f.set(true));
+            let lazy = crate::tool_search(&s, &input);
+            FORCE_LAZY.with(|f| f.set(false));
+            let lazy = lazy.unwrap();
             assert!(chosen["count"].as_u64().unwrap() > 0, "{graphs:?}");
             assert_eq!(
-                chosen["results"], narrow["results"],
+                chosen["results"], lazy["results"],
                 "{graphs:?} at {valid_at:?}"
             );
         }
@@ -194,12 +194,12 @@ fn many_unembedded_members_keep_the_member_set() {
     let members = plane.member_set(&s, None).unwrap().unwrap();
     assert_eq!(members, plane.entities(&s, None).unwrap());
     assert_eq!(members.len(), 204);
-    // A broad scope reads no members at all.
+    // SQLite also filters broad scopes before computing any dots.
     assert!(
         scope(&s, &["urn:graph:wide"])
             .member_set(&s, None)
             .unwrap()
-            .is_none()
+            .is_some()
     );
     let input =
         json!({"embedding": vector(2), "graph": "urn:graph:thin", "limit": 7, "verbose": true});

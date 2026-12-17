@@ -153,11 +153,9 @@ pub(super) fn semantic_response_in(
     // Fetching extra candidates leaves room to dedupe down to `limit` entities.
     let oversampled = store.search_config().oversample(limit);
 
-    // The in-scope predicate is applied while walking the full ranking
-    // (vector_search_where), so a small graph or group is never starved by a
-    // top-N cut taken over the whole store. A broad scope is checked per
-    // candidate instead: collecting its members first would cost more than
-    // it saves. Materialize membership only if the candidate walk grows long.
+    // SQLite uses the exact graph set before scoring. Other backends may
+    // check broad scopes during the candidate walk instead. Always apply
+    // remaining eligibility predicates before truncation.
     let narrow = graph_scope.explicit && !graph_scope.all;
     let graph_entities = if narrow {
         graph_scope.member_set(store, valid_at)?

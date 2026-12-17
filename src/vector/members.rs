@@ -25,12 +25,19 @@ const PROBE_DIVISOR: usize = 4;
 
 #[cfg(test)]
 thread_local! {
+    static SCORED_IDS: std::cell::RefCell<Option<Vec<i64>>> = const { std::cell::RefCell::new(None) };
     /// Vector rows decoded and scored on this thread (cost regression tests).
     pub(crate) static ROWS_SCORED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[inline]
-pub(super) fn count_scored() {
+pub(super) fn count_scored(_id: i64) {
+    #[cfg(test)]
+    SCORED_IDS.with_borrow_mut(|ids| {
+        if let Some(ids) = ids {
+            ids.push(_id);
+        }
+    });
     #[cfg(test)]
     ROWS_SCORED.with(|c| c.set(c.get() + 1));
 }
@@ -61,11 +68,10 @@ impl Store {
         members: &HashSet<i64>,
         keep: &mut dyn FnMut(i64) -> Result<bool>,
     ) -> Result<Vec<VectorMatch>> {
-        let mut both = |id: i64| -> Result<bool> { Ok(members.contains(&id) && keep(id)?) };
         // As-of scans keep the full-scan path: its multi-index visiting order
         // is the tie-break the ranking oracle depends on.
         if valid_at.is_some() {
-            return self.scan_vectors(query, limit, valid_at, Some(&mut both));
+            return self.scan_vectors(query, limit, valid_at, Some(members), Some(keep));
         }
         self.ensure_vector_history_at(None)?;
         crate::time::check_request_deadline()?;
@@ -104,7 +110,7 @@ impl Store {
             }
             embedded = found;
             if embedded.len().saturating_mul(PROBE_DIVISOR) > total {
-                return self.scan_vectors(query, limit, valid_at, Some(&mut both));
+                return self.scan_vectors(query, limit, valid_at, Some(members), Some(keep));
             }
             &embedded
         } else {
@@ -138,7 +144,7 @@ impl Store {
                         dimensions
                     )));
                 }
-                count_scored();
+                count_scored(entity_id);
                 scored.push((
                     rowid,
                     entity_id,

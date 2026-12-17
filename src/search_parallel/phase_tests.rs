@@ -281,7 +281,7 @@ fn hybrid_workers_score_broad_siblings_once_per_request() {
     };
     let vectors = store.vector_store().vector_count().unwrap();
     let (oracle, before) = run(true);
-    assert_eq!(before, 2 * vectors);
+    assert_eq!(before, vectors + 1, "only one owner belongs to both graphs");
     for _ in 0..2 {
         let (results, after) = run(false);
         assert_eq!(results, oracle);

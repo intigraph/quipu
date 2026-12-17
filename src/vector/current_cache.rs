@@ -232,13 +232,24 @@ impl Snapshot {
         self.dead = 0;
     }
 
-    /// Every live row's `(entity_id, score)`, in `rowid` order.
-    fn score(&self, query: &[f32]) -> Result<Option<Vec<(i64, f64)>>> {
+    /// Each eligible live row's `(entity_id, score)`, in `rowid` order.
+    fn score(
+        &self,
+        query: &[f32],
+        members: Option<&std::collections::HashSet<i64>>,
+        mut reuse: Option<&mut super::request_ranking::Scores>,
+    ) -> Result<Option<Vec<(i64, f64)>>> {
         if !self.usable {
             return Ok(None);
         }
-        let mut out = Vec::with_capacity(self.rows.len() - self.dead);
-        let Some(first) = self.rows.iter().zip(&self.live).find(|(_, l)| **l) else {
+        let live = self.rows.len() - self.dead;
+        let mut out = Vec::with_capacity(members.map_or(live, |set| set.len().min(live)));
+        let Some(first) = self
+            .rows
+            .iter()
+            .zip(&self.live)
+            .find(|(row, l)| **l && members.is_none_or(|set| set.contains(&row.entity_id)))
+        else {
             return Ok(Some(out));
         };
         if self.dims != query.len() {
@@ -262,34 +273,53 @@ impl Snapshot {
                 dot / denominator
             }
         };
-        for (block_index, block) in self.data.chunks(dims * BLOCK).enumerate() {
-            if block_index.is_multiple_of(256) {
+        // Gather only missing member rows. Reserve output positions as we
+        // go so reused scores and new dots retain the same tie order.
+        let mut pending = [(0usize, 0usize); BLOCK];
+        let mut count = 0;
+        for (index, row) in self.rows.iter().enumerate() {
+            if index.is_multiple_of(256 * BLOCK) {
                 crate::time::check_request_deadline()?;
             }
-            let base = block_index * BLOCK;
-            let mut dots = [0.0f64; BLOCK];
-            if block.len() == dims * BLOCK {
-                let rows: [&[f32]; BLOCK] =
-                    std::array::from_fn(|r| &block[r * dims..(r + 1) * dims]);
+            if !self.live[index] || members.is_some_and(|set| !set.contains(&row.entity_id)) {
+                continue;
+            }
+            if let Some(score) = reuse.as_ref().and_then(|scores| scores.get(&row.rowid)) {
+                out.push((row.entity_id, *score));
+                continue;
+            }
+            pending[count] = (index, out.len());
+            count += 1;
+            out.push((row.entity_id, 0.0));
+            if count == BLOCK {
+                let mut dots = [0.0f64; BLOCK];
+                let rows = pending.map(|(i, _)| &self.data[i * dims..(i + 1) * dims]);
                 for (d, x) in query64.iter().enumerate() {
                     for (dot, row) in dots.iter_mut().zip(&rows) {
                         *dot += x * f64::from(row[d]);
                     }
                 }
-            } else {
-                for (dot, row) in dots.iter_mut().zip(block.chunks(dims)) {
-                    for (x, y) in query64.iter().zip(row) {
-                        *dot += x * f64::from(*y);
+                for ((i, pos), dot) in pending.into_iter().zip(dots) {
+                    members::count_scored(self.rows[i].entity_id);
+                    let score = finish(dot, self.norms[i]);
+                    out[pos].1 = score;
+                    if let Some(scores) = reuse.as_mut() {
+                        scores.insert(self.rows[i].rowid, score);
                     }
                 }
+                count = 0;
             }
-            let count = block.len() / dims;
-            for (offset, dot) in dots.iter().enumerate().take(count) {
-                let index = base + offset;
-                if self.live[index] {
-                    members::count_scored();
-                    out.push((self.rows[index].entity_id, finish(*dot, self.norms[index])));
-                }
+        }
+        for &(i, pos) in &pending[..count] {
+            members::count_scored(self.rows[i].entity_id);
+            let mut dot = 0.0;
+            for (x, y) in query64.iter().zip(&self.data[i * dims..(i + 1) * dims]) {
+                dot += x * f64::from(*y);
+            }
+            let score = finish(dot, self.norms[i]);
+            out[pos].1 = score;
+            if let Some(scores) = reuse.as_mut() {
+                scores.insert(self.rows[i].rowid, score);
             }
         }
         Ok(Some(out))
@@ -373,9 +403,14 @@ impl Store {
         Ok(identities)
     }
 
-    /// Every current vector's `(entity_id, score)` in `SQL` scan order, from
+    /// Each eligible current vector's `(entity_id, score)` in `SQL` scan order, from
     /// the shared copy. `None` means the caller scans `SQLite`.
-    pub(super) fn cached_current_scores(&self, query: &[f32]) -> Result<Option<Vec<(i64, f64)>>> {
+    pub(super) fn cached_current_scores(
+        &self,
+        query: &[f32],
+        members: Option<&std::collections::HashSet<i64>>,
+        reuse: Option<&mut super::request_ranking::Scores>,
+    ) -> Result<Option<Vec<(i64, f64)>>> {
         if !self.search_config().shared_vector_copy {
             return Ok(None);
         }
@@ -399,7 +434,7 @@ impl Store {
             && snapshot.matches(&current)
         {
             drop(transaction);
-            return snapshot.score(query);
+            return snapshot.score(query, members, reuse);
         }
         if !autocommit {
             return Ok(None);
@@ -414,7 +449,7 @@ impl Store {
             snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?, epoch)?;
         }
         drop(transaction);
-        let scores = snapshot.score(query);
+        let scores = snapshot.score(query, members, reuse);
         *guard = Some(snapshot);
         scores
     }
