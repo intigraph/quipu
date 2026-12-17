@@ -4,7 +4,7 @@ use crate::{Result, Store};
 use rusqlite::{Connection, OpenFlags};
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, TryLockError},
+    sync::{Arc, Mutex, MutexGuard, TryLockError},
     time::Duration,
 };
 
@@ -37,6 +37,23 @@ fn version(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("PRAGMA main.data_version", [], |r| r.get(0))
 }
 
+// A reader without a request budget must never wait on another worker.
+fn acquire<T>(lock: &Mutex<T>) -> Result<Option<MutexGuard<'_, T>>> {
+    loop {
+        crate::time::check_request_deadline()?;
+        match lock.try_lock() {
+            Ok(lock) => return Ok(Some(lock)),
+            Err(TryLockError::Poisoned(_)) => return Ok(None),
+            Err(TryLockError::WouldBlock) => {
+                if crate::time::request_deadline().is_none() {
+                    return Ok(None);
+                }
+                std::thread::sleep(Duration::from_micros(250));
+            }
+        }
+    }
+}
+
 impl Batch {
     pub(crate) fn start(path: &str, graphs: &[i64]) -> Option<Arc<Self>> {
         if graphs.len() < 2 {
@@ -55,7 +72,7 @@ impl Batch {
     // Compare on ONE autocommit connection before dispatch and after each
     // worker pins its read. An intervening commit disqualifies that worker.
     pub(crate) fn attach<'a>(self: &Arc<Self>, reader: &'a Store) -> Option<Attachment<'a>> {
-        if !self.pinned(reader) {
+        if reader.rank_batch.borrow().is_some() || !self.pinned(reader) {
             return None;
         }
         reader.rank_batch.replace(Some(self.clone()));
@@ -63,7 +80,7 @@ impl Batch {
     }
 
     fn pinned(&self, reader: &Store) -> bool {
-        let Ok(observer) = self.observer.lock() else {
+        let Ok(Some(observer)) = acquire(&self.observer) else {
             return false;
         };
         !reader.conn.is_autocommit()
@@ -80,18 +97,8 @@ impl Batch {
         if !self.graphs.contains(&graph) {
             return Ok(None);
         }
-        let mut slot = loop {
-            crate::time::check_request_deadline()?;
-            match self.completed.try_lock() {
-                Ok(lock) => break lock,
-                Err(TryLockError::Poisoned(_)) => return Ok(None),
-                Err(TryLockError::WouldBlock) => {
-                    if crate::time::request_deadline().is_none() {
-                        return Ok(None);
-                    }
-                    std::thread::sleep(Duration::from_micros(250));
-                }
-            }
+        let Some(mut slot) = acquire(&self.completed)? else {
+            return Ok(None);
         };
         if let Some((previous, hits)) = slot.as_mut() {
             if *previous != key {
@@ -127,5 +134,47 @@ pub(crate) mod counts {
     }
     pub(crate) fn finish(path: &str) -> [usize; 2] {
         COUNTS.lock().unwrap().remove(path).unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contention_is_bounded_and_scan_errors_allow_independent_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rank.db");
+        let path = path.to_str().unwrap();
+        let _writer = Connection::open(path).unwrap();
+        assert!(Batch::start(path, &[]).is_none());
+        let batch = Batch::start(path, &[0, 1]).unwrap();
+        let key = || Key {
+            canonical: true,
+            expr: "needle".into(),
+            limit: 1,
+            max: 0,
+        };
+        let held = batch.completed.lock().unwrap();
+        assert!(batch.take(key(), 0, |_| unreachable!()).unwrap().is_none());
+        {
+            let _deadline =
+                crate::time::set_request_deadline(Some(crate::time::Deadline::after_millis(5)));
+            assert!(batch.take(key(), 0, |_| unreachable!()).is_err());
+        }
+        drop(held);
+        assert!(
+            batch
+                .take(key(), 0, |_| Err(crate::Error::Store("scan failed".into())))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            batch
+                .take(key(), 1, |_| Ok(Hits::from([(1, Vec::new())])))
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
     }
 }

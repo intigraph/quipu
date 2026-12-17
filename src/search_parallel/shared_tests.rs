@@ -20,7 +20,7 @@ fn shared_rank_matches_independent_eager_hits_and_rejects_changed_snapshot() {
             .collect::<Vec<_>>()
     };
     for g in ids {
-        let mut reader = Store::open_read_only(path).unwrap();
+        let reader = Store::open_read_only(path).unwrap();
         let snapshot = reader.conn.unchecked_transaction().unwrap();
         reader.latest_tx_id().unwrap();
         let attached = batch.attach(&reader).unwrap();
@@ -53,4 +53,93 @@ fn four_graph_rank_opens_one_cursor() {
     let response = crate::tool_search(&store, &request).unwrap();
     assert_eq!(response["search_scope"]["partial"], false, "{response}");
     assert_eq!(counts::finish(path), [0, 1]);
+}
+
+#[test]
+fn concurrent_readers_keep_ties_and_empty_buckets_separate() {
+    use crate::lexical::shared::{Batch, counts};
+    let (_dir, mut writer) = fixture();
+    for n in (0..8).rev() {
+        for graph in [None, Some("urn:memory:directives")] {
+            add(&mut writer, graph, &format!("urn:tie:{n}"), "needle");
+        }
+    }
+    add(&mut writer, Some("urn:empty"), "urn:other", "unrelated");
+    while !writer.backfill_lexical_batch(100).unwrap().complete {}
+    let path = writer.conn.path().unwrap();
+    let ids = GraphScope::parse_keyword(
+        &writer,
+        &json!({"graphs":[ROOT,"urn:memory:directives","urn:empty"]}),
+    )
+    .unwrap()
+    .ids;
+    assert_eq!(ids.len(), 3);
+    let read = |store: &Store, id| {
+        store
+            .keyword_search_hits_in_graphs("needle", 3, None, None, &[id])
+            .unwrap()
+            .into_iter()
+            .map(|h| (h.matched.score.to_bits(), format!("{h:?}")))
+            .collect::<Vec<_>>()
+    };
+    let expected = ids.iter().map(|&id| read(&writer, id)).collect::<Vec<_>>();
+    assert_eq!(expected.iter().filter(|v| v.len() == 3).count(), 2);
+    let batch = Batch::start(path, &ids).unwrap();
+    counts::reset(path);
+    std::thread::scope(|threads| {
+        for (&id, want) in ids.iter().zip(expected) {
+            let batch = batch.clone();
+            threads.spawn(move || {
+                let _deadline = crate::time::set_request_deadline(Some(
+                    crate::time::Deadline::after_millis(30000),
+                ));
+                let reader = Store::open_read_only(path).unwrap();
+                let _snapshot = reader.conn.unchecked_transaction().unwrap();
+                reader.latest_tx_id().unwrap();
+                let _attached = batch.attach(&reader).unwrap();
+                assert_eq!(read(&reader, id), want);
+                assert!(reader.conn.prepare("SELECT rank_active(0)").is_err());
+            });
+        }
+    });
+    assert_eq!(counts::finish(path), [0, 1]);
+}
+
+#[test]
+fn scoped_or_historical_reads_do_not_consume_a_shared_result() {
+    use crate::lexical::shared::{Batch, counts};
+    let (_dir, writer) = fixture();
+    let path = writer.conn.path().unwrap();
+    let id = GraphScope::parse_keyword(&writer, &json!({"graph":"urn:memory:directives"}))
+        .unwrap()
+        .ids[0];
+    let batch = Batch::start(path, &[0, id]).unwrap();
+    let reader = Store::open_read_only(path).unwrap();
+    assert!(batch.attach(&reader).is_none());
+    let _snapshot = reader.conn.unchecked_transaction().unwrap();
+    reader.latest_tx_id().unwrap();
+    let _attached = batch.attach(&reader).unwrap();
+    counts::reset(path);
+    let query = "dinosaur names";
+    reader.keyword_search_hits(query, 10, None, None).unwrap();
+    let empty = std::collections::HashSet::new();
+    assert!(
+        reader
+            .keyword_search_hits_in_graphs(query, 10, None, Some(&empty), &[id])
+            .unwrap()
+            .is_empty()
+    );
+    reader
+        .keyword_search_hits_in_graphs(query, 10, Some(AT), None, &[id])
+        .unwrap();
+    reader
+        .keyword_search_request((query, Some(&["title".to_string()])), 10, None, None, &[id])
+        .unwrap();
+    assert!(
+        !reader
+            .keyword_search_hits_in_graphs(query, 10, None, None, &[id])
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(counts::finish(path), [3, 1]);
 }
