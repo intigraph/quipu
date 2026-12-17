@@ -235,8 +235,17 @@ fn incomplete_or_mixed_evidence_never_classifies_part_of_a_receipt() {
     witness.profile.generation -= 1;
     let (key, mut slot) = witness.slots.pop_last().unwrap();
     incomplete(&witness);
-    let sides = slot.sides.take();
+    let prior = slot.previous_time;
+    slot.previous_time = i64::MAX;
     witness.slots.insert(key, slot);
+    incomplete(&witness);
+    let slot = witness.slots.get_mut(&key).unwrap();
+    slot.previous_time = prior;
+    slot.previous_principal.clear();
+    incomplete(&witness);
+    let slot = witness.slots.get_mut(&key).unwrap();
+    slot.previous_principal = PRINCIPAL.into();
+    let sides = slot.sides.take();
     incomplete(&witness);
     let slot = witness.slots.get_mut(&key).unwrap();
     slot.sides = sides;

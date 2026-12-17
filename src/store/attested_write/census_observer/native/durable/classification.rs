@@ -67,7 +67,7 @@ impl Ledger {
     /// pairs beyond the committed cursor must be retained for the next page.
     ///
     /// # Errors
-    /// Same source and sink checks as [Self::consume]. Refuses mismatched
+    /// Same source and sink checks as [`Self::consume`]. Refuses mismatched
     /// evidence and oversized output before advancing any part of the page.
     pub fn consume_with_witnesses(
         &mut self,

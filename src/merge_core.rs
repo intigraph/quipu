@@ -26,10 +26,10 @@ use serde::Serialize;
 
 use crate::error::{Error, Result};
 
-#[path = "merge_core_selection.rs"]
-pub(crate) mod selection;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub(crate) mod census;
+#[path = "merge_core_selection.rs"]
+pub(crate) mod selection;
 
 /// The cardinality a slot merges under (spec R4). List slots are slice S5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
