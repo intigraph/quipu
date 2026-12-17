@@ -143,3 +143,63 @@ fn scoped_or_historical_reads_do_not_consume_a_shared_result() {
     );
     assert_eq!(counts::finish(path), [3, 1]);
 }
+
+#[test]
+fn shared_winners_keep_signed_documents_and_literal_evidence() {
+    use crate::lexical::shared::{Batch, counts};
+    let (_dir, mut writer) = fixture();
+    let graph = GraphScope::parse_keyword(&writer, &json!({"graph":"urn:memory:directives"}))
+        .unwrap()
+        .ids[0];
+    let data = r#"
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        <urn:literal> rdfs:label "fossil sample"@en, "fossil sample"@fr .
+        <urn:long> rdfs:comment "a long account of fossil discoveries in the valley" .
+    "#;
+    crate::rdf::ingest_rdf_to_graph(
+        &mut writer,
+        data.as_bytes(),
+        oxrdfio::RdfFormat::Turtle,
+        None,
+        AT,
+        None,
+        None,
+        graph,
+    )
+    .unwrap();
+    add(&mut writer, None, "urn:canonical", "fossil fossil");
+    while !writer.backfill_lexical_batch(100).unwrap().complete {}
+    let entity = writer.lookup("urn:canonical").unwrap().unwrap();
+    writer.refresh_entity_lexical(entity, false).unwrap();
+    assert!(writer.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM lexical_fts WHERE lexical_fts MATCH 'fossil' AND rowid<0)",
+        [], |r| r.get::<_, bool>(0)).unwrap());
+    let read = |store: &Store, id| {
+        store
+            .keyword_search_hits_in_graphs("fossil", 5, None, None, &[id])
+            .unwrap()
+    };
+    let root = read(&writer, 0);
+    let named = read(&writer, graph);
+    assert_eq!(root.len(), 1);
+    assert_eq!(named.len(), 2);
+    assert!(named.iter().any(|h| h.language.is_some()));
+    assert_ne!(named[0].matched.score, named[1].matched.score);
+    let path = writer.conn.path().unwrap();
+    let batch = Batch::start(path, &[0, graph]).unwrap();
+    counts::reset(path);
+    for (id, expected) in [(0, root), (graph, named)] {
+        let reader = Store::open_read_only(path).unwrap();
+        let _snapshot = reader.conn.unchecked_transaction().unwrap();
+        reader.latest_tx_id().unwrap();
+        let _attachment = batch.attach(&reader).unwrap();
+        let actual = read(&reader, id);
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+        for (hit, want) in actual.iter().zip(expected) {
+            assert_eq!(hit.matched.score.to_bits(), want.matched.score.to_bits());
+            assert!(!hit.matched_fields.is_empty());
+            assert!(hit.snippet.contains("fossil"));
+        }
+    }
+    assert_eq!(counts::finish(path), [0, 1]);
+}

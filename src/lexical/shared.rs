@@ -1,5 +1,5 @@
 //! One rank cursor per compatible set of pinned readers.
-use super::LexicalMatch;
+
 use crate::{Result, Store};
 use rusqlite::{Connection, OpenFlags};
 use std::{
@@ -8,7 +8,16 @@ use std::{
     time::Duration,
 };
 
-pub(super) type Hits = BTreeMap<i64, Vec<LexicalMatch>>;
+pub(super) struct Winner<T = ()> {
+    pub evidence: T,
+    pub entity_id: i64,
+    pub score: f64,
+    // Negative FTS rowids identify canonical documents. Only tie-breaking
+    // uses the unsigned fact identity.
+    pub rowid: i64,
+}
+
+pub(super) type Hits<T = ()> = BTreeMap<i64, Vec<Winner<T>>>;
 
 #[derive(PartialEq)]
 pub(super) struct Key {
@@ -93,7 +102,7 @@ impl Batch {
         key: Key,
         graph: i64,
         scan: impl FnOnce(&[i64]) -> Result<Hits>,
-    ) -> Result<Option<Vec<LexicalMatch>>> {
+    ) -> Result<Option<Vec<Winner>>> {
         if !self.graphs.contains(&graph) {
             return Ok(None);
         }
