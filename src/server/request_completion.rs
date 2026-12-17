@@ -70,6 +70,8 @@ pub(super) struct Completion<'a> {
     pub(super) endpoint: String,
     pub(super) declared_host: Option<String>,
     pub(super) declared_agent: Option<String>,
+    /// Verified bearer identity on an open read, set from the response.
+    pub(super) authenticated: Option<quipu::request_usage::AuthenticatedAttribution>,
     pub(super) command_context: super::request_command::CommandContext,
     pub(super) started: Instant,
     pub(super) metrics: &'a quipu::metrics::Metrics,
@@ -93,6 +95,10 @@ impl Completion<'_> {
             .extensions()
             .get::<quipu::request_usage::RequestUsage>()
             .copied();
+        self.authenticated = resp
+            .extensions()
+            .get::<quipu::request_usage::AuthenticatedAttribution>()
+            .cloned();
         let (resp, bytes) = super::request_sizes::measure(resp, self.id);
         self.response_bytes = bytes;
         self.finish(status, auth, usage, false);
@@ -168,6 +174,8 @@ impl Completion<'_> {
             self.declared_host.as_deref(),
             self.declared_agent.as_deref(),
         );
+        let log =
+            quipu::request_usage::with_authenticated_attribution(log, self.authenticated.as_ref());
         let mut log: serde_json::Value = serde_json::from_str(&log).unwrap();
         log["response_bytes"] = self.response_bytes.into();
         log["completion_outcome"] = if cancelled { "cancelled" } else { "response" }.into();

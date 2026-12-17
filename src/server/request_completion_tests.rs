@@ -20,6 +20,7 @@ fn completion<'a>(
         endpoint: "/pending".into(),
         declared_host: None,
         declared_agent: None,
+        authenticated: None,
         command_context: super::super::request_command::CommandContext::default(),
         started: Instant::now(),
         metrics,
@@ -70,6 +71,34 @@ async fn dropping_polled_pending_future_accounts_once() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn authenticated_open_read_logs_the_principal_over_declared_headers() {
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut guard = completion(&metrics, &counters, logs.clone());
+    guard.declared_agent = Some("agent-adhoc".into());
+    let mut response = axum::response::Response::new(axum::body::Body::empty());
+    response
+        .extensions_mut()
+        .insert(quipu::request_usage::AuthOutcome::AuthenticatedNamed);
+    response
+        .extensions_mut()
+        .insert(quipu::request_usage::AuthenticatedAttribution {
+            principal: "urn:crew:alice".into(),
+            credential_id: Some("alice-1".into()),
+        });
+    let _response = guard.finish_response(response);
+    let logs = logs.lock().unwrap();
+    let event: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    assert_eq!(event["auth_outcome"], "authenticated_named");
+    assert_eq!(event["attribution_source"], "authenticated_bearer");
+    assert_eq!(event["principal"], "urn:crew:alice");
+    assert_eq!(event["credential_id"], "alice-1");
+    assert_eq!(event["agent"], "agent-adhoc");
+    assert_eq!(event["declared_agent_mismatch"], true);
 }
 
 #[test]
