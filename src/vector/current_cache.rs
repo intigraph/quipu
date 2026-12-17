@@ -377,6 +377,15 @@ impl Store {
     /// Every current vector's `(entity_id, score)` in `SQL` scan order, from
     /// the shared copy. `None` means the caller scans `SQLite`.
     pub(super) fn cached_current_scores(&self, query: &[f32]) -> Result<Option<Vec<(i64, f64)>>> {
+        self.with_current_copy(|snapshot| snapshot.score(query))
+    }
+
+    /// Run `read` against the shared copy once it matches the current rows.
+    /// `None` means the copy is unavailable and the caller scans `SQLite`.
+    fn with_current_copy<T>(
+        &self,
+        read: impl FnOnce(&Snapshot) -> Result<Option<T>>,
+    ) -> Result<Option<T>> {
         if !self.search_config().shared_vector_copy {
             return Ok(None);
         }
@@ -400,7 +409,7 @@ impl Store {
             && snapshot.matches(&current)
         {
             drop(transaction);
-            return snapshot.score(query);
+            return read(snapshot);
         }
         // A read-only snapshot holds committed rows only, so it may build the
         // copy. `/search` runs every shard inside one; refusing it there left
@@ -424,11 +433,14 @@ impl Store {
             snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?, epoch)?;
         }
         drop(transaction);
-        let scores = snapshot.score(query);
+        let scores = read(&snapshot);
         *guard = Some(snapshot);
         scores
     }
 }
+
+#[path = "current_cache_batch.rs"]
+mod batch;
 
 #[cfg(test)]
 #[path = "current_cache_tests.rs"]
