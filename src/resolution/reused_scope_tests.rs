@@ -101,7 +101,10 @@ fn probe(iri: &str) -> Node {
     }
 }
 
-fn shown(r: &EpisodeResolution) -> Vec<(String, Vec<(String, u64, String)>)> {
+/// A candidate as (iri, score bits, matched_on), for exact comparison.
+type Shown = (String, u64, String);
+
+fn shown(r: &EpisodeResolution) -> Vec<(String, Vec<Shown>)> {
     r.hints
         .iter()
         .map(|(name, cs)| {
