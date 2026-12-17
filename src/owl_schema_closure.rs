@@ -16,9 +16,9 @@ pub(crate) struct Version {
 }
 
 impl Version {
-    pub(crate) fn parse(name: String, turtle: String, loaded_at: String) -> crate::Result<Self> {
+    pub(crate) fn parse(name: String, turtle: &str, loaded_at: String) -> crate::Result<Self> {
         let mut triples = Vec::new();
-        for (subject, predicate, object) in super::parse_turtle_triples(&turtle)? {
+        for (subject, predicate, object) in super::parse_turtle_triples(turtle)? {
             let relation = match predicate.as_str() {
                 super::RDFS_SUB_CLASS_OF => Relation::Subclass,
                 super::RDFS_SUB_PROPERTY_OF => Relation::Subproperty,

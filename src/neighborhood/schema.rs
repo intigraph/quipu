@@ -25,7 +25,7 @@ impl Request {
             }
             crate::time::check_request_deadline()?;
             versions.push(
-                Version::parse(name, turtle, loaded_at)
+                Version::parse(name, &turtle, loaded_at)
                     .map_err(|_| invalid("invalid ontology Turtle"))?,
             );
         }
