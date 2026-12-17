@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, Result, Store};
 mod append;
 mod audit;
+pub mod cas;
 pub use append::AppendScope;
 pub(crate) use append::{check_append, restricted};
 pub(crate) use audit::{Audit, defer_refusal, defer_verdicts};
@@ -27,12 +28,15 @@ pub enum WriteOperation {
     /// predicates from its allow-list on subjects under its prefix, nothing
     /// else. It carries no route of its own; it narrows `/knot`.
     CommentAppend,
+    /// Conditional additions with server-managed metadata.
+    Cas,
 }
 
 impl WriteOperation {
     #[must_use]
     pub fn for_route(route: &str) -> Option<Self> {
         match route {
+            "/cas" => Some(Self::Cas),
             "/update" => Some(Self::Update),
             "/episode" => Some(Self::Episode),
             // aegis-4qv.9.1: owner knots and their seal are Knot writes on the
@@ -49,7 +53,9 @@ impl WriteOperation {
     /// Whether a grant holding `self` may serve a request for `requested`.
     #[must_use]
     pub(crate) fn admits(self, requested: Self) -> bool {
-        self == requested || (self == Self::Knot && requested == Self::CommentAppend)
+        self == requested
+            || (self == Self::Update && requested == Self::Cas)
+            || (self == Self::Knot && requested == Self::CommentAppend)
     }
 }
 
@@ -84,6 +90,9 @@ pub struct WriteGrant {
     /// Required with, and only with, `comment_append`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub append_scope: Option<AppendScope>,
+    /// Required exclusively for a CAS grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cas_scope: Option<cas::CasScope>,
 }
 
 /// Exact owner-enrolled allocation selectors, in addition to the graph instance.
@@ -141,6 +150,7 @@ impl WriteGrant {
             return Err(denied());
         }
         append::validate(self)?;
+        cas::validate(self)?;
         if self.version != 1
             || self.id.is_empty()
             || self.id.len() > 128
@@ -184,6 +194,7 @@ pub(crate) struct Capability {
     pub authorized_at: u64,
     pub audit: std::sync::Arc<std::sync::Mutex<Audit>>,
     pub mint_scopes: BTreeMap<i64, Vec<MintScope>>,
+    pub cas: Option<cas::Authority>,
     /// Graphs covered ONLY by append-scoped grants. Every write to one of
     /// these must pass `check_append`; other write paths refuse it.
     pub append_scopes: BTreeMap<i64, Vec<AppendScope>>,
@@ -247,7 +258,7 @@ pub(crate) fn in_scoped_transaction(store: &Store) -> bool {
 /// An append-scoped graph is refused here: only `check_append`, which sees
 /// the datums, may admit a write to it.
 pub(crate) fn check(store: &Store, graph: i64) -> Result<()> {
-    if append::restricted(graph) {
+    if append::restricted(graph) || cas::restricted() {
         return Err(denied());
     }
     check_capability(store, graph)

@@ -310,6 +310,11 @@ impl Store {
         let identity = crate::transaction_auth::current_identity().ok_or_else(denied)?;
         let credential_id = identity.credential_id.ok_or_else(denied)?;
         let now = crate::time::epoch_secs();
+        let mut cas =
+            (op == WriteOperation::Cas).then(crate::writer_scope::cas::Authority::default);
+        if cas.is_some() && graphs.len() != 1 {
+            return Err(denied());
+        }
         let mut eligible = BTreeMap::new();
         let mut statement = self.conn.prepare("SELECT payload FROM writer_grants")?;
         for row in statement.query_map([], |r| r.get::<_, String>(0))? {
@@ -329,6 +334,9 @@ impl Store {
                     .as_ref()
                     == Some(&grant.instance)
             {
+                if let Some(cas) = &mut cas {
+                    cas.include(grant.cas_scope);
+                }
                 let entry = eligible.entry(grant.instance.graph.clone()).or_insert((
                     grant.instance,
                     grant.valid_until,
@@ -379,6 +387,7 @@ impl Store {
             audit: Default::default(),
             mint_scopes,
             append_scopes,
+            cas,
         })
     }
 }

@@ -807,6 +807,8 @@ pub struct ServerConfig {
     /// Separate verifier registry for exact-graph machine writers. Every write
     /// requires an owner-local grant; no shared/ordinary-named fallback.
     pub scoped_writer_credentials_file: Option<String>,
+    /// Explicit CAS policies by graph for already-authorized update writers.
+    pub update_cas: std::collections::BTreeMap<String, crate::writer_scope::cas::CasScope>,
     /// Dedicated verifier-only transport for native passkey challenge/commit.
     /// No ordinary write authority and no default registry.
     pub attest_gateway_credentials_file: Option<String>,
@@ -948,6 +950,7 @@ impl Default for ServerConfig {
             session_keys: crate::http_auth::SessionKeyPolicy::default(),
             crew_credentials_file: None,
             scoped_writer_credentials_file: None,
+            update_cas: Default::default(),
             attest_gateway_credentials_file: None,
             attest_gateway_max_lifetime_secs: 900,
             replication_credentials_file: None,
