@@ -14,7 +14,13 @@ are generated from the versioned release records.
 - *(search)* Build the shared vector copy from search shard snapshots (#1674)([5284790](https://github.com/scbrown/quipu/commit/52847905addf41eff1dde783c6ef54d5f8a5f7a1))
 - *(search)* Reject positional arrays in strict neighborhood requests (#1664)([d6cf52a](https://github.com/scbrown/quipu/commit/d6cf52a520969ad93d33b01d8ccc4d51878f73fa))
 
+### Miscellaneous
 
+- Release v0.19.27 (#1682)([27d1cb6](https://github.com/scbrown/quipu/commit/27d1cb61136096ccac22961a0970e84023fc3e31))
+
+### Perf
+
+- *(episode)* Split reader preparation into measured sub-phases (#1678)([1191157](https://github.com/scbrown/quipu/commit/1191157b1b6d99780fa7f69a9fffac91967352f0))
 
 ### Style
 
