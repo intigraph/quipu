@@ -10,6 +10,7 @@ the commit this run produced, and only then arm with that oid. If the head
 never converges, refuse rather than arm an older or foreign head.
 """
 import json
+import re
 import subprocess
 import sys
 import time
@@ -46,7 +47,7 @@ def arm(branch, expected, run=gh, sleep=time.sleep, attempts=ATTEMPTS, delay=DEL
 
 
 def main(argv):
-    if len(argv) != 3 or len(argv[2]) != 40:
+    if len(argv) != 3 or not re.fullmatch(r"[0-9a-f]{40}", argv[2]):
         print("usage: arm_release_pr.py <branch> <expected-head-sha>", file=sys.stderr)
         return 2
     try:

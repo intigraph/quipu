@@ -57,6 +57,9 @@ class ArmTests(unittest.TestCase):
 
     def test_usage_requires_full_sha(self):
         self.assertEqual(arming.main(["arm", "b", "abc"]), 2)
+        # Forty characters that are not a lowercase hex oid are refused too.
+        self.assertEqual(arming.main(["arm", "b", "z" * 40]), 2)
+        self.assertEqual(arming.main(["arm", "b", "B" * 40]), 2)
 
     def test_workflow_arms_through_the_head_check(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/release-pr-daily.yml").read_text())
