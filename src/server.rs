@@ -85,6 +85,8 @@ mod point_reads;
 mod process_pool;
 #[path = "server/projections.rs"]
 mod projections;
+#[path = "server/protection.rs"]
+mod protection;
 #[path = "server/publication.rs"]
 mod publication;
 #[path = "server/query_capture.rs"]
@@ -144,6 +146,7 @@ mod event_cursor;
 mod feed_stream;
 pub(crate) use handle::{ReadPool, SharedStore, StoreHandle};
 use namespaces::namespaces_get;
+use protection::protected_app;
 #[cfg(test)]
 use query_endpoint::query;
 use reason::{explain, reason, shapes};
@@ -630,25 +633,4 @@ fn api_routes() -> Router<SharedStore> {
         .route("/fragments", get(fragments_handler))
         .route("/reconcile", post(reconcile_handler))
         .route("/preview/{iri}", get(preview_handler))
-}
-
-/// The protection stack around [`api_routes`], innermost first: worker-pool
-/// proxying, then the scoped-read guard, then authentication. A proxied worker
-/// request therefore cannot bypass the scoped guard, and the guard only ever
-/// sees authenticated identity evidence.
-fn protected_app(
-    routes: Router<SharedStore>,
-    workers: &process_pool::ProcessPool,
-    scoped_profile: Option<(quipu::read_authorization::profile::ScopedReadConfig, String)>,
-    scoped_source: SharedStore,
-    auth: auth_guard::Config,
-) -> Router<SharedStore> {
-    auth_guard::layer(
-        scoped_reads::guard(
-            process_pool::route(routes, workers),
-            scoped_profile,
-            scoped_source,
-        ),
-        auth,
-    )
 }
