@@ -96,7 +96,8 @@ ingest path agree by construction.
 For each `POST /resolve`, the primary adds a `resolve` object to its
 `request_complete` log. The response body is unchanged. The profile only
 classifies the input as `name`, `properties` (nonempty object), or `unknown`.
-The cache outcome covers the label lookup, including the generation check.
+The `labels` interval includes the cache key's log epoch read and generation
+check, so both contribute to the end-to-end percentiles even on cache hits.
 `uncertified` groups scans without a certified snapshot. A missing provider
 still incurs an embedding check but skips vector search.
 
@@ -122,23 +123,28 @@ sum by (shape, phase) (increase(quipu_resolve_phase_seconds_count{client="seeds"
 
 For exact samples, filter primary JSON logs to the same hour. Group by
 shape and repeat for calls over five seconds. Compute nearest-rank
-percentiles from individual totals and sum phase durations separately.
+percentiles from all recorded HTTP totals, including transport failures.
+Only complete profiles contribute to exclusive sums. Compare `complete`
+with `n` in each group and check for missing profiles before attributing
+the tail. Shape alone cannot identify which client operation made a call.
 
 ```sh
 jq -s '
   def summary:
     sort_by(.total_ns) | length as $n |
-    if $n == 0 then {n:0} else
-      {n:$n, p50_ns:.[($n*0.50|ceil)-1].total_ns,
+    map(select(.valid and .route!="unobserved")) as $ok |
+    if $n == 0 then {n:0, complete:0} else
+      {n:$n, complete:($ok|length), p50_ns:.[($n*0.50|ceil)-1].total_ns,
        p99_ns:.[($n*0.99|ceil)-1].total_ns,
-       sums_ns:(reduce (.[].phases_ns | to_entries[]) as $p
+       sums_ns:(reduce ($ok[].phases_ns | to_entries[]) as $p
          ({}; .[$p.key] += $p.value))}
     end;
-  map(select(.client=="seeds" and .resolve != null) | .resolve)
-  | group_by(.shape)[] | . as $calls
-  | map(select(.valid and .route!="unobserved"))
-  | {shape:$calls[0].shape, received:($calls|length), all:summary,
-     slow:(map(select(.total_ns>5000000000))|summary)}
+  map(select(.event=="request_complete" and .endpoint=="/resolve"
+             and .client=="seeds"))
+  | {missing:map(select(.resolve==null))|length,
+     groups:[map(.resolve | select(.!=null)) | group_by(.shape)[]
+       | {shape:.[0].shape, all:summary,
+          slow:(map(select(.total_ns>5000000000))|summary)}]}
 ' primary-hour.jsonl
 ```
 
