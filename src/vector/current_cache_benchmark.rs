@@ -96,7 +96,7 @@ fn baseline_candidate_control() {
     let start = Instant::now();
     assert!(
         store
-            .cached_current_scores(&queries[0], None, None)
+            .cached_current_scores(&queries[0], None)
             .unwrap()
             .is_some(),
         "the restored copy needs the complete invalidation schema"
@@ -112,7 +112,7 @@ fn baseline_candidate_control() {
         store.search_config_mut().shared_vector_copy = false;
         let expected = store.vector_search(query, 10, None).unwrap();
         let expected_scores = store
-            .score_vector_rows(scan_sql, query, None, None, None)
+            .score_vector_rows(scan_sql, query, None, None)
             .unwrap();
         for round in 0..9 {
             for offset in 0..3 {
@@ -120,13 +120,10 @@ fn baseline_candidate_control() {
                 store.search_config_mut().shared_vector_copy = arm == 1;
                 let start = Instant::now();
                 let scores = if arm == 1 {
-                    store
-                        .cached_current_scores(query, None, None)
-                        .unwrap()
-                        .unwrap()
+                    store.cached_current_scores(query, None).unwrap().unwrap()
                 } else {
                     store
-                        .score_vector_rows(scan_sql, query, None, None, None)
+                        .score_vector_rows(scan_sql, query, None, None)
                         .unwrap()
                 };
                 scans[arm].push(start.elapsed().as_secs_f64() * 1000.0);

@@ -387,6 +387,7 @@ fn overlapping_broad_scopes_score_only_the_union_in_scan_order() {
         let shared = std::sync::Arc::new(super::super::RequestRanking::default());
         store.request_ranking = std::sync::Arc::downgrade(&shared);
         let _tx = store.conn.unchecked_transaction().unwrap();
+        super::ROWS_VISITED.set(0);
         for ((scope, want), expected_cost) in
             [&left, &right].into_iter().zip(expected).zip([52, 35])
         {
@@ -398,5 +399,51 @@ fn overlapping_broad_scopes_score_only_the_union_in_scan_order() {
             assert_eq!(ids(&got), ids(&want));
             assert_eq!(cost, expected_cost);
         }
+        assert_eq!(super::ROWS_VISITED.get(), left.union(&right).count());
     }
+}
+
+#[test]
+fn sibling_expiry_keeps_pinned_current_and_historical_rankings_separate() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("expiry.db");
+    let path = file.to_str().unwrap();
+    let writer = Store::open(path).unwrap();
+    let id = writer.intern("urn:expiring").unwrap();
+    let query = vector(1);
+    writer
+        .embed_entity(id, "current", &query, "2026-01-01")
+        .unwrap();
+    let shared = std::sync::Arc::new(super::super::RequestRanking::default());
+    let open = || {
+        let mut reader = Store::open_read_only(path).unwrap();
+        reader.request_ranking = std::sync::Arc::downgrade(&shared);
+        reader
+    };
+    let pinned = open();
+    let _tx = pinned.conn.unchecked_transaction().unwrap();
+    let search = |reader: &Store, at| {
+        reader
+            .vector_search_where(&query, 1, at, &mut |_| Ok(true))
+            .unwrap()
+    };
+    let (before, cost) = scored(|| search(&pinned, None));
+    assert_eq!(cost, 1);
+    assert_eq!(before[0].entity_id, id);
+    writer
+        .conn
+        .execute(
+            "UPDATE vectors SET valid_to='2026-03-01' WHERE entity_id=?1",
+            [id],
+        )
+        .unwrap();
+    let fresh = open();
+    let _fresh_tx = fresh.conn.unchecked_transaction().unwrap();
+    assert!(search(&fresh, None).is_empty());
+    let (historical, cost) = scored(|| search(&fresh, Some("2026-02-01")));
+    assert_eq!(ids(&historical), ids(&before));
+    assert_eq!(cost, 1);
+    let (still_pinned, cost) = scored(|| search(&pinned, None));
+    assert_eq!(ids(&still_pinned), ids(&before));
+    assert_eq!(cost, 0);
 }

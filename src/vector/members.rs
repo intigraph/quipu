@@ -25,6 +25,7 @@ const PROBE_DIVISOR: usize = 4;
 
 #[cfg(test)]
 thread_local! {
+    pub(super) static ROWS_VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static SCORED_IDS: std::cell::RefCell<Option<Vec<i64>>> = const { std::cell::RefCell::new(None) };
     /// Vector rows decoded and scored on this thread (cost regression tests).
     pub(crate) static ROWS_SCORED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

@@ -214,9 +214,11 @@ without the mirror against 0.22 s to 0.26 s with it.
 ## Parallel graph searches
 
 Broad graphs in one request can reuse cosine scores for overlapping rows
-in the same SQLite file. Each reader checks membership first, computes any
-missing scores and sorts its own candidates in scan order for stable ties.
-The row ID to score mapping expires with the request.
+in the same SQLite file. Each reader selects eligible rows from the
+current identity index in row ID order. It reads missing vectors from a
+matching dense copy or by SQLite row ID. Only readers scoring the same row
+need to wait for each other. Each reader sorts its own candidates for stable
+ties. The shared scores expire with the request.
 
 Readers compare the query embedding, store identity, schema version, vector
 mutation epoch and current row IDs in their own read transactions. If those

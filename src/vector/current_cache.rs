@@ -55,8 +55,8 @@ thread_local! {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RowIdentity {
-    rowid: i64,
-    entity_id: i64,
+    pub(super) rowid: i64,
+    pub(super) entity_id: i64,
     since: u64,
 }
 
@@ -237,7 +237,6 @@ impl Snapshot {
         &self,
         query: &[f32],
         members: Option<&std::collections::HashSet<i64>>,
-        mut reuse: Option<&mut super::request_ranking::Scores>,
     ) -> Result<Option<Vec<(i64, f64)>>> {
         if !self.usable {
             return Ok(None);
@@ -273,19 +272,16 @@ impl Snapshot {
                 dot / denominator
             }
         };
-        // Gather only missing member rows. Reserve output positions as we
-        // go so reused scores and new dots retain the same tie order.
+        // Gather member rows in scan order so ties stay stable.
         let mut pending = [(0usize, 0usize); BLOCK];
         let mut count = 0;
         for (index, row) in self.rows.iter().enumerate() {
             if index.is_multiple_of(256 * BLOCK) {
                 crate::time::check_request_deadline()?;
             }
+            #[cfg(test)]
+            members::ROWS_VISITED.update(|n| n + 1);
             if !self.live[index] || members.is_some_and(|set| !set.contains(&row.entity_id)) {
-                continue;
-            }
-            if let Some(score) = reuse.as_ref().and_then(|scores| scores.get(&row.rowid)) {
-                out.push((row.entity_id, *score));
                 continue;
             }
             pending[count] = (index, out.len());
@@ -303,9 +299,6 @@ impl Snapshot {
                     members::count_scored(self.rows[i].entity_id);
                     let score = finish(dot, self.norms[i]);
                     out[pos].1 = score;
-                    if let Some(scores) = reuse.as_mut() {
-                        scores.insert(self.rows[i].rowid, score);
-                    }
                 }
                 count = 0;
             }
@@ -318,9 +311,6 @@ impl Snapshot {
             }
             let score = finish(dot, self.norms[i]);
             out[pos].1 = score;
-            if let Some(scores) = reuse.as_mut() {
-                scores.insert(self.rows[i].rowid, score);
-            }
         }
         Ok(Some(out))
     }
@@ -385,7 +375,31 @@ impl Store {
         Some(slot)
     }
 
-    fn current_vector_identities(&self) -> Result<Vec<RowIdentity>> {
+    /// A dense copy can be addressed by the same ordinal as the verified
+    /// current identities. With tombstones, use rowid seeks instead.
+    pub(super) fn with_dense_vectors<T>(
+        &self,
+        epoch: Version,
+        current: &[RowIdentity],
+        dims: usize,
+        run: impl FnOnce(Option<(&[f32], &[f64])>) -> T,
+    ) -> T {
+        if self.search_config().shared_vector_copy
+            && let Some(slot) = self.vector_cache_slot()
+            && let Ok(guard) = slot.try_read()
+            && let Some(copy) = guard.as_ref()
+            && copy.epoch == epoch
+            && copy.usable
+            && copy.dead == 0
+            && copy.dims == dims
+            && copy.matches(current)
+        {
+            return run(Some((&copy.data, &copy.norms)));
+        }
+        run(None)
+    }
+
+    pub(super) fn current_vector_identities(&self) -> Result<Vec<RowIdentity>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT rowid, entity_id, valid_from FROM vectors INDEXED BY idx_vectors_current \
              WHERE valid_to IS NULL",
@@ -393,6 +407,9 @@ impl Store {
         let mut rows = stmt.query([])?;
         let mut identities = Vec::new();
         while let Some(row) = rows.next()? {
+            if identities.len().is_multiple_of(4096) {
+                crate::time::check_request_deadline()?;
+            }
             identities.push(RowIdentity {
                 rowid: row.get(0)?,
                 entity_id: row.get(1)?,
@@ -409,7 +426,6 @@ impl Store {
         &self,
         query: &[f32],
         members: Option<&std::collections::HashSet<i64>>,
-        reuse: Option<&mut super::request_ranking::Scores>,
     ) -> Result<Option<Vec<(i64, f64)>>> {
         if !self.search_config().shared_vector_copy {
             return Ok(None);
@@ -434,7 +450,7 @@ impl Store {
             && snapshot.matches(&current)
         {
             drop(transaction);
-            return snapshot.score(query, members, reuse);
+            return snapshot.score(query, members);
         }
         if !autocommit {
             return Ok(None);
@@ -449,7 +465,7 @@ impl Store {
             snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?, epoch)?;
         }
         drop(transaction);
-        let scores = snapshot.score(query, members, reuse);
+        let scores = snapshot.score(query, members);
         *guard = Some(snapshot);
         scores
     }

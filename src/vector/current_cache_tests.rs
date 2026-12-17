@@ -34,7 +34,7 @@ fn bits(scores: &[(i64, f64)]) -> Vec<(i64, u64)> {
 /// The copy's scores, and the number of full rebuilds it took to get them.
 fn cached(store: &Store, query: &[f32]) -> (Option<Vec<(i64, u64)>>, usize) {
     BUILDS.with(|c| c.set(0));
-    let scores = store.cached_current_scores(query, None, None).unwrap();
+    let scores = store.cached_current_scores(query, None).unwrap();
     (
         scores.as_deref().map(bits),
         BUILDS.with(std::cell::Cell::get),
@@ -42,11 +42,7 @@ fn cached(store: &Store, query: &[f32]) -> (Option<Vec<(i64, u64)>>, usize) {
 }
 
 fn sql(store: &Store, query: &[f32]) -> Vec<(i64, u64)> {
-    bits(
-        &store
-            .score_vector_rows(CURRENT, query, None, None, None)
-            .unwrap(),
-    )
+    bits(&store.score_vector_rows(CURRENT, query, None, None).unwrap())
 }
 
 #[test]
@@ -140,9 +136,9 @@ fn an_open_transaction_never_changes_the_copy() {
 fn mixed_dimensions_fall_back_and_a_query_mismatch_errors_like_sql() {
     let (store, _) = store(10);
     let wrong = vec![1.0f32; DIM + 1];
-    let from_copy = store.cached_current_scores(&wrong, None, None).unwrap_err();
+    let from_copy = store.cached_current_scores(&wrong, None).unwrap_err();
     let from_sql = store
-        .score_vector_rows(CURRENT, &wrong, None, None, None)
+        .score_vector_rows(CURRENT, &wrong, None, None)
         .unwrap_err();
     assert_eq!(from_copy.to_string(), from_sql.to_string());
     let id = store.intern("urn:short").unwrap();

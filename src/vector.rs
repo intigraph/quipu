@@ -285,6 +285,35 @@ impl KnowledgeVectorStore for Store {
     }
 }
 
+fn score_row(
+    row: &rusqlite::Row<'_>,
+    entity_id: i64,
+    query_embedding: &[f32],
+    query_norm: f64,
+) -> Result<f64> {
+    let value = row.get_ref(1)?;
+    let blob = value.as_blob().map_err(|_| {
+        rusqlite::Error::InvalidColumnType(1, "embedding".into(), value.data_type())
+    })?;
+    let dimensions = blob.len() / 4;
+    // Fail loud on a dimension mismatch instead of silently scoring 0.0
+    // A stored vector whose dim ≠ the query/provider dim means
+    // the embedding model or dimension changed without a re-embed, and
+    // every cosine would be a meaningless 0.0.
+    if dimensions != 0 && dimensions != query_embedding.len() {
+        return Err(crate::Error::Store(format!(
+            "embedding dimension mismatch: query has {} dims but the stored \
+                     vector for entity {} has {} — re-embed after changing the \
+                     embedding model/dimension",
+            query_embedding.len(),
+            entity_id,
+            dimensions
+        )));
+    }
+    members::count_scored(entity_id);
+    Ok(scoring::cosine_bytes(query_embedding, blob, query_norm))
+}
+
 impl Store {
     /// Brute-force cosine scan over current (or `valid_at`) vectors, returning
     /// the top `limit` entities, optionally only those `keep` admits.
@@ -314,30 +343,31 @@ impl Store {
         } else if compact {
             compact::SCAN_SQL
         } else {
-            "SELECT entity_id, embedding, rowid FROM vectors WHERE valid_to IS NULL"
+            "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL"
         };
 
-        let scan = |mut reuse: Option<&mut request_ranking::Scores>| {
-            let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
-            let cached = match valid_at {
-                None => {
-                    self.cached_current_scores(query_embedding, members, reuse.as_deref_mut())?
-                }
-                Some(_) => None,
-            };
-            let scored = match cached {
-                Some(scored) => scored,
-                None => self.score_vector_rows(sql, query_embedding, valid_at, members, reuse)?,
-            };
-            drop(scan_trace);
-            Ok(scored)
-        };
-        let mut ranked = match self.request_ranking.upgrade() {
+        let scan = crate::search_trace::phase(crate::search_trace::Phase::Scan);
+        let shared = match self.request_ranking.upgrade() {
             Some(shared) if valid_at.is_none() && !compact => {
-                shared.score(self, query_embedding, scan)?
+                shared.score(self, query_embedding, members)?
             }
-            _ => scan(None)?,
+            _ => None,
         };
+        let mut ranked = match shared {
+            Some(scored) => scored,
+            None => {
+                let cached = if valid_at.is_none() {
+                    self.cached_current_scores(query_embedding, members)?
+                } else {
+                    None
+                };
+                match cached {
+                    Some(scored) => scored,
+                    None => self.score_vector_rows(sql, query_embedding, valid_at, members)?,
+                }
+            }
+        };
+        drop(scan);
         let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
         if compact {
             compact::rank(&mut ranked);
@@ -369,7 +399,6 @@ impl Store {
         query_embedding: &[f32],
         valid_at: Option<&str>,
         members: Option<&std::collections::HashSet<i64>>,
-        mut reuse: Option<&mut request_ranking::Scores>,
     ) -> Result<Vec<(i64, f64)>> {
         let mut stmt = self.conn.prepare(sql)?;
         let mut rows = if let Some(vt) = valid_at {
@@ -381,45 +410,13 @@ impl Store {
         let query_norm = squared_norm(query_embedding).sqrt();
         let mut scored: Vec<(i64, f64)> = Vec::new();
         while let Some(row) = rows.next()? {
+            #[cfg(test)]
+            members::ROWS_VISITED.update(|n| n + 1);
             let entity_id: i64 = row.get(0)?;
             if members.is_some_and(|set| !set.contains(&entity_id)) {
                 continue;
             }
-            let entry = if let Some(scores) = reuse.as_deref_mut() {
-                match scores.entry(row.get(2)?) {
-                    std::collections::hash_map::Entry::Occupied(hit) => {
-                        scored.push((entity_id, *hit.get()));
-                        continue;
-                    }
-                    std::collections::hash_map::Entry::Vacant(entry) => Some(entry),
-                }
-            } else {
-                None
-            };
-            let value = row.get_ref(1)?;
-            let blob = value.as_blob().map_err(|_| {
-                rusqlite::Error::InvalidColumnType(1, "embedding".into(), value.data_type())
-            })?;
-            let dimensions = blob.len() / 4;
-            // Fail loud on a dimension mismatch instead of silently scoring 0.0
-            // (hq-7v0): a stored vector whose dim ≠ the query/provider dim means
-            // the embedding model or dimension changed without a re-embed, and
-            // every cosine would be a meaningless 0.0.
-            if dimensions != 0 && dimensions != query_embedding.len() {
-                return Err(crate::Error::Store(format!(
-                    "embedding dimension mismatch: query has {} dims but the stored \
-                     vector for entity {} has {} — re-embed after changing the \
-                     embedding model/dimension",
-                    query_embedding.len(),
-                    entity_id,
-                    dimensions
-                )));
-            }
-            members::count_scored(entity_id);
-            let score = scoring::cosine_bytes(query_embedding, blob, query_norm);
-            if let Some(entry) = entry {
-                entry.insert(score);
-            }
+            let score = score_row(row, entity_id, query_embedding, query_norm)?;
             scored.push((entity_id, score));
         }
         Ok(scored)
