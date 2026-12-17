@@ -101,7 +101,7 @@ fn probe(iri: &str) -> Node {
     }
 }
 
-/// A candidate as (iri, score bits, matched_on), for exact comparison.
+/// A candidate as (`iri`, score bits, `matched_on`), for exact comparison.
 type Shown = (String, u64, String);
 
 fn shown(r: &EpisodeResolution) -> Vec<(String, Vec<Shown>)> {
