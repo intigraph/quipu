@@ -411,7 +411,7 @@ impl Store {
         let mut scored: Vec<(i64, f64)> = Vec::new();
         while let Some(row) = rows.next()? {
             #[cfg(test)]
-            members::ROWS_VISITED.update(|n| n + 1);
+            members::SQL_ROWS.update(|n| n + 1);
             let entity_id: i64 = row.get(0)?;
             if members.is_some_and(|set| !set.contains(&entity_id)) {
                 continue;

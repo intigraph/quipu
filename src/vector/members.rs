@@ -25,7 +25,11 @@ const PROBE_DIVISOR: usize = 4;
 
 #[cfg(test)]
 thread_local! {
-    pub(super) static ROWS_VISITED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static SQL_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static IDENTITIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static OWNER_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static DENSE_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static REUSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static SCORED_IDS: std::cell::RefCell<Option<Vec<i64>>> = const { std::cell::RefCell::new(None) };
     /// Vector rows decoded and scored on this thread (cost regression tests).
     pub(crate) static ROWS_SCORED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -100,6 +104,8 @@ impl Store {
                 if seen.is_multiple_of(1024) {
                     crate::time::check_request_deadline()?;
                 }
+                #[cfg(test)]
+                OWNER_PROBES.update(|n| n + 1);
                 seen += 1;
                 let entity = row.get::<_, i64>(0)?;
                 if members.contains(&entity)
@@ -129,6 +135,8 @@ impl Store {
             }
             let mut rows = stmt.query(params![entity_id])?;
             while let Some(row) = rows.next()? {
+                #[cfg(test)]
+                SQL_ROWS.update(|n| n + 1);
                 let rowid: i64 = row.get(0)?;
                 let value = row.get_ref(1)?;
                 let blob = value.as_blob().map_err(|_| {

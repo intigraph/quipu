@@ -60,7 +60,7 @@ pub(super) struct RowIdentity {
     since: u64,
 }
 
-type DenseVectors<'a> = (&'a [RowIdentity], &'a [f32], &'a [f64]);
+type DenseVectors<'a> = (&'a [f32], &'a [f64]);
 
 fn since_hash(valid_from: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -282,7 +282,7 @@ impl Snapshot {
                 crate::time::check_request_deadline()?;
             }
             #[cfg(test)]
-            members::ROWS_VISITED.update(|n| n + 1);
+            members::DENSE_ROWS.update(|n| n + 1);
             if !self.live[index] || members.is_some_and(|set| !set.contains(&row.entity_id)) {
                 continue;
             }
@@ -378,11 +378,11 @@ impl Store {
     }
 
     /// A dense copy can be addressed by the same ordinal as the verified
-    /// current identities. With tombstones, use the ordered SQL scan.
+    /// current identities. With tombstones, use the indexed SQL reads.
     pub(super) fn with_dense_vectors<T>(
         &self,
         epoch: Version,
-        current: &[i64],
+        current: &[RowIdentity],
         dims: usize,
         run: impl FnOnce(Option<DenseVectors<'_>>) -> Result<T>,
     ) -> Result<T> {
@@ -394,14 +394,9 @@ impl Store {
             && copy.usable
             && copy.dead == 0
             && copy.dims == dims
-            && copy
-                .rows
-                .iter()
-                .map(|r| r.rowid)
-                .eq(current.iter().copied())
-            && copy.matches(&self.current_vector_identities()?)
+            && copy.matches(current)
         {
-            return run(Some((&copy.rows, &copy.data, &copy.norms)));
+            return run(Some((&copy.data, &copy.norms)));
         }
         run(None)
     }
@@ -417,6 +412,8 @@ impl Store {
             if identities.len().is_multiple_of(4096) {
                 crate::time::check_request_deadline()?;
             }
+            #[cfg(test)]
+            members::IDENTITIES.update(|n| n + 1);
             identities.push(RowIdentity {
                 rowid: row.get(0)?,
                 entity_id: row.get(1)?,

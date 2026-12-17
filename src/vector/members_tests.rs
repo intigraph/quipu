@@ -372,8 +372,14 @@ fn broad_members_never_score_outsiders() {
 
 #[test]
 fn overlapping_broad_scopes_score_only_the_union_in_scan_order() {
-    for cached in [false, true] {
-        let (mut store, all) = store(100);
+    for (cached, total) in [
+        (false, 100),
+        (true, 100),
+        (false, 200),
+        (true, 200),
+        (false, 500),
+    ] {
+        let (mut store, all) = store(total);
         store.search_config_mut().shared_vector_copy = cached;
         let query = vector(2);
         let left: HashSet<_> = all[..52].iter().copied().collect();
@@ -387,7 +393,10 @@ fn overlapping_broad_scopes_score_only_the_union_in_scan_order() {
         let shared = std::sync::Arc::new(super::super::RequestRanking::default());
         store.request_ranking = std::sync::Arc::downgrade(&shared);
         let _tx = store.conn.unchecked_transaction().unwrap();
-        super::ROWS_VISITED.set(0);
+        use super::{DENSE_ROWS, IDENTITIES, OWNER_PROBES, REUSED, SQL_ROWS};
+        for counter in [&SQL_ROWS, &IDENTITIES, &OWNER_PROBES, &DENSE_ROWS, &REUSED] {
+            counter.set(0);
+        }
         for ((scope, want), expected_cost) in
             [&left, &right].into_iter().zip(expected).zip([52, 35])
         {
@@ -397,9 +406,42 @@ fn overlapping_broad_scopes_score_only_the_union_in_scan_order() {
                     .unwrap()
             });
             assert_eq!(ids(&got), ids(&want));
-            assert_eq!(cost, expected_cost);
+            assert_eq!(
+                cost,
+                if total == 500 {
+                    scope.len()
+                } else {
+                    expected_cost
+                }
+            );
         }
-        assert_eq!(super::ROWS_VISITED.get(), left.union(&right).count());
+        let work = (
+            SQL_ROWS.get(),
+            IDENTITIES.get(),
+            DENSE_ROWS.get(),
+            REUSED.get(),
+        );
+        eprintln!(
+            "total={total} cached={cached} work={work:?} owner probes={}",
+            OWNER_PROBES.get()
+        );
+        if total == 500 {
+            // Both scopes now qualify for independent sparse seeks.
+            assert_eq!(work, (114, 0, 0, 0));
+            assert_eq!(OWNER_PROBES.get(), 0);
+        } else {
+            assert_eq!(OWNER_PROBES.get(), 2 * (total / 4 + 1) + 25);
+            let union = left.union(&right).count();
+            let overlap = left.intersection(&right).count();
+            assert_eq!(
+                work,
+                if cached {
+                    (0, 2 * total, union, overlap)
+                } else {
+                    (union, 2 * total, 0, overlap)
+                }
+            );
+        }
     }
 }
 
@@ -449,35 +491,53 @@ fn sibling_expiry_keeps_pinned_current_and_historical_rankings_separate() {
 }
 
 #[test]
-fn cold_broad_siblings_use_one_embedding_statement_each() {
-    use rusqlite::trace::{TraceEvent, TraceEventCodes};
-    thread_local! {
-        static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+fn sibling_rowid_reuse_cannot_inherit_a_pinned_score() {
+    for cached in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("reuse.db");
+        let path = file.to_str().unwrap();
+        let writer = Store::open(path).unwrap();
+        let id = writer.intern("urn:reused").unwrap();
+        let query = vector(1);
+        let insert = |values: &[f32]| {
+            writer
+                .embed_entity(id, "same", values, "2026-01-01")
+                .unwrap();
+        };
+        insert(&query);
+        let shared = std::sync::Arc::new(super::super::RequestRanking::default());
+        let open = || {
+            let mut reader = Store::open_read_only(path).unwrap();
+            reader.search_config_mut().shared_vector_copy = cached;
+            reader.request_ranking = std::sync::Arc::downgrade(&shared);
+            reader
+        };
+        let search = |reader: &Store| {
+            ids(&reader
+                .vector_search_where(&query, 1, None, &mut |_| Ok(true))
+                .unwrap())
+        };
+        let independent = || {
+            let mut reader = Store::open_read_only(path).unwrap();
+            reader.search_config_mut().shared_vector_copy = false;
+            search(&reader)
+        };
+        let before = independent();
+        let pinned = open();
+        // Warm the optional dense copy before pinning the reader.
+        assert_eq!(search(&pinned), before);
+        let _tx = pinned.conn.unchecked_transaction().unwrap();
+        let original = pinned.current_vector_identities().unwrap();
+        assert_eq!(scored(|| search(&pinned)), (before.clone(), 1));
+        writer.conn.execute("DELETE FROM vectors", []).unwrap();
+        insert(&vector(3));
+        let after = independent();
+        assert_ne!(before, after);
+        let fresh = open();
+        assert_eq!(search(&fresh), after);
+        let _fresh_tx = fresh.conn.unchecked_transaction().unwrap();
+        assert_eq!(fresh.current_vector_identities().unwrap(), original);
+        assert_eq!(scored(|| search(&fresh)), (after, 1));
+        assert_eq!(scored(|| search(&pinned)), (before, 0));
     }
-    let (mut store, all) = store(300);
-    let shared = std::sync::Arc::new(super::super::RequestRanking::default());
-    store.request_ranking = std::sync::Arc::downgrade(&shared);
-    let _tx = store.conn.unchecked_transaction().unwrap();
-    READS.set(0);
-    store.conn.trace_v2(
-        TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(|event| {
-            if let TraceEvent::Stmt(_, sql) = event
-                && sql.contains("embedding FROM vectors")
-            {
-                READS.update(|n| n + 1);
-            }
-        }),
-    );
-    for part in [&all[..200], &all[200..]] {
-        let members = part.iter().copied().collect();
-        let (_, cost) = scored(|| {
-            store
-                .vector_search_among(&vector(2), 10, None, &members, &mut |_| Ok(true))
-                .unwrap()
-        });
-        assert_eq!(cost, part.len());
-    }
-    store.conn.trace_v2(TraceEventCodes::empty(), None);
-    assert_eq!(READS.get(), 2);
 }

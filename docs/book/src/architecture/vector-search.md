@@ -214,15 +214,14 @@ without the mirror against 0.22 s to 0.26 s with it.
 ## Parallel graph searches
 
 Broad graphs in one request can reuse cosine scores for overlapping rows
-in the same SQLite file. Each reader walks current rows in row ID order, using
-a verified dense copy or one ordered SQLite cursor. It checks graph membership
-before decoding an embedding and skips scoring rows already scored by a
-sibling. Only readers scoring the same row
-need to wait for each other. Each reader sorts its own candidates for stable
-ties. The shared scores expire with the request.
+in the same SQLite file. Each reader checks graph membership against the current
+owner index and skips scores already computed by a sibling. It reads missing
+embeddings from a verified dense copy or by primary key in batches of up to
+256 rows. Readers lock missing scores in row ID order and retain that order
+for stable ties. The shared scores expire with the request.
 
 Readers compare the query embedding, store identity, schema version, vector
-mutation epoch and current row IDs in their own read transactions. If those
+mutation epoch and current row identities in their own read transactions. If those
 checks disagree or are unavailable, each reader scores independently. Sparse
 probes, historical searches and compact mirror scans also run independently.
 With `explain`, each shard reports its own snapshot checks and scoring under
