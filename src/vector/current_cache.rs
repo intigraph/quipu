@@ -20,9 +20,10 @@
 //! on deletion, byte/key updates and inserts at or below the persistent high
 //! water mark, detecting reuse even when all three identity fields are equal.
 //!
-//! **Consistency.** The copy changes only from a connection with no open
-//! transaction, inside a read transaction, so it never holds uncommitted rows.
-//! A connection inside a transaction may use the copy when it matches exactly,
+//! **Consistency.** The copy changes only inside a read transaction with no
+//! pending write: one this module opens, or a caller's read snapshot such as
+//! the one each `/search` shard holds. It never holds uncommitted rows. A
+//! connection with a pending write may use the copy when it matches exactly,
 //! and otherwise scans `SQLite`. Locks are only tried, never awaited: a search
 //! that finds the copy busy scans `SQLite` as before.
 use std::collections::hash_map::DefaultHasher;
@@ -376,6 +377,15 @@ impl Store {
     /// Every current vector's `(entity_id, score)` in `SQL` scan order, from
     /// the shared copy. `None` means the caller scans `SQLite`.
     pub(super) fn cached_current_scores(&self, query: &[f32]) -> Result<Option<Vec<(i64, f64)>>> {
+        self.with_current_copy(|snapshot| snapshot.score(query))
+    }
+
+    /// Run `read` against the shared copy once it matches the current rows.
+    /// `None` means the copy is unavailable and the caller scans `SQLite`.
+    fn with_current_copy<T>(
+        &self,
+        read: impl FnOnce(&Snapshot) -> Result<Option<T>>,
+    ) -> Result<Option<T>> {
         if !self.search_config().shared_vector_copy {
             return Ok(None);
         }
@@ -399,9 +409,18 @@ impl Store {
             && snapshot.matches(&current)
         {
             drop(transaction);
-            return snapshot.score(query);
+            return read(snapshot);
         }
-        if !autocommit {
+        // A read-only snapshot holds committed rows only, so it may build the
+        // copy. `/search` runs every shard inside one; refusing it there left
+        // the copy cold and every request scanning `SQLite`. A pending write
+        // still scans.
+        if !autocommit
+            && !matches!(
+                self.conn.transaction_state(Some(rusqlite::MAIN_DB)),
+                Ok(rusqlite::TransactionState::None | rusqlite::TransactionState::Read)
+            )
+        {
             return Ok(None);
         }
         let Ok(mut guard) = slot.try_write() else {
@@ -414,11 +433,14 @@ impl Store {
             snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?, epoch)?;
         }
         drop(transaction);
-        let scores = snapshot.score(query);
+        let scores = read(&snapshot);
         *guard = Some(snapshot);
         scores
     }
 }
+
+#[path = "current_cache_batch.rs"]
+mod batch;
 
 #[cfg(test)]
 #[path = "current_cache_tests.rs"]

@@ -16,6 +16,14 @@ use crate::types::Value;
 /// `EmbeddingProvider` is used to embed the text automatically.
 pub fn tool_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     crate::search_outcome::observation::run(crate::search_outcome::Operation::Search, input, || {
+        if crate::neighborhood::requested(input) {
+            return crate::neighborhood::prepare(
+                store.search_config(),
+                input,
+                store.embedding_provider().as_deref(),
+            )?
+            .execute(store);
+        }
         super::search_keyword::validate_keyword_search(input)?;
         #[cfg(not(target_arch = "wasm32"))]
         let confidence = super::search_confidence::Policy::parse(input)?;

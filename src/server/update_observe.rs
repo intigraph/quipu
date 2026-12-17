@@ -46,11 +46,9 @@ pub(super) fn apply_update_observed(
         Default::default()
     };
     let (result, profile) = store.observe_poststate(|store| {
-        store.with_writer_scope(
-            quipu::writer_scope::WriteOperation::Update,
-            &targets,
-            |store| apply_locked(store, &plan, update, attribution, &mut times, None),
-        )
+        store.with_legacy_update(&targets, |store| {
+            apply_locked(store, &plan, update, attribution, &mut times, None)
+        })
     });
     // While the guard is still alive, as /query does, so `held` is the
     // lock-holding interval.

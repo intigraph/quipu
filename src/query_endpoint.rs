@@ -298,6 +298,7 @@ async fn answer_query(
         &input,
         super::request_middleware::request_id(),
         store.log_query_admission,
+        &headers,
     );
     if let Some(capture) = &store.query_capture {
         observation.capture(capture, &input, &client, is_post);

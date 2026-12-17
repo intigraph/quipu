@@ -7,6 +7,94 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.28] - 2026-12-17
+
+### Added
+
+- *(auth)* Attribute open reads to a presented bearer (#1688)([64fa612](https://github.com/scbrown/quipu/commit/64fa6123f75f013b2d0c23bd366bd3416734e319))
+- *(server)* Log body size class and client header presence (#1687)([fc99860](https://github.com/scbrown/quipu/commit/fc99860f6f7258ae4a2d2ad79d0da276baaf57e6))
+- *(ci)* Add a stack-boundary lint and remove the Desire Path connector from quipu (#1658)([6f6aaef](https://github.com/scbrown/quipu/commit/6f6aaefe8e2e4fcd94a16991185a14c227679b16))
+
+
+
+
+
+### Testing
+
+- *(census)* State the empty gap ledger in the qualification record (#1693)([c6a52f1](https://github.com/scbrown/quipu/commit/c6a52f1d8454d2fd62cd4620180998cbb3f79f30))
+
+### Perf
+
+- *(vector)* Rank resolution candidates on the shared in-memory vector copy (#1686)([99f223b](https://github.com/scbrown/quipu/commit/99f223b4d0920e5af0b7eb1fa88c5380feb5e9cb))
+- *(search)* Share FTS ranking across compatible graph readers (#1694)([667ec58](https://github.com/scbrown/quipu/commit/667ec581fd3303887ed4c3942eac9b0c1f532ce8))
+
+## [0.19.27] - 2026-12-17
+
+### Fixed
+
+- *(search)* Build the shared vector copy from search shard snapshots (#1674)([5284790](https://github.com/scbrown/quipu/commit/52847905addf41eff1dde783c6ef54d5f8a5f7a1))
+- *(search)* Reject positional arrays in strict neighborhood requests (#1664)([d6cf52a](https://github.com/scbrown/quipu/commit/d6cf52a520969ad93d33b01d8ccc4d51878f73fa))
+
+### Miscellaneous
+
+- Release v0.19.27 (#1682)([27d1cb6](https://github.com/scbrown/quipu/commit/27d1cb61136096ccac22961a0970e84023fc3e31))
+
+### Perf
+
+- *(episode)* Split reader preparation into measured sub-phases (#1678)([1191157](https://github.com/scbrown/quipu/commit/1191157b1b6d99780fa7f69a9fffac91967352f0))
+
+### Style
+
+- *(store)* Satisfy clippy in the debug-build gate test (#1677)([ff54fb5](https://github.com/scbrown/quipu/commit/ff54fb5544cf04c8b5365b80aa7ac9cfda849938))
+
+## [0.19.26] - 2026-12-16
+
+### Added
+
+- *(owl)* Compute bounded schema closure with deterministic proofs (#1669)([d5043fd](https://github.com/scbrown/quipu/commit/d5043fd5e901731d8c42fb2dc07e25fa51a98cb5))
+
+### Changed
+
+- *(episode)* Preserve the store-backed evaluation entry point (#1668)([ade77c1](https://github.com/scbrown/quipu/commit/ade77c14122acd08f8eefecc568ba92a90ef8822))
+
+
+
+
+
+### Testing
+
+- *(writer-scope)* Verify grant replacement, withdrawal and renewal independently (#1666)([a975dd4](https://github.com/scbrown/quipu/commit/a975dd40a4512df73671b9dfc4022b9d6447a28e))
+- *(search)* Distinguish outer alias exhaustion and overlapping walk limits (#1670)([d8c89b1](https://github.com/scbrown/quipu/commit/d8c89b16e5bf2a24d3e12274b92c5fa5f88e0967))
+
+### Perf
+
+- *(resolution)* Skip label eviction scans for fresh episode identities (#1673)([d0fe26b](https://github.com/scbrown/quipu/commit/d0fe26bc945e3704f9b26a251f4c3e47c98bacdc))
+- *(store)* Prepare shadow receipt buffers before writer reservation (#1665)([2068e95](https://github.com/scbrown/quipu/commit/2068e957c8b29a609c34c6ebb1a1f0a14659b5b7))
+
+## [0.19.25] - 2026-12-16
+
+### Documentation
+
+- *(metrics)* Explain episode phase coverage and latency checks (#1657)([ca745a4](https://github.com/scbrown/quipu/commit/ca745a4c83481faf0825f737b65b8e8696d7f5d1))
+
+### Fixed
+
+- *(test)* Convert SQLite receipt counts with a checked integer conversion (#1653)([c5aa905](https://github.com/scbrown/quipu/commit/c5aa905caa7116ed6196da4d410d6d526ffd0c4b))
+
+
+
+### Reverted
+
+- Perf(episode): prepare HTTP shape checks independently of resolution (#1651) (#1655)([91d9c3d](https://github.com/scbrown/quipu/commit/91d9c3dfd9307d652b791b9483bc0387b33c94bc))
+
+### Testing
+
+- *(mini)* Verify persisted provenance and item facts by graph and transaction (#1649)([48a816e](https://github.com/scbrown/quipu/commit/48a816ed376c2fe0d66bad437f929ffe1c15b157))
+
+### Perf
+
+- *(episode)* Prepare HTTP shape checks independently of resolution (#1651)([a8631ee](https://github.com/scbrown/quipu/commit/a8631eea5d539bcab02a6928bf643815a0b21924))
+
 ## [0.19.24] - 2026-12-13
 
 ### Added

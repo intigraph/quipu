@@ -167,6 +167,24 @@ fn default_observer_is_not_native_enrollment() {
 }
 
 #[test]
+fn graph_capacity_is_only_a_hint_and_metadata_remains_bounded() {
+    let (store, original) = committed();
+    let (mut receipt, _) = store.attest_receipt(&original.nonce).unwrap().unwrap();
+    let observer = Arc::new(Observer::prepare_native_capture(&store, 7).unwrap());
+    let _armed = Armed::new(observer.clone());
+    receipt.challenge.proposal.graph = format!("urn:example:{}", "g".repeat(256));
+    let (_, pending) = capture(&receipt, Vec::new(), &mut Prepared::new());
+    assert_eq!(pending.unwrap().0.graph, receipt.challenge.proposal.graph);
+    receipt.challenge.proposal.graph = "g".repeat(4096);
+    assert!(
+        capture(&receipt, Vec::new(), &mut Prepared::new())
+            .1
+            .is_none()
+    );
+    assert_eq!(observer.health().dropped, 1);
+}
+
+#[test]
 fn owned_values_survive_caller_mutation_and_byte_overflow_counts_a_gap() {
     let (store, original) = committed();
     let (receipt, _) = store.attest_receipt(&original.nonce).unwrap().unwrap();
@@ -174,9 +192,16 @@ fn owned_values_survive_caller_mutation_and_byte_overflow_counts_a_gap() {
     let _armed = Armed::new(observer.clone());
     let mut datums = original.incoming.as_ref().clone();
     let mut prepared = Prepared::new();
+    let (nonce, hash, graph) = prepared.identity_buffers();
     let (write, pending) = capture(&receipt, datums.clone(), &mut prepared);
     let pending = pending.unwrap();
     assert_eq!(write.as_ref().as_ptr(), pending.0.incoming().as_ptr());
+    assert_eq!(pending.0.graph.as_ptr(), graph);
+    assert_eq!(pending.0.graph, receipt.challenge.proposal.graph);
+    assert_eq!(pending.0.nonce.as_ptr(), nonce);
+    assert_eq!(pending.0.content_hash.as_ptr(), hash);
+    assert_eq!(pending.0.nonce, receipt.challenge.nonce);
+    assert_eq!(pending.0.content_hash, receipt.content_hash);
     assert_eq!(
         format!("{:?}", write.as_ref()),
         format!("{:?}", original.incoming())

@@ -72,6 +72,7 @@ fn allocation(out: &mut std::fs::File, material: &Material, root: &Path) {
 #[test]
 #[ignore = "one resource-admitted expanded run only"]
 fn expanded_qualification_run() {
+    super::super::durable::qualification::require_release_build(cfg!(debug_assertions));
     let root = PathBuf::from(std::env::var("QUIPU_EXPANDED_ROOT").unwrap());
     let source = std::env::var("QUIPU_PAIRED_SOURCE").unwrap();
     assert_eq!(source.len(), 40);
@@ -103,7 +104,7 @@ fn expanded_qualification_run() {
     writer::run(&mut out, &mut captured, "max-captured-writer", 0);
     captured.release_off(&out, 1064);
     allocation(&mut out, &captured, &root);
-    let sink = tempfile::tempdir_in(&captured.dir).unwrap().keep();
+    let sink = super::super::durable::qualification::private_sink_dir(&captured.dir);
     super::super::durable::qualification::measure(
         &mut out,
         &captured.path,
@@ -147,4 +148,20 @@ fn expanded_qualification_run() {
         verdicts.iter().all(|v| *v),
         "worst repetition exceeds admitted numerical ceiling"
     );
+}
+
+/// A debug build must stop at the gate, before reading its environment or
+/// creating any output, so it can never produce a measurement.
+#[cfg(debug_assertions)]
+#[test]
+fn debug_build_refuses_before_measuring() {
+    for run in [expanded_qualification_run, super::paired_writer_measurement] {
+        let payload = std::panic::catch_unwind(run).unwrap_err();
+        let message = payload
+            .downcast_ref::<&str>()
+            .map(ToString::to_string)
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap();
+        assert!(message.contains("refuses a debug build"), "{message}");
+    }
 }

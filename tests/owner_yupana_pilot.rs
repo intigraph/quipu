@@ -146,6 +146,7 @@ impl Lab {
                 revision: 1,
                 revoked: false,
                 mint_scope: None,
+                append_scope: None,
             })
             .unwrap();
         let owner_id = owner.store_id().unwrap();

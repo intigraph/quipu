@@ -858,6 +858,8 @@ Text search defaults to hybrid when embeddings are available and the enabled key
 | `limit` | integer | no | Maximum results (default: 10) |
 | `max_hops` | integer | no | Anchor neighbourhood radius (default 3, server cap 4). |
 | `mode` | string: `semantic`, `keyword`, `hybrid` | no | Omitted mode follows server configuration (auto by default). Keyword: literal terms and quoted phrases ranked by BM25 over labels, alt labels, descriptions/full bodies, literal attributes, type names and IRI local tokens. Requires [quipu.search] keyword=true. |
+| `neighborhood` | object | no | Experimental strict ROOT hybrid search. Requires ontology, explicit graph and mode. Disabled by default. |
+| `ontology` | object | no | Registered ontology names for strict neighborhood search only. |
 | `query` | string | no | Natural language search query (auto-embedded when EmbeddingProvider is attached) |
 | `ranking` | string: `content`, `semantic` | no | Content ranking demotes repository artifacts lacking explanatory content; semantic returns raw cosine order. |
 | `require_complete` | boolean | no | Plain keyword mode only. Refuse truncated or partial results rather than returning an incomplete successful answer. |

@@ -422,6 +422,11 @@ impl Store {
         if queries.is_empty() {
             return Ok(Vec::new());
         }
+        if valid_at.is_none()
+            && let Some(matches) = self.cached_batch_matches(queries, limit)?
+        {
+            return Ok(matches);
+        }
         let sql = if valid_at.is_some() {
             "SELECT entity_id, embedding FROM vectors \
              WHERE valid_from <= ?1 AND (valid_to IS NULL OR valid_to > ?1)"

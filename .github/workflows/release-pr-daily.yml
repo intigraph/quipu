@@ -23,6 +23,7 @@ jobs:
       contents: read
       pull-requests: read
       checks: read
+      statuses: read
     outputs:
       refresh: ${{ steps.refresh.outputs.refresh }}
     steps:
@@ -71,6 +72,7 @@ jobs:
       contents: write
       pull-requests: write
       checks: read
+      statuses: read
     steps:
       - uses: actions/checkout@v4
         with:

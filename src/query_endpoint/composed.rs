@@ -163,6 +163,7 @@ pub(crate) async fn answer(
         &input,
         crate::request_middleware::request_id(),
         serving.auth.log_query_admission,
+        &headers,
     );
     let text = crate::query_usage::query_text(&input);
     eprintln!("{} query start: {text}", quipu::time::now_iso());

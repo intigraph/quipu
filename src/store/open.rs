@@ -585,6 +585,7 @@ impl Store {
             resolution_config: ResolutionConfig::default(),
             resolution_cache: Default::default(),
             search_config: SearchConfig::default(),
+            rank_batch: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             attest_gateway_max_lifetime_secs: crate::attest_gateway::DEFAULT_MAX_LIFETIME_SECS,
             #[cfg(not(target_arch = "wasm32"))]

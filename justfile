@@ -506,6 +506,10 @@ ci-pr-budget command:
         *) echo 'usage: just ci-pr-budget check|test' >&2; exit 2 ;;
     esac
 
+# Synthetic directional relationship projection and read bounds.
+one-hop:
+    python3 scripts/ci/test-one-hop.py
+
 # Offline pendant neighborhood display controls (no build or service access).
 pendant-graph:
     python3 scripts/ci/test-pendant-graph.py

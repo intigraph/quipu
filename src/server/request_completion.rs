@@ -5,6 +5,8 @@ use std::fmt::Write as _;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
+pub(super) use super::super::query_usage::request_alloc::Registration as Alloc;
+
 #[derive(Default)]
 pub(super) struct Cancellations(Mutex<BTreeMap<(String, String), u64>>);
 
@@ -61,6 +63,7 @@ pub(super) struct Completion<'a> {
     pub(super) episode: Option<quipu::episode_profile::Request>,
     pub(super) search: Option<std::sync::Arc<super::super::search_observation::Call>>,
     pub(super) auth_phases: Option<super::super::auth_phase::Observation>,
+    pub(super) alloc: Alloc,
     pub(super) id: u64,
     pub(super) response_bytes: Option<u64>,
     pub(super) client: String,
@@ -72,6 +75,8 @@ pub(super) struct Completion<'a> {
     pub(super) declared_agent: Option<String>,
     /// Caller-declared metrics bucket for the agent; see `metrics::agents`.
     pub(super) declared_agent_class: Option<String>,
+    /// Verified bearer identity on an open read, set from the response.
+    pub(super) authenticated: Option<quipu::request_usage::AuthenticatedAttribution>,
     pub(super) command_context: super::request_command::CommandContext,
     pub(super) started: Instant,
     pub(super) metrics: &'a quipu::metrics::Metrics,
@@ -95,6 +100,10 @@ impl Completion<'_> {
             .extensions()
             .get::<quipu::request_usage::RequestUsage>()
             .copied();
+        self.authenticated = resp
+            .extensions()
+            .get::<quipu::request_usage::AuthenticatedAttribution>()
+            .cloned();
         let (resp, bytes) = super::request_sizes::measure(resp, self.id);
         self.response_bytes = bytes;
         self.finish(status, auth, usage, false);
@@ -173,12 +182,15 @@ impl Completion<'_> {
             self.declared_host.as_deref(),
             self.declared_agent.as_deref(),
         );
+        let log =
+            quipu::request_usage::with_authenticated_attribution(log, self.authenticated.as_ref());
         let mut log: serde_json::Value = serde_json::from_str(&log).unwrap();
         log["response_bytes"] = self.response_bytes.into();
         log["completion_outcome"] = if cancelled { "cancelled" } else { "response" }.into();
         if let Some(observation) = &self.auth_phases {
             observation.annotate(&mut log);
         }
+        self.alloc.annotate(&mut log);
         (self.emit)(self.command_context.annotate(log.to_string()));
     }
 }

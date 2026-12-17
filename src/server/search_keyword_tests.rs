@@ -486,3 +486,53 @@ async fn body_json(response: axum::response::Response) -> serde_json::Value {
         .unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
+
+#[cfg(feature = "owl")]
+#[tokio::test]
+async fn neighborhood_embeds_once_before_taking_the_store_lock() {
+    struct Signal(std::sync::mpsc::Sender<()>);
+    impl EmbeddingProvider for Signal {
+        fn embed_text(&self, _: &str) -> quipu::Result<Vec<f32>> {
+            self.0.send(()).unwrap();
+            Ok(vec![1., 0.])
+        }
+        fn dimension(&self) -> usize {
+            2
+        }
+    }
+    let mut store = Store::open_in_memory().unwrap();
+    store.search_config_mut().anchored = true;
+    store.search_config_mut().neighborhood = true;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    store.set_embedding_provider(Arc::new(Signal(sender)));
+    let shared = Arc::new(super::super::StoreHandle::writer_only(store));
+    let input = json!({"query":"costs","mode":"hybrid","graph":"urn:quipu:graph:root",
+        "neighborhood":{"scope":"strict","seed_query":"engine","via":["urn:p"]},
+        "ontology":{"names":["architecture"]}});
+    let mut invalid = input.clone();
+    invalid["anchor"] = json!("urn:unsupported");
+    assert!(
+        super::super::tools::search(State(shared.clone()), axum::Json(invalid))
+            .await
+            .is_err()
+    );
+    assert!(receiver.try_recv().is_err());
+    let holder = shared.clone();
+    let (ready, started) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let _guard = holder.lock();
+        ready.send(()).unwrap();
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        receiver
+    });
+    started.recv().unwrap();
+    assert!(
+        super::super::tools::search(State(shared.clone()), axum::Json(input))
+            .await
+            .is_err()
+    );
+    assert!(worker.join().unwrap().try_recv().is_err());
+    assert!(shared.lock().lexical_progress().unwrap().is_none());
+}
