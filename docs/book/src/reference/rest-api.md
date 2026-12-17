@@ -2962,6 +2962,36 @@ also add `query_shape` and `result_size`. Logs contain normalized attribution
 and bounded metadata, never the Authorization header or response body. Slow or
 failed query text retains its existing separate diagnostic line.
 
+Declared `x-quipu-agent` and `x-quipu-host` headers appear as `agent` and
+`client_host` with `attribution_source: "declared_headers"`. They are
+declarations, not identity. On an endpoint that requires no credential (for
+example `/ask`, `/query`, `/search` and `/context` under the default read
+policy), a request may still send `Authorization: Bearer …`. The server
+verifies the bearer and records the result. It does not change whether the
+request is served:
+
+| Presented credential | `auth_outcome` | Attribution |
+|---|---|---|
+| none | `not_required` | declared headers, if any |
+| current shared bearer | `authenticated_current` | `principal: "legacy-shared-bearer"` |
+| previous bearer inside its grace window | `authenticated_previous` | `principal: "legacy-shared-bearer"` |
+| named crew credential | `authenticated_named` | registry `principal` and `credential_id` |
+| any other `Authorization` value | `invalid` | declared headers, if any |
+
+When a bearer authenticates, `request_complete` sets
+`attribution_source: "authenticated_bearer"` and adds `principal` and
+`credential_id`. The declared `agent` stays as sent. `declared_agent_mismatch`
+is `true` when that agent names neither the principal IRI nor its last `/`, `:`
+or `#` segment. `request_start` precedes authentication and keeps declared
+attribution only.
+
+An invalid bearer on such an endpoint is **served** anonymously and logged as
+`invalid`, not silently as `not_required`. A refusal would add no protection
+because the same request without the header is allowed. It would also break
+clients that carry a stale optional credential. A deployment that needs reads
+refused without a valid credential sets `read_auth = "bearer"`. Every
+non-exempt read then returns 401 `unauthorized` for a missing or wrong bearer.
+
 For every route, join size fields by `server_process_id` and `request_id` within
 the same server run. On `request_start`, `content_length` is the declared
 Content-Length in bytes. A missing, repeated, invalid, or overflowing value

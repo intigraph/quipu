@@ -28,6 +28,11 @@ pub enum AuthOutcome {
     Unauthorized,
     /// Server read-only mode refused the write regardless of credentials.
     ReadOnly,
+    /// An endpoint that requires no credential received an `Authorization`
+    /// header that authenticates no configured credential. The request is
+    /// still served as an anonymous read; the outcome records that the
+    /// presented credential failed instead of reporting `not_required`.
+    Invalid,
 }
 
 impl AuthOutcome {
@@ -44,6 +49,7 @@ impl AuthOutcome {
             Self::AuthenticatedAttested => "authenticated_attested",
             Self::Unauthorized => "unauthorized",
             Self::ReadOnly => "read_only",
+            Self::Invalid => "invalid",
         }
     }
 }
@@ -237,6 +243,56 @@ pub fn with_declared_attribution(log: String, host: Option<&str>, agent: Option<
     record.to_string()
 }
 
+/// Server-verified identity of a bearer presented on an endpoint that does
+/// not require one. Attached to the response so the terminal request log can
+/// attribute the request to the credential rather than to declared headers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthenticatedAttribution {
+    /// Registry principal IRI, or `legacy-shared-bearer` for the shared token.
+    pub principal: String,
+    /// Registry credential id; absent for the shared bearer generations.
+    pub credential_id: Option<String>,
+}
+
+/// Prefer a verified bearer principal over declared attribution headers.
+///
+/// The declared `agent`/`client_host` fields stay as declared, but
+/// `attribution_source` becomes `authenticated_bearer` and `principal` carries
+/// the verified identity. When a declared agent names someone other than the
+/// principal, `declared_agent_mismatch` is `true`.
+#[must_use]
+pub fn with_authenticated_attribution(
+    log: String,
+    attribution: Option<&AuthenticatedAttribution>,
+) -> String {
+    let Some(attribution) = attribution else {
+        return log;
+    };
+    let Ok(mut record) = serde_json::from_str::<Value>(&log) else {
+        return log;
+    };
+    if !record.is_object() {
+        return log;
+    }
+    record["principal"] = json!(attribution.principal);
+    record["credential_id"] = json!(attribution.credential_id);
+    record["attribution_source"] = json!("authenticated_bearer");
+    if let Some(declared) = record.get("agent").and_then(Value::as_str) {
+        record["declared_agent_mismatch"] = json!(!agent_names(declared, &attribution.principal));
+    }
+    record.to_string()
+}
+
+/// Whether a declared agent label names the principal: the whole IRI, or its
+/// final `/`, `:` or `#` segment (`urn:crew:alice` is named by `alice`).
+fn agent_names(declared: &str, principal: &str) -> bool {
+    let tail = principal
+        .rsplit(['/', ':', '#'])
+        .find(|segment| !segment.is_empty())
+        .unwrap_or(principal);
+    declared == principal || declared.eq_ignore_ascii_case(tail)
+}
+
 /// Add the receiver-observed network hop without treating it as writer identity.
 /// Forwarded headers are deliberately not inputs. Internal/stdio dispatch has
 /// no socket peer; a reverse proxy's peer identifies the proxy, not its client.
@@ -325,6 +381,40 @@ mod tests {
             with_declared_attribution("[]".into(), Some("runner-a"), None),
             "[]"
         );
+    }
+
+    #[test]
+    fn authenticated_bearer_is_preferred_and_a_differing_declaration_is_flagged() {
+        let declared = with_declared_attribution("{}".into(), Some("h"), Some("agent-adhoc"));
+        let named = AuthenticatedAttribution {
+            principal: "urn:crew:alice".into(),
+            credential_id: Some("alice-1".into()),
+        };
+        let record: Value =
+            serde_json::from_str(&with_authenticated_attribution(declared, Some(&named))).unwrap();
+        assert_eq!(record["attribution_source"], "authenticated_bearer");
+        assert_eq!(record["principal"], "urn:crew:alice");
+        assert_eq!(record["credential_id"], "alice-1");
+        assert_eq!(record["agent"], "agent-adhoc");
+        assert_eq!(record["declared_agent_mismatch"], true);
+
+        let matching = with_declared_attribution("{}".into(), None, Some("alice"));
+        let record: Value =
+            serde_json::from_str(&with_authenticated_attribution(matching, Some(&named))).unwrap();
+        assert_eq!(record["declared_agent_mismatch"], false);
+
+        let undeclared: Value =
+            serde_json::from_str(&with_authenticated_attribution("{}".into(), Some(&named)))
+                .unwrap();
+        assert_eq!(undeclared["attribution_source"], "authenticated_bearer");
+        assert!(undeclared.get("declared_agent_mismatch").is_none());
+
+        let untouched = with_declared_attribution("{}".into(), None, Some("bob"));
+        assert_eq!(
+            with_authenticated_attribution(untouched.clone(), None),
+            untouched
+        );
+        assert_eq!(AuthOutcome::Invalid.as_str(), "invalid");
     }
 
     #[test]

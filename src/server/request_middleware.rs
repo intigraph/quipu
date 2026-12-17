@@ -297,6 +297,7 @@ async fn log_request_tracked_stores(
         endpoint: endpoint.clone(),
         declared_host,
         declared_agent,
+        authenticated: None,
         command_context,
         started,
         metrics: quipu::metrics::metrics(),
