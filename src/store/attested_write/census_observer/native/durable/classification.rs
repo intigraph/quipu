@@ -26,6 +26,7 @@ pub struct Witness {
     base: Option<RetainedBase>,
     reservation: [u8; 32],
     profile: Profile,
+    graph: String,
     graph_id: i64,
     slots: BTreeMap<(i64, i64), Slot>,
 }
@@ -73,6 +74,9 @@ impl Ledger {
         store: &Store,
         inputs: &[(&Capture, Option<&Witness>)],
     ) -> Result<Outcome> {
+        if !store.conn.is_autocommit() {
+            return Err(refuse("independent source transaction required"));
+        }
         if inputs.len() > MAX_ROWS {
             return Err(refuse("capture limit"));
         }
@@ -116,6 +120,7 @@ impl Witness {
             || self.profile.generation == 0
             || self.profile.digest == [0; 32]
             || self.profile.applicability == [0; 32]
+            || self.graph != capture.graph
             || self.graph_id <= 0
             || principal.principal.is_empty()
             || context.actor.is_empty()
@@ -132,6 +137,19 @@ impl Witness {
         let touched: BTreeSet<_> = proposal.iter().map(|d| (d.entity, d.attribute)).collect();
         if !touched.iter().eq(self.slots.keys()) {
             return Ok(());
+        }
+        // Terms use the native typed encoding within this store and epoch.
+        // Each proposed assertion must occur on the normalized incoming side.
+        for datum in proposal {
+            let slot = &self.slots[&(datum.entity, datum.attribute)];
+            if slot
+                .sides
+                .as_ref()
+                .and_then(|s| s.theirs.get(&hex::encode(datum.value.to_bytes())))
+                != Some(&datum.valid_from)
+            {
+                return Ok(());
+            }
         }
         let mut batch = BTreeMap::new();
         let mut gaps = Vec::new();
@@ -185,6 +203,29 @@ impl Witness {
             ),
             Err(_) => ("planning-refused", Vec::new()),
         };
+        // Equal decisions can conceal different preimages or previous actors.
+        // Include ordered private inputs in replay identity without storing them.
+        let mut digest = Sha256::new();
+        digest.update(b"quipu-shadow-sides/v1\0");
+        if kind == "classified" {
+            for (key, slot) in &self.slots {
+                let sides = slot.sides.as_ref().ok_or_else(|| refuse("missing sides"))?;
+                serde_json::to_writer(
+                    &mut digest,
+                    &(
+                        key,
+                        &sides.base,
+                        &sides.ours,
+                        &sides.theirs,
+                        &sides.theirs_closed,
+                        &slot.previous_actor,
+                        &slot.previous_principal,
+                        slot.previous_time,
+                    ),
+                )
+                .map_err(|_| refuse("side encoding"))?;
+            }
+        }
         let payload = serde_json::to_vec(&(
             "quipu-shadow-plan/v1",
             self.record,
@@ -194,6 +235,7 @@ impl Witness {
             &self.profile,
             kind,
             rows,
+            hex::encode(digest.finalize()),
         ))
         .map_err(|_| refuse("plan encoding"))?;
         if payload.len() > MAX_ROW_BYTES {

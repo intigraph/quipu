@@ -68,6 +68,7 @@ fn fixture() -> (Store, Capture, Witness) {
             4 => (vec![old], vec![other], Some(1)),
             _ => (vec![old], vec![], Some(1)),
         };
+        let term = |s: &str| hex::encode(crate::types::Value::Str(s.into()).to_bytes());
         slots.insert(
             (d.entity, d.attribute),
             Slot {
@@ -77,9 +78,9 @@ fn fixture() -> (Store, Capture, Witness) {
                 ontology_id: if i == 5 { 13 } else { 12 },
                 reservation,
                 sides: Some(SlotInput {
-                    base: base.into_iter().map(String::from).collect(),
-                    ours: ours.into_iter().map(|s| (s.into(), TIME.into())).collect(),
-                    theirs: BTreeMap::from([(VALUE.into(), d.valid_from.clone())]),
+                    base: base.into_iter().map(term).collect(),
+                    ours: ours.into_iter().map(|s| (term(s), TIME.into())).collect(),
+                    theirs: BTreeMap::from([(term(VALUE), d.valid_from.clone())]),
                     theirs_closed: BTreeMap::new(),
                     card: Card::Many(bound),
                 }),
@@ -98,6 +99,7 @@ fn fixture() -> (Store, Capture, Witness) {
         }),
         reservation,
         profile,
+        graph: capture.graph.clone(),
         graph_id: store.lookup(&capture.graph).unwrap().unwrap(),
         slots,
     };
@@ -174,7 +176,8 @@ fn verified_post_commit_six_predicates_redacted_replay_and_collision() {
             .unwrap(),
         Outcome::Committed(0)
     );
-    witness.slots.values_mut().next().unwrap().previous_time -= 1;
+    // The equality flags and plan stay identical for a different prior actor.
+    witness.slots.values_mut().next().unwrap().previous_actor = "another-actor".into();
     assert_eq!(
         sink.consume_with_witnesses(&store, &[(&capture, Some(&witness))])
             .unwrap(),
@@ -206,6 +209,24 @@ fn incomplete_or_mixed_evidence_never_classifies_part_of_a_receipt() {
         assert_eq!(record.kind, "unclassified");
         assert!(!String::from_utf8_lossy(&record.payload).contains("classification"));
     };
+    witness.graph.push('x');
+    incomplete(&witness);
+    witness.graph.pop();
+    let mut first = witness.slots.first_entry().unwrap();
+    let incoming = std::mem::take(&mut first.get_mut().sides.as_mut().unwrap().theirs);
+    incomplete(&witness);
+    witness
+        .slots
+        .values_mut()
+        .next()
+        .unwrap()
+        .sides
+        .as_mut()
+        .unwrap()
+        .theirs = incoming;
+    witness.reservation[0] ^= 1;
+    incomplete(&witness);
+    witness.reservation[0] ^= 1;
     let base = witness.base.take();
     incomplete(&witness);
     witness.base = base;
