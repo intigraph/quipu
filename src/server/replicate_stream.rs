@@ -17,7 +17,7 @@
 //! credential and a live grant for every graph.
 
 use super::replicate_challenge_timing::{self as timing, Stage};
-use crate::replication_access::Access;
+use crate::auth::replication_access::Access;
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::{Mutex, OnceLock};

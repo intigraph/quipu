@@ -11,7 +11,7 @@
 //! Every refusal and every abort is answered before the stream starts, so a
 //! follower never receives part of a cut it should not apply.
 
-use crate::replication_access::Access;
+use crate::auth::replication_access::Access;
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

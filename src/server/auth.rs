@@ -162,6 +162,7 @@ mod attest_gateway_auth;
 #[cfg(test)]
 #[path = "attest_gateway_http_tests.rs"]
 mod attest_gateway_http_tests;
+pub(super) mod replication_access;
 #[path = "scoped_writer_auth.rs"]
 mod scoped_writer_auth;
 use scoped_writer_auth::scoped_writer_policy;
@@ -234,8 +235,7 @@ pub(super) async fn run_authorized(
         if let Some((profile, registry)) = policy.scoped_replication()
             && let Some(principal) = policy.replication_principal(header)
         {
-            return crate::replication_access::run(profile, registry, header, principal, req, next)
-                .await;
+            return replication_access::run(profile, registry, header, principal, req, next).await;
         }
         let principal = policy
             .replication_principal(header)
