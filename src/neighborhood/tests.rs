@@ -252,6 +252,13 @@ fn concurrent_commit_cannot_shift_the_read_snapshot() {
     let plan = prepare(reader.search_config(), &input(), None).unwrap();
     let before = reader.latest_tx_id().unwrap();
     plan.with_snapshot(&reader, |store, snapshot| {
+        writer.load_ontology(
+            "architecture",
+            "<urn:new> <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <urn:affects> .",
+            "2026-01-02T00:00:00Z",
+        )?;
+        assert_eq!(snapshot.versions[0].source().version, at);
+        assert_eq!(plan.request.versions(store)?[0].source().version, at);
         crate::ingest_rdf(
             &mut writer,
             b"<urn:x> <urn:p> <urn:y> .".as_slice(),
@@ -269,4 +276,154 @@ fn concurrent_commit_cannot_shift_the_read_snapshot() {
     })
     .unwrap();
     assert!(reader.latest_tx_id().unwrap() > before);
+    plan.with_snapshot(&reader, |_, snapshot| {
+        use crate::owl::schema_closure::{Direction::Out, State::Predicate};
+        let (_, proof) = snapshot.closure.proof(Predicate("urn:new", Out)).unwrap();
+        assert_eq!(proof[0].source.version, "2026-01-02T00:00:00Z");
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[cfg(feature = "owl")]
+mod registry {
+    use super::*;
+    use crate::owl::schema_closure::{Direction::*, State::*};
+    use crate::vector::KnowledgeVectorStore as _;
+    use sha2::{Digest, Sha256};
+
+    const START: &str = "2026-01-01T00:00:00Z";
+    const CHANGE: &str = "2026-01-03T00:00:00Z";
+    const OLD: &str = r#"@prefix r: <http://www.w3.org/2000/01/rdf-schema#> .
+        <urn:child> r:subClassOf <urn:parent> .
+        <urn:part> r:subPropertyOf <urn:affects> .
+        <urn:affects> r:subPropertyOf <urn:part> ."#;
+    const OTHER: &str = "<urn:part> <http://www.w3.org/2002/07/owl#inverseOf> <urn:reverse> .";
+
+    fn ready() -> Store {
+        let mut store = Store::open_in_memory().unwrap();
+        store.search_config_mut().neighborhood = true;
+        store.search_config_mut().anchored = true;
+        store.initialize_lexical_index().unwrap();
+        store.backfill_lexical_batch(10).unwrap();
+        let id = store.intern("urn:a").unwrap();
+        store.embed_entity(id, "engine", &[1., 0.], START).unwrap();
+        store.load_ontology("architecture", OLD, START).unwrap();
+        store.load_ontology("other", OTHER, START).unwrap();
+        store
+    }
+
+    #[test]
+    fn historical_proofs_replay_only_selected_assertions() {
+        let mut store = ready();
+        store
+            .load_ontology("architecture", "<urn:a> <urn:p> <urn:b> .", CHANGE)
+            .unwrap();
+        let mut i = input();
+        i["valid_at"] = json!("2026-01-02T23:59:59Z");
+        i["neighborhood"]["direction"] = json!("out");
+        i["ontology"] = json!({"names":["other","architecture"],"types":["urn:parent"],
+            "include_inverse_properties":true});
+        prepare(store.search_config(), &i, None)
+            .unwrap()
+            .with_snapshot(&store, |_, s| {
+                let (root, path) = s.closure.proof(Predicate("urn:reverse", In)).unwrap();
+                assert_eq!(root, Predicate("urn:affects", Out));
+                assert_eq!(path.len(), 2);
+                for (step, (name, raw)) in
+                    path.iter().zip([("architecture", OLD), ("other", OTHER)])
+                {
+                    assert_eq!(step.source.name, name);
+                    assert_eq!(step.source.version, START);
+                    assert_eq!(
+                        step.source.turtle_digest,
+                        format!("{:x}", Sha256::digest(raw))
+                    );
+                }
+                assert_eq!(
+                    (path[1].subject, path[1].object),
+                    ("urn:part", "urn:reverse")
+                );
+                assert!(s.closure.proof(Predicate("urn:reverse", Out)).is_none());
+                assert_eq!(
+                    s.closure.proof(Class("urn:child")).unwrap().0,
+                    Class("urn:parent")
+                );
+                Ok(())
+            })
+            .unwrap();
+        i["valid_at"] = json!(CHANGE);
+        prepare(store.search_config(), &i, None)
+            .unwrap()
+            .with_snapshot(&store, |_, s| {
+                assert_eq!(s.versions[0].source().version, CHANGE);
+                assert!(s.closure.proof(Class("urn:child")).is_none());
+                assert!(s.closure.proof(Predicate("urn:reverse", In)).is_none());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn selected_sources_parse_independently_even_with_rules_disabled() {
+        let store = ready();
+        // Simulate a corrupt row whose prefix would resolve in a concatenated document.
+        store.conn.execute("UPDATE ontologies SET turtle='<urn:x> r:subPropertyOf <urn:affects> .' WHERE name='other'", []).unwrap();
+        let mut i = input();
+        i["ontology"] = json!({"names":["architecture"],"types":["urn:parent"],
+            "include_subclasses":false,"include_subproperties":false});
+        prepare(store.search_config(), &i, None)
+            .unwrap()
+            .with_snapshot(&store, |_, s| {
+                assert!(s.closure.proof(Class("urn:child")).is_none());
+                assert!(s.closure.proof(Class("urn:parent")).unwrap().1.is_empty());
+                for d in [In, Out] {
+                    assert!(s.closure.proof(Predicate("urn:affects", d)).is_some());
+                    assert!(s.closure.proof(Predicate("urn:part", d)).is_none());
+                }
+                Ok(())
+            })
+            .unwrap();
+        for (name, reason) in [
+            ("missing", "version unavailable"),
+            ("other", "invalid ontology Turtle"),
+        ] {
+            i["ontology"]["names"] = json!(["architecture", name]);
+            let err = prepare(store.search_config(), &i, None)
+                .unwrap()
+                .execute(&store)
+                .unwrap_err();
+            assert!(err.to_string().contains(reason), "{err}");
+            assert!(store.conn.is_autocommit());
+        }
+    }
+
+    #[test]
+    fn both_directions_share_the_class_budget() {
+        use std::fmt::Write;
+        let store = ready();
+        let mut turtle = String::from("@prefix r: <http://www.w3.org/2000/01/rdf-schema#> .\n");
+        for n in 0..2047 {
+            writeln!(turtle, "<urn:p{n}> r:subPropertyOf <urn:affects> .").unwrap();
+        }
+        store
+            .conn
+            .execute(
+                "UPDATE ontologies SET turtle=? WHERE name='architecture'",
+                [&turtle],
+            )
+            .unwrap();
+        let mut i = input();
+        for (types, reason) in [
+            (json!([]), "scoped ranking unavailable"),
+            (json!(["urn:type"]), "schema state limit"),
+        ] {
+            i["ontology"]["types"] = types;
+            let err = prepare(store.search_config(), &i, None)
+                .unwrap()
+                .execute(&store)
+                .unwrap_err();
+            assert!(err.to_string().contains(reason), "{err}");
+        }
+    }
 }

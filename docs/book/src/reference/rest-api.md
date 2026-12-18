@@ -1594,6 +1594,10 @@ native MCP. The `[quipu.search]` setting `neighborhood` defaults to false.
 Planning requires owner access under scoped authorization, explicit
 `graph: "urn:quipu:graph:root"`, `mode: "hybrid"`, the OWL build feature,
 anchored and hybrid search, a complete keyword index and local SQLite vectors.
+Planning resolves only the requested registry names on the same read snapshot,
+using the version valid at `valid_at` when supplied. Each source is parsed and
+hashed separately with SHA-256. Missing or malformed versions and expansions
+above 4096 distinct class and directed predicate states fail the request.
 The scoped ranker is unavailable in this release. Strict requests return an
 error without falling back or building indexes. Omit both keys for legacy search.
 

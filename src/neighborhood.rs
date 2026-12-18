@@ -3,6 +3,8 @@ use crate::{EmbeddingProvider, Error, Result, SearchConfig, Store};
 use serde::Deserialize;
 use serde_json::Value;
 
+#[cfg(feature = "owl")]
+mod schema;
 #[cfg(test)]
 mod tests;
 
@@ -35,7 +37,7 @@ struct Walk {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(not(test), allow(dead_code))] // Expansion switches are consumed by the scoped walker.
+#[cfg_attr(not(feature = "owl"), allow(dead_code))]
 struct Vocabulary {
     names: Vec<String>,
     #[serde(default)]
@@ -261,32 +263,20 @@ impl Plan {
             if !compatible {
                 return Err(invalid("no compatible embedding data"));
             }
-            let mut versions = if let Some(at) = valid_at {
-                store.list_ontologies_as_of(&crate::store::AsOf {
-                    tx: None,
-                    valid_at: Some(at.into()),
-                })?
-            } else {
-                store.list_ontologies()?
-            };
-            versions.retain(|(name, _, _)| self.request.ontology.names.contains(name));
-            for name in &self.request.ontology.names {
-                if !versions.iter().any(|(n, _, _)| n == name) {
-                    return Err(invalid("ontology version unavailable"));
-                }
-            }
             #[cfg(feature = "owl")]
-            for (_, turtle, _) in &versions {
-                crate::time::check_request_deadline()?;
-                crate::owl::Ontology::from_turtle(turtle)?;
-            }
+            let versions = self.request.versions(store)?;
+            #[cfg(feature = "owl")]
+            let closure = self.request.expand(&versions)?;
             crate::time::check_request_deadline()?;
             run(
                 store,
                 &Snapshot {
                     snapshot_tx,
                     valid_at,
-                    versions,
+                    #[cfg(feature = "owl")]
+                    versions: &versions,
+                    #[cfg(feature = "owl")]
+                    closure,
                     plan: self,
                 },
             )
@@ -299,6 +289,9 @@ impl Plan {
 struct Snapshot<'a> {
     snapshot_tx: i64,
     valid_at: Option<&'a str>,
-    versions: Vec<(String, String, String)>,
+    #[cfg(feature = "owl")]
+    versions: &'a [crate::owl::schema_closure::Version],
+    #[cfg(feature = "owl")]
+    closure: crate::owl::schema_closure::Closure<'a>,
     plan: &'a Plan,
 }
