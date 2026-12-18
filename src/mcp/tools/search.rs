@@ -454,11 +454,16 @@ fn hybrid_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     let pushdown = sparql_filter.and_then(extract_type_filter);
 
     let _budget = super::search_scoped::request_budget(store);
+    use crate::resolution::observation::{Event, record};
+    if sparql_filter.is_some() {
+        record(Event::Sparql);
+    }
     let candidate_iris = sparql_filter
         .map(|sparql| super::search_scoped::candidates(store, sparql, valid_at))
         .transpose()?;
 
     // Step 2: SQLite scores scoped candidates before top-K; other backends retain pushdown.
+    record(Event::Vector);
     let all_matches = super::search_scoped::matches(
         store,
         &embedding,
@@ -468,6 +473,7 @@ fn hybrid_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
         candidate_iris.as_deref(),
     )?;
 
+    record(Event::Candidates);
     // Step 3: Post-filter by SPARQL candidates when present.
     // With LanceDB pushdown the filter is redundant but harmless (belt + suspenders).
     let filtered: Vec<_> = if let Some(ref candidates) = candidate_iris {
@@ -501,6 +507,9 @@ fn hybrid_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
         })
         .collect();
 
+    record(Event::VectorCount);
+    let embedded = store.vector_store().vector_count().unwrap_or(0);
+    record(Event::Serialize);
     Ok(serde_json::json!({
         "results": results,
         "count": results.len(),
@@ -511,7 +520,7 @@ fn hybrid_search(store: &Store, input: &JsonValue) -> Result<JsonValue> {
         // embed) — not that nothing matched.
         "embeddings": {
             "configured": store.embedding_provider().is_some(),
-            "embedded_entities": store.vector_store().vector_count().unwrap_or(0),
+            "embedded_entities": embedded,
         },
     }))
 }

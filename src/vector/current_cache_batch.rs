@@ -9,12 +9,14 @@
 //! **Exactness.** Each `(query, row)` score uses the same f64 operations in the
 //! same order as the `SQLite` batch scan, and rows are visited in the same scan
 //! order, so the bounded top-`k` keeps the same entities, scores and tie order.
-use super::super::{TopK, VectorMatch, squared_norm};
+//! A block is skipped for a query only when the bounded f32 pre-check in
+//! [`super::super::pruned`] proves none of its rows can enter that query's
+//! top-`k`, so skipping changes no reported score, entity or tie.
+use super::super::VectorMatch;
+use super::super::pruned::Query;
 use super::{BLOCK, Snapshot};
 use crate::{Error, Result, Store};
 
-/// One query's f64 components and the square root of its squared norm.
-type Prepared = (Vec<f64>, f64);
 /// Each query's ranked `(entity_id, score)`, or `None` to scan `SQLite`.
 type Tops = Option<Vec<Vec<(i64, f64)>>>;
 
@@ -25,7 +27,6 @@ impl Snapshot {
         if !self.usable {
             return Ok(None);
         }
-        let mut tops: Vec<TopK> = queries.iter().map(|_| TopK::new(limit)).collect();
         if let Some(first) = self.rows.iter().zip(&self.live).find(|(_, l)| **l)
             && let Some(query) = queries.iter().find(|q| q.len() != self.dims)
         {
@@ -38,18 +39,19 @@ impl Snapshot {
                 self.dims
             )));
         }
-        let prepared: Vec<Prepared> = queries
+        let mut ranked: Vec<(Query<'_>, Vec<f64>)> = queries
             .iter()
             .map(|q| {
                 (
+                    Query::new(q, limit),
                     q.iter().map(|x| f64::from(*x)).collect(),
-                    squared_norm(q).sqrt(),
                 )
             })
             .collect();
         let dims = self.dims.max(1);
         let mut seq = 0usize;
         let mut wide = vec![0.0f64; dims * BLOCK];
+        let mut wanted = vec![false; ranked.len()];
         for (block_index, block) in self.data.chunks(dims * BLOCK).enumerate() {
             if block_index.is_multiple_of(256) {
                 crate::time::check_request_deadline()?;
@@ -64,25 +66,43 @@ impl Snapshot {
                     seq += 1;
                 }
             }
-            if seqs.iter().all(Option::is_none) {
+            // A query takes the block's exact pass only when some live row
+            // in it may still reach that query's top-k (see `pruned`).
+            for ((query, _), want) in ranked.iter().zip(wanted.iter_mut()) {
+                *want = seqs.iter().enumerate().take(count).any(|(offset, slot)| {
+                    slot.is_some()
+                        && query.may_rank(
+                            &block[offset * dims..(offset + 1) * dims],
+                            self.norms[base + offset],
+                        )
+                });
+            }
+            if !wanted.contains(&true) {
                 continue;
             }
             widen(block, dims, &mut wide);
-            for ((query64, query_norm), top) in prepared.iter().zip(tops.iter_mut()) {
+            for ((query, query64), _) in ranked.iter_mut().zip(&wanted).filter(|(_, w)| **w) {
                 let dots = block_dots(query64, &wide);
                 for (offset, slot) in seqs.iter().enumerate().take(count) {
                     let Some(seq) = *slot else { continue };
-                    let denominator = query_norm * self.norms[base + offset];
+                    let denominator = query.norm() * self.norms[base + offset];
                     let score = if denominator == 0.0 {
                         0.0
                     } else {
                         dots[offset] / denominator
                     };
-                    top.offer(score, seq, self.rows[base + offset].entity_id);
+                    query
+                        .top
+                        .offer(score, seq, self.rows[base + offset].entity_id);
                 }
             }
         }
-        Ok(Some(tops.into_iter().map(TopK::into_sorted).collect()))
+        Ok(Some(
+            ranked
+                .into_iter()
+                .map(|(query, _)| query.top.into_sorted())
+                .collect(),
+        ))
     }
 }
 

@@ -543,6 +543,9 @@ impl Default for VectorConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct QuipuConfig {
+    /// HTTP request label reservations from [quipu.metrics].
+    #[serde(rename = "metrics")]
+    pub request_metrics: crate::metrics::MetricsConfig,
     /// Registered stable identity namespaces, public by default.
     pub namespaces: Vec<crate::entity_namespaces::Namespace>,
     /// Operator-approved destination store IDs and audiences.
@@ -684,6 +687,7 @@ pub struct ProjectionColumnConfig {
 impl Default for QuipuConfig {
     fn default() -> Self {
         Self {
+            request_metrics: Default::default(),
             namespaces: Vec::new(),
             namespace_destinations: Vec::new(),
             store_path: PathBuf::from(".bobbin/quipu/quipu.db"),

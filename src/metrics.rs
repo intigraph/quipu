@@ -63,8 +63,9 @@ pub fn init_start_time() {
 }
 
 mod caller_retention;
+pub use caller_retention::MetricsConfig;
 mod labels;
-pub use labels::{normalize_client, normalize_task};
+pub use labels::{client_bucket, normalize_client, normalize_task};
 
 /// Maximum distinct `client` label values before everything else folds into
 /// `other`. The label's SOURCE is a request header, i.e. attacker/caller
@@ -116,29 +117,18 @@ fn request_key<V>(
     task: &str,
     endpoint: &str,
 ) -> ClientTaskEndpoint {
-    let known_clients: BTreeSet<&str> = map
-        .keys()
-        .map(|(known_client, _, _)| known_client.as_str())
-        .filter(|known_client| *known_client != "other")
-        .collect();
     let known_tasks: BTreeSet<&str> = map
         .keys()
         .map(|(_, known_task, _)| known_task.as_str())
         .filter(|known_task| *known_task != "other")
         .collect();
-    let bounded_client = if known_clients.contains(client) || known_clients.len() < MAX_CLIENTS - 1
-    {
-        client
-    } else {
-        "other"
-    };
     let bounded_task = if known_tasks.contains(task) || known_tasks.len() < MAX_TASKS - 1 {
         task
     } else {
         "other"
     };
     (
-        bounded_client.to_string(),
+        client.to_string(),
         bounded_task.to_string(),
         endpoint.to_string(),
     )
