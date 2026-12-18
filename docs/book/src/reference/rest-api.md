@@ -3797,6 +3797,40 @@ Query via `GET /events?types=write.refused`, or count by gate with the CLI:
 provide bounded classifications and structured attribution. See [write refusal
 accounting](write-refusals.md) for counters, `/stats` and reset semantics.
 
+### Expiry events (`entity.lapsed`)
+
+Quipu can tell a consumer when something goes stale, without the consumer
+polling. Declare an entity's deadline with one ROOT fact:
+
+```turtle
+@prefix quipu: <https://quipu.dev/ontology/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<https://github.com/example/repo/pull/42>
+    quipu:expiresAt "2026-12-19T22:00:00Z"^^xsd:dateTime .
+```
+
+Record progress by replacing that fact with a later instant, for example the
+last activity plus 48 hours. A writable primary checks once a minute. When the
+instant in a current `quipu:expiresAt` fact has passed, it appends one
+`entity.lapsed` event: `subject` is the entity, and the payload is
+`{predicate, expires_at, fact_tx}`. A deadline replaced before it passes never
+fires. A replacement deadline that later passes fires again, because it is a
+new fact.
+
+Each fact fires at most once. The `lapse_marks` table records which facts
+fired, in the same savepoint as the event, so restarts, repeated checks and
+event retention do not repeat an alert. Each check appends at most 500 events,
+and the next check continues with the rest. The value must be an RFC 3339
+instant with an offset, either a plain string or an `xsd:dateTime`. A value
+that does not parse never fires; the server logs the count of such values when
+it changes. Only ROOT facts are checked. A check skips facts that already
+fired, so its cost does not grow with old deadlines nobody replaced. Configured
+read-only primaries and replicas never check.
+
+Subscribe with `GET /events?types=entity.lapsed` or a push subscription on
+`entity.lapsed`. The event says the deadline passed. The reactor decides what
+to do about it: alert an owner, or recruit someone to finish or close the work.
+
 ### Admitted debt events (`shacl.debt_admitted`)
 
 A write can reuse an existing node by name and type when that node was stored
