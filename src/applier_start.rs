@@ -134,8 +134,8 @@ impl Applier {
         {
             return Ok(None);
         }
-        let local = crate::replicate_shapes::Snapshot::read(store)?;
-        Ok((local.revision == *revision).then_some(local.revision))
+        let local = crate::replicate_shapes::revision(store)?;
+        Ok((local == *revision).then_some(local))
     }
 
     /// Read verified coverage and its optional commit time on the caller's snapshot.

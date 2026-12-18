@@ -286,6 +286,8 @@ pub struct Store {
     /// Stable prefix bindings memoized against the append-only `shapes`
     /// history; see [`crate::compact::PrefixMap::from_store`].
     pub(crate) prefix_cache: std::cell::RefCell<Option<crate::compact::PrefixCache>>,
+    /// Replication shape revision memo; see `crate::replicate_shapes::revision`.
+    pub(crate) shapes_revision: std::cell::RefCell<Option<((i64, i64, i64, u64), String)>>,
     /// OWL write-time constraint policy (aegis-bmqup).
     pub(crate) owl_config: OwlConfig,
     /// Ontology built from the stored ontologies, cached because the write gate

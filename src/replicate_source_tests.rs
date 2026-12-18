@@ -958,3 +958,57 @@ fn relay_shapes_oversize_refusal_occupies_the_coverage_slot() {
         assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
     }
 }
+
+/// Unscoped followers are unchanged across versions. A follower that never
+/// binds a relay subscription accepts coverage from a source that predates
+/// shape replication (no `shapes_v1`) and from a current source, including
+/// one whose coverage carries shapes, and its heartbeat stays coverage.
+#[test]
+fn unscoped_followers_interoperate_with_old_and_new_sources_without_shapes() {
+    let mut src = source();
+    src.load_shapes("rules", "<urn:a> <urn:p> <urn:b> .", T)
+        .unwrap();
+    let key = identity();
+    for behaviour in ["old", "new", "new-with-shapes"] {
+        let req = request(&src, 0);
+        let (mut session, open) = Session::open(&src, &req, "plain".into(), key.clone()).unwrap();
+        if behaviour == "new-with-shapes" {
+            session.include_shapes();
+        }
+        let (mut dst, mut applier) = follower(&key, session.scope());
+        feed(&mut dst, &mut applier, &[open], 1);
+        let (mut frames, _) = session.poll(&src, 1, None).unwrap();
+        frames.extend(session.poll(&src, 100, None).unwrap().0);
+        frames.push(session.heartbeat());
+        for frame in &mut frames {
+            let mut data: Json = serde_json::from_str(&frame.data).unwrap();
+            if behaviour == "old" {
+                // A pre-shapes source never wrote this key.
+                data.as_object_mut().unwrap().remove("shapes_v1");
+                frame.data = data.to_string();
+            } else if behaviour == "new" {
+                assert!(data.get("shapes_v1").is_none(), "{}", frame.data);
+            }
+        }
+        let heartbeat = frames.last().unwrap();
+        assert_eq!(heartbeat.event, event::COVERAGE, "{behaviour}");
+        let outcomes = feed(&mut dst, &mut applier, &frames, 2);
+        assert!(
+            outcomes.iter().all(|o| !matches!(
+                o,
+                Outcome::Resume { .. }
+                    | Outcome::Refused { .. }
+                    | Outcome::Rebootstrap { .. }
+                    | Outcome::Stopped { .. }
+            )),
+            "{behaviour}: {outcomes:?}"
+        );
+        assert!(matches!(
+            outcomes.last(),
+            Some(Outcome::CoverageAdvanced { .. })
+        ));
+        assert_eq!(applier.coverage(), Some(src.latest_tx_id().unwrap()));
+        assert_eq!(in_graph(&dst, BOARD), in_graph(&src, BOARD));
+        assert!(dst.list_shapes().unwrap().is_empty(), "{behaviour}");
+    }
+}

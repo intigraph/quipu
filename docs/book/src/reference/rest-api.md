@@ -464,11 +464,18 @@ unknown or expired bound, incomplete bootstrap or a stopped applier returns
 503 with a reason. Rebuild a relay whose stored subscription is missing or
 differs from the configured source, key or graphs before restarting it.
 
-Relays request `X-Quipu-Shapes: v1` on the stream. For graph-scoped
+Relays request `X-Quipu-Shapes: v1` on the stream and have no opt-out: a
+relay that cannot verify shapes never answers as current. For graph-scoped
 credentials the source refuses this request unless
 the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. Enable this
 only if **every** admitted follower may read the entire store's shape history,
 including closed versions. Graph grants still apply to all fact data.
+
+Upgrade the source first, then its relays. A relay upgraded before its source
+stays not ready until the source is upgraded and opted in. Unscoped
+replication is unchanged: a `[quipu.server.replica]` hot standby fed by
+`quipu follow` needs neither the header nor the opt-in. See
+[Breaking changes and corrections](breaking-changes.md).
 
 The first complete coverage after connecting and every change carry a
 `shapes_v1` frame inside signed coverage. It includes all six columns in load

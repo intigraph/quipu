@@ -33,6 +33,7 @@ use crate::store::changes::Capture;
 
 #[path = "replicate_heartbeat.rs"]
 mod heartbeat;
+use crate::replicate_shapes as shapes;
 
 /// What a follower asks the stream for.
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -314,16 +315,20 @@ impl Session {
         if self.shapes && !full {
             return Ok((frames, false));
         }
-        if self.shapes && crate::replicate_shapes::oversized(store)? {
-            self.ended = true;
-            frames.push(self.control("tx_too_large", "shape history exceeds one frame"));
-            return Ok((frames, false));
-        }
-        let changed = self
+        let held = self.shapes_revision.as_deref();
+        let changed = match self
             .shapes
-            .then(|| crate::replicate_shapes::Snapshot::read(store))
+            .then(|| shapes::changed(store, held))
             .transpose()?
-            .filter(|s| self.shapes_revision.as_ref() != Some(&s.revision));
+        {
+            Some(shapes::Change::Oversized) => {
+                self.ended = true;
+                frames.push(self.control("tx_too_large", "shape history exceeds one frame"));
+                return Ok((frames, false));
+            }
+            Some(shapes::Change::New(snapshot)) => Some(snapshot),
+            Some(shapes::Change::Same) | None => None,
+        };
         if changed.is_some() || answer.is_some() || self.coverage.is_none_or(|c| watermark > c) {
             let time = crate::applier::map::coverage_time(store, watermark, self.relay)?;
             let frame = self.coverage_frame(watermark, answer, time.as_deref(), changed);
@@ -522,7 +527,7 @@ impl Session {
         watermark: i64,
         nonce: Option<[u8; 16]>,
         time: Option<&str>,
-        changed: Option<crate::replicate_shapes::Snapshot>,
+        changed: Option<shapes::Snapshot>,
     ) -> Frame {
         let seq = self.seq + 1;
         let nonce_hex = nonce.map_or_else(Default::default, hex::encode);
@@ -551,7 +556,7 @@ impl Session {
             self.shapes_revision = Some(snapshot.revision.clone());
         }
         if let Some(revision) = &self.shapes_revision {
-            crate::replicate_shapes::attach(&mut data, &self.identity, revision, changed);
+            shapes::attach(&mut data, &self.identity, revision, changed);
         }
         let data = data.to_string();
         // Escaping and the signed envelope can still exceed the raw budget.
