@@ -129,7 +129,14 @@ fn relay_scope_refuses_request_fields_outside_its_allowlist() {
     let base = json!({"query":"SELECT * WHERE { ?s ?p ?o }","graph":"urn:board",
         "verbose":true,"row_labels":false,"limit":5});
     assert!(check_relay_scope(&store, &base, &graphs).is_ok());
-    for field in ["include_kinds", "tx", "entailment", "valid_at", "fork", "federated"] {
+    for field in [
+        "include_kinds",
+        "tx",
+        "entailment",
+        "valid_at",
+        "fork",
+        "federated",
+    ] {
         let mut input = base.clone();
         input[field] = json!(null);
         assert!(

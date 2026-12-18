@@ -7,11 +7,11 @@ use axum::{http::StatusCode, response::IntoResponse};
 #[path = "optional_bearer_guard_tests.rs"]
 mod optional_bearer_guard_tests;
 #[cfg(test)]
-#[path = "replication_guard_tests.rs"]
-mod replication_guard_tests;
-#[cfg(test)]
 #[path = "relay_guard_tests.rs"]
 mod relay_guard_tests;
+#[cfg(test)]
+#[path = "replication_guard_tests.rs"]
+mod replication_guard_tests;
 
 pub(crate) struct Config {
     pub auth_policy: quipu::http_auth::BearerPolicy,
