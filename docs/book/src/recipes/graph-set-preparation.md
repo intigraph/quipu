@@ -302,6 +302,32 @@ exact native literal identity, valid-from and source annotations. Dictionary
 and transaction IDs do not cross files. Keep the journal directory protected;
 this protocol provides crash durability, not protection against whole-host rollback.
 
+## Restart with an enrolled legacy writer
+
+On Unix with `ownership-witness-s3`, set `catalog_file` to the published
+generation and add this key to the enabled `[quipu.graph_sets]` table,
+before its `prefixes` subtable.
+
+```toml
+legacy_witness_config = "/srv/quipu/legacy.toml"
+```
+
+Use the protected legacy witness TOML from cutover (a standalone pilot table
+or a file containing `[quipu.ingest_pilot]`). Its `inventory` must point to
+the legacy enrollment inventory. Its profile, HTTPS endpoint, prefix, CA and
+owner-only credentials describe the legacy lineage independently of the
+routed owners. The server uses this file only for admission. It does not
+enable a separate ingest pilot.
+
+The primary database must match the catalog legacy participant under
+`root` as `<file_id>.db`, with the installed policy, store ID, epoch and
+complete member fence. This mode requires a primary without attachments
+or graph stores. Every restart checks the marker, inventory, protected
+journal and live witness before serving writes. Missing configuration
+leaves the ordinary open in place, which refuses enrolled files. Keep the
+service stopped on refusal and restore the matching evidence. Fences and
+old receipts cannot authorize startup.
+
 ## Set-aware retirement library preflight
 
 With `ownership-witness-s3`, `retire_pilot_set_owner` accepts a `PilotRetire`

@@ -693,6 +693,12 @@ pub struct ProjectionConfig {
     /// Further predicates projected as columns.
     #[serde(default)]
     pub columns: Vec<ProjectionColumnConfig>,
+    /// Maintain a change watermark per (projection, graph), so a `rows`
+    /// listing carries a `validity` token: two pages with the same token read
+    /// identical projection rows even when their `tx` differs. Off by default;
+    /// on, every write to a projected predicate also bumps one counter row.
+    #[serde(default)]
+    pub validity: bool,
 }
 
 /// A projected column. `time = true` also stores the value as UTC epoch
@@ -919,6 +925,13 @@ pub struct ServerConfig {
     /// when on, every connection carries a profile hook, so measure its
     /// overhead before enabling it in production.
     pub log_query_phases: bool,
+
+    /// Resident-memory threshold, in bytes, at which the server logs one
+    /// `request_inflight_snapshot` record per in-flight request (request id,
+    /// client, task, endpoint, elapsed time, allocation so far), at most once
+    /// every 10 s, so a memory excursion names its requests even if the
+    /// process is then killed. Default 6 GiB; 0 disables the watcher.
+    pub inflight_snapshot_rss_bytes: u64,
     /// Serve the decision-deck routes (`/deck/present`, `/deck/attest`,
     /// `/deck/receipt`, aegis-blh.2). Off by default. Independent of, and in
     /// addition to, the store's operator-only deck switch: both must be on.
@@ -974,6 +987,7 @@ impl Default for ServerConfig {
             log_query_admission: false,
             query_singleflight: false,
             log_query_phases: false,
+            inflight_snapshot_rss_bytes: 6 << 30,
             deck_http: false,
             attest_http: false,
             query_capture: None,

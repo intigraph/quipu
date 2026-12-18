@@ -5,6 +5,17 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+#[path = "request_alloc.rs"]
+pub(crate) mod request_alloc;
+
+/// Apply the server's observation settings and start the in-flight memory
+/// watcher, which names running requests when RSS crosses its threshold.
+pub(super) fn configure(handle: &mut super::StoreHandle, server: &quipu::config::ServerConfig) {
+    handle.log_query_admission = server.log_query_admission;
+    handle.log_query_phases = server.log_query_phases;
+    request_alloc::start_watcher(server.inflight_snapshot_rss_bytes);
+}
+
 /// Server-issued request numbers restart with the process; log both identities.
 pub(super) fn with_process_id(log: String) -> String {
     let Ok(mut record) = serde_json::from_str::<Value>(&log) else {
@@ -34,11 +45,19 @@ pub(super) struct Observation {
 }
 
 impl Observation {
-    pub(super) fn new(input: &Value, request_id: Option<u64>, log_admission: bool) -> Self {
+    pub(super) fn new(
+        input: &Value,
+        request_id: Option<u64>,
+        log_admission: bool,
+        headers: &axum::http::HeaderMap,
+    ) -> Self {
         Self::with_sink(
             input,
             request_id,
             log_admission,
+            quipu::request_usage::client_header_present(
+                headers.get("x-quipu-client").and_then(|v| v.to_str().ok()),
+            ),
             Box::new(|record| eprintln!("{record}")),
         )
     }
@@ -47,6 +66,7 @@ impl Observation {
         input: &Value,
         request_id: Option<u64>,
         log_admission: bool,
+        client_header_present: bool,
         emit: Box<dyn FnMut(Value) + Send>,
     ) -> Self {
         let serialized = input.to_string();
@@ -58,6 +78,11 @@ impl Observation {
                 "request_id": request_id,
                 "query_sha256": query.map(|q| digest(q.as_bytes())),
                 "query_bytes": query.map(str::len),
+                "query_bytes_class": query
+                    .map(|q| quipu::request_usage::bytes_class(q.len() as u64)),
+                // Whether X-Quipu-Client was sent; `client` falls back to the
+                // User-Agent or `unattributed` and cannot tell.
+                "client_header_present": client_header_present,
                 // Includes graph/temporal/protocol options; same query alone
                 // is not proof of the same logical read.
                 "input_sha256": digest(serialized.as_bytes()),
@@ -183,7 +208,12 @@ impl Drop for Observation {
         if self.held_ms.is_none() {
             self.held_ms = self.acquired.map(|t| t.elapsed().as_secs_f64() * 1_000.0);
         }
-        let record = self.record("query_observation_end");
+        let mut record = self.record("query_observation_end");
+        // Heap allocated on this worker thread while the request ran: total
+        // and high-water. Null when the work never reached a worker span.
+        let usage = request_alloc::thread_usage();
+        record["alloc_bytes_total"] = json!(usage.map(|u| u.alloc_bytes_total));
+        record["peak_alloc_bytes"] = json!(usage.map(|u| u.peak_alloc_bytes));
         (self.emit)(record);
     }
 }
@@ -292,6 +322,7 @@ mod tests {
         let observation = Observation::with_sink(
             input,
             id,
+            false,
             false,
             Box::new(move |record| sink.lock().unwrap().push(record)),
         );
@@ -529,6 +560,10 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "query_usage/alloc_tests.rs"]
+mod alloc_tests;
 
 #[cfg(test)]
 #[path = "query_usage/admission_tests.rs"]

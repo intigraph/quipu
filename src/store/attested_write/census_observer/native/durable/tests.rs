@@ -4,7 +4,7 @@ use crate::store::attested_write::tests::{proposal, ready, sign};
 use crate::verdict_schemes::webauthn_tests::Authenticator;
 use std::sync::Arc;
 
-fn private_dir() -> tempfile::TempDir {
+pub(super) fn private_dir() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     #[cfg(unix)]
     {
@@ -47,7 +47,7 @@ fn batch(n: usize) -> (Store, Vec<Capture>) {
     (store, captures)
 }
 
-fn binding(store: &Store) -> Binding {
+pub(super) fn binding(store: &Store) -> Binding {
     Binding {
         store_id: store.store_id().unwrap(),
         log_epoch: store.log_epoch().unwrap(),
@@ -403,6 +403,7 @@ fn process_death_fixture() {
             },
             payload: b"fixture canonical record".to_vec(),
             kind: "ambiguous-missing-capture",
+            context: None,
         }],
     })
     .unwrap();

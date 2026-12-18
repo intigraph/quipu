@@ -109,11 +109,6 @@
       "reason": "Owner-local policy carrier, not a served-graph profile. Protected owner-store semantic validation remains enforced; tenant imports never establish effective read authority."
     },
     {
-      "file": "desire-path.ttl",
-      "action": "exclude",
-      "reason": "Opt-in Desire Path feedback profile; source shipment must not activate constraints. Activation needs its own schema review."
-    },
-    {
       "file": "access-grants.ttl",
       "action": "exclude",
       "reason": "Staged JIT access-grant records (aegis-bqc); activation needs the Goldblum classification and schema review."

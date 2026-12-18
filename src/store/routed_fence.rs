@@ -62,6 +62,8 @@ const CLASSES: &[(&str, &str, FenceClass)] = &[
         "graph_iri",
         FenceClass::Reference,
     ),
+    // Validity counters track fenced facts and projection rebuilds.
+    ("projection_versions", "g", FenceClass::Derived),
     ("substring_facts", "g", FenceClass::Derived),
     ("search_graph_members", "g", FenceClass::Derived),
     ("lexical_fts", "graph_id", FenceClass::Derived),

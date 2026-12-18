@@ -161,6 +161,8 @@ mod writer_scope;
 #[allow(dead_code)]
 mod slot_reads;
 mod value_reads;
+// Library read only: no server route, MCP tool or stored query exposes it.
+pub mod receipt_evidence;
 // Source-stage prepared-cut bridge; no production caller or admission authority.
 #[allow(dead_code)]
 pub(crate) mod slot_read_batch;
@@ -246,6 +248,8 @@ pub struct Store {
     /// these from `[quipu.search]` at startup so callers can't request
     /// unbounded result sets (hq-gkd).
     pub(crate) search_config: SearchConfig,
+    pub(crate) rank_batch:
+        std::cell::RefCell<Option<std::sync::Arc<crate::lexical::shared::Batch>>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) attest_gateway_max_lifetime_secs: u64,
     #[cfg(not(target_arch = "wasm32"))]

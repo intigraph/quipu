@@ -2312,11 +2312,34 @@ endpoint. Body `action`:
   `next_after` back as `after`; the next page starts strictly after that row.
   Each page is its own snapshot: when a page's `tx` differs from the first
   page's, the store changed in between, and the client restarts rather than
-  splicing. A malformed explicit field (a `graph` that is not an IRI, a
+  splicing. The exception is a projection declared with `validity = true`
+  (off by default). Its pages also carry `validity`, an opaque token for the
+  selected graphs, and pages with equal tokens read identical rows, so they
+  splice even when their `tx` differs. A malformed explicit field (a `graph` that is not an IRI, a
   non-array `key_in`, a `since` or `until` without `column` and `at`, a
   non-integer number in `key_in` or `where`, a `limit` outside 1 to 1000, an
   `after` that is not a `next_after`) is refused; it never falls back to the
   default for an omitted field.
+  With the flag enabled, `aggregate` also returns `validity` from the same
+  snapshot as its counts and `tx`, including for empty results. Compare tokens
+  only for the same store, projection and ordered graph list. Equal tokens
+  let a client combine aggregates and pages across transactions. If any token
+  is missing or differs, repeat the full read. The proof excludes optional
+  certificate counts, which also depend on facts outside the projection.
+- `"validity"`: the cheap check before reusing held pages. Takes `name` and
+  `graph` or `graphs`. Response: `validity` (the token a `rows` page from
+  this projection would carry now, or `null` when the declaration does not
+  set `validity = true` or the counter table, epoch or a populated graph’s
+  counter is missing) and `tx`, from one read snapshot. An unchanged token
+  means no write has touched a projected predicate in those graphs, and no
+  rebuild has run. The token covers whole graphs, whatever filters a page
+  used, so a change it reports may not have touched a held row. An equal
+  token is never issued for different rows. Each matching fact
+  write adds one counter upsert per enabled projection in the same transaction.
+  A set-based freeze adds just one upsert per enabled projection for the
+  deleted graph, independent of the number of facts.
+  Nothing is retained between requests. Design:
+  `docs/design/projection-page-validity.md`.
 - `"summary"`: a maintained project summary, for a board client that needs
   counts by several dimensions at once (status, type, priority, assignee)
   plus named counts such as "ready". Takes `name`, `graph`, `where` (base
@@ -2962,10 +2985,50 @@ also add `query_shape` and `result_size`. Logs contain normalized attribution
 and bounded metadata, never the Authorization header or response body. Slow or
 failed query text retains its existing separate diagnostic line.
 
+Declared `x-quipu-agent` and `x-quipu-host` headers appear as `agent` and
+`client_host` with `attribution_source: "declared_headers"`. They are
+declarations, not identity. On an endpoint that requires no credential (for
+example `/ask`, `/query`, `/search` and `/context` under the default read
+policy), a request may still send `Authorization: Bearer …`. The server
+verifies the bearer and records the result. It does not change whether the
+request is served:
+
+| Presented credential | `auth_outcome` | Attribution |
+|---|---|---|
+| none | `not_required` | declared headers, if any |
+| current shared bearer | `authenticated_current` | `principal: "legacy-shared-bearer"` |
+| previous bearer inside its grace window | `authenticated_previous` | `principal: "legacy-shared-bearer"` |
+| named crew credential | `authenticated_named` | registry `principal` and `credential_id` |
+| any other `Authorization` value | `invalid` | declared headers, if any |
+
+When a bearer authenticates, `request_complete` sets
+`attribution_source: "authenticated_bearer"` and adds `principal` and
+`credential_id`. The declared `agent` stays as sent. `declared_agent_mismatch`
+is `true` when that agent names neither the principal IRI nor its last `/`, `:`
+or `#` segment. `request_start` precedes authentication and keeps declared
+attribution only.
+
+An invalid bearer on such an endpoint is **served** anonymously and logged as
+`invalid`, not silently as `not_required`. A refusal would add no protection
+because the same request without the header is allowed. It would also break
+clients that carry a stale optional credential. A deployment that needs reads
+refused without a valid credential sets `read_auth = "bearer"`. Every
+non-exempt read then returns 401 `unauthorized` for a missing or wrong bearer.
+
 For every route, join size fields by `server_process_id` and `request_id` within
 the same server run. On `request_start`, `content_length` is the declared
 Content-Length in bytes. A missing, repeated, invalid, or overflowing value
 gives `null`. This field does not measure bytes actually read.
+`content_length_class` buckets the same value as `<1K`, `1-8K`, `8-64K`, or
+`>64K` (KiB, lower bound inclusive), and is `null` when `content_length` is.
+Query observation records carry the exact `query_bytes` and the same buckets as
+`query_bytes_class`.
+
+`request_start` and query observation records also carry
+`client_header_present`: `true` only when the caller sent a non-blank
+`X-Quipu-Client` header. The `client` label cannot show this, because a missing
+header falls back to the User-Agent or to `unattributed`. Count records with
+`client_header_present: false` to find untagged callers.
 
 On `request_complete`, `response_bytes` is the exact application body length
 available when the response is created. An empty body gives zero. Cancellation
@@ -2975,6 +3038,33 @@ data frames yielded and `body_outcome` as `complete`, `error`, or `dropped`.
 Treat the latter two counts as partial. An open stream has no final count yet.
 These sizes exclude headers, trailers, and framing and do not prove delivery.
 The server does not buffer or log payloads to compute them.
+
+### Request memory attribution
+
+Each request's store work runs on its own worker thread, and the server reads
+that thread's allocator counters (jemalloc `thread.allocated` and
+`thread.peak`) when the work starts and ends. `request_complete` adds
+`request_alloc_bytes`, the bytes the request's worker work allocated (freed or
+not), and `request_peak_alloc_bytes`, the highest live allocation above the
+work's starting point. Query observation end records carry the same two
+figures for the query worker as `alloc_bytes_total` and `peak_alloc_bytes`.
+A field is `null` when no worker work ran, such as a request refused before
+dispatch, or when the build has no allocator counters. A cancelled request's
+`request_alloc_bytes` counts only what its worker had allocated when the HTTP
+future was dropped. Allocation on other threads, such as parallel search
+helpers or response serialization on the async runtime, is not attributed.
+
+When process resident memory reaches `server.inflight_snapshot_rss_bytes`
+(default 6 GiB; `0` disables), the server writes one
+`request_inflight_snapshot` record per in-flight request, at most once every
+10 seconds. Each record names `request_id`, `client`, `task`, `endpoint` and
+`elapsed_ms`, and reports `alloc_bytes_so_far`, `live_net_alloc_bytes` (bytes
+allocated and not yet freed by running worker work), `live_workers`, and
+`http_open` (false once the HTTP future is gone while its worker still runs).
+`rss_bytes`, `threshold_bytes` and `inflight_requests` describe the trigger.
+With nothing in flight, one record with a null `request_id` is written. The
+watcher samples resident memory once per second on its own thread, so it
+still records while the async runtime is saturated.
 
 Requests may declare a finite command source with `X-Quipu-Source` and an
 underlying SDK operation with `X-Quipu-Operation`. Start and terminal logs retain
