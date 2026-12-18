@@ -197,7 +197,7 @@ fn replication_policy(
             {
                 let policy = auth_policy.with_replication_only(registry)?;
                 Ok(match profile {
-                    Some(scope) => policy.with_scoped_replication(scope.clone()),
+                    Some(scope) => replication_access::bind(policy, scope),
                     None => policy,
                 })
             }
@@ -232,10 +232,10 @@ pub(super) async fn run_authorized(
         return scoped_writer_auth::run_scoped(req, next, principal).await;
     }
     if authorization.generation == Some(quipu::http_auth::AuthGeneration::Named) {
-        if let Some((profile, registry)) = policy.scoped_replication()
+        if policy.scoped_replication().is_some()
             && let Some(principal) = policy.replication_principal(header)
         {
-            return replication_access::run(profile, registry, header, principal, req, next).await;
+            return replication_access::run(policy, header, principal, req, next).await;
         }
         let principal = policy
             .replication_principal(header)

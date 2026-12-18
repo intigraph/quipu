@@ -186,7 +186,7 @@ fn a_heartbeat_keeps_coverage_but_never_bounds_freshness() {
     let (frames, _) = session.poll(&src, 100, None).unwrap();
     feed(&mut replica, &mut applier, &frames, 1);
     let w = applier.coverage();
-    let beat = session.heartbeat().unwrap();
+    let beat = session.heartbeat();
     assert!(matches!(
         applier
             .apply_frame(&mut replica, beat.event, &beat.data, 60_000)
@@ -818,7 +818,16 @@ fn relay_shapes_heartbeat_waits_for_complete_bootstrap_and_tail() {
         assert!(!partial.is_empty());
         assert!(partial.iter().all(|f| f.event != event::COVERAGE));
         feed(&mut dst, &mut applier, &partial, now);
-        assert!(session.heartbeat().is_none(), "premature {phase} heartbeat");
+        assert!(
+            session.heartbeat_checked().is_none(),
+            "premature {phase} heartbeat"
+        );
+        let keepalive = session.heartbeat();
+        assert_eq!(keepalive.event, "quipu.heartbeat");
+        assert!(matches!(
+            feed(&mut dst, &mut applier, &[keepalive], now)[0],
+            Outcome::Ignored
+        ));
 
         let (complete, _) = session.poll(&src, 100, None).unwrap();
         let coverage = complete.last().unwrap();
@@ -897,7 +906,7 @@ fn relay_shapes_bootstrap_and_tail_require_authenticated_history() {
         if fault == "none" {
             assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), Some(revision));
             assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
-            let heartbeat = session.heartbeat().unwrap();
+            let heartbeat = session.heartbeat_checked().unwrap();
             assert!(matches!(
                 feed(&mut dst, &mut applier, &[heartbeat], 5)[0],
                 Outcome::CoverageAdvanced { .. }

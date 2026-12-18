@@ -466,7 +466,7 @@ differs from the configured source, key or graphs before restarting it.
 
 Relays request `X-Quipu-Shapes: v1` on the stream. For graph-scoped
 credentials the source refuses this request unless
-`[quipu.server.scoped_replication]` sets `allow_shapes = true`. Enable this
+the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. Enable this
 only if **every** admitted follower may read the entire store's shape history,
 including closed versions. Graph grants still apply to all fact data.
 

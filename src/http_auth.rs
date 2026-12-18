@@ -376,8 +376,7 @@ pub struct BearerPolicy {
     previous: Option<ExpiringBearer>,
     named: crate::crew_credentials::CredentialRegistry,
     replication_only: crate::crew_credentials::CredentialRegistry,
-    scoped_replication:
-        Option<std::sync::Arc<crate::read_authorization::profile::ScopedReplicationConfig>>,
+    scoped_replication: Option<std::sync::Arc<scoped_replication::Scope>>,
     scoped_writers: crate::crew_credentials::CredentialRegistry,
     attest_gateways: crate::crew_credentials::CredentialRegistry,
 }

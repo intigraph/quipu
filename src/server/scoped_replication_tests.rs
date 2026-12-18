@@ -53,7 +53,6 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
         auth_token: Some("writer".into()),
         scoped_replication: Some(
             quipu::read_authorization::profile::ScopedReplicationConfig {
-                allow_shapes: false,
                 credentials_file: registry.display().to_string(),
                 policy: quipu::read_authorization::profile::ScopedReadConfig {
                     policy_path: policy.display().to_string(),
@@ -65,23 +64,27 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
     };
     let (store, _) = source(true);
     let id = store.read().store_id().unwrap();
-    let app = crate::auth_guard::layer(
-        crate::publication::acquisition_routes()
-            .route(
-                "/update",
-                axum::routing::post(|| async { "mutation reached" }),
-            )
-            .with_state(store.clone()),
-        crate::auth_guard::Config {
-            auth_policy: crate::auth::bearer_policy(&config),
-            session_keys: Default::default(),
-            attest_store: store.clone(),
-            replica_config: None,
-            read_only: false,
-            is_relay: false,
-            scoped_enabled: false,
-        },
-    );
+    let policy = crate::auth::bearer_policy(&config);
+    let make_app = |auth_policy| {
+        crate::auth_guard::layer(
+            crate::publication::acquisition_routes()
+                .route(
+                    "/update",
+                    axum::routing::post(|| async { "mutation reached" }),
+                )
+                .with_state(store.clone()),
+            crate::auth_guard::Config {
+                auth_policy,
+                session_keys: Default::default(),
+                attest_store: store.clone(),
+                replica_config: None,
+                read_only: false,
+                is_relay: false,
+                scoped_enabled: false,
+            },
+        )
+    };
+    let app = make_app(policy.clone());
     let bootstrap = "/share/asof";
     let tail = "/replicate/stream";
     let challenge = "/replicate/challenge";
@@ -110,16 +113,29 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
         }
     }
     // A fact grant alone does not disclose global history.
-    let shapes = Request::post(tail)
-        .header("Authorization", "Bearer first")
-        .header("Content-Type", "application/json")
-        .header("X-Quipu-Shapes", "v1")
-        .body(Body::from(open.to_string()))
-        .unwrap();
+    let shapes = || {
+        Request::post(tail)
+            .header("Authorization", "Bearer first")
+            .header("Content-Type", "application/json")
+            .header("X-Quipu-Shapes", "v1")
+            .body(Body::from(open.to_string()))
+            .unwrap()
+    };
     assert_eq!(
-        app.clone().oneshot(shapes).await.unwrap().status(),
+        app.clone().oneshot(shapes()).await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
+    let enabled = policy.with_scoped_shapes();
+    assert_eq!(
+        make_app(enabled.clone())
+            .oneshot(shapes())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let rebound = enabled.with_scoped_replication(config.scoped_replication.clone().unwrap());
+    assert!(!rebound.allows_scoped_shapes());
     let response = post(&app, bootstrap, "first", &cut).await;
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)

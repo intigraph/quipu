@@ -13,7 +13,19 @@ use quipu::{
 };
 use std::{collections::BTreeSet, sync::Arc};
 
+use quipu::http_auth::BearerPolicy;
+
+pub(super) fn bind(policy: BearerPolicy, profile: &ScopedReplicationConfig) -> BearerPolicy {
+    let policy = policy.with_scoped_replication(profile.clone());
+    if std::env::var("QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES").as_deref() == Ok("true") {
+        policy.with_scoped_shapes()
+    } else {
+        policy
+    }
+}
+
 struct Caller {
+    shapes: bool,
     profile: ScopedReplicationConfig,
     registry: CredentialRegistry,
     principal: CrewPrincipal,
@@ -25,17 +37,20 @@ tokio::task_local! {
 }
 
 pub(super) async fn run(
-    profile: &ScopedReplicationConfig,
-    registry: &CredentialRegistry,
+    policy: &BearerPolicy,
     header: Option<&str>,
     principal: CrewPrincipal,
     req: Request,
     next: Next,
 ) -> Response {
+    let Some((profile, registry)) = policy.scoped_replication() else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
     let Ok(identity) = ReadIdentity::authenticate_named(registry, header) else {
         return StatusCode::FORBIDDEN.into_response();
     };
     let caller = Arc::new(Caller {
+        shapes: policy.allows_scoped_shapes(),
         profile: profile.clone(),
         registry: registry.clone(),
         principal: principal.clone(),
@@ -106,6 +121,7 @@ impl Access {
             (Some(binding), Ok(caller))
                 if caller.principal == binding.caller.principal
                     && caller.registry == binding.caller.registry
+                    && caller.shapes == binding.caller.shapes
                     && caller.profile == binding.caller.profile =>
             {
                 self.allowed().await
@@ -115,9 +131,7 @@ impl Access {
     }
 
     pub(crate) fn allows_shapes(&self) -> bool {
-        self.0
-            .as_ref()
-            .is_none_or(|b| b.caller.profile.allow_shapes)
+        self.0.as_ref().is_none_or(|b| b.caller.shapes)
     }
 
     pub(crate) fn check(&self) -> bool {
