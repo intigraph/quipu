@@ -9,7 +9,7 @@
 //! - **Snapshot.** Each poll reads its page and the head in ONE read
 //!   transaction. Coverage `W` is that head when the page held every
 //!   transaction after the cursor, and the page's last transaction when it was
-//!   cut short: every in-scope transaction up to `W` is then in this session.
+//!   cut short. Sessions carrying shapes defer coverage until the full page.
 //! - **Challenge.** A nonce is answered only by a poll that read after the
 //!   challenge arrived and reached the head, so its `W` was observed after
 //!   receipt. A short page leaves the nonce for the next poll.
@@ -413,11 +413,17 @@ impl Session {
     }
 
     /// A signed heartbeat: the last coverage again, so an idle follower keeps
-    /// proving completeness. Never a freshness proof.
+    /// proving completeness. Never a freshness proof. With shapes, wait until
+    /// a complete snapshot covers every transaction already sent.
     #[must_use]
-    pub fn heartbeat(&mut self) -> Frame {
+    pub fn heartbeat(&mut self) -> Option<Frame> {
+        if self.shapes
+            && (self.shapes_revision.is_none() || self.coverage.is_none_or(|w| w < self.cursor))
+        {
+            return None;
+        }
         let watermark = self.coverage.unwrap_or(self.cursor);
-        self.coverage_frame(watermark, None, None, None)
+        Some(self.coverage_frame(watermark, None, None, None))
     }
 
     fn next_seq(&mut self) -> u64 {

@@ -336,7 +336,9 @@ async fn produce(
                 // The follower went away: free its slot and session now.
                 () = frames.closed() => return,
                 () = tokio::time::sleep(HEARTBEAT) => {
-                    if frames.send(sse(session.heartbeat())).await.is_err() {
+                    if let Some(heartbeat) = session.heartbeat()
+                        && frames.send(sse(heartbeat)).await.is_err()
+                    {
                         return;
                     }
                     break;

@@ -186,7 +186,7 @@ fn a_heartbeat_keeps_coverage_but_never_bounds_freshness() {
     let (frames, _) = session.poll(&src, 100, None).unwrap();
     feed(&mut replica, &mut applier, &frames, 1);
     let w = applier.coverage();
-    let beat = session.heartbeat();
+    let beat = session.heartbeat().unwrap();
     assert!(matches!(
         applier
             .apply_frame(&mut replica, beat.event, &beat.data, 60_000)
@@ -790,6 +790,52 @@ fn relay_rejects_a_modified_commit_time_on_a_valid_coverage_frame() {
 }
 
 #[test]
+fn relay_shapes_heartbeat_waits_for_complete_bootstrap_and_tail() {
+    let mut src = source();
+    let key = identity();
+    let req = request(&src, 0);
+    let (mut session, open) = Session::open(&src, &req, "paged".into(), key.clone()).unwrap();
+    session.include_shapes();
+    let (mut dst, mut applier) = follower(&key, session.scope());
+    applier
+        .bind_relay(
+            &dst,
+            &req.expected_store_id,
+            &key.public_key_hex(),
+            session.scope(),
+        )
+        .unwrap();
+    feed(&mut dst, &mut applier, &[open], 1);
+    for (phase, now) in [("bootstrap", 2), ("tail", 4)] {
+        if phase == "tail" {
+            write(&mut src, BOARD, "urn:tail:1", "one");
+            write(&mut src, BOARD, "urn:tail:2", "two");
+        }
+        let shape = format!("<urn:a> <urn:p> <urn:{phase}> .");
+        let time = format!("2026-10-24T00:00:0{now}Z");
+        src.load_shapes("rules", &shape, &time).unwrap();
+        let (partial, _) = session.poll(&src, 1, None).unwrap();
+        assert!(!partial.is_empty());
+        assert!(partial.iter().all(|f| f.event != event::COVERAGE));
+        feed(&mut dst, &mut applier, &partial, now);
+        assert!(session.heartbeat().is_none(), "premature {phase} heartbeat");
+
+        let (complete, _) = session.poll(&src, 100, None).unwrap();
+        let coverage = complete.last().unwrap();
+        assert_eq!(coverage.event, event::COVERAGE);
+        let data: Json = serde_json::from_str(&coverage.data).unwrap();
+        assert!(data["shapes_v1"]["rows"].is_array());
+        let outcomes = feed(&mut dst, &mut applier, &complete, now + 1);
+        assert!(matches!(
+            outcomes.last(),
+            Some(Outcome::CoverageAdvanced { .. })
+        ));
+        assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
+        assert_eq!(in_graph(&dst, BOARD), in_graph(&src, BOARD));
+    }
+}
+
+#[test]
 fn relay_shapes_bootstrap_and_tail_require_authenticated_history() {
     let mut src = source();
     let first = "<urn:a> <urn:p> <urn:b> .";
@@ -851,7 +897,7 @@ fn relay_shapes_bootstrap_and_tail_require_authenticated_history() {
         if fault == "none" {
             assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), Some(revision));
             assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
-            let heartbeat = session.heartbeat();
+            let heartbeat = session.heartbeat().unwrap();
             assert!(matches!(
                 feed(&mut dst, &mut applier, &[heartbeat], 5)[0],
                 Outcome::CoverageAdvanced { .. }

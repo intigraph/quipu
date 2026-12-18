@@ -477,7 +477,9 @@ coverage signature. Unchanged coverage can reference the same revision.
 Shape-only changes can advance the revision without advancing the fact
 cursor. The relay installs history and coverage atomically. A history too
 large for one stream frame stops replication. Reconnects require a fresh
-full frame. Partial pages cannot establish a current revision.
+full frame. During partial bootstrap or tail catch-up, the source sends no
+heartbeat until a complete page establishes a shapes revision covering all
+transactions sent so far.
 
 Read the verified `X-Quipu-Shapes-Revision` response header or
 `shapes_revision` on successful readiness. To pin a query send
