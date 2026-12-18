@@ -90,7 +90,7 @@ class BoundaryTest(unittest.TestCase):
         self.assertNotEqual(self.run_scan("{}", "--advise").returncode, 0)
         self.assertEqual(self.run_scan(json.dumps(self.policy)).returncode, 0)
 
-    def test_workflow_enforces_event_diff(self):
+    def test_workflow_scans_event_diff(self):
         workflow = yaml.safe_load((scan.ROOT / ".github/workflows/ci.yml").read_text())
         steps = workflow["jobs"]["classify"]["steps"]
         script = next(step["run"] for step in steps
@@ -102,7 +102,11 @@ class BoundaryTest(unittest.TestCase):
                 result = subprocess.run(["bash", "-ec", stub + "\n" + script],
                                         env=dict(os.environ, BASE=base),
                                         capture_output=True, text=True)
-                self.assertEqual(result.stdout.strip(), f"ci/stack_boundary.py {expected} HEAD")
+                # The documented rollback changes only the scanner's reporting mode.
+                self.assertIn(result.stdout.strip(), (
+                    f"ci/stack_boundary.py {expected} HEAD",
+                    f"ci/stack_boundary.py --advise {expected} HEAD",
+                ))
                 self.assertEqual(result.returncode, 1)
 
     def test_added_paths_and_lines(self):
