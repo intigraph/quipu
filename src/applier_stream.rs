@@ -273,7 +273,7 @@ impl Applier {
             }
             event::TX_PART => Ok(self.chunk_part(data)),
             event::TX_COMMIT => {
-                if self.bootstrap_trust.is_some()
+                if (self.bootstrap_trust.is_some() || self.stream.pinned_store.is_some())
                     && !self.transaction_signed(
                         &frame,
                         frame["digest"].as_str().unwrap_or_default(),
@@ -414,7 +414,7 @@ impl Applier {
                 "tx frame records do not all belong to its source tx",
             ));
         }
-        if self.bootstrap_trust.is_some()
+        if (self.bootstrap_trust.is_some() || self.stream.pinned_store.is_some())
             && !self.transaction_signed(
                 frame,
                 &crate::replicate_wire::records_digest(&records),

@@ -539,3 +539,26 @@ async fn relay_readiness_needs_a_current_challenge() {
     assert_eq!(body(stale).await["reason"], "max_staleness_exceeded");
     assert_eq!(read(&tree, SELECT, None).await.status(), StatusCode::OK);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_refuses_an_ended_epoch_and_unknown_age_is_never_ready() {
+    let tree = Tree::new();
+    tree.relay_covered().await;
+    let ready = || crate::replica::ready(State(tree.relay.clone()));
+    let response = ready().await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body(response).await["reason"], "staleness_unknown");
+    tree.master.lock().mint_log_epoch("test epoch").unwrap();
+    tree.master.commit_wake.send_replace(());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while body(ready().await).await["reason"] != "rebuild" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        read(&tree, SELECT, None).await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}

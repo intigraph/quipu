@@ -74,3 +74,48 @@ fn a_relay_starts_only_on_an_empty_signing_store_with_a_pinned_key() {
         .unwrap();
     assert!(super::open(&local, &relay_config(&key)).is_err());
 }
+
+#[test]
+fn relay_requires_bootstrap_and_the_original_subscription() {
+    let mut store = quipu::Store::open_in_memory().unwrap();
+    signing(&mut store);
+    let mut config = relay_config(&"ab".repeat(32));
+    let relay = super::open(&store, &config).unwrap();
+    let response = relay.ready(&store);
+    assert_eq!(
+        response.status(),
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    );
+    for name in [
+        "x-quipu-replica-source-tx",
+        "x-quipu-replica-source-time",
+        "x-quipu-relay-staleness-ms",
+    ] {
+        assert_eq!(response.headers()[name], "unknown");
+    }
+    config.graphs.push("urn:new".into());
+    assert!(super::open(&store, &config).is_err());
+}
+
+#[test]
+fn scoped_datasets_admit_bounded_graph_variables_and_explicit_graph_fields() {
+    use quipu::sparql::check_relay_scope;
+    use serde_json::json;
+    let store = quipu::Store::open_in_memory().unwrap();
+    let graphs = ["urn:board".to_owned()];
+    let mut input = json!({"query":"SELECT * WHERE { ?s ?p ?o }","graph":"urn:board"});
+    assert!(check_relay_scope(&store, &input, &graphs).is_ok());
+    input["graph"] = json!("urn:other");
+    assert!(check_relay_scope(&store, &input, &graphs).is_err());
+    for (clause, accepted) in [
+        ("FROM NAMED <urn:board>", true),
+        ("FROM NAMED <urn:board> FROM NAMED <urn:other>", false),
+        ("", false),
+    ] {
+        let query = format!("SELECT * {clause} WHERE {{ GRAPH ?g {{ ?s ?p ?o }} }}");
+        assert_eq!(
+            check_relay_scope(&store, &json!({"query":query}), &graphs).is_ok(),
+            accepted
+        );
+    }
+}

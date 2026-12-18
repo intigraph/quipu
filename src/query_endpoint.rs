@@ -40,7 +40,7 @@ pub(crate) async fn query_get(
     if uri.to_string().len() > MAX_QUERY_URI_BYTES {
         return Ok((StatusCode::URI_TOO_LONG, "query URI exceeds 8192 bytes").into_response());
     }
-    let query = protocol_dataset_query(&params.query, &uri)?;
+    let query = routes::protocol_dataset_query(&params.query, &uri)?;
     query_core(
         store,
         headers,
@@ -135,53 +135,9 @@ async fn query_post_at(
         .unwrap_or(false)
     {
         let query = input.get("query").and_then(JsonValue::as_str).unwrap_or("");
-        input["query"] = json!(protocol_dataset_query(query, &uri)?);
+        input["query"] = json!(routes::protocol_dataset_query(query, &uri)?);
     }
     query_core(store, headers, input, true).await
-}
-
-fn protocol_dataset_query(query: &str, uri: &axum::http::Uri) -> Result<String, AppError> {
-    let pairs = uri
-        .query()
-        .map(|query| url::form_urlencoded::parse(query.as_bytes()))
-        .into_iter()
-        .flatten();
-    let mut clauses = String::new();
-    for (name, value) in pairs {
-        match name.as_ref() {
-            "default-graph-uri" => clauses.push_str(&format!(" FROM <{value}>")),
-            "named-graph-uri" => clauses.push_str(&format!(" FROM NAMED <{value}>")),
-            _ => {}
-        }
-    }
-    if clauses.is_empty() {
-        return Ok(query.to_string());
-    }
-    let upper = query.to_ascii_uppercase();
-    let position = if upper.trim_start().starts_with("CONSTRUCT") {
-        upper.find("WHERE").ok_or_else(|| {
-            AppError::from(quipu::Error::InvalidValue(
-                "SPARQL CONSTRUCT dataset requires WHERE".into(),
-            ))
-        })?
-    } else if upper.trim_start().starts_with("DESCRIBE") {
-        upper.find("WHERE").unwrap_or(query.len())
-    } else {
-        upper
-            .find("WHERE")
-            .or_else(|| query.find('{'))
-            .ok_or_else(|| {
-                AppError::from(quipu::Error::InvalidValue(
-                    "SPARQL protocol dataset requires a query graph pattern".into(),
-                ))
-            })?
-    };
-    Ok(format!(
-        "{}{} {}",
-        &query[..position],
-        clauses,
-        &query[position..]
-    ))
 }
 
 /// Direct legacy JSON entry point retained for unit callers.

@@ -436,36 +436,6 @@ impl Applier {
         (since > from).then_some(Outcome::Resume { from })
     }
 
-    /// `None` when the frame's source is this replica's (or the first one).
-    fn check_source(&self, source: &Source) -> Option<Outcome> {
-        if self
-            .stream
-            .pinned_store
-            .as_ref()
-            .is_some_and(|s| *s != source.store_id)
-        {
-            return Some(Outcome::Rebootstrap {
-                reason: "unexpected relay source".into(),
-            });
-        }
-        // Applied progress anchors the replica; before any applied
-        // transaction, verified coverage does.
-        let anchor = self
-            .progress
-            .as_ref()
-            .map(|p| &p.source)
-            .or(self.stream.covered());
-        match anchor {
-            Some(held) if held != source => Some(Outcome::Rebootstrap {
-                reason: format!(
-                    "source changed from {}/{} to {}/{}",
-                    held.store_id, held.log_epoch, source.store_id, source.log_epoch
-                ),
-            }),
-            _ => None,
-        }
-    }
-
     /// Apply whole source transactions in commit order, each in one local
     /// savepoint with its progress record.
     fn apply_records(
@@ -521,19 +491,6 @@ fn refused(reason: &str) -> Outcome {
     Outcome::Refused {
         reason: reason.to_string(),
     }
-}
-
-pub(crate) fn coverage_time(store: &Store, watermark: i64, relay: bool) -> Result<Option<String>> {
-    use rusqlite::OptionalExtension as _;
-    let sql = if relay {
-        "SELECT timestamp FROM replica_coverage_time WHERE watermark = ?1"
-    } else {
-        "SELECT timestamp FROM transactions WHERE id = ?1"
-    };
-    Ok(store
-        .conn
-        .query_row(sql, [watermark], |row| row.get(0))
-        .optional()?)
 }
 
 fn source_of(frame: &Json) -> Option<Source> {

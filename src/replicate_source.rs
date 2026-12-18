@@ -299,7 +299,7 @@ impl Session {
             self.upstream_proof = None;
         }
         if answer.is_some() || self.coverage.is_none_or(|c| watermark > c) {
-            let time = crate::applier::coverage_time(store, watermark, self.relay)?;
+            let time = crate::applier::map::coverage_time(store, watermark, self.relay)?;
             frames.push(self.coverage_frame(watermark, answer, time.as_deref()));
         }
         drop(read);

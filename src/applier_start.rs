@@ -2,7 +2,7 @@
 //! cursor, so it starts with no facts of its own (or from a verified
 //! bootstrap, which refuses a store holding facts on its own).
 
-use super::Applier;
+use super::{Applier, Outcome, Source};
 use crate::error::Result;
 use crate::store::Store;
 
@@ -54,6 +54,36 @@ impl Applier {
 }
 
 impl Applier {
+    /// `None` when the frame's source is this replica's (or the first one).
+    pub(super) fn check_source(&self, source: &Source) -> Option<Outcome> {
+        if self
+            .stream
+            .pinned_store
+            .as_ref()
+            .is_some_and(|s| *s != source.store_id)
+        {
+            return Some(Outcome::Rebootstrap {
+                reason: "unexpected relay source".into(),
+            });
+        }
+        // Applied progress anchors the replica; before any applied
+        // transaction, verified coverage does.
+        let anchor = self
+            .progress
+            .as_ref()
+            .map(|p| &p.source)
+            .or(self.stream.covered());
+        match anchor {
+            Some(held) if held != source => Some(Outcome::Rebootstrap {
+                reason: format!(
+                    "source changed from {}/{} to {}/{}",
+                    held.store_id, held.log_epoch, source.store_id, source.log_epoch
+                ),
+            }),
+            _ => None,
+        }
+    }
+
     /// Bind a relay's persisted cursor to the exact subscription on first use.
     ///
     /// # Errors
@@ -118,6 +148,9 @@ impl Applier {
         if Some(cursor) != self.coverage() {
             return Err(rebuild());
         }
-        Ok(Some((cursor, super::coverage_time(store, cursor, true)?)))
+        Ok(Some((
+            cursor,
+            super::map::coverage_time(store, cursor, true)?,
+        )))
     }
 }
