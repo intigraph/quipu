@@ -9,6 +9,8 @@ mod attest_gateway;
 pub use attest_gateway::AttestGatewayOperation;
 #[cfg(test)]
 mod attest_gateway_tests;
+mod optional_bearer;
+pub use optional_bearer::{OptionalBearer, classify_optional_bearer};
 mod read_auth;
 pub use read_auth::ReadAuth;
 mod render_auth;

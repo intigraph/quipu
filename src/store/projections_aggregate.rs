@@ -295,7 +295,8 @@ impl Store {
     /// `{total, groups:[{value, n, plain}], truncated, tx}` where `tx` is the
     /// store's latest transaction when the answer was read (the watermark a
     /// cache can invalidate on). With `graphs`, each group also carries its
-    /// `graph`.
+    /// `graph`. When enabled, `validity` covers the same projection rows
+    /// as a listing over the selected graphs, independent of filters.
     pub fn aggregate_projection(
         &self,
         def: &ProjectionConfig,
@@ -305,16 +306,23 @@ impl Store {
         // groups, multi-valued count, tx), so a write landing between them
         // cannot pair a total from one state with groups or a tx from another.
         // A caller already inside a transaction is already on one snapshot.
-        if !self.conn.is_autocommit() {
-            return self.aggregate_projection_in_snapshot(def, q);
+        let read = if self.conn.is_autocommit() {
+            Some(self.conn.unchecked_transaction()?)
+        } else {
+            None
+        };
+        let mut answer = self.aggregate_projection_in_snapshot(def, q)?;
+        if let Some(token) = self.validity_token(def, q.graph, q.graphs)? {
+            answer["validity"] = json!(token);
         }
-        let read = self.conn.unchecked_transaction()?;
-        let answer = self.aggregate_projection_in_snapshot(def, q)?;
-        read.commit()?;
+        if let Some(read) = read {
+            read.commit()?;
+        }
         Ok(answer)
     }
 
-    fn aggregate_projection_in_snapshot(
+    // Summary runs several aggregates in its own snapshot and has no token.
+    pub(super) fn aggregate_projection_in_snapshot(
         &self,
         def: &ProjectionConfig,
         q: &ProjectionAggregate<'_>,

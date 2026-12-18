@@ -13,7 +13,7 @@ fn config(dir: &Path, name: &str, tls: &TlsBridge) -> IngestPilotConfig {
     for p in [&credentials, &ca] {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
-    toml::from_str(&format!(
+    let text = format!(
         r#"
 enabled = true
 graph = "urn:set:a"
@@ -37,12 +37,15 @@ memory_mib = 64
         credentials.display(),
         ca.display(),
         dir.join("published.json").display()
-    ))
-    .unwrap()
+    );
+    let path = dir.join(format!("{name}.toml"));
+    std::fs::write(&path, &text).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    toml::from_str(&text).unwrap()
 }
 
 #[test]
-fn public_entry_point_authenticates_both_files_and_keeps_dry_run_read_only() {
+fn authenticated_cutover_keeps_dry_run_read_only_and_requires_fresh_routed_restart() {
     let Lab {
         dir,
         legacy,
@@ -131,10 +134,76 @@ fn public_entry_point_authenticates_both_files_and_keeps_dry_run_read_only() {
         [&lp, &op, &jp, &cp].map(|p| std::fs::read(p).unwrap())
     );
     // An unproven inventory cannot be replaced with ordinary writable startup.
+    let inventory = std::fs::read(&oi).unwrap();
     std::fs::write(&oi, b"invalid inventory").unwrap();
     assert!(cutover_pilot_set(&lf, &of, &request).is_err());
     assert_eq!(
         bytes,
         [&lp, &op, &jp, &cp].map(|p| std::fs::read(p).unwrap())
     );
+    std::fs::write(&oi, inventory).unwrap();
+    restart_enrolled_legacy(&lp, &lc, &oc);
+}
+
+fn restart_enrolled_legacy(lp: &Path, legacy: &IngestPilotConfig, owner: &IngestPilotConfig) {
+    let path = lp.to_str().unwrap();
+    let mut config = crate::QuipuConfig {
+        graph_sets: Some(crate::config::GraphSetsConfig {
+            enabled: true,
+            catalog_file: owner.catalog_file.clone(),
+            root: owner.root.clone(),
+            installed_policy: owner.installed_policy.clone(),
+            memory_mib: 1024,
+            inventory: owner.inventory.clone(),
+            legacy_witness_config: None,
+            profile: owner.profile.clone(),
+            endpoint: owner.endpoint.clone(),
+            bucket: owner.bucket.clone(),
+            region: owner.region.clone(),
+            timeout_secs: owner.timeout_secs,
+            witness_ca_file: owner.witness_ca_file.clone(),
+            credentials_file: owner.credentials_file.clone(),
+            prefixes: [(GRAPHS[0].to_owned(), owner.prefix.clone())].into(),
+            reads: None,
+            central_reads: false,
+        }),
+        ..Default::default()
+    };
+    let refusal = |config: &crate::QuipuConfig| {
+        config
+            .open_server_writer(path)
+            .err()
+            .expect("unauthenticated restart")
+            .to_string()
+    };
+    assert!(refusal(&config).contains("enrolled startup requires"));
+    config.graph_sets.as_mut().unwrap().legacy_witness_config =
+        Some(legacy.root.join("legacy.toml"));
+    let (mut writer, catalog) = config.open_server_writer(path).unwrap();
+    let router = config
+        .graph_sets
+        .as_ref()
+        .unwrap()
+        .admit_enrolled(std::sync::Arc::new(catalog.unwrap()), &writer, None, |_| {
+            Ok(())
+        })
+        .unwrap();
+    writer
+        .with_legacy_update(&Default::default(), |store| -> crate::Result<()> {
+            write(store, OTHER, Value::Str("restarted".into()));
+            Ok(())
+        })
+        .unwrap();
+    router.recheck(&writer).unwrap();
+    drop((router, writer));
+    // A successful receipt cannot authorize a restart against another lineage.
+    let witness = legacy.root.join("legacy.toml");
+    let text = std::fs::read_to_string(&witness).unwrap();
+    std::fs::write(&witness, text.replace(&legacy.endpoint, &owner.endpoint)).unwrap();
+    let error = refusal(&config);
+    assert!(error.contains("witness"), "{error}");
+    std::fs::write(&witness, text).unwrap();
+    std::fs::remove_file(&legacy.credentials_file).unwrap();
+    let error = refusal(&config);
+    assert!(error.contains("cannot be opened"), "{error}");
 }

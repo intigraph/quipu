@@ -27,6 +27,7 @@
 
 use rusqlite::{Connection, params};
 
+use super::projections::version_upsert;
 use crate::error::{Error, Result};
 
 /// Fact rowids of the graph, as a reusable subquery over `?1 = g`.
@@ -46,6 +47,12 @@ const ENTITY_LEXICAL_DELETE: &str = "CREATE TRIGGER entity_lexical_delete BEFORE
      (SELECT -fact_id FROM entity_lexical_documents WHERE entity_id=OLD.e AND graph_id=OLD.g); \
      DELETE FROM entity_lexical_documents WHERE entity_id=OLD.e AND graph_id=OLD.g; END";
 
+const SEARCH_MEMBERS_DELETE: &str = "CREATE TRIGGER search_members_delete AFTER DELETE ON facts
+    WHEN OLD.op=1 AND OLD.valid_to IS NULL BEGIN
+    DELETE FROM search_graph_members WHERE g=OLD.g AND e=OLD.e
+    AND NOT EXISTS(SELECT 1 FROM facts WHERE g=OLD.g AND e=OLD.e
+    AND op=1 AND valid_to IS NULL); END";
+
 const FLUENT_MESSAGE: &str = "fluent immutable record cannot be deleted";
 
 /// What one recognised DELETE trigger maintains, as set-based work.
@@ -53,12 +60,14 @@ enum Upkeep {
     Substring,
     Lexical,
     EntityLexical,
+    SearchMembers,
     Fluent,
     Fence,
     /// A projection table and the attribute ids its trigger fires on.
     Projection {
         table: String,
         ids: String,
+        bump: Option<String>,
     },
 }
 
@@ -73,6 +82,7 @@ fn recognise(name: &str, sql: &str) -> Option<Upkeep> {
         (SUBSTRING_DELETE, Upkeep::Substring),
         (LEXICAL_DELETE, Upkeep::Lexical),
         (ENTITY_LEXICAL_DELETE, Upkeep::EntityLexical),
+        (SEARCH_MEMBERS_DELETE, Upkeep::SearchMembers),
     ];
     for (text, upkeep) in known {
         if sql == normalise(text) {
@@ -110,10 +120,10 @@ fn fluent_delete_sql() -> String {
 /// entity that had a fact of `g` carrying one of `ids`.
 fn recognise_projection(name: &str, sql: &str) -> Option<Upkeep> {
     let table = name.strip_suffix("_del")?;
-    if !table.starts_with("qp_proj_")
-        || !table
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    let projection = table.strip_prefix("qp_proj_")?;
+    if !projection
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
     {
         return None;
     }
@@ -124,12 +134,17 @@ fn recognise_projection(name: &str, sql: &str) -> Option<Upkeep> {
         .split(',')
         .map(|id| id.trim().parse().ok())
         .collect::<Option<_>>()?;
+    let body = body.strip_suffix(" END")?;
+    let (body, bump) = match body.strip_suffix(&version_upsert(projection, "OLD.g")) {
+        Some(body) => (body, Some(version_upsert(projection, "?1"))),
+        None => (body, None),
+    };
     let body = body
         .strip_prefix(&format!(
             "DELETE FROM {table} WHERE g = OLD.g AND e = OLD.e; INSERT INTO {table} SELECT * FROM \
              (SELECT OLD.g AS g, OLD.e AS e, "
         ))?
-        .strip_suffix(") WHERE key IS NOT NULL; END")?;
+        .strip_suffix(") WHERE key IS NOT NULL;")?;
     // Every read of facts is scoped to this (g, e) and to one of the ids.
     let mut reads = body.split("FROM facts WHERE ").skip(1).peekable();
     reads.peek()?;
@@ -148,6 +163,7 @@ fn recognise_projection(name: &str, sql: &str) -> Option<Upkeep> {
     Some(Upkeep::Projection {
         table: table.to_string(),
         ids,
+        bump,
     })
 }
 
@@ -270,6 +286,13 @@ fn apply(conn: &Connection, g: i64, upkeep: &Upkeep) -> Result<()> {
                 return Err(Error::PolicyDenied(super::routed_fence::MESSAGE.into()));
             }
         }
+        Upkeep::SearchMembers => {
+            conn.execute(
+                "DELETE FROM main.search_graph_members WHERE g = ?1 AND e IN
+                 (SELECT e FROM main.facts WHERE g = ?1 AND op=1 AND valid_to IS NULL)",
+                params![g],
+            )?;
+        }
         Upkeep::EntityLexical => {
             let entities = "SELECT e FROM main.facts WHERE g = ?1";
             conn.execute(
@@ -312,7 +335,12 @@ fn apply(conn: &Connection, g: i64, upkeep: &Upkeep) -> Result<()> {
                 params![g],
             )?;
         }
-        Upkeep::Projection { table, ids } => {
+        Upkeep::Projection { table, ids, bump } => {
+            // One invalidation covers the entire graph, even if no projected
+            // key survives or only historical facts match.
+            if let Some(sql) = bump {
+                conn.execute(sql, params![g])?;
+            }
             conn.execute(
                 &format!(
                     "DELETE FROM \"{table}\" WHERE g = ?1 AND e IN \

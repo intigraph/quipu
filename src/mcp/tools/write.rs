@@ -405,6 +405,7 @@ fn prepare_episode_in_snapshot(
     let resolved = crate::resolution::resolve_episode_nodes(store, &episode.nodes, &base_ns, &opts)
         .map_err(request_timeout_if_expired)?;
     let timestamp = crate::time::now_iso();
+    let _shacl = crate::episode_profile::reader_phase(crate::episode_profile::Phase::ReaderShacl);
     let admission =
         crate::episode::preparation::prepare(store, &episode, &timestamp, &base_ns, shapes)?;
     Ok(Some(PreparedEpisode {

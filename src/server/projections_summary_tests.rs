@@ -19,6 +19,7 @@ fn handle() -> (tempfile::TempDir, super::super::SharedStore) {
         equals: None,
     };
     let def = quipu::config::ProjectionConfig {
+        validity: false,
         name: "items".into(),
         key: format!("{EX}status"),
         columns: vec![col("identifier"), col("assignee"), col("blocked_by")],

@@ -289,6 +289,7 @@ async fn log_request_tracked_stores(
         response_bytes: None,
         search: search.clone(),
         auth_phases,
+        alloc: request_completion::Alloc::begin(id, &client, &task, &endpoint),
         id,
         client: client.clone(),
         task,
@@ -297,6 +298,7 @@ async fn log_request_tracked_stores(
         endpoint: endpoint.clone(),
         declared_host,
         declared_agent,
+        authenticated: None,
         command_context,
         started,
         metrics: quipu::metrics::metrics(),
@@ -330,6 +332,7 @@ async fn log_request_tracked_stores(
             ),
         ),
     );
+    let dispatch = completion.alloc.scope(dispatch);
     let resp = match &completion.episode {
         Some(profile) => EPISODE.scope(profile.clone(), dispatch).await,
         None => dispatch.await,

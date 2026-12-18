@@ -23,6 +23,7 @@ jobs:
       contents: read
       pull-requests: read
       checks: read
+      statuses: read
     outputs:
       refresh: ${{ steps.refresh.outputs.refresh }}
     steps:
@@ -71,6 +72,7 @@ jobs:
       contents: write
       pull-requests: write
       checks: read
+      statuses: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -214,5 +216,7 @@ jobs:
 
           # Arm the final corrected head. Required checks and the merge queue
           # decide when it can merge; extended jobs do not delay queue entry.
+          # The pushed head reaches the PR asynchronously, so the script waits
+          # until the PR reports this exact head before arming with it.
           HEAD="$(git rev-parse HEAD)"
-          gh pr merge "$BR" --auto --squash --match-head-commit "$HEAD"
+          python3 scripts/arm_release_pr.py "$BR" "$HEAD"

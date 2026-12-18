@@ -1,6 +1,6 @@
 [package]
 name = "quipu-ai"
-version = "0.19.26"
+version = "0.19.28"
 edition = "2024"
 description = "AI-native knowledge graph with strict ontology enforcement — Bobbin's knowledge module"
 authors = ["Steve Brown"]
@@ -233,7 +233,11 @@ ring = { version = "0.17", features = ["wasm32_unknown_unknown_js"] }
 # was recycled 9x a day at the memory ceiling. jemalloc returns freed pages.
 # Native, non-MSVC only; the bin opts in, the library never changes allocator.
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "msvc")))'.dependencies]
-tikv-jemallocator = { version = "0.6", optional = true, features = ["unprefixed_malloc_on_supported_platforms"] }
+tikv-jemallocator = { version = "0.6", optional = true, features = ["unprefixed_malloc_on_supported_platforms", "stats"] }
+# Per-request allocation accounting reads the worker thread's counters through
+# mallctl (thread.allocatedp, thread.peak.*). `stats` is what makes jemalloc
+# keep thread.peak; the allocation counters themselves are always maintained.
+tikv-jemalloc-sys = { version = "0.6", optional = true, default-features = false }
 
 [features]
 ## Diagnostic planner projection for benchmark examples; no store or writer access.
@@ -262,7 +266,7 @@ mcp = ["dep:url", "dep:rmcp", "dep:tower", "dep:axum", "dep:tokio", "dep:tower-h
 server = ["mcp", "dep:http-body", "dep:axum", "dep:tower-http", "dep:tokio", "dep:url", "dep:oxigraph", "dep:futures", "remote", "jemalloc"]
 # quipu-server's global allocator; implied by `server` so every deployed build
 # carries it (aegis-67p0lj). Reported in /version features as `jemalloc`.
-jemalloc = ["dep:tikv-jemallocator"]
+jemalloc = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-sys"]
 lancedb = ["dep:lancedb", "dep:arrow-array", "dep:arrow-schema", "dep:futures", "dep:tokio"]
 onnx = ["dep:ort", "dep:tokenizers", "dep:ndarray", "dep:ureq", "dep:runtime-zip"]
 # The Cargo-install default embeds a checksum-pinned CPU runtime at build time.

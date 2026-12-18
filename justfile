@@ -26,7 +26,9 @@ deploy-skip cmd="check":
     @if [ "{{cmd}}" = "check" ]; then python3 scripts/check-deploy-skip-prefixes.py; \
     elif [ "{{cmd}}" = "test" ]; then python3 scripts/test-deploy-skip-prefixes.py; \
     elif [ "{{cmd}}" = "demo" ]; then python3 docs/demos/deploy-skip-prefixes/demo.py; \
-    else echo 'Use: just deploy-skip check|test|demo' >&2; exit 2; fi
+    elif [ "{{cmd}}" = "census" ]; then python3 scripts/deploy-skip-census.py; \
+    elif [ "{{cmd}}" = "census-test" ]; then python3 scripts/test-deploy-skip-census.py; \
+    else echo 'Use: just deploy-skip check|test|demo|census|census-test' >&2; exit 2; fi
 
 # Query performance gate controls (offline; no fixture or server required).
 test-query-perf:
@@ -506,6 +508,10 @@ ci-pr-budget command:
         *) echo 'usage: just ci-pr-budget check|test' >&2; exit 2 ;;
     esac
 
+# Synthetic directional relationship projection and read bounds.
+one-hop:
+    python3 scripts/ci/test-one-hop.py
+
 # Offline pendant neighborhood display controls (no build or service access).
 pendant-graph:
     python3 scripts/ci/test-pendant-graph.py
@@ -517,6 +523,7 @@ ci command="test":
     case {{quote(command)}} in
         test)
             python3 scripts/test_release_pr_refresh.py
+            python3 scripts/test_arm_release_pr.py
             python3 scripts/test-windows-release.py
             python3 scripts/test_ci_fanout.py
             python3 scripts/test_release_ci_gate.py
@@ -532,6 +539,7 @@ ci command="test":
         release-refresh)
             python3 scripts/test_sync_python_binding.py
             python3 scripts/test_release_pr_refresh.py
+            python3 scripts/test_arm_release_pr.py
             python3 scripts/test_release_schedule.py
             python3 scripts/test_release_ci_gate.py
             actionlint -shellcheck= .github/workflows/release-pr-daily.yml .github/workflows/release.yml

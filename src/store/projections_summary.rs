@@ -140,7 +140,7 @@ impl Store {
                 max_groups: q.max_groups,
                 ..Default::default()
             };
-            self.aggregate_projection(def, &q)
+            self.aggregate_projection_in_snapshot(def, &q)
         };
         // The ungrouped aggregate first: it refuses an uninstalled or stale
         // definition before anything else is read.

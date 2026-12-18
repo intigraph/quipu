@@ -7,6 +7,46 @@ are generated from the versioned release records.
 
 ## [Unreleased]
 
+## [0.19.28] - 2026-12-17
+
+### Added
+
+- *(auth)* Attribute open reads to a presented bearer (#1688)([64fa612](https://github.com/scbrown/quipu/commit/64fa6123f75f013b2d0c23bd366bd3416734e319))
+- *(server)* Log body size class and client header presence (#1687)([fc99860](https://github.com/scbrown/quipu/commit/fc99860f6f7258ae4a2d2ad79d0da276baaf57e6))
+- *(ci)* Add a stack-boundary lint and remove the Desire Path connector from quipu (#1658)([6f6aaef](https://github.com/scbrown/quipu/commit/6f6aaefe8e2e4fcd94a16991185a14c227679b16))
+
+
+
+
+
+### Testing
+
+- *(census)* State the empty gap ledger in the qualification record (#1693)([c6a52f1](https://github.com/scbrown/quipu/commit/c6a52f1d8454d2fd62cd4620180998cbb3f79f30))
+
+### Perf
+
+- *(vector)* Rank resolution candidates on the shared in-memory vector copy (#1686)([99f223b](https://github.com/scbrown/quipu/commit/99f223b4d0920e5af0b7eb1fa88c5380feb5e9cb))
+- *(search)* Share FTS ranking across compatible graph readers (#1694)([667ec58](https://github.com/scbrown/quipu/commit/667ec581fd3303887ed4c3942eac9b0c1f532ce8))
+
+## [0.19.27] - 2026-12-17
+
+### Fixed
+
+- *(search)* Build the shared vector copy from search shard snapshots (#1674)([5284790](https://github.com/scbrown/quipu/commit/52847905addf41eff1dde783c6ef54d5f8a5f7a1))
+- *(search)* Reject positional arrays in strict neighborhood requests (#1664)([d6cf52a](https://github.com/scbrown/quipu/commit/d6cf52a520969ad93d33b01d8ccc4d51878f73fa))
+
+### Miscellaneous
+
+- Release v0.19.27 (#1682)([27d1cb6](https://github.com/scbrown/quipu/commit/27d1cb61136096ccac22961a0970e84023fc3e31))
+
+### Perf
+
+- *(episode)* Split reader preparation into measured sub-phases (#1678)([1191157](https://github.com/scbrown/quipu/commit/1191157b1b6d99780fa7f69a9fffac91967352f0))
+
+### Style
+
+- *(store)* Satisfy clippy in the debug-build gate test (#1677)([ff54fb5](https://github.com/scbrown/quipu/commit/ff54fb5544cf04c8b5365b80aa7ac9cfda849938))
+
 ## [0.19.26] - 2026-12-16
 
 ### Added

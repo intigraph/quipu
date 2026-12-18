@@ -16,12 +16,20 @@ fn content_length(headers: &HeaderMap) -> Option<u64> {
     value.parse().ok()
 }
 
+fn client_header(headers: &HeaderMap) -> Option<&str> {
+    headers.get("x-quipu-client")?.to_str().ok()
+}
+
 pub(super) fn start(headers: &HeaderMap, log: String) -> String {
     let Ok(mut record @ Value::Object(_)) = serde_json::from_str(&log) else {
         return log;
     };
     record["server_process_id"] = json!(std::process::id());
-    record["content_length"] = content_length(headers).into();
+    let length = content_length(headers);
+    record["content_length"] = length.into();
+    record["content_length_class"] = length.map(quipu::request_usage::bytes_class).into();
+    record["client_header_present"] =
+        quipu::request_usage::client_header_present(client_header(headers)).into();
     record.to_string()
 }
 
@@ -124,6 +132,27 @@ mod tests {
         assert_eq!(logged(&headers)["content_length"], 1234);
         headers.append(header::CONTENT_LENGTH, "12".parse().unwrap());
         assert_eq!(logged(&headers)["content_length"], Value::Null);
+    }
+
+    #[test]
+    fn start_classifies_the_length_and_counts_untagged_callers() {
+        let mut headers = HeaderMap::new();
+        let logged = |h: &HeaderMap| {
+            serde_json::from_str::<Value>(&start(h, r#"{"request_id":7}"#.into())).unwrap()
+        };
+        let row = logged(&headers);
+        assert_eq!(row["content_length_class"], Value::Null);
+        assert_eq!(row["client_header_present"], false);
+        headers.insert(header::USER_AGENT, "curl/8.0".parse().unwrap());
+        assert_eq!(logged(&headers)["client_header_present"], false);
+        headers.insert("x-quipu-client", " ".parse().unwrap());
+        assert_eq!(logged(&headers)["client_header_present"], false);
+        headers.insert("x-quipu-client", "seeds".parse().unwrap());
+        headers.insert(header::CONTENT_LENGTH, "9000".parse().unwrap());
+        let row = logged(&headers);
+        assert_eq!(row["client_header_present"], true);
+        assert_eq!(row["content_length"], 9000);
+        assert_eq!(row["content_length_class"], "8-64K");
     }
 
     #[tokio::test]
