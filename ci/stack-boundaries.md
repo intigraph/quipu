@@ -48,13 +48,14 @@ long. Each exception requires an exact path, lowercase token, case-sensitive
 literal and a reason citing the relevant map row. Use one entry per reviewed
 literal, even when two citations share a path and token. Other matches on the same line still count.
 
-## Calibration and replay
+## Enforcement and replay
 
 Run `python3 ci/stack_boundary.py origin/main HEAD` for strict checks.
-Findings exit 1. Missing policy exits 2. During calibration CI passes
-`--advise`, which warns on findings or a missing policy and skips the
-scan if the policy is missing. Invalid JSON and Git errors still fail.
-Verify the variable is populated before removing the advisory flag.
+CI runs the same strict check against the event base, falling back to
+`HEAD^` when the base is empty or all 40 digits are zero. Findings exit 1.
+Missing policy exits 2. To return to warnings, restore `--advise` in CI.
+In advisory mode, removing the policy variable skips the scan with a
+warning. Invalid JSON and Git errors still fail.
 
 The external policy owner should check the projection against the governed
 map after each update and replay known violations from a full checkout

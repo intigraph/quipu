@@ -86,7 +86,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           python3 ci/test_stack_boundary.py
-          python3 ci/stack_boundary.py --advise "${BASE:-HEAD^}" HEAD
+          if [[ -z "$BASE" || "$BASE" =~ ^0{40}$ ]]; then
+            BASE=HEAD^
+          fi
+          python3 ci/stack_boundary.py "$BASE" HEAD
       - id: class
         env:
           # A merge group is classified against its base: the union of every
