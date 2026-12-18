@@ -12,45 +12,47 @@ const WORKLOAD: &str = include_str!("../tests/fixtures/agent-search/workload.jso
 const NS: &str = "https://example.org/arch/";
 const MODES: [&str; 3] = ["keyword", "semantic", "hybrid"];
 
-const FREEZE_COMMIT: &str = "3ae431b43f452d0896ca63af98f63f12908a9748";
-
-fn verify_fixture(revision: &str, name: &str, embedded: &str) {
-    let path = format!("tests/fixtures/agent-search/{name}.json");
-    let blob = std::process::Command::new("git")
-        .args(["cat-file", "blob", &format!("{revision}:{path}")])
-        .output()
-        .expect("read frozen fixture");
-    assert!(
-        blob.status.success(),
-        "missing frozen fixture {revision}:{path}"
-    );
+fn verify_fixture(name: &str, embedded: &str, reference: &[u8]) {
     let digest = Sha256::digest(embedded);
-    assert_eq!(
-        digest,
-        Sha256::digest(blob.stdout),
-        "fixture drift in {path}"
-    );
+    assert_eq!(digest, Sha256::digest(reference), "fixture drift in {name}");
     println!("{name} sha256={digest:x}");
 }
 
+const FROZEN_DEV: &[u8] = include_bytes!("../tests/fixtures/agent-search/frozen-v1/dev.json");
+
 #[test]
-#[ignore = "requires the original fixture commit in local Git history"]
-#[should_panic(expected = "fixture drift in tests/fixtures/agent-search/dev.json")]
-fn edited_fixture_fails_against_freeze_commit() {
-    verify_fixture(FREEZE_COMMIT, "dev", &format!("{DEV} "));
+#[should_panic(expected = "fixture drift in dev")]
+fn edited_fixture_fails_against_freeze() {
+    verify_fixture("dev", &format!("{DEV} "), FROZEN_DEV);
 }
 
 fn freeze() {
-    let revision = std::env::var("AGENT_SEARCH_REV").unwrap_or_else(|_| FREEZE_COMMIT.into());
-    for (name, embedded) in [
-        ("dev", DEV),
+    let revision = std::env::var_os("AGENT_SEARCH_REV");
+    for (name, embedded, frozen) in [
+        ("dev", DEV, FROZEN_DEV),
         (
             "holdout",
             include_str!("../tests/fixtures/agent-search/holdout.json"),
+            include_bytes!("../tests/fixtures/agent-search/frozen-v1/holdout.json"),
         ),
-        ("workload", WORKLOAD),
+        (
+            "workload",
+            WORKLOAD,
+            include_bytes!("../tests/fixtures/agent-search/frozen-v1/workload.json"),
+        ),
     ] {
-        verify_fixture(&revision, name, embedded);
+        if let Some(revision) = &revision {
+            let revision = revision.to_str().expect("invalid AGENT_SEARCH_REV");
+            let spec = format!("{revision}:tests/fixtures/agent-search/{name}.json");
+            let blob = std::process::Command::new("git")
+                .args(["cat-file", "blob", &spec])
+                .output()
+                .expect("read frozen fixture");
+            assert!(blob.status.success(), "missing frozen fixture {spec}");
+            verify_fixture(name, embedded, &blob.stdout);
+        } else {
+            verify_fixture(name, embedded, frozen);
+        }
     }
 }
 

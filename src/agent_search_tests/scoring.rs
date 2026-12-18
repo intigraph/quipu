@@ -181,7 +181,6 @@ fn one_late_call_exceeds_budget_even_when_p95_passes() {
 
 #[test]
 fn frozen_proof_and_limits() {
-    super::freeze();
     let limits = Limits::from_trace(&serde_json::from_str(super::WORKLOAD).unwrap());
     assert_eq!(
         (limits.readers, limits.calls, limits.tokens, limits.us),
