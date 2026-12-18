@@ -24,12 +24,22 @@
 //! pending write: one this module opens, or a caller's read snapshot such as
 //! the one each `/search` shard holds. It never holds uncommitted rows. A
 //! connection with a pending write may use the copy when it matches exactly,
-//! and otherwise scans `SQLite`. Locks are only tried, never awaited: a search
-//! that finds the copy busy scans `SQLite` as before.
+//! and otherwise scans `SQLite`.
+//!
+//! **Memory.** A search that finds the copy busy waits up to [`COPY_WAIT`]
+//! for it rather than scanning `SQLite`, and scoring holds the lock shared.
+//! Every commit makes the next reader refresh the copy under the exclusive
+//! lock, and a fallback scan reads every vector blob through that reader's
+//! page cache. Concurrent readers falling back after each write filled every
+//! pooled connection's cache with vector pages at once: on a lab copy with an
+//! 8-reader pool and a 12 GiB budget, one 32-write batch under search load
+//! added 2 GB of anonymous memory, and 136 MB with small caches.
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use parking_lot::{RwLock, RwLockWriteGuard};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{members, squared_norm};
@@ -40,6 +50,10 @@ const MAX_DATABASES: usize = if cfg!(test) { 256 } else { 4 };
 /// Rows scored together. Each row keeps its own sequential f64 sum, so the
 /// interleaving changes no result; it only hides the add latency.
 const BLOCK: usize = 8;
+/// The longest a search waits for another connection's refresh or build of
+/// the copy before scanning `SQLite` itself. A refresh after a write takes
+/// milliseconds; only a full build can outlast this.
+const COPY_WAIT: Duration = Duration::from_secs(2);
 
 type Key = (String, String);
 type Slot = Arc<RwLock<Option<Snapshot>>>;
@@ -403,14 +417,19 @@ impl Store {
             return Ok(None);
         };
         let current = self.current_vector_identities()?;
-        if let Ok(guard) = slot.try_read()
-            && let Some(snapshot) = guard.as_ref()
-            && snapshot.epoch == epoch
-            && snapshot.matches(&current)
-        {
+        let fresh = |copy: &Option<Snapshot>| {
+            copy.as_ref()
+                .is_some_and(|s| s.epoch == epoch && s.matches(&current))
+        };
+        let until = Instant::now() + COPY_WAIT;
+        let Some(guard) = slot.try_read_until(until) else {
+            return Ok(None);
+        };
+        if fresh(&guard) {
             drop(transaction);
-            return read(snapshot);
+            return guard.as_ref().map_or(Ok(None), read);
         }
+        drop(guard);
         // A read-only snapshot holds committed rows only, so it may build the
         // copy. `/search` runs every shard inside one; refusing it there left
         // the copy cold and every request scanning `SQLite`. A pending write
@@ -423,19 +442,23 @@ impl Store {
         {
             return Ok(None);
         }
-        let Ok(mut guard) = slot.try_write() else {
+        let Some(mut guard) = slot.try_write_until(until) else {
             return Ok(None);
         };
-        let mut snapshot = guard.take().unwrap_or_default();
-        if snapshot.epoch != epoch || !snapshot.refresh(&self.conn, &current)? {
-            // Release the old copy before reading the new one.
-            drop(snapshot);
-            snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?, epoch)?;
+        // Another connection may have brought it to this snapshot meanwhile.
+        if !fresh(&guard) {
+            let mut snapshot = guard.take().unwrap_or_default();
+            if snapshot.epoch != epoch || !snapshot.refresh(&self.conn, &current)? {
+                // Release the old copy before reading the new one.
+                drop(snapshot);
+                snapshot = Snapshot::build(&self.conn, self.compact_vectors_active()?, epoch)?;
+            }
+            *guard = Some(snapshot);
         }
         drop(transaction);
-        let scores = read(&snapshot);
-        *guard = Some(snapshot);
-        scores
+        // Score shared, so readers of the same snapshot do not wait or scan.
+        let guard = RwLockWriteGuard::downgrade(guard);
+        guard.as_ref().map_or(Ok(None), read)
     }
 }
 
