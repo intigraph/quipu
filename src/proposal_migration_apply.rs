@@ -29,6 +29,18 @@ fn reject_half(shapes: Option<&str>) -> Option<String> {
     shapes.map(str::to_owned)
 }
 
+/// Stage the same registry state for a migration and its preview.
+fn stage_shapes(store: &Store, proposal: &Proposal, timestamp: &str) -> Result<Option<String>> {
+    if proposal.kind != ProposalKind::Shape {
+        return Ok(None);
+    }
+    let reused = proposal.reused_set(&store.list_shapes()?)?;
+    if reused.is_none() {
+        store.load_shapes_enclosed(&proposal.target, &proposal.diff, timestamp)?;
+    }
+    Ok(reused)
+}
+
 /// Accept `proposal` and run its migration: the shape change, the decision,
 /// and the migration's facts commit together or not at all.
 ///
@@ -57,12 +69,8 @@ pub(crate) fn accept_with_migration(
         .execute_batch("SAVEPOINT quipu_proposal_migration")?;
     let result = (|| -> Result<Option<i64>> {
         // As without a migration: shapes load only where SHACL is compiled in.
-        #[cfg(feature = "shacl")]
-        if proposal.kind == ProposalKind::Shape {
-            reused_set = proposal.reused_set(&store.list_shapes()?)?;
-            if reused_set.is_none() {
-                store.load_shapes_enclosed(&proposal.target, &proposal.diff, decided_at)?;
-            }
+        if cfg!(feature = "shacl") {
+            reused_set = stage_shapes(store, proposal, decided_at)?;
         }
         store.mark_proposal_accepted(
             proposal.id,
@@ -141,17 +149,7 @@ pub fn dry_run(store: &Store, id: i64, limit: usize) -> Result<DryRun> {
         .conn
         .execute_batch("SAVEPOINT quipu_proposal_dry_run")?;
     let report = (|| -> Result<JsonValue> {
-        let mut report_reuse = None;
-        if proposal.kind == ProposalKind::Shape {
-            report_reuse = proposal.reused_set(&store.list_shapes()?)?;
-            if report_reuse.is_none() {
-                store.load_shapes_enclosed(
-                    &proposal.target,
-                    &proposal.diff,
-                    &crate::time::now_iso(),
-                )?;
-            }
-        }
+        let report_reuse = stage_shapes(store, &proposal, &crate::time::now_iso())?;
         let mut report = judge(store, &proposal, &planned, limit)?;
         if let Some(name) = report_reuse {
             report["reused_set"] = json!(name);
