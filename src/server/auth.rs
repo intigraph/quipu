@@ -402,6 +402,7 @@ mod registry_tests {
         assert!(super::replication_policy(&incompatible, writer()).is_err());
         incompatible = config.clone();
         incompatible.relay = Some(quipu::config::RelayConfig {
+            max_staleness_ms: None,
             upstream_url: "https://primary.example.invalid".into(),
             upstream_credential_file: None,
             upstream_store_id: "urn:store:fixture".into(),

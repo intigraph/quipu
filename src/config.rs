@@ -732,6 +732,8 @@ pub struct ReplicaConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RelayConfig {
+    /// Maximum proven age for read readiness. Omission disables readiness.
+    pub max_staleness_ms: Option<u64>,
     /// The upstream's base URL (a source or another relay).
     pub upstream_url: String,
     /// Optional absolute path to a private upstream bearer file. The relay

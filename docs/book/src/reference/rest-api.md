@@ -452,8 +452,51 @@ while the primary is down.
   (an epoch change at the source). The last two need a rebuild.
 - On a server that is not a replica: `503` with `reason: "not a replica"`.
 
-Readiness says nothing about lag. Every replica response states its
-staleness in the `X-Quipu-Replica-*` headers.
+Follower readiness is independent of lag. Scoped relays also check freshness.
+
+#### Scoped relay reads
+
+Set `max_staleness_ms` under `[quipu.server.relay]` to the maximum acceptable
+age of a challenge proof. The relay refreshes proofs in the background.
+Readiness is local and returns 200 only after signed coverage on the pinned
+subscription and a current proof within that limit. A missing limit, an
+unknown or expired bound, incomplete bootstrap or a stopped applier returns
+503 with a reason. Rebuild a relay whose stored subscription is missing or
+differs from the configured source, key or graphs before restarting it.
+
+Use `/query` with explicit `FROM`, `FROM NAMED` or the JSON `graph` field.
+Only configured data graphs are admitted. Every graph must be in scope,
+including nested patterns. Bind variable graphs with `FROM NAMED`.
+Send federated reads, searches and other unsupported reads to the primary.
+An unprovable dataset returns 403 without rows.
+
+A relay accepts only these `/query` request fields: `query`, `graph`, `limit`,
+`verbose` and `row_labels`. Any other field returns 400 with `reason` set to
+`unsupported_relay_field`, and no rows. This includes `include_kinds` and
+`entailment`, which would add graphs outside the configured scope. It also
+includes `tx` and `valid_at`, which pin the read to the relay's own
+transaction numbering instead of the source's. `fork` and `federated` are
+refused the same way.
+
+Besides `/query` and `/replica/ready`, a relay answers `/health`, `/version`,
+`/metrics` and its children's `/replicate/stream` and `/replicate/challenge`.
+Every other read returns 403, including `/mcp` and `/watermark`. A relay's
+watermark counts its own transactions, so it can't be compared with the
+source. Use `X-Quipu-Replica-Source-Tx` instead.
+
+Query and readiness responses include the signed coverage watermark in
+`X-Quipu-Replica-Source-Tx`, its source commit time in
+`X-Quipu-Replica-Source-Time` and the proven age bound in
+`X-Quipu-Relay-Staleness-Ms`. Unavailable values are `unknown`, including
+commit times from older sources. Disconnection or excessive age withdraws
+readiness but leaves covered data readable. A stopped or ended lineage
+requires a rebuild.
+
+Send `X-Quipu-Min-Source-Tx` with a nonnegative source transaction number
+for read-your-writes. The query snapshot must cover it, even if the source
+write affected only other graphs. Otherwise the relay returns 409 with
+`reason` set to `min_source_tx_not_covered` and the held `source_tx`.
+Read the primary on that response. Duplicate or malformed minima return 400.
 
 ### `GET /watermark`
 

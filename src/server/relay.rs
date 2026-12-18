@@ -28,6 +28,10 @@ use crate::SharedStore;
 
 #[path = "relay_auth.rs"]
 mod auth;
+#[path = "relay_reads.rs"]
+mod reads;
+pub(crate) use reads::outside;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Wait before reconnecting to the upstream after its stream ends.
 const RECONNECT: Duration = Duration::from_secs(2);
@@ -50,6 +54,8 @@ pub(crate) struct Relay {
     pub(crate) graphs: Vec<String>,
     pub(crate) context_graphs: Vec<String>,
     upstream_store_id: String,
+    pub(crate) max_staleness_ms: Option<u64>,
+    failed: AtomicBool,
     upstream: Arc<dyn Upstream>,
     applier: Mutex<Applier>,
     /// The last upstream proof: (`t_send_ms` of its challenge, coverage).
@@ -75,6 +81,7 @@ impl Relay {
     ) -> quipu::Result<Self> {
         let mut applier = Applier::open(store)?;
         let scope = quipu::asof_share::scope_digest(&graphs, &context_graphs);
+        applier.bind_relay(store, &upstream_store_id, upstream_key_hex, &scope)?;
         applier.trust_stream(upstream_key_hex, &scope);
         Ok(Self {
             graphs,
@@ -82,6 +89,8 @@ impl Relay {
             upstream_store_id,
             upstream,
             applier: Mutex::new(applier),
+            max_staleness_ms: None,
+            failed: AtomicBool::new(false),
             proofs: watch::channel(None).0,
             clock: Instant::now(),
             last_challenge_ms: Mutex::new(0),
@@ -93,6 +102,7 @@ impl Relay {
     }
 
     /// The relay's freshness from its upstream, on its own clock.
+    #[cfg(test)]
     pub(crate) fn freshness(&self) -> quipu::applier::Freshness {
         self.applier.lock().freshness(self.now_ms())
     }
@@ -162,7 +172,10 @@ pub(crate) fn open(
         &config.upstream_key,
         upstream,
     )
-    .map(Arc::new)
+    .map(|mut relay| {
+        relay.max_staleness_ms = config.max_staleness_ms;
+        Arc::new(relay)
+    })
     .map_err(|e| e.to_string())
 }
 
@@ -210,9 +223,26 @@ fn random_nonce() -> Option<[u8; 16]> {
 pub(crate) fn start(store: SharedStore, relay: Arc<Relay>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         loop {
-            follow(&store, &relay).await;
+            if let Some(limit) = relay.max_staleness_ms {
+                let interval = Duration::from_millis((limit / 2).clamp(50, 5000));
+                let refresh = async {
+                    loop {
+                        tokio::time::sleep(interval).await;
+                        relay.fresh_proof(RECONNECT).await;
+                    }
+                };
+                tokio::select! {
+                    () = follow(&store, &relay) => {},
+                    () = refresh => unreachable!(),
+                }
+            } else {
+                follow(&store, &relay).await;
+            }
             // A broken session leaves no proof standing.
             relay.applier.lock().end_session();
+            if relay.failed.load(Ordering::Acquire) {
+                return;
+            }
             tokio::time::sleep(RECONNECT).await;
         }
     })
@@ -238,11 +268,18 @@ async fn follow(store: &SharedStore, relay: &Arc<Relay>) {
                 let mut writer = writer.writer.lock();
                 let mut applier = applying.applier.lock();
                 let outcome = applier.apply_frame(&mut writer, &event, &data, applying.now_ms())?;
+                if matches!(
+                    outcome,
+                    Outcome::Rebootstrap { .. } | Outcome::Revoked { .. } | Outcome::Stopped { .. }
+                ) {
+                    applying.failed.store(true, Ordering::Release);
+                }
                 let coverage = applier.coverage();
                 Ok((outcome, coverage))
             })
             .await;
             let Ok((outcome, coverage)) = applied else {
+                relay.failed.store(true, Ordering::Release);
                 return;
             };
             match outcome {

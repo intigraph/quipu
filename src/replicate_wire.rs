@@ -242,6 +242,12 @@ pub fn verify(public_key_hex: &str, frame: &Signed<'_>, signature_hex: &str) -> 
     crate::signing::verify_hex(public_key_hex, &message(frame), signature_hex)
 }
 
+/// Bind an optional commit time to the entire signed coverage statement.
+/// A separate signature keeps the original coverage wire format verifiable.
+pub(crate) fn time_message(signature: &str, timestamp: &str) -> Vec<u8> {
+    format!("quipu.coverage-time.v1\0{signature}\0{timestamp}").into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

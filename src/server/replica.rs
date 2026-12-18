@@ -103,6 +103,11 @@ struct Watermark {
 /// primary's place ([`quipu::follow_ready::readiness`]), otherwise 503 with
 /// the reason. It never asks the primary.
 pub(crate) async fn ready(State(store): State<SharedStore>) -> axum::response::Response {
+    if let Some(relay) = store.relay.clone() {
+        return super::base::blocking(move || Ok(relay.ready(&store.read())))
+            .await
+            .unwrap_or_else(IntoResponse::into_response);
+    }
     let Some(expected) = store.replica.as_ref().map(|r| r.expected_store_id.clone()) else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -241,17 +246,17 @@ pub(crate) async fn headers(
             }
         }
     }
-    if let Some(relay) = &store.relay {
-        // The relay's own freshness from its upstream: a proven bound, never
-        // a guess; UNKNOWN until a fresh upstream proof exists.
-        let bound = relay
-            .freshness()
-            .staleness_bound_ms
-            .map_or_else(|| "unknown".to_string(), |ms| ms.to_string());
-        response.headers_mut().insert(
+    if store.relay.is_some() {
+        for name in [
+            "x-quipu-replica-source-tx",
+            "x-quipu-replica-source-time",
             "x-quipu-relay-staleness-ms",
-            bound.parse().expect("numeric bound"),
-        );
+        ] {
+            response
+                .headers_mut()
+                .entry(name)
+                .or_insert(axum::http::HeaderValue::from_static("unknown"));
+        }
     }
     response
 }
