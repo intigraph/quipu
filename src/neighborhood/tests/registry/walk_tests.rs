@@ -149,6 +149,37 @@ fn shared_node_cap_gives_second_seed_a_turn() {
 }
 
 #[test]
+fn shared_node_cap_gives_last_bridge_a_turn() {
+    let mut store = ready();
+    let mut data = vec![fact(&store, "urn:a", RDFS_LABEL, "engine")];
+    let mut bridges: Vec<_> = (1..=35).map(|n| format!("urn:bridge:{n}")).collect();
+    for bridge in &bridges {
+        data.push(fact(&store, "urn:a", "urn:part", bridge));
+    }
+    // Match the outgoing index order, including across byte boundaries.
+    bridges.sort_by_key(|iri| Term::Ref(store.intern(iri).unwrap()).to_bytes());
+    for (n, bridge) in bridges.iter().enumerate() {
+        for t in 0..149 {
+            let target = format!("{bridge}:target:{t}");
+            data.push(fact(&store, bridge, "urn:part", &target));
+            if n == bridges.len() - 1 {
+                data.push(fact(&store, &target, RDF_TYPE, "urn:child"));
+            }
+        }
+    }
+    store.transact(&data, START, None, None).unwrap();
+    let mut i = input();
+    i["neighborhood"]["max_hops"] = json!(2);
+    i["ontology"]["types"] = json!(["urn:child"]);
+    let s = summary(&store, &i);
+    assert_eq!(s["reached"], 5000);
+    assert_eq!(s["reasons"], json!(["node_limit"]));
+    assert_eq!(s["first_incomplete_hop"], 2);
+    // After the seed and bridges, every bridge gets at least 141 turns.
+    assert_eq!(s["eligible"], (5000 - 36) / 35);
+}
+
+#[test]
 fn ignored_predicates_exhaust_scan_budget() {
     let mut store = ready();
     write(&mut store, &[("urn:a", RDFS_LABEL, "engine")]);

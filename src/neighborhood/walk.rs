@@ -237,17 +237,18 @@ impl Walk {
                     pending: guard.then(Vec::new),
                 }
             })
+            .enumerate()
             .collect();
-        while let Some(mut cursor) = cursors.pop_front() {
+        // Keep ring order even when shorter scans finish first. Seeds can
+        // share a ring with guarded aliases, so defer their ordinary edges too.
+        let mut ready = vec![Vec::new(); nodes.len()];
+        while let Some((index, mut cursor)) = cursors.pop_front() {
             crate::time::check_request_deadline()?;
             let from = cursor.from;
             let Some(step) = cursor.next(scope, &mut out, &mut incoming)? else {
-                let pending = cursor.pending.unwrap_or_default();
-                for step in pending {
-                    if !scope.via.contains(&(step.predicate, step.direction)) {
-                        continue;
-                    }
-                    self.discover(scope, from, step, hop, &mut discovered)?;
+                if let Some(mut pending) = cursor.pending {
+                    pending.retain(|step| scope.via.contains(&(step.predicate, step.direction)));
+                    ready[index] = pending;
                 }
                 continue;
             };
@@ -266,10 +267,28 @@ impl Walk {
                     self.skip("hub", hop);
                     continue;
                 }
-            } else if aliases || scope.via.contains(&(step.predicate, step.direction)) {
+            } else if aliases {
                 self.discover(scope, from, step, hop, &mut discovered)?;
+            } else if scope.via.contains(&(step.predicate, step.direction)) {
+                ready[index].push(step);
             }
-            cursors.push_back(cursor);
+            cursors.push_back((index, cursor));
+        }
+
+        // Only completed non-hub buffers and seed edges participate.
+        let mut turns: VecDeque<_> = nodes
+            .iter()
+            .copied()
+            .zip(ready)
+            .filter(|(_, steps)| !steps.is_empty())
+            .map(|(from, steps)| (from, steps.into_iter()))
+            .collect();
+        while let Some((from, mut steps)) = turns.pop_front() {
+            crate::time::check_request_deadline()?;
+            if let Some(step) = steps.next() {
+                self.discover(scope, from, step, hop, &mut discovered)?;
+                turns.push_back((from, steps));
+            }
         }
         Ok(discovered)
     }
