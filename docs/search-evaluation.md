@@ -132,7 +132,9 @@ independently recorded checksum. Use the workload fixture's sessions format
 with relative times and assigned allowances only. The runner takes maximum
 overlap of half-open intervals (supported range 1–32) and the smallest
 allowance per dimension capped by the proposal. A late call fails its task
-even if the aggregate p95 passes. Record the build, hardware, tokenizer and
+and sets `within_budget` to false even when `p95_us` meets the deadline.
+The report includes the slowest warm call in `max_us`.
+Record the build, hardware, tokenizer and
 trace identity privately before comparison. Platform concurrency, model
 token usage and limits remain unverified until measured on authorized traces.
 Do not use synthetic results to tune or authorize rollout.

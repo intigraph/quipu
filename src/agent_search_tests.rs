@@ -127,6 +127,10 @@ fn call(store: &Store, mode: &str, query: &str, at: &str, facts: &[Value]) -> Va
         assert_eq!(response["alpha"], 0.5);
         assert_eq!(response["rrf_k"].as_f64(), Some(60.0));
     }
+    scored_call(&response, facts, start)
+}
+
+fn scored_call(response: &Value, facts: &[Value], start: Instant) -> Value {
     let rows = &response["context_results"];
     let ids = |rows: &Value| {
         rows.as_array()
@@ -152,7 +156,24 @@ fn call(store: &Store, mode: &str, query: &str, at: &str, facts: &[Value]) -> Va
     let us = start.elapsed().as_micros();
     json!({"us":us,"tokens":tokens,"ranked":ids(&response["results"]),"admitted":admitted,
         "proof":proof.iter().map(|f|&f[0]).collect::<Vec<_>>(),"reason":packet["reason"],
-        "partial":response["search_scope"]["partial"]==true || response["complete"]==false})
+        "partial":response["context"]["coverage_partial"] == true
+            || response["search_scope"]["partial"] == true || response["complete"] == false})
+}
+
+#[test]
+fn partial_context_disqualifies_abstention() {
+    let limits = Limits::from_trace(&serde_json::from_str(WORKLOAD).unwrap());
+    let task = json!(["cost", "Measured savings?", "2026-04-01", null, []]);
+    for partial in [false, true] {
+        let response = json!({
+            "context": {"coverage_partial": partial, "reason": "no_matches"},
+            "search_scope": {"partial": false},
+            "context_results": [], "results": []
+        });
+        let call = scored_call(&response, &[], Instant::now());
+        assert_eq!(call["partial"], partial);
+        assert_eq!(score(&task, &Value::Null, &[], &[call], &limits), !partial);
+    }
 }
 
 fn run_task(

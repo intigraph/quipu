@@ -159,9 +159,24 @@ pub(super) fn aggregate(runs: &[Value], mode: &str, limits: &Limits) -> Value {
     }
     times.sort_unstable();
     let p95 = times[(95 * times.len()).div_ceil(100) - 1];
-    json!({"baseline":mode,"limits":[limits.calls,limits.tokens,limits.us],"readers":limits.readers,"warm_calls":times.len(),"p95_us":p95,
+    let max_us = *times.last().unwrap();
+    json!({"baseline":mode,"limits":[limits.calls,limits.tokens,limits.us],"readers":limits.readers,"warm_calls":times.len(),"p95_us":p95,"max_us":max_us,
         "max_task_calls":max_calls,"max_task_tokens":max_tokens,"answerable":[wins[0],counts[0]],
-        "abstention":[wins[1],counts[1]],"within_budget":p95<=limits.us && max_calls as u64<=limits.calls && max_tokens<=limits.tokens})
+        "abstention":[wins[1],counts[1]],"within_budget":max_us<=limits.us && max_calls as u64<=limits.calls && max_tokens<=limits.tokens})
+}
+
+#[test]
+fn one_late_call_exceeds_budget_even_when_p95_passes() {
+    let limits = Limits::from_trace(&serde_json::from_str(super::WORKLOAD).unwrap());
+    let mut runs = vec![json!({"mode":"hybrid","calls":[{"us":10,"tokens":1}]}); 60];
+    runs[0]["calls"][0]["us"] = json!(limits.us);
+    assert_eq!(aggregate(&runs, "hybrid", &limits)["within_budget"], true);
+
+    runs[0]["calls"][0]["us"] = json!(limits.us + 1);
+    let summary = aggregate(&runs, "hybrid", &limits);
+    assert_eq!(summary["p95_us"], 10);
+    assert_eq!(summary["max_us"], limits.us + 1);
+    assert_eq!(summary["within_budget"], false);
 }
 
 #[test]
