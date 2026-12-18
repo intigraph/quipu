@@ -12,8 +12,36 @@ const WORKLOAD: &str = include_str!("../tests/fixtures/agent-search/workload.jso
 const NS: &str = "https://example.org/arch/";
 const MODES: [&str; 3] = ["keyword", "semantic", "hybrid"];
 
+const FREEZE_COMMIT: &str = "3ae431b43f452d0896ca63af98f63f12908a9748";
+
+fn verify_fixture(revision: &str, name: &str, embedded: &str) {
+    let path = format!("tests/fixtures/agent-search/{name}.json");
+    let blob = std::process::Command::new("git")
+        .args(["cat-file", "blob", &format!("{revision}:{path}")])
+        .output()
+        .expect("read frozen fixture");
+    assert!(
+        blob.status.success(),
+        "missing frozen fixture {revision}:{path}"
+    );
+    let digest = Sha256::digest(embedded);
+    assert_eq!(
+        digest,
+        Sha256::digest(blob.stdout),
+        "fixture drift in {path}"
+    );
+    println!("{name} sha256={digest:x}");
+}
+
+#[test]
+#[ignore = "requires the original fixture commit in local Git history"]
+#[should_panic(expected = "fixture drift in tests/fixtures/agent-search/dev.json")]
+fn edited_fixture_fails_against_freeze_commit() {
+    verify_fixture(FREEZE_COMMIT, "dev", &format!("{DEV} "));
+}
+
 fn freeze() {
-    let revision = std::env::var("AGENT_SEARCH_REV").ok();
+    let revision = std::env::var("AGENT_SEARCH_REV").unwrap_or_else(|_| FREEZE_COMMIT.into());
     for (name, embedded) in [
         ("dev", DEV),
         (
@@ -22,20 +50,7 @@ fn freeze() {
         ),
         ("workload", WORKLOAD),
     ] {
-        let path = format!("tests/fixtures/agent-search/{name}.json");
-        let frozen = if let Some(rev) = &revision {
-            let blob = std::process::Command::new("git")
-                .args(["cat-file", "blob", &format!("{rev}:{path}")])
-                .output()
-                .expect("read frozen fixture");
-            assert!(blob.status.success(), "missing frozen fixture {path}");
-            blob.stdout
-        } else {
-            std::fs::read(&path).unwrap()
-        };
-        let digest = Sha256::digest(embedded);
-        assert_eq!(digest, Sha256::digest(frozen), "fixture drift in {path}");
-        println!("{name} sha256={digest:x}");
+        verify_fixture(&revision, name, embedded);
     }
 }
 

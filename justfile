@@ -441,7 +441,7 @@ mcp action="test":
 search-eval cmd="test" *args="":
     @if [ "{{cmd}}" = "test" ]; then python3 scripts/test_search_eval.py; \
     elif [ "{{cmd}}" = "run" ]; then python3 scripts/search-eval.py {{args}}; \
-    elif [ "{{cmd}}" = "agents" ]; then AGENT_SEARCH_REV="${AGENT_SEARCH_REV:-HEAD}" cargo test --lib agent_search_tests -- --include-ignored --nocapture; \
+    elif [ "{{cmd}}" = "agents" ]; then cargo test --lib agent_search_tests -- --include-ignored --nocapture; \
     elif [ "{{cmd}}" = "admission" ]; then \
         QUIPU_ADMISSION_REPLAY="{{args}}" cargo test --lib -q judged_admission_replay -- --ignored --nocapture; \
     else echo "unknown search-eval command: {{cmd}}" >&2; exit 1; fi

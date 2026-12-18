@@ -91,9 +91,11 @@ The frozen [synthetic fixtures](../tests/fixtures/agent-search/) use separate
 projects. Development uses architecture in April. Shipping in August is
 reserved for a single comparison after candidate and baseline selection.
 The recipe computes SHA-256 for all three fixtures and checks them against
-the committed blobs at HEAD. Set `AGENT_SEARCH_REV` to the original freeze
-commit for comparisons across revisions. Record that revision and the printed
-hashes before tuning. The runner never parses or scores the holdout. Anyone with repository
+the original fixture commit pinned by `FREEZE_COMMIT` in the test runner.
+Fetch that commit if your checkout lacks its history. A missing blob or
+changed fixture fails the run. Set `AGENT_SEARCH_REV` only to explicitly
+select another reference revision. Record the revision and printed hashes
+before tuning. The runner never parses or scores the holdout. Anyone with repository
 access can read the synthetic data. Keep actual blind test data elsewhere.
 
 Fact arrays contain proof ID, subject, predicate, object (an @ prefix marks
