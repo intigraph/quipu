@@ -180,11 +180,9 @@ fn snapshot_and_no_activation() {
     })
     .unwrap();
     assert!(store.conn.is_autocommit());
-    assert!(
-        plan.execute(&store)
-            .unwrap_err()
-            .to_string()
-            .contains("scoped ranking unavailable")
+    assert_eq!(
+        plan.execute(&store).unwrap()["neighborhood"]["status"],
+        "no_seeds"
     );
     assert!(store.conn.is_autocommit());
 }
@@ -300,6 +298,9 @@ mod registry {
         <urn:affects> r:subPropertyOf <urn:part> ."#;
     const OTHER: &str = "<urn:part> <http://www.w3.org/2002/07/owl#inverseOf> <urn:reverse> .";
 
+    mod walk_tests {
+        include!("walk_tests.rs");
+    }
     fn ready() -> Store {
         let mut store = Store::open_in_memory().unwrap();
         store.search_config_mut().neighborhood = true;
@@ -414,16 +415,18 @@ mod registry {
             )
             .unwrap();
         let mut i = input();
-        for (types, reason) in [
-            (json!([]), "scoped ranking unavailable"),
-            (json!(["urn:type"]), "schema state limit"),
-        ] {
-            i["ontology"]["types"] = types;
-            let err = prepare(store.search_config(), &i, None)
+        assert_eq!(
+            prepare(store.search_config(), &i, None)
                 .unwrap()
                 .execute(&store)
-                .unwrap_err();
-            assert!(err.to_string().contains(reason), "{err}");
-        }
+                .unwrap()["neighborhood"]["status"],
+            "no_seeds"
+        );
+        i["ontology"]["types"] = json!(["urn:type"]);
+        let err = prepare(store.search_config(), &i, None)
+            .unwrap()
+            .execute(&store)
+            .unwrap_err();
+        assert!(err.to_string().contains("schema state limit"), "{err}");
     }
 }

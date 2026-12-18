@@ -5,6 +5,18 @@ mod order;
 
 pub(super) const ENTITY_MATCHES: &str = "SELECT f.e AS entity_id,f.g AS graph_id FROM lexical_fts JOIN facts f ON f.rowid=-lexical_fts.rowid WHERE lexical_fts MATCH ?1 AND lexical_fts.rowid<0 AND f.g IN (SELECT value FROM json_each(?3))";
 
+const TITLE_PREDICATES: &[&str] = &[
+    "http://www.w3.org/2000/01/rdf-schema#label",
+    "http://www.w3.org/2004/02/skos/core#prefLabel",
+    "http://schema.org/name",
+    "https://schema.org/name",
+    "http://purl.org/dc/terms/title",
+    "http://purl.org/dc/elements/1.1/title",
+];
+
+#[cfg(feature = "owl")]
+mod seeds;
+
 const RANK: &str = "f.e, -bm25(lexical_fts,16.0,1.0,1.0,8.0,8.0,1.0), f.g, lexical_fts.rowid";
 const EVIDENCE: &str = "CASE WHEN lexical_fts.rowid<0 THEN description ELSE coalesce(nullif(label,''),nullif(alt_label,''),nullif(description,''),nullif(attributes,''),nullif(type_names,''),iri_tokens) END, f.valid_from, f.valid_to, language, datatype, type_iri,
     CASE WHEN highlight(lexical_fts,0,char(30),char(31)) != label THEN 'label,' ELSE '' END ||
@@ -173,14 +185,7 @@ impl Store {
                 match field.as_str() {
                     "title" => {
                         columns.push("label");
-                        predicates.extend([
-                            "http://www.w3.org/2000/01/rdf-schema#label",
-                            "http://www.w3.org/2004/02/skos/core#prefLabel",
-                            "http://schema.org/name",
-                            "https://schema.org/name",
-                            "http://purl.org/dc/terms/title",
-                            "http://purl.org/dc/elements/1.1/title",
-                        ]);
+                        predicates.extend(TITLE_PREDICATES.iter().copied());
                     }
                     "description" => {
                         columns.push("description");
