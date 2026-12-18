@@ -56,6 +56,9 @@ pub(crate) async fn handle(
             return refuse(&refusal);
         }
     };
+    // Only reads have already committed their nonce in verify. Capture this
+    // before dispatch: a write may become Spent inside a rolled-back savepoint.
+    let settled_read = pending.state() == AttestState::Spent;
     let mut req = req;
     req.extensions_mut()
         .insert(quipu::http_auth::AuthenticatedPrincipal::attested(
@@ -83,7 +86,7 @@ pub(crate) async fn handle(
     // replayable against a later state, so answer INDETERMINATE (503) rather
     // than 2xx. That loses nothing and a client re-signs (malcolm, bys8d1).
     let was_unspent = pending.state() == AttestState::Unspent;
-    if let Err(e) = spend_durably(&store, &pending, observation).await {
+    if !settled_read && let Err(e) = spend_durably(&store, &pending, observation).await {
         eprintln!(
             "{} signed write: durable nonce spend failed for session {}: {e}",
             quipu::time::now_iso(),
@@ -237,7 +240,7 @@ async fn verify(
                     trace.transition(Phase::PreWait, Phase::PreHeld);
                 }
             });
-            let result = guard.settle_attestation(&pending);
+            let result = guard.settle_read_attestation(&pending);
             drop(guard);
             if let Some(trace) = &observation {
                 trace.finish(Phase::PreHeld);

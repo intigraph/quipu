@@ -3176,8 +3176,9 @@ microsecond durations in this order: verification, pre-handler blocking dispatch
 pre-handler writer-lock wait, pre-handler lock hold, handler, post-handler blocking
 dispatch, post-handler writer-lock wait, and post-handler lock hold. Verification
 includes body decoding, read admission and signature checks; these inner costs
-are not separated. Lock holds include existing nonce settlement. The observer
-changes no nonce, timeout, retry or authorization policy.
+are not separated. Signed reads commit the nonce before dispatch and return
+without reacquiring the writer. Their three post-handler entries are `null`.
+Signed writes retain post-handler settlement to cover rollback.
 
 `auth_phase_started` and `auth_phase_complete` are bit masks with bit zero naming
 the first array entry. An unstarted phase is `null`. An unfinished phase reports
