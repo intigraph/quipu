@@ -141,6 +141,26 @@ stops being read.
 | `ingest_pilot` | unset | One enrolled per-graph owner served at `/owner/knot` (`[quipu.ingest_pilot]`); unset is ordinary startup. Requires an `ownership-witness-s3` build; see below |
 | `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup currently validates and then refuses; see below |
 
+## HTTP request metrics
+
+Reserve client labels in the server configuration before startup.
+
+```toml
+[quipu.metrics]
+declared_clients = ["example-worker", "example-reader"]
+```
+
+Use unique, normalized client labels (1–32 lowercase ASCII letters, digits,
+dots, underscores or hyphens). The server rejects invalid labels, duplicates,
+`other` and lists longer than 31. The 32-label limit includes `other`.
+
+Each declared client reserves a slot for HTTP request counts, elapsed seconds
+and duration histograms, even before its first request. Its slot never expires.
+Undeclared callers share the remaining slots. When full, the server reclaims
+the least recently used undeclared slot idle for at least 30 minutes or counts
+the new caller under `other`. Omitting the key or setting `[]` leaves all 31
+named slots available to undeclared callers.
+
 ## Zero-downtime bearer rotation
 
 Quipu captures bearer configuration at startup. To rotate without a write
