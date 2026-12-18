@@ -1,5 +1,5 @@
 //! One document per paced turn; canonicalization never holds the writer mutex.
-use super::SharedStore;
+use super::{SharedStore, graph_metrics::scan_reader};
 
 pub(super) fn spawn(store: SharedStore) {
     tokio::spawn(async move {
@@ -40,11 +40,11 @@ fn one_turn(
         quipu::shape_mapping::RegistryDigestWork,
     ) -> quipu::shape_mapping::RegistryDigestResult,
 ) -> quipu::Result<bool> {
-    let work = { state.read().next_registry_digest_work()? };
+    let work = { scan_reader(state).next_registry_digest_work()? };
     let Some(work) = work else {
         eprintln!(
             "registry digest backfill: {:?}",
-            state.read().registry_digest_backfill_status()?
+            scan_reader(state).registry_digest_backfill_status()?
         );
         return Ok(false);
     };
@@ -59,7 +59,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn empty_registry_and_status_scan_do_not_queue_for_the_writer() {
+    fn background_scans_do_not_queue_for_request_connections() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("store.db");
         let path = path.to_str().unwrap();
@@ -73,13 +73,16 @@ mod tests {
             Default::default(),
         ));
         let guard = state.writer.lock();
+        let reader = state.readers.conns[0].lock();
         let worker = state.clone();
         let (send, receive) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
+            assert_eq!(scan_reader(&worker).graph_counts().unwrap(), (0, 0, 0));
             let result = one_turn(&worker, |_| panic!("empty registry"));
             send.send(result.unwrap()).unwrap();
         });
         let result = receive.recv_timeout(std::time::Duration::from_secs(5));
+        drop(reader);
         drop(guard);
         thread.join().unwrap();
         assert!(!result.unwrap());

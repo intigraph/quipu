@@ -177,7 +177,12 @@ async fn verify(
         let (method, path, content_type) = (method.clone(), path.clone(), content_type.clone());
         let bytes = bytes.clone();
         crate::base::spawn_tracked(move || {
-            let reader = store.read();
+            // Only local binding, audience and nonce tables are consulted.
+            // A graph query can hold an ordinary reader for its entire scan.
+            let reader = match &store.verifier {
+                Some(verifier) => verifier.lock(),
+                None => store.read(),
+            };
             let request = SignedRequest {
                 method: &method,
                 path: &path,

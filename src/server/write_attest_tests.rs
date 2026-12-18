@@ -758,3 +758,36 @@ async fn finish_behind_writer(path: &'static str) {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn signed_read_verifies_while_all_graph_readers_are_busy() {
+    let (_, key, binding) = identity_fixture();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let path = path.to_str().unwrap();
+    let native = quipu::Store::open(path).unwrap();
+    native.attestation_register(&binding).unwrap();
+    let readers = crate::ReadPool::open(path, &native, 1);
+    let store = Arc::new(StoreHandle::serving(
+        native,
+        readers,
+        path,
+        Default::default(),
+    ));
+    let nonce = "00000000000000000000000000000073";
+    let (held, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let busy = store.clone();
+    let thread = std::thread::spawn(move || {
+        let _guard = busy.readers.conns[0].lock();
+        held.send(()).unwrap();
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
+    });
+    ready.await.unwrap();
+    let verify = || super::verify(&store, false, identity_request(&key, &binding, nonce, None));
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), verify()).await;
+    release.send(()).unwrap();
+    thread.join().unwrap();
+    assert!(result.expect("queued behind a graph reader").is_ok());
+    assert!(matches!(verify().await, Err(refusal) if refusal.verdict == "replay"));
+}
