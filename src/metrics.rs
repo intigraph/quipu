@@ -64,7 +64,7 @@ pub fn init_start_time() {
 
 mod caller_retention;
 mod labels;
-pub use labels::{normalize_client, normalize_task};
+pub use labels::{client_bucket, normalize_client, normalize_task};
 
 /// Maximum distinct `client` label values before everything else folds into
 /// `other`. The label's SOURCE is a request header, i.e. attacker/caller

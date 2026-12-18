@@ -88,6 +88,7 @@ fn bump<T: PartialEq>(table: &[(T, &str)], counts: &[AtomicU64], which: &T) {
 }
 
 pub(crate) fn lookup(which: Lookup) {
+    super::observation::record(super::observation::Event::Lookup(which));
     bump(&LOOKUPS, &LOOKUP_COUNTS, &which);
 }
 

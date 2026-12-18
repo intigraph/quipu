@@ -12,6 +12,11 @@ mod request_sizes;
 #[path = "request_command.rs"]
 mod request_command;
 
+#[path = "request_provenance.rs"]
+mod request_provenance;
+use request_provenance::{REQUEST_WRITE_PROVENANCE, write_provenance_of};
+pub(crate) use request_provenance::{request_write_provenance, with_verified_write_identity};
+
 static REQUEST_STARTS: AtomicU64 = AtomicU64::new(0);
 
 tokio::task_local! {
@@ -62,6 +67,7 @@ pub(crate) fn render_request_starts(out: &mut String) {
         "quipu_http_requests_started_total {}",
         REQUEST_STARTS.load(Ordering::Relaxed)
     );
+    crate::resolve_profile::metrics::render(out);
     request_completion::cancellations().render(out);
     quipu::metrics::inflight::http().render(out, false);
     quipu::metrics::inflight::store().render(out, true);
@@ -75,54 +81,6 @@ tokio::task_local! {
 /// The request's write kind, to carry across a `spawn_blocking` hop.
 pub(crate) fn request_write_kind() -> Option<quipu::write_kind::WriteKind> {
     REQUEST_WRITE_KIND.try_with(|k| *k).ok().flatten()
-}
-
-tokio::task_local! {
-    /// The declared write provenance of this request (aegis-7zp4rc), set on
-    /// write routes only.
-    static REQUEST_WRITE_PROVENANCE: Option<std::sync::Arc<quipu::write_provenance::RequestProvenance>>;
-}
-
-/// The request's write provenance, to carry across a `spawn_blocking` hop.
-pub(crate) fn request_write_provenance()
--> Option<std::sync::Arc<quipu::write_provenance::RequestProvenance>> {
-    REQUEST_WRITE_PROVENANCE
-        .try_with(Clone::clone)
-        .ok()
-        .flatten()
-}
-
-/// Run `fut` with this request's write provenance credited with a VERIFIED
-/// attestation identity (aegis-7zp4rc.2). Call only after the attestation has
-/// verified. A request with no write provenance (not a write route) is left as
-/// it is.
-pub(crate) async fn with_verified_write_identity<F: std::future::Future>(fut: F) -> F::Output {
-    let credited =
-        request_write_provenance().map(|p| std::sync::Arc::new(p.with_verified_identity()));
-    REQUEST_WRITE_PROVENANCE.scope(credited, fut).await
-}
-
-/// Classify the request's provenance headers, for a write route only.
-fn write_provenance_of(
-    headers: &axum::http::HeaderMap,
-    client: &str,
-    endpoint: &str,
-) -> Option<std::sync::Arc<quipu::write_provenance::RequestProvenance>> {
-    quipu::write_kind::WriteKind::for_route(endpoint)?;
-    let value = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    Some(std::sync::Arc::new(
-        quipu::write_provenance::RequestProvenance::classify(
-            client,
-            endpoint,
-            [
-                value("x-quipu-agent"),
-                value("x-quipu-harness"),
-                value("x-quipu-host"),
-                value("x-quipu-session"),
-                value("x-quipu-model"),
-            ],
-        ),
-    ))
 }
 
 pub(crate) async fn log_request(
@@ -284,7 +242,17 @@ async fn log_request_tracked_stores(
         req.extensions_mut().insert(observation.clone());
     }
     let started = std::time::Instant::now();
+    let resolve = (endpoint == "/resolve").then(|| {
+        crate::resolve_profile::Call::new(
+            started,
+            req.extensions()
+                .get::<crate::resolve_profile::Worker>()
+                .is_some(),
+        )
+    });
     let mut completion = request_completion::Completion {
+        resolve: resolve.clone(),
+        worker_report: None,
         episode: (endpoint == "/episode").then(|| quipu::episode_profile::Request::new(started)),
         response_bytes: None,
         search: search.clone(),
@@ -335,7 +303,10 @@ async fn log_request_tracked_stores(
     let dispatch = completion.alloc.scope(dispatch);
     let resp = match &completion.episode {
         Some(profile) => EPISODE.scope(profile.clone(), dispatch).await,
-        None => dispatch.await,
+        None => match resolve {
+            Some(call) => crate::resolve_profile::REQUEST.scope(call, dispatch).await,
+            None => dispatch.await,
+        },
     };
     let resp = super::knot_refusal::annotate(&endpoint, resp, id).await;
     completion.finish_response(resp)

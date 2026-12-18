@@ -91,6 +91,66 @@ The response is `has_matches`, `candidates`, and `count`. Optional `top_k` and
 `threshold` default to the `[quipu.resolution]` config, so the probe and the
 ingest path agree by construction.
 
+### Probe timing
+
+For each `POST /resolve`, the primary adds a `resolve` object to its
+`request_complete` log. The response body is unchanged. The profile only
+classifies the input as `name`, `properties` (nonempty object), or `unknown`.
+The `labels` interval includes the cache key's log epoch read and generation
+check, so both contribute to the end-to-end percentiles even on cache hits.
+`uncertified` groups scans without a certified snapshot. A missing provider
+still incurs an embedding check but skips vector search.
+
+Use `total_ns` for HTTP elapsed through response construction. Add only
+`phases_ns` entries. Handler start and end are offsets within the serving
+hop, after JSON extraction and through response conversion. `handler_ns`
+and `worker_ns` are inclusive cross-checks. On routed calls, IPC excludes
+the verified worker interval. Worker ingress and egress appear separately.
+An unobserved route has no verified breakdown. An interrupted handler or
+a mismatch sets `valid` to false. Late work increments
+`quipu_resolve_late_total` once per affected call.
+
+Check coverage and aggregate exclusive seconds over the same hour with
+these PromQL queries. Replace `<client>` in both examples with the
+normalized HTTP client name. Missing names become `unattributed`. Each
+process retains up to 31 names for resolve metrics and groups additional
+names under `other`. Filter logs by the original normalized name even
+when metrics overflow. Only complete profiles contribute to phase sums
+and counts. Each phase counts once per call that reached it.
+
+```promql
+sum by (shape, coverage) (increase(quipu_resolve_requests_total{client="<client>"}[1h]))
+sum by (shape, phase) (increase(quipu_resolve_phase_seconds_sum{client="<client>"}[1h]))
+sum by (shape, phase) (increase(quipu_resolve_phase_seconds_count{client="<client>"}[1h]))
+```
+
+For exact samples, filter primary JSON logs to the same hour. Group by
+shape and repeat for calls over five seconds. Compute nearest-rank
+percentiles from all recorded HTTP totals, including transport failures.
+Only complete profiles contribute to exclusive sums. Compare `complete`
+with `n` in each group and check for missing profiles before attributing
+the tail. Shape alone cannot identify which client operation made a call.
+
+```sh
+jq -s '
+  def summary:
+    sort_by(.total_ns) | length as $n |
+    map(select(.valid and .route!="unobserved")) as $ok |
+    if $n == 0 then {n:0, complete:0} else
+      {n:$n, complete:($ok|length), p50_ns:.[($n*0.50|ceil)-1].total_ns,
+       p99_ns:.[($n*0.99|ceil)-1].total_ns,
+       sums_ns:(reduce ($ok[].phases_ns | to_entries[]) as $p
+         ({}; .[$p.key] += $p.value))}
+    end;
+  map(select(.event=="request_complete" and .endpoint=="/resolve"
+             and .client=="<client>"))
+  | {missing:map(select(.resolve==null))|length,
+     groups:[map(.resolve | select(.!=null)) | group_by(.shape)[]
+       | {shape:.[0].shape, all:summary,
+          slow:(map(select(.total_ns>5000000000))|summary)}]}
+' primary-hour.jsonl
+```
+
 ### Ingest-time hints
 
 When resolution is enabled, episode ingest

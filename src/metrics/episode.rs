@@ -1,5 +1,5 @@
 //! Bounded per-client distributions for exclusive episode request phases.
-use super::{Hist, MAX_CLIENTS, esc};
+use super::{Hist, esc};
 use crate::episode_profile::Phase;
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -7,18 +7,11 @@ use std::{collections::BTreeMap, sync::Mutex};
 pub(super) struct EpisodeMetrics(Mutex<BTreeMap<String, [Hist; Phase::ALL.len()]>>);
 impl EpisodeMetrics {
     pub(super) fn observe(&self, client: &str, seconds: &[f64; Phase::ALL.len()]) {
-        let client = super::normalize_client(Some(client), None);
         let mut map = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let ordinary = map.keys().filter(|c| c.as_str() != "other").count();
-        let key = if client == "other" || map.contains_key(&client) || ordinary < MAX_CLIENTS - 1 {
-            client
-        } else {
-            "other".into()
-        };
-        let hist = map.entry(key).or_default();
+        let hist = super::client_bucket(&mut map, client);
         for (hist, seconds) in hist.iter_mut().zip(seconds) {
             hist.observe(*seconds);
         }
@@ -49,6 +42,7 @@ impl super::Metrics {
 
 #[cfg(test)]
 mod tests {
+    use super::super::MAX_CLIENTS;
     use super::*;
     #[test]
     fn phase_series_are_bounded_and_histograms_are_cumulative() {
