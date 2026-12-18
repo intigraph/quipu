@@ -206,15 +206,24 @@ impl OwnerReadPolicy {
     /// This is the only serving path; an absent/malformed policy never becomes
     /// a newly initialized empty policy or a legacy open-read profile.
     pub fn open_existing(path: &str, owner: &str) -> Result<Self> {
+        let policy = Self::existing_reader(path, owner)?;
+        policy.snapshot()?;
+        Ok(policy)
+    }
+
+    /// Read and validate once when the caller needs only the current snapshot.
+    pub fn existing_snapshot(path: &str, owner: &str) -> Result<ReadPolicy> {
+        Self::existing_reader(path, owner)?.snapshot()
+    }
+
+    fn existing_reader(path: &str, owner: &str) -> Result<Self> {
         if !valid_iri(owner) {
             return Err(denied());
         }
-        let policy = Self {
+        Ok(Self {
             store: Store::open_read_only(path)?,
             owner: owner.into(),
-        };
-        policy.snapshot()?;
-        Ok(policy)
+        })
     }
 
     /// Persist the revision and authorization generation in ONE guarded store

@@ -125,7 +125,10 @@ pub(super) fn bearer_policy(
                 eprintln!("error: scoped credential authority unavailable; refusing startup");
                 std::process::exit(2);
             }
-            Err(_) if config.replication_credentials_file.is_some() => {
+            Err(_)
+                if config.replication_credentials_file.is_some()
+                    || config.scoped_replication.is_some() =>
+            {
                 eprintln!("error: writer registry cannot be checked for replication separation");
                 std::process::exit(2);
             }
@@ -159,6 +162,7 @@ mod attest_gateway_auth;
 #[cfg(test)]
 #[path = "attest_gateway_http_tests.rs"]
 mod attest_gateway_http_tests;
+pub(super) mod replication_access;
 #[path = "scoped_writer_auth.rs"]
 mod scoped_writer_auth;
 use scoped_writer_auth::scoped_writer_policy;
@@ -167,7 +171,19 @@ fn replication_policy(
     config: &quipu::config::ServerConfig,
     auth_policy: quipu::http_auth::BearerPolicy,
 ) -> Result<quipu::http_auth::BearerPolicy, &'static str> {
-    match config.replication_credentials_file.as_deref() {
+    let profile = config.scoped_replication.as_ref();
+    let path = match (profile, config.replication_credentials_file.as_deref()) {
+        (Some(_), Some(_)) => return Err("conflicting replication profiles"),
+        (Some(scope), None) => {
+            scope
+                .policy
+                .open_policy()
+                .map_err(|_| "replication policy unavailable")?;
+            Some(scope.credentials_file.as_str())
+        }
+        (None, path) => path,
+    };
+    match path {
         None => Ok(auth_policy),
         Some(path) => match load_registry(path) {
             Ok(registry)
@@ -179,7 +195,11 @@ fn replication_policy(
                     && !config.session_keys.required
                     && !config.read_only =>
             {
-                auth_policy.with_replication_only(registry)
+                let policy = auth_policy.with_replication_only(registry)?;
+                Ok(match profile {
+                    Some(scope) => policy.with_scoped_replication(scope.clone()),
+                    None => policy,
+                })
             }
             _ => Err("replication credential authority unavailable"),
         },
@@ -212,6 +232,11 @@ pub(super) async fn run_authorized(
         return scoped_writer_auth::run_scoped(req, next, principal).await;
     }
     if authorization.generation == Some(quipu::http_auth::AuthGeneration::Named) {
+        if let Some((profile, registry)) = policy.scoped_replication()
+            && let Some(principal) = policy.replication_principal(header)
+        {
+            return replication_access::run(profile, registry, header, principal, req, next).await;
+        }
         let principal = policy
             .replication_principal(header)
             .or_else(|| policy.named_principal(header))

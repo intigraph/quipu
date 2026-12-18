@@ -11,6 +11,7 @@
 //! Every refusal and every abort is answered before the stream starts, so a
 //! follower never receives part of a cut it should not apply.
 
+use crate::auth::replication_access::Access;
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,6 +65,8 @@ fn unavailable(error: &str, extra: &serde_json::Value) -> Response {
 /// One read phase per source. A second request is refused, not queued:
 /// queued cuts would hold the pinned window open back to back.
 static READING: AtomicBool = AtomicBool::new(false);
+#[cfg(test)]
+pub(super) static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Released when the read phase ends, however it ends.
 struct ReadPhase(&'static AtomicBool);
@@ -79,6 +82,9 @@ pub(crate) async fn share_asof(
     axum::Json(request): axum::Json<Request>,
 ) -> Response {
     // A send slot first: a cut nobody can be sent is a pinned WAL for nothing.
+    let Some(access) = Access::admit(&request.graphs, &request.context_graphs).await else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
     let Some(slot) = stream_slot() else {
         return unavailable("stream_capacity_exhausted", &json!({}));
     };
@@ -121,7 +127,7 @@ pub(crate) async fn share_asof(
         Ok(Err(CutError::Refused(error))) => return AppError::from(error).into_response(),
         Err(error) => return error.into_response(),
     };
-    stream_cut(cut, slot, signature.as_deref())
+    stream_cut(cut, slot, signature.as_deref(), access)
 }
 
 /// Spools a crashed or abandoned send left behind.
@@ -158,6 +164,7 @@ enum Next {
 }
 
 struct Sending {
+    access: Access,
     next: Next,
     begin: Option<FeedFrame>,
     commit: Option<FeedFrame>,
@@ -188,13 +195,18 @@ fn stream_cut(
     cut: Cut,
     slot: tokio::sync::OwnedSemaphorePermit,
     signature: Option<&str>,
+    access: Access,
 ) -> Response {
     if let Some(frame) = single_frame(&cut, signature) {
         let spool = Spool(cut.spool);
-        let output = futures::stream::once(async move {
+        let output = unfold(Some((frame, spool, slot, access)), |frame| async move {
+            let (frame, spool, slot, access) = frame?;
             let _spool = spool;
             let _slot = slot;
-            Ok::<_, Infallible>(frame.into_sse())
+            access
+                .allowed()
+                .await
+                .then(|| (Ok::<_, Infallible>(frame.into_sse()), None))
         });
         return Sse::new(output).into_response();
     }
@@ -230,6 +242,7 @@ fn stream_cut(
         .to_string(),
     };
     let sending = Sending {
+        access,
         next: Next::Begin,
         begin: Some(begin),
         commit: Some(commit),
@@ -273,6 +286,9 @@ fn stream_cut(
             },
             Next::Done => return None,
         };
+        if !sending.access.allowed().await {
+            return None;
+        }
         Some((Ok::<_, Infallible>(frame.into_sse()), sending))
     });
     Sse::new(output)

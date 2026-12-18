@@ -342,6 +342,37 @@ remain separate admission gates. Do not use the unsigned legacy follow path,
 silently omit unsupported graphs, or enable read traffic from a successful
 authentication check. No credentials are issued by configuring this file.
 
+#### Graph-scoped replication
+
+For a filtered follower, configure this profile on the signing source. Leave
+`replication_credentials_file` unset. Configuring both profiles prevents startup.
+
+```toml
+[quipu.server.scoped_replication]
+credentials_file = "/etc/quipu/follower-verifiers.json"
+
+[quipu.server.scoped_replication.policy]
+policy_path = "/var/lib/quipu/owner-read-policy.db"
+owner = "urn:example:owner"
+```
+
+Use a separate version-1 verifier registry and an existing, owner-controlled
+read policy database outside the data store. This profile requires a single
+source store without attachments. Give the follower only its dedicated bearer
+and the pinned public key. Keep writer credentials on the source.
+
+Issue a current `replicate` read grant to the registered principal for each
+approved graph IRI. A query grant alone is insufficient. Bootstrap and stream
+requests must explicitly name a nonempty scope. Every graph, including ROOT
+and any context graph, must be covered or the entire request receives 403.
+Challenges require the opening credential and a current grant for that scope.
+
+The source checks grants on every poll and before releasing buffered frames.
+Revocation, expiry, unreadable policy or a changed verifier registry stops
+delivery. Discard incomplete cuts and transactions. Grant changes take effect
+without restarting. Restart after replacing the verifier registry to activate
+the new credentials. Bytes already delivered cannot be recalled.
+
 For a coherent, pinned source receipt, use `POST /acquire` for a single file,
 or `POST /acquire/composed` for qualified MAIN scope with fenced immutable
 providers. The latter uses a separate version-gated contract and refuses
@@ -3668,9 +3699,10 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   keys. Any other destination removes them structurally before the record is
   serialized, and the manifest says `"declarations_scrubbed": ["host",
   "session"]`. An internal cut's manifest says `"destination": "internal"`.
-- **Authorization:** the route is write-class. It requires an authenticated
-  writer and is refused in read-only mode, until per-graph read authorization
-  exists.
+- **Authorization:** read-only mode refuses this route. The source accepts
+  [replication-only identities](#replication-only-identities) alongside its
+  existing writer policy. Scoped credentials require a current replication
+  grant for every requested scope and context graph.
 - **Response:** Server-Sent Events. A cut that fits one frame is a single
   `quipu.asof` event, `{manifest, records}`. A larger cut has the layout of an
   oversized change transaction:
@@ -3721,7 +3753,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 ```
 
 - **Request.** The scope is chosen as for `POST /share/asof`, by the same rules, and has the same `scope_digest`. `since` is the follower's cursor, usually the share's `watermark_tx`. Unknown fields are refused.
-- **Authorization.** The route is write-class: it requires an authenticated writer, until per-graph read authorization exists.
+- **Authorization.** The same admission rules as `POST /share/asof` apply. A scoped follower receives 403 if any graph lacks a current grant. The source rechecks grants on each poll and before delivering each frame.
 - **Response.** Server-Sent Events, one session. Every frame's data carries `session` and `frame_seq`, which starts at 0 and rises by exactly 1. The frames are:
   - `quipu.replicate.session` (signed): `source`, `scope`, `since`;
   - `quipu.replicate.tx`: `source_tx` and the transaction's in-scope `records`, which may span graphs. A transaction too large for one frame is sent as `quipu.replicate.tx.begin`, then parts, then `quipu.replicate.tx.commit`, in the layout of an oversized change transaction. Each part also carries `session` and `frame_seq` inside the text its digest covers;
@@ -3738,7 +3770,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 
 - The session answers with a signed `quipu.replicate.coverage` frame that echoes the nonce. Its W is read after the challenge arrived. The follower's staleness is then at most `now - t_send` on its own clock.
 - Answers: `202` when the challenge is delivered; `404` for an unknown or ended session; `400` for a nonce that is not 16 bytes; `429` when 8 challenges are already unanswered.
-- The route is write-class, like the stream.
+- A scoped stream requires the same credential that opened it. A different credential or a revoked grant receives 403 while the session is open.
 
 File-backed sources use one additional read-only WAL connection reserved for
 replication polling. Its single async permit bounds blocking work independently
