@@ -9,10 +9,12 @@
 //! reactor hears "this went stale" without polling the source system or
 //! re-running a staleness query.
 //!
-//! Each lapse fires once per asserting fact. `lapse_marks` records the
-//! `(entity, expires_at, fact_tx)` that fired, in the same savepoint as the
-//! event, so a repeated sweep, a restart, or event-log retention never repeats
-//! an alert. A deadline refreshed before it passes closes the old fact, so it
+//! Each lapse fires once per asserting fact. `lapse_marks` records the fact
+//! that fired (its tx, entity IRI and encoded value), in the same savepoint as
+//! the event, so a repeated sweep, a restart, or event-log retention never
+//! repeats an alert. The sweep's SELECT anti-joins those marks, so a pass reads
+//! and decodes only facts that have not fired yet; its cost does not grow with
+//! deadlines that fired and were never replaced. A deadline refreshed before it passes closes the old fact, so it
 //! never fires; a refreshed deadline that later passes fires again, because it
 //! is a new fact.
 //!
@@ -45,6 +47,14 @@ pub struct LapseSweep {
     pub unparseable: usize,
 }
 
+/// A current `expiresAt` fact whose instant has passed.
+struct Due {
+    e: i64,
+    bytes: Vec<u8>,
+    lexical: String,
+    tx: i64,
+}
+
 impl Store {
     /// Emit `entity.lapsed` for every current ROOT `expiresAt` fact whose
     /// instant is at or before `now` (RFC 3339) and has not fired yet. At most
@@ -73,6 +83,9 @@ impl Store {
             let mut stmt = self.conn.prepare(
                 "SELECT f.e, f.v, f.tx FROM facts f \
                  WHERE f.a = ?1 AND f.g = 0 AND f.op = 1 AND f.valid_to IS NULL \
+                 AND NOT EXISTS (SELECT 1 FROM lapse_marks m \
+                     WHERE m.fact_tx = f.tx AND m.fact_v = f.v \
+                     AND m.entity = (SELECT t.iri FROM terms t WHERE t.id = f.e)) \
                  ORDER BY f.tx, f.e",
             )?;
             let rows = stmt.query_map(params![attr], |r| {
@@ -83,14 +96,20 @@ impl Store {
                 ))
             })?;
             for row in rows {
-                let (e, v, tx) = row?;
-                let (Value::Str(lexical) | Value::Typed { lexical, .. }) = Value::from_bytes(&v)?
+                let (e, bytes, tx) = row?;
+                let (Value::Str(lexical) | Value::Typed { lexical, .. }) =
+                    Value::from_bytes(&bytes)?
                 else {
                     sweep.unparseable += 1;
                     continue;
                 };
                 match crate::time::epoch_of_rfc3339(&lexical) {
-                    Some(at) if at <= now_secs => due.push((e, lexical, tx)),
+                    Some(at) if at <= now_secs => due.push(Due {
+                        e,
+                        bytes,
+                        lexical,
+                        tx,
+                    }),
                     Some(_) => {}
                     None => sweep.unparseable += 1,
                 }
@@ -114,18 +133,20 @@ impl Store {
         }
     }
 
-    fn append_lapses(&self, due: &[(i64, String, i64)], now: &str, limit: usize) -> Result<usize> {
+    fn append_lapses(&self, due: &[Due], now: &str, limit: usize) -> Result<usize> {
         let tx = self.latest_tx_id()?;
         let mut emitted = 0;
-        for (e, expires_at, fact_tx) in due {
+        for d in due {
             if emitted == limit {
                 break;
             }
-            let entity = self.resolve(*e)?;
+            let (expires_at, fact_tx) = (&d.lexical, d.tx);
+            let entity = self.resolve(d.e)?;
             let marked = self.conn.execute(
-                "INSERT OR IGNORE INTO lapse_marks (entity, expires_at, fact_tx, event_offset) \
-                 VALUES (?1, ?2, ?3, 0)",
-                params![entity, expires_at, fact_tx],
+                "INSERT OR IGNORE INTO lapse_marks \
+                 (entity, expires_at, fact_tx, fact_v, event_offset) \
+                 VALUES (?1, ?2, ?3, ?4, 0)",
+                params![entity, expires_at, fact_tx, d.bytes],
             )?;
             if marked == 0 {
                 continue;
@@ -143,8 +164,8 @@ impl Store {
             let offset = self.conn.last_insert_rowid();
             self.conn.execute(
                 "UPDATE lapse_marks SET event_offset = ?4 \
-                 WHERE entity = ?1 AND expires_at = ?2 AND fact_tx = ?3",
-                params![entity, expires_at, fact_tx, offset],
+                 WHERE fact_tx = ?1 AND entity = ?2 AND fact_v = ?3",
+                params![fact_tx, entity, d.bytes, offset],
             )?;
             emitted += 1;
         }

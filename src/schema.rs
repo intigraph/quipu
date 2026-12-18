@@ -258,14 +258,17 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 
 -- Time-expiry marks (`src/store/lapse.rs`): one row per `quipu:expiresAt`
 -- fact whose instant passed and fired `entity.lapsed`, written in the same
--- savepoint as that event. Keyed by the asserting fact, so a re-sweep or event
--- retention never repeats an alert and a refreshed deadline can fire again.
+-- savepoint as that event. Keyed by the asserting fact (its tx, entity and
+-- encoded value), so a re-sweep or event retention never repeats an alert, a
+-- refreshed deadline can fire again, and the sweep's SELECT anti-joins fired
+-- facts instead of re-reading them every pass.
 CREATE TABLE IF NOT EXISTS lapse_marks (
     entity       TEXT    NOT NULL,
     expires_at   TEXT    NOT NULL,
     fact_tx      INTEGER NOT NULL,
+    fact_v       BLOB    NOT NULL,
     event_offset INTEGER NOT NULL,
-    PRIMARY KEY (entity, expires_at, fact_tx)
+    PRIMARY KEY (fact_tx, entity, fact_v)
 );
 
 -- Schema-term first-sight registry (a hard requirement of the event-log P1

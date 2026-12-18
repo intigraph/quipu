@@ -3795,8 +3795,10 @@ fired, in the same savepoint as the event, so restarts, repeated checks and
 event retention do not repeat an alert. Each check appends at most 500 events,
 and the next check continues with the rest. The value must be an RFC 3339
 instant with an offset, either a plain string or an `xsd:dateTime`. A value
-that does not parse is counted in the server log and never fires. Only ROOT
-facts are checked.
+that does not parse never fires; the server logs the count of such values when
+it changes. Only ROOT facts are checked. A check skips facts that already
+fired, so its cost does not grow with old deadlines nobody replaced. Configured
+read-only primaries and replicas never check.
 
 Subscribe with `GET /events?types=entity.lapsed` or a push subscription on
 `entity.lapsed`. The event says the deadline passed. The reactor decides what

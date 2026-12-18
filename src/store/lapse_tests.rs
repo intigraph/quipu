@@ -181,3 +181,54 @@ fn sweeps_are_bounded_and_refuse_to_guess() {
     assert_eq!(lapses(&store).len(), 3);
     assert!(store.emit_lapses("not a time", 2).is_err());
 }
+
+/// Fired facts are skipped by fact identity (tx, entity, value), not by entity
+/// or tx alone: one transaction can carry a passed and a later deadline for one
+/// entity, and the same instant for several entities, and each fires once.
+#[test]
+fn one_transaction_with_several_deadlines_fires_each_fact_once() {
+    let mut store = Store::open_in_memory().unwrap();
+    let when = "2026-12-17T10:00:00Z";
+    let ds = [
+        deadline(&store, STALE, "2026-12-19T10:00:00Z", Op::Assert, when),
+        deadline(&store, STALE, "2026-12-21T10:00:00Z", Op::Assert, when),
+        deadline(&store, ACTIVE, "2026-12-19T10:00:00Z", Op::Assert, when),
+    ];
+    store.transact(&ds, when, Some("test"), None).unwrap();
+    assert_eq!(
+        store
+            .emit_lapses("2026-12-19T10:00:00Z", 10)
+            .unwrap()
+            .emitted,
+        2
+    );
+    assert_eq!(
+        store
+            .emit_lapses("2026-12-20T10:00:00Z", 10)
+            .unwrap()
+            .emitted,
+        0
+    );
+    assert_eq!(
+        store
+            .emit_lapses("2026-12-21T10:00:00Z", 10)
+            .unwrap()
+            .emitted,
+        1
+    );
+    let mut fired = lapses(&store);
+    fired.sort();
+    assert_eq!(
+        fired,
+        vec![
+            (ACTIVE.to_string(), "2026-12-19T10:00:00Z".to_string()),
+            (STALE.to_string(), "2026-12-19T10:00:00Z".to_string()),
+            (STALE.to_string(), "2026-12-21T10:00:00Z".to_string()),
+        ]
+    );
+    let marks: i64 = store
+        .conn
+        .query_row("SELECT COUNT(*) FROM lapse_marks", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(marks, 3);
+}

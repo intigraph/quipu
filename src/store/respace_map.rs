@@ -218,6 +218,7 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("lapse_marks", "entity", TermIdKind::None),
     ("lapse_marks", "expires_at", TermIdKind::None),
     ("lapse_marks", "fact_tx", TermIdKind::None),
+    ("lapse_marks", "fact_v", TermIdKind::RefBlob),
     ("lapse_marks", "event_offset", TermIdKind::None),
     ("schema_terms", "term", TermIdKind::None),
     ("schema_terms", "kind", TermIdKind::None),
