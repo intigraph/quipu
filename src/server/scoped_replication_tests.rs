@@ -109,6 +109,17 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
             );
         }
     }
+    // A fact grant alone does not disclose global history.
+    let shapes = Request::post(tail)
+        .header("Authorization", "Bearer first")
+        .header("Content-Type", "application/json")
+        .header("X-Quipu-Shapes", "v1")
+        .body(Body::from(open.to_string()))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(shapes).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
     let response = post(&app, bootstrap, "first", &cut).await;
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
