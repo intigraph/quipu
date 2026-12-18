@@ -2,6 +2,8 @@ use super::*;
 use crate::namespace::{OWL_SAME_AS, RDF_TYPE, RDFS_LABEL};
 use crate::{Datum, Op, Value as Term};
 
+mod fairness;
+
 fn fact(store: &Store, s: &str, p: &str, o: &str) -> Datum {
     Datum {
         entity: store.intern(s).unwrap(),
@@ -228,4 +230,32 @@ fn zero_hops_includes_only_live_seed_identity() {
     let s = summary(&store, &i);
     assert_eq!(s["eligible"], 2);
     assert_eq!(s["reached"], 2);
+}
+
+#[test]
+fn reached_aliases_do_not_consume_the_second_seeds_turn() {
+    let mut store = ready();
+    let mut data = vec![
+        fact(&store, "urn:a", RDFS_LABEL, "engine"),
+        fact(&store, "urn:b", RDFS_LABEL, "engine"),
+        fact(&store, "urn:b", "urn:p", "urn:a"),
+        fact(&store, "urn:b", "urn:p", "urn:b"),
+        fact(&store, "urn:b", "urn:q", "urn:match"),
+        fact(&store, "urn:match", RDF_TYPE, "urn:child"),
+    ];
+    for n in 0..2498 {
+        let leaf = format!("urn:leaf:{n}");
+        data.push(fact(&store, "urn:a", OWL_SAME_AS, &leaf));
+        data.push(fact(&store, "urn:b", "urn:p", &leaf));
+    }
+    store.transact(&data, START, None, None).unwrap();
+    fanout(&mut store, "urn:a", "urn:p", 2500);
+    let mut i = input();
+    i["neighborhood"]["direction"] = json!("out");
+    i["neighborhood"]["via"] = json!(["urn:p", "urn:q"]);
+    i["ontology"]["types"] = json!(["urn:child"]);
+    let s = summary(&store, &i);
+    assert_eq!(s["reached"], 5000);
+    assert_eq!(s["reasons"], json!(["node_limit"]));
+    assert_eq!(s["eligible"], 1);
 }

@@ -154,6 +154,7 @@ impl Cursor {
 
 #[derive(Default)]
 struct Walk {
+    node_limit: usize,
     seeds: Vec<(Id, i64)>,
     distance: BTreeMap<Id, usize>,
     parent: BTreeMap<Id, (Id, Step)>,
@@ -179,14 +180,15 @@ impl Walk {
         step: Step,
         hop: usize,
         discovered: &mut Vec<Id>,
-    ) -> Result<()> {
-        if let Some(&old) = self.distance.get(&step.to) {
+    ) -> Result<bool> {
+        let previous = self.distance.get(&step.to).copied();
+        if let Some(old) = previous {
             if old < hop {
-                return Ok(());
+                return Ok(false);
             }
-        } else if self.distance.len() == NODES {
+        } else if self.distance.len() == self.node_limit {
             self.skip("node_limit", hop);
-            return Ok(());
+            return Ok(false);
         } else {
             self.distance.insert(step.to, hop);
             discovered.push(step.to);
@@ -195,7 +197,7 @@ impl Walk {
             .entry(from)
             .or_default()
             .insert((scope.store.resolve(step.to)?, step));
-        Ok(())
+        Ok(previous.is_none())
     }
 
     // One row per active cursor per round. Buffer ordinary non-seed edges
@@ -267,15 +269,16 @@ impl Walk {
                     self.skip("hub", hop);
                     continue;
                 }
-            } else if aliases {
-                self.discover(scope, from, step, hop, &mut discovered)?;
-            } else if scope.via.contains(&(step.predicate, step.direction)) {
+            } else if aliases || scope.via.contains(&(step.predicate, step.direction)) {
                 ready[index].push(step);
             }
             cursors.push_back((index, cursor));
         }
 
-        // Only completed non-hub buffers and seed edges participate.
+        // At each BFS distance, while budget remains, every non-hub cursor
+        // with an unreached target admits one new node per round in stable
+        // order. Reached targets never spend a turn, but equal-distance
+        // arcs still participate in predecessor tie-breaking.
         let mut turns: VecDeque<_> = nodes
             .iter()
             .copied()
@@ -284,10 +287,12 @@ impl Walk {
             .map(|(from, steps)| (from, steps.into_iter()))
             .collect();
         while let Some((from, mut steps)) = turns.pop_front() {
-            crate::time::check_request_deadline()?;
-            if let Some(step) = steps.next() {
-                self.discover(scope, from, step, hop, &mut discovered)?;
-                turns.push_back((from, steps));
+            while let Some(step) = steps.next() {
+                crate::time::check_request_deadline()?;
+                if self.discover(scope, from, step, hop, &mut discovered)? {
+                    turns.push_back((from, steps));
+                    break;
+                }
             }
         }
         Ok(discovered)
@@ -314,12 +319,13 @@ impl Walk {
     }
 }
 
-fn traverse(store: &Store, snapshot: &Snapshot<'_>) -> Result<Walk> {
+fn traverse(store: &Store, snapshot: &Snapshot<'_>, node_limit: usize) -> Result<Walk> {
     let scope = Scope::new(store, snapshot)?;
     let req = &snapshot.plan.request.neighborhood;
     let (seeds, bounded) = store.title_seeds(&req.seed_query, req.seed_limit, snapshot.valid_at)?;
     let mut ring: Vec<_> = seeds.iter().map(|&(id, _)| id).collect();
     let mut result = Walk {
+        node_limit,
         seeds,
         ..Walk::default()
     };
@@ -350,8 +356,18 @@ fn traverse(store: &Store, snapshot: &Snapshot<'_>) -> Result<Walk> {
     Ok(result)
 }
 
+#[cfg(test)]
+pub(super) fn bounded_walk(
+    store: &Store,
+    snapshot: &Snapshot<'_>,
+    limit: usize,
+) -> Result<(BTreeMap<Id, usize>, BTreeSet<Id>)> {
+    let walk = traverse(store, snapshot, limit)?;
+    Ok((walk.distance, walk.eligible))
+}
+
 pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Value> {
-    let walk = traverse(store, snapshot)?;
+    let walk = traverse(store, snapshot, NODES)?;
     let status = if !walk.reasons.is_empty() {
         "partial"
     } else if walk.seeds.is_empty() {
