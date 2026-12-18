@@ -102,6 +102,7 @@ impl Relay {
     }
 
     /// The relay's freshness from its upstream, on its own clock.
+    #[cfg(test)]
     pub(crate) fn freshness(&self) -> quipu::applier::Freshness {
         self.applier.lock().freshness(self.now_ms())
     }
