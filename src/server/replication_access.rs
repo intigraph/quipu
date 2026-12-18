@@ -7,7 +7,9 @@ use axum::{
 };
 use quipu::{
     crew_credentials::{CredentialRegistry, CrewPrincipal},
-    read_authorization::{ReadIdentity, ReadOperation, profile::ScopedReplicationConfig},
+    read_authorization::{
+        OwnerReadPolicy, ReadIdentity, ReadOperation, profile::ScopedReplicationConfig,
+    },
 };
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -61,7 +63,10 @@ impl Binding {
         if registry != c.registry {
             return false;
         }
-        let Ok(policy) = c.profile.policy.open_policy().and_then(|p| p.snapshot()) else {
+        let authority = &c.profile.policy;
+        let Ok(policy) =
+            OwnerReadPolicy::existing_snapshot(&authority.policy_path, &authority.owner)
+        else {
             return false;
         };
         let now = quipu::time::epoch_secs();
@@ -101,11 +106,7 @@ impl Access {
             (Some(binding), Ok(caller))
                 if caller.principal == binding.caller.principal
                     && caller.registry == binding.caller.registry
-                    && caller.profile.credentials_file
-                        == binding.caller.profile.credentials_file
-                    && caller.profile.policy.policy_path
-                        == binding.caller.profile.policy.policy_path
-                    && caller.profile.policy.owner == binding.caller.profile.policy.owner =>
+                    && caller.profile == binding.caller.profile =>
             {
                 self.allowed().await
             }

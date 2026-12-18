@@ -4,10 +4,12 @@ use super::{OwnerReadPolicy, Result, denied};
 use serde::{Deserialize, Serialize};
 
 /// Dedicated source-side replication verifiers and their live grant authority.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ScopedReplicationConfig {
+    /// Dedicated replication verifier registry.
     pub credentials_file: String,
+    /// Existing owner-local read grants.
     pub policy: ScopedReadConfig,
 }
 
@@ -22,7 +24,7 @@ impl ScopedReplicationConfig {
 }
 
 /// Separate owner-controlled policy authority. Never a tenant data/import file.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ScopedReadConfig {
     pub policy_path: String,

@@ -110,6 +110,12 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
     }
     let response = post(&app, bootstrap, "first", &cut).await;
     assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    assert!(std::str::from_utf8(&bytes).unwrap().contains("urn:item:1"));
+    let pending_cut = post(&app, bootstrap, "first", &cut).await;
+    assert_eq!(pending_cut.status(), StatusCode::OK);
     let response = post(&app, tail, "first", &open).await;
     assert_eq!(response.status(), StatusCode::OK);
     let mut events = Events {
@@ -132,9 +138,21 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
     grant.revoked = true;
     grant.revision += 1;
     authority.apply(&grant, "revocation").unwrap();
-    for (route, body) in [(bootstrap, &cut), (tail, &open), (challenge, &nonce)] {
-        assert!(matches!(
+    assert!(
+        axum::body::to_bytes(pending_cut.into_body(), 1 << 20)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for (route, body) in [(bootstrap, &cut), (tail, &open)] {
+        assert_eq!(
             post(&app, route, "first", body).await.status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    {
+        assert!(matches!(
+            post(&app, challenge, "first", &nonce).await.status(),
             StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
         ));
     }
