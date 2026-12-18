@@ -109,6 +109,7 @@ pub mod onnx_runtime;
 pub mod replica_manifest;
 pub mod replica_provider;
 #[cfg(not(target_arch = "wasm32"))]
+mod replicate_shapes;
 pub mod replicate_source;
 pub mod replicate_wire;
 /// Prospective resolver types and content-bound validation evidence; no admission authority.

@@ -114,6 +114,12 @@ impl Access {
         }
     }
 
+    pub(crate) fn allows_shapes(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|b| b.caller.profile.allow_shapes)
+    }
+
     pub(crate) fn check(&self) -> bool {
         self.0.as_ref().is_none_or(|binding| binding.allowed())
     }

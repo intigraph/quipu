@@ -98,6 +98,8 @@ pub struct Session {
     since: i64,
     cursor: i64,
     coverage: Option<i64>,
+    shapes: bool,
+    shapes_revision: Option<String>,
     seq: u64,
     ended: bool,
     part_max_len: Option<usize>,
@@ -172,6 +174,8 @@ impl Session {
             since: request.since,
             cursor: request.since,
             coverage: None,
+            shapes: false,
+            shapes_revision: None,
             seq: 0,
             ended: false,
             part_max_len: None,
@@ -230,6 +234,11 @@ impl Session {
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
+    }
+
+    /// Enable store-wide shape history for an authorized relay before polling.
+    pub fn include_shapes(&mut self) {
+        self.shapes = true;
     }
 
     /// Read at most `max_txs` new transactions and the coverage they reach.
@@ -298,9 +307,24 @@ impl Session {
         if answer.is_some() && self.relay {
             self.upstream_proof = None;
         }
-        if answer.is_some() || self.coverage.is_none_or(|c| watermark > c) {
+        // A partial fact page cannot attest to the current shape table.
+        if self.shapes && !full {
+            return Ok((frames, false));
+        }
+        let changed = self
+            .shapes
+            .then(|| crate::replicate_shapes::Snapshot::read(store))
+            .transpose()?
+            .filter(|s| self.shapes_revision.as_ref() != Some(&s.revision));
+        if changed.is_some() || answer.is_some() || self.coverage.is_none_or(|c| watermark > c) {
             let time = crate::applier::map::coverage_time(store, watermark, self.relay)?;
-            frames.push(self.coverage_frame(watermark, answer, time.as_deref()));
+            let frame = self.coverage_frame(watermark, answer, time.as_deref(), changed);
+            if !fits_frame_len(frame.data.len()) {
+                self.ended = true;
+                frames.push(self.control("tx_too_large", "shape history exceeds one frame"));
+                return Ok((frames, false));
+            }
+            frames.push(frame);
         }
         drop(read);
         Ok((frames, answer.is_some()))
@@ -390,7 +414,7 @@ impl Session {
     #[must_use]
     pub fn heartbeat(&mut self) -> Frame {
         let watermark = self.coverage.unwrap_or(self.cursor);
-        self.coverage_frame(watermark, None, None)
+        self.coverage_frame(watermark, None, None, None)
     }
 
     fn next_seq(&mut self) -> u64 {
@@ -500,6 +524,7 @@ impl Session {
         watermark: i64,
         nonce: Option<[u8; 16]>,
         time: Option<&str>,
+        changed: Option<crate::replicate_shapes::Snapshot>,
     ) -> Frame {
         let seq = self.next_seq();
         let nonce_hex = nonce.map_or_else(Default::default, hex::encode);
@@ -522,12 +547,18 @@ impl Session {
         } else {
             json!(nonce_hex)
         };
+        let mut data = json!({"session": self.id, "frame_seq": seq, "source": self.source(),
+                         "watermark": watermark, "nonce": nonce, "signature": signature,
+                         "source_time": time, "time_signature": time_signature});
+        if let Some(snapshot) = &changed {
+            self.shapes_revision = Some(snapshot.revision.clone());
+        }
+        if let Some(revision) = &self.shapes_revision {
+            crate::replicate_shapes::attach(&mut data, &self.identity, revision, changed);
+        }
         Frame {
             event: event::COVERAGE,
-            data: json!({"session": self.id, "frame_seq": seq, "source": self.source(),
-                         "watermark": watermark, "nonce": nonce, "signature": signature,
-                         "source_time": time, "time_signature": time_signature})
-            .to_string(),
+            data: data.to_string(),
         }
     }
 

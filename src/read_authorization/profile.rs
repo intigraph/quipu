@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ScopedReplicationConfig {
+    /// Permit every admitted replication principal to receive global shape history.
+    #[serde(default)]
+    pub allow_shapes: bool,
     /// Dedicated replication verifier registry.
     pub credentials_file: String,
     /// Existing owner-local read grants.

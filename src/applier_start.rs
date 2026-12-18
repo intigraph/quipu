@@ -120,6 +120,24 @@ impl Applier {
         Ok(())
     }
 
+    /// Verify the shape table in the caller's pinned read snapshot.
+    ///
+    /// # Errors
+    /// Returns a store error if the local history cannot be read.
+    pub fn relay_shapes_revision(&self, store: &Store) -> Result<Option<String>> {
+        let Some(revision) = &self.stream.shapes_revision else {
+            return Ok(None);
+        };
+        if self
+            .progress()
+            .is_some_and(|p| Some(p.source_tx) > self.coverage())
+        {
+            return Ok(None);
+        }
+        let local = crate::replicate_shapes::Snapshot::read(store)?;
+        Ok((local.revision == *revision).then_some(local.revision))
+    }
+
     /// Read verified coverage and its optional commit time on the caller's snapshot.
     ///
     /// # Errors

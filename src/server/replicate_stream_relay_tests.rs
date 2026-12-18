@@ -37,7 +37,8 @@ impl Upstream for InProcess {
         let master = self.master.clone();
         self.opens.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
-            let response = stream(State(master), axum::Json(request)).await;
+            let response =
+                super::super::open_stream(State(master), axum::Json(request), true).await;
             if response.status() != StatusCode::OK {
                 return None;
             }
@@ -90,7 +91,10 @@ impl Tree {
     async fn over_http_authenticated(file: Option<std::path::PathBuf>) -> Self {
         let (master, master_key) = source(true);
         let app = axum::Router::new()
-            .route("/replicate/stream", axum::routing::post(stream))
+            .route(
+                "/replicate/stream",
+                axum::routing::post(super::super::http_stream),
+            )
             .route("/replicate/challenge", axum::routing::post(challenge))
             .with_state(master.clone());
         let app = if file.is_some() {
@@ -611,4 +615,44 @@ async fn relay_refuses_an_ended_epoch_and_unknown_age_is_never_ready() {
         read(&tree, SELECT, None).await.status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_shapes_queries_pin_revision_and_refuse_local_drift() {
+    let tree = Tree::new();
+    tree.relay_covered().await;
+    let response = read(&tree, SELECT, None).await;
+    let old = response.headers()["x-quipu-shapes-revision"].clone();
+    let pinned = |revision| async {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-quipu-require-shapes-revision", revision);
+        crate::query(
+            State(tree.relay.clone()),
+            headers,
+            axum::Json(serde_json::json!({"query":SELECT})),
+        )
+        .await
+        .unwrap()
+    };
+    assert_eq!(pinned(old.clone()).await.status(), StatusCode::OK);
+    tree.master
+        .lock()
+        .load_shapes("rules", "<urn:a> <urn:p> <urn:b> .", super::T)
+        .unwrap();
+    tree.relay
+        .relay
+        .as_ref()
+        .unwrap()
+        .fresh_proof(Duration::from_secs(5))
+        .await
+        .unwrap();
+    let response = pinned(old).await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let new = response.headers()["x-quipu-shapes-revision"].clone();
+    assert_eq!(body(response).await["reason"], "shapes_revision_mismatch");
+    assert_eq!(pinned(new.clone()).await.status(), StatusCode::OK);
+    tree.relay.lock().remove_shapes("rules").unwrap();
+    let response = pinned(new).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body(response).await["reason"], "shapes_revision_unknown");
 }

@@ -464,6 +464,28 @@ unknown or expired bound, incomplete bootstrap or a stopped applier returns
 503 with a reason. Rebuild a relay whose stored subscription is missing or
 differs from the configured source, key or graphs before restarting it.
 
+Relays request `X-Quipu-Shapes: v1` on the stream. For graph-scoped
+credentials the source refuses this request unless
+`[quipu.server.scoped_replication]` sets `allow_shapes = true`. Enable this
+only if **every** admitted follower may read the entire store's shape history,
+including closed versions. Graph grants still apply to all fact data.
+
+The first complete coverage after connecting and every change carry a
+`shapes_v1` frame inside signed coverage. It includes all six columns in load
+order, a SHA-256 revision and a signature binding the revision to that
+coverage signature. Unchanged coverage can reference the same revision.
+Shape-only changes can advance the revision without advancing the fact
+cursor. The relay installs history and coverage atomically. A history too
+large for one stream frame stops replication. Reconnects require a fresh
+full frame. Partial pages cannot establish a current revision.
+
+Read the verified `X-Quipu-Shapes-Revision` response header or
+`shapes_revision` on successful readiness. To pin a query send
+`X-Quipu-Require-Shapes-Revision`. A different revision returns 409
+`shapes_revision_mismatch`. Missing or invalid evidence prevents reads
+(503 `shapes_revision_unknown` or `bootstrap_incomplete`). A revision
+identifies the covered snapshot. Check readiness separately for freshness.
+
 Use `/query` with explicit `FROM`, `FROM NAMED` or the JSON `graph` field.
 Only configured data graphs are admitted. Every graph must be in scope,
 including nested patterns. Bind variable graphs with `FROM NAMED`.

@@ -53,6 +53,7 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
         auth_token: Some("writer".into()),
         scoped_replication: Some(
             quipu::read_authorization::profile::ScopedReplicationConfig {
+                allow_shapes: false,
                 credentials_file: registry.display().to_string(),
                 policy: quipu::read_authorization::profile::ScopedReadConfig {
                     policy_path: policy.display().to_string(),

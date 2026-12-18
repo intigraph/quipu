@@ -85,6 +85,7 @@ struct Session {
 /// and proofs are process memory, so a reopened applier holds none.
 #[derive(Debug, Default)]
 pub(super) struct Stream {
+    pub(super) shapes_revision: Option<String>,
     pub(super) pinned_store: Option<String>,
     trust: Option<Trust>,
     session: Option<Session>,
@@ -229,6 +230,7 @@ impl Applier {
 
     /// The transport closed the session: its proofs end with it.
     pub fn end_session(&mut self) {
+        self.stream.shapes_revision = None;
         self.stream.session = None;
         self.stream.forget_proofs();
     }
@@ -511,6 +513,24 @@ impl Applier {
             }
         }
         let transaction = store.conn.unchecked_transaction()?;
+        let revision = if self.stream.pinned_store.is_some() {
+            let Some(trust) = &self.stream.trust else {
+                return Ok(self.fault());
+            };
+            let Some(revision) = crate::replicate_shapes::install(
+                store,
+                frame,
+                &trust.public_key_hex,
+                self.stream.shapes_revision.as_deref(),
+            )?
+            else {
+                self.end_session();
+                return Ok(refused("missing or mismatched shapes revision"));
+            };
+            Some(revision)
+        } else {
+            None
+        };
         if let Some(t) = time {
             store.conn.execute(
                 "INSERT OR REPLACE INTO replica_coverage_time VALUES (1, ?1, ?2)",
@@ -523,6 +543,7 @@ impl Applier {
             params![source.store_id, source.log_epoch, watermark],
         )?;
         transaction.commit()?;
+        self.stream.shapes_revision = revision;
         self.stream.coverage = Some(watermark);
         self.stream.covered = Some(source);
         if let Some(s) = self.stream.session.as_mut() {

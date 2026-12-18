@@ -103,13 +103,31 @@ fn sse(frame: Frame) -> Event {
     Event::default().event(frame.event).data(frame.data)
 }
 
-pub(crate) async fn stream(
+pub(crate) async fn http_stream(
+    state: State<SharedStore>,
+    headers: axum::http::HeaderMap,
+    request: axum::Json<StreamRequest>,
+) -> Response {
+    let shapes = headers.get("x-quipu-shapes").is_some_and(|v| v == "v1");
+    open_stream(state, request, shapes).await
+}
+
+#[cfg(test)]
+async fn stream(state: State<SharedStore>, request: axum::Json<StreamRequest>) -> Response {
+    open_stream(state, request, false).await
+}
+
+async fn open_stream(
     State(store): State<SharedStore>,
     axum::Json(request): axum::Json<StreamRequest>,
+    shapes: bool,
 ) -> Response {
     let Some(access) = Access::admit(&request.graphs, &request.context_graphs).await else {
         return StatusCode::FORBIDDEN.into_response();
     };
+    if shapes && !access.allows_shapes() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let Some(slot) = stream_slot() else {
         return unavailable("stream_capacity_exhausted");
     };
@@ -148,7 +166,7 @@ pub(crate) async fn stream(
         })
         .await
     };
-    let (session, first) = match opened {
+    let (mut session, first) = match opened {
         Ok(Ok(opened)) => opened,
         Ok(Err(CutError::Refused(error))) => return AppError::from(error).into_response(),
         Ok(Err(CutError::Aborted(reason))) => {
@@ -157,6 +175,9 @@ pub(crate) async fn stream(
         Err(error) => return error.into_response(),
     };
     let (frames, received) = mpsc::channel::<Event>(FRAME_BUFFER);
+    if shapes {
+        session.include_shapes();
+    }
     let (challenges, inbox) = mpsc::channel::<Challenge>(CHALLENGE_BUFFER);
     if let Ok(mut map) = sessions().lock() {
         map.insert(
@@ -176,7 +197,7 @@ pub(crate) async fn stream(
     tokio::spawn(async move {
         let _registered = registered;
         let _slot = slot;
-        produce(store, session, frames, inbox, producer_access).await;
+        produce(store, session, frames, inbox, producer_access, shapes).await;
     });
     let output = unfold((received, access), |(mut received, access)| async move {
         let event = received.recv().await?;
@@ -197,6 +218,7 @@ async fn produce(
     frames: mpsc::Sender<Event>,
     mut inbox: mpsc::Receiver<Challenge>,
     access: Access,
+    shapes: bool,
 ) {
     // Subscribe BEFORE the first read so no commit falls between them.
     let mut hints = store.commit_wake.subscribe();
@@ -216,6 +238,7 @@ async fn produce(
         let polled = {
             let store = store.clone();
             let access = access.clone();
+            let upstream = store.relay.clone().filter(|_| shapes);
             let poll = move |read: &quipu::Store| {
                 let admitted = Instant::now();
                 if !access.check() {
@@ -223,7 +246,13 @@ async fn produce(
                         "replication denied".into(),
                     )));
                 }
-                let result = session.poll(read, POLL_TXS, nonce).map_err(AppError::from);
+                let result = match upstream {
+                    Some(relay) => {
+                        relay.with_verified_shapes(read, || session.poll(read, POLL_TXS, nonce))
+                    }
+                    None => session.poll(read, POLL_TXS, nonce),
+                }
+                .map_err(AppError::from);
                 Ok((session, result, admitted, admitted.elapsed()))
             };
             if let Some(lane) = &store.readers.replication {
