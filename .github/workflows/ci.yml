@@ -998,6 +998,7 @@ jobs:
           python3 scripts/test_release_schedule.py
           python3 scripts/test_arm_release_pr.py
           python3 scripts/test_release_ci_gate_controls.py
+          python3 scripts/test-apt-dispatch.py
           python3 scripts/test_wait_release_correctness.py
           python3 scripts/test_rearm_release_correctness.py
           python3 scripts/test_semver_policy.py
