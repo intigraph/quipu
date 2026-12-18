@@ -45,7 +45,8 @@ pub(crate) fn accept_with_migration(
     decided_by: &str,
     decided_at: &str,
     note: Option<&str>,
-) -> Result<Option<i64>> {
+) -> Result<(Option<i64>, Option<String>)> {
+    let mut reused_set = None;
     let planned = plan(store, program)?;
     let source = migration_source(proposal.id);
     let (asserted, retracted) = planned.n_triples(store)?;
@@ -58,9 +59,18 @@ pub(crate) fn accept_with_migration(
         // As without a migration: shapes load only where SHACL is compiled in.
         #[cfg(feature = "shacl")]
         if proposal.kind == ProposalKind::Shape {
-            store.load_shapes_enclosed(&proposal.target, &proposal.diff, decided_at)?;
+            reused_set = proposal.reused_set(&store.list_shapes()?)?;
+            if reused_set.is_none() {
+                store.load_shapes_enclosed(&proposal.target, &proposal.diff, decided_at)?;
+            }
         }
-        store.mark_proposal_accepted(proposal.id, decided_by, decided_at, note)?;
+        store.mark_proposal_accepted(
+            proposal.id,
+            decided_by,
+            decided_at,
+            note,
+            reused_set.as_deref(),
+        )?;
         let shapes = store.get_combined_shapes()?;
         if let Some(refusal) = write_gate::check(store, shapes.as_deref(), &asserted, &retracted)? {
             let reason = refusal.reason.clone();
@@ -86,7 +96,7 @@ pub(crate) fn accept_with_migration(
                 store.clear_pending_write_events();
                 return Err(error.into());
             }
-            Ok(tx)
+            Ok((tx, reused_set))
         }
         Err(error) => {
             let rollback =
@@ -131,14 +141,22 @@ pub fn dry_run(store: &Store, id: i64, limit: usize) -> Result<DryRun> {
         .conn
         .execute_batch("SAVEPOINT quipu_proposal_dry_run")?;
     let report = (|| -> Result<JsonValue> {
+        let mut report_reuse = None;
         if proposal.kind == ProposalKind::Shape {
-            store.load_shapes_enclosed(
-                &proposal.target,
-                &proposal.diff,
-                &crate::time::now_iso(),
-            )?;
+            report_reuse = proposal.reused_set(&store.list_shapes()?)?;
+            if report_reuse.is_none() {
+                store.load_shapes_enclosed(
+                    &proposal.target,
+                    &proposal.diff,
+                    &crate::time::now_iso(),
+                )?;
+            }
         }
-        judge(store, &proposal, &planned, limit)
+        let mut report = judge(store, &proposal, &planned, limit)?;
+        if let Some(name) = report_reuse {
+            report["reused_set"] = json!(name);
+        }
+        Ok(report)
     })();
     let rollback = crate::store::release::rollback_release(&store.conn, "quipu_proposal_dry_run");
     // Clear even when the empty release itself is vetoed and settled.
