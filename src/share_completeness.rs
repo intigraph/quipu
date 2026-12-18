@@ -302,6 +302,14 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // The source-signed coverage watermark that cursor verified on the
     // replication stream. A claim about the same cursor: excluded with it.
     ("replica_coverage", Disposition::Excluded),
+    // When the source committed the transaction at that watermark, the
+    // proof behind the replica's staleness bound. The same cursor's claim:
+    // excluded with it.
+    ("replica_coverage_time", Disposition::Excluded),
+    // The source, key and scope this replica's cursor was started against, so
+    // a changed binding forces a rebuild. The same cursor's state: excluded
+    // with it.
+    ("replica_subscription", Disposition::Excluded),
     // Which source transaction each local transaction of the replica holds:
     // the same cursor's numbering, excluded with it.
     ("replica_tx_map", Disposition::Excluded),

@@ -100,6 +100,8 @@ const LOCAL: &[&str] = &[
     "replica_applied_tx",
     "replica_stop",
     "replica_coverage",
+    "replica_coverage_time",
+    "replica_subscription",
     "replica_tx_map",
     "replica_source_end",
     "replica_bootstrap_admission",
