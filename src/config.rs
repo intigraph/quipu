@@ -826,6 +826,8 @@ pub struct ServerConfig {
     /// Verifier-only full-store replication identities. This is a distinct
     /// registry, never a source of graph-write or scoped-read grants.
     pub replication_credentials_file: Option<String>,
+    /// Graph-bound replication source. Exclusive with full-store replication.
+    pub scoped_replication: Option<crate::read_authorization::profile::ScopedReplicationConfig>,
 
     /// Temporary previous bearer accepted during a bounded credential-rotation
     /// grace window. Requires `auth_token` and an absolute
@@ -967,6 +969,7 @@ impl Default for ServerConfig {
             attest_gateway_credentials_file: None,
             attest_gateway_max_lifetime_secs: 900,
             replication_credentials_file: None,
+            scoped_replication: None,
             previous_auth_token: None,
             previous_auth_token_expires_at_epoch_secs: None,
             read_only: false,

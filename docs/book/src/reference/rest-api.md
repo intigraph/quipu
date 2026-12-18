@@ -342,6 +342,37 @@ remain separate admission gates. Do not use the unsigned legacy follow path,
 silently omit unsupported graphs, or enable read traffic from a successful
 authentication check. No credentials are issued by configuring this file.
 
+#### Graph-scoped replication
+
+For a filtered follower, configure this profile on the signing source. Leave
+`replication_credentials_file` unset. Configuring both profiles prevents startup.
+
+```toml
+[quipu.server.scoped_replication]
+credentials_file = "/etc/quipu/follower-verifiers.json"
+
+[quipu.server.scoped_replication.policy]
+policy_path = "/var/lib/quipu/owner-read-policy.db"
+owner = "urn:example:owner"
+```
+
+Use a separate version-1 verifier registry and an existing, owner-controlled
+read policy database outside the data store. This profile requires a single
+source store without attachments. Give the follower only its dedicated bearer
+and the pinned public key. Keep writer credentials on the source.
+
+Issue a current `replicate` read grant to the registered principal for each
+approved graph IRI. A query grant alone is insufficient. Bootstrap and stream
+requests must explicitly name a nonempty scope. Every graph, including ROOT
+and any context graph, must be covered or the entire request receives 403.
+Challenges require the opening credential and a current grant for that scope.
+
+The source checks grants on every poll and before releasing buffered frames.
+Revocation, expiry, unreadable policy or a changed verifier registry stops
+delivery. Discard incomplete cuts and transactions. Grant changes take effect
+without restarting. Restart after replacing the verifier registry to activate
+the new credentials. Bytes already delivered cannot be recalled.
+
 For a coherent, pinned source receipt, use `POST /acquire` for a single file,
 or `POST /acquire/composed` for qualified MAIN scope with fenced immutable
 providers. The latter uses a separate version-gated contract and refuses

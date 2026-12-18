@@ -3,6 +3,24 @@
 use super::{OwnerReadPolicy, Result, denied};
 use serde::{Deserialize, Serialize};
 
+/// Dedicated source-side replication verifiers and their live grant authority.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScopedReplicationConfig {
+    pub credentials_file: String,
+    pub policy: ScopedReadConfig,
+}
+
+impl ScopedReplicationConfig {
+    /// A tenant-writable store cannot be its own grant authority.
+    pub fn validate_source(&self, data: &std::path::Path) -> Result<()> {
+        if !physically_distinct(std::path::Path::new(&self.policy.policy_path), data)? {
+            return Err(denied());
+        }
+        self.policy.open_policy().map(|_| ())
+    }
+}
+
 /// Separate owner-controlled policy authority. Never a tenant data/import file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

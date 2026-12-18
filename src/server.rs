@@ -101,6 +101,8 @@ mod reason;
 mod relay;
 #[path = "server/replica.rs"]
 mod replica;
+#[path = "server/replication_access.rs"]
+mod replication_access;
 #[path = "server/request_middleware.rs"]
 mod request_middleware;
 #[path = "server/scoped_reads.rs"]
