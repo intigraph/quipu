@@ -24,6 +24,8 @@ pub(crate) enum Phase {
     Labels,
     EmbedQuery,
     VectorSearch,
+    Sparql,
+    VectorCount,
     Candidates,
     Rank,
     Serialization,
@@ -45,6 +47,8 @@ enum Shape {
     Unknown,
     Name,
     Properties,
+    Scoped,
+    Unscoped,
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -55,6 +59,9 @@ enum Cache {
     CatchUp,
     Cold,
     Uncertified,
+    Disabled,
+    InTransaction,
+    KeyError,
 }
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -186,6 +193,7 @@ pub(crate) struct Call {
     start: Instant,
     inner: Arc<Mutex<Timeline>>,
     pub(crate) worker: bool,
+    hybrid: bool,
 }
 
 tokio::task_local! {
@@ -196,10 +204,16 @@ pub(crate) fn current() -> Option<Call> {
 }
 
 impl Call {
+    #[cfg(test)]
     pub(crate) fn new(start: Instant, worker: bool) -> Self {
+        Self::for_endpoint("/resolve", start, worker)
+    }
+
+    pub(crate) fn for_endpoint(endpoint: &str, start: Instant, worker: bool) -> Self {
         Self {
             start,
             worker,
+            hybrid: endpoint == "/hybrid_search",
             inner: Arc::new(Mutex::new(Timeline {
                 last: 0,
                 phase: Ingress,
@@ -218,7 +232,7 @@ impl Call {
         let mut t = self.inner.lock();
         if t.sealed {
             if !t.late {
-                metrics::late();
+                metrics::late(self.hybrid);
                 t.late = true;
             }
             return;
@@ -230,7 +244,16 @@ impl Call {
         self.update(|t, now| {
             t.report.handler_start_ns = Some(now);
             t.advance(now, Admission);
-            t.report.shape = if input
+            t.report.shape = if self.hybrid {
+                if input
+                    .get("sparql")
+                    .is_some_and(serde_json::Value::is_string)
+                {
+                    Shape::Scoped
+                } else {
+                    Shape::Unscoped
+                }
+            } else if input
                 .get("name")
                 .and_then(serde_json::Value::as_str)
                 .is_none()
@@ -274,6 +297,8 @@ impl Call {
             Event::Input => Input,
             Event::Embed => EmbedQuery,
             Event::Vector => VectorSearch,
+            Event::Sparql => Sparql,
+            Event::VectorCount => VectorCount,
             Event::Rank => Rank,
             Event::Candidates => Candidates,
             Event::Serialize => Serialization,
@@ -283,7 +308,10 @@ impl Call {
                         Lookup::Hit => Cache::Hit,
                         Lookup::CatchUp => Cache::CatchUp,
                         Lookup::ScanCold => Cache::Cold,
-                        _ => Cache::Uncertified,
+                        Lookup::ScanUncertified => Cache::Uncertified,
+                        Lookup::ScanDisabled => Cache::Disabled,
+                        Lookup::ScanInTransaction => Cache::InTransaction,
+                        Lookup::ScanKeyError => Cache::KeyError,
                     };
                 });
                 return;

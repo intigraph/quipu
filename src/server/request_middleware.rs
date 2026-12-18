@@ -242,8 +242,9 @@ async fn log_request_tracked_stores(
         req.extensions_mut().insert(observation.clone());
     }
     let started = std::time::Instant::now();
-    let resolve = (endpoint == "/resolve").then(|| {
-        crate::resolve_profile::Call::new(
+    let resolve = matches!(endpoint.as_str(), "/resolve" | "/hybrid_search").then(|| {
+        crate::resolve_profile::Call::for_endpoint(
+            &endpoint,
             started,
             req.extensions()
                 .get::<crate::resolve_profile::Worker>()

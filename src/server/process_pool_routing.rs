@@ -6,6 +6,7 @@ pub(super) fn hop_header(name: &str) -> bool {
     matches!(
         name,
         crate::resolve_profile::HEADER
+            | crate::handle::resolution_cache::HEADER
             | super::SHARDS
             | "host"
             | "connection"

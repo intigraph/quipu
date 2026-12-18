@@ -278,7 +278,8 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
     let search = (req.uri().path() == "/search")
         .then(super::search_observation::current)
         .flatten();
-    let expected_pid = worker.pid.to_string();
+    let worker_pid = worker.pid;
+    let expected_pid = worker_pid.to_string();
     let peer = req
         .extensions()
         .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
@@ -330,6 +331,9 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         };
         if response.header(PID) != Some(expected_pid.as_str()) {
             return unavailable("reader identity changed");
+        }
+        if let Some(snapshot) = response.header(crate::handle::resolution_cache::HEADER) {
+            crate::handle::resolution_cache::receive(worker_pid, snapshot);
         }
         // Only the selected worker can supply a plan. Keep the primary's
         // original start time and single terminal observation, even on errors.

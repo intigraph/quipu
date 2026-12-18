@@ -131,3 +131,17 @@ pub(crate) fn count(counts: &[(&'static str, u64)], label: &str) -> u64 {
         .find(|(l, _)| *l == label)
         .map_or(0, |(_, n)| *n)
 }
+
+/// Private worker transport, in the same fixed order as the three counter tables.
+pub fn snapshot() -> [u64; 15] {
+    let mut values = [0; 15];
+    for (value, counter) in values.iter_mut().zip(
+        LOOKUP_COUNTS
+            .iter()
+            .chain(&WARM_COUNTS)
+            .chain(&CLEAR_COUNTS),
+    ) {
+        *value = counter.load(Ordering::Relaxed);
+    }
+    values
+}

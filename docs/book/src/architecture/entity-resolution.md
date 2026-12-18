@@ -98,8 +98,18 @@ For each `POST /resolve`, the primary adds a `resolve` object to its
 classifies the input as `name`, `properties` (nonempty object), or `unknown`.
 The `labels` interval includes the cache key's log epoch read and generation
 check, so both contribute to the end-to-end percentiles even on cache hits.
-`uncertified` groups scans without a certified snapshot. A missing provider
-still incurs an embedding check but skips vector search.
+Check `resolve.cache` before attributing label time to a scan. A `hit` reuses
+the index and `catch_up` applies a transaction delta. A `cold` scan starts
+without an index. A read-only worker retains that scan if the generation
+stays stable in autocommit mode. Other scans report `uncertified`,
+`disabled`, `in_transaction` or `key_error`. A missing provider still incurs
+an embedding check but skips vector search.
+
+The primary includes worker counts in `quipu_resolution_label_index_total`,
+`quipu_resolution_label_warm_total` and
+`quipu_resolution_label_cache_cleared_total`. Each worker supplies cumulative
+counts on its next forwarded response. Idle workers can lag until then.
+Repeated or out-of-order responses cannot double count a lookup.
 
 Use `total_ns` for HTTP elapsed through response construction. Add only
 `phases_ns` entries. Handler start and end are offsets within the serving
@@ -123,6 +133,14 @@ sum by (shape, coverage) (increase(quipu_resolve_requests_total{client="<client>
 sum by (shape, phase) (increase(quipu_resolve_phase_seconds_sum{client="<client>"}[1h]))
 sum by (shape, phase) (increase(quipu_resolve_phase_seconds_count{client="<client>"}[1h]))
 ```
+
+For `POST /hybrid_search`, use the same queries with the prefix
+`quipu_hybrid_search_` and inspect `hybrid_search.phases_ns` in primary logs.
+A `scoped` request supplies SPARQL and an `unscoped` request omits it.
+Compare `embed_query` and `connection` with `sparql` (candidate selection),
+`vector_search` (including entity lookup and scoring), `candidates`
+(filtering and result construction), `vector_count` and `serialization`.
+A supplied embedding skips provider work.
 
 For exact samples, filter primary JSON logs to the same hour. Group by
 shape and repeat for calls over five seconds. Compute nearest-rank

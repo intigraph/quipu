@@ -9,6 +9,8 @@ pub enum Event {
     Input,
     Embed,
     Vector,
+    Sparql,
+    VectorCount,
     Candidates,
     Rank,
     Serialize,
