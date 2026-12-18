@@ -40,11 +40,11 @@ fn one_turn(
         quipu::shape_mapping::RegistryDigestWork,
     ) -> quipu::shape_mapping::RegistryDigestResult,
 ) -> quipu::Result<bool> {
-    let work = { state.lock().next_registry_digest_work()? };
+    let work = { state.read().next_registry_digest_work()? };
     let Some(work) = work else {
         eprintln!(
             "registry digest backfill: {:?}",
-            state.lock().registry_digest_backfill_status()?
+            state.read().registry_digest_backfill_status()?
         );
         return Ok(false);
     };
@@ -57,6 +57,33 @@ fn one_turn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_registry_and_status_scan_do_not_queue_for_the_writer() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("store.db");
+        let path = path.to_str().unwrap();
+        let native = quipu::Store::open(path).unwrap();
+        let readers = crate::ReadPool::open(path, &native, 1);
+        assert_eq!(readers.len(), 1);
+        let state = std::sync::Arc::new(crate::StoreHandle::serving(
+            native,
+            readers,
+            path,
+            Default::default(),
+        ));
+        let guard = state.writer.lock();
+        let worker = state.clone();
+        let (send, receive) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let result = one_turn(&worker, |_| panic!("empty registry"));
+            send.send(result.unwrap()).unwrap();
+        });
+        let result = receive.recv_timeout(std::time::Duration::from_secs(5));
+        drop(guard);
+        thread.join().unwrap();
+        assert!(!result.unwrap());
+    }
 
     #[test]
     fn canonicalization_releases_the_real_writer_mutex() {
