@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import yaml
+
 import stack_boundary as scan
 
 
@@ -87,6 +89,25 @@ class BoundaryTest(unittest.TestCase):
         self.assertIn("::warning::", result.stdout)
         self.assertNotEqual(self.run_scan("{}", "--advise").returncode, 0)
         self.assertEqual(self.run_scan(json.dumps(self.policy)).returncode, 0)
+
+    def test_workflow_scans_event_diff(self):
+        workflow = yaml.safe_load((scan.ROOT / ".github/workflows/ci.yml").read_text())
+        steps = workflow["jobs"]["classify"]["steps"]
+        script = next(step["run"] for step in steps
+                      if step.get("name") == "Check repository boundaries")
+        # Capture the scanner arguments without recursively running this suite.
+        stub = 'python3() { if [[ $1 == ci/stack_boundary.py ]]; then echo "$@"; return 1; fi; }'
+        for base, expected in [("", "HEAD^"), ("0" * 40, "HEAD^"), ("a" * 40, "a" * 40)]:
+            with self.subTest(base=base):
+                result = subprocess.run(["bash", "-ec", stub + "\n" + script],
+                                        env=dict(os.environ, BASE=base),
+                                        capture_output=True, text=True)
+                # The documented rollback changes only the scanner's reporting mode.
+                self.assertIn(result.stdout.strip(), (
+                    f"ci/stack_boundary.py {expected} HEAD",
+                    f"ci/stack_boundary.py --advise {expected} HEAD",
+                ))
+                self.assertEqual(result.returncode, 1)
 
     def test_added_paths_and_lines(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(scan, "ROOT", Path(directory)):
