@@ -24,6 +24,7 @@ fn app(warm: bool, provider: bool) -> Router {
     }
     Router::new()
         .route("/resolve", post(crate::tools::resolve_probe))
+        .route("/hybrid_search", post(crate::tools::hybrid_search))
         .with_state(Arc::new(crate::StoreHandle::writer_only(store)))
 }
 
@@ -167,7 +168,7 @@ async fn identical_fixture_wire_and_observer_cost() {
                 assert!(report.valid && report.reconciles());
                 assert_eq!(report.cache, Cache::Hit);
                 assert!(report.phases_ns.contains_key(&Labels));
-                metrics::observe("test", &report);
+                metrics::observe("test", &report, false);
                 std::hint::black_box(serde_json::json!(report));
                 response
             };
@@ -245,6 +246,22 @@ async fn worker_guard_returns_private_profile() {
         .unwrap();
     assert_eq!(response.status(), 200);
     assert!(response.extensions().get::<Report>().is_none());
+    let counters = response.headers()[crate::handle::resolution_cache::HEADER]
+        .to_str()
+        .unwrap();
+    let snapshot = quipu::resolution::cache_counters::snapshot();
+    assert_eq!(
+        serde_json::from_str::<[u64; 15]>(counters).unwrap(),
+        snapshot
+    );
+    crate::handle::resolution_cache::receive(42, counters);
+    let mut output = String::new();
+    crate::handle::resolution_cache::render(&mut output);
+    // The isolated fixture runs both ends in one process.
+    assert!(output.contains(&format!(
+        "quipu_resolution_label_index_total{{outcome=\"hit\"}} {}\n",
+        snapshot[0] * 2
+    )));
     primary.receive(Some(response.headers()[HEADER].to_str().unwrap()));
     primary.phase(Egress);
     let report = primary.finish();
@@ -252,4 +269,54 @@ async fn worker_guard_returns_private_profile() {
     assert_eq!(report.route, Route::Routed);
     assert_eq!(report.cache, Cache::Hit);
     assert!(report.phases_ns.contains_key(&Labels));
+}
+
+#[tokio::test]
+async fn hybrid_search_worker_profile_distinguishes_scope_and_reconciles() {
+    for scoped in [false, true] {
+        let mut body = json!({"query":"secret"});
+        if scoped {
+            body["sparql"] = json!("SELECT ?s WHERE { ?s a <urn:Missing> }");
+        }
+        let request = Request::post("/hybrid_search")
+            .header("content-type", "application/json")
+            .extension(Worker)
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = app(true, true)
+            .layer(middleware::from_fn(crate::request_middleware::log_request))
+            .oneshot(request)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let report = response.extensions().get::<Report>().unwrap();
+        assert!(report.valid && report.reconciles(), "{report:?}");
+        assert_eq!(
+            report.shape,
+            if scoped {
+                Shape::Scoped
+            } else {
+                Shape::Unscoped
+            }
+        );
+        assert_eq!(report.phases_ns.contains_key(&Sparql), scoped);
+        for phase in [
+            Admission,
+            Dispatch,
+            Connection,
+            EmbedQuery,
+            VectorSearch,
+            Candidates,
+            VectorCount,
+            Serialization,
+        ] {
+            assert!(report.phases_ns.contains_key(&phase), "{report:?}");
+        }
+        assert!(!serde_json::to_string(report).unwrap().contains("secret"));
+        metrics::observe("hybridfixture", report, true);
+        let mut text = String::new();
+        metrics::render(&mut text);
+        assert!(text.contains("quipu_hybrid_search_phase_seconds_sum{client=\"hybridfixture\""));
+        assert!(!text.contains("quipu_resolve_phase_seconds_sum{client=\"hybridfixture\""));
+    }
 }

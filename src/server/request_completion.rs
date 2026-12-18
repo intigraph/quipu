@@ -191,8 +191,9 @@ impl Completion<'_> {
             if worker {
                 self.worker_report = Some(report);
             } else {
-                crate::resolve_profile::metrics::observe(&self.client, &report);
-                log["resolve"] = serde_json::json!(report);
+                let hybrid = self.endpoint == "/hybrid_search";
+                crate::resolve_profile::metrics::observe(&self.client, &report, hybrid);
+                log[if hybrid { "hybrid_search" } else { "resolve" }] = serde_json::json!(report);
             }
         }
         log["response_bytes"] = self.response_bytes.into();

@@ -18,12 +18,17 @@ type Clients = BTreeMap<String, BTreeMap<(Shape, &'static str), Totals>>;
 static TOTALS: LazyLock<Mutex<Clients>> = LazyLock::new(Mutex::default);
 static LATE: AtomicU64 = AtomicU64::new(0);
 
-pub(super) fn late() {
-    LATE.fetch_add(1, Ordering::Relaxed);
+static HYBRID: LazyLock<Mutex<Clients>> = LazyLock::new(Mutex::default);
+static HYBRID_LATE: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn late(hybrid: bool) {
+    let counter = if hybrid { &HYBRID_LATE } else { &LATE };
+    counter.fetch_add(1, Ordering::Relaxed);
 }
 
-pub(crate) fn observe(client: &str, r: &Report) {
-    record(&mut TOTALS.lock(), client, r);
+pub(crate) fn observe(client: &str, r: &Report, hybrid: bool) {
+    let totals = if hybrid { &HYBRID } else { &TOTALS };
+    record(&mut totals.lock(), client, r);
 }
 
 fn record(all: &mut Clients, client: &str, r: &Report) {
@@ -48,18 +53,24 @@ fn record(all: &mut Clients, client: &str, r: &Report) {
 }
 
 pub(crate) fn render(out: &mut String) {
-    let _ = writeln!(
-        out,
-        "# TYPE quipu_resolve_late_total counter\nquipu_resolve_late_total {}",
-        LATE.load(Ordering::Relaxed)
-    );
-    out.push_str(
-        "# TYPE quipu_resolve_requests_total counter\n# TYPE quipu_resolve_phase_seconds summary\n",
-    );
-    render_clients(out, &TOTALS.lock());
+    for (name, late, totals) in [
+        ("resolve", &LATE, &TOTALS),
+        ("hybrid_search", &HYBRID_LATE, &HYBRID),
+    ] {
+        let _ = writeln!(
+            out,
+            "# TYPE quipu_{name}_late_total counter\nquipu_{name}_late_total {}",
+            late.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(
+            out,
+            "# TYPE quipu_{name}_requests_total counter\n# TYPE quipu_{name}_phase_seconds summary"
+        );
+        render_clients(out, &totals.lock(), name);
+    }
 }
 
-fn render_clients(out: &mut String, all: &Clients) {
+fn render_clients(out: &mut String, all: &Clients, name: &str) {
     for (client, entries) in all {
         for ((shape, coverage), total) in entries {
             let labels = format!(
@@ -68,18 +79,18 @@ fn render_clients(out: &mut String, all: &Clients) {
             );
             let _ = writeln!(
                 out,
-                "quipu_resolve_requests_total{{{labels}}} {}",
+                "quipu_{name}_requests_total{{{labels}}} {}",
                 total.calls
             );
             for (phase, (count, sum)) in &total.phases {
                 let phase = serde_json::to_string(phase).unwrap();
                 let _ = writeln!(
                     out,
-                    "quipu_resolve_phase_seconds_count{{{labels},phase={phase}}} {count}"
+                    "quipu_{name}_phase_seconds_count{{{labels},phase={phase}}} {count}"
                 );
                 let _ = writeln!(
                     out,
-                    "quipu_resolve_phase_seconds_sum{{{labels},phase={phase}}} {}.{:09}",
+                    "quipu_{name}_phase_seconds_sum{{{labels},phase={phase}}} {}.{:09}",
                     sum / 1_000_000_000,
                     sum % 1_000_000_000
                 );
@@ -108,7 +119,7 @@ fn clients_are_safe_and_bounded_across_shapes() {
     assert_eq!(all["alpha"].len(), 2);
     assert_eq!(all["other"].values().map(|t| t.calls).sum::<u64>(), 74);
     let mut output = String::new();
-    render_clients(&mut output, &all);
+    render_clients(&mut output, &all, "resolve");
     for name in ["alpha", "beta", "unattributed", "ab", &"x".repeat(32)] {
         assert!(output.contains(&format!("client=\"{name}\"")));
     }

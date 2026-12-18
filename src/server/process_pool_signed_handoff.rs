@@ -123,6 +123,12 @@ pub(super) async fn worker_guard(mut req: Request, next: Next) -> Response {
     }
     req.extensions_mut().insert(crate::resolve_profile::Worker);
     let mut response = next.run(req).await;
+    let counters = quipu::resolution::cache_counters::snapshot();
+    if let Ok(value) = HeaderValue::from_str(&serde_json::to_string(&counters).unwrap()) {
+        response
+            .headers_mut()
+            .insert(crate::handle::resolution_cache::HEADER, value);
+    }
     if let Some(report) = response
         .extensions_mut()
         .remove::<crate::resolve_profile::Report>()

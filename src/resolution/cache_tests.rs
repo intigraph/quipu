@@ -649,3 +649,32 @@ fn new_labels_raise_the_ceiling_before_later_retractions() {
     write(&mut store, 1, "original", Op::Retract);
     assert!(entries(&store).is_empty());
 }
+
+#[test]
+fn cold_read_only_scan_seeds_the_next_lookup_and_tracks_external_changes() {
+    use super::cache_counters::Lookup;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let mut writer = Store::open(path.to_str().unwrap()).unwrap();
+    write(&mut writer, 1, "Alice", Op::Assert);
+    let reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
+    let observed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let events = observed.clone();
+    super::observation::scoped(
+        move |e| {
+            if let super::observation::Event::Lookup(outcome) = e {
+                events.borrow_mut().push(outcome);
+            }
+        },
+        || {
+            assert_eq!(entries(&reader), oracle(&reader));
+            assert_eq!(entries(&reader), oracle(&reader));
+            write(&mut writer, 2, "Bob", Op::Assert);
+            assert_eq!(entries(&reader), oracle(&reader));
+        },
+    );
+    assert_eq!(
+        *observed.borrow(),
+        [Lookup::ScanCold, Lookup::Hit, Lookup::CatchUp]
+    );
+}

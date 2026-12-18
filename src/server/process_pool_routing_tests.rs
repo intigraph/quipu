@@ -120,6 +120,7 @@ async fn proxy_does_not_turn_duplicate_operation_headers_into_a_valid_declaratio
 
 #[tokio::test]
 async fn resolve_profile_private_header_and_timeout() {
+    use crate::handle::resolution_cache::HEADER as COUNTERS;
     use crate::resolve_profile::{Call, HEADER, REQUEST};
     use axum::{Router, body::Body, http::Request, routing::post};
     use tower::ServiceExt;
@@ -131,6 +132,7 @@ async fn resolve_profile_private_header_and_timeout() {
             "/resolve",
             post(move |headers: axum::http::HeaderMap| async move {
                 assert!(!headers.contains_key(HEADER));
+                assert!(!headers.contains_key(COUNTERS));
                 if timeout {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
@@ -140,6 +142,7 @@ async fn resolve_profile_private_header_and_timeout() {
                 (
                     [
                         (HEADER, serde_json::to_string(&worker.finish()).unwrap()),
+                        (COUNTERS, serde_json::to_string(&[1u64; 15]).unwrap()),
                         ("x-quipu-read-worker-pid", "42".to_owned()),
                     ],
                     "{}",
@@ -162,6 +165,7 @@ async fn resolve_profile_private_header_and_timeout() {
         let app: Router = crate::process_pool::route(Router::new(), &pool);
         let request = Request::post("/resolve")
             .header(HEADER, "forged")
+            .header(COUNTERS, "forged")
             .body(Body::from("{}"))
             .unwrap();
         let call = Call::new(std::time::Instant::now(), false);
@@ -172,6 +176,7 @@ async fn resolve_profile_private_header_and_timeout() {
         server.abort();
         let report = serde_json::json!(call.finish());
         assert!(!response.headers().contains_key(HEADER));
+        assert!(!response.headers().contains_key(COUNTERS));
         assert_eq!(response.status().as_u16(), if timeout { 503 } else { 200 });
         assert_eq!(
             report["route"],
