@@ -205,6 +205,9 @@ async fn query_core(
     // Every failure, a deadline 408 included, still names its shape in the
     // request log (aegis-raq1ok.1). It returned no result: its size is
     // unknown, which is not an empty result.
+    if store.relay.is_some() {
+        return answer_query(store, headers, input, is_post, query_shape, None).await;
+    }
     singleflight::answer(store, headers, input, is_post, query_shape)
         .await
         .map_err(|error| {
@@ -224,6 +227,10 @@ async fn answer_query(
     proof: Option<std::sync::Arc<singleflight::Proof>>,
 ) -> Result<axum::response::Response, AppError> {
     terms_v2::validate_request(&headers, &input)?;
+    #[cfg(unix)]
+    if store.relay.is_some() && store.central_reads.get().is_some() {
+        return Ok(crate::relay::outside());
+    }
     #[cfg(unix)]
     if let Some(serving) = store.central_reads.get()
         && let Some(graphs) = composed::plan(serving, &input)?
@@ -326,6 +333,7 @@ async fn answer_query(
         // read-only connection instead of the writer's mutex. `wait_secs` keeps
         // meaning the same thing — time spent acquiring — which is what makes
         // the before/after curve comparable rather than merely different.
+        let relay = store.relay.clone();
         let store = if point {
             store.point_read()
         } else {
@@ -525,6 +533,9 @@ async fn answer_query(
         // Pin readiness and evaluation to the same schema/fact snapshot: a
         // concurrent explicit index drop cannot turn this into a scan fallback.
         let evaluate = || {
+            if let Some(relay) = relay {
+                return relay.query(&store, &input, &headers, run);
+            }
             if let Some(proof) = &proof {
                 // Pin the actual evaluation snapshot and validate admission's
                 // generation before sharing. A later commit does not invalidate

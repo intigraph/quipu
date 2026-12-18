@@ -70,6 +70,10 @@ pub(crate) fn layer<S: Clone + Send + Sync + 'static>(
                     if is_relay && is_write && !path.starts_with("/replicate/") {
                         return relay::write_refusal(&path);
                     }
+                    if is_relay && !is_write && !matches!(path.as_str(),
+                        "/query" | "/replica/ready" | "/health" | "/metrics" | "/replicate/stream" | "/replicate/challenge") {
+                        return relay::outside();
+                    }
                     // A signed write authenticates by attestation, never by a
                     // bearer on the same request (aegis-bys8d1).
                     if (!is_write || !read_only) && req.headers().contains_key(auth::write_attest::HEADER) {

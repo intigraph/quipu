@@ -61,7 +61,9 @@ impl Freshness {
 /// The verified coverage watermark, persisted beside the cursor.
 pub(super) const COVERAGE_DDL: &str = "CREATE TABLE IF NOT EXISTS replica_coverage (\
      id INTEGER PRIMARY KEY CHECK (id = 1), \
-     store_id TEXT NOT NULL, log_epoch TEXT NOT NULL, watermark INTEGER NOT NULL)";
+     store_id TEXT NOT NULL, log_epoch TEXT NOT NULL, watermark INTEGER NOT NULL);
+     CREATE TABLE IF NOT EXISTS replica_coverage_time (
+     id INTEGER PRIMARY KEY CHECK (id = 1), watermark INTEGER NOT NULL, timestamp TEXT NOT NULL)";
 
 /// What the caller pinned for the stream.
 #[derive(Debug, Clone)]
@@ -83,6 +85,7 @@ struct Session {
 /// and proofs are process memory, so a reopened applier holds none.
 #[derive(Debug, Default)]
 pub(super) struct Stream {
+    pub(super) pinned_store: Option<String>,
     trust: Option<Trust>,
     session: Option<Session>,
     coverage: Option<i64>,
@@ -490,11 +493,36 @@ impl Applier {
         {
             return Ok(self.fault());
         }
+        let time = frame["source_time"].as_str();
+        if let Some(t) = time {
+            let Some(trust) = &self.stream.trust else {
+                return Ok(self.fault());
+            };
+            let bytes = crate::replicate_wire::time_message(
+                frame["signature"].as_str().unwrap_or_default(),
+                t,
+            );
+            if !crate::signing::verify_hex(
+                &trust.public_key_hex,
+                &bytes,
+                frame["time_signature"].as_str().unwrap_or_default(),
+            ) {
+                return Ok(self.fault());
+            }
+        }
+        let transaction = store.conn.unchecked_transaction()?;
+        if let Some(t) = time {
+            store.conn.execute(
+                "INSERT OR REPLACE INTO replica_coverage_time VALUES (1, ?1, ?2)",
+                params![watermark, t],
+            )?;
+        }
         store.conn.execute(
             "INSERT INTO replica_coverage (id, store_id, log_epoch, watermark) VALUES (1, ?1, ?2, ?3) \
              ON CONFLICT(id) DO UPDATE SET store_id = ?1, log_epoch = ?2, watermark = ?3",
             params![source.store_id, source.log_epoch, watermark],
         )?;
+        transaction.commit()?;
         self.stream.coverage = Some(watermark);
         self.stream.covered = Some(source);
         if let Some(s) = self.stream.session.as_mut() {

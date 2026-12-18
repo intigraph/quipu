@@ -263,7 +263,6 @@ impl Session {
         } else {
             self.source_page(store, max_txs.max(1))?
         };
-        drop(read);
         let mut frames = Vec::new();
         let Page { by_tx, full, head } = match outcome {
             Outcome::Page(page) => page,
@@ -300,8 +299,10 @@ impl Session {
             self.upstream_proof = None;
         }
         if answer.is_some() || self.coverage.is_none_or(|c| watermark > c) {
-            frames.push(self.coverage_frame(watermark, answer));
+            let time = crate::applier::coverage_time(store, watermark, self.relay)?;
+            frames.push(self.coverage_frame(watermark, answer, time.as_deref()));
         }
+        drop(read);
         Ok((frames, answer.is_some()))
     }
 
@@ -389,7 +390,7 @@ impl Session {
     #[must_use]
     pub fn heartbeat(&mut self) -> Frame {
         let watermark = self.coverage.unwrap_or(self.cursor);
-        self.coverage_frame(watermark, None)
+        self.coverage_frame(watermark, None, None)
     }
 
     fn next_seq(&mut self) -> u64 {
@@ -494,7 +495,12 @@ impl Session {
         }))
     }
 
-    fn coverage_frame(&mut self, watermark: i64, nonce: Option<[u8; 16]>) -> Frame {
+    fn coverage_frame(
+        &mut self,
+        watermark: i64,
+        nonce: Option<[u8; 16]>,
+        time: Option<&str>,
+    ) -> Frame {
         let seq = self.next_seq();
         let nonce_hex = nonce.map_or_else(Default::default, hex::encode);
         let signature = self.identity.sign(&message(&Signed::Coverage {
@@ -506,6 +512,10 @@ impl Session {
             watermark,
             nonce: &nonce_hex,
         }));
+        let time_signature = time.map(|t| {
+            self.identity
+                .sign(&crate::replicate_wire::time_message(&signature, t))
+        });
         self.coverage = Some(watermark);
         let nonce = if nonce_hex.is_empty() {
             Json::Null
@@ -515,7 +525,8 @@ impl Session {
         Frame {
             event: event::COVERAGE,
             data: json!({"session": self.id, "frame_seq": seq, "source": self.source(),
-                         "watermark": watermark, "nonce": nonce, "signature": signature})
+                         "watermark": watermark, "nonce": nonce, "signature": signature,
+                         "source_time": time, "time_signature": time_signature})
             .to_string(),
         }
     }
