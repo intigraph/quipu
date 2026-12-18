@@ -9,6 +9,9 @@ mod optional_bearer_guard_tests;
 #[cfg(test)]
 #[path = "replication_guard_tests.rs"]
 mod replication_guard_tests;
+#[cfg(test)]
+#[path = "relay_guard_tests.rs"]
+mod relay_guard_tests;
 
 pub(crate) struct Config {
     pub auth_policy: quipu::http_auth::BearerPolicy,
@@ -71,7 +74,7 @@ pub(crate) fn layer<S: Clone + Send + Sync + 'static>(
                         return relay::write_refusal(&path);
                     }
                     if is_relay && !is_write && !matches!(path.as_str(),
-                        "/query" | "/replica/ready" | "/health" | "/metrics" | "/replicate/stream" | "/replicate/challenge") {
+                        "/query" | "/replica/ready" | "/health" | "/version" | "/metrics" | "/replicate/stream" | "/replicate/challenge") {
                         return relay::outside();
                     }
                     // A signed write authenticates by attestation, never by a

@@ -194,18 +194,38 @@ fn walk<'a>(
     Ok(())
 }
 
+/// Request fields a relay honours. Anything else could widen the dataset past
+/// the admitted graphs or pin a read to relay-local transaction numbering.
+pub const RELAY_QUERY_FIELDS: &[&str] = &[
+    "query",
+    "graph",
+    "limit",
+    "verbose",
+    "row_labels",
+    "_sparql_protocol",
+];
+
 /// Verify a local query against an explicit replica slice before evaluation.
 ///
 /// # Errors
-/// Refuses implicit or unbounded datasets and external providers.
+/// `InvalidValue` for a request field outside [`RELAY_QUERY_FIELDS`];
+/// `CannotVerify` for implicit or unbounded datasets and external providers.
 pub fn check_relay_scope(
     store: &crate::Store,
     input: &serde_json::Value,
     graphs: &[String],
 ) -> Result<()> {
     let refused = || Error::CannotVerify("query requires the primary".into());
-    if input.get("fork").is_some() || input["federated"] == true || !store.attachments().is_empty()
+    let fields = input.as_object().ok_or_else(refused)?;
+    if let Some(field) = fields
+        .keys()
+        .find(|k| !RELAY_QUERY_FIELDS.contains(&k.as_str()))
     {
+        return Err(Error::InvalidValue(format!(
+            "relay does not accept request field '{field}'"
+        )));
+    }
+    if !store.attachments().is_empty() {
         return Err(refused());
     }
     let admit = |iri: &str| {

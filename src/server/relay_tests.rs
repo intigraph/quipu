@@ -119,3 +119,25 @@ fn scoped_datasets_admit_bounded_graph_variables_and_explicit_graph_fields() {
         );
     }
 }
+
+#[test]
+fn relay_scope_refuses_request_fields_outside_its_allowlist() {
+    use quipu::sparql::check_relay_scope;
+    use serde_json::json;
+    let store = quipu::Store::open_in_memory().unwrap();
+    let graphs = ["urn:board".to_owned()];
+    let base = json!({"query":"SELECT * WHERE { ?s ?p ?o }","graph":"urn:board",
+        "verbose":true,"row_labels":false,"limit":5});
+    assert!(check_relay_scope(&store, &base, &graphs).is_ok());
+    for field in ["include_kinds", "tx", "entailment", "valid_at", "fork", "federated"] {
+        let mut input = base.clone();
+        input[field] = json!(null);
+        assert!(
+            matches!(
+                check_relay_scope(&store, &input, &graphs),
+                Err(quipu::Error::InvalidValue(m)) if m.contains(field)
+            ),
+            "{field}"
+        );
+    }
+}

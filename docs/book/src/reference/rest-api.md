@@ -470,6 +470,20 @@ including nested patterns. Bind variable graphs with `FROM NAMED`.
 Send federated reads, searches and other unsupported reads to the primary.
 An unprovable dataset returns 403 without rows.
 
+A relay accepts only these `/query` request fields: `query`, `graph`, `limit`,
+`verbose` and `row_labels`. Any other field returns 400 with `reason` set to
+`unsupported_relay_field`, and no rows. This includes `include_kinds` and
+`entailment`, which would add graphs outside the configured scope. It also
+includes `tx` and `valid_at`, which pin the read to the relay's own
+transaction numbering instead of the source's. `fork` and `federated` are
+refused the same way.
+
+Besides `/query` and `/replica/ready`, a relay answers `/health`, `/version`,
+`/metrics` and its children's `/replicate/stream` and `/replicate/challenge`.
+Every other read returns 403, including `/mcp` and `/watermark`. A relay's
+watermark counts its own transactions, so it can't be compared with the
+source. Use `X-Quipu-Replica-Source-Tx` instead.
+
 Query and readiness responses include the signed coverage watermark in
 `X-Quipu-Replica-Source-Tx`, its source commit time in
 `X-Quipu-Replica-Source-Time` and the proven age bound in

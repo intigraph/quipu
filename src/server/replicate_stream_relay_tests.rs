@@ -519,6 +519,56 @@ async fn relay_query_checks_signed_coverage_even_for_filtered_transactions() {
     );
 }
 
+async fn read_input(tree: &Tree, input: serde_json::Value) -> axum::response::Response {
+    crate::query(
+        State(tree.relay.clone()),
+        axum::http::HeaderMap::new(),
+        axum::Json(input),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_query_admits_only_allowlisted_request_fields() {
+    let tree = Tree::new();
+    tree.relay_covered().await;
+    let select = "SELECT ?s WHERE { ?s <urn:p:title> ?v }";
+    let base = serde_json::json!({"query":select,"graph":"urn:graph:board"});
+    let mut allowed = base.clone();
+    for (field, value) in [
+        ("verbose", serde_json::json!(true)),
+        ("row_labels", serde_json::json!(true)),
+        ("limit", serde_json::json!(10)),
+    ] {
+        allowed[field] = value;
+    }
+    for input in [base.clone(), allowed, serde_json::json!({"query":SELECT})] {
+        let response = read_input(&tree, input.clone()).await;
+        assert_eq!(response.status(), StatusCode::OK, "{input}");
+        assert_eq!(body(response).await["count"], 2, "{input}");
+    }
+    // Each of these widens the admitted dataset or pins relay-local numbering.
+    for (field, value) in [
+        ("include_kinds", serde_json::json!(["context"])),
+        ("tx", serde_json::json!(1)),
+        ("entailment", serde_json::json!("rdfs")),
+        ("valid_at", serde_json::json!(super::T)),
+        ("fork", serde_json::json!("f")),
+        ("federated", serde_json::json!(false)),
+        ("execution_profile", serde_json::json!(true)),
+    ] {
+        let mut input = base.clone();
+        input[field] = value;
+        let response = read_input(&tree, input).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{field}");
+        let body = body(response).await;
+        assert_eq!(body["reason"], "unsupported_relay_field", "{field}");
+        assert!(body["error"].as_str().unwrap().contains(field), "{body}");
+        assert!(body.get("rows").is_none());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn relay_readiness_needs_a_current_challenge() {
     let (master, key) = source(true);

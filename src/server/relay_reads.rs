@@ -130,8 +130,16 @@ impl Relay {
         run: impl FnOnce(&quipu::Store) -> Result<Response, AppError>,
     ) -> Result<Response, AppError> {
         self.snapshot(store, |e| {
-            if quipu::sparql::check_relay_scope(store, input, &self.graphs).is_err() {
-                return Ok(outside());
+            match quipu::sparql::check_relay_scope(store, input, &self.graphs) {
+                Ok(()) => {}
+                Err(quipu::Error::InvalidValue(error)) => {
+                    return Ok((
+                        StatusCode::BAD_REQUEST,
+                        Json(json!({"reason":"unsupported_relay_field","error":error})),
+                    )
+                        .into_response());
+                }
+                Err(_) => return Ok(outside()),
             }
             let Ok(min) = minimum(headers) else {
                 return Ok((
