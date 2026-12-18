@@ -17,14 +17,14 @@ struct Row {
 /// Bound allocation before loading any Turtle. Each serialized row also
 /// needs at least 64 bytes for keys and punctuation.
 pub(crate) fn oversized(store: &Store) -> Result<bool> {
-    let bytes: usize = store.conn.query_row(
+    let bytes: i64 = store.conn.query_row(
         "SELECT coalesce(sum(64 + length(CAST(name AS BLOB)) + length(CAST(turtle AS BLOB))
          + length(CAST(loaded_at AS BLOB)) + length(CAST(valid_from AS BLOB))
          + coalesce(length(CAST(valid_to AS BLOB)),0)),0) FROM shapes",
         [],
         |row| row.get(0),
     )?;
-    Ok(!crate::feed_parts::fits_frame_len(bytes))
+    Ok(!usize::try_from(bytes).is_ok_and(crate::feed_parts::fits_frame_len))
 }
 
 pub(crate) struct Snapshot {
