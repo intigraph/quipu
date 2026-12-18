@@ -2924,8 +2924,12 @@ Before the first successful refresh, graph-size gauges are omitted and
 snapshot and increments `quipu_graph_counts_refresh_failures_total`; it never
 substitutes zero counts. `quipu_graph_counts_age_seconds` and
 `quipu_graph_counts_last_success_timestamp_seconds` expose stale data, while
-`quipu_graph_counts_refresh_duration_seconds` includes the last attempt's pool
-wait and scan time. These freshness signals must be considered when consuming
+`quipu_graph_counts_refresh_duration_seconds` includes the last attempt's
+connection wait and scan time. On pooled stores, graph counts and registry
+digest scans share one additional read-only SQLite connection. Signed requests
+use another for local session verification so graph scans cannot block it.
+If either connection fails to open, the server logs the failure and uses the
+ordinary read path for that work. These freshness signals must be considered when consuming
 the graph-size gauges: a successful HTTP scrape alone does not prove fresh counts.
 
 Caller attribution uses the normalized `X-Quipu-Client` header (falling back
@@ -3183,8 +3187,9 @@ microsecond durations in this order: verification, pre-handler blocking dispatch
 pre-handler writer-lock wait, pre-handler lock hold, handler, post-handler blocking
 dispatch, post-handler writer-lock wait, and post-handler lock hold. Verification
 includes body decoding, read admission and signature checks; these inner costs
-are not separated. Lock holds include existing nonce settlement. The observer
-changes no nonce, timeout, retry or authorization policy.
+are not separated. Signed reads commit the nonce before dispatch and return
+without reacquiring the writer. Their three post-handler entries are `null`.
+Signed writes retain post-handler settlement to cover rollback.
 
 `auth_phase_started` and `auth_phase_complete` are bit masks with bit zero naming
 the first array entry. An unstarted phase is `null`. An unfinished phase reports

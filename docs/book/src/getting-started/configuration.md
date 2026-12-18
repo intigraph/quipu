@@ -939,7 +939,9 @@ signer, enable the store's attested-write switch, or authorize a deployment.
 Writable primary servers prune spent attestation nonces once per minute,
 starting immediately. Set `[quipu.server] attestation_nonce_prune_batch_size`
 to control the rows deleted per pass (default `2000`, hard cap `2000`); `0`
-disables the worker. Read-only primaries, replicas and relays do not run it.
+disables the worker. Each pass uses one cutoff and releases the writer after
+at most 32 deletions per transaction so waiting requests can proceed between
+transactions. Read-only primaries, replicas and relays do not run it.
 Only rows strictly older than the verifier's nonce horizon are eligible:
 twice the 300-second attestation clock-skew window, including its safety
 margin. Recent spent nonces remain recorded, so pruning preserves replay
