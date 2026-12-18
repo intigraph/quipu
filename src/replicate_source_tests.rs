@@ -867,3 +867,39 @@ fn relay_shapes_bootstrap_and_tail_require_authenticated_history() {
         }
     }
 }
+
+#[test]
+fn relay_shapes_oversize_refusal_occupies_the_coverage_slot() {
+    for turtle in [
+        "x".repeat(crate::feed_parts::MAX_FRAME_BYTES),
+        "\n".repeat(600_000),
+    ] {
+        let src = source();
+        src.conn
+            .execute(
+                "INSERT INTO shapes(name,turtle,loaded_at,valid_from) VALUES('large',?1,?2,?2)",
+                rusqlite::params![turtle, T],
+            )
+            .unwrap();
+        let key = identity();
+        let req = request(&src, 0);
+        let (mut session, open) = Session::open(&src, &req, "limit".into(), key.clone()).unwrap();
+        session.include_shapes();
+        let (mut dst, mut applier) = follower(&key, session.scope());
+        applier
+            .bind_relay(
+                &dst,
+                &req.expected_store_id,
+                &key.public_key_hex(),
+                session.scope(),
+            )
+            .unwrap();
+        feed(&mut dst, &mut applier, &[open], 1);
+        let (frames, answered) = session.poll(&src, 100, Some([1; 16])).unwrap();
+        assert!(!answered && session.ended());
+        let outcomes = feed(&mut dst, &mut applier, &frames, 2);
+        assert!(matches!(outcomes.last(), Some(Outcome::Rebootstrap { .. })));
+        assert_eq!(applier.coverage(), None);
+        assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
+    }
+}

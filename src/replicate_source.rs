@@ -311,6 +311,11 @@ impl Session {
         if self.shapes && !full {
             return Ok((frames, false));
         }
+        if self.shapes && crate::replicate_shapes::oversized(store)? {
+            self.ended = true;
+            frames.push(self.control("tx_too_large", "shape history exceeds one frame"));
+            return Ok((frames, false));
+        }
         let changed = self
             .shapes
             .then(|| crate::replicate_shapes::Snapshot::read(store))
@@ -319,12 +324,10 @@ impl Session {
         if changed.is_some() || answer.is_some() || self.coverage.is_none_or(|c| watermark > c) {
             let time = crate::applier::map::coverage_time(store, watermark, self.relay)?;
             let frame = self.coverage_frame(watermark, answer, time.as_deref(), changed);
-            if !fits_frame_len(frame.data.len()) {
-                self.ended = true;
-                frames.push(self.control("tx_too_large", "shape history exceeds one frame"));
+            frames.push(frame);
+            if self.ended {
                 return Ok((frames, false));
             }
-            frames.push(frame);
         }
         drop(read);
         Ok((frames, answer.is_some()))
@@ -526,7 +529,7 @@ impl Session {
         time: Option<&str>,
         changed: Option<crate::replicate_shapes::Snapshot>,
     ) -> Frame {
-        let seq = self.next_seq();
+        let seq = self.seq + 1;
         let nonce_hex = nonce.map_or_else(Default::default, hex::encode);
         let signature = self.identity.sign(&message(&Signed::Coverage {
             session: &self.id,
@@ -541,7 +544,6 @@ impl Session {
             self.identity
                 .sign(&crate::replicate_wire::time_message(&signature, t))
         });
-        self.coverage = Some(watermark);
         let nonce = if nonce_hex.is_empty() {
             Json::Null
         } else {
@@ -556,9 +558,18 @@ impl Session {
         if let Some(revision) = &self.shapes_revision {
             crate::replicate_shapes::attach(&mut data, &self.identity, revision, changed);
         }
+        let data = data.to_string();
+        // Escaping and the signed envelope can still exceed the raw budget.
+        // A refusal takes the same sequence slot as the unsent coverage.
+        if !fits_frame_len(data.len()) {
+            self.ended = true;
+            return self.control("tx_too_large", "shape history exceeds one frame");
+        }
+        self.seq = seq;
+        self.coverage = Some(watermark);
         Frame {
             event: event::COVERAGE,
-            data: data.to_string(),
+            data,
         }
     }
 
