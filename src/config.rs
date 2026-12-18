@@ -19,7 +19,9 @@ pub use graph_sets::GraphSetsConfig;
 pub use graph_stores::GraphStoreConfig;
 pub(crate) mod ingest_pilot;
 pub use ingest_pilot::{IngestPilotConfig, PilotReadsConfig};
+mod quarantine;
 mod query_capture;
+pub use quarantine::QuarantineConfig;
 mod search_defaults;
 mod vector_backend;
 pub use attachments::{
@@ -436,46 +438,6 @@ pub struct GovernanceConfig {
     pub quarantine: QuarantineConfig,
 }
 
-/// Denial quarantine retention (`[quipu.governance.quarantine]`).
-///
-/// A denied write is rolled back (GS2), so without this its verdict survives
-/// and the evidence to re-derive it does not. The quarantine keeps that
-/// evidence OUTSIDE the governed graph — plain tables no query can reach.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
-pub struct QuarantineConfig {
-    /// Record a quarantine entry for each verdict of a refused write. Default
-    /// **on**: digests only, so nothing refused is retained — just a hash of
-    /// the attempt, a digest of the post-state the gate judged, and a digest of
-    /// the rule set in force. The cost is one scan of the live facts per
-    /// DENIAL (never per write), and it is what makes a refusal re-derivable
-    /// from a delta presented later rather than only attestable.
-    pub enabled: bool,
-    /// Graph IRIs whose refused attempts are kept IN FULL, sealed, so replay
-    /// needs nothing presented. `"*"` means every graph;
-    /// `"urn:quipu:graph:root"` names ROOT. Default empty: keeping refused
-    /// content is an opt-in decision, per graph, because it is exactly the
-    /// content the gate refused.
-    pub retain_full: Vec<String>,
-}
-
-impl Default for QuarantineConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            retain_full: Vec::new(),
-        }
-    }
-}
-
-impl QuarantineConfig {
-    /// Whether refused attempts against `graph_iri` are kept in full.
-    #[must_use]
-    pub fn retains_full(&self, graph_iri: &str) -> bool {
-        self.retain_full.iter().any(|g| g == "*" || g == graph_iri)
-    }
-}
-
 /// Days of event log kept by default (aegis-jio5.5).
 pub const DEFAULT_EVENTS_RETENTION_DAYS: u32 = 30;
 
@@ -693,6 +655,12 @@ pub struct ProjectionConfig {
     /// Further predicates projected as columns.
     #[serde(default)]
     pub columns: Vec<ProjectionColumnConfig>,
+    /// Maintain a change watermark per (projection, graph), so a `rows`
+    /// listing carries a `validity` token: two pages with the same token read
+    /// identical projection rows even when their `tx` differs. Off by default;
+    /// on, every write to a projected predicate also bumps one counter row.
+    #[serde(default)]
+    pub validity: bool,
 }
 
 /// A projected column. `time = true` also stores the value as UTC epoch
@@ -820,6 +788,8 @@ pub struct ServerConfig {
     /// Verifier-only full-store replication identities. This is a distinct
     /// registry, never a source of graph-write or scoped-read grants.
     pub replication_credentials_file: Option<String>,
+    /// Graph-bound replication source. Exclusive with full-store replication.
+    pub scoped_replication: Option<crate::read_authorization::profile::ScopedReplicationConfig>,
 
     /// Temporary previous bearer accepted during a bounded credential-rotation
     /// grace window. Requires `auth_token` and an absolute
@@ -961,6 +931,7 @@ impl Default for ServerConfig {
             attest_gateway_credentials_file: None,
             attest_gateway_max_lifetime_secs: 900,
             replication_credentials_file: None,
+            scoped_replication: None,
             previous_auth_token: None,
             previous_auth_token_expires_at_epoch_secs: None,
             read_only: false,

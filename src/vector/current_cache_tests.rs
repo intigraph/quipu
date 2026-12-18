@@ -426,3 +426,58 @@ fn batch_search_uses_the_copy_and_matches_the_sql_batch_scan() {
         "an unchanged store reuses the copy for the whole batch"
     );
 }
+
+/// Hold the shared copy's lock on another thread for `hold`, then release it.
+fn hold_slot(
+    store: &Store,
+    exclusive: bool,
+    hold: std::time::Duration,
+) -> std::thread::JoinHandle<()> {
+    let slot = store.vector_cache_slot().unwrap();
+    let (held, wait) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        if exclusive {
+            let _guard = slot.write();
+            held.send(()).unwrap();
+            std::thread::sleep(hold);
+        } else {
+            let _guard = slot.read();
+            held.send(()).unwrap();
+            std::thread::sleep(hold);
+        }
+    });
+    wait.recv().unwrap();
+    holder
+}
+
+#[test]
+fn a_busy_copy_is_awaited_instead_of_scanning_sqlite() {
+    // A connection refreshing the copy holds it exclusively. A concurrent
+    // search used to scan every vector blob through its own page cache.
+    let (store, _) = store(64);
+    let query = vector(1);
+    cached(&store, &query);
+    let holder = hold_slot(&store, true, std::time::Duration::from_millis(150));
+    let (scores, builds) = cached(&store, &query);
+    holder.join().unwrap();
+    assert_eq!(builds, 0);
+    assert_eq!(scores.unwrap(), sql(&store, &query));
+}
+
+#[test]
+fn a_refresh_waits_for_readers_scoring_the_copy() {
+    // After a commit the next reader must refresh while others still score.
+    let (store, ids) = store(64);
+    let query = vector(2);
+    cached(&store, &query);
+    store.close_embedding(ids[5], "2026-02-01").unwrap();
+    let id = store.intern("urn:new:busy").unwrap();
+    store
+        .embed_entity(id, "new", &vector(3), "2026-02-01")
+        .unwrap();
+    let holder = hold_slot(&store, false, std::time::Duration::from_millis(150));
+    let (scores, builds) = cached(&store, &query);
+    holder.join().unwrap();
+    assert_eq!(builds, 0, "the copy is refreshed in place, not rebuilt");
+    assert_eq!(scores.unwrap(), sql(&store, &query));
+}

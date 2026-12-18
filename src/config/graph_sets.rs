@@ -33,6 +33,8 @@ pub struct GraphSetsConfig {
     pub memory_mib: u64,
     /// Protected S1 enrollment inventory holding every owner file's record.
     pub inventory: PathBuf,
+    /// Protected legacy enrollment witness TOML, independent of routed owners.
+    pub legacy_witness_config: Option<PathBuf>,
     /// Witness profile name required by every inventory entry.
     pub profile: String,
     /// HTTPS witness origin.
@@ -220,6 +222,92 @@ impl GraphSetsConfig {
             )?);
         }
         GraphSetRouter::admit(catalog, legacy, opened)
+    }
+}
+
+#[cfg(all(unix, feature = "ownership-witness-s3"))]
+impl super::QuipuConfig {
+    /// Select the server writer. Ordinary opens always refuse enrolled files.
+    pub fn open_server_writer(
+        &self,
+        path: &str,
+    ) -> crate::Result<(crate::Store, Option<GraphSetCatalog>)> {
+        if self
+            .graph_sets
+            .as_ref()
+            .is_some_and(|s| s.enabled && s.legacy_witness_config.is_some())
+        {
+            return self
+                .open_enrolled_legacy(path.as_ref())
+                .map(|(store, catalog)| (store, Some(catalog)));
+        }
+        super::attachments::open_with_configured_attachments(path, self).map(|store| (store, None))
+    }
+
+    /// Open the enrolled primary and retain the exact catalog for owner admission.
+    fn open_enrolled_legacy(
+        &self,
+        db: &std::path::Path,
+    ) -> crate::Result<(crate::Store, GraphSetCatalog)> {
+        use crate::store::set_cutover::{CutoverFile, open_legacy};
+        let sets = self
+            .graph_sets
+            .as_ref()
+            .filter(|s| s.enabled)
+            .ok_or_else(|| refused("graph sets disabled"))?;
+        let path = sets
+            .legacy_witness_config
+            .as_deref()
+            .ok_or_else(|| refused("legacy witness configuration required"))?;
+        if self.server.replica.is_some()
+            || self.server.relay.is_some()
+            || !self.attachments.is_empty()
+            || !self.graph_stores.is_empty()
+        {
+            return Err(refused(
+                "enrolled legacy requires a primary without attachments or graph stores",
+            ));
+        }
+        let catalog = sets.preflight(self.ingest_pilot.as_ref())?;
+        let route = catalog
+            .physical()
+            .legacy_participant()
+            .ok_or_else(|| refused("missing legacy participant"))?;
+        if route.policy != sets.installed_policy
+            || db
+                .canonicalize()
+                .map_err(|_| refused("cannot resolve legacy path"))?
+                != sets.root.join(format!("{}.db", route.file_id))
+        {
+            return Err(refused("legacy placement or policy differs from catalog"));
+        }
+        if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            return Err(refused("legacy witness config must be a regular file"));
+        }
+        let bytes = super::ingest_pilot::read_protected(path, 64 * 1024, false)?;
+        let doc: toml::Table = toml::from_str(
+            std::str::from_utf8(&bytes).map_err(|_| refused("invalid legacy witness config"))?,
+        )
+        .map_err(|_| refused("invalid legacy witness config"))?;
+        let table = match doc.get("quipu") {
+            Some(q) => q
+                .get("ingest_pilot")
+                .cloned()
+                .ok_or_else(|| refused("missing legacy witness table"))?,
+            None => toml::Value::Table(doc),
+        };
+        let witness: IngestPilotConfig = table
+            .try_into()
+            .map_err(|_| refused("invalid legacy witness table"))?;
+        let store = open_legacy(
+            &CutoverFile {
+                db,
+                inventory: &witness.inventory,
+                witness: &witness,
+            },
+            &catalog,
+        )?;
+        Ok((super::attachments::configure_writer(store, self)?, catalog))
     }
 }
 

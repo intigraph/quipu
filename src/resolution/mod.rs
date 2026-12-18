@@ -46,6 +46,8 @@ mod cache_tests;
 mod index;
 mod jaro;
 mod matching;
+pub mod observation;
+use observation::{Event, record};
 #[cfg(test)]
 mod perf_tests;
 mod reused;
@@ -146,6 +148,7 @@ pub fn resolve_entity(
     threshold: f64,
     top_k: usize,
 ) -> Result<ResolutionResult> {
+    record(Event::Labels);
     let index = LabelIndex::build(store)?;
     resolve_one(store, &index, name, properties, threshold, top_k, &[])
 }
@@ -166,17 +169,22 @@ fn resolve_one(
     // Phase 1: Vector similarity search.
     // Build text from name + properties, embed it, search the vector store.
     crate::time::check_request_deadline()?;
+    record(Event::Input);
     let text = build_resolution_text(name, properties);
 
+    record(Event::Embed);
     let embedding = store.embed_query(&text)?;
     crate::time::check_request_deadline()?;
     let matches = match embedding {
         // Oversample to allow room after threshold filtering.
-        Some(embedding) => Some(
-            store
-                .vector_store()
-                .vector_search(&embedding, top_k * 3, None)?,
-        ),
+        Some(embedding) => {
+            record(Event::Vector);
+            Some(
+                store
+                    .vector_store()
+                    .vector_search(&embedding, top_k * 3, None)?,
+            )
+        }
         None => None,
     };
     resolve_with_matches(
@@ -231,6 +239,7 @@ pub(crate) fn resolve_with_matches(
     excluded: &[String],
     vector_matches: Option<&[VectorMatch]>,
 ) -> Result<ResolutionResult> {
+    record(Event::Rank);
     let mut candidates = Vec::new();
 
     if let Some(matches) = vector_matches {
@@ -248,7 +257,9 @@ pub(crate) fn resolve_with_matches(
 
     // Phase 2: Canonical name matching (Jaro-Winkler), over the whole
     // composition rather than the local store alone.
+    record(Event::Candidates);
     candidates.extend(index.candidates(name, threshold)?);
+    record(Event::Rank);
     let candidates = selection::select(store, candidates, excluded, top_k, selection::Ties::Iri)?;
 
     Ok(ResolutionResult {

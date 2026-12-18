@@ -85,6 +85,8 @@ mod point_reads;
 mod process_pool;
 #[path = "server/projections.rs"]
 mod projections;
+#[path = "server/protection.rs"]
+mod protection;
 #[path = "server/publication.rs"]
 mod publication;
 #[path = "server/query_capture.rs"]
@@ -103,6 +105,8 @@ mod relay;
 mod replica;
 #[path = "server/request_middleware.rs"]
 mod request_middleware;
+#[path = "server/resolve_profile.rs"]
+mod resolve_profile;
 #[path = "server/scoped_reads.rs"]
 mod scoped_reads;
 #[path = "server/search_observation.rs"]
@@ -142,6 +146,7 @@ mod event_cursor;
 mod feed_stream;
 pub(crate) use handle::{ReadPool, SharedStore, StoreHandle};
 use namespaces::namespaces_get;
+use protection::protected_app;
 #[cfg(test)]
 use query_endpoint::query;
 use reason::{explain, reason, shapes};
@@ -169,7 +174,7 @@ async fn main() {
     }
 
     let _writer_lock = replica::claim_writer_lock(&db_path, &config);
-    let mut store = replica::open_store(&db_path, &config).unwrap_or_else(|e| {
+    let (mut store, set_catalog) = replica::open_store(&db_path, &config).unwrap_or_else(|e| {
         eprintln!("error opening store {db_path}: {e}");
         std::process::exit(1);
     });
@@ -439,7 +444,7 @@ async fn main() {
     }
 
     let attest_store = state.clone();
-    let graph_set_reads = graph_sets_startup::start(&config, &state);
+    let graph_set_reads = graph_sets_startup::start(&config, &state, set_catalog);
     let app = knot_durable::mount_pilot(api_routes(), &config, &state);
     let app = graph_sets_startup::mount_reads(app, graph_set_reads);
     let app = protected_app(
@@ -627,25 +632,4 @@ fn api_routes() -> Router<SharedStore> {
         .route("/fragments", get(fragments_handler))
         .route("/reconcile", post(reconcile_handler))
         .route("/preview/{iri}", get(preview_handler))
-}
-
-/// The protection stack around [`api_routes`], innermost first: worker-pool
-/// proxying, then the scoped-read guard, then authentication. A proxied worker
-/// request therefore cannot bypass the scoped guard, and the guard only ever
-/// sees authenticated identity evidence.
-fn protected_app(
-    routes: Router<SharedStore>,
-    workers: &process_pool::ProcessPool,
-    scoped_profile: Option<(quipu::read_authorization::profile::ScopedReadConfig, String)>,
-    scoped_source: SharedStore,
-    auth: auth_guard::Config,
-) -> Router<SharedStore> {
-    auth_guard::layer(
-        scoped_reads::guard(
-            process_pool::route(routes, workers),
-            scoped_profile,
-            scoped_source,
-        ),
-        auth,
-    )
 }

@@ -839,11 +839,11 @@ context_graphs = []
   user information, query or fragment; credentials belong only in the file.
   Stream responses must be HTTP 200 with `text/event-stream`; challenges must
   return HTTP 202. Errors omit credential contents and response bodies.
-- This authenticates transport only. Current replication routes require the
-  source's write-class bearer; this option does not implement a scoped read
-  grant, stream-only credential or serving lease. Provisioning a real bearer
-  on another host and activating a protected relay require separate operator
-  authorization. The graph-read authorization model remains a separate gate.
+- For a filtered relay, configure [graph-scoped replication](../reference/rest-api.md#graph-scoped-replication)
+  on the source. Put only the dedicated follower bearer in
+  `upstream_credential_file`. Keep writer credentials off the relay host.
+  Revoke grants on the source to stop delivery on an open stream. Provisioning
+  and activation still require operator approval.
 
 - It accepts writes only from its upstream stream. Every write endpoint except
   `/replicate/*` answers 503 with `reason: relay`. Like a replica, it runs no

@@ -5,7 +5,8 @@ use tokio::sync::OwnedSemaphorePermit;
 pub(super) fn hop_header(name: &str) -> bool {
     matches!(
         name,
-        super::SHARDS
+        crate::resolve_profile::HEADER
+            | super::SHARDS
             | "host"
             | "connection"
             | "keep-alive"

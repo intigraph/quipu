@@ -210,6 +210,27 @@ impl Store {
         }
     }
 
+    /// Execute the legacy server's update under its writer grants. For an
+    /// enrolled primary, hold the lineage latch through the outer SQL commit,
+    /// just as the routed owner's mailbox does for its own updates.
+    pub fn with_legacy_update<T, E: From<Error>>(
+        &mut self,
+        graphs: &BTreeSet<String>,
+        work: impl FnOnce(&mut Self) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        #[cfg(all(unix, feature = "ownership-witness-s3"))]
+        if self
+            .ownership_fence
+            .as_ref()
+            .is_some_and(|f| f.admitted().is_some())
+        {
+            return self.ownership_operation(|store| {
+                Ok(store.with_writer_scope(WriteOperation::Update, graphs, work))
+            })?;
+        }
+        self.with_writer_scope(WriteOperation::Update, graphs, work)
+    }
+
     /// Authorize the ENTIRE statically declared target set before work. The
     /// outer SQLite transaction serializes grants, generation and data across
     /// processes, not merely across this listener's mutex. Every inner graph

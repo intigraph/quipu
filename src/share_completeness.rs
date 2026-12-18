@@ -124,6 +124,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("proposal_migrations", Disposition::Content),
     ("term_spaces", Disposition::Content),
     ("schema_terms", Disposition::Content),
+    // Fired-expiry marks travel with the events they suppress repeats of.
+    ("lapse_marks", Disposition::Content),
     ("store_identity", Disposition::Content),
     // Whole-store reconstruction retains its explicit search-default intent.
     // RDF share imports carry facts, not this local policy, and preserve the
@@ -167,6 +169,10 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Mutation epochs and physical rowid high-water marks invalidate this
     // database's derived vector cache, never portable content or authority.
     ("vector_cache_state", Disposition::Excluded),
+    // Projection validity counters are evidence about THIS store's writes.
+    // Carrying them would let a reconstruction reissue a source store's tokens;
+    // the projection install reseeds them under a fresh epoch instead.
+    ("projection_versions", Disposition::Excluded),
     // Local graph membership is rebuilt from facts on the next writer open.
     ("search_graph_members", Disposition::Excluded),
     // Coverage of THIS store's pruned embedding history. Reconstruction

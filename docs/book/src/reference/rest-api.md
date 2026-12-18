@@ -342,6 +342,37 @@ remain separate admission gates. Do not use the unsigned legacy follow path,
 silently omit unsupported graphs, or enable read traffic from a successful
 authentication check. No credentials are issued by configuring this file.
 
+#### Graph-scoped replication
+
+For a filtered follower, configure this profile on the signing source. Leave
+`replication_credentials_file` unset. Configuring both profiles prevents startup.
+
+```toml
+[quipu.server.scoped_replication]
+credentials_file = "/etc/quipu/follower-verifiers.json"
+
+[quipu.server.scoped_replication.policy]
+policy_path = "/var/lib/quipu/owner-read-policy.db"
+owner = "urn:example:owner"
+```
+
+Use a separate version-1 verifier registry and an existing, owner-controlled
+read policy database outside the data store. This profile requires a single
+source store without attachments. Give the follower only its dedicated bearer
+and the pinned public key. Keep writer credentials on the source.
+
+Issue a current `replicate` read grant to the registered principal for each
+approved graph IRI. A query grant alone is insufficient. Bootstrap and stream
+requests must explicitly name a nonempty scope. Every graph, including ROOT
+and any context graph, must be covered or the entire request receives 403.
+Challenges require the opening credential and a current grant for that scope.
+
+The source checks grants on every poll and before releasing buffered frames.
+Revocation, expiry, unreadable policy or a changed verifier registry stops
+delivery. Discard incomplete cuts and transactions. Grant changes take effect
+without restarting. Restart after replacing the verifier registry to activate
+the new credentials. Bytes already delivered cannot be recalled.
+
 For a coherent, pinned source receipt, use `POST /acquire` for a single file,
 or `POST /acquire/composed` for qualified MAIN scope with fenced immutable
 providers. The latter uses a separate version-gated contract and refuses
@@ -1594,6 +1625,10 @@ native MCP. The `[quipu.search]` setting `neighborhood` defaults to false.
 Planning requires owner access under scoped authorization, explicit
 `graph: "urn:quipu:graph:root"`, `mode: "hybrid"`, the OWL build feature,
 anchored and hybrid search, a complete keyword index and local SQLite vectors.
+Planning resolves only the requested registry names on the same read snapshot,
+using the version valid at `valid_at` when supplied. Each source is parsed and
+hashed separately with SHA-256. Missing or malformed versions and expansions
+above 4096 distinct class and directed predicate states fail the request.
 The scoped ranker is unavailable in this release. Strict requests return an
 error without falling back or building indexes. Omit both keys for legacy search.
 
@@ -2312,11 +2347,34 @@ endpoint. Body `action`:
   `next_after` back as `after`; the next page starts strictly after that row.
   Each page is its own snapshot: when a page's `tx` differs from the first
   page's, the store changed in between, and the client restarts rather than
-  splicing. A malformed explicit field (a `graph` that is not an IRI, a
+  splicing. The exception is a projection declared with `validity = true`
+  (off by default). Its pages also carry `validity`, an opaque token for the
+  selected graphs, and pages with equal tokens read identical rows, so they
+  splice even when their `tx` differs. A malformed explicit field (a `graph` that is not an IRI, a
   non-array `key_in`, a `since` or `until` without `column` and `at`, a
   non-integer number in `key_in` or `where`, a `limit` outside 1 to 1000, an
   `after` that is not a `next_after`) is refused; it never falls back to the
   default for an omitted field.
+  With the flag enabled, `aggregate` also returns `validity` from the same
+  snapshot as its counts and `tx`, including for empty results. Compare tokens
+  only for the same store, projection and ordered graph list. Equal tokens
+  let a client combine aggregates and pages across transactions. If any token
+  is missing or differs, repeat the full read. The proof excludes optional
+  certificate counts, which also depend on facts outside the projection.
+- `"validity"`: the cheap check before reusing held pages. Takes `name` and
+  `graph` or `graphs`. Response: `validity` (the token a `rows` page from
+  this projection would carry now, or `null` when the declaration does not
+  set `validity = true` or the counter table, epoch or a populated graph’s
+  counter is missing) and `tx`, from one read snapshot. An unchanged token
+  means no write has touched a projected predicate in those graphs, and no
+  rebuild has run. The token covers whole graphs, whatever filters a page
+  used, so a change it reports may not have touched a held row. An equal
+  token is never issued for different rows. Each matching fact
+  write adds one counter upsert per enabled projection in the same transaction.
+  A set-based freeze adds just one upsert per enabled projection for the
+  deleted graph, independent of the number of facts.
+  Nothing is retained between requests. Design:
+  `docs/design/projection-page-validity.md`.
 - `"summary"`: a maintained project summary, for a board client that needs
   counts by several dimensions at once (status, type, priority, assignee)
   plus named counts such as "ready". Takes `name`, `graph`, `where` (base
@@ -3641,9 +3699,10 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   keys. Any other destination removes them structurally before the record is
   serialized, and the manifest says `"declarations_scrubbed": ["host",
   "session"]`. An internal cut's manifest says `"destination": "internal"`.
-- **Authorization:** the route is write-class. It requires an authenticated
-  writer and is refused in read-only mode, until per-graph read authorization
-  exists.
+- **Authorization:** read-only mode refuses this route. The source accepts
+  [replication-only identities](#replication-only-identities) alongside its
+  existing writer policy. Scoped credentials require a current replication
+  grant for every requested scope and context graph.
 - **Response:** Server-Sent Events. A cut that fits one frame is a single
   `quipu.asof` event, `{manifest, records}`. A larger cut has the layout of an
   oversized change transaction:
@@ -3694,7 +3753,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 ```
 
 - **Request.** The scope is chosen as for `POST /share/asof`, by the same rules, and has the same `scope_digest`. `since` is the follower's cursor, usually the share's `watermark_tx`. Unknown fields are refused.
-- **Authorization.** The route is write-class: it requires an authenticated writer, until per-graph read authorization exists.
+- **Authorization.** The same admission rules as `POST /share/asof` apply. A scoped follower receives 403 if any graph lacks a current grant. The source rechecks grants on each poll and before delivering each frame.
 - **Response.** Server-Sent Events, one session. Every frame's data carries `session` and `frame_seq`, which starts at 0 and rises by exactly 1. The frames are:
   - `quipu.replicate.session` (signed): `source`, `scope`, `since`;
   - `quipu.replicate.tx`: `source_tx` and the transaction's in-scope `records`, which may span graphs. A transaction too large for one frame is sent as `quipu.replicate.tx.begin`, then parts, then `quipu.replicate.tx.commit`, in the layout of an oversized change transaction. Each part also carries `session` and `frame_seq` inside the text its digest covers;
@@ -3711,7 +3770,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 
 - The session answers with a signed `quipu.replicate.coverage` frame that echoes the nonce. Its W is read after the challenge arrived. The follower's staleness is then at most `now - t_send` on its own clock.
 - Answers: `202` when the challenge is delivered; `404` for an unknown or ended session; `400` for a nonce that is not 16 bytes; `429` when 8 challenges are already unanswered.
-- The route is write-class, like the stream.
+- A scoped stream requires the same credential that opened it. A different credential or a revoked grant receives 403 while the session is open.
 
 File-backed sources use one additional read-only WAL connection reserved for
 replication polling. Its single async permit bounds blocking work independently
@@ -3769,6 +3828,40 @@ Query via `GET /events?types=write.refused`, or count by gate with the CLI:
 `quipu events refusals`. The additive `reason_code`, `shape` and `client` fields
 provide bounded classifications and structured attribution. See [write refusal
 accounting](write-refusals.md) for counters, `/stats` and reset semantics.
+
+### Expiry events (`entity.lapsed`)
+
+Quipu can tell a consumer when something goes stale, without the consumer
+polling. Declare an entity's deadline with one ROOT fact:
+
+```turtle
+@prefix quipu: <https://quipu.dev/ontology/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<https://github.com/example/repo/pull/42>
+    quipu:expiresAt "2026-12-19T22:00:00Z"^^xsd:dateTime .
+```
+
+Record progress by replacing that fact with a later instant, for example the
+last activity plus 48 hours. A writable primary checks once a minute. When the
+instant in a current `quipu:expiresAt` fact has passed, it appends one
+`entity.lapsed` event: `subject` is the entity, and the payload is
+`{predicate, expires_at, fact_tx}`. A deadline replaced before it passes never
+fires. A replacement deadline that later passes fires again, because it is a
+new fact.
+
+Each fact fires at most once. The `lapse_marks` table records which facts
+fired, in the same savepoint as the event, so restarts, repeated checks and
+event retention do not repeat an alert. Each check appends at most 500 events,
+and the next check continues with the rest. The value must be an RFC 3339
+instant with an offset, either a plain string or an `xsd:dateTime`. A value
+that does not parse never fires; the server logs the count of such values when
+it changes. Only ROOT facts are checked. A check skips facts that already
+fired, so its cost does not grow with old deadlines nobody replaced. Configured
+read-only primaries and replicas never check.
+
+Subscribe with `GET /events?types=entity.lapsed` or a push subscription on
+`entity.lapsed`. The event says the deadline passed. The reactor decides what
+to do about it: alert an owner, or recruit someone to finish or close the work.
 
 ### Admitted debt events (`shacl.debt_admitted`)
 

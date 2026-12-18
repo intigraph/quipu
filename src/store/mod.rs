@@ -135,6 +135,7 @@ pub mod import;
 pub mod inferred;
 pub mod labels;
 pub mod labels_advisory;
+pub mod lapse;
 mod literal_identity;
 mod literal_overlay;
 mod mapping_atomic;
@@ -161,6 +162,8 @@ mod writer_scope;
 #[allow(dead_code)]
 mod slot_reads;
 mod value_reads;
+// Library read only: no server route, MCP tool or stored query exposes it.
+pub mod receipt_evidence;
 // Source-stage prepared-cut bridge; no production caller or admission authority.
 #[allow(dead_code)]
 pub(crate) mod slot_read_batch;

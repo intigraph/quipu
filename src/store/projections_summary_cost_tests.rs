@@ -32,6 +32,7 @@ fn def() -> ProjectionConfig {
         equals: None,
     };
     ProjectionConfig {
+        validity: false,
         name: "items".into(),
         key: format!("{EX}status"),
         columns: ["identifier", "kind", "priority", "assignee", "blocked_by"]
