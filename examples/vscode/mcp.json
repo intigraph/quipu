@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "quipu": {
+      "type": "stdio",
+      "command": "quipu",
+      "args": ["mcp", "--db", "${workspaceFolder}/.quipu/quipu.db"]
+    }
+  }
+}
