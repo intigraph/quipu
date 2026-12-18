@@ -29,6 +29,7 @@ fn summary(store: &Store, i: &Value) -> Value {
     let out = crate::tool_search(store, i).unwrap();
     assert_eq!(out["results"], json!([]));
     assert_eq!(out["context_results"], json!([]));
+    assert_eq!(out["context"]["outcome"], "NO CONTEXT");
     out["neighborhood"].clone()
 }
 
@@ -156,4 +157,44 @@ fn ignored_predicates_exhaust_scan_budget() {
     assert_eq!(s["scanned_edges"], 50000);
     assert_eq!(s["reasons"], json!(["edge_limit"]));
     assert_eq!(s["status"], "partial");
+}
+
+#[test]
+fn lexical_guard_never_reports_no_seeds() {
+    let mut store = ready();
+    write(
+        &mut store,
+        &[
+            ("urn:a", RDFS_LABEL, "engine"),
+            ("urn:b", RDFS_LABEL, "engine"),
+        ],
+    );
+    store.search_config_mut().keyword_rank_max_documents = 1;
+    let s = summary(&store, &input());
+    assert_eq!(s["status"], "partial");
+    assert_eq!(s["reasons"], json!(["lexical_guard"]));
+}
+
+#[test]
+fn zero_hops_includes_only_live_seed_identity() {
+    let mut store = ready();
+    write(
+        &mut store,
+        &[
+            ("urn:a", RDFS_LABEL, "engine"),
+            ("urn:a", OWL_SAME_AS, "urn:b"),
+            ("urn:b", "urn:part", "urn:c"),
+        ],
+    );
+    let graph = store.graph_create("urn:named").unwrap();
+    let other = fact(&store, "urn:b", OWL_SAME_AS, "urn:hidden");
+    store
+        .transact_to_graph(&[other], START, None, None, graph)
+        .unwrap();
+    let mut i = input();
+    i["neighborhood"]["max_hops"] = json!(0);
+    i["neighborhood"]["include_seeds"] = json!(true);
+    let s = summary(&store, &i);
+    assert_eq!(s["eligible"], 2);
+    assert_eq!(s["reached"], 2);
 }

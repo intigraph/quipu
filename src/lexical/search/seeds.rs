@@ -2,6 +2,8 @@
 use super::{RANK, Result, Store, TITLE_PREDICATES, match_expression, order, rank_bound};
 use rusqlite::params;
 
+type SeedRows = Vec<(i64, i64)>;
+
 impl Store {
     /// Return (entity, assertion rowid) in seed rank order and any lexical guard.
     pub(crate) fn title_seeds(
@@ -9,7 +11,7 @@ impl Store {
         query: &str,
         limit: usize,
         at: Option<&str>,
-    ) -> Result<(Vec<(i64, i64)>, bool)> {
+    ) -> Result<(SeedRows, bool)> {
         let expr = format!("{{attributes label}} : ({})", match_expression(query)?);
         let (expr, bound) = rank_bound::select(
             &self.conn,

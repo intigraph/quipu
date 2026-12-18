@@ -3,7 +3,7 @@ use super::{Result, Snapshot, Store, invalid};
 use crate::namespace::{OWL, OWL_SAME_AS, RDF_TYPE, RDFS};
 use crate::owl::schema_closure::{Direction, State};
 use crate::types::Value::Ref;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -86,6 +86,72 @@ struct Step {
     direction: Direction,
 }
 
+// Resume each adjacency scan by its EAV or VAE index key. Two shared
+// statements suffice even when the active ring contains thousands of nodes.
+struct Cursor {
+    from: Id,
+    direction: Direction,
+    predicate: Id,
+    last: Id,
+    pending: Option<Vec<Step>>,
+}
+
+impl Cursor {
+    fn next(
+        &mut self,
+        scope: &Scope<'_>,
+        out: &mut rusqlite::Statement<'_>,
+        incoming: &mut rusqlite::Statement<'_>,
+    ) -> Result<Option<Step>> {
+        if self.direction == Direction::Out {
+            let row = out
+                .query_row(
+                    params![
+                        self.from,
+                        self.predicate,
+                        Ref(self.last).to_bytes(),
+                        scope.alias.unwrap_or(-1),
+                        scope.at
+                    ],
+                    |row| Ok((row.get(0)?, row.get::<_, Vec<u8>>(1)?)),
+                )
+                .optional()?;
+            if let Some((predicate, bytes)) = row {
+                let Ref(to) = crate::Value::from_bytes(&bytes)? else {
+                    return Err(invalid("invalid reference"));
+                };
+                return Ok(Some(self.advance(predicate, to)));
+            }
+            self.direction = Direction::In;
+            self.predicate = 0;
+            self.last = 0;
+        }
+        let row = incoming
+            .query_row(
+                params![
+                    Ref(self.from).to_bytes(),
+                    self.predicate,
+                    self.last,
+                    scope.alias.unwrap_or(-1),
+                    scope.at
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(predicate, to)| self.advance(predicate, to)))
+    }
+
+    fn advance(&mut self, predicate: Id, to: Id) -> Step {
+        self.predicate = predicate;
+        self.last = to;
+        Step {
+            to,
+            predicate,
+            direction: self.direction,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Walk {
     seeds: Vec<(Id, i64)>,
@@ -145,33 +211,38 @@ impl Walk {
         if aliases && scope.alias.is_none() {
             return Ok(discovered);
         }
-        let filter = if aliases { "a=?4" } else { "a<>?4" };
-        let live = "g=0 AND op=1 AND ((?3 IS NULL AND valid_to IS NULL) OR
-                    (valid_from<=?3 AND (valid_to IS NULL OR valid_to>?3)))";
-        let sql = format!(
-            "SELECT a,v,NULL FROM facts WHERE e=?1 AND substr(v,1,1)=x'00' AND {filter} AND {live}
-                UNION ALL SELECT a,NULL,e FROM facts WHERE v=?2 AND {filter} AND {live}
-                ORDER BY 1,2,3"
+        let filter = if aliases { "=" } else { "<>" };
+        let condition = format!(
+            "g=0 AND op=1 AND a{filter}?4 AND
+             ((?5 IS NULL AND valid_to IS NULL) OR
+              (valid_from<=?5 AND (valid_to IS NULL OR valid_to>?5)))"
         );
-        let mut statements = Vec::new();
-        for _ in nodes {
+        let mut out = scope.store.conn.prepare_cached(&format!(
+            "SELECT a,v FROM facts WHERE e=?1 AND (a,v)>(?2,?3)
+             AND substr(v,1,1)=x'00' AND {condition} ORDER BY a,v LIMIT 1"
+        ))?;
+        let mut incoming = scope.store.conn.prepare_cached(&format!(
+            "SELECT a,e FROM facts WHERE v=?1 AND (a,e)>(?2,?3)
+             AND {condition} ORDER BY a,e LIMIT 1"
+        ))?;
+        let mut cursors: VecDeque<_> = nodes
+            .iter()
+            .map(|&from| {
+                let guard = !aliases && !self.seeds.iter().any(|&(id, _)| id == from);
+                Cursor {
+                    from,
+                    direction: Direction::Out,
+                    predicate: 0,
+                    last: 0,
+                    pending: guard.then(Vec::new),
+                }
+            })
+            .collect();
+        while let Some(mut cursor) = cursors.pop_front() {
             crate::time::check_request_deadline()?;
-            statements.push(scope.store.conn.prepare_cached(&sql)?);
-        }
-        let mut cursors = VecDeque::new();
-        for (&node, stmt) in nodes.iter().zip(&mut statements) {
-            let rows = stmt.query(params![
-                node,
-                Ref(node).to_bytes(),
-                scope.at,
-                scope.alias.unwrap_or(-1)
-            ])?;
-            let guard = !aliases && !self.seeds.iter().any(|&(id, _)| id == node);
-            cursors.push_back((node, rows, guard, Vec::<Step>::new()));
-        }
-        while let Some((from, mut rows, guard, mut pending)) = cursors.pop_front() {
-            crate::time::check_request_deadline()?;
-            let Some(row) = rows.next()? else {
+            let from = cursor.from;
+            let Some(step) = cursor.next(scope, &mut out, &mut incoming)? else {
+                let pending = cursor.pending.unwrap_or_default();
                 for step in pending {
                     if !scope.via.contains(&(step.predicate, step.direction)) {
                         continue;
@@ -188,30 +259,17 @@ impl Walk {
             if aliases {
                 *self.aliases.entry(from).or_default() += 1;
             }
-            let (to, direction) = if let Some(id) = row.get::<_, Option<Id>>(2)? {
-                (id, Direction::In)
-            } else {
-                let Ref(id) = crate::Value::from_bytes(&row.get::<_, Vec<u8>>(1)?)? else {
-                    return Err(invalid("invalid reference"));
-                };
-                (id, Direction::Out)
-            };
-            let step = Step {
-                to,
-                direction,
-                predicate: row.get(0)?,
-            };
-            if guard {
+            if let Some(pending) = &mut cursor.pending {
                 pending.push(step);
                 if pending.len() + self.aliases.get(&from).copied().unwrap_or(0) > HUB {
                     self.hubs += 1;
                     self.skip("hub", hop);
                     continue;
                 }
-            } else if aliases || scope.via.contains(&(step.predicate, direction)) {
+            } else if aliases || scope.via.contains(&(step.predicate, step.direction)) {
                 self.discover(scope, from, step, hop, &mut discovered)?;
             }
-            cursors.push_back((from, rows, guard, pending));
+            cursors.push_back(cursor);
         }
         Ok(discovered)
     }
@@ -290,5 +348,9 @@ pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Valu
         "eligible":walk.eligible.len(),"truncated":!walk.reasons.is_empty(),
         "reasons":walk.reasons,"scanned_edges":walk.scanned,"hubs_not_expanded":walk.hubs,
         "first_incomplete_hop":walk.first_incomplete
-    }, "ranking":"unavailable","results":[],"count":0,"context_results":[],"insufficient_context":true}))
+    }, "ranking":"unavailable","results":[],"count":0,"context_results":[],"insufficient_context":true,
+    "context":{"contract":"quipu-context/v1","outcome":"NO CONTEXT",
+        "reason":if status=="ok" {"scoped_ranking_unavailable"} else {status},
+        "candidate_count":0,"admitted_count":0,"similarity_floor":0.52}
+    }))
 }
