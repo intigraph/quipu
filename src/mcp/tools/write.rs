@@ -402,8 +402,14 @@ fn prepare_episode_in_snapshot(
         &base_ns,
     )?;
     let read_at = crate::resolution::ResolutionGeneration::of(store)?;
-    let resolved = crate::resolution::resolve_episode_nodes(store, &episode.nodes, &base_ns, &opts)
-        .map_err(request_timeout_if_expired)?;
+    let resolved = crate::resolution::resolve_episode_nodes(
+        store,
+        &episode.nodes,
+        episode.graph.as_deref(),
+        &base_ns,
+        &opts,
+    )
+    .map_err(request_timeout_if_expired)?;
     let timestamp = crate::time::now_iso();
     let _shacl = crate::episode_profile::reader_phase(crate::episode_profile::Phase::ReaderShacl);
     let admission =
