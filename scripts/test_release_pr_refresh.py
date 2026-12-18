@@ -160,9 +160,10 @@ class RefreshTests(unittest.TestCase):
         for step in steps[generation:]:
             self.assertEqual(step["if"], "steps.refresh.outputs.refresh == 'true'")
         correction = steps[-1]["run"]
-        self.assertLess(correction.index('./scripts/verify-changelog.sh'),
-                        correction.index('gh pr merge'))
-        self.assertIn('--auto --squash --match-head-commit "$HEAD"', correction)
+        head = correction.index('HEAD="$(git rev-parse HEAD)"')
+        self.assertLess(correction.index('git push origin "$BR"'), head)
+        self.assertLess(correction.index('./scripts/verify-changelog.sh'), head)
+        self.assertLess(head, correction.index('python3 scripts/arm_release_pr.py "$BR" "$HEAD"'))
         freshness = Path(".github/workflows/release-pr-freshness.yml").read_text()
         self.assertNotIn("gh workflow run", freshness)
 
