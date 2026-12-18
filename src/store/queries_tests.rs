@@ -350,3 +350,55 @@ fn the_tool_surfaces_load_validation_and_errors_on_a_typo_action() {
         .expect_err("a typo must not fall through to list");
     assert!(typo.to_string().contains("unknown queries action"));
 }
+
+#[test]
+fn a_whole_iri_param_without_a_scheme_is_refused_not_answered_empty() {
+    let query = q(
+        "cost",
+        "SELECT ?w WHERE { BIND(<{workitem}> AS ?w) }",
+        vec![p("workitem", "iri", true, None)],
+    );
+    let args =
+        |v: &str| std::collections::BTreeMap::from([("workitem".to_string(), v.to_string())]);
+    let refused = query.render(&args("item-42")).unwrap_err().to_string();
+    assert!(refused.contains("not an absolute IRI"), "{refused}");
+    assert!(query.render(&args("1x:bad-scheme")).is_err());
+    for absolute in ["https://example.org/item-42", "urn:probe", "tag:b"] {
+        assert!(
+            query
+                .render(&args(absolute))
+                .unwrap()
+                .contains(&format!("<{absolute}>"))
+        );
+    }
+}
+
+#[test]
+fn an_iri_param_inside_a_longer_iri_stays_a_fragment() {
+    let query = q(
+        "item",
+        "SELECT ?s WHERE { BIND(<https://example.org/item/{id}> AS ?s) }",
+        vec![p("id", "iri", true, None)],
+    );
+    let args = std::collections::BTreeMap::from([("id".to_string(), "item-42".to_string())]);
+    assert!(
+        query
+            .render(&args)
+            .unwrap()
+            .contains("<https://example.org/item/item-42>")
+    );
+}
+
+#[test]
+fn a_value_using_the_templates_own_prefix_is_refused_as_a_prefixed_name() {
+    let query = q(
+        "pfx",
+        "PREFIX ex: <https://example.org/> SELECT ?w WHERE { BIND(<{workitem}> AS ?w) }",
+        vec![p("workitem", "iri", true, None)],
+    );
+    let args =
+        |v: &str| std::collections::BTreeMap::from([("workitem".to_string(), v.to_string())]);
+    let refused = query.render(&args("ex:item-42")).unwrap_err().to_string();
+    assert!(refused.contains("looks like a prefixed name"), "{refused}");
+    assert!(query.render(&args("https://example.org/item-42")).is_ok());
+}
