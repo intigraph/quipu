@@ -78,3 +78,61 @@ relevant candidate, the queries gained and lost against the served rule, and
 turns on. Unjudged admitted rows are counted separately and never assumed
 relevant. Set `QUIPU_ADMISSION_REPORT` to also write the report to a file.
 Captures contain operational text; keep them with other private evidence.
+
+## Paired agent controls
+
+Run `just search-eval agents` on a clean checkout. This opt-in Rust test uses
+in-memory ROOT stores and the existing search and context admission code.
+No search feature is enabled by the harness outside the test. To retain local
+JSONL, pipe stdout through `grep '^{' > runs.jsonl` with shell pipefail enabled.
+Keep only aggregate results in published reports.
+
+The frozen [synthetic fixtures](../tests/fixtures/agent-search/) use separate
+projects. Development uses architecture in April. Shipping in August is
+reserved for a single comparison after candidate and baseline selection.
+The recipe computes SHA-256 for all three fixtures and checks them against
+the committed blobs at HEAD. Set `AGENT_SEARCH_REV` to the original freeze
+commit for comparisons across revisions. Record that revision and the printed
+hashes before tuning. The runner never parses or scores the holdout. Anyone with repository
+access can read the synthetic data. Keep actual blind test data elsewhere.
+
+Fact arrays contain proof ID, subject, predicate, object (an @ prefix marks
+a reference), optional inclusive start and exclusive end dates in UTC.
+Task arrays contain ID, query, valid date, exact answer, required proof IDs
+and optional second query. Null means explicit abstention. The focused
+follow-up has a supplied hypothesis and is scored separately from the original
+question. The policy task fixes the deployment date as input. Each reader
+materializes the valid slice before indexing, so this measures retrieval on
+that slice and does not test historical index implementation. The two schema
+axioms travel as proof attachments for replacement decisions.
+
+Each task runs global keyword, cosine and hybrid (RRF k=60, alpha=0.5) at
+limit 20 in alternating order. The deterministic term vector and extractive
+reader are offline controls. Only admitted subjects supply proof packets.
+The reader follows the replacement, deployment or handoff predicates. A cost
+goal cannot substitute for a measured change. A win requires the exact answer
+and every required citation from delivered valid evidence, or abstention on
+the negative task. Partial coverage and budget violations score zero.
+A broken search contract aborts the experiment.
+
+Pair rows by task, reader and round within a frozen run. Inspect ranked IDs,
+admitted IDs, reasons and proof IDs separately. Two synchronized readers use
+independent stores, one warmup and five measured rounds. Repeats measure
+timing and are not independent judgments. Warm nearest-rank p95 covers
+per-call input construction through proof serialization. Each UTF-8 byte
+of compact JSON (context, reason and full proofs) counts as one token under
+the offline byte tokenizer. Repeated packets are charged again.
+
+### Workload freeze
+
+The synthetic trace exercises the proposed two calls, 2,000 tokens per task
+and 1,000 ms per call. For a platform run supply `AGENT_SEARCH_TRACE` pointing
+to a local redacted JSON file and `AGENT_SEARCH_TRACE_SHA256` set to its
+independently recorded checksum. Use the workload fixture's sessions format
+with relative times and assigned allowances only. The runner takes maximum
+overlap of half-open intervals (supported range 1–32) and the smallest
+allowance per dimension capped by the proposal. A late call fails its task
+even if the aggregate p95 passes. Record the build, hardware, tokenizer and
+trace identity privately before comparison. Platform concurrency, model
+token usage and limits remain unverified until measured on authorized traces.
+Do not use synthetic results to tune or authorize rollout.
