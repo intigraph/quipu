@@ -112,5 +112,9 @@ fn book_examples_pass_argument_admission() {
         }
     }
     assert!(seen > 20, "example extraction found only {seen} commands");
-    assert!(refused.is_empty(), "refused examples:\n{}", refused.join("\n"));
+    assert!(
+        refused.is_empty(),
+        "refused examples:\n{}",
+        refused.join("\n")
+    );
 }
