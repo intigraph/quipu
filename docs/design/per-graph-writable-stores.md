@@ -1,6 +1,11 @@
 # Per-graph writable stores
 
-Status: proposed design, not implementation or migration authority.
+Status: design, not migration authority. Parts are now built as opt-in,
+source-only primitives: local graph owners and routing, strict-cut composed
+reads, offline graph-set cutover and reverse, and the participant
+commit/publication protocol as a native library API with no HTTP or CLI
+caller. HTTP updates spanning writable files still refuse. Seeds has not
+moved. [Delivery evidence](multi-file-delivery-evidence.md) maps each scenario to its source and tests.
 
 Give each routed named graph its own SQLite file, writer owner and bounded read
 pool. Keep graph and entity IRIs unchanged. Compose reads across those owners

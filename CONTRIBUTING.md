@@ -205,6 +205,49 @@ pub mod my_feature;
 - New functionality must include tests
 - Use `Store::open_in_memory()` for test fixtures — no temp files needed
 - Feature-gated code needs tests behind `#[cfg(test)]` within the gated module
+- Integration tests that spawn a binary must carry that binary's
+  `required-features` gate (see below)
+
+### Tests that spawn the `quipu` binary need `#![cfg(feature = "shacl")]`
+
+Every `[[bin]]` in `Cargo.toml` declares `required-features`: `quipu` needs
+`shacl`, and `quipu-server` needs `shacl`, `onnx` and `server`. CI's
+`Test (default)` job runs `--no-default-features`, so those binaries are not
+built there. `env!("CARGO_BIN_EXE_quipu")` still expands to a path, so a test
+that spawns the binary dies with `No such file or directory` instead of an
+assertion.
+
+So every file under `tests/` that names `CARGO_BIN_EXE_<bin>` must open with
+a crate-level gate that names each of that binary's required features:
+
+```rust
+//! What this CLI test proves.
+#![cfg(feature = "shacl")]
+
+use std::process::Command;
+
+#[test]
+fn my_cli_test() {
+    let out = Command::new(env!("CARGO_BIN_EXE_quipu"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+}
+```
+
+For `quipu-server`, use
+`#![cfg(all(feature = "shacl", feature = "onnx", feature = "server"))]`.
+
+`tests/cli_test_feature_gates.rs` enforces this. A missing gate fails CI, but
+it will not fail on your machine if your `target/` already holds a binary
+from an earlier `--features shacl` build: the test then runs that leftover
+binary and passes. Run the check itself before pushing. It only reads files,
+so it builds fast and needs no features:
+
+```bash
+cargo test --no-default-features --test cli_test_feature_gates
+```
 
 Example test pattern (from `src/vector.rs`):
 

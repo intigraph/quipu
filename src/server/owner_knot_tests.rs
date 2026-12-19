@@ -50,6 +50,7 @@ fn fixture_with_scoped_grant(
                 revision: 1,
                 revoked: false,
                 mint_scope: None,
+                cas_scope: None,
                 append_scope: None,
             })
             .unwrap();

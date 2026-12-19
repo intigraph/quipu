@@ -8,6 +8,12 @@
 use super::BearerPolicy;
 use crate::crew_credentials::{CredentialRegistry, CrewPrincipal};
 
+#[derive(Clone)]
+pub(super) struct Scope {
+    profile: crate::read_authorization::profile::ScopedReplicationConfig,
+    shapes: bool,
+}
+
 impl BearerPolicy {
     /// A separate verifier registry grants only the full-store replication
     /// transport. These credentials are never looked up by graph-write auth.
@@ -68,7 +74,10 @@ impl BearerPolicy {
         {
             return Err("scoped replication credentials must be nonempty and distinct");
         }
-        self.scoped_replication = Some(std::sync::Arc::new(profile));
+        self.scoped_replication = Some(std::sync::Arc::new(Scope {
+            profile,
+            shapes: false,
+        }));
         self.scoped_replicators = registry;
         Ok(self)
     }
@@ -82,7 +91,7 @@ impl BearerPolicy {
     )> {
         self.scoped_replication
             .as_deref()
-            .map(|profile| (profile, &self.scoped_replicators))
+            .map(|scope| (&scope.profile, &self.scoped_replicators))
     }
 
     /// Look up only the scoped replication registry. A legacy replication
@@ -96,5 +105,21 @@ impl BearerPolicy {
     /// Whether `registry` shares a credential with either replication registry.
     pub(super) fn overlaps_replication(&self, registry: &CredentialRegistry) -> bool {
         registry.overlaps(&self.replication_only) || registry.overlaps(&self.scoped_replicators)
+    }
+
+    /// Grant global shape history to all followers of the currently bound profile.
+    /// Binding a new profile resets this permission.
+    pub fn with_scoped_shapes(mut self) -> Self {
+        if let Some(scope) = &mut self.scoped_replication {
+            std::sync::Arc::make_mut(scope).shapes = true;
+        }
+        self
+    }
+
+    /// Whether the bound replication profile permits global shape history.
+    pub fn allows_scoped_shapes(&self) -> bool {
+        self.scoped_replication
+            .as_ref()
+            .is_some_and(|scope| scope.shapes)
     }
 }

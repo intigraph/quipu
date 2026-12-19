@@ -172,6 +172,30 @@ the share check was a step of `Binaries (x86_64-unknown-linux-gnu)`. Re-running
 that job rebuilds the binary and uploads it again with `--clobber`, and the
 producer's receipt binds the sha256 of the binary that was published first.
 
+### The signed apt repository
+
+After the binary archives are uploaded, the **Notify signed apt repository**
+job sends a `release-published` repository dispatch to `scbrown/apt`, whose
+publisher then repackages the release. The job needs the repository secret
+`APT_DISPATCH_TOKEN`: a fine-grained token restricted to `scbrown/apt` with
+Contents write access. A person must set it. The job fails when the secret is
+missing, when the request cannot be sent, or when GitHub answers anything other
+than 204. That failure is deliberate, because no scheduled run on the apt side
+would pick up a missed release. Unlike the Homebrew tap, apt has no hourly
+reconciliation.
+
+Correct the credential or network problem, then rerun that job alone. It
+rebuilds nothing:
+
+```sh
+gh run rerun <release-run-id> --job <notify-apt job id>
+```
+
+Confirm delivery in the [publisher
+runs](https://github.com/scbrown/apt/actions/workflows/publish.yml). A
+`repository_dispatch` run should appear shortly after the release. Run
+`python3 scripts/test-apt-dispatch.py` to exercise the step offline.
+
 ### Publishing a cut release to crates.io
 
 A cut release whose `crates` job did not succeed now shows a red

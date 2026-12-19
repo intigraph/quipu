@@ -107,7 +107,7 @@ pub const WRITE_ENDPOINTS: &[&str] = &[
     // aegis-rz75m6: retract-only repair path. Writes a retraction transaction
     // stamped repair:<ticket> when `apply` is true.
     "/retract/source",
-    "/cas",
+    "/predicate/cas",
     "/set",
     "/episode/retract",
     "/shapes",
@@ -141,6 +141,7 @@ pub const WRITE_ENDPOINTS: &[&str] = &[
     "/events/graph/commit", // a named graph's consumer cursor upsert (event-push §4)
     "/subscriptions", // push-subscription registry create/list/delete (event-log P2)
     "/datasets",      // named-dataset registry create/remove (quipu #69) + meta-graph mirror
+    "/cas",           // conditional additions on one named graph
     "/update",        // SPARQL 1.1 Update mutates default and named graphs
     "/update/seal",   // seals an UNKNOWN routed /update write ID (aegis-n0wc.5 H3)
     "/patch",         // aegis-4mk: applies a change-set through the /update gates
@@ -379,8 +380,7 @@ pub struct BearerPolicy {
     previous: Option<ExpiringBearer>,
     named: crate::crew_credentials::CredentialRegistry,
     replication_only: crate::crew_credentials::CredentialRegistry,
-    scoped_replication:
-        Option<std::sync::Arc<crate::read_authorization::profile::ScopedReplicationConfig>>,
+    scoped_replication: Option<std::sync::Arc<scoped_replication::Scope>>,
     scoped_replicators: crate::crew_credentials::CredentialRegistry,
     scoped_writers: crate::crew_credentials::CredentialRegistry,
     attest_gateways: crate::crew_credentials::CredentialRegistry,

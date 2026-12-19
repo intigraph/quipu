@@ -4,6 +4,9 @@ Status: proposed plan for [explicit source retirement](ownership-handoff.md).
 Controller disposition selected Option A; no distributed lease implementation,
 new trust root, coordinator provisioning or production action is authorized.
 Each phase below needs its own concrete source scope and normal review.
+Current main reaches P0 and the P1 source pieces, plus retirement to legacy
+ROOT. P2 destination certificates through P6 are not built; see
+[delivery evidence](multi-file-delivery-evidence.md).
 
 ## Entry evidence and first source step
 

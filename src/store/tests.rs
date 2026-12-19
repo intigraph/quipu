@@ -1187,6 +1187,7 @@ fn identity_orphan_planning_obeys_the_store_query_budget() {
         .identity_orphans_until(
             &[],
             "snapshot:probe",
+            0,
             crate::time::Stopwatch::start(),
             Some(crate::time::Deadline::after_millis(0)),
         )
@@ -3385,3 +3386,6 @@ fn current_triple_counts_match_the_materialised_query() {
         "duplicates discriminate the two populations"
     );
 }
+
+#[path = "episode_graph_scope_tests.rs"]
+mod episode_graph_scope;

@@ -276,6 +276,9 @@
   "/policy/check": [
     "post"
   ],
+  "/predicate/cas": [
+    "post"
+  ],
   "/preview/{iri}": [
     "get"
   ],

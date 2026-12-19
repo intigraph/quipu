@@ -47,7 +47,7 @@ fn configured_app(config: &Value) -> (Router, SharedStore) {
         .unwrap();
     let routes = Router::new()
         .route("/current", post(current))
-        .route("/cas", post(cas))
+        .route("/predicate/cas", post(cas))
         .fallback(|| async { "unexpected access" })
         .with_state(shared.clone());
     (
@@ -99,7 +99,7 @@ async fn conditional_replace_conflict_expiry_and_clear() {
         (200, Value::Null)
     );
     let create = change(json!("absent"), json!(FIRST));
-    let (status, created) = call(&app, "/cas", create.clone(), "fixture").await;
+    let (status, created) = call(&app, "/predicate/cas", create.clone(), "fixture").await;
     assert_eq!(status, 200, "{created}");
     let tx = created["fact_tx"].as_i64().unwrap();
     assert_eq!(
@@ -111,11 +111,14 @@ async fn conditional_replace_conflict_expiry_and_clear() {
             .principal,
         "urn:timer"
     );
-    assert_eq!(call(&app, "/cas", create, "fixture").await.0, 409);
+    assert_eq!(call(&app, "/predicate/cas", create, "fixture").await.0, 409);
     let replace = change(json!(tx), json!(NEXT));
-    let (status, updated) = call(&app, "/cas", replace.clone(), "fixture").await;
+    let (status, updated) = call(&app, "/predicate/cas", replace.clone(), "fixture").await;
     assert_eq!(status, 200, "{updated}");
-    assert_eq!(call(&app, "/cas", replace, "fixture").await.0, 409);
+    assert_eq!(
+        call(&app, "/predicate/cas", replace, "fixture").await.0,
+        409
+    );
     assert_eq!(
         call(&app, "/current", slot(), "fixture").await,
         (200, json!({"value":NEXT,"fact_tx":updated["fact_tx"]}))
@@ -131,7 +134,7 @@ async fn conditional_replace_conflict_expiry_and_clear() {
     assert_eq!(
         call(
             &app,
-            "/cas",
+            "/predicate/cas",
             change(updated["fact_tx"].clone(), Value::Null),
             "fixture"
         )
@@ -148,7 +151,14 @@ async fn conditional_replace_conflict_expiry_and_clear() {
 #[tokio::test]
 async fn simultaneous_absence_has_one_winner() {
     let (app, _) = app();
-    let write = |v| call(&app, "/cas", change(json!("absent"), json!(v)), "fixture");
+    let write = |v| {
+        call(
+            &app,
+            "/predicate/cas",
+            change(json!("absent"), json!(v)),
+            "fixture",
+        )
+    };
     let (a, b) = tokio::join!(write(FIRST), write(NEXT));
     assert!(matches!((a.0, b.0), (200, 409) | (409, 200)));
     let (status, head) = call(&app, "/current", slot(), "fixture").await;
@@ -166,6 +176,7 @@ async fn credential_is_exclusive_and_bound_to_class_predicate_and_datatype() {
         "/episode",
         "/knot",
         "/update",
+        "/cas",
         "/set",
         "/graph/writer-instance",
         "/grants",
@@ -176,7 +187,7 @@ async fn credential_is_exclusive_and_bound_to_class_predicate_and_datatype() {
     }
     for (path, input) in [
         ("/current", slot()),
-        ("/cas", change(json!("absent"), json!(FIRST))),
+        ("/predicate/cas", change(json!("absent"), json!(FIRST))),
     ] {
         for token in ["operator", "unknown"] {
             assert_eq!(call(&app, path, input.clone(), token).await.0, 401);
@@ -190,7 +201,7 @@ async fn credential_is_exclusive_and_bound_to_class_predicate_and_datatype() {
     assert_eq!(
         call(
             &app,
-            "/cas",
+            "/predicate/cas",
             change(json!("absent"), json!("bad")),
             "fixture"
         )
@@ -244,7 +255,7 @@ async fn ambiguous_slot_refuses_read_replace_and_clear() {
     assert_eq!(call(&app, "/current", slot(), "fixture").await.0, 409);
     for value in [json!(FIRST), Value::Null] {
         assert_eq!(
-            call(&app, "/cas", change(json!(tx), value), "fixture")
+            call(&app, "/predicate/cas", change(json!(tx), value), "fixture")
                 .await
                 .0,
             409
@@ -258,7 +269,13 @@ async fn returning_to_the_same_literal_does_not_revive_a_stale_tx() {
     let mut expected = json!("absent");
     let mut stale = Value::Null;
     for value in [FIRST, NEXT, FIRST] {
-        let (status, body) = call(&app, "/cas", change(expected, json!(value)), "fixture").await;
+        let (status, body) = call(
+            &app,
+            "/predicate/cas",
+            change(expected, json!(value)),
+            "fixture",
+        )
+        .await;
         assert_eq!(status, 200);
         expected = body["fact_tx"].clone();
         if stale.is_null() {
@@ -267,9 +284,14 @@ async fn returning_to_the_same_literal_does_not_revive_a_stale_tx() {
     }
     assert_ne!(stale, expected);
     assert_eq!(
-        call(&app, "/cas", change(stale, Value::Null), "fixture")
-            .await
-            .0,
+        call(
+            &app,
+            "/predicate/cas",
+            change(stale, Value::Null),
+            "fixture"
+        )
+        .await
+        .0,
         409
     );
 }
@@ -301,14 +323,14 @@ async fn class_graph_only_controls_eligibility() {
         (graph, entity)
     };
     for subject in ["urn:a", "urn:untyped"] {
-        for (path, mut input) in [("/current", slot()), ("/cas", create.clone())] {
+        for (path, mut input) in [("/current", slot()), ("/predicate/cas", create.clone())] {
             input["subject"] = json!(subject);
             assert_eq!(call(&app, path, input, "fixture").await.0, 403);
         }
     }
     let mut write = create;
     write["subject"] = json!("urn:named");
-    let (status, result) = call(&app, "/cas", write, "fixture").await;
+    let (status, result) = call(&app, "/predicate/cas", write, "fixture").await;
     assert_eq!(status, 200, "{result}");
     let mut read = slot();
     read["subject"] = json!("urn:named");

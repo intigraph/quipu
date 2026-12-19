@@ -134,7 +134,8 @@ federation edge — see `docs/design/multi-db-composition.md` §5).
 - **Configured floors apply.** With `[quipu.labels]` floors set, a federated
   query is refused when a local member fails the floor (same check as the
   local path) or when a remote's declared label is below it — and the refusal
-  names the remote. **An undeclared remote fails a configured freshness or
+  names the remote. The same check gates standards `SERVICE` (below).
+  **An undeclared remote fails a configured freshness or
   trust floor**, exactly as an unlabelled local graph does: fail-safe at
   enforcement, honest at reporting. With no floor configured, nothing changes.
 
@@ -180,5 +181,13 @@ Whole-query federation only: every member gets the same query text and the
 results are unioned, not joined across members. The temporal/graph parameters
 (`valid_at`, `tx`, `graph`, `row_labels`) shape the *local* evaluator's
 context and are refused on a federated query rather than silently meaning
-something different per member. SPARQL 1.1 `SERVICE` and write federation are
-deliberately out of scope (design §7).
+something different per member. Write federation is deliberately out of
+scope (design §7).
+
+SPARQL 1.1 `SERVICE` is a separate path, not part of this fan-out. It reads
+only an endpoint that exactly matches a configured remote (or a trusted pointer
+declaration), sends `SELECT * WHERE { inner }` and joins the returned rows
+locally; outer bindings are never sent to the remote. Rows carry the same
+`_provider`, `_trust` and `_freshness` stamps, and configured `[quipu.labels]`
+floors refuse an under-floor or undeclared remote before any request is sent,
+including under `SERVICE SILENT`.

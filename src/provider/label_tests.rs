@@ -406,3 +406,107 @@ fn health_status_carries_the_declared_label() {
         Some(30)
     );
 }
+
+// ---------------------------------------------------------------------------
+// Standards SERVICE: the same floor, checked before any request
+// ---------------------------------------------------------------------------
+
+/// A listener that is never served: after the query, `accept` tells whether
+/// anything connected at all.
+#[cfg(feature = "remote")]
+fn unserved_listener() -> (std::net::TcpListener, String) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    (listener, url)
+}
+
+#[cfg(feature = "remote")]
+fn service_query(store: &Store, remote: RemoteEndpoint, silent: bool) -> Result<QueryResult> {
+    let url = remote.url.clone();
+    let fed = FederationConfig {
+        remotes: vec![remote],
+        ..Default::default()
+    };
+    let silent = if silent { "SILENT " } else { "" };
+    let q = format!(
+        "SELECT ?s FROM <urn:g:local> WHERE {{ SERVICE {silent}<{url}/query> {{ ?s ?p ?o }} }}"
+    );
+    crate::mcp::query_result_with_federation(
+        store,
+        &serde_json::json!({ "query": q }),
+        Some(std::sync::Arc::new(fed)),
+    )
+    .map(|(result, _)| result)
+}
+
+#[cfg(feature = "remote")]
+#[test]
+fn service_to_an_under_trust_remote_refuses_before_any_request() {
+    for silent in [false, true] {
+        let (listener, url) = unserved_listener();
+        let mut store = store_with_local_trust(50);
+        *store.labels_config_mut() = floor(30);
+        let remote = RemoteEndpoint {
+            url,
+            ..declared("weak", 10)
+        };
+        let err = service_query(&store, remote, silent).expect_err("under-trust SERVICE");
+        assert!(
+            matches!(err, Error::PolicyDenied(_)),
+            "silent={silent}: {err}"
+        );
+        assert!(err.to_string().contains("weak"), "{err}");
+        let probe = listener.accept();
+        assert!(
+            matches!(&probe, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+            "silent={silent}: the refused remote must receive no request: {probe:?}"
+        );
+    }
+}
+
+#[cfg(feature = "remote")]
+#[test]
+fn service_to_an_undeclared_remote_fails_a_configured_floor() {
+    let (listener, url) = unserved_listener();
+    let mut store = store_with_local_trust(50);
+    *store.labels_config_mut() = floor(30);
+    let err = service_query(&store, RemoteEndpoint::new("open", &url), false)
+        .expect_err("undeclared under a floor");
+    assert!(err.to_string().contains("declares no trust"), "{err}");
+    assert!(listener.accept().is_err(), "no request reaches the remote");
+}
+
+#[cfg(feature = "remote")]
+#[test]
+fn service_to_a_remote_at_the_floor_is_read() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 8192];
+        let _ = sock.read(&mut buf);
+        let body = r#"{"head":{"vars":["s"]},"results":{"bindings":[{"s":{"type":"uri","value":"http://example.org/a"}}]}}"#;
+        let _ = write!(
+            sock,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    let mut store = store_with_local_trust(50);
+    *store.labels_config_mut() = floor(30);
+    let remote = RemoteEndpoint {
+        url,
+        ..declared("strong", 30)
+    };
+    let QueryResult::Select { rows, .. } = service_query(&store, remote, false).unwrap() else {
+        panic!("SERVICE SELECT stays SELECT")
+    };
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0]["_provider"],
+        crate::types::Value::Str("strong".into())
+    );
+    server.join().unwrap();
+}

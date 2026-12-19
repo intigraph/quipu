@@ -1,12 +1,19 @@
 # Change-stream filters by subject, predicate and membership
 
-Status: design, aegis-n0wc.3 (child of aegis-xdvg). Implementation follows this
-document; fluent-value subscriptions are a separate, later slice (section 6).
+Status: implemented. The `predicate`,
+`subject` and `member` change-stream filters are served on `GET /changes/stream`,
+`GET /feed/ws` and `GET /changes`; the reference is
+[the REST API](../book/src/reference/rest-api.md#get-eventsstream-and-get-changesstream)
+and [committed feed streams](../book/src/architecture/event-stream.md).
+Fluent-value subscriptions remain a separate, deferred slice (section 6).
 
 ## 1. Problem
 
+This section records the baseline before the filters landed; it is historical,
+not the current behaviour.
+
 A push consumer that receives every change and then re-runs its board query has
-only moved the busy read (Stiwi, 2026-11-11). Today the transaction stream
+only moved the busy read (Stiwi, 2026-11-11). At the time, the transaction stream
 (`GET /changes/stream`, and `{"feed":"changes"}` on `GET /feed/ws`) filters by
 one `graph` only, and the event stream by `types`, `group` and `graph`. Nobody
 can subscribe to "status changes on the items assigned to me". An unknown
@@ -45,12 +52,13 @@ WebSocket `subscribe` message. All are optional.
   subscriber's scanned watermark (as `graph` does today), so a quiet filter never
   falls into catch-up.
 - Filter kinds stay separated: these three are change-stream filters. On the
-  event stream they are refused (as `graph`-only rules are today).
+  event stream they are refused, as `types` and `group` are refused on the
+  change stream.
 
 ### 3.1 `member`: class and property membership
 
 `member` names a condition on the subject: `<predicate> <value>`, where value is
-an IRI (`{"ref": ...}`) or a literal. A class filter is the special case
+one RDF term in N-Triples syntax, an IRI or a literal (see value matching below). A class filter is the special case
 `rdf:type <Class>`; "items assigned to alice" is
 `<assignee> "alice"`. One condition per subscription in the first slice.
 
@@ -145,16 +153,20 @@ read per transaction it walks; it never scans the graph.
   or more, at most one extra batched read per condition per commit.
 - The SSE and WebSocket frames stay byte-identical.
 
-## 6. Fluent-value subscriptions (later slice)
+## 6. Fluent-value subscriptions (deferred slice)
 
-Subscribing to a fluent's current value needs a current-value read, which does
-not exist: fluents are a contract (`docs/design/fluents-v1-contract.md`) and a
-structural shape set (loaded since proposal 52; writer gates still open), and
-PR #1136 adds internal APIs only. The slice:
+Not implemented: the stream `feed` accepts only `changes` or `events`.
+
+When this section was written, no current-value read existed. The source now has
+one: `GET /fluent/current` and `quipu fluent current` derive a fluent's current
+value at a store snapshot over the native writer
+([fluent adapter](fluent-transport.md)). Fluent activation is still gated
+(`fluents-v1-contract.md`, "Activation and implementation gates"), so a
+subscription has nothing it may yet serve. The deferred slice:
 `{"feed":"fluent","fluent":"<IRI>"}` emits `quipu.fluent` frames `{fluent, value, tx}` whenever the projected current value
 changes, computed in the hub from that fluent's observation records. It starts
-when a fluent projection with a current-value read is active on the served
-store.
+when fluents are activated on the served store, not merely when the read route
+is compiled in.
 
 ## 7. Change to the local-sync non-goal
 

@@ -526,6 +526,7 @@ ci command="test":
             python3 scripts/test_release_pr_refresh.py
             python3 scripts/test_arm_release_pr.py
             python3 scripts/test-windows-release.py
+            python3 scripts/test-apt-dispatch.py
             python3 scripts/test_ci_fanout.py
             python3 scripts/test_release_ci_gate.py
             python3 scripts/test_release_ci_gate_controls.py

@@ -1,16 +1,21 @@
 # Conformance grammar: the versioned step-matching contract
 
-> **Implementation status (2026-08-20, quipu-gp1/gp3):** 🟨 **Specified,
-> versioned, and implemented by its first consumer.** `src/path/grammar.rs`
-> implements `gp-grammar/1` and the trajectory backtest
-> (`src/path/backtest.rs`) evaluates with it and carries the version on every
-> report, per [golden-paths-blessing.md](./golden-paths-blessing.md) §4. The
-> second consumer — yupana's conformance guard (FR-40/FR-41 in yupana's
-> `docs/golden-path-guard.md`) — is still design-only and is bound by the
-> carry/refuse rules below from its first cut.
+> **Implementation status (checked against current source):** 🟨
+> **Specified and versioned. The producer is built, the consumer is not.**
+> `src/path/grammar.rs` implements `gp-grammar/1` matching, and the trajectory
+> backtest (`src/path/backtest.rs`) evaluates with it and stamps the version on
+> every report, per [golden-paths-blessing.md](./golden-paths-blessing.md) §4.
+> The backtest is a **producer**: it writes a version and never reads one.
+> Nothing in this repository consumes a backtest report or a projected path,
+> so the version-refusal rule below has no code or test here. The projection
+> to yupana is not built either. The consumer and live follower, yupana's
+> conformance guard (FR-40/FR-41 in yupana's `docs/golden-path-guard.md`), is
+> still design-only and is bound by the carry/refuse rules below from its
+> first cut. Sections that describe only the guard are marked
+> **intended behaviour**.
 >
 > Created: 2026-08-20
-> Status: SPECIFIED (v1) — consumers pending
+> Status: SPECIFIED (v1). Producer (backtest) built, consumer (guard) pending
 > Related: [golden-paths-blessing.md](./golden-paths-blessing.md), camayoc
 > `docs/design/golden-paths.md` (the ontology the step signature reads from).
 
@@ -34,6 +39,12 @@ what "conforming" means — a verdict under the new rules is not comparable to
 a backtest under the old ones.
 
 ## The carry rules (binding on every consumer)
+
+Of these rules, only the backtest-report carry is implemented here, and only
+on the producer side: `BacktestReport.grammar` is always `gp-grammar/1`. The
+projected-path carry, the verdict carry and both refusal rules are
+**intended behaviour** for the guard and the projection, neither of which
+exists in this repository.
 
 - Every **projected path** carries the grammar version its promotion was
   backtested under.
@@ -68,13 +79,13 @@ A trajectory step's signature under v1 is the pair:
 
 A step with no `aegis:actionKind` has **no v1 signature** and is
 **unevaluable**. It never counts as a match and never counts as a
-deviation — an unrecorded action kind is missing data, not misconduct. In the
-shipped backtest each row reports these as a **count**, `unevaluated_steps`,
-not a list of step IRIs; a row whose steps are all unevaluable is
-`CannotEvaluate`. A kept step of the *exemplar* with no action kind is
-different: the backtest refuses to compile the pattern at all
+deviation — an unrecorded action kind is missing data, not misconduct. The
+shipped backtest reports these per row as a **count**, `unevaluated_steps`,
+not as a list of step IRIs, and a row whose steps are all unevaluable is
+`CannotEvaluate`. A kept step of the *exemplar* with no action kind is a
+different case: the backtest refuses to compile the pattern at all
 (`src/path/backtest.rs`). The guard's per-verdict `unevaluated` list is
-part of the consumer design and is not implemented in this repository.
+intended behaviour and is not implemented here.
 
 ### Path pattern
 
@@ -83,6 +94,13 @@ steps: the exemplar trajectory's steps in `aegis:stepOrder`, minus the steps
 named by its `aegis:omitsStep` rulings. Dead-end steps (`aegis:deadEnd`) are
 not part of the pattern; matching one is reported as a hazard note, never a
 deviation by itself.
+
+In the shipped backtest, the pattern is the exemplar's steps in order minus
+the step IRIs the caller passes as omitted. The backtest does not read
+`aegis:omitsStep` or `aegis:deadEnd` from a drafted path: a dead-end step is
+left out of the pattern only when the caller also passes it as omitted, and
+no hazard notes are produced. Hazard reporting is intended behaviour for the
+guard.
 
 ### Matching
 
@@ -105,11 +123,11 @@ evaluable steps such that `sig(T[ij]) = P.pattern[j]` for all `j`.
 (`src/path/grammar.rs`) returns only `Conforms` or
 `DeviatesAt { pattern_index, matched }`, where `pattern_index` is the first
 unmet pattern element. It carries no trajectory-step anchor and has no
-open-prefix state: the backtest replays recorded history, so a partial
-match is reported as a deviation at the first unmet element. The trajectory
-anchor and the *conforming so far* state belong to the live follower (the
-guard), which is still design-only. Treat those two bullets as the guard's
-contract, not as behaviour of the backtest.
+open-prefix state. The backtest replays recorded history, so a partial match
+is a deviation at the first unmet element, whether or not the work item is
+still open. The `aegis:deviatesAt` trajectory anchor and the *conforming so
+far* state belong to the live follower (the guard), so those two bullets are
+**intended behaviour**, not behaviour of the backtest.
 
 ### What v1 deliberately does not do
 
