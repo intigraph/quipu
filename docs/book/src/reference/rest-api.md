@@ -1697,9 +1697,9 @@ Run a Datalog ruleset to fixpoint and persist its derivations
 retract through the fact log — so it is bearer-gated like `/episode`.
 
 Derivations land in the target graph's **companion inferred graph**
-(`<graph>#inferred`; ROOT's is `urn:quipu:graph:root#inferred`, quipu-0b6). A
-premise graph IRI that already contains `#` gets `-inferred` appended instead
-(`<graph>-inferred`), so `http://example.org/g#main` pairs with
+(`<graph>#inferred`; ROOT's is `urn:quipu:graph:root#inferred`, quipu-0b6).
+A premise graph IRI that already contains `#` gets `-inferred` appended
+instead (`<graph>-inferred`), so `http://example.org/g#main` pairs with
 `http://example.org/g#main-inferred`.
 Read them composed: `FROM <urn:quipu:graph:root> FROM
 <urn:quipu:graph:root#inferred>` in a `/query` body. The suffix is reserved —
