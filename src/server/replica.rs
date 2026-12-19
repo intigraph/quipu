@@ -31,7 +31,10 @@ pub(crate) fn claim_writer_lock(
     })
 }
 
-pub(crate) fn open_store(path: &str, config: &QuipuConfig) -> quipu::Result<quipu::Store> {
+pub(crate) fn open_store(
+    path: &str,
+    config: &QuipuConfig,
+) -> quipu::Result<(quipu::Store, Option<quipu::graph_catalog::GraphSetCatalog>)> {
     if let Some(replica) = &config.server.replica {
         let url = url::Url::parse(&replica.primary_url).map_err(|_| {
             quipu::Error::InvalidValue("replica primary_url must be an HTTP URL".into())
@@ -55,9 +58,12 @@ pub(crate) fn open_store(path: &str, config: &QuipuConfig) -> quipu::Result<quip
         let mut store = quipu::Store::open_read_only(path)?;
         quipu::entity_namespaces::configure(&mut store, config)?;
         store.set_busy_timeout(Duration::from_secs(1))?;
-        Ok(store)
+        Ok((store, None))
     } else {
-        quipu::open_with_configured_attachments(path, config)
+        #[cfg(all(unix, feature = "ownership-witness-s3"))]
+        return config.open_server_writer(path);
+        #[cfg(not(all(unix, feature = "ownership-witness-s3")))]
+        quipu::open_with_configured_attachments(path, config).map(|store| (store, None))
     }
 }
 
@@ -97,6 +103,11 @@ struct Watermark {
 /// primary's place ([`quipu::follow_ready::readiness`]), otherwise 503 with
 /// the reason. It never asks the primary.
 pub(crate) async fn ready(State(store): State<SharedStore>) -> axum::response::Response {
+    if let Some(relay) = store.relay.clone() {
+        return super::base::blocking(move || Ok(relay.ready(&store.read())))
+            .await
+            .unwrap_or_else(IntoResponse::into_response);
+    }
     let Some(expected) = store.replica.as_ref().map(|r| r.expected_store_id.clone()) else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -235,17 +246,17 @@ pub(crate) async fn headers(
             }
         }
     }
-    if let Some(relay) = &store.relay {
-        // The relay's own freshness from its upstream: a proven bound, never
-        // a guess; UNKNOWN until a fresh upstream proof exists.
-        let bound = relay
-            .freshness()
-            .staleness_bound_ms
-            .map_or_else(|| "unknown".to_string(), |ms| ms.to_string());
-        response.headers_mut().insert(
+    if store.relay.is_some() {
+        for name in [
+            "x-quipu-replica-source-tx",
+            "x-quipu-replica-source-time",
             "x-quipu-relay-staleness-ms",
-            bound.parse().expect("numeric bound"),
-        );
+        ] {
+            response
+                .headers_mut()
+                .entry(name)
+                .or_insert(axum::http::HeaderValue::from_static("unknown"));
+        }
     }
     response
 }

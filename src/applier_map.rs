@@ -175,3 +175,15 @@ pub fn position(store: &Store) -> Result<Option<(Source, i64, Option<i64>)>> {
     };
     Ok(Some((source, source_tx, coverage)))
 }
+
+pub(crate) fn coverage_time(store: &Store, watermark: i64, relay: bool) -> Result<Option<String>> {
+    let sql = if relay {
+        "SELECT timestamp FROM replica_coverage_time WHERE watermark = ?1"
+    } else {
+        "SELECT timestamp FROM transactions WHERE id = ?1"
+    };
+    Ok(store
+        .conn
+        .query_row(sql, [watermark], |row| row.get(0))
+        .optional()?)
+}

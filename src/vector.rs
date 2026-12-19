@@ -19,6 +19,7 @@ mod current_cache;
 mod history;
 mod members;
 mod probe_sql;
+mod pruned;
 mod refresh_cursor;
 mod retention;
 mod schema;
@@ -422,6 +423,11 @@ impl Store {
         if queries.is_empty() {
             return Ok(Vec::new());
         }
+        if valid_at.is_none()
+            && let Some(matches) = self.cached_batch_matches(queries, limit)?
+        {
+            return Ok(matches);
+        }
         let sql = if valid_at.is_some() {
             "SELECT entity_id, embedding FROM vectors \
              WHERE valid_from <= ?1 AND (valid_to IS NULL OR valid_to > ?1)"
@@ -436,7 +442,10 @@ impl Store {
             stmt.query([])?
         };
 
-        let mut tops: Vec<TopK> = queries.iter().map(|_| TopK::new(limit)).collect();
+        let mut tops: Vec<pruned::Query<'_>> = queries
+            .iter()
+            .map(|query| pruned::Query::new(query, limit))
+            .collect();
         // Each query's squared norm once, not once per stored row.
         let query_norms: Vec<f64> = queries.iter().map(|q| squared_norm(q)).collect();
         let mut seq = 0usize;
@@ -451,7 +460,8 @@ impl Store {
             let stored = bytes_to_f32_slice(&blob);
             // The stored vector's squared norm once per row, not once per query.
             let stored_norm = squared_norm(&stored);
-            for (query_index, ((query, top), query_norm)) in queries
+            let row_norm = stored_norm.sqrt();
+            for (query_index, ((query, ranked), query_norm)) in queries
                 .iter()
                 .zip(tops.iter_mut())
                 .zip(query_norms.iter())
@@ -470,11 +480,14 @@ impl Store {
                         stored.len()
                     )));
                 }
-                top.offer(
-                    cosine_with_norms(query, &stored, *query_norm, stored_norm),
-                    seq,
-                    entity_id,
-                );
+                // Exact scoring only for rows that can still rank.
+                if ranked.may_rank(&stored, row_norm) {
+                    ranked.top.offer(
+                        cosine_with_norms(query, &stored, *query_norm, stored_norm),
+                        seq,
+                        entity_id,
+                    );
+                }
             }
             seq += 1;
         }
@@ -484,7 +497,7 @@ impl Store {
         tops.into_iter()
             .map(|top| {
                 crate::time::check_request_deadline()?;
-                let matches = self.fetch_vector_matches(top.into_sorted(), valid_at)?;
+                let matches = self.fetch_vector_matches(top.top.into_sorted(), valid_at)?;
                 crate::time::check_request_deadline()?;
                 Ok(matches)
             })
@@ -564,80 +577,6 @@ pub(crate) fn bytes_to_f32_slice(data: &[u8]) -> Vec<f32> {
         .iter()
         .map(|chunk| f32::from_le_bytes(*chunk))
         .collect()
-}
-
-/// Bounded top-`k` by score, ties broken by scan order (earlier wins).
-///
-/// Equivalent to collecting every `(score, seq)`, stable-sorting by score
-/// descending and truncating to `k`, without holding a score per stored row.
-struct TopK {
-    k: usize,
-    items: Vec<(f64, usize, i64)>,
-    worst: usize,
-}
-
-impl TopK {
-    fn new(k: usize) -> Self {
-        Self {
-            k,
-            items: Vec::with_capacity(k),
-            worst: 0,
-        }
-    }
-
-    /// Whether `a` ranks ahead of `b`: higher score, or equal score seen first.
-    fn ahead(a: (f64, usize), b: (f64, usize)) -> bool {
-        match a.0.partial_cmp(&b.0) {
-            Some(std::cmp::Ordering::Greater) => true,
-            Some(std::cmp::Ordering::Less) => false,
-            _ => a.1 < b.1,
-        }
-    }
-
-    fn offer(&mut self, score: f64, seq: usize, entity_id: i64) {
-        if self.k == 0 {
-            return;
-        }
-        if self.items.len() < self.k {
-            self.items.push((score, seq, entity_id));
-            if self.items.len() == self.k {
-                self.recompute_worst();
-            }
-            return;
-        }
-        let w = self.items[self.worst];
-        if Self::ahead((score, seq), (w.0, w.1)) {
-            self.items[self.worst] = (score, seq, entity_id);
-            self.recompute_worst();
-        }
-    }
-
-    fn recompute_worst(&mut self) {
-        let mut worst = 0;
-        for i in 1..self.items.len() {
-            let (a, b) = (self.items[i], self.items[worst]);
-            if Self::ahead((b.0, b.1), (a.0, a.1)) {
-                worst = i;
-            }
-        }
-        self.worst = worst;
-    }
-
-    fn into_sorted(mut self) -> Vec<(i64, f64)> {
-        self.items.sort_by(|a, b| {
-            if Self::ahead((a.0, a.1), (b.0, b.1)) {
-                std::cmp::Ordering::Less
-            } else if Self::ahead((b.0, b.1), (a.0, a.1)) {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        });
-        self.items
-            .into_iter()
-            .map(|(score, _, id)| (id, score))
-            .collect()
-    }
 }
 
 #[cfg(test)]

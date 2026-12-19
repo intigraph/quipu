@@ -346,6 +346,7 @@ fn admitted_startup_grant_holds_the_lineage_scope_through_commit() {
         revision: 1,
         revoked: false,
         mint_scope: None,
+        append_scope: None,
     };
     drop(store);
     let receipt = enroll_owner(&f.request()).unwrap();

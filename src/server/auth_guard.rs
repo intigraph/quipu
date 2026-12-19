@@ -4,6 +4,12 @@ use super::{auth, auth_response, relay, replica};
 use axum::{http::StatusCode, response::IntoResponse};
 
 #[cfg(test)]
+#[path = "optional_bearer_guard_tests.rs"]
+mod optional_bearer_guard_tests;
+#[cfg(test)]
+#[path = "relay_guard_tests.rs"]
+mod relay_guard_tests;
+#[cfg(test)]
 #[path = "replication_guard_tests.rs"]
 mod replication_guard_tests;
 
@@ -67,6 +73,10 @@ pub(crate) fn layer<S: Clone + Send + Sync + 'static>(
                     if is_relay && is_write && !path.starts_with("/replicate/") {
                         return relay::write_refusal(&path);
                     }
+                    if is_relay && !is_write && !matches!(path.as_str(),
+                        "/query" | "/search" | "/replica/ready" | "/health" | "/version" | "/metrics" | "/replicate/stream" | "/replicate/challenge") {
+                        return relay::outside();
+                    }
                     // A signed write authenticates by attestation, never by a
                     // bearer on the same request (aegis-bys8d1).
                     if (!is_write || !read_only) && req.headers().contains_key(auth::write_attest::HEADER) {
@@ -111,8 +121,17 @@ pub(crate) fn layer<S: Clone + Send + Sync + 'static>(
                                 req, next, &auth_policy, authorization, auth_header.as_deref(),
                             ).await;
                             let outcome = match authorization.generation {
+                                // Served either way; a presented bearer only
+                                // changes attribution (docs: request events).
                                 Some(quipu::http_auth::AuthGeneration::NotRequired) => {
-                                    quipu::request_usage::AuthOutcome::NotRequired
+                                    let optional = quipu::http_auth::classify_optional_bearer(
+                                        &auth_policy, auth_header.as_deref(), quipu::time::epoch_secs(),
+                                    );
+                                    let outcome = optional.outcome();
+                                    if let quipu::http_auth::OptionalBearer::Authenticated { attribution, .. } = optional {
+                                        response.extensions_mut().insert(attribution);
+                                    }
+                                    outcome
                                 }
                                 Some(quipu::http_auth::AuthGeneration::OpenWrite) => {
                                     quipu::request_usage::AuthOutcome::OpenWrite

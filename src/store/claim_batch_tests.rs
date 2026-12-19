@@ -250,25 +250,24 @@ fn buffered_claims_cut_claim_statements() {
 }
 
 #[test]
-fn repeated_small_batches_reuse_program_and_bind_fresh_claims() {
-    const AT: &str = "2026-12-01T00:00:00Z";
-    let mut store = Store::open_in_memory().unwrap();
-    for name in ["first", "second"] {
-        let claim = datum(&store, name, COMMENT, s(name), Op::Assert, AT);
-        let tx = store
-            .transact(std::slice::from_ref(&claim), AT, None, Some(name))
-            .unwrap();
-        let found: bool = store
-            .conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND a=?2 AND v=?3 AND tx=?4)",
-                rusqlite::params![claim.entity, claim.attribute, claim.value.to_bytes(), tx],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(found);
-    }
+fn short_claim_batches_reuse_insert_and_rebind_graph_and_values() {
+    let mut store = indexed_store();
+    let at = "2026-12-01T00:00:00Z";
     let sql = format!("{}(?,?,?,?,?,?,?,?){}", super::HEAD, super::TAIL);
-    let stmt = store.prepare_cached(&sql).unwrap();
-    assert!(stmt.get_status(rusqlite::StatementStatus::Run) >= 2);
+    store.conn.flush_prepared_statement_cache();
+    let mut steps = 0;
+    for name in ["alpha", "beta"] {
+        let graph = store.intern(&format!("{NS}graph/{name}")).unwrap();
+        let claim = datum(&store, "shared", LABEL, s(name), Op::Assert, at);
+        store
+            .transact_to_graph(std::slice::from_ref(&claim), at, None, Some(name), graph)
+            .unwrap();
+        let stmt = store.prepare_cached(&sql).unwrap();
+        let total = stmt.get_status(rusqlite::StatementStatus::VmStep);
+        assert!(total > steps, "insert was not reused");
+        steps = total;
+        let facts = store.entity_facts_in_graph(claim.entity, graph).unwrap();
+        assert_eq!(facts.len(), 1);
+        assert_eq!(facts[0].value, claim.value);
+    }
 }

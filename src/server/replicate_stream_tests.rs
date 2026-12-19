@@ -514,3 +514,6 @@ async fn ownership_unadopted_disk_copy_is_forbidden_before_http_stream_admission
     let response = stream(State(shared.clone()), axum::Json(request(&shared))).await;
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+#[path = "scoped_replication_tests.rs"]
+mod scoped_replication;

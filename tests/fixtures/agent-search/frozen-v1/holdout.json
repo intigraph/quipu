@@ -1,0 +1,20 @@
+{
+  "project": "shipping",
+  "snapshot": "2026-08-01",
+  "schema": "shipping/v1",
+  "facts": [
+    ["v1","Deployment","ran","2026-06-04"],
+    ["v2","Policy","version","Freight policy silver","2026-05-01","2026-07-01"],
+    ["v3","Policy","version","Freight policy amber","2026-07-01"],
+    ["m1","Handoff","latest","@Dispatch"],
+    ["m2","Dispatch","open","Release freight"],
+    ["m3","Dispatch","dependsOn","@Customs"],
+    ["m4","Customs","unresolved","Clear customs"],
+    ["m5","Dispatch","comment","Expected to lower fees"]
+  ],
+  "tasks": [
+    ["freight","Deployment policy for June freight?","2026-06-04","Freight policy silver",["v1","v2"]],
+    ["release","Handoff for dispatch","2026-08-01","Clear customs",["m1","m2","m3","m4"]],
+    ["fees","Did dispatch lower fees?","2026-08-01",null,[]]
+  ]
+}

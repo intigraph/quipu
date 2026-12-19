@@ -101,6 +101,35 @@ pub struct Proposal {
     pub created_at: String,
 }
 
+impl Proposal {
+    /// Registry rows are sorted by name. Confirm the original bytes too, since
+    /// neither canonical RDF equality nor a digest alone proves byte identity.
+    pub(crate) fn reused_set(&self, rows: &[(String, String, String)]) -> Result<Option<String>> {
+        if !cfg!(feature = "shacl") || self.kind != ProposalKind::Shape {
+            return Ok(None);
+        }
+        let digest = crate::share::sha256(self.diff.as_bytes());
+        let other = rows.iter().find(|(name, turtle, _)| {
+            name != &self.target
+                && crate::share::sha256(turtle.as_bytes()) == digest
+                && turtle == &self.diff
+        });
+        let Some((name, _, _)) = other else {
+            return Ok(None);
+        };
+        if rows
+            .iter()
+            .any(|(n, t, _)| n == &self.target && t != &self.diff)
+        {
+            return Err(Error::InvalidValue(format!(
+                "cannot reuse shape set {name:?}: target {:?} already contains different Turtle",
+                self.target
+            )));
+        }
+        Ok(Some(name.clone()))
+    }
+}
+
 /// Input for creating a new proposal.
 pub struct NewProposal<'a> {
     pub kind: &'a ProposalKind,
@@ -201,6 +230,17 @@ impl Store {
         decided_at: &str,
         note: Option<&str>,
     ) -> Result<(Proposal, Option<i64>)> {
+        let (proposal, tx, _) = self.accept_proposal_details(id, decided_by, decided_at, note)?;
+        Ok((proposal, tx))
+    }
+
+    pub(crate) fn accept_proposal_details(
+        &mut self,
+        id: i64,
+        decided_by: &str,
+        decided_at: &str,
+        note: Option<&str>,
+    ) -> Result<(Proposal, Option<i64>, Option<String>)> {
         self.ensure_ownership_writable()?;
         let proposal = self
             .get_proposal(id)?
@@ -227,24 +267,32 @@ impl Store {
             })?;
         }
 
-        let mut migration_tx = None;
-        if let Some(program) = self.get_proposal_migration(id)? {
-            migration_tx = crate::proposal_migration::accept_with_migration(
+        let (migration_tx, reused_set) = if let Some(program) = self.get_proposal_migration(id)? {
+            crate::proposal_migration::accept_with_migration(
                 self, &proposal, &program, decided_by, decided_at, note,
-            )?;
+            )?
         } else {
-            // Without the shacl feature a shape proposal records the decision only.
-            #[cfg(feature = "shacl")]
-            if proposal.kind == ProposalKind::Shape {
-                self.load_shapes(&proposal.target, &proposal.diff, decided_at)?;
+            let mut reused = None;
+            if cfg!(feature = "shacl") && proposal.kind == ProposalKind::Shape {
+                self.mapping_registry_change_unless(
+                    crate::shape_mapping::RegistryKind::Shapes,
+                    &proposal.target,
+                    Some(&proposal.diff),
+                    decided_at,
+                    |store| {
+                        reused = proposal.reused_set(&store.list_shapes()?)?;
+                        Ok(reused.is_some())
+                    },
+                )?;
             }
-            self.mark_proposal_accepted(id, decided_by, decided_at, note)?;
-        }
+            self.mark_proposal_accepted(id, decided_by, decided_at, note, reused.as_deref())?;
+            (None, reused)
+        };
 
         let proposal = self
             .get_proposal(id)?
             .ok_or_else(|| Error::InvalidValue(format!("proposal {id} vanished after update")))?;
-        Ok((proposal, migration_tx))
+        Ok((proposal, migration_tx, reused_set))
     }
 
     /// Record the acceptance decision on the proposal row.
@@ -254,7 +302,13 @@ impl Store {
         decided_by: &str,
         decided_at: &str,
         note: Option<&str>,
+        reused_set: Option<&str>,
     ) -> Result<()> {
+        let recorded = reused_set.map(|name| match note {
+            Some(note) => format!("{note}; reused_set={name}"),
+            None => format!("reused_set={name}"),
+        });
+        let note = recorded.as_deref().or(note);
         self.conn.execute(
             "UPDATE proposals SET status = 'accepted', decided_by = ?1, decided_at = ?2, decision_note = ?3 \
              WHERE id = ?4",

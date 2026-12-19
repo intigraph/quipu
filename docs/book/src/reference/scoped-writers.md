@@ -111,6 +111,52 @@ observation writer. A ROOT or ungranted graph is refused before any store work.
 The fluent schema, property-shape binding and event-identity checks are
 unchanged.
 
+## Predicate-scoped append (`comment_append`)
+
+A `knot` grant covers its whole graph: it can edit or close any item there.
+A producer that may only add comments and labels to work items needs the
+narrower `comment_append` operation instead. It must be the grant's only
+operation, and the grant must carry an `append_scope`. For example, a Seeds
+comment node and an item label use these selectors.
+
+```json
+{
+  "operations": ["comment_append"],
+  "append_scope": {
+    "subject_prefix": "https://seeds.local/item/",
+    "predicates": [
+      "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+      "https://schema.org/parentItem",
+      "https://schema.org/position",
+      "https://schema.org/author",
+      "https://schema.org/dateCreated",
+      "https://schema.org/text",
+      "https://schema.org/keywords"
+    ]
+  }
+}
+```
+
+`subject_prefix` is an absolute IRI. `predicates` holds 1 to 64 absolute
+IRIs, matched exactly. An `append_scope` on any other grant is refused at
+enrollment.
+
+The grant serves `POST /knot` on its graph only. Every fact in the write must
+be a plain assertion whose predicate is in the allow-list and whose subject
+starts with the prefix and is longer than it. One fact outside that scope
+refuses the whole request with 403 before anything commits. Refused writes
+include other predicates such as status or title, other subjects, other
+graphs, snapshot replacement, inferred additions and implicit retractions.
+`/update`, `/episode` and every other route are refused for this
+grant. If the same principal also holds a full `knot` grant on the graph, the
+full grant applies. Enrollment, validity and withdrawal by a higher revoked
+revision work as for any other grant. Withdraw any broader grant with a
+higher revoked revision before enabling the narrow grant under its own ID.
+The selectors constrain subjects and predicates only. Use shapes for object
+constraints, comment structure and item state.
+
+## Other routes and responses
+
 `/set` currently writes ROOT only and is refused for scoped credentials, even
 when supplied a `graph` field. All other mutation routes, including graph
 creation, deletion, labeling, import, patch, and policy enrollment, are refused.

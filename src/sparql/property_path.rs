@@ -170,6 +170,20 @@ fn eval_path_expr(
     }
 }
 
+// A type seed can match most subjects across all graphs. Tell SQLite the
+// predicate is common so it can seek the selected graph instead of walking
+// the store-wide predicate index for each node and literal seed scan.
+fn predicate_condition(iri: &str, unbound: bool, ctx: &TemporalContext) -> String {
+    if unbound
+        && iri == crate::namespace::RDF_TYPE
+        && matches!(&ctx.graph, super::GraphScope::Named(ids) if ids.len() == 1)
+    {
+        "likely(a = ?1)".to_string()
+    } else {
+        "a = ?1".to_string()
+    }
+}
+
 /// Query facts for a single predicate edge, returning (subject, object) pairs.
 fn eval_single_edge(
     store: &Store,
@@ -184,7 +198,10 @@ fn eval_single_edge(
     let Some(pred_id) = store.lookup(pred_iri)? else {
         return Ok(vec![]);
     };
-    let mut conds = vec!["a = ?1".to_string(), "op = 1".to_string()];
+    let mut conds = vec![
+        predicate_condition(pred_iri, fixed_subj.is_none() && fixed_obj.is_none(), ctx),
+        "op = 1".to_string(),
+    ];
     let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(pred_id)];
     add_graph_condition(&mut conds, &mut params, ctx)?;
     if let Some(s) = fixed_subj {

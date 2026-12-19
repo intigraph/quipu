@@ -329,31 +329,58 @@ proptest! {
     /// stale snapshot must catch up from the database delta (resident
     /// generation advances without a rescan) and still equal the SQL oracle.
     #[test]
-    fn separate_process_reader_catches_up_from_the_delta(ops in prop::collection::vec((0u8..5,0u8..8,"[a-zA-ZÀ-ÿΩΣ]{0,20}"),1..24)) {
+    fn separate_process_reader_catches_up_from_the_delta(
+        ops in prop::collection::vec((0u8..5, 0u8..8, "[a-zA-ZÀ-ÿΩΣ]{0,20}"), 1..24)
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("store.db");
         let mut writer = Store::open(path.to_str().unwrap()).unwrap();
-        for n in 0..8 { write(&mut writer,n,"Seed",Op::Assert); }
+        for n in 0..8 {
+            write(&mut writer, n, "Seed", Op::Assert);
+        }
         let reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
         prop_assert!(reader.prepare_resolution_index().unwrap());
-        for (kind,entity,label) in ops {
+        for (kind, entity, label) in ops {
             let identity_change = kind == 4;
             match kind {
-                0|1=>write(&mut writer,entity,&label,Op::Assert),
-                2=>write(&mut writer,entity,&label,Op::Retract),
-                3=>{crate::tool_set(&mut writer,&serde_json::json!({"entity":format!("urn:test:{entity}"),"predicate":format!("{}label",namespace::RDFS),"value":{"str":label}})).unwrap();},
-                _=>{
-                    let plan=crate::tool_retract_source(&mut writer,&serde_json::json!({"source":"cache-test","repair":"private-cache-test"})).unwrap();
-                    crate::tool_retract_source(&mut writer,&serde_json::json!({"source":"cache-test","repair":"private-cache-test","apply":true,"expect":plan["planned"]})).unwrap();
-                },
+                0 | 1 => write(&mut writer, entity, &label, Op::Assert),
+                2 => write(&mut writer, entity, &label, Op::Retract),
+                3 => {
+                    crate::tool_set(
+                        &mut writer,
+                        &serde_json::json!({
+                            "entity": format!("urn:test:{entity}"),
+                            "predicate": format!("{}label", namespace::RDFS),
+                            "value": {"str": label}
+                        }),
+                    ).unwrap();
+                }
+                _ => {
+                    let plan = crate::tool_retract_source(
+                        &mut writer,
+                        &serde_json::json!({
+                            "source": "cache-test",
+                            "repair": "private-cache-test"
+                        }),
+                    ).unwrap();
+                    crate::tool_retract_source(
+                        &mut writer,
+                        &serde_json::json!({
+                            "source": "cache-test",
+                            "repair": "private-cache-test",
+                            "apply": true,
+                            "expect": plan["planned"]
+                        }),
+                    ).unwrap();
+                }
             }
-            prop_assert_eq!(entries(&reader),oracle(&reader));
+            prop_assert_eq!(entries(&reader), oracle(&reader));
             let latest = reader.latest_tx_id().unwrap();
             if !identity_change {
                 prop_assert_eq!(cache::resident_generation(&reader), Some(latest));
             }
             reader.prepare_resolution_index().unwrap();
-            prop_assert_eq!(entries(&reader),oracle(&reader));
+            prop_assert_eq!(entries(&reader), oracle(&reader));
         }
     }
 }
@@ -601,4 +628,53 @@ fn a_write_inside_an_outer_transaction_keeps_the_snapshot_for_catch_up() {
     assert!(moved(lookup_counts, "hit", || drop(entries(&store))) >= 1);
     assert_eq!(entries(&store), oracle(&store));
     assert_eq!(entries(&store).len(), 2);
+}
+
+#[test]
+fn new_labels_raise_the_ceiling_before_later_retractions() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.resolution_config_mut().cache_labels = true;
+    write(&mut store, 1, "original", Op::Assert);
+    store.prepare_resolution_index().unwrap();
+    for n in 2..=4 {
+        let ceiling = LabelIndex::build(&store).unwrap().entity_ceiling;
+        write(&mut store, n, "new", Op::Assert);
+        let id = store.lookup(&format!("urn:test:{n}")).unwrap().unwrap();
+        assert!(id > ceiling);
+        assert_eq!(LabelIndex::build(&store).unwrap().entity_ceiling, id);
+        assert_eq!(entries(&store), oracle(&store));
+        write(&mut store, n, "new", Op::Retract);
+        assert_eq!(entries(&store), oracle(&store));
+    }
+    write(&mut store, 1, "original", Op::Retract);
+    assert!(entries(&store).is_empty());
+}
+
+#[test]
+fn cold_read_only_scan_seeds_the_next_lookup_and_tracks_external_changes() {
+    use super::cache_counters::Lookup;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let mut writer = Store::open(path.to_str().unwrap()).unwrap();
+    write(&mut writer, 1, "Alice", Op::Assert);
+    let reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
+    let observed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let events = observed.clone();
+    super::observation::scoped(
+        move |e| {
+            if let super::observation::Event::Lookup(outcome) = e {
+                events.borrow_mut().push(outcome);
+            }
+        },
+        || {
+            assert_eq!(entries(&reader), oracle(&reader));
+            assert_eq!(entries(&reader), oracle(&reader));
+            write(&mut writer, 2, "Bob", Op::Assert);
+            assert_eq!(entries(&reader), oracle(&reader));
+        },
+    );
+    assert_eq!(
+        *observed.borrow(),
+        [Lookup::ScanCold, Lookup::Hit, Lookup::CatchUp]
+    );
 }

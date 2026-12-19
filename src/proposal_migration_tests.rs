@@ -779,3 +779,87 @@ fn lex_review_existing_release_helper_settles_same_veto() {
             .is_none()
     );
 }
+
+#[test]
+fn proposal_reuses_exact_bytes_with_or_without_migration() {
+    for migration in [false, true] {
+        let mut store = store_with("");
+        let diff = full_name_shape();
+        store
+            .load_shapes("another", &shape("sh:closed true"), T0)
+            .unwrap();
+        store.load_shapes("registered", &diff, T0).unwrap();
+        let before = store.list_shapes().unwrap();
+        let id = store
+            .insert_proposal(&NewProposal {
+                kind: &ProposalKind::Shape,
+                target: "people",
+                diff: &diff,
+                rationale: None,
+                proposer: "test",
+                trigger_ref: None,
+                created_at: T0,
+            })
+            .unwrap();
+        if migration {
+            store.set_proposal_migration(id, &[]).unwrap();
+        }
+        let accept = crate::tool_accept_proposal;
+        let preview = accept(&mut store, &serde_json::json!({"id":id,"dry_run":true})).unwrap();
+        assert_eq!(preview["reused_set"], "registered");
+        assert_eq!(store.list_shapes().unwrap(), before);
+        assert_eq!(
+            store.get_proposal(id).unwrap().unwrap().status,
+            ProposalStatus::Pending
+        );
+        let result = accept(
+            &mut store,
+            &serde_json::json!({
+                "id":id, "decided_by":"reviewer", "timestamp":DECIDED, "note":"checked"
+            }),
+        )
+        .unwrap();
+        assert_eq!(result["status"], "accepted");
+        assert_eq!(result["reused_set"], "registered");
+        assert_eq!(store.list_shapes().unwrap(), before);
+        let decision = store.get_proposal(id).unwrap().unwrap();
+        assert_eq!(
+            decision.decision_note.as_deref(),
+            Some("checked; reused_set=registered")
+        );
+    }
+}
+
+#[test]
+fn proposal_loads_byte_distinct_turtle_and_refuses_conflicting_reuse() {
+    let mut store = store_with("");
+    let diff = full_name_shape();
+    store.load_shapes("registered", &diff, T0).unwrap();
+    let distinct = format!("{diff}\n");
+    let id = propose(&store, &distinct, &[]);
+    assert!(dry_run(&store, id, 1).unwrap()["reused_set"].is_null());
+    store
+        .accept_proposal(id, "reviewer", DECIDED, None)
+        .unwrap();
+    let rows = store.list_shapes().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].1, distinct);
+
+    let conflict = propose(&store, &diff, &[]);
+    assert!(
+        dry_run(&store, conflict, 1)
+            .unwrap_err()
+            .to_string()
+            .contains("cannot reuse")
+    );
+    assert!(
+        store
+            .accept_proposal(conflict, "reviewer", DECIDED, None)
+            .is_err()
+    );
+    assert_eq!(store.list_shapes().unwrap(), rows);
+    assert_eq!(
+        store.get_proposal(conflict).unwrap().unwrap().status,
+        ProposalStatus::Pending
+    );
+}

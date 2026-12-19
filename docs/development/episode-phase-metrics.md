@@ -1,23 +1,33 @@
-# Episode writer phase metrics
+# Episode request phase metrics
 
-`quipu_episode_phase_seconds{client,phase}` is a Prometheus histogram for the
-blocking `/episode` continuation's writer-held work. Collection begins after
-each writer acquisition and pauses before unlocking, including later locks
-for deferred embedding application. All windows sum into one episode sample,
-emitted after the blocking continuation ends. Reader-side preparation,
-admission, lock acquisition wait and unlocked embedding inference are excluded.
-The client uses the existing normalization and 32-client budget (including the
-reserved `other` overflow). Payload names, graph IRIs and entity IDs are never
-metric labels. No store reads are added to the metrics scrape.
+`quipu_episode_phase_seconds{client,phase}` partitions the HTTP duration of
+`/episode`. Each completion emits one observation for each of 26 fixed
+phases, including zero for skipped work. The client uses the existing
+normalization and 32-client budget (including the reserved `other` overflow).
+Payload names, graph IRIs and entity IDs never become metric labels.
 
-Each attempt that acquired the writer contributes one observation for every fixed phase, including zero
-for work it did not perform. Refusals, no-ops and unwinds count as attempts.
-Requests refused before acquiring the writer do not contribute. Synchronous
-work continues to be measured if its HTTP future is cancelled. Nested phases
-pause their parents, so phase sums are additive across the attempt's writer windows.
+The request and phase clocks share both endpoints. This includes middleware
+refusals, JSON errors, no-ops and cancellations. A rejection before handler
+entry stays in `request_read`. When cancellation interrupts a writer window,
+the partial hold counts as `bookkeeping`. Detached work after HTTP completion
+cannot add another sample. Completed writer windows, including reacquisitions,
+retain their exclusive nested breakdown. Standalone writer benchmarks still
+measure only their explicit writer windows.
 
 | Phase | Work measured |
 | --- | --- |
+| `request_read` | Inbound middleware, authentication, body extraction and setup before the first admission |
+| `admission_wait` | Reader and writer permits and blocking queue through dispatch or rejection |
+| `reader_preparation` | Reader snapshot, admission options, shape listing, vocabulary gate and generation read outside the reader sub-phases |
+| `reader_acquire` | Waiting for a pooled reader connection that other reads hold |
+| `reader_sync` | Syncing the pooled reader's frozen attachments |
+| `reader_label_index` | Loading the resolution label index on the reader, including a cache miss scan |
+| `reader_vector_match` | Query embedding and the batched vector search on the reader |
+| `reader_matching` | Per-node label candidate scoring and recorded non-identity lookups on the reader |
+| `reader_shacl` | Prepared SHACL admission on the reader, before writer admission |
+| `writer_lock_wait` | Waiting for the writer mutex across initial and deferred acquisitions |
+| `deferred_embedding` | Deferred work outside writer windows, including provider inference |
+| `response` | Continuation handoffs, result annotation, serialization and outbound middleware through HTTP completion |
 | `resolution` | Resolution index loading, query embedding, vector search and commit-time revalidation, excluding nested near-duplicate work |
 | `near_duplicate` | Label candidate scoring, recorded non-identity lookups and strict new-entity adjudication |
 | `shacl_validation` | Episode preflight and staged post-state SHACL gates, including context gathering |
@@ -32,6 +42,13 @@ pause their parents, so phase sums are additive across the attempt's writer wind
 | `embedding_recheck` | Current entity text reconstruction and graph ownership checks before applying deferred vectors |
 | `embedding_apply` | Vector retirement and persistence, including named-search bookkeeping |
 | `bookkeeping` | Remaining writer-window work, including authorization, telemetry, callbacks and audit processing outside the named scopes |
+
+The six `reader_*` sub-phases partition the former `reader_preparation`
+total. Sum all seven when comparing with older processes. They run only on
+the pooled reader before writer admission, so single-phase writer resolution
+reports zero for them and keeps its time in `resolution` and
+`near_duplicate`. A large `reader_acquire` means the episode waited behind
+other reads for a connection, not that its own preparation was slow.
 
 The categories describe code scopes, not individual SQL opcodes. SQLite index
 work during inserts stays in `insert`; fsync cannot be separated from commit
@@ -50,17 +67,33 @@ sum by (phase) (rate(quipu_episode_phase_seconds_sum{client="github-ingress"}[10
 sum by (phase) (rate(quipu_episode_phase_seconds_count{client="github-ingress"}[10m]))
 ```
 
-Writer-capacity seconds consumed per second, by phase:
+Handler seconds consumed per second, by phase:
 
 ```promql
 sum by (phase) (rate(quipu_episode_phase_seconds_sum{client="github-ingress"}[10m]))
 ```
 
 The phase histogram shares the existing duration bucket edges (5 ms through
-30 s, then `+Inf`). Compare phase sums with writer-held counters and HTTP
-duration separately; post-unlock work and queueing explain differences. A zero
-phase means that scope performed no measurable work in an observed attempt;
-an absent caller series means no observed writer window in this process.
+30 s, then `+Inf`). To verify coverage, select one instance running the
+instrumented build for the full hour and use the same scrape and time
+filters for both metrics. The ratio should be between 0.95 and 1.05.
+
+```promql
+sum(increase(quipu_episode_phase_seconds_sum[1h]))
+/
+sum(increase(quipu_http_request_duration_seconds_sum{endpoint="/episode"}[1h]))
+```
+
+Compare HTTP p95 against an equivalent baseline hour with similar load and
+request mix. Use the same histogram buckets and quantile estimator.
+
+```promql
+histogram_quantile(0.95,
+  sum by (le) (rate(quipu_http_request_duration_seconds_bucket{endpoint="/episode"}[1h])))
+```
+
+For a writer-only comparison with older builds, exclude the first six rows
+of the table. Counts now include attempts that never reached the writer.
 
 This instrumentation leaves admission, authorization, validation and commit
 ordering unchanged. Local tests establish timing scope and bounded exposition.
@@ -555,3 +588,52 @@ This fixture does not reproduce the deployed magnitude: production measured
 give single-digit milliseconds. Per-segment merge cost grows with the size of
 the FTS indexes. The deployed index configuration and size were not available
 to this probe. Confirm the effect with the deployed phase histogram.
+
+## Reused subjects skip entity resolution
+
+Every GitHub delivery carries one new activity and the subject the event is
+about: a pull request, issue or run that an earlier delivery already wrote.
+Resolution searched that subject like a new node. It embedded the subject,
+ranked it against every stored vector, scored its name against every label
+and read its `distinctFrom` records. None of that can change the answer for a
+node whose IRI already holds current facts in ROOT or in the delivery's
+destination graph. Facts in another named graph or an attached layer do not
+count, because the `exact_iri` hint would disclose them. Such a node now skips the search
+and carries one `exact_iri` hint naming itself. If every node is reused, the
+label index is not built at all. A new node is resolved exactly as before.
+The in-writer revalidation keeps the exact hint, or resolves in full if the
+subject was retracted between the two phases.
+
+`github_batch_reader_profile` in `src/episode/github_reader_profile_tests.rs`
+profiles a delivery batch the way `/episode` runs it. Reader preparation runs
+under the request clock, so the `reader_*` sub-phases are charged, and the
+commit runs under a writer window. A deterministic 384-dimension embedder
+stands in for the model, so the vector half runs:
+
+```bash
+EPISODE_SCALE_SIZE=300000 EPISODE_SCALE_VECTORS=100000 EPISODE_SCALE_SAMPLES=50 \
+  cargo test --release --lib github_batch_reader_profile -- --ignored --nocapture
+```
+
+Same fixture and same 50 deliveries. The reused-subject case is one new
+activity and one existing run. Release build, before and after on one host:
+
+| Phase | Before (s) | After (s) |
+| --- | --- | --- |
+| `reader_matching` | 3.87 | 2.49 |
+| `reader_vector_match` | 2.24 | 1.44 |
+| `commit` | 0.71 | 0.44 |
+| `provenance_and_graph` | 0.69 | 0.33 |
+| `embedding_apply` | 1.79 | 1.40 |
+| `shacl_validation` | 0.14 | 0.10 |
+| Batch total | 9.75 | 6.43 |
+
+Only the reader phases do less work. The writer phases moved between two
+single runs on a shared host, so treat their change as noise until it is
+repeated.
+
+The new activity node still pays for most of `reader_matching`. Its name
+`github.activity.<key>` shares a long prefix with every earlier activity, so
+Jaro-Winkler scores about 0.91 against them, and each delivery gets hints
+naming unrelated activities. Changing that changes what a new node reports,
+which this change does not do.

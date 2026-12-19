@@ -11,6 +11,7 @@ use serde::Serialize;
 use super::{Card, Change, SlotInput, plan_slot};
 use crate::{Error, Result};
 
+#[cfg(test)]
 pub(crate) mod aggregate;
 
 const MAX_SLOTS: usize = 256;
@@ -28,6 +29,7 @@ pub(crate) struct SlotKey {
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum BaseEvidence {
     Missing,
+    #[cfg(test)]
     Declared,
     RetainedSnapshot,
 }

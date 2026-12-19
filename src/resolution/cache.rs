@@ -51,8 +51,8 @@ pub(crate) struct CachedLabels {
 /// Never trust a process-local invalidation signal instead of the database.
 /// Read-only attachments do not certify immutable provider lifetimes, so composed
 /// stores always use exact scans instead of caching an uncertified generation.
-/// Cold/stale requests use the original exact scan until the off-request warmer
-/// publishes a current snapshot. They never wait for or serve a stale snapshot.
+/// Cold/stale requests use the original exact scan. A cold read-only worker
+/// can retain its scan if the generation stayed stable throughout.
 pub(super) fn get(store: &Store) -> Result<Arc<LabelIndex>> {
     let why = if !store.resolution_config.cache_labels || !store.attachments.is_empty() {
         *store.resolution_cache.lock() = None;
@@ -78,7 +78,22 @@ pub(super) fn get(store: &Store) -> Result<Arc<LabelIndex>> {
             }
             Lookup::ScanUncertified
         } else {
-            Lookup::ScanCold
+            count::lookup(Lookup::ScanCold);
+            let index = Arc::new(LabelIndex::scan(store)?);
+            if store.conn.is_autocommit()
+                && store.conn.is_readonly(rusqlite::MAIN_DB).unwrap_or(false)
+                && Key::of(store).is_ok_and(|after| after == key)
+            {
+                // A warmer or another reader may have published during the scan.
+                store
+                    .resolution_cache
+                    .lock()
+                    .get_or_insert_with(|| CachedLabels {
+                        key,
+                        index: index.clone(),
+                    });
+            }
+            return Ok(index);
         }
     } else {
         Lookup::ScanInTransaction

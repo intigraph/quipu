@@ -58,6 +58,7 @@ fn legacy_root_index_upgrade_preserves_documents_and_requires_bounded_completion
             .to_string()
             .contains("upgrade")
     );
+    assert!(!s.scoped_lexical_ready().unwrap());
     let before = s.lexical_progress().unwrap().unwrap().documents;
     s.initialize_lexical_index().unwrap();
     assert_eq!(s.lexical_progress().unwrap().unwrap().documents, before);
@@ -76,6 +77,7 @@ fn legacy_root_index_upgrade_preserves_documents_and_requires_bounded_completion
         }
     }
     assert!(batches > 1);
+    assert!(s.scoped_lexical_ready().unwrap());
     assert_eq!(hits(&s, "rootsentinel", None).len(), 1);
     assert_eq!(
         s.keyword_search_hits_in_graphs("namedsentinel", 1, None, None, &[g])

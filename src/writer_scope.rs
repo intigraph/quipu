@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result, Store};
+mod append;
 mod audit;
+pub use append::AppendScope;
+pub(crate) use append::{check_append, restricted};
 pub(crate) use audit::{Audit, defer_refusal, defer_verdicts};
 
 /// Operations are deliberately closed: other mutation routes are refused.
@@ -20,6 +23,10 @@ pub enum WriteOperation {
     EntityRefMint,
     /// Native fluent observation append, on the granted graph only.
     FluentAppend,
+    /// Append-only knot writes bound to the grant's `append_scope`: asserted
+    /// predicates from its allow-list on subjects under its prefix, nothing
+    /// else. It carries no route of its own; it narrows `/knot`.
+    CommentAppend,
 }
 
 impl WriteOperation {
@@ -37,6 +44,12 @@ impl WriteOperation {
             "/fluent/observations" => Some(Self::FluentAppend),
             _ => None,
         }
+    }
+
+    /// Whether a grant holding `self` may serve a request for `requested`.
+    #[must_use]
+    pub(crate) fn admits(self, requested: Self) -> bool {
+        self == requested || (self == Self::Knot && requested == Self::CommentAppend)
     }
 }
 
@@ -68,6 +81,9 @@ pub struct WriteGrant {
     /// Absent on existing grants. Mint-only enrollment binds all selectors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mint_scope: Option<MintScope>,
+    /// Required with, and only with, `comment_append`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub append_scope: Option<AppendScope>,
 }
 
 /// Exact owner-enrolled allocation selectors, in addition to the graph instance.
@@ -124,6 +140,7 @@ impl WriteGrant {
         } else if self.mint_scope.is_some() {
             return Err(denied());
         }
+        append::validate(self)?;
         if self.version != 1
             || self.id.is_empty()
             || self.id.len() > 128
@@ -167,6 +184,9 @@ pub(crate) struct Capability {
     pub authorized_at: u64,
     pub audit: std::sync::Arc<std::sync::Mutex<Audit>>,
     pub mint_scopes: BTreeMap<i64, Vec<MintScope>>,
+    /// Graphs covered ONLY by append-scoped grants. Every write to one of
+    /// these must pass `check_append`; other write paths refuse it.
+    pub append_scopes: BTreeMap<i64, Vec<AppendScope>>,
 }
 
 /// Called before entropy, key derivation, convergence or RDF mutation.
@@ -224,7 +244,18 @@ pub(crate) fn in_scoped_transaction(store: &Store) -> bool {
 
 /// Backstop for every normal graph transaction, including derived/retracted
 /// writes. Missing capability never falls back to unattributed authority.
+/// An append-scoped graph is refused here: only `check_append`, which sees
+/// the datums, may admit a write to it.
 pub(crate) fn check(store: &Store, graph: i64) -> Result<()> {
+    if append::restricted(graph) {
+        return Err(denied());
+    }
+    check_capability(store, graph)
+}
+
+/// Identity, expiry and graph-instance recheck without the append refusal,
+/// for the outer commit and for `check_append` after its datum checks.
+pub(crate) fn check_capability(store: &Store, graph: i64) -> Result<()> {
     if !is_scoped_request() {
         return Ok(());
     }

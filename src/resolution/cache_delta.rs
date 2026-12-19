@@ -143,26 +143,26 @@ pub(super) fn rebuild(
     let mut stmt = store.conn.prepare(&sql)?;
     let mut rows = stmt.query([])?;
     let entries = Arc::make_mut(&mut index);
-    // Exact range pre-check before hashing: a delivery's affected identities
-    // are usually freshly minted, above every resident entry, so almost every
-    // entry is kept on two integer comparisons. Hashing each of ~300k entries
-    // was most of the remaining per-write upkeep.
+    // New labels above the snapshot's upper bound can only append.
+    // A mixed delta must still remove every affected resident identity.
     let (low, high) = (
         affected.iter().copied().min().unwrap_or(i64::MAX),
         affected.iter().copied().max().unwrap_or(i64::MIN),
     );
-    entries.entries.retain(|entry| {
-        !(low..=high).contains(&entry.entity_id) || !affected.contains(&entry.entity_id)
-    });
+    if low <= entries.entity_ceiling {
+        entries.entries.retain(|entry| {
+            !(low..=high).contains(&entry.entity_id) || !affected.contains(&entry.entity_id)
+        });
+    }
     while let Some(row) = rows.next()? {
         let bytes: Vec<u8> = row.get(1)?;
         if let Ok(crate::types::Value::Str(label)) = crate::types::Value::from_bytes(&bytes) {
             let lower = label.to_lowercase();
-            entries.entries.push(Arc::new(LabelEntry {
+            entries.push(LabelEntry {
                 entity_id: store.canonical_id(row.get(0)?)?,
                 profile: LabelProfile::of(&lower),
                 lower,
-            }));
+            });
         }
     }
     Ok(index)

@@ -13,6 +13,7 @@ impl Default for SearchConfig {
             episode_request_timeout_ms: 0,
             max_join_rows: 1_000_000,
             anchored: false,
+            neighborhood: false,
             keyword: true,
             keyword_explicit: false,
             keyword_rank_max_documents: 100_000,

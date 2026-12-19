@@ -69,7 +69,8 @@ candidate carries an explanation:
 
 `matched_on` is one of `canonical_name:exact`,
 `canonical_name:jaro_winkler:<score>`, or `embedding:<score>` — agents use it
-to decide how much to trust the match.
+to decide how much to trust the match. An ingest hint for a node that already
+exists by IRI reads `exact_iri` (see [Ingest-time hints](#ingest-time-hints)).
 
 ## Two surfaces
 
@@ -90,6 +91,84 @@ curl -s localhost:3030/resolve -X POST \
 The response is `has_matches`, `candidates`, and `count`. Optional `top_k` and
 `threshold` default to the `[quipu.resolution]` config, so the probe and the
 ingest path agree by construction.
+
+### Probe timing
+
+For each `POST /resolve`, the primary adds a `resolve` object to its
+`request_complete` log. The response body is unchanged. The profile only
+classifies the input as `name`, `properties` (nonempty object), or `unknown`.
+The `labels` interval includes the cache key's log epoch read and generation
+check, so both contribute to the end-to-end percentiles even on cache hits.
+Check `resolve.cache` before attributing label time to a scan. A `hit` reuses
+the index and `catch_up` applies a transaction delta. A `cold` scan starts
+without an index. A read-only worker retains that scan if the generation
+stays stable in autocommit mode. Other scans report `uncertified`,
+`disabled`, `in_transaction` or `key_error`. A missing provider still incurs
+an embedding check but skips vector search.
+
+The primary includes worker counts in `quipu_resolution_label_index_total`,
+`quipu_resolution_label_warm_total` and
+`quipu_resolution_label_cache_cleared_total`. Each worker supplies cumulative
+counts on its next forwarded response. Idle workers can lag until then.
+Repeated or out-of-order responses cannot double count a lookup.
+
+Use `total_ns` for HTTP elapsed through response construction. Add only
+`phases_ns` entries. Handler start and end are offsets within the serving
+hop, after JSON extraction and through response conversion. `handler_ns`
+and `worker_ns` are inclusive cross-checks. On routed calls, IPC excludes
+the verified worker interval. Worker ingress and egress appear separately.
+An unobserved route has no verified breakdown. An interrupted handler or
+a mismatch sets `valid` to false. Late work increments
+`quipu_resolve_late_total` once per affected call.
+
+Check coverage and aggregate exclusive seconds over the same hour with
+these PromQL queries. Replace `<client>` in both examples with the
+normalized HTTP client name. Missing names become `unattributed`. Each
+process retains up to 31 names for resolve metrics and groups additional
+names under `other`. Filter logs by the original normalized name even
+when metrics overflow. Only complete profiles contribute to phase sums
+and counts. Each phase counts once per call that reached it.
+
+```promql
+sum by (shape, coverage) (increase(quipu_resolve_requests_total{client="<client>"}[1h]))
+sum by (shape, phase) (increase(quipu_resolve_phase_seconds_sum{client="<client>"}[1h]))
+sum by (shape, phase) (increase(quipu_resolve_phase_seconds_count{client="<client>"}[1h]))
+```
+
+For `POST /hybrid_search`, use the same queries with the prefix
+`quipu_hybrid_search_` and inspect `hybrid_search.phases_ns` in primary logs.
+A `scoped` request supplies SPARQL and an `unscoped` request omits it.
+Compare `embed_query` and `connection` with `sparql` (candidate selection),
+`vector_search` (including entity lookup and scoring), `candidates`
+(filtering and result construction), `vector_count` and `serialization`.
+A supplied embedding skips provider work.
+
+For exact samples, filter primary JSON logs to the same hour. Group by
+shape and repeat for calls over five seconds. Compute nearest-rank
+percentiles from all recorded HTTP totals, including transport failures.
+Only complete profiles contribute to exclusive sums. Compare `complete`
+with `n` in each group and check for missing profiles before attributing
+the tail. Shape alone cannot identify which client operation made a call.
+
+```sh
+jq -s '
+  def summary:
+    sort_by(.total_ns) | length as $n |
+    map(select(.valid and .route!="unobserved")) as $ok |
+    if $n == 0 then {n:0, complete:0} else
+      {n:$n, complete:($ok|length), p50_ns:.[($n*0.50|ceil)-1].total_ns,
+       p99_ns:.[($n*0.99|ceil)-1].total_ns,
+       sums_ns:(reduce ($ok[].phases_ns | to_entries[]) as $p
+         ({}; .[$p.key] += $p.value))}
+    end;
+  map(select(.event=="request_complete" and .endpoint=="/resolve"
+             and .client=="<client>"))
+  | {missing:map(select(.resolve==null))|length,
+     groups:[map(.resolve | select(.!=null)) | group_by(.shape)[]
+       | {shape:.[0].shape, all:summary,
+          slow:(map(select(.total_ns>5000000000))|summary)}]}
+' primary-hour.jsonl
+```
 
 ### Ingest-time hints
 
@@ -115,6 +194,30 @@ do not block the write — they ride along in the response as
 
 The same field appears on `POST /episode` and the episode MCP tools, which
 share one handler.
+
+A node whose own IRI already has current facts in the write's own dataset is
+not searched. That dataset is ROOT plus the episode's destination graph
+(`graph`, or ROOT when absent), read from the local store. It already
+is that entity, and its write updates it rather than minting a second
+identity, so embedding it and scoring it against every vector and label
+could not change the answer. Strict admission exempts such a node for the
+same reason. Its hint is a single candidate, itself:
+
+```json
+{ "node": "github.PR_kwDO…", "candidates": [
+  { "iri": "http://…/github.PR_kwDO…", "score": 1.0, "matched_on": "exact_iri" }
+] }
+```
+
+Other near-duplicates of an existing entity are therefore not repeated on
+every write that updates it; `POST /resolve` still reports them on demand. A
+node new to the graph, including one whose IRI so far appears only as the
+object of a fact, is resolved exactly as before. So is a node whose IRI
+holds facts only in some other named graph or an attached layer: the hint is
+returned to the writer, so counting those facts would disclose that the IRI
+exists in a graph the write did not select. Producers that re-send the
+same subject on every event, such as GitHub ingress, skip most of their
+reader preparation this way.
 
 ## What it does not do
 

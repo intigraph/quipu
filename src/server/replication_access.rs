@@ -1,0 +1,129 @@
+//! Request and session authority for graph-scoped replication.
+use axum::{
+    extract::Request,
+    http::StatusCode,
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use quipu::{
+    crew_credentials::{CredentialRegistry, CrewPrincipal},
+    read_authorization::{
+        OwnerReadPolicy, ReadIdentity, ReadOperation, profile::ScopedReplicationConfig,
+    },
+};
+use std::{collections::BTreeSet, sync::Arc};
+
+struct Caller {
+    profile: ScopedReplicationConfig,
+    registry: CredentialRegistry,
+    principal: CrewPrincipal,
+    identity: ReadIdentity,
+}
+
+tokio::task_local! {
+    static CALLER: Arc<Caller>;
+}
+
+pub(super) async fn run(
+    profile: &ScopedReplicationConfig,
+    registry: &CredentialRegistry,
+    header: Option<&str>,
+    principal: CrewPrincipal,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Ok(identity) = ReadIdentity::authenticate_named(registry, header) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    let caller = Arc::new(Caller {
+        profile: profile.clone(),
+        registry: registry.clone(),
+        principal: principal.clone(),
+        identity,
+    });
+    CALLER
+        .scope(
+            caller,
+            crate::auth::run_named_class(req, next, principal, "scoped_replication"),
+        )
+        .await
+}
+
+struct Binding {
+    caller: Arc<Caller>,
+    graphs: BTreeSet<String>,
+}
+
+impl Binding {
+    fn allowed(&self) -> bool {
+        let c = &self.caller;
+        let Ok(registry) = crate::auth::load_registry(&c.profile.credentials_file) else {
+            return false;
+        };
+        if registry != c.registry {
+            return false;
+        }
+        let authority = &c.profile.policy;
+        let Ok(policy) =
+            OwnerReadPolicy::existing_snapshot(&authority.policy_path, &authority.owner)
+        else {
+            return false;
+        };
+        let now = quipu::time::epoch_secs();
+        now != 0
+            && policy
+                .authorize(
+                    &c.identity,
+                    ReadOperation::Replicate,
+                    Some(&self.graphs),
+                    now,
+                )
+                .is_ok()
+    }
+}
+
+/// Unscoped sessions retain the legacy transport rules. A scoped caller
+/// cannot challenge them, even with a valid session identifier.
+#[derive(Clone)]
+pub(crate) struct Access(Option<Arc<Binding>>);
+
+impl Access {
+    pub(crate) async fn admit(graphs: &[String], context: &[String]) -> Option<Self> {
+        let Ok(caller) = CALLER.try_with(Arc::clone) else {
+            return Some(Self(None));
+        };
+        let (scope, context) = quipu::asof_share::scope_lists(graphs, context).ok()?;
+        let access = Self(Some(Arc::new(Binding {
+            caller,
+            graphs: scope.into_iter().chain(context).collect(),
+        })));
+        access.allowed().await.then_some(access)
+    }
+
+    pub(crate) async fn challenge(&self) -> bool {
+        match (&self.0, CALLER.try_with(Arc::clone)) {
+            (None, Err(_)) => true,
+            (Some(binding), Ok(caller))
+                if caller.principal == binding.caller.principal
+                    && caller.registry == binding.caller.registry
+                    && caller.profile == binding.caller.profile =>
+            {
+                self.allowed().await
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn check(&self) -> bool {
+        self.0.as_ref().is_none_or(|binding| binding.allowed())
+    }
+
+    pub(crate) async fn allowed(&self) -> bool {
+        let Some(binding) = self.0.clone() else {
+            return true;
+        };
+        crate::base::blocking(move || Ok(binding.allowed()))
+            .await
+            .unwrap_or(false)
+    }
+}

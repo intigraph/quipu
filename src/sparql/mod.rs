@@ -39,6 +39,7 @@ pub mod rdfs_closure;
 #[cfg(test)]
 mod rdfs_closure_tests;
 pub(crate) mod root_scope;
+pub use root_scope::check_relay_scope;
 mod sparse_bgp;
 mod sql_star;
 pub mod status_pushdown;

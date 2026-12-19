@@ -134,6 +134,7 @@ impl Store {
                 })?;
         let mut before = std::collections::BTreeMap::new();
         let mut pending = super::claim_batch::ClaimBatch::default();
+
         for datum in datums {
             crate::promotion_control::check()?;
             pending.flush_for(self, datum.entity, datum.attribute)?;
@@ -150,6 +151,7 @@ impl Store {
                     .or_insert_with(|| (datum.clone(), present));
             }
             if datum.op == Op::Retract {
+                let mut close = self.prepare_cached("UPDATE facts SET valid_to=?1,retracted_tx=?6 WHERE e=?2 AND a=?3 AND v=?4 AND g=?5 AND op=1 AND valid_to IS NULL AND (?7 IS NULL OR tx IN (SELECT id FROM transactions WHERE source=?7)) AND (?8 IS NULL OR (tx>?8 AND tx<=?9))")?;
                 // Closing writes facts directly; keep the old write order.
                 pending.flush(self)?;
                 for bytes in self.literal_aliases(&datum.value, false)? {
@@ -164,7 +166,6 @@ impl Store {
                         retract_source,
                         window,
                     )?;
-                    let mut close = self.prepare_cached("UPDATE facts SET valid_to=?1,retracted_tx=?6 WHERE e=?2 AND a=?3 AND v=?4 AND g=?5 AND op=1 AND valid_to IS NULL AND (?7 IS NULL OR tx IN (SELECT id FROM transactions WHERE source=?7)) AND (?8 IS NULL OR (tx>?8 AND tx<=?9))")?;
                     let count = close.execute(params![
                         datum.valid_to.as_deref().unwrap_or(timestamp),
                         datum.entity,

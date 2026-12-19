@@ -1,9 +1,23 @@
 //! MCP emits admitted context only; REST retains diagnostic ranked candidates.
 use serde_json::{Value, json};
 
-pub(super) fn render(text: &str) -> Result<String, &'static str> {
+#[cfg(test)]
+fn render(text: &str) -> Result<String, &'static str> {
+    render_for(text, false)
+}
+
+pub(super) fn render_for(text: &str, strict: bool) -> Result<String, &'static str> {
     let response: Value =
         serde_json::from_str(text).map_err(|_| "UNKNOWN: invalid search context response")?;
+    if strict
+        && (response["neighborhood"]["contract"] != "quipu-neighborhood/v1"
+            || response
+                .get("ignored_fields")
+                .is_some_and(|v| !v.as_array().is_some_and(Vec::is_empty))
+            || response["retrieval"]["contract"] == "quipu-lexical-results/v1")
+    {
+        return Err("UNKNOWN: strict neighborhood contract unavailable");
+    }
     if response["retrieval"]["contract"].as_str() == Some("quipu-lexical-results/v1") {
         return render_lexical(&response);
     }
@@ -43,6 +57,9 @@ pub(super) fn render(text: &str) -> Result<String, &'static str> {
     };
     let mut view = json!({"context":context,"insufficient_context":response["insufficient_context"],
         "results":rows,"count":rows.len(),"context_results":rows});
+    if strict {
+        view["neighborhood"] = response["neighborhood"].clone();
+    }
     for key in ["scoped", "ranking", "search_scope", "retrieval"] {
         if let Some(value) = response.get(key) {
             view[key] = value.clone();

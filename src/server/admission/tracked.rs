@@ -23,12 +23,7 @@ where
     } else {
         None
     };
-    let queue = if kind == "heavy-read" {
-        super::shed::Queue::HeavyShared
-    } else {
-        super::shed::Queue::Ordinary
-    };
-    let Some(permit) = super::shed::acquire(shed_policy, queue, admission, deadline, started)
+    let Some(permit) = super::shed::acquire(shed_policy, admission, deadline, started)
         .await
         .map_err(AppError::from)?
     else {
@@ -43,7 +38,6 @@ where
         )
         .await;
     };
-    let priority = super::shed::current_priority();
     admit_tracked_permit(
         std::future::ready(Ok(permit)),
         kind,
@@ -51,20 +45,6 @@ where
         started,
         stamp,
         move || {
-            // A blocking worker may have been unavailable after both permits
-            // were granted. Do not charge that delay as service or run stale work.
-            if queue == super::shed::Queue::HeavyShared
-                && shed_policy.is_some_and(|p| p.expired(started, deadline))
-            {
-                return Err(queue
-                    .refuse(
-                        super::shed::ShedReason::NormalWait,
-                        priority,
-                        started,
-                        admission,
-                    )
-                    .into());
-            }
             let _serving = super::shed::InService::start();
             let ran = std::time::Instant::now();
             let result = f();
@@ -154,6 +134,9 @@ where
     })?;
     if let Some(stamp) = stamp {
         let _ = stamp.set(std::time::Instant::now());
+    }
+    if let Some(call) = crate::resolve_profile::current() {
+        call.phase(crate::resolve_profile::Phase::Dispatch);
     }
     blocking_pretracked(move || {
         let _permit = permit;

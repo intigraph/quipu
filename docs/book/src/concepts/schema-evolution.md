@@ -65,6 +65,14 @@ When a **shape** proposal is accepted, Quipu:
 
 If the Turtle is invalid, the proposal stays **pending** and an error is returned.
 
+The accepted shape is stored as its own shape set, named by the shape IRI. Acceptance
+does not compare it with shape sets that are already loaded. If the same Turtle is
+already loaded under a declared set name, accepting the proposal loads a second copy.
+Validation is unchanged, but a deployment that asserts its exact list of loaded sets
+will then refuse. Before accepting, compare the proposal's Turtle with the loaded sets
+(`/shapes` with `get`). If it duplicates one, keep the declared set and do not accept a
+second copy.
+
 ### Data Migrations
 
 Changing a shape does not change the facts already stored. Renaming

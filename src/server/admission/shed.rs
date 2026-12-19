@@ -70,7 +70,7 @@ pub(crate) async fn scope<F: std::future::Future>(priority: ReadPriority, fut: F
     PRIORITY.scope(priority, fut).await
 }
 
-pub(super) fn current_priority() -> ReadPriority {
+fn current_priority() -> ReadPriority {
     PRIORITY.try_with(|p| *p).unwrap_or(ReadPriority::Normal)
 }
 
@@ -238,62 +238,12 @@ pub(crate) fn shed(
     waited: std::time::Duration,
     permits: usize,
 ) -> quipu::Error {
-    shed_with_floor(reason, priority, waited, permits, 1)
-}
-
-fn shed_with_floor(
-    reason: ShedReason,
-    priority: ReadPriority,
-    waited: std::time::Duration,
-    permits: usize,
-    floor: u64,
-) -> quipu::Error {
     reason.counter().fetch_add(1, Ordering::Relaxed);
     quipu::Error::ReadAdmissionShed {
         waited_ms: waited.as_millis(),
         class: priority.label(),
         reason: reason.label(),
-        retry_after_s: retry_after_secs(permits).max(floor),
-    }
-}
-
-/// A heavy read passes through two queues on one admission clock.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Queue {
-    Ordinary,
-    HeavyClass,
-    HeavyShared,
-}
-
-impl ShedPolicy {
-    pub(super) fn expired(
-        self,
-        started: std::time::Instant,
-        deadline: Option<quipu::time::Deadline>,
-    ) -> bool {
-        started.elapsed() >= std::time::Duration::from_millis(self.wait_ms)
-            || deadline.is_some_and(|d| d.passed())
-    }
-}
-
-impl Queue {
-    pub(super) fn refuse(
-        self,
-        reason: ShedReason,
-        priority: ReadPriority,
-        started: std::time::Instant,
-        admission: &tokio::sync::Semaphore,
-    ) -> quipu::Error {
-        // A cold read can occupy the entire heavy class. Give callers time
-        // to back off, even before we have service samples.
-        let floor = if self == Self::Ordinary { 1 } else { 2 };
-        shed_with_floor(
-            reason,
-            priority,
-            started.elapsed(),
-            capacity(admission),
-            floor,
-        )
+        retry_after_s: retry_after_secs(permits),
     }
 }
 
@@ -301,9 +251,8 @@ impl Queue {
 ///
 /// Returns `Ok(None)` when shedding is OFF so the caller keeps its existing
 /// acquisition path unchanged.
-pub(super) async fn acquire(
+pub(crate) async fn acquire(
     policy: Option<ShedPolicy>,
-    queue: Queue,
     admission: &'static tokio::sync::Semaphore,
     deadline: Option<quipu::time::Deadline>,
     started: std::time::Instant,
@@ -312,33 +261,27 @@ pub(super) async fn acquire(
         return Ok(None);
     };
     let priority = current_priority();
-    let heavy = queue != Queue::Ordinary;
-    let refuse = |reason| queue.refuse(reason, priority, started, admission);
-    let budget = std::time::Duration::from_millis(policy.wait_ms);
-    let expired = || heavy && policy.expired(started, deadline);
-    if expired() {
-        return Err(refuse(ShedReason::NormalWait));
-    }
     if priority == ReadPriority::Background {
-        // The reserve protects shared readers. Applying it to a one-slot
-        // class would permanently disable background work in that class.
-        if queue != Queue::HeavyClass && admission.available_permits() <= policy.background_reserve
-        {
-            return Err(refuse(ShedReason::BackgroundReserve));
+        if admission.available_permits() <= policy.background_reserve {
+            return Err(shed(
+                ShedReason::BackgroundReserve,
+                priority,
+                started.elapsed(),
+                capacity(admission),
+            ));
         }
         return match admission.try_acquire() {
             Ok(permit) => Ok(Some(permit)),
-            Err(tokio::sync::TryAcquireError::NoPermits) => {
-                Err(refuse(ShedReason::BackgroundReserve))
-            }
+            Err(tokio::sync::TryAcquireError::NoPermits) => Err(shed(
+                ShedReason::BackgroundReserve,
+                priority,
+                started.elapsed(),
+                capacity(admission),
+            )),
             Err(tokio::sync::TryAcquireError::Closed) => Err(closed()),
         };
     }
-    let mut wait = if heavy {
-        budget.saturating_sub(started.elapsed())
-    } else {
-        budget
-    };
+    let mut wait = std::time::Duration::from_millis(policy.wait_ms);
     if let Some(deadline) = deadline {
         wait = wait.min(std::time::Duration::from_millis(
             deadline.remaining_millis(),
@@ -346,10 +289,14 @@ pub(super) async fn acquire(
     }
     let _waiting = Waiting::start();
     match tokio::time::timeout(wait, admission.acquire()).await {
-        // Tokio may poll a ready permit before observing an elapsed timer.
-        Ok(Ok(permit)) if !expired() => Ok(Some(permit)),
+        Ok(Ok(permit)) => Ok(Some(permit)),
         Ok(Err(_)) => Err(closed()),
-        Ok(Ok(_)) | Err(_) => Err(refuse(ShedReason::NormalWait)),
+        Err(_) => Err(shed(
+            ShedReason::NormalWait,
+            priority,
+            started.elapsed(),
+            capacity(admission),
+        )),
     }
 }
 
