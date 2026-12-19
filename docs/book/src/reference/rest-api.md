@@ -3246,8 +3246,10 @@ evidence for individual slow requests, not proof of a historical cause.
 
 `GET /` and `GET /ui` serve the built-in web UI; `GET /quipu-components.js`,
 `GET /graph-canvas.js`, `GET /datalinks.js` and
-`GET /vendor/three.module.min.js` serve its static assets, vendored so the UI
-renders on an air-gapped deploy. They are part of the UI, not the API surface.
+`GET /vendor/three.module.min.js` serve its static assets, vendored so the
+graph views render on an air-gapped deploy. The SPARQL Workbench's CodeMirror
+editor is the exception: it loads from cdnjs, and without it the Workbench falls
+back to a plain text box. These routes are part of the UI, not the API surface.
 
 ## Export
 
