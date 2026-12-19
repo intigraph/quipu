@@ -23,7 +23,7 @@ exits 1; a checked, clean share exits 0. `--no-shapes` does not bypass this chec
 quipu share --output <dir> [--graph IRI|--group-id ID|--construct QUERY]
             [--shapes NAME]... [--no-shapes] [--queries NAME]... [--no-queries]
             [--competency competency.toml] [--parent-share ID] [--since <parent-reference>] [--turtle]
-            [--destination internal]
+            [--pointers <file.toml>] [--destination internal]
 ```
 
 Writes a deterministic, git-native share into `<dir>`: RDFC-1.0 canonical
@@ -45,6 +45,7 @@ when there are any), and JSON plus PROV-O/DCAT/SPDX Turtle manifests.
 | `--parent-share <ID>` | record lineage: the share this one descends from |
 | `--since <reference>` | emit a parent-bound SPARQL Update delta instead of a full share; the parent may be a directory, archive or URL, not a `share_id` |
 | `--turtle` | additionally write a Turtle view for humans |
+| `--pointers <FILE>` | name graphs this share does not carry: a TOML file of `[[pointer]]` entries, `kind = "endpoint"` (a live graph reached by federation) or `kind = "pack"` (a pinned pack fetched on first use) — see [Endpoint pointers](../sharing/index.md#endpoint-pointers-and-tambo-consent) |
 | `--destination internal` | skip the outward scrub and stamp the manifest `destination: internal`. LAN-internal destinations only — see below |
 
 ### Where a share is staged, and what it deletes
@@ -562,7 +563,7 @@ same one.
 | `claimed` | A signature verifies against the key **the share itself supplied**. The bundle is unaltered since signing and its identity fields are bound together — but nobody here vouched for that key. Integrity without provenance. Replay is not defended at this tier. |
 | `attested` | The signature verifies against a session binding **registered out of band** on the importing store. |
 
-### Minting a share with an attestation
+### Minting a share with an attestation: `quipu share --attest`
 
 ```text
 quipu share --output <dir> ... --attest \
@@ -642,6 +643,13 @@ merely does not read as failure.
 when that test was written, `--help` documented `share`, `status`, `merge` and
 `unpack` but **not `import`**, so a page-versus-help check would have passed while
 the verb that receives a share stayed undiscoverable.
+
+Every long flag `--help` advertises for a sharing verb must appear on this page,
+in the section whose heading names that command (`quipu <verb>` or `qp <verb>`).
+A flag documented only under another command does not count. The test matches
+both command names, because `--help` spells commands `qp` and this page spells
+them `quipu`. It also fails when it compares too few flags, so the check cannot
+pass by comparing nothing.
 
 ## `quipu share diff` — what changed between two packs
 
