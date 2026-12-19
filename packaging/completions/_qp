@@ -835,7 +835,6 @@ _arguments "${_arguments_options[@]}" : \
 '*--since=[Starting share or transaction for incremental output]:VALUE:_default' \
 '*--destination=[Publication destination evaluated by policy]:VALUE:_default' \
 '*--pack-dir=[Existing pack directory to share]:VALUE:_default' \
-'*--actor=[Actor recorded in operation provenance]:VALUE:_default' \
 '*--attest-key=[Ed25519 attestation signing key file]:VALUE:_default' \
 '*--attest-issued-at=[Attestation issue time as Unix seconds]:VALUE:_default' \
 '*--attest-ttl=[Attestation lifetime in seconds]:VALUE:_default' \

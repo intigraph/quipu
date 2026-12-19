@@ -433,7 +433,6 @@ complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_s
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l since -d 'Starting share or transaction for incremental output' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l destination -d 'Publication destination evaluated by policy' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l pack-dir -d 'Existing pack directory to share' -r
-complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l actor -d 'Actor recorded in operation provenance' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l attest-key -d 'Ed25519 attestation signing key file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l attest-issued-at -d 'Attestation issue time as Unix seconds' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l attest-ttl -d 'Attestation lifetime in seconds' -r

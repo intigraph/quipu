@@ -216,6 +216,27 @@ fn invalid_syntax_refuses_before_any_store_or_config_access() {
     }
 }
 #[test]
+fn share_refuses_an_actor_it_would_not_record() {
+    // `share` writes no operation provenance and its manifest has no declared
+    // actor; the only identity it carries is the signed `--attest-agent`.
+    // An accepted `--actor` would be silently dropped, so it must be refused.
+    let dir = sandbox();
+    let root = dir.path();
+    let before = snapshot(root);
+    let output = run(root, &["share", "--output", "out", "--actor", "alice"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unknown option for share: --actor"),
+        "{output:?}"
+    );
+    assert_eq!(snapshot(root), before, "refused share changed files");
+    let help = run(root, &["share", "--help"]);
+    assert!(help.status.success(), "{help:?}");
+    let help = String::from_utf8_lossy(&help.stdout);
+    assert!(!help.contains("--actor"), "{help}");
+    assert!(help.contains("--attest-agent"), "{help}");
+}
+#[test]
 fn real_local_write_read_and_shapes_lifecycle_still_work() {
     let dir = sandbox();
     let root = dir.path();
