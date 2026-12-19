@@ -4751,7 +4751,7 @@ dependencies = [
 
 [[package]]
 name = "quipu-ai"
-version = "0.19.23"
+version = "0.19.28"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -4769,6 +4769,7 @@ dependencies = [
  "getrandom 0.3.4",
  "glob",
  "hex",
+ "http-body",
  "js-sys",
  "lancedb",
  "libc",
@@ -4804,6 +4805,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror",
+ "tikv-jemalloc-sys",
  "tikv-jemallocator",
  "tokenizers",
  "tokio",

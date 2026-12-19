@@ -1,6 +1,29 @@
 //! Bounded nonce retention on writable primaries only.
 use super::super::SharedStore;
 
+// The nonce primary key scatters expired rows across many SQLite pages.
+// Return the fair writer mutex between transactions so a queued request
+// waits for at most one chunk of this pass, even on a cold index.
+const ROWS_PER_HOLD: usize = 32;
+
+fn prune_pass(store: &SharedStore, batch: usize, now: u64) -> quipu::Result<usize> {
+    let budget = batch.min(2_000);
+    let mut total = 0;
+    while total < budget {
+        let limit = ROWS_PER_HOLD.min(budget - total);
+        let removed = store.lock().attestation_prune_nonces_batch(
+            now,
+            quipu::session_attestation::ATTESTATION_SKEW_SECS,
+            limit,
+        )?;
+        total += removed;
+        if removed < limit {
+            break;
+        }
+    }
+    Ok(total)
+}
+
 pub(super) fn spawn(store: &SharedStore, batch: usize) -> Option<tokio::task::JoinHandle<()>> {
     if batch == 0 {
         return None;
@@ -13,11 +36,7 @@ pub(super) fn spawn(store: &SharedStore, batch: usize) -> Option<tokio::task::Jo
             tick.tick().await;
             let store = store.clone();
             let result = tokio::task::spawn_blocking(move || {
-                store.lock().attestation_prune_nonces_batch(
-                    quipu::time::epoch_secs(),
-                    quipu::session_attestation::ATTESTATION_SKEW_SECS,
-                    batch,
-                )
+                prune_pass(&store, batch, quipu::time::epoch_secs())
             })
             .await;
             match result {
@@ -44,6 +63,32 @@ mod tests {
             store.consume_nonce("example-session", nonce, 1).unwrap();
         }
         std::sync::Arc::new(crate::StoreHandle::writer_only(store))
+    }
+
+    #[test]
+    fn a_pass_spans_multiple_holds_without_exceeding_its_budget() {
+        let store = fixture();
+        let now = quipu::time::epoch_secs();
+        {
+            let writer = store.lock();
+            for i in 0..ROWS_PER_HOLD {
+                writer
+                    .consume_nonce("example-session", &format!("old-{i}"), 1)
+                    .unwrap();
+            }
+            writer
+                .consume_nonce("example-session", "fresh", now)
+                .unwrap();
+        }
+        let budget = ROWS_PER_HOLD + 1;
+        assert_eq!(prune_pass(&store, budget, now).unwrap(), budget);
+        assert_eq!(prune_pass(&store, budget, now).unwrap(), 1);
+        assert!(
+            store
+                .lock()
+                .attestation_nonce_spent("example-session", "fresh")
+                .unwrap()
+        );
     }
 
     #[test]

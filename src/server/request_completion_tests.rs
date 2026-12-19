@@ -8,8 +8,18 @@ fn completion<'a>(
     logs: Arc<Mutex<Vec<String>>>,
 ) -> Completion<'a> {
     Completion {
+        resolve: None,
+        worker_report: None,
+        episode: None,
+        response_bytes: None,
         search: None,
         auth_phases: None,
+        alloc: crate::query_usage::request_alloc::Registration::begin(
+            7,
+            "test-client",
+            "unattributed",
+            "/pending",
+        ),
         id: 7,
         client: "test-client".into(),
         task: "unattributed".into(),
@@ -18,6 +28,8 @@ fn completion<'a>(
         endpoint: "/pending".into(),
         declared_host: None,
         declared_agent: None,
+        declared_agent_class: None,
+        authenticated: None,
         command_context: super::super::request_command::CommandContext::default(),
         started: Instant::now(),
         metrics,
@@ -50,6 +62,7 @@ async fn dropping_polled_pending_future_accounts_once() {
     assert_eq!(event["event"], "request_complete");
     assert_eq!(event["request_id"], 7);
     assert_eq!(event["status"], 499);
+    assert_eq!(event.get("response_bytes"), Some(&serde_json::Value::Null));
     assert_eq!(event["completion_outcome"], "cancelled");
     assert!(event["duration_ms"].is_u64());
     assert_eq!(event["auth_outcome"], "pending");
@@ -70,23 +83,52 @@ async fn dropping_polled_pending_future_accounts_once() {
 }
 
 #[test]
+fn authenticated_open_read_logs_the_principal_over_declared_headers() {
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut guard = completion(&metrics, &counters, logs.clone());
+    guard.declared_agent = Some("agent-adhoc".into());
+    let mut response = axum::response::Response::new(axum::body::Body::empty());
+    response
+        .extensions_mut()
+        .insert(quipu::request_usage::AuthOutcome::AuthenticatedNamed);
+    response
+        .extensions_mut()
+        .insert(quipu::request_usage::AuthenticatedAttribution {
+            principal: "urn:crew:alice".into(),
+            credential_id: Some("alice-1".into()),
+        });
+    let _response = guard.finish_response(response);
+    let logs = logs.lock().unwrap();
+    let event: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    assert_eq!(event["auth_outcome"], "authenticated_named");
+    assert_eq!(event["attribution_source"], "authenticated_bearer");
+    assert_eq!(event["principal"], "urn:crew:alice");
+    assert_eq!(event["credential_id"], "alice-1");
+    assert_eq!(event["agent"], "agent-adhoc");
+    assert_eq!(event["declared_agent_mismatch"], true);
+}
+
+#[test]
 fn completed_response_disarms_drop_and_retains_metadata() {
     let metrics = quipu::metrics::Metrics::default();
     let counters = Cancellations::default();
     let logs = Arc::new(Mutex::new(Vec::new()));
     let mut guard = completion(&metrics, &counters, logs.clone());
-    guard.finish(
-        200,
-        quipu::request_usage::AuthOutcome::NotRequired,
-        None,
-        false,
-    );
+    let mut response = axum::response::Response::new(axum::body::Body::from("private π"));
+    response
+        .extensions_mut()
+        .insert(quipu::request_usage::AuthOutcome::NotRequired);
+    let _response = guard.finish_response(response);
     guard.finish(500, quipu::request_usage::AuthOutcome::Pending, None, false);
     drop(guard);
     let logs = logs.lock().unwrap();
     assert_eq!(logs.len(), 1);
     let event: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
     assert_eq!(event["status"], 200);
+    assert_eq!(event["response_bytes"], 10);
+    assert!(!logs[0].contains("private"));
     assert_eq!(event["completion_outcome"], "response");
     assert_eq!(event["auth_outcome"], "not_required");
     assert!(event.get("auth_phase_us").is_none());
@@ -351,28 +393,101 @@ fn search_shard_histogram_reconciles_with_http_duration_across_outcomes() {
 }
 
 #[test]
-fn write_agent_requests_count_only_selected_routes_once() {
-    // Isolate startup configuration from the other tests in this process.
-    if std::env::var("QUIPU_WRITE_AGENTS").as_deref() != Ok("alpha") {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "write_agent_requests_count_only_selected_routes_once",
-                "--nocapture",
-            ])
-            .env("QUIPU_WRITE_AGENTS", "alpha")
-            .status()
-            .unwrap();
-        assert!(status.success());
-        return;
-    }
+fn episode_phase_cancellation_stops_at_http_completion() {
+    use quipu::episode_profile::{Request, waiting_for_writer, writer_window};
     let metrics = quipu::metrics::Metrics::default();
     let counters = Cancellations::default();
-    for endpoint in ["/update", "/identity", "/graphs", "/query", "/untrusted"] {
-        for agent in [Some("Alpha"), Some("unknown-id"), None] {
+    let mut guard = completion(&metrics, &counters, Default::default());
+    guard.endpoint = "/episode".into();
+    let profile = Request::new(guard.started);
+    guard.episode = Some(profile.clone());
+    profile.writer(|| {
+        waiting_for_writer();
+        let _window = writer_window();
+        drop(guard);
+    });
+    let rendered = metrics.render(0, 0, 0, None);
+    let sum = |prefix: &str| -> f64 {
+        rendered
+            .lines()
+            .filter(|l| l.starts_with(prefix))
+            .map(|l| l.split_whitespace().nth(1).unwrap().parse::<f64>().unwrap())
+            .sum()
+    };
+    assert_eq!(sum("quipu_episode_phase_seconds_count"), 26.);
+    let http = sum("quipu_http_request_duration_seconds_sum");
+    assert!(http > 0. && (sum("quipu_episode_phase_seconds_sum") - http).abs() < 1e-9);
+}
+
+#[test]
+fn resolve_profile_cancelled_once() {
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut guard = completion(&metrics, &counters, logs.clone());
+    guard.endpoint = "/resolve".into();
+    guard.resolve = Some(crate::resolve_profile::Call::new(guard.started, false));
+    drop(guard);
+    let logs = logs.lock().unwrap();
+    assert_eq!(logs.len(), 1);
+    let log: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    assert!(log["resolve"]["total_ns"].is_u64());
+}
+
+/// The request's worker allocation reaches `request_complete`, and a request
+/// whose work never reached a worker reports null rather than zero.
+#[test]
+fn request_complete_carries_the_worker_allocation() {
+    use crate::query_usage::request_alloc::Span;
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut idle = completion(&metrics, &counters, logs.clone());
+    idle.finish(200, quipu::request_usage::AuthOutcome::Pending, None, false);
+    let mut worked = completion(&metrics, &counters, logs.clone());
+    let slot = futures::executor::block_on(
+        worked
+            .alloc
+            .scope(async { crate::query_usage::request_alloc::current() }),
+    );
+    std::thread::spawn(move || {
+        let _span = Span::begin(slot);
+        let buffer = std::hint::black_box(vec![1_u8; 4 << 20]);
+        drop(buffer);
+    })
+    .join()
+    .unwrap();
+    worked.finish(200, quipu::request_usage::AuthOutcome::Pending, None, false);
+    let logs = logs.lock().unwrap();
+    let idle: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    let worked: serde_json::Value = serde_json::from_str(&logs[1]).unwrap();
+    assert!(idle["request_alloc_bytes"].is_null(), "{idle}");
+    assert!(idle["request_peak_alloc_bytes"].is_null(), "{idle}");
+    assert!(
+        worked["request_alloc_bytes"].as_u64().unwrap() >= 4 << 20,
+        "{worked}"
+    );
+    assert!(
+        worked["request_peak_alloc_bytes"].as_u64().unwrap() >= 4 << 20,
+        "{worked}"
+    );
+}
+
+#[test]
+fn write_agent_requests_count_write_routes_by_agent_class_once() {
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    for endpoint in ["/episode", "/knot", "/update", "/query", "/graphs"] {
+        for (agent, class) in [
+            (Some("worker-x7"), Some("Worker")),
+            (Some("Alpha"), None),
+            (None, None),
+        ] {
             let mut request = completion(&metrics, &counters, Arc::default());
             request.endpoint = endpoint.into();
             request.client = "seeds".into();
             request.declared_agent = agent.map(str::to_owned);
+            request.declared_agent_class = class.map(str::to_owned);
             if agent.is_some() {
                 request.finish(
                     200,
@@ -388,11 +503,11 @@ fn write_agent_requests_count_only_selected_routes_once() {
         .lines()
         .filter(|line| line.starts_with("quipu_http_agent_write_requests_total{"))
         .collect();
-    assert_eq!(lines.len(), 6);
-    for endpoint in ["/update", "/identity", "/graphs"] {
-        for (agent, count) in [("alpha", 1), ("other", 2)] {
+    assert_eq!(lines.len(), 9, "{lines:?}");
+    for endpoint in ["/episode", "/knot", "/update"] {
+        for agent in ["worker", "alpha", "undeclared"] {
             let expected = format!(
-                "quipu_http_agent_write_requests_total{{client=\"seeds\",agent=\"{agent}\",endpoint=\"{endpoint}\"}} {count}"
+                "quipu_http_agent_write_requests_total{{client=\"seeds\",agent=\"{agent}\",endpoint=\"{endpoint}\"}} 1"
             );
             assert!(lines.contains(&expected.as_str()), "{lines:?}");
         }

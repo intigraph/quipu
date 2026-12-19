@@ -13,6 +13,7 @@ mod governance_hardware;
 pub mod graphiti;
 pub mod history;
 pub mod impact;
+pub(crate) mod iri_param;
 pub mod knot;
 pub mod mapping;
 #[cfg(not(target_arch = "wasm32"))]

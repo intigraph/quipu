@@ -83,10 +83,14 @@ pub fn with_shacl_meta_classes(mut vocabulary: BTreeSet<String>) -> BTreeSet<Str
 /// correct `Service` write as ungoverned — the advisory would then be loudest
 /// about the cases that are right.
 pub fn sanctioned(store: &Store) -> Result<BTreeSet<String>> {
+    sanctioned_from_shapes(&store.list_shapes()?)
+}
+
+fn sanctioned_from_shapes(shapes: &[(String, String, String)]) -> Result<BTreeSet<String>> {
     use oxttl::TurtleParser;
 
     let mut classes = BTreeSet::new();
-    for (name, turtle, _) in store.list_shapes()? {
+    for (name, turtle, _) in shapes {
         let parser = TurtleParser::new()
             .with_base_iri("http://example.org/")
             .map_err(|e| Error::InvalidValue(format!("shape set '{name}' base IRI: {e}")))?;
@@ -188,7 +192,15 @@ pub fn enforce_episode_types<'a>(
     node_types: impl Iterator<Item = &'a str>,
     base_ns: &str,
 ) -> Result<()> {
-    let vocabulary = sanctioned(store)?;
+    enforce_episode_types_from_shapes(&store.list_shapes()?, node_types, base_ns)
+}
+
+pub(crate) fn enforce_episode_types_from_shapes<'a>(
+    shapes: &[(String, String, String)],
+    node_types: impl Iterator<Item = &'a str>,
+    base_ns: &str,
+) -> Result<()> {
+    let vocabulary = sanctioned_from_shapes(shapes)?;
     if vocabulary.is_empty() {
         return Ok(());
     }

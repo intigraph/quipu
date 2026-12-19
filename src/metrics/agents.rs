@@ -20,11 +20,19 @@ use std::sync::Mutex;
 /// Distinct declared agents retained per process before folding into `other`.
 pub const MAX_AGENTS: usize = 32;
 
-/// Normalise a declared agent into a bounded label. Same character rules as
-/// the client label; absent or empty after cleaning is `undeclared`.
-#[must_use]
-pub fn normalize_agent(declared: Option<&str>) -> String {
-    let cleaned: String = declared
+/// Header a caller sets to declare the bucket its agent is counted under.
+///
+/// A caller that mints a fresh agent name per run (one name per job, say)
+/// would exhaust [`MAX_AGENTS`] and fold into `other`. It may instead declare
+/// a stable class here, such as `worker-review`, and the agent metrics count
+/// that class. Quipu knows no caller's naming scheme: without this header the
+/// declared agent is the label, exactly as before. The value is as
+/// unauthenticated as `X-Quipu-Agent` and is bounded by the same rules.
+pub const AGENT_CLASS_HEADER: &str = "x-quipu-agent-class";
+
+/// Same character rules as the client label, capped at 32 characters.
+fn clean_agent(declared: Option<&str>) -> String {
+    declared
         .unwrap_or("")
         .split(['/', ' ', '\t', '\n', '\r'])
         .next()
@@ -33,12 +41,46 @@ pub fn normalize_agent(declared: Option<&str>) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         .take(32)
-        .collect();
+        .collect()
+}
+
+/// Normalise a declared agent into a bounded label. Same character rules as
+/// the client label; absent or empty after cleaning is `undeclared`.
+#[must_use]
+pub fn normalize_agent(declared: Option<&str>) -> String {
+    let cleaned = clean_agent(declared);
     if cleaned.is_empty() {
         "undeclared".to_string()
     } else {
         cleaned
     }
+}
+
+/// The value the agent metrics count: the caller's declared class
+/// ([`AGENT_CLASS_HEADER`]) when it survives normalisation, otherwise the
+/// declared agent. Request logs keep the declared agent either way.
+#[must_use]
+pub fn metrics_agent<'a>(agent: Option<&'a str>, class: Option<&'a str>) -> Option<&'a str> {
+    class.filter(|c| !clean_agent(Some(c)).is_empty()).or(agent)
+}
+
+/// Read the caller's declared class ([`AGENT_CLASS_HEADER`]) from a request.
+/// The single place the header is read, so every surface agrees on it.
+#[cfg(feature = "server")]
+#[must_use]
+pub fn declared_class(headers: &axum::http::HeaderMap) -> Option<String> {
+    let value = headers.get(AGENT_CLASS_HEADER)?;
+    value.to_str().ok().map(str::to_owned)
+}
+
+/// The metrics bucket a request is counted under: [`metrics_agent`] over its
+/// declared agent (`X-Quipu-Agent`) and its [`declared_class`].
+#[cfg(feature = "server")]
+#[must_use]
+pub fn metrics_agent_for(headers: &axum::http::HeaderMap) -> Option<String> {
+    let agent = headers.get("x-quipu-agent").and_then(|v| v.to_str().ok());
+    let class = declared_class(headers);
+    metrics_agent(agent, class.as_deref()).map(str::to_owned)
 }
 
 #[derive(Default)]
@@ -53,7 +95,7 @@ struct QueryCounts {
     interrupts: u64,
 }
 
-fn bounded<'a>(known: &BTreeSet<&str>, value: &'a str, cap: usize) -> &'a str {
+pub(super) fn bounded<'a>(known: &BTreeSet<&str>, value: &'a str, cap: usize) -> &'a str {
     if known.contains(value) || known.len() < cap - 1 {
         value
     } else {

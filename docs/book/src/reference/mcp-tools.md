@@ -907,7 +907,14 @@ groups, unrelated predicates with the same local name, and nodes without an
 episode remain outside a requested group scope.
 
 Parameters are validated and escaped by type before substitution, so values are
-safe against SPARQL injection. The response includes the resolved `sparql`, the
+safe against SPARQL injection. An `iri` parameter that a query uses as a whole
+IRI (`<{entity}>`) must be an **absolute** IRI with a scheme, such as
+`https://example.org/item-42` or `urn:example:item-42`. A bare value such as
+`item-42` is refused with a named error, rather than bound as a relative IRI
+that matches nothing. Prefixes are not expanded in parameter values. A value
+whose scheme is one of the query's own `PREFIX` names (`ex:item-42` when the
+query declares `PREFIX ex:`) is refused as a prefixed name: pass the full IRI.
+Any other `scheme:rest` value is used verbatim as an IRI. The response includes the resolved `sparql`, the
 result `columns`, and `rows`.
 
 **Example** — service dependencies of an entity:
@@ -1025,6 +1032,12 @@ migration leaves the proposal pending and nothing written. The blast-radius
 [plan](../concepts/schema-evolution.md#blast-radius-plan-and-risk-gate) is
 computed first and returned as `plan`; a `fail` or `undetermined` plan is
 refused unless `accept_risk` is `true` with a `risk_reason`.
+
+If another loaded shape set has byte-identical Turtle, acceptance and dry
+run return its name in `reused_set`. Acceptance records the name in the
+decision note and skips the shape load. Any migration still runs. If the
+target already holds different Turtle, reuse is refused and the proposal
+stays pending.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|

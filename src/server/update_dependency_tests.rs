@@ -22,6 +22,7 @@ fn grant(f: &Fx, graph: &str) {
                 revision: 1,
                 revoked: false,
                 mint_scope: None,
+                append_scope: None,
             })
         })
         .unwrap();

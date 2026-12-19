@@ -1,4 +1,6 @@
 //! Real HTTP adapters, synthetic credentials and disposable stores only.
+#[path = "scoped_writer_append_tests.rs"]
+mod append;
 #[path = "scoped_writer_fluent_tests.rs"]
 mod fluent;
 #[path = "scoped_writer_mint_tests.rs"]
@@ -39,6 +41,7 @@ fn grant(store: &Store, who: &str, graph: &str) -> WriteGrant {
         revision: 1,
         revoked: false,
         mint_scope: None,
+        append_scope: None,
     }
 }
 

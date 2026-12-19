@@ -253,6 +253,20 @@ impl Store {
         crate::transaction_auth::settle_on(&self.conn, pending, crate::time::epoch_secs())
     }
 
+    /// Admit a signed read only when the nonce insert commits before dispatch.
+    /// Unlike a write, a read has no later settlement after a possible rollback.
+    pub fn settle_read_attestation(
+        &self,
+        pending: &crate::transaction_auth::PendingAttestation,
+    ) -> Result<()> {
+        if !self.conn.is_autocommit() {
+            return Err(crate::Error::InvalidValue(
+                "signed read admission requires autocommit".into(),
+            ));
+        }
+        self.settle_attestation(pending)
+    }
+
     /// Whether `nonce` is already spent for `session`. A READ: the cheap
     /// pre-check a signed write runs before it queues for the writer. The
     /// authoritative spend is still the insert made under the writer lock.

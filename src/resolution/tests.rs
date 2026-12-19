@@ -811,7 +811,8 @@ fn batch_resolution_agrees_with_the_single_entity_path() {
             .iter()
             .map(|n| NodeQuery {
                 name: n,
-                iri: format!("http://example.org/{n}"),
+                // A fresh IRI: a node already present by IRI is not searched.
+                iri: format!("http://example.org/new/{n}"),
                 properties: vec![],
                 declared_distinct: &[],
             })

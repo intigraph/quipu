@@ -24,6 +24,7 @@ fn grant(store: &Store, name: &str, graph: &str) -> WriteGrant {
         revision: 1,
         revoked: false,
         mint_scope: None,
+        append_scope: None,
     }
 }
 

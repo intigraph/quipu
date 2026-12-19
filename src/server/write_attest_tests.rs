@@ -634,15 +634,11 @@ async fn observed_identity_preserves_identity_and_replay_refusal() {
     assert_eq!(value["principal"], "synthetic-owner");
     let mut phases = serde_json::json!({});
     observation.annotate(&mut phases);
-    assert_eq!(phases["auth_phase_started"], 255);
-    assert_eq!(phases["auth_phase_complete"], 255);
-    assert!(
-        phases["auth_phase_us"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(serde_json::Value::is_u64)
-    );
+    assert_eq!(phases["auth_phase_started"], 31);
+    assert_eq!(phases["auth_phase_complete"], 31);
+    let durations = phases["auth_phase_us"].as_array().unwrap();
+    assert!(durations[..5].iter().all(serde_json::Value::is_u64));
+    assert!(durations[5..].iter().all(serde_json::Value::is_null));
 
     let replay_observation = Observation::default();
     let mut replay = identity_request(&key, &binding, nonce, None);
@@ -659,7 +655,16 @@ async fn observed_identity_preserves_identity_and_replay_refusal() {
 }
 
 #[tokio::test]
+async fn signed_read_returns_while_an_unrelated_writer_holds_the_lock() {
+    finish_behind_writer("/identity").await;
+}
+
+#[tokio::test]
 async fn observed_post_handler_lock_wait_survives_http_cancellation() {
+    finish_behind_writer("/graph/create").await;
+}
+
+async fn finish_behind_writer(path: &'static str) {
     use crate::auth_phase::Observation;
     use tower::ServiceExt;
     let (store, key, binding) = identity_fixture();
@@ -670,9 +675,10 @@ async fn observed_post_handler_lock_wait_survives_http_cancellation() {
     let channels = Arc::new(std::sync::Mutex::new(Some((
         held_tx, held_rx, release_rx, done_tx,
     ))));
+    let check = store.clone();
     let app = axum::Router::new()
         .route(
-            "/identity",
+            path,
             axum::routing::post(move || {
                 let store = store_for_handler.clone();
                 let (held, held_rx, release, done) = channels.lock().unwrap().take().unwrap();
@@ -695,9 +701,27 @@ async fn observed_post_handler_lock_wait_survives_http_cancellation() {
             super::handle(store.clone(), false, req, next)
         }));
     let observation = Observation::default();
-    let mut request = identity_request(&key, &binding, "00000000000000000000000000000072", None);
+    let nonce = "00000000000000000000000000000072";
+    let mut request = signed_post(&key, &binding, nonce, path, &[]);
     request.extensions_mut().insert(observation.clone());
     let task = tokio::spawn(app.oneshot(request));
+    if path == "/identity" {
+        let response = tokio::time::timeout(std::time::Duration::from_secs(3), task)
+            .await
+            .expect("read waited for a second writer lock")
+            .unwrap()
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        release_tx.send(()).unwrap();
+        done_rx.await.unwrap();
+        assert!(
+            check
+                .read()
+                .attestation_nonce_spent(&binding.session, nonce)
+                .unwrap()
+        );
+        return;
+    }
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         loop {
             let mut phases = serde_json::json!({});
@@ -714,8 +738,9 @@ async fn observed_post_handler_lock_wait_survives_http_cancellation() {
     assert!(task.await.unwrap_err().is_cancelled());
     let mut phases = serde_json::json!({});
     observation.annotate(&mut phases);
-    assert_eq!(phases["auth_phase_started"], 127);
-    assert_eq!(phases["auth_phase_complete"], 63);
+    // A write skips the three pre-handler settlement phases.
+    assert_eq!(phases["auth_phase_started"], 0b0111_0001);
+    assert_eq!(phases["auth_phase_complete"], 0b0011_0001);
     assert!(phases["auth_phase_us"][6].is_u64());
     assert!(phases["auth_phase_us"][7].is_null());
     release_tx.send(()).unwrap();
@@ -724,7 +749,7 @@ async fn observed_post_handler_lock_wait_survives_http_cancellation() {
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         loop {
             observation.annotate(&mut phases);
-            if phases["auth_phase_complete"] == 255 {
+            if phases["auth_phase_complete"] == 0b1111_0001 {
                 break;
             }
             tokio::task::yield_now().await;
@@ -732,4 +757,37 @@ async fn observed_post_handler_lock_wait_survives_http_cancellation() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn signed_read_verifies_while_all_graph_readers_are_busy() {
+    let (_, key, binding) = identity_fixture();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let path = path.to_str().unwrap();
+    let native = quipu::Store::open(path).unwrap();
+    native.attestation_register(&binding).unwrap();
+    let readers = crate::ReadPool::open(path, &native, 1);
+    let store = Arc::new(StoreHandle::serving(
+        native,
+        readers,
+        path,
+        Default::default(),
+    ));
+    let nonce = "00000000000000000000000000000073";
+    let (held, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let busy = store.clone();
+    let thread = std::thread::spawn(move || {
+        let _guard = busy.readers.conns[0].lock();
+        held.send(()).unwrap();
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
+    });
+    ready.await.unwrap();
+    let verify = || super::verify(&store, false, identity_request(&key, &binding, nonce, None));
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), verify()).await;
+    release.send(()).unwrap();
+    thread.join().unwrap();
+    assert!(result.expect("queued behind a graph reader").is_ok());
+    assert!(matches!(verify().await, Err(refusal) if refusal.verdict == "replay"));
 }

@@ -620,3 +620,58 @@ fn enrolled_handle_takes_the_native_writer_lease() {
 
 #[path = "ownership_admission_owner_tests.rs"]
 mod graph_owner_startup;
+
+/// The keyword-index DDL that the `cc1416eb` startup ran in autocommit, before
+/// startup stopped writing entity keyword schema. It is kept verbatim so the
+/// regression below replays the real statement and not a stand-in.
+const STARTUP_ENTITY_KEYWORD_DDL_CC1416EB: &str = "CREATE TABLE IF NOT EXISTS entity_lexical_documents (entity_id INTEGER NOT NULL, graph_id INTEGER NOT NULL, fact_id INTEGER NOT NULL, PRIMARY KEY(entity_id,graph_id));
+    CREATE TRIGGER IF NOT EXISTS entity_lexical_insert AFTER INSERT ON facts BEGIN
+        DELETE FROM lexical_fts WHERE rowid IN
+            (SELECT -fact_id FROM entity_lexical_documents WHERE entity_id=NEW.e AND graph_id=NEW.g);
+        DELETE FROM entity_lexical_documents WHERE entity_id=NEW.e AND graph_id=NEW.g;
+    END;";
+
+/// 2026-12-05 outage: the ingest-pilot owner is configured (and so has its
+/// keyword index initialized) AFTER S1 pins its commit fence and OUTSIDE any
+/// commit permit. The real fence refuses that outer commit, which SQLite reports
+/// only as `SQLITE_CONSTRAINT_COMMITHOOK` with the generic text "constraint
+/// failed": exactly the production log, with no named table constraint. The
+/// current startup must initialize a completed index without any commit.
+#[test]
+fn pinned_owner_startup_keyword_init_needs_no_commit_through_the_real_fence() {
+    let f = Fixture::with_setup(|db| {
+        let store = Store::open(db).unwrap();
+        store.initialize_lexical_index().unwrap();
+        assert!(store.lexical_progress().unwrap().unwrap().complete);
+    });
+    let store = f.open().expect("S1 admission");
+    assert!(!store.entity_lexical_ready().unwrap());
+
+    // The original startup DDL, run where the owner's configure callback runs.
+    let refused = store
+        .conn
+        .execute_batch(STARTUP_ENTITY_KEYWORD_DDL_CC1416EB)
+        .expect_err("the pinned fence must refuse a startup schema commit");
+    let rusqlite::Error::SqliteFailure(code, _) = &refused else {
+        panic!("unexpected failure: {refused:?}");
+    };
+    assert_eq!(
+        code.extended_code,
+        rusqlite::ffi::SQLITE_CONSTRAINT_COMMITHOOK
+    );
+    assert_eq!(
+        Error::from(refused).to_string(),
+        "sqlite error: constraint failed",
+        "must match the production startup log text"
+    );
+    assert!(store.conn.is_autocommit());
+    assert!(!store.entity_lexical_ready().unwrap());
+
+    // Current startup: no schema write, so the fence has nothing to refuse.
+    let before = store.conn.total_changes();
+    store
+        .initialize_lexical_index()
+        .expect("startup keyword init");
+    assert_eq!(store.conn.total_changes(), before);
+    assert!(!store.entity_lexical_ready().unwrap());
+}

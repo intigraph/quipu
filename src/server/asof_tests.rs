@@ -91,7 +91,7 @@ fn events(body: &str) -> Vec<(String, Option<String>, String)> {
 }
 
 /// The read-phase lock is process-wide; route tests take turns.
-static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+use super::SERIAL;
 
 #[tokio::test]
 async fn signed_cut_route_binds_completed_manifest_to_the_source_key() {

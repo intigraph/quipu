@@ -171,6 +171,12 @@ macro_rules! embed_handler {
             State(s): State<SharedStore>,
             axum::Json(i): axum::Json<JsonValue>,
         ) -> Result<axum::response::Response, AppError> {
+            use crate::resolve_profile::Phase;
+            let profile = crate::resolve_profile::current();
+            if let Some(call) = &profile {
+                call.enter(&i);
+            }
+            let blocking = profile.clone();
             super::search_observation::input(&i);
             let queued = quipu::time::Stopwatch::start();
             let endpoint = match stringify!($name) {
@@ -178,8 +184,26 @@ macro_rules! embed_handler {
                 "search_query" => quipu::search_trace::Endpoint::SearchQuery,
                 _ => quipu::search_trace::Endpoint::HybridSearch,
             };
-            read_blocking(move || {
+            let result = read_blocking(move || {
+                if let Some(call) = &blocking {
+                    call.phase(Phase::Input);
+                }
                 quipu::search_trace::run(endpoint, queued, || {
+                    if stringify!($name) == "search" && quipu::neighborhood::requested(&i) {
+                        let out = quipu::search_outcome::observation::run(
+                            quipu::search_outcome::Operation::Search,
+                            &i,
+                            || {
+                                let plan = quipu::neighborhood::prepare(
+                                    &s.search_config,
+                                    &i,
+                                    s.embedding_provider.as_deref(),
+                                )?;
+                                plan.execute(&s.vector_read())
+                            },
+                        )?;
+                        return Ok(axum::response::IntoResponse::into_response(axum::Json(out)));
+                    }
                     let original = i.clone();
                     let mut i = i;
                     // Only this handler may mark an embedding as server-derived.
@@ -219,6 +243,9 @@ macro_rules! embed_handler {
                             // long write can hold for minutes (aegis-hzh9rz).
                             let provider = s.embedding_provider.clone();
                             if let Some(provider) = provider {
+                                if let Some(call) = &blocking {
+                                    call.phase(Phase::EmbedQuery);
+                                }
                                 let embedding_trace = quipu::search_trace::phase(
                                     quipu::search_trace::Phase::Embedding,
                                 );
@@ -240,12 +267,23 @@ macro_rules! embed_handler {
                             }
                         }
                     }
+                    if let Some(call) = &blocking {
+                        call.phase(Phase::Connection);
+                    }
                     let reader_trace =
                         quipu::search_trace::phase(quipu::search_trace::Phase::Reader);
                     let store = s.vector_read();
                     drop(reader_trace);
                     let tool_trace = quipu::search_trace::phase(quipu::search_trace::Phase::Tool);
-                    let out = $tool(&store, &i)?;
+                    let out = if let Some(call) = blocking {
+                        call.phase(Phase::Input);
+                        quipu::resolution::observation::scoped(
+                            move |event| call.core(event),
+                            || $tool(&store, &i),
+                        )
+                    } else {
+                        $tool(&store, &i)
+                    }?;
                     drop(tool_trace);
                     let response = axum::Json(super::input_fields::annotate(
                         stringify!($tool),
@@ -258,7 +296,11 @@ macro_rules! embed_handler {
                     Ok(axum::response::IntoResponse::into_response(response))
                 })
             })
-            .await
+            .await;
+            if let Some(call) = profile {
+                call.exit();
+            }
+            result
         }
     };
 }
@@ -278,7 +320,9 @@ ro_handler!(search_facts, quipu::tool_search_facts);
 // vector search; its only compute is embedding the QUERY text (one short name,
 // tens of ms — not the episode-embed class), and it commits nothing. The
 // read-only claim is asserted by test, not just this comment.
-ro_handler!(resolve_probe, quipu::tool_resolve_entity);
+#[path = "resolve_handler.rs"]
+mod resolve_handler;
+pub(crate) use resolve_handler::resolve_probe;
 ro_handler!(
     graphiti_search_nodes,
     quipu::mcp::graphiti::tool_search_nodes

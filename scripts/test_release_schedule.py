@@ -88,7 +88,8 @@ def binding_control(command, *, cargo_mode="sync", no_release=False):
             'version = 4\n[[package]]\nname = "quipu-ai"\nversion = "0.1.0"\n'
             '[[package]]\nname = "quipu-kg"\nversion = "0.1.0"\n')
         (repo / "CHANGELOG.md").write_text("Already correct.\n")
-        shutil.copyfile("scripts/sync-python-binding.py", repo / "scripts/sync-python-binding.py")
+        for name in ("sync-python-binding.py", "arm_release_pr.py"):
+            shutil.copyfile("scripts/" + name, repo / "scripts" / name)
         for name in ("fix-changelog.sh", "verify-changelog.sh"):
             path = repo / "scripts" / name
             path.write_text("#!/bin/sh\nexit 0\n")
@@ -96,9 +97,14 @@ def binding_control(command, *, cargo_mode="sync", no_release=False):
         (bins / "gh").write_text(
             '#!/bin/sh\n'
             'if [ "$1 $2" = "pr merge" ]; then\n'
-            '  [ "$3" = release-plz-fixture ] && [ "$4" = --auto ] && '
+            '  [ "$#" = 7 ] && [ "$3" = release-plz-fixture ] && [ "$4" = --auto ] && '
             '[ "$5" = --squash ] && [ "$6" = --match-head-commit ] && '
-            '[ "$7" = "$(git rev-parse HEAD)" ]\n'
+            '[ "$7" = "$(git rev-parse HEAD)" ] && echo "$7" >> "$HOME/armed"\n'
+            '  exit $?\nfi\n'
+            '# The PR reports the head the remote branch actually holds.\n'
+            'if [ "$1 $2 $3 $4 $5" = "pr view release-plz-fixture --json headRefOid" ]; then\n'
+            '  oid="$(git ls-remote origin refs/heads/release-plz-fixture | cut -f1)"\n'
+            '  [ -n "$oid" ] && printf \'{"headRefOid": "%s"}\\n\' "$oid"\n'
             '  exit $?\nfi\n'
             '[ "$1 $2" = "pr list" ] || exit 9\n'
             '[ "$FIXTURE_NO_RELEASE" = 1 ] || echo release-plz-fixture\n')
@@ -132,6 +138,8 @@ def binding_control(command, *, cargo_mode="sync", no_release=False):
             assert after == before, "failed sync or absent proposal must not push"
         elif versions == ["0.1.1"] * 3:
             assert after != before, "binding-only changes must create a correction commit"
+            armed = work / "home" / "armed"
+            assert armed.read_text().splitlines() == [after], "must arm the pushed correction"
             changed = set(git("diff-tree", "--no-commit-id", "--name-only", "-r", after,
                               bare=True).splitlines())
             assert changed == {"bindings/python/Cargo.toml", "bindings/python/Cargo.lock"}
@@ -139,6 +147,7 @@ def binding_control(command, *, cargo_mode="sync", no_release=False):
                                    capture_output=True, text=True, timeout=30)
             assert again.returncode == 0, again.stderr
             assert git("rev-parse", "refs/heads/release-plz-fixture", bare=True) == after
+            assert armed.read_text().splitlines() == [after, after], "must rearm the unchanged head"
         return result.returncode, versions
 
 

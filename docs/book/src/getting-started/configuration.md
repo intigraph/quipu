@@ -88,6 +88,7 @@ stops being read.
 | `server.memory_budget_mib` | unset | One aggregate memory budget (MiB) for the primary and every read worker; sizes SQLite caches. Required for `read_processes`. |
 | `server.read_processes` | `0` | Separate read-only worker processes. Off by default: with workers on, every read endpoint is forwarded to them, each worker takes one request at a time, and overflow is an immediate 503 (429 + `Retry-After` when `read_admission_wait_ms` is set). See [Read concurrency](../reference/read-concurrency.md). |
 | `server.read_process_base_port` | `3031` | First loopback port for read workers |
+| `server.inflight_snapshot_rss_bytes` | `6442450944` (6 GiB) | Resident-memory threshold for in-flight request snapshots. At or over it, the server logs one `request_inflight_snapshot` record per in-flight request (request id, client, task, endpoint, elapsed time, allocation so far), at most once every 10 s. `0` disables the watcher. See [Request memory attribution](../reference/rest-api.md#request-memory-attribution). |
 | `server.update_full_copy_max_facts` | `250000` | Facts an unsliceable `/update` (open subject AND open predicate) may copy before it is refused with advice; 0 = unbounded |
 | `events.retention_days` | `30` | Prune events older than N days, never past any registered consumer's committed offset; `0` keeps every event |
 | `labels.min_freshness` | unset | Graph-label floor: refuse results staler than this |
@@ -139,6 +140,26 @@ stops being read.
 | `graph_stores` | `[]` | Separate named-graph owners mounted read-only; each requires `graph`, `alias`, and `path`; see [Per-graph stores](../recipes/per-graph-stores.md) |
 | `ingest_pilot` | unset | One enrolled per-graph owner served at `/owner/knot` (`[quipu.ingest_pilot]`); unset is ordinary startup. Requires an `ownership-witness-s3` build; see below |
 | `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup currently validates and then refuses; see below |
+
+## HTTP request metrics
+
+Reserve client labels in the server configuration before startup.
+
+```toml
+[quipu.metrics]
+declared_clients = ["example-worker", "example-reader"]
+```
+
+Use unique, normalized client labels (1–32 lowercase ASCII letters, digits,
+dots, underscores or hyphens). The server rejects invalid labels, duplicates,
+`other` and lists longer than 31. The 32-label limit includes `other`.
+
+Each declared client reserves a slot for HTTP request counts, elapsed seconds
+and duration histograms, even before its first request. Its slot never expires.
+Undeclared callers share the remaining slots. When full, the server reclaims
+the least recently used undeclared slot idle for at least 30 minutes or counts
+the new caller under `other`. Omitting the key or setting `[]` leaves all 31
+named slots available to undeclared callers.
 
 ## Zero-downtime bearer rotation
 
@@ -838,11 +859,11 @@ context_graphs = []
   user information, query or fragment; credentials belong only in the file.
   Stream responses must be HTTP 200 with `text/event-stream`; challenges must
   return HTTP 202. Errors omit credential contents and response bodies.
-- This authenticates transport only. Current replication routes require the
-  source's write-class bearer; this option does not implement a scoped read
-  grant, stream-only credential or serving lease. Provisioning a real bearer
-  on another host and activating a protected relay require separate operator
-  authorization. The graph-read authorization model remains a separate gate.
+- For a filtered relay, configure [graph-scoped replication](../reference/rest-api.md#graph-scoped-replication)
+  on the source. Put only the dedicated follower bearer in
+  `upstream_credential_file`. Keep writer credentials off the relay host.
+  Revoke grants on the source to stop delivery on an open stream. Provisioning
+  and activation still require operator approval.
 
 - It accepts writes only from its upstream stream. Every write endpoint except
   `/replicate/*` answers 503 with `reason: relay`. Like a replica, it runs no
@@ -918,7 +939,9 @@ signer, enable the store's attested-write switch, or authorize a deployment.
 Writable primary servers prune spent attestation nonces once per minute,
 starting immediately. Set `[quipu.server] attestation_nonce_prune_batch_size`
 to control the rows deleted per pass (default `2000`, hard cap `2000`); `0`
-disables the worker. Read-only primaries, replicas and relays do not run it.
+disables the worker. Each pass uses one cutoff and releases the writer after
+at most 32 deletions per transaction so waiting requests can proceed between
+transactions. Read-only primaries, replicas and relays do not run it.
 Only rows strictly older than the verifier's nonce horizon are eligible:
 twice the 300-second attestation clock-skew window, including its safety
 margin. Recent spent nonces remain recorded, so pruning preserves replay

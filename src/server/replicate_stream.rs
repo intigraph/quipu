@@ -13,11 +13,11 @@
 //! channel, which ends the task and unregisters the session.
 //!
 //! A challenge is delivered to its session's task, which answers it from a
-//! read made after receipt (`Session::poll`). The session id is the only
-//! capability a challenge needs: it is 128 random bits, sent only on the
-//! stream it names.
+//! read made after receipt (`Session::poll`). Scoped sessions also require the opening
+//! credential and a live grant for every graph.
 
 use super::replicate_challenge_timing::{self as timing, Stage};
+use crate::auth::replication_access::Access;
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::{Mutex, OnceLock};
@@ -60,6 +60,7 @@ type Challenge = ([u8; 16], Option<i64>, Instant);
 /// An open session: where its challenges go, and its relay if it has one.
 #[derive(Clone)]
 struct Entry {
+    access: Access,
     challenges: mpsc::Sender<Challenge>,
     relay: Option<std::sync::Arc<crate::relay::Relay>>,
 }
@@ -106,6 +107,9 @@ pub(crate) async fn stream(
     State(store): State<SharedStore>,
     axum::Json(request): axum::Json<StreamRequest>,
 ) -> Response {
+    let Some(access) = Access::admit(&request.graphs, &request.context_graphs).await else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
     let Some(slot) = stream_slot() else {
         return unavailable("stream_capacity_exhausted");
     };
@@ -155,22 +159,31 @@ pub(crate) async fn stream(
     let (frames, received) = mpsc::channel::<Event>(FRAME_BUFFER);
     let (challenges, inbox) = mpsc::channel::<Challenge>(CHALLENGE_BUFFER);
     if let Ok(mut map) = sessions().lock() {
-        map.insert(id.clone(), Entry { challenges, relay });
+        map.insert(
+            id.clone(),
+            Entry {
+                challenges,
+                relay,
+                access: access.clone(),
+            },
+        );
     }
     let registered = Registered(id);
     if frames.send(sse(first)).await.is_err() {
         return unavailable("stream_closed");
     }
+    let producer_access = access.clone();
     tokio::spawn(async move {
         let _registered = registered;
         let _slot = slot;
-        produce(store, session, frames, inbox).await;
+        produce(store, session, frames, inbox, producer_access).await;
     });
-    let output = unfold(received, |mut received| async move {
-        received
-            .recv()
-            .await
-            .map(|event| (Ok::<_, Infallible>(event), received))
+    let output = unfold((received, access), |(mut received, access)| async move {
+        let event = received.recv().await?;
+        if !access.allowed().await {
+            return None;
+        }
+        Some((Ok::<_, Infallible>(event), (received, access)))
     });
     Sse::new(output).into_response()
 }
@@ -183,6 +196,7 @@ async fn produce(
     mut session: Session,
     frames: mpsc::Sender<Event>,
     mut inbox: mpsc::Receiver<Challenge>,
+    access: Access,
 ) {
     // Subscribe BEFORE the first read so no commit falls between them.
     let mut hints = store.commit_wake.subscribe();
@@ -201,8 +215,14 @@ async fn produce(
         let requested = Instant::now();
         let polled = {
             let store = store.clone();
+            let access = access.clone();
             let poll = move |read: &quipu::Store| {
                 let admitted = Instant::now();
+                if !access.check() {
+                    return Err(AppError::from(quipu::Error::PolicyDenied(
+                        "replication denied".into(),
+                    )));
+                }
                 let result = session.poll(read, POLL_TXS, nonce).map_err(AppError::from);
                 Ok((session, result, admitted, admitted.elapsed()))
             };
@@ -322,6 +342,7 @@ pub(crate) async fn challenge(axum::Json(request): axum::Json<ChallengeRequest>)
         .ok()
         .and_then(|map| map.get(&request.session).cloned());
     let Some(Entry {
+        access,
         challenges: sender,
         relay,
     }) = entry
@@ -332,6 +353,9 @@ pub(crate) async fn challenge(axum::Json(request): axum::Json<ChallengeRequest>)
         )
             .into_response();
     };
+    if !access.challenge().await {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if let Some(relay) = relay {
         // §6, freshness per hop: the child's nonce reaches its session only
         // with an upstream proof requested after it arrived.

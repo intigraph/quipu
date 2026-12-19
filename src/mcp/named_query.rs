@@ -142,7 +142,7 @@ impl NamedQuery {
                     None => continue,
                 },
             };
-            let rendered = spec.kind.render(spec.name, &raw)?;
+            let rendered = super::iri_param::render(spec.kind, self.template, spec.name, &raw)?;
             sparql = sparql.replace(&format!("{{{}}}", spec.name), &rendered);
         }
         Ok(sparql)

@@ -259,6 +259,17 @@ pub(crate) async fn promote_import(
     .await
 }
 
+// Only ordinary append requests may use the narrower grant. Snapshot
+// replacement and owner admission/sealing require full knot authority.
+pub(crate) fn knot_operation(input: &JsonValue) -> quipu::writer_scope::WriteOperation {
+    use quipu::writer_scope::WriteOperation;
+    if input.get("replace_snapshot").is_some_and(|v| v != false) {
+        WriteOperation::Knot
+    } else {
+        WriteOperation::CommentAppend
+    }
+}
+
 pub(crate) async fn knot(
     State(store): State<SharedStore>,
     headers: axum::http::HeaderMap,
@@ -297,11 +308,9 @@ pub(crate) async fn knot(
                     let held = quipu::write_observation::stage(Stage::LockHeld);
                     let targets = super::update::writer_targets::json(&input);
                     let result = observe(Stage::Tool, || {
-                        st.with_writer_scope(
-                            quipu::writer_scope::WriteOperation::Knot,
-                            &targets,
-                            |st| quipu::tool_knot(st, &input),
-                        )
+                        st.with_writer_scope(knot_operation(&input), &targets, |st| {
+                            quipu::tool_knot(st, &input)
+                        })
                     });
                     let work = if result.is_ok() {
                         if quipu::writer_scope::is_scoped_request() {

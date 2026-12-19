@@ -365,12 +365,12 @@ fn enclosed_migration_cannot_close_a_decided_pin_without_its_settlement() {
 
     let (mut store, mapping) = fixture();
     apply(&mut store, &mapping);
-    let propose = |store: &Store, target: &str| {
+    let propose = |store: &Store, target: &str, diff: &str| {
         store
             .insert_proposal(&NewProposal {
                 kind: &ProposalKind::Shape,
                 target,
-                diff: NEW,
+                diff,
                 rationale: None,
                 proposer: "agent/test",
                 trigger_ref: None,
@@ -392,7 +392,7 @@ fn enclosed_migration_cannot_close_a_decided_pin_without_its_settlement() {
         .current_shape_pins(RegistryKind::Shapes, "fixture")
         .unwrap();
 
-    let id = propose(&store, "fixture");
+    let id = propose(&store, "fixture", NEW);
     store.set_proposal_migration(id, &program).unwrap();
     let before = events(&store);
     let dry = crate::proposal_migration::dry_run(&store, id, 10).unwrap_err();
@@ -425,8 +425,9 @@ fn enclosed_migration_cannot_close_a_decided_pin_without_its_settlement() {
     assert_eq!(events(&store), before, "a refused acceptance emits nothing");
     assert!(store.conn.is_autocommit());
 
-    // An unpinned shape set still loads inside the migration savepoint.
-    let other = propose(&store, "unpinned");
+    // Keep this unpinned load distinct so the pinned replacement below
+    // exercises settlement without triggering duplicate-set detection.
+    let other = propose(&store, "unpinned", &NEW.replace("Ticket", "Issue"));
     store.set_proposal_migration(other, &program).unwrap();
     crate::proposal_migration::dry_run(&store, other, 10).unwrap();
     let (accepted, _) = store
@@ -441,7 +442,7 @@ fn enclosed_migration_cannot_close_a_decided_pin_without_its_settlement() {
     );
 
     // Without a migration the pinned load settles atomically and flags.
-    let plain = propose(&store, "fixture");
+    let plain = propose(&store, "fixture", NEW);
     store.accept_proposal(plain, ACTOR, NEXT, None).unwrap();
     assert_eq!(
         store
