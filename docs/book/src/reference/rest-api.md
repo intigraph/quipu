@@ -478,8 +478,8 @@ differs from the configured source, key or graphs before restarting it.
 Use `/query` with explicit `FROM`, `FROM NAMED` or the JSON `graph` field.
 Only configured data graphs are admitted. Every graph must be in scope,
 including nested patterns. Bind variable graphs with `FROM NAMED`.
-Send federated reads, searches and other unsupported reads to the primary.
-An unprovable dataset returns 403 without rows.
+Send federated reads, non-keyword searches and other unsupported reads to the
+primary. An unprovable dataset returns 403 without rows.
 
 A relay accepts only these `/query` request fields: `query`, `graph`, `limit`,
 `verbose` and `row_labels`. Any other field returns 400 with `reason` set to
@@ -489,14 +489,14 @@ includes `tx` and `valid_at`, which pin the read to the relay's own
 transaction numbering instead of the source's. `fork` and `federated` are
 refused the same way.
 
-Besides `/query` and `/replica/ready`, a relay answers `/health`, `/version`,
-`/metrics` and its children's `/replicate/stream` and `/replicate/challenge`.
-Every other read returns 403, including `/mcp` and `/watermark`. A relay's
-watermark counts its own transactions, so it can't be compared with the
-source. Use `X-Quipu-Replica-Source-Tx` instead.
+Besides `/query`, keyword `/search` and `/replica/ready`, a relay answers
+`/health`, `/version`, `/metrics` and its children's `/replicate/stream` and
+`/replicate/challenge`. Every other read returns 403, including `/mcp` and
+`/watermark`. A relay's watermark counts its own transactions, so it can't
+be compared with the source. Use `X-Quipu-Replica-Source-Tx` instead.
 
-Query and readiness responses include the signed coverage watermark in
-`X-Quipu-Replica-Source-Tx`, its source commit time in
+Query, keyword search and readiness responses include the signed coverage
+watermark in `X-Quipu-Replica-Source-Tx`, its source commit time in
 `X-Quipu-Replica-Source-Time` and the proven age bound in
 `X-Quipu-Relay-Staleness-Ms`. Unavailable values are `unknown`, including
 commit times from older sources. Disconnection or excessive age withdraws
@@ -508,6 +508,41 @@ for read-your-writes. The query snapshot must cover it, even if the source
 write affected only other graphs. Otherwise the relay returns 409 with
 `reason` set to `min_source_tx_not_covered` and the held `source_tx`.
 Read the primary on that response. Duplicate or malformed minima return 400.
+
+##### Keyword search on a relay
+
+A relay also serves [`POST /search`](#post-search) from its local keyword
+index, for keyword mode over an explicit subscribed dataset only:
+
+```json
+{"mode": "keyword", "query": "clockwork", "graph": "urn:graph:board"}
+```
+
+- `mode` must be exactly `"keyword"`. Any other mode, including an omitted
+  mode, `semantic`, `hybrid` or `auto`, returns 503 with `reason` set to
+  `requires_primary` and `fallback` set to `main`: retry on the primary. The
+  relay never forwards the request or computes embeddings.
+- The request selects exactly one of `graph` (one IRI) or `graphs` (a
+  nonempty list of IRIs), and every IRI must be one of the relay's subscribed
+  data graphs. Select a subscribed ROOT as `urn:quipu:graph:root`; the
+  spellings `ROOT` and `all` are refused.
+- Only these fields are admitted: `query`, `mode`, `limit`, `fields`,
+  `require_complete`, `verbose`, `graph` and `graphs`.
+- An omitted, unrestricted or out-of-scope dataset, both `graph` and `graphs`,
+  an empty `graphs` list or any other field (such as `all_graphs` or
+  `embedding`) returns 403 with `reason` set to `outside_replica_scope`, and
+  no results.
+- `X-Quipu-Min-Source-Tx` works as for `/query`: an uncovered minimum returns
+  409 with `reason` set to `min_source_tx_not_covered`; a duplicate or
+  malformed one returns 400.
+- An incomplete bootstrap, or a keyword index that is disabled, absent,
+  incomplete or otherwise unprovable, returns 503 with `reason` set to
+  `index_unknown`. Unlike `requires_primary`, this carries no `fallback`.
+- Responses carry the same evidence headers as `/query`, described above.
+
+A non-relay server is unaffected by these rules: its `/search` behaves as
+documented in [`POST /search`](#post-search). The server-side settings are in
+[Relay serving](../getting-started/configuration.md#relay-serving).
 
 ### `GET /watermark`
 
@@ -1709,6 +1744,9 @@ curl -s localhost:3030/explain -X POST \
 ```
 
 ### `POST /search`
+
+On a scoped relay, only keyword mode over an explicit subscribed dataset is
+served; see [Keyword search on a relay](#keyword-search-on-a-relay).
 
 The experimental `neighborhood` and `ontology` objects are reserved as a pair
 for strict ROOT hybrid search. Either key selects strict validation in REST and
