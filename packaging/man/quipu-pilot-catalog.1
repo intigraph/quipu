@@ -1,0 +1,27 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-CATALOG 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-catalog \- Validate a graph catalog file, or write a new one from JSON input
+.SH SYNOPSIS
+\fBquipu pilot catalog\fR [\fB\-\-validate\fR] [\fB\-\-write\fR] [\fB\-\-from\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Validate a graph catalog file, or write a new one from JSON input
+.SH OPTIONS
+.TP
+\fB\-\-validate\fR \fI<VALUE>\fR
+Catalog file to validate read\-only
+.TP
+\fB\-\-write\fR \fI<VALUE>\fR
+New catalog file to write; never overwritten
+.TP
+\fB\-\-from\fR \fI<VALUE>\fR
+Catalog JSON input for \-\-write
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.
