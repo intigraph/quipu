@@ -2,6 +2,8 @@
 //! that interrupts statement execution past the deadline, and clears it on
 //! drop. Split from `sparql/mod.rs` for the file-size ratchet.
 
+pub(super) const INTERVAL: u16 = 4096;
+
 /// Clears the `SQLite` progress handler on drop, so an early return or error
 /// cannot leave a stale deadline interrupting the NEXT query on this
 /// connection.
@@ -10,6 +12,14 @@ pub(crate) struct ProgressGuard<'a> {
 }
 
 impl<'a> ProgressGuard<'a> {
+    pub(super) fn path_only(conn: &'a rusqlite::Connection) -> rusqlite::Result<Self> {
+        conn.progress_handler(
+            i32::from(INTERVAL),
+            Some(super::path_budget::scan_exhausted),
+        )?;
+        Ok(Self { conn })
+    }
+
     /// ~4096 VM instructions between checks: coarse enough to be free on
     /// healthy queries, fine enough to stop a grinding scan within
     /// milliseconds of the deadline.
@@ -17,7 +27,10 @@ impl<'a> ProgressGuard<'a> {
         conn: &'a rusqlite::Connection,
         deadline: crate::time::Deadline,
     ) -> rusqlite::Result<Self> {
-        conn.progress_handler(4096, Some(move || deadline.passed()))?;
+        conn.progress_handler(
+            i32::from(INTERVAL),
+            Some(move || deadline.passed() || super::path_budget::scan_exhausted()),
+        )?;
         Ok(Self { conn })
     }
 }

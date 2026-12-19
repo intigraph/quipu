@@ -566,8 +566,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Every OS, not only Windows: the release SBOM step needs Python 3.11+
+      # (tomllib), and the ubuntu-22.04 images ship 3.10.
       - uses: actions/setup-python@v5
-        if: runner.os == 'Windows'
         with:
           python-version: '3.12'
 
@@ -766,6 +767,20 @@ jobs:
           # so this proves the exec path resolves without serving anything.
           "${BIN}/quipu" mcp --help >/dev/null
 
+      # The archive's CycloneDX SBOM: every crate the build above resolved
+      # (same lockfile, features and target), each with its Cargo.lock SHA-256,
+      # and the archive's own SHA-256 on the application component.
+      # Build-provenance consumers map it to "artifact built from dependency
+      # at checksum". A reachable crate without a pinned checksum fails here.
+      - name: Write the release SBOM
+        env:
+          NAME: ${{ steps.package.outputs.name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          python scripts/release-sbom.py --target "$TARGET" \
+            --archive-file "dist/${NAME}.tar.gz" --out "dist/${NAME}.cdx.json"
+
       - name: Upload native binaries to the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -775,7 +790,8 @@ jobs:
           set -euo pipefail
           gh release view "$TAG" >/dev/null
           gh release upload "$TAG" \
-            "dist/${NAME}.tar.gz" "dist/${NAME}.tar.gz.sha256" --clobber
+            "dist/${NAME}.tar.gz" "dist/${NAME}.tar.gz.sha256" \
+            "dist/${NAME}.cdx.json" --clobber
 
       - name: Read back published Windows binaries and checksum
         if: runner.os == 'Windows'

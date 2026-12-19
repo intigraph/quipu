@@ -1,0 +1,32 @@
+{
+  "project": "architecture",
+  "snapshot": "2026-04-01",
+  "schema": "architecture/v1",
+  "facts": [
+    ["a1","TechnologyChoice","subClassOf","@Decision"],
+    ["a2","replaces","subPropertyOf","@affects"],
+    ["e","EmbeddingEngine","label","Embedding Engine"],
+    ["d1","ADR42","type","@TechnologyChoice"],
+    ["d2","ADR42","replaces","@EmbeddingEngine"],
+    ["d3","ADR42","comment","Selected a local model to reduce inference costs."],
+    ["x1","ADR99","type","@Decision"],
+    ["x2","ADR99","affects","@AnalyticsEngine"],
+    ["x3","ADR99","comment","Reduce inference costs"],
+    ["p1","Deployment","ran","2026-02-01"],
+    ["p2","Policy","version","Deployment policy blue","2026-01-01","2026-03-01"],
+    ["p3","Policy","version","Deployment policy green","2026-03-01"],
+    ["h1","Handoff","latest","@Review","2026-03-01"],
+    ["h2","Review","open","Review migration"],
+    ["h3","Review","dependsOn","@Export"],
+    ["h4","Export","unresolved","Finish export"],
+    ["s1","Handoff","latest","@Draft","2026-01-01","2026-03-01"],
+    ["s2","Draft","closed","Draft migration"]
+  ],
+  "tasks": [
+    ["why","Why did we change the embedding engine?","2026-04-01","Selected a local model to reduce inference costs.",["d1","d2","d3","a1","a2"]],
+    ["intent","Embedding Engine","2026-04-01","Selected a local model to reduce inference costs.",["d1","d2","d3","a1","a2"],"reduce inference costs"],
+    ["policy","Which policy applied when the deployment ran?","2026-02-01","Deployment policy blue",["p1","p2"]],
+    ["handoff","What should the next agent do after handoff?","2026-04-01","Finish export",["h1","h2","h3","h4"]],
+    ["cost","Did the new model actually cut cost?","2026-04-01",null,[]]
+  ]
+}

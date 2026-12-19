@@ -171,7 +171,11 @@ A path or a subclass closure evaluates **entirely within one graph**: the same
   builds when unrelated dependencies do not enable it. Paths inside
   expressions (including nested EXISTS), subqueries and nested graph patterns
   share the enclosing counter rather than resetting it.
-  Each candidate gets a shared cap of 100,000 path evaluation steps. Node and
+  Each candidate gets a shared cap of 100,000 path evaluation steps.
+  While evaluating a path, each complete 4,096-instruction SQLite progress
+  interval also costs 256 steps. This bounds work hidden by filtering and
+  DISTINCT before an edge reaches the evaluator. Short statements still pay
+  the ordinary per-edge and traversal costs. Node and
   literal path evaluation checks the request deadline at each recursive step;
   exceeding either budget fails the whole query without partial results.
 

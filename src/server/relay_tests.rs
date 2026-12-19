@@ -148,3 +148,30 @@ fn relay_scope_refuses_request_fields_outside_its_allowlist() {
         );
     }
 }
+
+#[tokio::test]
+async fn empty_complete_index_before_signed_bootstrap_is_unknown() {
+    let mut store = quipu::Store::open_in_memory().unwrap();
+    signing(&mut store);
+    crate::base::apply_search(&mut store, &Default::default());
+    store.search_config_mut().parallel = false;
+    assert!(store.scoped_lexical_ready().unwrap());
+    let relay = super::open(&store, &relay_config(&"ab".repeat(32))).unwrap();
+    let mut handle = crate::StoreHandle::writer_only(store);
+    handle.relay = Some(relay);
+    let response = super::search(
+        axum::extract::State(std::sync::Arc::new(handle)),
+        Default::default(),
+        axum::Json(serde_json::json!({"mode":"keyword","graph":"urn:graph:board","query":"one"})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(response.status(), 503);
+    assert_eq!(response.headers()["x-quipu-replica-source-tx"], "unknown");
+    let bytes = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    let out: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(out["reason"], "index_unknown");
+    assert!(out.get("results").is_none());
+}

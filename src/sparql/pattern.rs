@@ -553,12 +553,9 @@ fn eval_path(
 ) -> Result<(Vec<Bindings>, Vec<String>)> {
     use super::property_path::{eval_path_pattern, path_pattern_vars};
 
-    let seed_rows = vec![seed.clone()];
-    let mut all_rows = Vec::new();
-    for existing in &seed_rows {
-        let rows = eval_path_pattern(store, subject, path, object, existing, ctx)?;
-        all_rows.extend(rows);
-    }
+    let all_rows = super::path_budget::with_scan_budget(ctx, || {
+        eval_path_pattern(store, subject, path, object, seed, ctx)
+    })?;
     let vars = path_pattern_vars(subject, object);
     Ok((all_rows, vars))
 }

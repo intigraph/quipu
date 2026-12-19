@@ -28,14 +28,21 @@ passes otherwise.
   check, so an error never lets a PR through.
 
 The check alone cannot stop a merge group whose run already passed before
-`hold` went on. The dequeue workflow below closes that gap.
+`hold` went on. The dequeue workflow below closes that gap, and also removes a
+PR that enters the queue while it already carries `hold`.
 
-## Dequeue and disarm when `hold` is added
+## Dequeue and disarm on labeling or queue entry
 
-`.github/workflows/hold-dequeue.yml` runs when a label is added to a PR, and
-its job runs only for `hold`. It re-reads the PR's live labels, and does
-nothing if `hold` is gone again. Otherwise it reads the PR's state through
-GraphQL and acts:
+`.github/workflows/hold-dequeue.yml` runs on two `pull_request` events:
+
+- `labeled`, and its job runs only when the added label is `hold`.
+- `enqueued`, when the PR enters the merge queue. A PR queued while it already
+  carries `hold` fires no `labeled` event, so this is what removes it within
+  seconds instead of waiting for `hold-gate` to fail its merge group.
+
+Either way it re-reads the PR's live labels, never the event payload, and does
+nothing if the PR does not carry `hold`. Otherwise it reads the PR's state
+through GraphQL and acts:
 
 | PR state                    | Action                                                   |
 | --------------------------- | -------------------------------------------------------- |
@@ -48,7 +55,11 @@ A refused mutation fails the job with an `::error::` that names the mutation
 and the token. The other mutation is still attempted, and the comment says
 which steps did not happen and that a maintainer must finish them by hand. A
 state that cannot be read or comes back incomplete fails the job before any
-mutation. A failed comment also fails the job.
+mutation. A failed comment also fails the job. The comment says whether the
+label was added or the PR was queued while it carried the label. If the PR
+has already left the queue when an `enqueued` run reads its state, the job
+still disarms auto-merge and comments if auto-merge is armed. It warns and
+leaves enforcement to `hold-gate` only when the PR is neither queued nor armed.
 
 Release a held PR by removing `hold`, then re-queueing it or re-arming
 auto-merge. The workflow does not undo itself.
@@ -72,7 +83,7 @@ Until a refused dequeue is fixed, remove the PR from the queue by hand in the
 PR's merge box, or with `gh pr merge <N> --disable-auto` while it is still only
 armed.
 
-The trigger is `pull_request` with `types: [labeled]`. Same-repository PRs
+The trigger is `pull_request` with `types: [labeled, enqueued]`. Same-repository PRs
 receive the declared write permissions. Fork PRs log a clear skip before any
 API call because their token is read-only; a maintainer must dequeue and
 disarm those PRs manually. This avoids the public-repository Actions policy
@@ -130,11 +141,28 @@ Roll back by deleting that ruleset:
 
 ## Verifying on a test PR
 
-1. Open a throwaway PR, arm auto-merge, and add `hold`. `hold-gate` turns red,
-   and the PR does not merge. `hold-dequeue` disarms auto-merge and comments.
-2. Remove `hold` and re-arm auto-merge. `hold-gate` turns green, and the PR
-   can merge.
-3. Close the test PR without merging.
+Use a disposable same-repository PR after the workflow lands. Leave auto-merge
+off and keep `hold` in place throughout the queue test.
+
+1. Add `hold` before requesting queue entry. Wait for the `labeled` run to
+   finish and confirm that `hold-gate` is red.
+2. Request queue entry with `gh pr merge <N> --auto`. Confirm the PR timeline
+   shows actual queue entry. If GitHub only arms auto-merge or refuses entry,
+   disable any armed auto-merge and close the PR. Record the outcome as
+   inconclusive. Do not bypass required checks.
+3. Record the **Hold dequeue** run ID for the `enqueued` action and the PR
+   timeline's `RemovedFromMergeQueueEvent` by `github-actions`. Compare the
+   entry and removal timestamps. Verify the workflow comment explains the
+   removal and that auto-merge is off.
+4. Close the PR without removing `hold`. If the workflow failed, manually
+   dequeue and disarm the PR first.
+
+To test disarming on label addition separately, use another disposable PR
+with a required check still pending. Arm auto-merge and add `hold` while
+that check is pending. Verify that the job disarms auto-merge and comments,
+then close the PR with `hold` still in place.
+
+Rollback: revert `hold-dequeue.yml`. `hold-gate` stays the backstop.
 
 ## Other repositories
 
