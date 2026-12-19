@@ -257,6 +257,34 @@ impl Store {
         Ok(())
     }
 
+    /// Whether the graph-aware assertion index is backfilled and maintained.
+    /// The older ROOT-only schema also had a completion bit. Check the
+    /// scope version and maintenance triggers without scanning any facts.
+    ///
+    /// # Errors
+    /// Returns an error if SQLite cannot establish the index state.
+    pub fn scoped_lexical_ready(&self) -> Result<bool> {
+        if !self.search_config().keyword
+            || !self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lexical_progress')
+                WHERE name='scope_version')",
+                [],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Ok(false);
+        }
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM lexical_progress
+                WHERE id=1 AND complete=1 AND scope_version=2)
+             AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='lexical_fts')
+             AND (SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='facts'
+                  AND name IN ('lexical_insert','lexical_update','lexical_delete'))=3",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn lexical_progress(&self) -> Result<Option<LexicalProgress>> {
         let exists: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='lexical_progress')",
