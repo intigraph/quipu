@@ -400,8 +400,9 @@ pub fn cmd_impact(args: &[String], db_path: &str) {
 /// a [`TransactObserver`] so derived facts stay fresh automatically on
 /// subsequent `transact()` calls within this session.
 pub fn cmd_reason(args: &[String], db_path: &str) {
-    // `--reactive` is gated behind the non-default `reactive-reasoner` feature. On
-    // a default build the flag was parsed by nothing and produced NO message — the
+    // `--reactive` is gated behind the `reactive-reasoner` feature. The default
+    // build includes it through `full`, but a build without it (for example
+    // `--no-default-features`) once parsed the flag by nothing and produced NO message — the
     // command ran the normal reasoner and reported success, so an operator ran
     // `quipu reason --reactive`, saw a clean report, and believed derived facts were
     // now self-maintaining when nothing had registered an observer. Refuse loudly
