@@ -219,6 +219,16 @@ cannot carry it: it serializes only `Namespace` entries, as
 as a `Namespace` and errors on a mismatch. Writing the declaration on that
 predicate would therefore break every registry read.
 
+The local CLI also has two conditional, owner-local namespace operations,
+`quipu namespaces remove <request.json>` and
+`quipu namespaces apply-if <request.json>`
+(`src/entity_namespace_removal.rs`). `remove` retracts an unused
+declaration after it has been removed from configuration. `apply-if`
+restores or applies one exact reviewed declaration that configuration already
+contains. Both are conditional: each refuses unless the registry hash
+still equals the request's expected hash. Neither has an HTTP or MCP route, and neither can carry an
+install declaration: both act on `Namespace` entries only.
+
 The declaration holds no visibility or audience: those belong to the scope
 entries. The declaration is a **distinct record kind** (proposed subjects
 `<urn:quipu:instance-identity:v<n>>`), **not** a `[[quipu.namespaces]]` entry with

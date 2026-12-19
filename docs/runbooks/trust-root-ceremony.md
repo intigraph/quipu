@@ -64,6 +64,16 @@ period: until endorsed, its verdicts report `trusted: false` with
 `untrusted_reason: registration-not-chained-to-trust-root`, and the server
 logs a warning naming the registration.
 
+> **CLI availability.** The `quipu trust-root endorse-challenge` and
+> `endorse` subcommands in steps 2 and 4 are **not admitted by the current
+> CLI**: argument admission accepts only `trust-root challenge`, `bootstrap`
+> and `status`, and refuses the two endorse forms before they run. The
+> steps are kept as the reviewed procedure. The library helpers
+> (`governance::trust_root::endorse_challenge` / `endorse`) still exist, and a
+> client may build the same signed `aegis:RegistryAmendment` itself with
+> `trust_root::digest_after`. Re-admitting the CLI subcommands is a separate,
+> reviewed change.
+
 1. List what needs endorsing:
 
        quipu trust-root status --db <store>

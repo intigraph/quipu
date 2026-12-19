@@ -5,7 +5,13 @@
 > **v1 verdict signing and verifier
 > registration are implemented (§2).** Native session/share attestation also
 > ships with a protected binding registry and durable nonce replay protection
-> (§2.1). **The signing-plane governance proposals in §5–§7 remain future work.**
+> (§2.1). In §5, the sealed decisions, S3 (registry amendments through the
+> gate), S3b (verdict verification chains to the trust root) and S3c
+> (transition keys require root endorsement) are **implemented**; their
+> subsections say so. **S2 (the scheme as a versioned fact), S4, the
+> task-signing proposal in §6 (task-scoped, narrowing keys) and N-of-M
+> quorum remain proposals**: verifying a signature today does not imply any
+> of them. §7 is paper framing.
 > The implementation and regression tests below identify these separate scopes.
 > This design originated in a session with Stiwi; the task-signing concept
 > (§6) is human-originated (Stiwi, 2026-08-09).
@@ -303,7 +309,9 @@ instead of a synchronized multi-repo deploy.
 >   supply it). The decision seal and the escalation router verify ONLY
 >   against human-tier keys. Agent registrations (shuttle's identity
 >   graph, certifiers, the MCP verdict-verify tool) are unchanged: still
->   writable, and never able to verify a human decision.
+>   writable, and never able to verify a human decision. *(Superseded in
+>   part by S3b below: an agent registration must now be root-endorsed
+>   before its verdicts verify as trusted.)*
 > - **The gate compares state.** Every `transact` snapshots the human-tier
 >   registry (registration -> RDFC digest of its ROOT content, excluding
 >   `aegis:signCount`) before staging and recomputes it after. Any
@@ -371,8 +379,12 @@ instead of a synchronized multi-repo deploy.
 >   that release, so there is none. Instead every verification that WOULD
 >   have trusted before logs a warning naming the registration, and
 >   `quipu trust-root status` lists every unendorsed registration. Migration
->   is `quipu trust-root endorse-challenge` / `endorse`
+>   is a root-signed `aegis:RegistryAmendment`
 >   ([runbook](../runbooks/trust-root-ceremony.md#endorsing-agent-registrations-aegis-c97o)).
+>   The `quipu trust-root endorse-challenge` / `endorse` subcommands that
+>   wrap it are **not admitted by the current CLI** (only `challenge`,
+>   `bootstrap` and `status` are); the library helpers remain, and a client
+>   can build the amendment with `trust_root::digest_after`.
 > - **Historical verdicts.** Verification stays as-of the recorded signature
 >   (S1), and the tier marker is read as of that instant too. So endorsement
 >   is NOT retroactive: a verdict recorded while its registration had no
