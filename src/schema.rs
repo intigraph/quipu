@@ -256,6 +256,27 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     created_at    TEXT    NOT NULL
 );
 
+-- Push delivery outbox (`src/store/push_outbox.rs`). One row per cut batch:
+-- the range is fixed when the batch is first prepared under the writer, so a
+-- retry resends the identical body under the same delivery_id. A delivered
+-- batch advances the cursor and deletes its row; a batch that exhausts its
+-- attempts stays as state 'undelivered', the durable record of what the
+-- receiver never acknowledged.
+CREATE TABLE IF NOT EXISTS push_deliveries (
+    delivery_id     TEXT    PRIMARY KEY,
+    consumer_id     TEXT    NOT NULL,
+    sub_id          INTEGER NOT NULL,
+    from_offset     INTEGER NOT NULL,
+    to_offset       INTEGER NOT NULL,
+    state           TEXT    NOT NULL DEFAULT 'pending',  -- pending | undelivered
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    updated_at      TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_deliveries_pending
+    ON push_deliveries(consumer_id, state);
+
 -- Time-expiry marks (`src/store/lapse.rs`): one row per `quipu:expiresAt`
 -- fact whose instant passed and fired `entity.lapsed`, written in the same
 -- savepoint as that event. Keyed by the asserting fact (its tx, entity and

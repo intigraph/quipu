@@ -153,6 +153,7 @@ pub mod ops;
 pub mod overlays;
 mod projections;
 pub mod push;
+pub mod push_outbox;
 pub mod queries;
 pub mod read_model;
 mod reads;

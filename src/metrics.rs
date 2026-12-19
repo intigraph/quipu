@@ -32,6 +32,7 @@ pub mod inflight;
 pub mod operations;
 mod outcomes;
 mod pilot_writer_grant;
+mod push_delivery;
 mod search;
 pub mod search_phases;
 pub mod search_shards;
@@ -145,6 +146,7 @@ pub struct Metrics {
     writes: writes::WriteMetrics,
     refusals: refusals::RefusalMetrics,
     vector_retention: vector_retention::VectorRetentionMetrics,
+    push_delivery: push_delivery::PushDeliveryMetrics,
     pilot_writer_grant: pilot_writer_grant::PilotWriterGrantMetrics,
     write_provenance: write_provenance::WriteProvenanceMetrics,
     /// (endpoint template, status) -> request count.
@@ -418,6 +420,7 @@ impl Metrics {
         self.writes.render(&mut out);
         self.refusals.render(&mut out);
         self.vector_retention.render(&mut out);
+        self.push_delivery.render(&mut out);
         self.pilot_writer_grant.render(&mut out);
         self.write_provenance.render(&mut out);
         self.agent_queries.render(&mut out);
