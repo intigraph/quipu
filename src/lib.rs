@@ -179,6 +179,7 @@ pub mod graph_catalog;
 pub mod ha_read;
 /// Experimental pure ownership-handoff model; no Store or runtime integration.
 pub mod ownership_handoff_model;
+pub mod push_signing;
 mod rdf_graph_store;
 mod rdf_scope;
 pub mod read_authorization;
