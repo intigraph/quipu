@@ -1837,9 +1837,10 @@ the resolved `default` and its `default_source`. An explicit configuration
 overrides the stored choice. Set `default_graph_scope = "root"`, or pass
 `graph: "urn:quipu:graph:root"` for one ROOT search. Selectors
 are mutually exclusive and unknown IRIs are refused. Explicit results carry
-`graph` and selected entity memberships in `graphs`. For keyword mode,
-`graph` identifies the matching assertion; for semantic mode it is the first
-selected membership. The graph
+`graph` and selected entity memberships in `graphs`. Keyword results always
+carry `graph`, the graph of the matching assertion, with `graphs` holding only
+that graph, even without an explicit selector. For semantic mode `graph` is the
+first selected membership. The graph
 metadata plane is excluded from all-graphs scope. Named-graph semantic text
 uses one vector per entity; entities with ROOT text keep it, otherwise text
 combines their named-graph facts. Scopes containing named graphs refuse ROOT
