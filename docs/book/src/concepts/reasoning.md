@@ -16,8 +16,8 @@ ASK FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred>
       <http://example.org/korimako> }
 ```
 
-(Use absolute IRIs, or declare a `PREFIX` for prefixed names. A relative IRI
-such as `<traefik>` is not resolved against your store's namespace.)
+(Use absolute IRIs, or declare a `PREFIX` for prefixed names. The IRIs here
+are illustrative.)
 
 Within the companion, derived facts behave like any other fact — SPARQL,
 SHACL, time travel all work — their `source` tag traces to the rule that
