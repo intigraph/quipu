@@ -2442,6 +2442,14 @@ template's `LIMIT` defines its selection; `false` does not promise complete
 dataset coverage. Unlike `/query`, `/ask` does not apply `max_sparql_rows` to
 the response. Consumers must still enforce their own byte and row budgets.
 
+Send only `name` and `params`. `graph` is not a supported selector on `/ask`.
+The body reaches the named-query runner unchanged, and the runner checks only
+whether a `graph` key is present; it never uses its value. A stored query with
+a `dataset` normally runs over that dataset's member graphs, but any `graph` key,
+even `null`, skips that expansion and runs the query in the ordinary default
+context instead. Supplying `graph` therefore does not select or isolate a graph
+and can change the answer of a dataset-scoped query.
+
 ```bash
 curl -s localhost:3030/ask -X POST -H "Content-Type: application/json" \
   -d '{"name":"service_deps","params":{"entity":"http://example.org/traefik"}}'
