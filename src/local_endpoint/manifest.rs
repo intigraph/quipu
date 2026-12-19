@@ -63,6 +63,9 @@ pub struct LocalSet {
     /// The upstream store a relay follows (relay only).
     #[serde(default)]
     pub upstream_store_id: Option<String>,
+    /// Expected upstream history, independent of the relay file's own epoch.
+    #[serde(default)]
+    pub upstream_log_epoch: Option<String>,
     /// Closed operation-class table (relay and bound mini only).
     #[serde(default)]
     pub actions: Option<BTreeMap<String, Disposition>>,
@@ -251,7 +254,10 @@ impl LocalSet {
                 if self.actions.is_some() {
                     return Err(refused("a standalone set takes no action table"));
                 }
-                if !self.references.is_empty() || self.upstream_store_id.is_some() {
+                if !self.references.is_empty()
+                    || self.upstream_store_id.is_some()
+                    || self.upstream_log_epoch.is_some()
+                {
                     return Err(refused(
                         "a standalone set has no home binding or references",
                     ));
@@ -264,9 +270,16 @@ impl LocalSet {
                 if self.upstream_store_id.as_deref().is_none_or(str::is_empty) {
                     return Err(refused("a relay set requires its upstream store identity"));
                 }
+                if self
+                    .upstream_log_epoch
+                    .as_deref()
+                    .is_none_or(|s| s.trim().is_empty())
+                {
+                    return Err(refused("a relay set requires its upstream log epoch"));
+                }
             }
             SetKind::BoundMini => {
-                if self.upstream_store_id.is_some() {
+                if self.upstream_store_id.is_some() || self.upstream_log_epoch.is_some() {
                     return Err(refused("only a relay names an upstream store"));
                 }
                 let mut seen = BTreeSet::new();

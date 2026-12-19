@@ -131,20 +131,8 @@ pub(crate) fn open_strict(path: &Path, after_admission: impl FnOnce()) -> Result
     Ok(Store::with_connection(conn))
 }
 
-#[allow(unsafe_code)]
 pub(super) fn mounted_file_unchanged(conn: &rusqlite::Connection) -> Result<()> {
-    let mut moved: std::os::raw::c_int = -1;
-    // SAFETY: the live connection is exclusively borrowed here; SQLite writes
-    // one c_int to the initialized stack slot. Unsupported VFSes fail closed.
-    let rc = unsafe {
-        rusqlite::ffi::sqlite3_file_control(
-            conn.handle(),
-            c"main".as_ptr(),
-            rusqlite::ffi::SQLITE_FCNTL_HAS_MOVED,
-            (&raw mut moved).cast(),
-        )
-    };
-    if rc != rusqlite::ffi::SQLITE_OK || moved != 0 {
+    if !Store::main_file_unchanged(conn) {
         return Err(invalid(crate::mini_quipu_refusal::InputCause::FileMoved));
     }
     Ok(())

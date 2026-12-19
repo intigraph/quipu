@@ -100,11 +100,7 @@ impl LocalEndpoint {
         let relay = self.relay().filter(|r| touches(r, &selected));
         let result = reader.query_composed_snapshot(|_, _| {
             let evidence = match relay {
-                Some(r) => Some(Evidence::read(
-                    &reader,
-                    &r.alias(),
-                    r.upstream_store_id.as_deref().unwrap_or_default(),
-                )?),
+                Some(r) => Some(Evidence::read(&reader, &r.alias(), r)?),
                 None => None,
             };
             if let Some(e) = &evidence {
@@ -226,7 +222,11 @@ impl LocalEndpoint {
             // The writer's own connection: an acknowledged draft is visible.
             let store = writer.lock();
             match store.query_snapshot(|_| {
-                super::open::verify_owner(&store, set, "main").map(|()| keyword(&store, input))
+                super::open::verify_writer_path(&store, set)?;
+                super::open::verify_owner(&store, set, "main")?;
+                let response = keyword(&store, input);
+                super::open::verify_writer_path(&store, set)?;
+                Ok(response)
             }) {
                 Ok(Ok(response)) => response,
                 Ok(Err(e)) | Err(e) => unavailable("graph_unavailable", &e),
@@ -278,10 +278,9 @@ impl LocalEndpoint {
             Err(e) => return unavailable("graph_unavailable", &e),
         };
         super::open::keyword_only(&mut store);
-        let upstream = set.upstream_store_id.as_deref().unwrap_or_default();
         let result = store.query_snapshot(|_| {
             super::open::verify_owner(&store, set, "main")?;
-            let evidence = Evidence::read(&store, "main", upstream)?;
+            let evidence = Evidence::read(&store, "main", set)?;
             self.observe_lag(&evidence);
             let response = if let Some(refusal) = evidence.check_minimum(minimum) {
                 refusal

@@ -22,7 +22,7 @@ pub(crate) struct Evidence {
 impl Evidence {
     /// Read the relay's signed coverage cursor from `schema` on `store`'s
     /// current read transaction. A cursor for another upstream is unproved.
-    pub(crate) fn read(store: &Store, schema: &str, upstream: &str) -> Result<Self> {
+    pub(crate) fn read(store: &Store, schema: &str, relay: &LocalSet) -> Result<Self> {
         attach::validate_alias(schema).or_else(
             |e| {
                 if schema == "main" { Ok(()) } else { Err(e) }
@@ -43,9 +43,9 @@ impl Evidence {
             .conn
             .query_row(
                 &format!(
-                    "SELECT watermark FROM {schema}.replica_coverage WHERE id=1 AND store_id=?1"
+                    "SELECT watermark FROM {schema}.replica_coverage WHERE id=1 AND store_id=?1 AND log_epoch=?2"
                 ),
-                [upstream],
+                [relay.upstream_store_id.as_deref(), relay.upstream_log_epoch.as_deref()],
                 |r| r.get(0),
             )
             .optional()?;

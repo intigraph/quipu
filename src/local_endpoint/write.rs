@@ -128,6 +128,7 @@ impl LocalEndpoint {
         // Pin the SQLite snapshot before invoking either tool. Its nested
         // savepoints cannot commit independently of this owner check.
         match store.ownership_transaction(|store| {
+            super::open::verify_writer_path(store, set)?;
             super::open::verify_owner(store, set, "main")?;
             if !super::open::standalone_pinned(set, store) {
                 return Ok(LocalResponse::refuse(
@@ -139,7 +140,9 @@ impl LocalEndpoint {
             if self.grant(principal, graph) != Some(GrantMode::Write) {
                 return Ok(not_authorized());
             }
-            write(store).map(LocalResponse::ok)
+            let body = write(store)?;
+            super::open::verify_writer_path(store, set)?;
+            Ok(LocalResponse::ok(body))
         }) {
             Ok(response) => response,
             Err(e @ (crate::Error::InvalidValue(_) | crate::Error::ValidationFailed { .. })) => {

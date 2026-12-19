@@ -258,7 +258,9 @@ listener; no supervisor starts it yet.
   undeclared class or unreadable payload returns `action_not_allowed`. The
   writer checks the store identity and log epoch against the manifest inside
   the transaction for both `knot` and `episode`. It also rechecks the
-  standalone no-export pin. A mismatch prevents the write.
+  standalone no-export pin. Cached writers verify that the configured path
+  still names the open file before execution and again before commit or
+  keyword result release. A moved or unverifiable file fails closed.
 - **Reads.** Each principal gets a private composition file that attaches,
   read-only, only the sets it holds grants on. A probe for another tenant's
   graph therefore gets the same answer as a probe for a graph that does not
@@ -268,9 +270,11 @@ listener; no supervisor starts it yet.
   in the composition so joins meet across files. If a newly shared IRI lacks
   a canonical term on the reader snapshot, the request returns 503
   `graph_unavailable`. The next request refreshes the vocabulary.
-  When the relay takes part,
-  its coverage cursor is read on the evaluated snapshot and returned in the
-  replica headers. Staleness stays `unknown` because this process holds no
+  Each relay set requires both `upstream_store_id` and `upstream_log_epoch`
+  in the manifest, independent of its local `store_id` and `log_epoch`.
+  Queries and keyword searches report a cursor in the replica headers only
+  when both upstream pins match coverage on the evaluated snapshot. A new
+  upstream epoch requires a new manifest generation. Staleness stays `unknown` because this process holds no
   freshness proof. `X-Quipu-Min-Source-Tx` gets 400 when malformed or
   repeated, and 409 `min_source_tx_not_covered` when not covered, including
   every mini-only read.

@@ -376,3 +376,86 @@ fn cached_mini_refuses_search_and_both_writes_after_epoch_change() {
     }
     assert_eq!(head(&path), before);
 }
+
+#[cfg(unix)]
+#[test]
+fn cached_mini_refuses_swapped_directory_with_live_wal() {
+    let mut f = fixture();
+    let live = f.root.join("live");
+    let retired = f.root.join("retired");
+    std::fs::create_dir(&live).unwrap();
+    let path = live.join("a.db");
+    std::fs::rename(f.root.join("a.db"), &path).unwrap();
+    f.manifest["sets"][1]["path"] = json!(path);
+    let e = endpoint(&f.manifest);
+    annotate(&e);
+    let principal = Some("lead-a");
+    let search = json!({"query":"annotation","graph":A_DRAFT,"mode":"keyword"});
+    assert!(
+        e.search(principal, &search, &[])
+            .body
+            .to_string()
+            .contains("annotation")
+    );
+    assert!(live.join("a.db-wal").exists());
+    let before = head(&path);
+    std::fs::rename(&live, &retired).unwrap();
+    std::fs::create_dir(&live).unwrap();
+    create(&live, "a.db", 2, &[A_WORK, A_DRAFT], false);
+    let old = retired.join("a.db");
+    assert_ne!(identity(&old).0, identity(&path).0);
+    let replacement = head(&path);
+    let result = e.search(principal, &search, &[]);
+    assert_eq!(result.reason(), Some("graph_unavailable"));
+    assert!(!result.body.to_string().contains("annotation"));
+    for response in [
+        e.knot(principal, &knot(A_DRAFT, "ex:later a ex:Note .")),
+        e.episode(principal, &episode(A_DRAFT, "later", &["urn:example:Note"])),
+    ] {
+        assert_eq!(
+            response.reason(),
+            Some("policy_denied"),
+            "{:?}",
+            response.body
+        );
+    }
+    assert_eq!(head(&old), before);
+    assert_eq!(head(&path), replacement);
+}
+
+#[test]
+fn minimum_requires_the_pinned_upstream_history() {
+    let mut f = fixture();
+    let e = endpoint(&f.manifest);
+    annotate(&e);
+    let search = json!({"query":"relay sentinel","graph":RELAY_GRAPH,"mode":"keyword"});
+    let read = || {
+        [
+            e.query(Some("lead-a"), &join(), &["41"]),
+            e.search(Some("lead-a"), &search, &["41"]),
+        ]
+    };
+    for r in read() {
+        assert_eq!(r.status, 200, "{:?}", r.body);
+        assert_eq!(r.header("x-quipu-replica-source-tx"), Some("41"));
+    }
+    let conn = rusqlite::Connection::open(f.root.join("relay.db")).unwrap();
+    for sql in [
+        "UPDATE replica_coverage SET log_epoch='e2'",
+        "DELETE FROM replica_coverage",
+    ] {
+        assert_eq!(conn.execute(sql, []).unwrap(), 1);
+        for r in read() {
+            assert_eq!(
+                (r.status, r.reason()),
+                (409, Some("min_source_tx_not_covered"))
+            );
+            assert_eq!(r.body["source_tx"], "unknown");
+        }
+    }
+    f.manifest["sets"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("upstream_log_epoch");
+    assert!(refusal(&f.manifest).contains("upstream log epoch"));
+}

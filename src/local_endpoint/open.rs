@@ -148,6 +148,21 @@ pub(crate) fn no_export(store: &Store, graph: &str) -> Result<bool> {
         .is_some_and(|p| p.contains(NO_EXPORT)))
 }
 
+/// SQLite resolves symlinks when opening a file. Check the configured path
+/// as well as the VFS descriptor so a retargeted parent cannot hide a swap.
+pub(super) fn verify_writer_path(store: &Store, set: &LocalSet) -> Result<()> {
+    let live = set
+        .path
+        .canonicalize()
+        .map_err(|_| refused("owner path unavailable"))?;
+    if store.conn.path().map(std::path::Path::new) != Some(live.as_path())
+        || !Store::main_file_unchanged(&store.conn)
+    {
+        return Err(refused("owner file moved or cannot be verified"));
+    }
+    Ok(())
+}
+
 /// Check the actual SQLite handle, including an attached owner, on the caller's snapshot.
 pub(super) fn verify_owner(store: &Store, set: &LocalSet, schema: &str) -> Result<()> {
     if schema != "main" {

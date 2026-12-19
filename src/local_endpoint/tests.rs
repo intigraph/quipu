@@ -91,6 +91,7 @@ fn fixture() -> Fixture {
     std::fs::create_dir(&state).unwrap();
     let mut relay_set = set("relay", "relay", &relay, &[RELAY_GRAPH]);
     relay_set["upstream_store_id"] = json!(UPSTREAM);
+    relay_set["upstream_log_epoch"] = json!("e1");
     let mut a_set = set("lead_a", "bound_mini", &a, &[A_WORK, A_DRAFT]);
     a_set["references"] = json!([RELAY_GRAPH]);
     a_set["actions"] = actions();
