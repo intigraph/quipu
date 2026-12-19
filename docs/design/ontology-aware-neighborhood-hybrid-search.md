@@ -2,6 +2,11 @@
 
 **Design proposal for Quipu · 15 December 2026 · No benchmark results yet**
 
+> **Status: Proposal; execution is not built.** Every benchmark, budget,
+> sweep and weighting on this page is unverified: none has been run. The
+> fusion formula reuses the existing search ranker; tuning its weights is
+> ranking work tracked separately, not settled here.
+
 An agent asking *why we changed the embedding engine* needs the decision and the sentence that explains it. The
 engine name may appear only on a linked resource. Use a keyword query to find that resource, follow relationships
 defined by the ontology, then fuse keyword and vector rankings **inside the reached set**.
@@ -205,7 +210,8 @@ RRF(d) = alpha / (rrf_k + semantic_rank(d))
        + (1 - alpha) / (rrf_k + keyword_rank(d))
 ```
 
-A missing rank contributes zero. Break equal fused scores by full IRI. With one eligible match in both lists, ADR42
+The worked scores below are arithmetic on the proposed formula, not
+measured results. A missing rank contributes zero. Break equal fused scores by full IRI. With one eligible match in both lists, ADR42
 scores `1/61 = 0.01639344`. For a two-candidate test with `alpha=0.6` and `rrf_k=60`, ranks (semantic 1, keyword 2)
 score 0.01628768, beating (2, 1) at 0.01623480. The weighted comparator blends min–max normalized branch scores with
 the same alpha after orienting both higher first. A nonempty constant list gets ones. A missing branch contributes

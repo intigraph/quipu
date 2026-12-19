@@ -41,7 +41,13 @@ Semantic reasoning in quipu is a consolidation problem, not a greenfield one.
    coverage (`ZeroOrMore`, `OneOrMore`, `ZeroOrOne`, `Reverse`, `Sequence`,
    `Alternative`, `NegatedPropertySet`). This is the sanctioned route to
    *explicit* inference.
-4. **A deliberate ruling against implicit entailment.** Query evaluation
+4. **A deliberate ruling against implicit entailment.** *Historical; the
+   ruling was later narrowed.* On current main a constant `rdf:type` pattern
+   evaluated against the ROOT default expands over ROOT's `rdfs:subClassOf`
+   hierarchy (`src/sparql/triple.rs`), and `entailment: "rdfs"` keeps that
+   expansion while adding `#inferred` companions. Scopes that redefine the
+   default away from ROOT stay literal. The original text follows.
+   Query evaluation
    matches asserted triples only; implicit RDFS subclass widening was removed
    ([named-graphs.md](./named-graphs.md) §6.2–6.3: a path never crosses a
    graph boundary; an overlay must not forge reachability in its parent).
@@ -154,6 +160,13 @@ derivation trace *"cheap to build once the reasoner exists"* — but no CLI,
 MCP, or REST surface walks it.
 
 ## Consumer-side needs (the use-case inventory)
+
+> **Historical record.** U1–U9 cite consumer code and incidents as read on
+> 2026-08-27 and were not rechecked in the sibling repositories. U1 and U2
+> predate the ROOT subclass expansion noted in baseline item 4, and U5's
+> "unbuilt" premise is stale (see the status block). U9's use of graph
+> distance as a ranking signal is ranking work, tracked separately from this
+> inventory; this page proposes no weighting.
 
 Ranked by strength of evidence. Every entry is something a consumer already
 does the hard way, or a question a competency suite marks unanswerable.

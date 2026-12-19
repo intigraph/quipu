@@ -1,9 +1,22 @@
 # Automatic graph selection for default search scope
 
-Status: proposed (design only; no code until a ruling). Revision 2 adds a
-measured cost bound for the probe, replaces the ranked probe with a
-count-gated, unranked one, adds a size-relative routing rule, and lists the
-questions a ruling has to settle (section 7).
+> **Status: Proposal, not implemented. No automatic selector ships.**
+> Rechecked on current main: nothing in `src/` probes graphs or routes a
+> query to them automatically, and no configuration key turns such a
+> selector on. Search scope today is explicit. A request names its graphs
+> with `graph` or `graphs`. When it names none, the configured
+> `[quipu.search] default_graphs` or `default_graph_scope` (`root` or
+> `all`) applies, then the store's persisted policy. `exclude_graphs`
+> applies to every selection, and `search_scope` in the response reports
+> the graphs searched. Use explicit scope; options A–C, the recommendation
+> and the implementation slices below are design text awaiting a ruling.
+> The cost figures in section 4 come from one synthetic local run and have
+> not been reproduced on a production store.
+
+Revision 2 of this proposal adds a measured cost bound for the probe,
+replaces the ranked probe with a count-gated, unranked one, adds a
+size-relative routing rule, and lists the questions a ruling has to settle
+(section 7).
 
 ## 0. What exists
 

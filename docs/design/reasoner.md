@@ -81,6 +81,10 @@ and **(4)** as a single coherent module: `src/reasoner/`.
 
 ## Scale Context
 
+> **Unverified.** The counts and the "single-digit milliseconds" timing
+> below are estimates from 2026-04, not benchmarks. No measurement on
+> current main backs them.
+
 The aegis homelab — quipu's primary target workload — has roughly:
 
 - **~200 base entities** (containers, services, hosts, networks, crew, rigs, tools)
@@ -190,6 +194,10 @@ battle-tested inside `rustc`'s borrow checker.
 
 #### Why datafrog over alternatives
 
+> **Historical.** datafrog was chosen and is the engine on current main
+> (`Cargo.toml`, `src/reasoner/`). The other rows were not pursued; the
+> table is kept as the decision record, not as live options.
+
 | Option | Verdict | Reason |
 |--------|---------|--------|
 | **datafrog** | ✅ Use | ~1500 LOC, semi-naive, stratified, no runtime, used in production by rustc. Integrates as a function call. |
@@ -252,7 +260,10 @@ ruleset: `HashMap<PredicateId, Vec<RuleId>>`. On each delta:
 
 **Retraction is the subtle part.** When a base fact is retracted, we
 need to retract every derived fact whose support depended on it.
-Options:
+Options (**Historical**: re-derive-and-diff was built; per-fact truth
+maintenance was not pursued. Mutual-support retraction was fixed instead by
+having `World::load` read base facts rather than prior derivations, see
+[reasoning-engine-fixes.md](./reasoning-engine-fixes.md)):
 
 - **Re-derive and diff** — rerun the affected rules from scratch,
   compare new derivation set against current, retract the difference.
@@ -266,7 +277,8 @@ Options:
 for when you have millions of derived facts and it actually matters.
 At quipu's target scale, simpler is correcter.
 
-The CDC hook itself is cheap. Two options:
+The CDC hook itself is cheap. Two options (**Historical**: the
+`TransactObserver` wrap was built; `update_hook` was not pursued):
 
 - **SQLite `update_hook`** via rusqlite — fires per row-level write.
   Works but is chatty and sits below the transact boundary.
@@ -304,7 +316,8 @@ impl Store {
 }
 ```
 
-Implementation options:
+Implementation options (**Historical**: savepoint + rollback was built in
+`src/store/ops_speculate.rs`; options 1 and 2 were not pursued):
 
 1. **Copy-on-write SQLite** — open the backing file with `PRAGMA query_only`
    plus an attached in-memory overlay database that holds the hypothetical
@@ -498,6 +511,11 @@ Goal: **"what if I remove this" works.**
 - Ships in: 2 PRs (core + interfaces)
 
 ### Phase 5 — Optional, deferred
+
+> **Historical.** Explain shipped (`POST /explain`, CLI and MCP). Truth
+> maintenance, whelk-rs and differential dataflow were not pursued: OWL 2 RL
+> is served by the hand-rolled materializer in `src/owl.rs`, and nothing on
+> current main depends on the other two. The list is kept as the record.
 
 Not on the near path. Listed so they aren't forgotten:
 

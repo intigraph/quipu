@@ -150,7 +150,9 @@ Standard power iteration on the row-normalized adjacency of the projected
 4. Stop on `‖r' - r‖₁ < tolerance` or `max_iters`.
 
 Edge weights (predicate IDs today) are uniform in v1; **per-predicate weighting**
-is a tuning hook (see Open Questions).
+is a tuning hook (see Open Questions). No weighting scheme has been chosen or
+measured; any proposal for one is unverified and belongs to the separately
+tracked ranking work, not this page.
 
 Input handling as built (`src/graph/rank.rs`): `seeds` accepts IRIs or raw
 integer term IDs. An IRI that does not resolve to a known term is skipped
@@ -206,6 +208,11 @@ This is something HippoRAG's ephemeral, LLM-built graph cannot offer.
 
 ## Performance
 
+> **Unverified proposal.** These are design intentions, not measurements.
+> As built, the context re-rank (`src/context/rerank.rs`) projects the whole
+> graph through `project_cached`, not an induced k-hop subgraph, and
+> `max_iters` defaults to 100, not ~20. No benchmark backs either figure.
+
 - Global PageRank: run on demand or amortized; persist scores to avoid recompute.
 - Personalized PageRank for interactive queries: compute over the **induced
   k-hop subgraph** around seeds, cap `max_iters` (~20) with early stop. Avoid
@@ -229,6 +236,10 @@ This is something HippoRAG's ephemeral, LLM-built graph cannot offer.
 5. **Temporal / counterfactual** — `as_of` and `speculate()` variants.
 
 ## Open questions
+
+Questions 1 and 4 are ranking-tuning questions and are tracked with the
+separate ranking work. Question 3 is settled as built: dangling mass goes to
+the restart vector.
 
 1. **Per-predicate edge weights** — uniform v1, or weight by predicate from the
    start? (Affects walk semantics materially.)

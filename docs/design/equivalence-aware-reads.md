@@ -1,6 +1,13 @@
 # Equivalence-aware namespace reads
 
-Status: proposed contract; no implementation or default change in this document.
+> **Status: Proposal, not implemented.** No equivalence-aware read mode
+> ships, and nothing in this document changes a default. For equivalence
+> today, use the supported path: OWL materialization (`owl:sameAs` identity
+> closure and rewrites, `owl:equivalentClass`, `owl:equivalentProperty`)
+> into `#inferred` companion graphs, read with `entailment: "rdfs"`, and
+> query-time `rdf:type` expansion over ROOT's `rdfs:subClassOf` hierarchy.
+> Explicit `UNION` reads remain the route across namespaces.
+
 Rechecked on current main: no `alias_read` request field exists in `src/`,
 `wasm/` or the tests. Two existing mechanisms touch equivalence but are not
 this read mode: OWL materialization of `owl:equivalentClass` and
