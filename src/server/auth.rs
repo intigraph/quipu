@@ -209,17 +209,10 @@ fn replication_policy(
 pub(crate) fn load_registry(
     path: &str,
 ) -> Result<quipu::crew_credentials::CredentialRegistry, &'static str> {
-    quipu::crew_credentials::CredentialRegistry::parse(&registry_bytes(path)?, "quipu")
-}
-
-fn registry_bytes(path: &str) -> Result<Vec<u8>, &'static str> {
-    use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|_| "cannot open registry file")?;
-    let mut bytes = Vec::new();
-    file.take(1024 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "cannot read registry file")?;
-    Ok(bytes)
+    quipu::crew_credentials::CredentialRegistry::parse(
+        &scoped_writer_auth::registry_bytes(path)?,
+        "quipu",
+    )
 }
 
 pub(super) async fn run_authorized(
