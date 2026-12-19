@@ -1134,7 +1134,7 @@ qp changes
 
 - `--capture <VALUE>`: Change-feed row capture mode.
 
-- `--limit <VALUE>`: Maximum number of results.
+- `--limit <VALUE>`: Maximum transactions per page, clamped to 1..=10000 (default 100).
 
 - `--graph <VALUE>`: Explicit graph IRI for this operation.
 
@@ -1512,9 +1512,9 @@ qp path draft <trajectory-IRI>
 
 - `--by <VALUE>`: Identity recording a resolution.
 
-- `--dead-end <VALUE>`: Dead-end trajectory to include in the policy draft.
+- `--dead-end <VALUE>`: Step to mark as a dead end in the drafted path grammar.
 
-- `--json`: Print machine-readable JSON.
+- `--json`: Accepted but ignored: draft always prints Turtle.
 
 ## `qp align`
 
@@ -1610,9 +1610,9 @@ Submit a schema change proposal.
 qp propose submit <kind> <target> <diff-file>
 ```
 
-- `--proposer <VALUE>`: Identity proposing an alignment.
+- `--proposer <VALUE>`: Identity submitting the schema-change proposal.
 
-- `--rationale <VALUE>`: Reason for the alignment decision.
+- `--rationale <VALUE>`: Reason recorded with the schema-change proposal.
 
 - `--trigger <VALUE>`: Trigger identifier.
 
@@ -1636,7 +1636,7 @@ Accept a pending proposal; refused when its plan is over the risk threshold unle
 qp propose accept <id>
 ```
 
-- `--decided-by <VALUE>`: Identity recording the alignment decision.
+- `--decided-by <VALUE>`: Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER).
 
 - `--note <VALUE>`: Explanatory note recorded with the operation.
 
@@ -1654,7 +1654,7 @@ Reject a pending proposal.
 qp propose reject <id>
 ```
 
-- `--decided-by <VALUE>`: Identity recording the alignment decision.
+- `--decided-by <VALUE>`: Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER).
 
 - `--note <VALUE>`: Explanatory note recorded with the operation.
 
@@ -2226,7 +2226,7 @@ qp mini hold
 
 ### `qp mini plan`
 
-Refuse unsupported preview without opening a store.
+Preview a merge through the owner's home store without writing.
 
 ```text
 qp mini plan
@@ -2244,7 +2244,7 @@ qp mini plan
 
 ### `qp mini merge`
 
-Merge through native owner authority; decision files remain unsupported.
+Merge through native owner authority, optionally with a decisions file.
 
 ```text
 qp mini merge
@@ -2382,7 +2382,7 @@ qp audit <trace.jsonl>
 
 ### `qp audit inventory`
 
-List the policies the audit checks against.
+Check dispatch-graph enforcement completeness (SARC I7).
 
 ```text
 qp audit inventory
@@ -2404,7 +2404,7 @@ qp audit namespace
 
 ### `qp audit replay`
 
-Re-derive a gate decision as of its transaction.
+Replay a trace window for promotion readiness, or re-derive one verdict.
 
 ```text
 qp audit replay <trace.jsonl|verdict>
@@ -2474,4 +2474,4 @@ qp audit quarantine purge
 
 - `--all`: Select all retained quarantine entries.
 
-- `--json`: Print machine-readable JSON.
+- `--json`: Accepted but ignored: purge prints one prose summary line.

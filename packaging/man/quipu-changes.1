@@ -19,7 +19,7 @@ Exclusive cursor: serve transactions after this id (pass back next_tx)
 Change\-feed row capture mode
 .TP
 \fB\-\-limit\fR \fI<VALUE>\fR
-Maximum number of results
+Maximum transactions per page, clamped to 1..=10000 (default 100)
 .TP
 \fB\-\-graph\fR \fI<VALUE>\fR
 Explicit graph IRI for this operation
