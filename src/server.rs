@@ -398,15 +398,7 @@ async fn main() {
     let handle = handle.with_reasoner(reactive_reasoner);
     let state: SharedStore = handle.into_shared();
     if let (Some(limits), Some(follower)) = (limits, relay.as_ref()) {
-        let summary = relay::finite::run(&state, follower, limits).await;
-        println!(
-            "{}",
-            serde_json::to_string(&summary).expect("serialize follower summary")
-        );
-        if !summary.success() {
-            std::process::exit(1);
-        }
-        return;
+        return relay::finite::run_and_report(&state, follower, limits).await;
     }
     let push_store_outer = state.clone();
 
