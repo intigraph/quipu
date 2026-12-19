@@ -25,8 +25,10 @@ Nothing here is hand-carried. Every figure regenerates:
 | Arm E | `benchmark/shapes/` | `just bench schema`, then `just bench schema-report <results.json>` |
 | Arm E controls | — | `just bench schema --selftest` |
 
-Read each benchmark's `BUILD_REPORT.md` — the honesty record — **before quoting
-a number**. They state what each arm can and cannot establish, and one of the
+Read each benchmark's `BUILD_REPORT.md` (`benchmark/census/`,
+`benchmark/mergebench/` and `benchmark/replay/`; Arm E in `benchmark/shapes/`
+has [`RESULTS.md`](../../benchmark/shapes/RESULTS.md) instead) — the honesty
+record — **before quoting a number**. They state what each arm can and cannot establish, and one of the
 plan's own hypotheses does not survive Arm A.
 
 The Arm A table in §5 aggregates seeds 1, 7, 42, 99 and 2026 at the harness
@@ -108,7 +110,8 @@ Constrained by the novelty ruling, and the constraint is not cosmetic:
 ## October research update
 
 [ARM-E-F-RESULTS.md](ARM-E-F-RESULTS.md) is the generated schema-evolution
-results note. The paper builds to 17 pages and includes the datatype conflict
+results note. At that update the paper built to 17 pages; the tracked
+`main.pdf` is now 19 pages (`pdfinfo`, 2026-12-19). It includes the datatype conflict
 detector miss caught by
 post-merge validation. Regenerate it with `just bench merge-note`; its counts
 come from the published shape fixtures and results. The submission abstract

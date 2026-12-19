@@ -18,6 +18,7 @@ an explicit compatibility explanation, including the historical paths below.
 | `shapes/policies/treesitter.ttl` | Registered verifier identity remains stable. Renaming the human-facing product does not migrate signing authority or registration keys. |
 | `src/governance_tests.rs` | Exercises that same registered verifier identity, including incomplete-registration rejection. |
 | `src/resolution/tests.rs` | Historical commit-label fixtures test matching existing identifiers; changing them would erase the compatibility case. |
+| `src/sparql/dataset_plan_tests.rs` | Not a compatibility contract: the dataset-planning fixture uses the former structural tool's graph IRI, `urn:code:hank`, as an opaque routing key. Listed so the scan stays exact; rename it when that fixture is next edited. |
 | `tests/fixtures/shapes/camayoc-core-731272ea.ttl` | Immutable upstream shape snapshot; its comments remain byte-identical to the pinned source. |
 | `tests/fixtures/shapes/camayoc-core-g51c-candidate.ttl` | Pinned candidate shape snapshot; refresh through its owning fixture workflow rather than rewriting provenance. |
 
