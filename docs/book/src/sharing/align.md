@@ -95,8 +95,10 @@ alignment graph **derived** from the two source IRIs — not into either source.
 
 Two contracts worth knowing before you script it:
 
-**`--expected-version` is required and is never recomputed.** It is the version you read before
-you started deciding. If the set changed underneath you, `apply` refuses and writes nothing.
+**`--expected-version` is required and is never recomputed.** It is the version `decide`
+printed for the decided set you are applying — not the one `propose` printed. If the set changed
+underneath you, `apply` refuses and writes nothing: the version is checked before anything
+touches the store, so a refused apply does not even create the derived alignment graph.
 Recomputing it here would hash the set being written, always match, and silently void the check —
 so a lost decision would look like a success.
 

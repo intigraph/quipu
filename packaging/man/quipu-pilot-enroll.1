@@ -1,0 +1,36 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-ENROLL 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-enroll \- Enroll a full store under a witness\-backed owner principal
+.SH SYNOPSIS
+\fBquipu pilot enroll\fR [\fB\-\-db\fR] [\fB\-\-journal\fR] [\fB\-\-unit\fR] [\fB\-\-principal\fR] [\fB\-\-witness\-config\fR] [\fB\-\-identity\-registry\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Enroll a full store under a witness\-backed owner principal
+.SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Store file to enroll
+.TP
+\fB\-\-journal\fR \fI<VALUE>\fR
+Journal file
+.TP
+\fB\-\-unit\fR \fI<VALUE>\fR
+Enrollment unit; full\-store
+.TP
+\fB\-\-principal\fR \fI<VALUE>\fR
+Owner principal to enroll
+.TP
+\fB\-\-witness\-config\fR \fI<VALUE>\fR
+Witness configuration file; credentials live in its 0600 file
+.TP
+\fB\-\-identity\-registry\fR \fI<VALUE>\fR
+Credential registry that verifies the principals
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.

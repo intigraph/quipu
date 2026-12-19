@@ -1,7 +1,12 @@
 //! Pure argument admission, before any configuration, credentials or store.
 mod about;
 mod catalogue;
-use catalogue::{SPECS, Spec, TRANSIENT_NOTE, is_group, is_transient};
+use catalogue::{SPECS, Spec, TRANSIENT_NOTE, feature_gate, is_group, is_transient};
+
+/// Whether this binary was built with `feature`. Only the pilot gate exists.
+fn built(feature: &str) -> bool {
+    feature == catalogue::PILOT_FEATURE && cfg!(all(unix, feature = "ownership-witness-s3"))
+}
 
 pub(crate) enum Action {
     Run,
@@ -135,6 +140,12 @@ pub(crate) fn check(args: &[String]) -> Result<Action, String> {
         }
         return Ok(Action::Help(spec.path.to_string()));
     }
+    if let Some(feature) = feature_gate(spec.path).filter(|f| !built(f)) {
+        return Err(format!(
+            "{} requires a Unix build with the {feature} cargo feature",
+            spec.path
+        ));
+    }
     if is_group(spec) {
         return Err(format!("{} requires a supported subcommand", spec.path));
     }
@@ -189,9 +200,24 @@ pub(crate) fn print_help(path: &str) {
         println!(
             "Owner map: QUIPU_MINI_OWNERS, selected by --owner; no --db, URL or credential override."
         );
+    } else if let Some(feature) = feature_gate(path) {
+        print_gate(feature);
     } else {
         print_scope();
     }
+}
+
+fn print_gate(feature: &str) {
+    let state = if built(feature) {
+        "this binary has it"
+    } else {
+        "this binary lacks it and refuses these verbs"
+    };
+    println!("\nFeature-gated: requires a Unix build with the {feature} cargo feature; {state}.");
+    println!(
+        "Each verb opens only the files its flags name: no server, environment variable or argv secret."
+    );
+    println!("Help (-h/--help or help <command>) never reads configuration or opens a file.");
 }
 
 pub(crate) fn print_scope() {
@@ -211,6 +237,11 @@ pub(crate) fn print_scope() {
     println!(
         "share --project [ID] takes an optional project ID. ontology/explain require the owl feature; reason --reactive requires reactive-reasoner."
     );
+    if built(catalogue::PILOT_FEATURE) {
+        println!(
+            "pilot (Unix, ownership-witness-s3 feature) runs file-level operator verbs; see help pilot."
+        );
+    }
     println!(
         "-h, --help  Print help and exit. Value options consume the following argument literally."
     );

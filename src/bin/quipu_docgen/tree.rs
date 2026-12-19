@@ -7,7 +7,7 @@
 use clap::{Arg, ArgAction, Command};
 
 use crate::about::about;
-use crate::catalogue::{SPECS, Spec, is_group, is_transient, option_help};
+use crate::catalogue::{SPECS, Spec, feature_gate, is_group, is_transient, option_help};
 
 /// Root-level text shared by the man page and the completions.
 const ROOT_ABOUT: &str = "AI-native knowledge graph with strict ontology enforcement";
@@ -48,13 +48,20 @@ fn insert(mut cmd: Command, words: &[&str], depth: usize, spec: &Spec) -> Comman
     let head = words[depth - 1];
     if !cmd.get_subcommands().any(|c| c.get_name() == head) {
         let mut child = Command::new(head.to_string());
-        // Fluent commands are HTTP-only and explicitly refuse a local store,
-        // as do transient commands that verify in memory.
-        if !matches!(words[0], "fluent" | "mini") && !is_transient(&words[..depth].join(" ")) {
+        // Fluent commands are HTTP-only and explicitly refuse a local store;
+        // mini has no store override and pilot names its files per verb.
+        // Transient commands verify in memory and refuse --db as well.
+        if !matches!(words[0], "fluent" | "mini" | "pilot")
+            && !is_transient(&words[..depth].join(" "))
+        {
             child = child.arg(db_arg());
         }
-        if let Some(text) = about(&words[..depth].join(" ")) {
+        let path = words[..depth].join(" ");
+        if let Some(text) = about(&path) {
             child = child.about(text);
+        }
+        if let Some(feature) = feature_gate(&path) {
+            child = child.after_help(crate::book::gate_note(feature).replace(['*', '`'], ""));
         }
         cmd = cmd.subcommand(child);
     }
@@ -95,7 +102,8 @@ fn apply(mut cmd: Command, spec: &Spec) -> Command {
         cmd = cmd.arg(arg);
     }
     for name in spec.values.split_whitespace() {
-        if name == "db" || taken.iter().any(|t| t == name) {
+        let own_db = spec.path.starts_with("pilot ");
+        if (name == "db" && !own_db) || taken.iter().any(|t| t == name) {
             continue;
         }
         taken.push(name.to_string());
