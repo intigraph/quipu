@@ -48,3 +48,18 @@ The historical and topology controls are separate library tests. Any explicit
 MAIN `tx` on the new contract requires a previously observed generation token.
 The new endpoint is an explicit opt-in; this demo does not claim that the old
 endpoint now accepts attachments.
+
+## Current composed-v1 limits
+
+Checked against current `main` (`src/acquisition/composed.rs`), the
+`quipu-acquisition/composed-v1` contract refuses, without returning a receipt, a
+call that exceeds any of these fixed caps:
+
+- at most 16 providers in the composition census (`MAX_PROVIDERS`);
+- at most 512 graphs per provider (`MAX_PROVIDER_GRAPHS`);
+- at most 256 MiB of provider bytes hashed per call (`PROVIDER_BYTES`);
+- the response byte ceiling is the shared share-payload maximum, and a request
+  `max_bytes` may only lower it.
+
+These caps are source constants, not configuration. The recording above predates
+this summary; its source hashes identify the recorded revision only.
