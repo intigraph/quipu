@@ -101,6 +101,7 @@ mod cli_signer;
 mod cli_slo_report;
 mod cli_store;
 mod cli_trust_root;
+mod cli_tx;
 mod cli_validate;
 mod hook_session_capture;
 mod hooks_install;
@@ -108,9 +109,12 @@ mod hooks_install;
 fn main() {
     quipu::write_kind::set_cli();
     let args: Vec<String> = std::env::args().collect();
-    // File-level pilot operator verbs exist only in a witness build.
+    // File-level pilot operator verbs exist only in a witness build. Their
+    // help, like every other path's, comes from the store-free catalogue.
     #[cfg(all(unix, feature = "ownership-witness-s3"))]
-    if args.get(1).map(String::as_str) == Some("pilot") {
+    if args.get(1).map(String::as_str) == Some("pilot")
+        && !matches!(cli_input::check(&args), Ok(cli_input::Action::Help(_)))
+    {
         return cli_pilot::run(&args);
     }
     // Mini owns strict syntax and JSON refusal transport, before config opens.
@@ -490,7 +494,8 @@ COMMANDS:
     qp graph list [--kind <token>] [--frozen] [--json] [--db <path>]
     qp graph import <db> --as <iri> [--db <path>]
     qp fork <tx> [--name <n>] | list | diff <a> <b> | drop <n> | promote <n>  [--db <path>]
-    qp mini <verb> --owner <key> --name <name> [--timestamp <RFC3339>] [--writable <iri>]... [--reason final-merge|abandoned]   see `qp mini --help`
+    qp mini register|materialize|status|refresh|plan|merge|receipt|retire|recover|hold --owner <key> --name <name>
+    qp mini list --owner <key>   bind|promote|release are reserved and always refused
     qp unpack <file.pendant.db> [--into <graph-iri>] [--db <path>]   MERGES a published pack
     qp restore <file.pendant | text-pack-dir> [--force] [--db <path>]
     qp store status [--db <path>]

@@ -249,28 +249,22 @@ original facts remain in the log for audit and time-travel.
 
 A Directive needs `trackedBy` a typed WorkItem and `governedBy` a typed Policy,
 or one typed traceability evaluation date. Episode properties accept explicit
-typed literal objects and absolute HTTP(S)/URN predicate IRIs:
+typed literal objects and absolute HTTP(S)/URN predicate IRIs. Put the following
+node in the `nodes` array of a named episode, such as
+`{"name": "retain-directive", "nodes": [...]}`.
 
 ```json
 {
-  "name": "retain-directive",
-  "nodes": [
-    {
-      "name": "retained-decision",
-      "type": "Directive",
-      "properties": {
-        "https://w3id.org/intigraph/quechua/ns#traceabilityDueAt": {
-          "value": "2030-11-28T08:00:00Z",
-          "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
-        }
-      }
+  "name": "retained-decision",
+  "type": "Directive",
+  "properties": {
+    "https://w3id.org/intigraph/quechua/ns#traceabilityDueAt": {
+      "value": "2030-11-28T08:00:00Z",
+      "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
     }
-  ]
+  }
 }
 ```
-
-The node goes inside the episode's `nodes` array; the episode itself needs a
-`name`.
 
 A typed object has exactly two string fields, `value` and `datatype`. Datatype
 and predicate IRIs are validated before mutation; ordinary JSON scalar and

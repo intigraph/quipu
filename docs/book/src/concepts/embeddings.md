@@ -59,7 +59,10 @@ installation.
 If `graph.db` already exists, installation also prepares up to 1,024 ROOT
 subjects in at most 32 passes of 32. The JSON `preparation` field reports
 completion, embedded count, concurrent skips, and a resume cursor. The command
-does not create a database when the selected path does not exist. Ordinary opens
+does not create a database when the selected path does not exist; it then
+installs assets only. Preparation writes vectors into the existing store and
+needs a loaded provider and an unattached SQLite store; without them the
+command fails after installing the assets. Ordinary opens
 do not download assets or prepare existing facts. Existing vectors remain intact.
 For a larger store, continue with the reported cursor:
 

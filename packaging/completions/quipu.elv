@@ -96,6 +96,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand mini 'Owner-bound local mini lifecycle with one JSON result; no database override'
             cand fork 'Create, list, diff, drop or promote named forks of ROOT'
             cand audit 'Check traces, namespaces, replays and quarantine against policy'
+            cand pilot 'File-level operator verbs for the per-graph ingest pilot; dry run unless --execute'
         }
         &'quipu;fluent'= {
             cand -h 'Print help'
@@ -1437,7 +1438,10 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand merge 'Merge through native owner authority, optionally with a decisions file'
             cand receipt 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
             cand retire 'Fence and retire a mini with an explicit reason; never delete its file'
-            cand refresh 'Advance a clean mini''s home cut by replaying the home change feed'
+            cand refresh 'Refresh a mini from its home feed behind a persistent writer fence'
+            cand bind 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+            cand promote 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+            cand release 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
         }
         &'quipu;mini;register'= {
             cand --owner 'Required opaque key in the protected local owner map'
@@ -1530,6 +1534,27 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
             cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;mini;bind'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;mini;promote'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;mini;release'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1642,6 +1667,200 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --older-than 'Minimum age for quarantine purging'
             cand --all 'Select all retained quarantine entries'
             cand --json 'Accepted but ignored: purge prints one prose summary line'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot'= {
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand fence 'Fence a routed graph in the legacy store, or verify an existing fence'
+            cand export-slice 'Export one tagged graph slice from the legacy store to a new file'
+            cand import-slice 'Import an exported slice into the owner file, optionally into another graph'
+            cand cutover 'Cut a tagged routed source over to its owner at a fenced revision'
+            cand catalog 'Validate a graph catalog file, or write a new one from JSON input'
+            cand set-prepare 'Prepare one member of a graph set in an empty owner file'
+            cand set-reverse 'Reverse one graph-set member back to the legacy store'
+            cand set-status 'Read an owner file''s graph-set prepare state; never writes'
+            cand set-recover 'Recover or abort an interrupted graph-set prepare'
+            cand set-cutover 'Cut a prepared graph set over with authenticated witness receipts'
+            cand set-cutover-status 'Read graph-set cutover state with the set-cutover flags; never writes'
+            cand set-admit 'Admit one graph into a cut-over set with witness receipts'
+            cand read-policy 'Build a local owner read policy from a protected grant file'
+            cand enroll 'Enroll a full store under a witness-backed owner principal'
+            cand reverse 'Reverse a cut-over graph back to the legacy store'
+            cand retire 'Retire a pilot owner and publish the next catalog'
+        }
+        &'quipu;pilot;fence'= {
+            cand --db 'Legacy store file'
+            cand --graph 'Exact routed graph IRI'
+            cand --revision 'Catalog revision the fence or reversal is bound to'
+            cand --generation 'Owner generation the fence or reversal is bound to'
+            cand --verify 'Verify the existing fence read-only instead of writing one'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;export-slice'= {
+            cand --db 'Legacy store file'
+            cand --tag 'Snapshot tag, written snapshot:KEY'
+            cand --graph 'Exact routed graph IRI'
+            cand --out 'New slice file; an existing file is never overwritten'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;import-slice'= {
+            cand --owner-file 'Owner store file'
+            cand --in 'Slice file written by export-slice'
+            cand --into 'Graph IRI to land the slice in; given together with --legacy-db'
+            cand --legacy-db 'Legacy store file'
+            cand --at 'RFC 3339 transaction timestamp'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;cutover'= {
+            cand --db 'Legacy store file'
+            cand --tag 'Snapshot tag, written snapshot:KEY'
+            cand --graph 'Exact routed graph IRI'
+            cand --revision 'Catalog revision the fence or reversal is bound to'
+            cand --generation 'Owner generation the fence or reversal is bound to'
+            cand --at 'RFC 3339 transaction timestamp'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;catalog'= {
+            cand --validate 'Catalog file to validate read-only'
+            cand --write 'New catalog file to write; never overwritten'
+            cand --from 'Catalog JSON input for --write'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;set-prepare'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --graph 'Exact member graph IRI'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;set-reverse'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph 'Exact member graph IRI'
+            cand --graph-set 'Current graph-set catalog'
+            cand --catalog 'Live graph catalog file'
+            cand --next-catalog 'Next graph catalog file'
+            cand --set-journal 'Graph-set journal file'
+            cand --witness-config 'Witness configuration file; credentials live in its 0600 file'
+            cand --legacy-witness-config 'Legacy witness configuration file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;set-status'= {
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Optional planning catalog; refuses when the recorded set changed'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;set-recover'= {
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --abort 'Abort the interrupted prepare instead of completing it'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;set-cutover'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --journal 'Journal file'
+            cand --publish-catalog 'Catalog file published at cutover'
+            cand --legacy-inventory 'Legacy inventory file'
+            cand --owner-inventory 'Owner inventory file'
+            cand --legacy-witness-config 'Legacy witness configuration file'
+            cand --owner-witness-config 'Owner witness configuration file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;set-cutover-status'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --journal 'Journal file'
+            cand --publish-catalog 'Catalog file published at cutover'
+            cand --legacy-inventory 'Legacy inventory file'
+            cand --owner-inventory 'Owner inventory file'
+            cand --legacy-witness-config 'Legacy witness configuration file'
+            cand --owner-witness-config 'Owner witness configuration file'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;set-admit'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --graph 'Exact member graph IRI'
+            cand --members 'Member list file'
+            cand --journal 'Journal file'
+            cand --legacy-inventory 'Legacy inventory file'
+            cand --owner-inventory 'Owner inventory file'
+            cand --legacy-witness-config 'Legacy witness configuration file'
+            cand --owner-witness-config 'Owner witness configuration file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;read-policy'= {
+            cand --file 'Absolute policy file in a private owner directory'
+            cand --owner 'Owner IRI the policy belongs to'
+            cand --grant-file 'Protected absolute 0600 read-grant JSON file'
+            cand --source 'Provenance source recorded with the grant'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;enroll'= {
+            cand --db 'Store file to enroll'
+            cand --journal 'Journal file'
+            cand --unit 'Enrollment unit; full-store'
+            cand --principal 'Owner principal to enroll'
+            cand --witness-config 'Witness configuration file; credentials live in its 0600 file'
+            cand --identity-registry 'Credential registry that verifies the principals'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;reverse'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph 'Exact routed graph IRI'
+            cand --revision 'Catalog revision the fence or reversal is bound to'
+            cand --generation 'Owner generation the fence or reversal is bound to'
+            cand --catalog 'Live graph catalog file'
+            cand --next-catalog 'Next graph catalog file'
+            cand --journal 'Journal file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;retire'= {
+            cand --journal 'Journal file'
+            cand --legacy-db 'Legacy store file'
+            cand --root-principal 'Root principal authorizing retirement'
+            cand --operator 'Operator principal performing retirement'
+            cand --owner-file 'Owner store file'
+            cand --catalog 'Live graph catalog file'
+            cand --next-catalog 'Next graph catalog file'
+            cand --witness-config 'Witness configuration file; credentials live in its 0600 file'
+            cand --identity-registry 'Credential registry that verifies the principals'
+            cand --execute 'Write; without it the verb is a read-only dry run'
             cand -h 'Print help'
             cand --help 'Print help'
         }

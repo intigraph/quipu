@@ -206,6 +206,11 @@ is reported and not read. A graph with more than 100,000 rows is reported as
 counts steps in strides of 1,000 per statement, and exhausting either budget
 aborts the whole run with the phase that was running and no partial result.
 
+`--graph` is repeatable. `--source-store-id`, `--tx`, `--max-vm-steps` and
+`--deadline-ms` are singletons: giving one more than once, in any order and
+whether or not each value is well formed, exits 2 naming the values given,
+before the store is opened. Omitting `--tx` measures present state.
+
 The store is opened read-only with no migration, and a missing store is never
 created. The measurement returns counts only, never fact content. Running it
 against a production store or a copy of one is a read-cost decision for that
