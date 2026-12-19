@@ -76,10 +76,10 @@ Unique attestation nonce
 TOML file declaring external graph pointers
 .TP
 \fB\-\-require\-profile\fR \fI<VALUE>\fR
-Exact recipient shapes registry reference to require
+Exact recipient shapes registry reference to require; needs \-\-require\-profile\-sha256
 .TP
 \fB\-\-require\-profile\-sha256\fR \fI<VALUE>\fR
-sha256:<hex> of the required profile Turtle bytes
+Lowercase sha256:<64 hex> of the reviewed profile Turtle bytes; needs \-\-require\-profile
 .TP
 \fB\-\-no\-shapes\fR
 Omit shapes from the share
