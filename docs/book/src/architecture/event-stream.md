@@ -10,6 +10,13 @@ agree. Each `quipu.events` or `quipu.changes` frame contains the corresponding
 ordinary feed response as JSON; its SSE ID is the delivered page cursor.
 Delivery does not acknowledge a consumer. Persist the applied data and cursor
 atomically, and reconnect from that durable cursor after any failure.
+The reconnected stream starts after that cursor. It delivers everything
+committed meanwhile once and repeats nothing.
+
+The stream cursor authorizes each subscription per graph. Central readers
+read every graph. A graph-scoped caller must name one granted graph, and its
+grant is rechecked before every frame. Graph-scoped credentials are not
+admitted to these routes today (design: `docs/design/event-push.md` §0).
 
 SQLite commit hooks supply wake hints only. The stream crosses the writer
 barrier and reads the committed feed before delivery; a rolled-back savepoint

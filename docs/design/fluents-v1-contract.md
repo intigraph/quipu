@@ -25,8 +25,12 @@ deferred.
   deployment. Activation on a served store is a separate operational decision
   under the gates in [Activation and implementation gates](#activation-and-implementation-gates).
 - **Deferred.** Retention and roll-up have no disposition, and this contract
-  authorizes no raw-history deletion. Fluent-value change subscriptions are not
-  built ([stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions-deferred-not-built)).
+  authorizes no raw-history deletion. Fluent-value change subscriptions are
+  deferred and not built. Their prerequisites are in source: per-graph
+  subscription authorization with a per-frame recheck, cursor resume and the
+  hub split. The feed itself is not
+  ([stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions-deferred-not-built),
+  which ranks the remaining deltas).
 
 `shapes/fluents-v2.ttl` is a proposed successor and is not accepted. It enforces
 three rules that this contract states and v1 does not check: timezone-qualified

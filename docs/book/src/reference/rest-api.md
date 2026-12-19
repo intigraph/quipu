@@ -3674,8 +3674,19 @@ commit for all its subscribers; a stream with a 65th is refused with HTTP
 resume cursors return HTTP 400. Exhausted stream capacity returns HTTP 503.
 
 Delivery does not acknowledge a consumer. Commit applied data and its cursor
-atomically, then reconnect from that cursor after a disconnect. A transaction
+atomically, then reconnect from that cursor after a disconnect, as
+`Last-Event-ID` or `since`. The resumed stream starts after that cursor: it
+delivers every event or transaction committed meanwhile, in order, and does
+not repeat the one the cursor names. A transaction
 ID is not an event offset and must never be sent to `/events/commit`.
+
+These routes take the ordinary read authentication, which reads every graph.
+Graph-scoped credentials (scoped replication, scoped tenant reads) are refused
+on them. The stream also enforces per-graph authorization for a graph-scoped
+caller. Such a caller must name one `graph` and hold a live grant for it. The
+grant is rechecked before every frame, and a revoked grant ends the stream
+with `quipu.error` before the withheld frame. This path stays closed until a
+graph-scoped credential is admitted to these routes.
 Fifteen-second heartbeat comments do not read the store; commit hints are
 checked against the durable feed after crossing the writer barrier. An hourly
 backstop covers writes from other connections. A `quipu.error` event has no ID
@@ -3747,6 +3758,9 @@ From the server:
   the last cursor the subscription delivered.
 - Resume is per subscription: subscribe again with `since` set to the last
   applied cursor. The server keeps no session state.
+- Per-graph authorization is the same as on the SSE streams. A refused
+  subscription receives `quipu.error` with `subscription denied`, and the
+  connection stays open.
 - The heartbeat comes every 15 s from a timer. It proves the connection, never
   freshness. Consumers must ignore an `event` they do not handle.
 

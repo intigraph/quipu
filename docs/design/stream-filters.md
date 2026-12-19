@@ -164,13 +164,52 @@ be changes or events"), and no SSE route streams fluent values. A consumer
 that needs fluent changes today follows the change stream for the fluent's
 graph and re-reads `GET /fluent/current`.
 
-The remaining design, unchanged: `{"feed":"fluent","fluent":"<IRI>"}` emits
+Its three prerequisites now exist in source. None of them builds the feed:
+
+- **Per-graph authorization.** The stream cursor authorizes a graph-scoped
+  caller per graph at subscribe time and rechecks before every frame
+  (`src/server/feed_gate.rs`;
+  [event push, section 0](event-push.md#0-what-shipped-and-what-is-historical)).
+- **Resume.** Every stream resumes from its last delivered cursor without
+  loss or repetition, tested over a real disconnect
+  (`src/server/feed_resume_tests.rs`). A fluent feed adopts the same contract:
+  an opaque cursor, at-least-once delivery, and deduplication by the consumer.
+- **Hub size.** The hub's reader is split into `src/server/feed_hub_read.rs`,
+  so a projection step has room under the file-size ratchet.
+
+The remaining design is deferred and unchanged.
+`{"feed":"fluent","fluent":"<IRI>"}` emits
 `quipu.fluent` frames `{fluent, value, tx}` only when the projected current
 value changes, computed in the hub from that fluent's observation records, so
 an append that leaves the projection unchanged sends nothing. It needs its own
 tests for sum increments, an unchanged projection, reconnect, scope
 authorization, bounded fan-out and unchanged existing feeds. Building it does
 not activate fluents on any deployment.
+
+### Remaining deltas, ranked
+
+The deltas between these designs (this document,
+[event push](event-push.md), [the fluent adapter](fluent-transport.md) and
+[the fluent contract](fluents-v1-contract.md)) and the source, most needed
+first:
+
+1. **Admit graph-scoped credentials to the feed routes.** This is deferred
+   and needs a ruling. The cursor enforces per-graph authorization, but
+   scoped replication credentials are refused on the feed routes, and the
+   scoped tenant-read profile refuses them as well. The ruling must choose the
+   credential class, the grant operation (the cursor uses `replicate`) and
+   whether ROOT can be named. A scoped push consumer needs this first.
+2. **The fluent-value feed** described above. Deferred, not built.
+3. **A shared reader for the event feed.** This is historical: event streams
+   page the store per stream
+   ([event push, section 0](event-push.md#0-what-shipped-and-what-is-historical)).
+   No work is scheduled.
+4. **Fluent valid-time reads and retention.** These gates belong to the
+   [fluent contract](fluents-v1-contract.md#activation-and-implementation-gates):
+   valid-time selection has no served reader, and retention has no
+   disposition.
+5. **Configurable WebSocket limits.** The limits are fixed constants, and no
+   consumer has asked to change them.
 
 ## 7. Change to the local-sync non-goal
 

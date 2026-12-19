@@ -16,7 +16,8 @@ Sections 1 to 7 are the proposal as written. Against the current source:
   SSE and WebSocket, attach to one shared reader after their first store page.
   It reads each new transaction once into a ring bounded at 64 MiB of records;
   each subscriber filters the ring in memory, and one behind the ring floor
-  pages the store until it reaches the ring. Tests:
+  pages the store until it reaches the ring. The reader loop is in
+  `src/server/feed_hub_read.rs`. Tests:
   `ten_subscribers_cost_one_store_read_per_commit`,
   `twenty_change_subscriptions_cost_one_hub_read_per_commit`,
   `a_ring_page_equals_the_filtered_store_page`.
@@ -45,10 +46,28 @@ Sections 1 to 7 are the proposal as written. Against the current source:
   the same JSON refusal and `restart` coordinate as `GET /changes` (HTTP 409),
   on SSE, on the WebSocket and from the ring; other subscriptions continue
   (`src/server/feed_boundary_tests.rs`).
-- **Authorization.** Feeds use the route-level read check at request or
-  upgrade time. The feed handlers perform no per-subscription or per-frame
-  graph authorization, so the per-frame check in §2 is not implemented. A
-  server running the scoped tenant-read profile refuses the feed routes.
+- **Shipped: cursor resume over a disconnect.** Every stream resumes from
+  the last delivered cursor (`Last-Event-ID` or `since` on SSE, `since` on a
+  WebSocket subscription). It delivers what was committed meanwhile, once,
+  and repeats nothing. Tests on a real TCP disconnect cover ROOT's event log,
+  a named graph's log and WebSocket events:
+  `src/server/feed_resume_tests.rs`, alongside
+  `resuming_from_the_last_cursor_loses_nothing` for changes.
+- **Shipped: per-graph authorization in the stream cursor**
+  (`src/server/feed_gate.rs`). Central readers read every graph, as before.
+  A graph-scoped caller must name one `graph` and hold a live owner-policy
+  grant for it. This is the replication stream's `replicate` grant and check.
+  The grant is rechecked before every frame, which implements §2's per-frame
+  check. A revoked grant ends the subscription with `quipu.error` before the
+  withheld frame, with the cursor left at the last delivered id. A
+  subscription without `graph` is refused for such a caller, because it would
+  read every graph or ROOT. Tests use two graphs with the caller granted one,
+  on both feeds and both transports (`src/server/feed_gate_tests.rs`).
+- **Not admitted: graph-scoped credentials on the feed routes.** Route
+  admission is unchanged. Scoped replication credentials are refused on every
+  route except `/share/asof`, `/replicate/stream` and `/replicate/challenge`.
+  A server running the scoped tenant-read profile refuses the feed routes. The
+  cursor's enforcement is ready for that admission, which needs its own ruling.
 - **Not claimed.** These are source tests on test stores. No production
   throughput, subscriber count or retention volume is measured or claimed
   here; the production-copy measurement §4 asks for is not recorded.
