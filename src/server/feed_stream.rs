@@ -586,3 +586,7 @@ mod tests;
 #[cfg(test)]
 #[path = "feed_boundary_tests.rs"]
 mod boundary_tests;
+
+#[cfg(test)]
+#[path = "feed_resume_tests.rs"]
+mod resume_tests;
