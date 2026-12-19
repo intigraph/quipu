@@ -49,17 +49,17 @@ fn episodes_example_binds_recorded_body_and_source_and_keeps_partial_rows() {
     ingest(&mut store, serde_json::json!({"name": "bare-activity"}));
 
     let query = example_query("Episodes");
-    assert!(query.contains("LIMIT 50"), "example keeps its limit: {query}");
+    assert!(
+        query.contains("LIMIT 50"),
+        "example keeps its limit: {query}"
+    );
     let result = quipu::sparql::query(&store, &query).unwrap();
     let rows = result.rows();
 
     let row_for = |suffix: &str| {
         rows.iter()
             .find(|row| match row.get("ep") {
-                Some(Value::Ref(id)) => store
-                    .resolve(*id)
-                    .map(|iri| iri.ends_with(suffix))
-                    .unwrap_or(false),
+                Some(Value::Ref(id)) => store.resolve(*id).is_ok_and(|iri| iri.ends_with(suffix)),
                 _ => false,
             })
             .unwrap_or_else(|| panic!("no row for {suffix} in {rows:?}"))
@@ -67,7 +67,10 @@ fn episodes_example_binds_recorded_body_and_source_and_keeps_partial_rows() {
 
     let complete = row_for("episode_complete-activity");
     assert_eq!(text(complete, "body").as_deref(), Some("synthetic body"));
-    assert_eq!(text(complete, "source").as_deref(), Some("synthetic-source"));
+    assert_eq!(
+        text(complete, "source").as_deref(),
+        Some("synthetic-source")
+    );
 
     let bare = row_for("episode_bare-activity");
     assert_eq!(text(bare, "body"), None);
