@@ -1,8 +1,20 @@
 # Quipu UI: Knowledge Graph Visualization & Exploration
 
+> **Path update (checked against `main`, 2026-12-19):** the UI constants and
+> routes now live in `src/server/assets.rs`. It embeds `UI_HTML`,
+> `COMPONENTS_JS`, `GRAPH_CANVAS_JS`, `DATALINKS_JS` and the vendored three.js,
+> and serves `/`, `/ui`, `/quipu-components.js`, `/graph-canvas.js`,
+> `/datalinks.js` and `/vendor/three.module.min.js`. `ui/quipu-components.js`
+> still registers exactly five elements (`quipu-graph`, `quipu-entity`,
+> `quipu-sparql`, `quipu-timeline`, `quipu-schema`).
+> `every_ui_module_import_is_a_served_public_route` in `src/server/tests.rs`
+> checks that every module the page imports is served. The bridge, context,
+> mapping and search scenarios below remain unshipped design. They are not
+> product commitments.
+>
 > **Implementation status (2026-08-12):** 🟡 **Partial — built on a different
 > stack than this design specs.** The UI ships and is served at `/`
-> (`src/server.rs` `UI_HTML` / `COMPONENTS_JS` from `ui/index.html` +
+> (then `src/server.rs` `UI_HTML` / `COMPONENTS_JS` from `ui/index.html` +
 > `ui/quipu-components.js`), with **5 of the 8** specced web components built:
 > `<quipu-entity>`, `<quipu-graph>`, `<quipu-schema>`, `<quipu-sparql>`,
 > `<quipu-timeline>`. **Gap:** `<quipu-context>`, `<quipu-mapping>`, and

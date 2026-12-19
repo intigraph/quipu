@@ -273,6 +273,17 @@ promise that every platform can run every native deployment process.
 
 ## Browser architecture and durability
 
+> **Proposed, not shipped (checked against `main`, 2026-12-19).** The persistent
+> browser API in this section does not exist: there is no `openPersistent`, no
+> asynchronous VFS initialization, no durability status and no OPFS-backed
+> store. The shipped WASM `Database` is memory-only
+> (`wasm/explorer/src/engine.rs`: "does not promise OPFS durability"). It can
+> export and reopen an owned byte snapshot that the application stores itself,
+> for example in IndexedDB or OPFS. Supported today are the memory and snapshot
+> handles, the replica methods and the registry operations listed above.
+> Multi-tab arbitration, persistent VFS and cross-platform parity remain
+> proposals.
+
 Keep the engine in a dedicated worker; OPFS synchronous handles cannot run on
 the UI thread. Promote the existing harness/Creel OPFS integration into the
 maintained Quipu binding rather than inventing a storage backend. Expose
