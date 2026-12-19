@@ -48,3 +48,29 @@ not establish source authenticity, current key authority, full staged-graph
 conformance or transaction commit. It adds no endpoint/admission caller or core
 export and copies no selection logic. Runtime and writer integration remain held
 under s24 c120 and the source-only disposition.
+
+## Admission boundary (current `main`)
+
+`client_changeset::master` still accepts conflict-free merges only. A
+resolver-signed conflict decision refuses there, as do multi-graph scopes and
+bounded temporal proposals. Verifying a `SignedResolverArtifact`, and even
+binding it to one actual validator observation, is therefore not atomic master
+admission of a resolved merge.
+
+Before such admission can be claimed, a separately reviewed slice must join
+these checks under one writer reservation and one receipt:
+
+- the reconstructed candidate, compared with the signed candidate;
+- the snapshot it was built from (store, epoch, graph, base cursor, base slice
+  and shapes), reconstructed by the master rather than taken from the
+  artifact;
+- the actual validator execution on the staged graph, bound as above;
+- current key registration, grant, revocation and epoch checks;
+- rollback of the whole write on any refusal, with controls proving it; and
+- replay controls: an identical retry returns the original receipt, and a
+  changed artifact under the same operation refuses.
+
+That slice must keep this artifact's envelope separate from the
+`quipu-changeset-v1` envelope and keep the existing admission policy. It must
+not activate a route or change any default. Until it lands, documentation
+must describe resolved-conflict admission as unimplemented.

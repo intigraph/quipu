@@ -54,7 +54,8 @@ its tests cover tampering, conflicts, reopening, rollback and shapes.
 **Deployment qualification:** this source slice does not establish full P3
 acceptance, production routing, real grant issuance, browser admission,
 qualification of named-graph validation on a deployed store, or signed
-conflict-resolution admission. Multi-graph scopes, resolver-selected conflicts
+conflict-resolution admission (see
+[client-resolver-artifact.md](client-resolver-artifact.md#admission-boundary-current-main)). Multi-graph scopes, resolver-selected conflicts
 and transport stay outside admission. Keep journals and committed receipts
 during rollback; withdraw future routing rather than rewind accepted history.
 
