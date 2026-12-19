@@ -1,6 +1,8 @@
 # Per-graph ingest pilot
 
-Status: proposed implementation contract; no production migration authority.
+Status: implementation contract; no production migration authority. The
+source checkpoints below are built and default-off. No production graph has
+moved. [Delivery evidence](multi-file-delivery-evidence.md) records what is and is not delivered.
 
 This is the first application of [per-graph writable stores](per-graph-writable-stores.md).
 It isolates regenerable deterministic ingest before moving an application with
@@ -485,9 +487,11 @@ The admitted owner's adapter is merged before the ordinary authentication and
 scoped-read layers. Its paths are now `/owner/knot`, `/owner/knot/status` and
 `/owner/knot/seal`, distinct from legacy `/knot`, so a request cannot reach the
 other writer by path. They are classified in the write/read endpoint lists and
-the scoped route census like every other route. The composed `/query` read
-transport (`routes_with_reads`) is still NOT mounted: it would share legacy
-`/query` and needs its own read-policy configuration. Builds without
+the scoped route census like every other route. The composed read transport
+(`routes_with_reads`) is mounted as `POST /owner/query`, distinct from legacy
+`/query`, only when `[quipu.ingest_pilot.reads]` supplies its read-policy
+configuration. *(Historical: this paragraph earlier said the transport was
+not mounted.)* Builds without
 `ownership-witness-s3` mount nothing, and a set pilot is reported by
 `unwired_warnings()`.
 

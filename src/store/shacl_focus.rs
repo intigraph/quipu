@@ -64,7 +64,7 @@ impl Store {
     ) -> Result<ValueSetOwnership> {
         let mut owned = ValueSetOwnership::default();
         for datum in datums {
-            if datum.op != crate::types::Op::Assert || !self.newly_current(datum, graph, tx_id)? {
+            if datum.op != crate::types::Op::Assert || !self.newly_current(datum, graph, tx_id) {
                 continue;
             }
             let subject = self.resolve(datum.entity)?;
@@ -88,22 +88,22 @@ impl Store {
 
     /// Whether this transaction made the fact current. Any doubt counts as
     /// new, which keeps the write's verdict owned.
-    fn newly_current(&self, datum: &Datum, graph: i64, tx_id: i64) -> Result<bool> {
-        let before: Option<i64> = self
+    fn newly_current(&self, datum: &Datum, graph: i64, tx_id: i64) -> bool {
+        let before = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT 1 FROM main.facts WHERE e = ?1 AND a = ?2 AND v = ?3 AND g = ?4
                  AND op = 1 AND valid_to IS NULL AND tx < ?5 LIMIT 1",
-                rusqlite::params![
+            )
+            .and_then(|mut stmt| {
+                stmt.exists(rusqlite::params![
                     datum.entity,
                     datum.attribute,
                     datum.value.to_bytes(),
                     graph,
                     tx_id
-                ],
-                |row| row.get(0),
-            )
-            .ok();
-        Ok(before.is_none())
+                ])
+            });
+        !before.unwrap_or(false)
     }
 }

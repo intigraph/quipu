@@ -788,3 +788,227 @@ fn relay_rejects_a_modified_commit_time_on_a_valid_coverage_frame() {
     assert!(matches!(outcomes.last(), Some(Outcome::Resume { .. })));
     assert_eq!(applier.coverage(), None);
 }
+
+#[test]
+fn relay_shapes_heartbeat_waits_for_complete_bootstrap_and_tail() {
+    let mut src = source();
+    let key = identity();
+    let req = request(&src, 0);
+    let (mut session, open) = Session::open(&src, &req, "paged".into(), key.clone()).unwrap();
+    session.include_shapes();
+    let (mut dst, mut applier) = follower(&key, session.scope());
+    applier
+        .bind_relay(
+            &dst,
+            &req.expected_store_id,
+            &key.public_key_hex(),
+            session.scope(),
+        )
+        .unwrap();
+    feed(&mut dst, &mut applier, &[open], 1);
+    for (phase, now) in [("bootstrap", 2), ("tail", 4)] {
+        if phase == "tail" {
+            write(&mut src, BOARD, "urn:tail:1", "one");
+            write(&mut src, BOARD, "urn:tail:2", "two");
+        }
+        let shape = format!("<urn:a> <urn:p> <urn:{phase}> .");
+        let time = format!("2026-10-24T00:00:0{now}Z");
+        src.load_shapes("rules", &shape, &time).unwrap();
+        let (partial, _) = session.poll(&src, 1, None).unwrap();
+        assert!(!partial.is_empty());
+        assert!(partial.iter().all(|f| f.event != event::COVERAGE));
+        feed(&mut dst, &mut applier, &partial, now);
+        assert!(
+            session.heartbeat_checked().is_none(),
+            "premature {phase} heartbeat"
+        );
+        let keepalive = session.heartbeat();
+        assert_eq!(keepalive.event, "quipu.heartbeat");
+        assert!(matches!(
+            feed(&mut dst, &mut applier, &[keepalive], now)[0],
+            Outcome::Ignored
+        ));
+
+        let (complete, _) = session.poll(&src, 100, None).unwrap();
+        let coverage = complete.last().unwrap();
+        assert_eq!(coverage.event, event::COVERAGE);
+        let data: Json = serde_json::from_str(&coverage.data).unwrap();
+        assert!(data["shapes_v1"]["rows"].is_array());
+        let outcomes = feed(&mut dst, &mut applier, &complete, now + 1);
+        assert!(matches!(
+            outcomes.last(),
+            Some(Outcome::CoverageAdvanced { .. })
+        ));
+        assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
+        assert_eq!(in_graph(&dst, BOARD), in_graph(&src, BOARD));
+    }
+}
+
+#[test]
+fn relay_shapes_bootstrap_and_tail_require_authenticated_history() {
+    let mut src = source();
+    let first = "<urn:a> <urn:p> <urn:b> .";
+    src.load_shapes("rules", first, T).unwrap();
+    let key = identity();
+    for (index, fault) in [
+        "none",
+        "missing",
+        "revision",
+        "body",
+        "signature",
+        "reference",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let req = request(&src, 0);
+        let (mut session, open) = Session::open(&src, &req, fault.into(), key.clone()).unwrap();
+        session.include_shapes();
+        let (mut dst, mut applier) = follower(&key, session.scope());
+        applier
+            .bind_relay(
+                &dst,
+                &req.expected_store_id,
+                &key.public_key_hex(),
+                session.scope(),
+            )
+            .unwrap();
+        feed(&mut dst, &mut applier, &[open], 1);
+        let (partial, _) = session.poll(&src, 1, None).unwrap();
+        feed(&mut dst, &mut applier, &partial, 2);
+        assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
+        let (frames, _) = session.poll(&src, 100, None).unwrap();
+        feed(&mut dst, &mut applier, &frames, 3);
+        let before = applier.relay_shapes_revision(&dst).unwrap().unwrap();
+        assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
+        let next = format!("<urn:a> <urn:p> <urn:{fault}> .");
+        let time = format!("2026-10-24T00:00:0{}Z", index + 1);
+        src.load_shapes("rules", &next, &time).unwrap();
+        let (mut frames, _) = session.poll(&src, 100, None).unwrap();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(
+            applier.relay_shapes_revision(&dst).unwrap().unwrap(),
+            before
+        );
+        let mut data: Json = serde_json::from_str(&frames[0].data).unwrap();
+        let revision = data["shapes_v1"]["revision"].as_str().unwrap().to_string();
+        assert_ne!(revision, before);
+        match fault {
+            "missing" => data["shapes_v1"] = Json::Null,
+            "revision" => data["shapes_v1"]["revision"] = json!(before),
+            "body" => data["shapes_v1"]["rows"][0]["turtle"] = json!("altered"),
+            "signature" => data["shapes_v1"]["signature"] = json!("invalid"),
+            "reference" => data["shapes_v1"]["rows"] = Json::Null,
+            _ => {}
+        }
+        frames[0].data = data.to_string();
+        let result = feed(&mut dst, &mut applier, &frames, 4);
+        if fault == "none" {
+            assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), Some(revision));
+            assert_eq!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
+            let heartbeat = session.heartbeat_checked().unwrap();
+            assert!(matches!(
+                feed(&mut dst, &mut applier, &[heartbeat], 5)[0],
+                Outcome::CoverageAdvanced { .. }
+            ));
+            dst.conn
+                .execute("DELETE FROM shapes WHERE valid_to IS NOT NULL", [])
+                .unwrap();
+            assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
+        } else {
+            assert!(matches!(result[0], Outcome::Refused { .. }), "{fault}");
+            assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
+            assert_ne!(dst.list_shapes().unwrap(), src.list_shapes().unwrap());
+        }
+    }
+}
+
+#[test]
+fn relay_shapes_oversize_refusal_occupies_the_coverage_slot() {
+    for turtle in [
+        "x".repeat(crate::feed_parts::MAX_FRAME_BYTES),
+        "\n".repeat(600_000),
+    ] {
+        let src = source();
+        src.conn
+            .execute(
+                "INSERT INTO shapes(name,turtle,loaded_at,valid_from) VALUES('large',?1,?2,?2)",
+                rusqlite::params![turtle, T],
+            )
+            .unwrap();
+        let key = identity();
+        let req = request(&src, 0);
+        let (mut session, open) = Session::open(&src, &req, "limit".into(), key.clone()).unwrap();
+        session.include_shapes();
+        let (mut dst, mut applier) = follower(&key, session.scope());
+        applier
+            .bind_relay(
+                &dst,
+                &req.expected_store_id,
+                &key.public_key_hex(),
+                session.scope(),
+            )
+            .unwrap();
+        feed(&mut dst, &mut applier, &[open], 1);
+        let (frames, answered) = session.poll(&src, 100, Some([1; 16])).unwrap();
+        assert!(!answered && session.ended());
+        let outcomes = feed(&mut dst, &mut applier, &frames, 2);
+        assert!(matches!(outcomes.last(), Some(Outcome::Rebootstrap { .. })));
+        assert_eq!(applier.coverage(), None);
+        assert_eq!(applier.relay_shapes_revision(&dst).unwrap(), None);
+    }
+}
+
+/// Unscoped followers are unchanged across versions. A follower that never
+/// binds a relay subscription accepts coverage from a source that predates
+/// shape replication (no `shapes_v1`) and from a current source, including
+/// one whose coverage carries shapes, and its heartbeat stays coverage.
+#[test]
+fn unscoped_followers_interoperate_with_old_and_new_sources_without_shapes() {
+    let mut src = source();
+    src.load_shapes("rules", "<urn:a> <urn:p> <urn:b> .", T)
+        .unwrap();
+    let key = identity();
+    for behaviour in ["old", "new", "new-with-shapes"] {
+        let req = request(&src, 0);
+        let (mut session, open) = Session::open(&src, &req, "plain".into(), key.clone()).unwrap();
+        if behaviour == "new-with-shapes" {
+            session.include_shapes();
+        }
+        let (mut dst, mut applier) = follower(&key, session.scope());
+        feed(&mut dst, &mut applier, &[open], 1);
+        let (mut frames, _) = session.poll(&src, 1, None).unwrap();
+        frames.extend(session.poll(&src, 100, None).unwrap().0);
+        frames.push(session.heartbeat());
+        for frame in &mut frames {
+            let mut data: Json = serde_json::from_str(&frame.data).unwrap();
+            if behaviour == "old" {
+                // A pre-shapes source never wrote this key.
+                data.as_object_mut().unwrap().remove("shapes_v1");
+                frame.data = data.to_string();
+            } else if behaviour == "new" {
+                assert!(data.get("shapes_v1").is_none(), "{}", frame.data);
+            }
+        }
+        let heartbeat = frames.last().unwrap();
+        assert_eq!(heartbeat.event, event::COVERAGE, "{behaviour}");
+        let outcomes = feed(&mut dst, &mut applier, &frames, 2);
+        assert!(
+            outcomes.iter().all(|o| !matches!(
+                o,
+                Outcome::Resume { .. }
+                    | Outcome::Refused { .. }
+                    | Outcome::Rebootstrap { .. }
+                    | Outcome::Stopped { .. }
+            )),
+            "{behaviour}: {outcomes:?}"
+        );
+        assert!(matches!(
+            outcomes.last(),
+            Some(Outcome::CoverageAdvanced { .. })
+        ));
+        assert_eq!(applier.coverage(), Some(src.latest_tx_id().unwrap()));
+        assert_eq!(in_graph(&dst, BOARD), in_graph(&src, BOARD));
+        assert!(dst.list_shapes().unwrap().is_empty(), "{behaviour}");
+    }
+}

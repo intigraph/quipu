@@ -37,6 +37,17 @@ struct Timing {
 pub(super) struct Observation(Arc<Mutex<[Timing; COUNT]>>);
 
 impl Observation {
+    pub(super) fn install(req: &mut axum::extract::Request, endpoint: &str) -> Option<Self> {
+        let observation = Self::for_request(
+            req.method().as_str(),
+            endpoint,
+            req.headers()
+                .contains_key(super::auth::write_attest::HEADER),
+        )?;
+        req.extensions_mut().insert(observation.clone());
+        Some(observation)
+    }
+
     /// Presence selects observations only; signature verification is unchanged.
     pub(super) fn for_request(method: &str, endpoint: &str, attested: bool) -> Option<Self> {
         (attested

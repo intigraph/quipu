@@ -3,6 +3,19 @@
 Status: proposed design, not implementation. It adds no default behaviour, route,
 credential or production authority.
 
+> **Implementation status (checked against `main`, 2026-12-19).** F4, F5 and F6
+> are **intended behaviour, not built**. Until they are, the current code does
+> the following, and the sections below say where it differs from the design:
+>
+> | Design clause | Current behaviour |
+> |---|---|
+> | F5 bind join and `disclose_from` | Not built. There is no `disclose_from` key and no `VALUES` pushdown. `SERVICE` sends only `SELECT * WHERE { inner }` (the inner text, including any constants or `VALUES` the caller wrote there) and joins the returned rows locally. No outer binding is ever sent, so no local graph's terms are disclosed beyond the query text. |
+> | `SERVICE` admission | Only an endpoint that exactly matches a configured remote (or a trusted pointer declaration) is fetched; a variable endpoint refuses. A composed read of routed graphs refuses `SERVICE`, the composed `/query` route refuses `federated: true`, and the scoped-read profile refuses `SERVICE`. Remote rows obey the local row ceiling and deadline. |
+> | Trust floors at the remote edge | Configured `[quipu.labels]` floors refuse a remote declared below them, or undeclared, on both `federated: true` and standards `SERVICE`, before any request is sent. `SERVICE SILENT` does not turn that refusal into an empty answer. With no floor configured nothing changes. |
+> | F6 row trust = minimum contributor | Not built. The **dataset** `labels` fold is a meet, so it never widens; on `federated: true` it folds every configured remote in, but on a standards `SERVICE` query it covers the local members only. The **per-row** `_trust` is not a minimum: a `SERVICE` row carries that remote's declared label, and when two operands both carry labels the later operand's value describes the merged row. `row_labels` annotates a row from its single `GRAPH ?g` graph. Neither a row's `_trust` nor a `SERVICE` query's `labels` is a contributor minimum; a configured floor is the only bound enforced on every remote read. |
+> | F6 inference floor | Not built as a trust floor. The reasoner reads one graph plus its companion inferred graph and writes only to that companion, so a peer or staging graph's edges never feed another graph's derivations. Nothing refuses reasoning by label. |
+> | F4 declared, pinned SHACL context and `UNKNOWN` | Not built. See section 5 for what write-time SHACL sees today. There is no shape-load dependency declaration and no `UNKNOWN` verdict; a constraint whose neighbour is not visible keeps its violation (it fails closed, it does not pass). |
+
 Named graphs are moving apart. [Per-graph writable stores](per-graph-writable-stores.md)
 put routed graphs in separate SQLite files on one host;
 [local sync mode](local-sync-mode.md) and [replica composition](replica-composition.md)
@@ -140,9 +153,9 @@ section 3 and the dangling-link diagnostic in F1.
 
 ### Other host
 
-`SERVICE` today sends `SELECT * WHERE { inner }` to an exactly configured endpoint,
-evaluates it once and joins the rows locally. It does not push outer bindings to
-the remote, so a link-following query such as
+`SERVICE` today sends `SELECT * WHERE { inner }` to an exactly configured endpoint
+(or a trusted pointer declaration), evaluates it once and joins the rows locally.
+It does not push outer bindings to the remote, so a link-following query such as
 
 ```sparql
 SELECT ?item ?title WHERE {
@@ -151,7 +164,8 @@ SELECT ?item ?title WHERE {
 }
 ```
 
-pulls every `title` from the remote. The smallest useful change is a **bounded
+pulls every `title` from the remote. The rest of this subsection is intended
+behaviour (F5); none of it is built. The smallest useful change is a **bounded
 bind join**: when the left side has produced at most `N` distinct bindings for the
 variables shared with the `SERVICE` block, send them as a `VALUES` block in the
 remote query. If the left side exceeds `N`, refuse with a message that names the
@@ -273,7 +287,9 @@ and this design does not invent one. Therefore:
 Graphs carry trust labels declared by the local operator, never read from a
 remote ([multi-DB composition](multi-db-composition.md)). Peer graphs land in a
 quarantine plane below inferred knowledge until they are promoted. Links follow
-these rules:
+these rules. They are intended behaviour (F6); the status table at the top
+records what the code does today, notably that a row's `_trust` is not yet a
+minimum over its contributors:
 
 - **Row trust is the minimum** over every graph that contributed a binding to the
   row, including the alignment graph when aliases were followed.
@@ -291,10 +307,17 @@ these rules:
 
 ## 5. Shapes
 
-SHACL validation of a write today sees the payload, ROOT type triples and the
-destination graph, and deliberately not a third graph; the library can pin up to
-16 named context graphs. It does not see attached files or remote stores. Cross-store
-links therefore need an explicit rule:
+SHACL validation of a write today validates the payload alone first. Only if
+that refuses does a second pass add store context, and that pass may only
+remove violations, never add one. By default the context is `rdf:type` triples
+for referenced nodes from ROOT and the destination graph, deliberately not a
+third graph. A library caller can instead select an explicit set of at most 16
+graphs in the same store file, which must include the destination; ROOT is then
+included only if selected, the selected graphs supply types only, and property
+values come from the destination alone. It does not see attached files or remote
+stores. A neighbour that is not visible therefore leaves its violation standing:
+today's behaviour fails closed, but it cannot say `UNKNOWN`. Cross-store links
+need an explicit rule (intended behaviour, F4; not built):
 
 1. **Local constraints validate locally.** Cardinality, datatype and value
    constraints on `G`'s own triples are validated in `G` as today.

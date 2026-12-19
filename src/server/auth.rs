@@ -197,10 +197,8 @@ pub(super) async fn run_authorized(
         return scoped_writer_auth::run_scoped(req, next, principal).await;
     }
     if authorization.generation == Some(quipu::http_auth::AuthGeneration::Named) {
-        if let Some((profile, registry)) = policy.scoped_replication()
-            && let Some(principal) = policy.scoped_replication_principal(header)
-        {
-            return replication_access::run(profile, registry, header, principal, req, next).await;
+        if let Some(principal) = policy.scoped_replication_principal(header) {
+            return replication_access::run(policy, header, principal, req, next).await;
         }
         let principal = policy
             .replication_principal(header)

@@ -266,8 +266,9 @@ impl Store {
     /// admission first, then initialization while the startup latch is held,
     /// then the generation pin and admitted binding. Any doubt is a refusal.
     #[cfg(not(target_arch = "wasm32"))]
-    // Dormant: no production caller until a witness-profile resolver and an
-    // enrolled lineage exist (S1 contract, "Still refusing after S1").
+    // Production callers are opt-in enrolled paths only (`quipu pilot
+    // set-cutover`, and enrolled owner startup through `Owner` and
+    // `GraphSetOwner`); builds without them leave this unused.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn open_enrolled(
         path: &str,
@@ -605,6 +606,7 @@ impl Store {
             owl_cache_source: None,
             current_g_index: std::cell::Cell::new(None),
             prefix_cache: std::cell::RefCell::new(None),
+            shapes_revision: std::cell::RefCell::new(None),
             owl_config: OwlConfig::default(),
             #[cfg(feature = "owl")]
             owl_cache: None,

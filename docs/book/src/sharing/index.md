@@ -438,7 +438,7 @@ For a modified copy, `--since` writes a parent-bound delta using the deliberatel
 restricted, interoperable part of SPARQL 1.1 Update:
 
 ```sh
-quipu share --out child --since <parent-share>
+quipu share --output child --since <parent-share>
 quipu import delta <parent-share> child
 ```
 
