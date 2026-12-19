@@ -13,7 +13,7 @@ from quipu_client import QuipuClient, QuipuError
 
 q = QuipuClient("http://localhost:3030", token="secret-for-writes")
 
-q.health()                    # {"status": "ok"} — reads need no token
+q.health()                    # {"status": "ok"} — anonymous by default
 res = q.episode("deploy-v2", nodes=[{"name": "myapp", "type": "WebApplication"}])
 res.outcome                   # "created" | "updated" | "unchanged" — branch on
                               # this, never on count (an idempotent retry is
@@ -27,11 +27,15 @@ except QuipuError as e:
     e.reason                  # feedback payload is never swallowed
 ```
 
+Reads are anonymous unless you pass `read_token=`, which a server with
+`read_auth = "bearer"` requires; the write `token` is never reused for reads.
+A request carrying either credential never follows a redirect.
+
 The request shapes are kept honest against
 `docs/book/src/reference/rest-api.md` in the main repository; see
 `docs/book/src/reference/python-client.md` for the full method list.
 
-Tests run against a stdlib `http.server` stub — no network, no live Quipu:
+Tests run against a loopback stdlib `http.server` stub — no live Quipu:
 
 ```bash
 python3 -m pytest python/tests -q
