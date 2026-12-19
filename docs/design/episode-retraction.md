@@ -20,8 +20,9 @@ wrote, surfacing the store's existing internal retraction path over HTTP.
 
 ## The Motivating Problem
 
-Before this, Quipu writes were assert-only: `/episode` and `/knot` add facts;
-`/cord` / `/unravel` are read-only time-travel. The bitemporal store supported
+Before retraction, `/episode` and `/knot` could only assert facts.
+`/cord` reads current facts and `/unravel` supports historical reads.
+The bitemporal store supported
 retraction internally (`op=Retract`, `valid_to`) but nothing surfaced it. So
 removing a bad or test-only episode meant hand-surgery on SQLite.
 
@@ -230,6 +231,12 @@ deploy verification:
 
 ### Runbook (run by goldblum after the binary is deployed to kotare)
 
+This example covers ROOT only. Confirm from the original writes that all
+three episodes targeted ROOT before running it. Retraction affects every
+owning graph. For named graphs, repeat the statement and identity checks
+with the owning IRI in the `/query` request’s `graph` field. A negative
+ROOT result says nothing about a named graph.
+
 > **Corrected 2026-12-19.** The original step 1 joined two disconnected
 > patterns (a cross product that returned unrelated rows), step 3 asked whether
 > `running_version_on` had *any* value (true for the real fact too), and step 5
@@ -250,10 +257,16 @@ curl -sf 'http://quipu.example/transactions' \
 #    -f makes a refusal (HTTP 400) fail the step instead of printing an error body
 #    that looks like output. Keep each response: its "statements" list is the exact
 #    set of claims removed.
+# Use a fresh directory to preserve responses from earlier runs.
 for ep in goldblum-deploy-verify-032 goldblum-confidence-verify-032 goldblum-final-verify-032; do
+  test ! -e "retract-$ep.json" || exit 1
   curl -sf http://quipu.example/episode/retract -X POST -H 'Content-Type: application/json' \
     -d "{\"episode\":\"$ep\",\"actor\":\"goldblum\"}" > "retract-$ep.json" || exit 1
-  jq '{tx_id, retracted, identity_orphans, identity_preserved}' "retract-$ep.json"
+  jq '{tx_id, graphs, retracted, identity_orphans, identity_preserved}' "retract-$ep.json"
+  # Steps 3–5 require a nonempty ROOT retraction. For a no-op, use the
+  # saved response from the original run instead.
+  jq -e '.retracted > 0 and ([.graphs[].graph] == ["urn:quipu:graph:root"])' \
+    "retract-$ep.json" >/dev/null || exit 1
 done
 
 # 3. Verify each EXACT retracted statement is gone from CURRENT queries
@@ -267,7 +280,7 @@ curl -sf http://quipu.example/entity_history -X POST -H 'Content-Type: applicati
   -d '{"iri":"http://aegis.gastown.local/ontology/quipu-server"}'
 
 # 4. Confirm real entities survive (expect the real facts intact).
-curl -s http://quipu.example/query -X POST -H 'Content-Type: application/json' \
+curl -sf http://quipu.example/query -X POST -H 'Content-Type: application/json' \
   -d '{"query":"SELECT ?p ?o WHERE { <http://aegis.gastown.local/ontology/quipu-server> ?p ?o }"}'
 
 # 5. IDENTITY POST-CHECK (aegis-arup). "Facts gone, shared entities intact" reads
@@ -281,5 +294,6 @@ curl -sf http://quipu.example/query -X POST -H 'Content-Type: application/json' 
   -d '{"query":"ASK { <http://aegis.gastown.local/ontology/quipu-server> <http://www.w3.org/2000/01/rdf-schema#label> ?l ; a ?t }"}'
 ```
 
-History is preserved: the retracted test facts remain visible via `/cord`
-time-travel, now closed — traceable, not erased.
+To inspect a fact before retraction, call `/unravel` with a `tx` at which
+the assertion was live, before the ROOT transaction in `graphs`. Use
+`/entity_history` to trace the change. `/cord` shows only current facts.
