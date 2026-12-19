@@ -344,8 +344,7 @@ authentication check. No credentials are issued by configuring this file.
 
 #### Graph-scoped replication
 
-For a filtered follower, configure this profile on the signing source. Leave
-`replication_credentials_file` unset. Configuring both profiles prevents startup.
+For a filtered follower, configure this profile on the signing source.
 
 ```toml
 [quipu.server.scoped_replication]
@@ -372,6 +371,26 @@ Revocation, expiry, unreadable policy or a changed verifier registry stops
 delivery. Discard incomplete cuts and transactions. Grant changes take effect
 without restarting. Restart after replacing the verifier registry to activate
 the new credentials. Bytes already delivered cannot be recalled.
+
+##### Beside full-store replication identities
+
+This profile may be configured together with
+`replication_credentials_file`, for example to keep a full-store standby while
+adding a filtered relay. The two registries must be disjoint: no principal IRI,
+credential identifier or verifier may appear in both. A principal listed in
+both refuses startup, and the error names the principal and both registry
+files. Either registry being absent, empty or invalid also refuses startup.
+With only one of the two configured, behaviour is unchanged.
+
+Each replication bearer authenticates against exactly one registry:
+
+- A bearer from `replication_credentials_file` keeps full-store (unscoped)
+  replication. Owner read grants are not consulted for it, and it cannot
+  challenge a session opened by a scoped credential.
+- A bearer from the scoped registry receives only its current `replicate`
+  grants. It cannot challenge a full-store session.
+- Neither bearer can write, read outside the three replication operations, or
+  fall back to the shared or named writer credentials.
 
 For a coherent, pinned source receipt, use `POST /acquire` for a single file,
 or `POST /acquire/composed` for qualified MAIN scope with fenced immutable
@@ -467,8 +486,8 @@ differs from the configured source, key or graphs before restarting it.
 Use `/query` with explicit `FROM`, `FROM NAMED` or the JSON `graph` field.
 Only configured data graphs are admitted. Every graph must be in scope,
 including nested patterns. Bind variable graphs with `FROM NAMED`.
-Send federated reads, searches and other unsupported reads to the primary.
-An unprovable dataset returns 403 without rows.
+Send federated reads, non-keyword searches and other unsupported reads to the
+primary. An unprovable dataset returns 403 without rows.
 
 A relay accepts only these `/query` request fields: `query`, `graph`, `limit`,
 `verbose` and `row_labels`. Any other field returns 400 with `reason` set to
@@ -478,11 +497,14 @@ includes `tx` and `valid_at`, which pin the read to the relay's own
 transaction numbering instead of the source's. `fork` and `federated` are
 refused the same way.
 
-Besides `/query` and `/replica/ready`, a relay answers `/health`, `/version`,
-`/metrics` and its children's `/replicate/stream` and `/replicate/challenge`.
-Every other read returns 403, including `/mcp` and `/watermark`. A relay's
-watermark counts its own transactions, so it can't be compared with the
-source. Use `X-Quipu-Replica-Source-Tx` instead.
+Besides `/query`, `POST /search` (keyword mode only, see
+[Scoped keyword search on a relay](#scoped-keyword-search-on-a-relay)) and
+`/replica/ready`, a relay answers `/health`, `/version`, `/metrics` and its
+children's `/replicate/stream` and `/replicate/challenge`. Every other read
+returns 403 with `reason` set to `outside_replica_scope`, including `/mcp`,
+`/watermark`, `/hybrid_search`, `/unified_search` and the other search routes.
+A relay's watermark counts its own transactions, so it can't be compared with
+the source. Use `X-Quipu-Replica-Source-Tx` instead.
 
 Query and readiness responses include the signed coverage watermark in
 `X-Quipu-Replica-Source-Tx`, its source commit time in
@@ -497,6 +519,46 @@ for read-your-writes. The query snapshot must cover it, even if the source
 write affected only other graphs. Otherwise the relay returns 409 with
 `reason` set to `min_source_tx_not_covered` and the held `source_tx`.
 Read the primary on that response. Duplicate or malformed minima return 400.
+
+##### Scoped keyword search on a relay
+
+A relay serves `POST /search` from its local keyword (FTS5) index, and only
+for an explicit dataset inside its data subscription. A server that is not a
+relay ignores this subsection: its [`POST /search`](#post-search) behavior is
+unchanged.
+
+- `mode` must be `"keyword"`, given explicitly. Any other or omitted mode
+  (`semantic`, `hybrid`, `auto`) returns 503 with `reason` set to
+  `requires_primary` and `fallback` set to `main`, and no results. Retry on
+  the primary. The relay never forwards the request or computes embeddings.
+- The request may contain only `query`, `mode`, `limit`, `fields`,
+  `require_complete`, `verbose`, and exactly one of `graph` or `graphs`. Any
+  other field, such as `embedding` or `all_graphs`, returns 403 with `reason`
+  set to `outside_replica_scope`.
+- `graph` names one subscribed graph; `graphs` is a nonempty list of them.
+  Select a subscribed ROOT with its IRI, `urn:quipu:graph:root`. The shorthands
+  `ROOT` and `all`, an omitted dataset, both fields together, or any graph
+  outside the subscription return 403 with `reason` set to
+  `outside_replica_scope`, and no results.
+- `X-Quipu-Min-Source-Tx` is checked as for `/query`: 400 for a duplicate or
+  malformed value, 409 with `reason` set to `min_source_tx_not_covered` and
+  the held `source_tx` when the snapshot does not cover it.
+- A missing bootstrap, a disabled, absent or incomplete keyword index, or a
+  store with attachments returns 503 with `reason` set to `index_unknown`. A
+  relay whose lineage stopped returns 503 with `reason` set to `rebuild`.
+- Every response, including refusals, carries `X-Quipu-Replica-Source-Tx`,
+  `X-Quipu-Replica-Source-Time` and `X-Quipu-Relay-Staleness-Ms`, as for
+  `/query`.
+
+Refusals are checked in that order: mode, then fields and scope, then the
+minimum source transaction, then the index. A successful response has the
+normal keyword shape, including `complete`. See
+[Relay serving](../getting-started/configuration.md#relay-serving) for the
+configuration.
+
+```json
+{"mode":"keyword","query":"clockwork","graphs":["urn:quipu:graph:root","urn:graph:board"],"require_complete":true}
+```
 
 ### `GET /watermark`
 
@@ -1661,6 +1723,11 @@ curl -s localhost:3030/explain -X POST \
 ```
 
 ### `POST /search`
+
+On a scoped relay this route accepts only explicit keyword searches over
+subscribed graphs; see
+[Scoped keyword search on a relay](#scoped-keyword-search-on-a-relay). The
+rest of this section describes a primary, replica or standalone server.
 
 The experimental `neighborhood` and `ontology` objects are reserved as a pair
 for strict ROOT hybrid search. Either key selects strict validation in REST and
@@ -3221,6 +3288,19 @@ are not separated. Signed reads commit the nonce before dispatch and return
 without reacquiring the writer. Their three post-handler entries are `null`.
 Signed writes retain post-handler settlement to cover rollback.
 
+A file-backed server with a read pool keeps signed-read nonces in their own
+SQLite file, `<database>.read-nonces`, beside the database. The binding is
+re-read on a dedicated read connection. A signed read therefore never waits for
+the graph writer or an open write transaction such as an episode commit. For
+these reads the pre-handler "writer-lock" entries time the verification
+connection instead. The signature binds the method and path, so a read can
+never be replayed as a write or a write as a read; each class keeps its own
+nonce uniqueness. The file is pruned with the database's nonces. Without a read
+pool, or when the file cannot be opened (logged at startup), signed reads settle
+under the writer as before. A file backup that omits this file can re-admit a
+signed read only while that read is still within the signature's freshness
+window.
+
 `auth_phase_started` and `auth_phase_complete` are bit masks with bit zero naming
 the first array entry. An unstarted phase is `null`. An unfinished phase reports
 elapsed time at the snapshot with its completion bit unset; a completed zero is
@@ -3485,6 +3565,13 @@ retry is an ordinary `materialize`. On success, `materialized` carries the
 counts and `materialization` carries `complete`, `snapshot_tx`, `elapsed_ms` and
 `applied_proposals`. Like `materialize`, a deferred load derives over the
 **combined** ontology, not only the document just loaded.
+
+A client loading an ontology into a store that is taking writes should send
+`"materialize": "deferred"` and treat `materialization.complete == false` as
+unfinished work. The trade-off is measured in the repository probe
+`docs/probes/ontology-write-latency`. On a 120,000-fact scratch store, an inline load
+held one write for 48.5 s. A deferred load kept the maximum write latency to
+about 4 s, but took about eight times longer to finish.
 
 ```bash
 curl -s localhost:3030/ontology -X POST \

@@ -1,0 +1,33 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-IMPORT-SLICE 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-import\-slice \- Import an exported slice into the owner file, optionally into another graph
+.SH SYNOPSIS
+\fBquipu pilot import\-slice\fR [\fB\-\-owner\-file\fR] [\fB\-\-in\fR] [\fB\-\-into\fR] [\fB\-\-legacy\-db\fR] [\fB\-\-at\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Import an exported slice into the owner file, optionally into another graph
+.SH OPTIONS
+.TP
+\fB\-\-owner\-file\fR \fI<VALUE>\fR
+Owner store file
+.TP
+\fB\-\-in\fR \fI<VALUE>\fR
+Slice file written by export\-slice
+.TP
+\fB\-\-into\fR \fI<VALUE>\fR
+Graph IRI to land the slice in; given together with \-\-legacy\-db
+.TP
+\fB\-\-legacy\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-at\fR \fI<VALUE>\fR
+RFC 3339 transaction timestamp
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.

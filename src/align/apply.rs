@@ -326,17 +326,24 @@ pub fn apply(
     // into a brand new empty graph plus a successful-looking write that nobody
     // can find. The current error is protecting against that correctly; it was
     // only ever wrong for the name we invented ourselves.
-    let graph = match store.lookup(graph_iri)? {
-        Some(g) => g,
-        None if is_derived_graph_iri(graph_iri) => store.graph_create(graph_iri)?,
-        None => {
-            return Err(Error::InvalidValue(format!(
-                "alignment graph {graph_iri} is not interned; create it with graph_create \
-                 first. (Only the derived urn:quipu:align:… graph this library computes is \
-                 created for you — a name you chose is not, so that a typo cannot silently \
-                 mint a graph.)"
-            )));
-        }
+    //
+    // The derived graph is registered HERE, after the version check, and not
+    // by the CLI or MCP surface before calling in: a stale version must leave
+    // the dictionary, the graph registry, the data and the transaction log
+    // exactly as they were. `graph_create` is idempotent, so a repeat apply
+    // and an IRI that is interned but not yet registered both land on one
+    // registered committed graph.
+    let graph = if is_derived_graph_iri(graph_iri) {
+        store.graph_create(graph_iri)?
+    } else if let Some(g) = store.lookup(graph_iri)? {
+        g
+    } else {
+        return Err(Error::InvalidValue(format!(
+            "alignment graph {graph_iri} is not interned; create it with graph_create \
+             first. (Only the derived urn:quipu:align:… graph this library computes is \
+             created for you — a name you chose is not, so that a typo cannot silently \
+             mint a graph.)"
+        )));
     };
 
     let before = live_facts(store, graph)?;

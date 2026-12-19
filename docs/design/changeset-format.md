@@ -32,15 +32,28 @@ the same bytes:
 # base-tx: 4180
 # target-tx: 4182
 # source: fork:feature
-# shapes-hash: 6f1c…
-# digest: sha256:9a0e…
 DELETE DATA {
-  <http://ex/s> <http://ex/status> "open" .
   GRAPH <http://ex/g> { <http://ex/s> <http://ex/owner> "wu" . }
+  <http://ex/s> <http://ex/status> "open" .
 };
 INSERT DATA {
   <http://ex/s> <http://ex/status> "closed" .
 };
+```
+
+This example parses as written. Statements sort by their N-Triples triple
+text, then by graph, so the `owner` statement comes before the `status` one.
+A writer also emits `shapes-hash` (when it has one) and `digest` after `source`. The
+example leaves both out because every header key is optional when reading.
+A declared digest must be the full value: a shortened placeholder such as
+`sha256:9a0e…` is refused as a digest mismatch. The digest of this example
+is the output of:
+
+```sh
+printf '%s\n' \
+  'D <http://ex/s> <http://ex/owner> "wu" <http://ex/g> .' \
+  'D <http://ex/s> <http://ex/status> "open" .' \
+  'A <http://ex/s> <http://ex/status> "closed" .' | sha256sum
 ```
 
 An empty side is omitted. A change-set with no statements is just the
@@ -55,13 +68,13 @@ Every key is optional when reading. Writers always emit `quipu-changeset`; a bod
 | Key | Meaning |
 |---|---|
 | `quipu-changeset` | Format version, `v1`. Any other version is refused. |
-| `base-tx` | Transaction whose state the deletes were read from (the pre-state). |
+| `base-tx` | Transaction whose state the deletes were read from (the pre-state). `POST /patch` does not compare it with its own transaction ids. It classifies by the statements alone and echoes `base_tx` in a `409` body as a diagnostic. |
 | `target-tx` | Transaction whose state the inserts reproduce, when the post-state is a recorded state. |
 | `base-share` | Parent share id, when the pre-state is a share (share deltas). |
 | `store-id` | `store_id` of the store the base was read from. |
 | `valid-time` | RFC 3339 `valid_from` for inserted statements, normalized to UTC (`Z`) on read; anything else is refused. Defaults to the apply time. Transaction time is always the receiver's. |
-| `source` | Provenance label, recorded as the applying transaction's `source`. |
-| `shapes-hash` | SHA-256 of the shape sets the producer had in force, in the as-of-share encoding (`/diff`: at `base-tx`; share deltas: the result share's). It is advisory: the receiver always validates against its own current shapes. |
+| `source` | Provenance label, recorded as the applying transaction's `source` by `POST /patch` only when the request has no `source` query parameter. A `source` query parameter wins over the header. When neither is present, the source is `changeset-patch`. |
+| `shapes-hash` | `sha256:` and the SHA-256 of the shape sets the producer had in force, in the as-of-share encoding (`/diff`: at `base-tx`; share deltas: the result share's). It is advisory: the receiver always validates against its own current shapes. `POST /patch` reports whether it equals the receiver's shapes hash at its latest transaction as `shapes_hash_matches` (`null` when the header has none), and never refuses on a mismatch. |
 | `digest` | `sha256:` once, then the digest defined below as 64 lowercase hex characters. When present, it must match or the change-set is refused. |
 
 `log_epoch` and `base_slice_hash` belong to the signed envelope (s24.4). They
@@ -86,13 +99,17 @@ Header keys become `H` rows with string literals. The statements sit in one
 H quipu-changeset "v1" .
 H base-tx "4180" .
 TX .
-D <http://ex/s> <http://ex/status> "open" .
 D <http://ex/s> <http://ex/owner> "wu" <http://ex/g> .
+D <http://ex/s> <http://ex/status> "open" .
 A <http://ex/s> <http://ex/status> "closed" .
 TC .
 ```
 
-Both forms parse to the same change-set, with the same digest.
+This example carries the same statements as the SPARQL example but only two
+of its header keys, so it has the same digest and different metadata. It
+omits the optional `H digest` row. A writer emits every header key it has
+and an `H digest` row after them. Both forms of one change-set parse to the
+same change-set, with the same digest.
 
 ## Apply semantics (`POST /patch`)
 

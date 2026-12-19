@@ -128,7 +128,10 @@ contract, not as behaviour of the backtest.
 
 The projection to yupana is not implemented in this repository. The shape
 below is the proposed wire form for a projected path; no code here emits or
-parses it, and `deadEnds` is not computed anywhere yet:
+parses it. Dead ends are not computed: `quipu path draft --dead-end
+<step-IRI>` only records steps an operator names as `deadEnd` triples in its
+Turtle policy draft (`src/path/draft.rs`), and nothing serializes them as a
+`deadEnds` JSON array:
 
 ```json
 {
@@ -153,7 +156,10 @@ information); an unknown `grammar` value is the refuse case above.
 The backtest report is a different, shipped shape. It is the `serde`
 serialization of `BacktestReport` in `src/path/backtest.rs`. Field names are
 snake_case, the pattern uses `action_kind` / `target_class`, and there is no
-`path` or `deadEnds` key. An abridged example:
+`path` or `deadEnds` key. The same object is returned by the MCP tool
+`quipu_path_backtest`, by `POST /path/backtest`, and by
+`quipu path backtest <trajectory-IRI> --omit <step-IRI>... --json`. An
+abridged example:
 
 ```json
 {
