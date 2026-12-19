@@ -9,9 +9,13 @@ it as `load`. Proposal 51 remains pending and unchanged as historical evidence.
 The v1 file keeps its original opening comment, now stale, because its exact
 bytes are the accepted set and the native writer's admission check.
 
-Accepting the shape is structural only. The writer, transport and retention
-gates below are still open, so accepting v1 does not make fluents safe to
-write through ordinary adapters.
+Accepting the shape is structural only. The source now has the native writer
+and its one adapter, `POST /fluent/observations`, `GET /fluent/current` and
+`quipu fluent` ([fluent adapter](fluent-transport.md)); write fluents only
+through that adapter, never through ordinary adapters. Compiling the adapter is
+not activation: the remaining gates below are still open. Two of them are
+separate and must not be read as one: valid-time query semantics (a domain-time
+read) and retention (roll-up and any raw-history disposition).
 
 `shapes/fluents-v2.ttl` is a proposed successor and is not accepted. It enforces
 three rules that this contract states and v1 does not check: timezone-qualified
@@ -171,3 +175,19 @@ fluents are written through any adapter, require:
 Until then, the loaded profile and source-contract review unblock
 implementation work only. They do not certify the private algebra kernel or
 any installed fluent feature.
+
+Status of the source on `main`, gate by gate, without claiming activation:
+
+- **Writer and transport.** Implemented. The native writer appends through
+  reservation, ownership, SHACL and immutable-log checks, binds the
+  authenticated writer IRI, and returns the original transaction for a repeated
+  event. The HTTP and CLI adapter is described in
+  [fluent-transport.md](fluent-transport.md).
+- **Valid-time query semantics.** Library only. `Log::current_as_of` and
+  `Log::domain_intervals` (`src/fluent/valid_time.rs`) select observations by
+  domain time. No HTTP or CLI read takes a domain time: `GET /fluent/current`
+  returns the current value at the store's latest transaction.
+- **Retention.** Not implemented. There is no roll-up and no raw-history
+  deletion; every observation is kept. Valid-time support does not satisfy this
+  gate, and a retention decision does not satisfy the valid-time gate.
+- **Activation.** Not decided by this source.

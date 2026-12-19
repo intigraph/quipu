@@ -3964,6 +3964,83 @@ Each admitted issue appends a `shacl.debt_admitted` event riding the write:
 `{shape, message, component, path, graph}`, with the focus node as subject.
 To count the debt still in use, query `GET /events?types=shacl.debt_admitted`.
 
+## Fluents
+
+The HTTP adapter over the native fluent writer
+([fluent contract](https://github.com/intigraph/quipu/blob/main/docs/design/fluents-v1-contract.md),
+[adapter design](https://github.com/intigraph/quipu/blob/main/docs/design/fluent-transport.md)).
+These routes are in the source; they do not activate fluents. Valid-time reads
+and retention are separate, still-open gates of the contract: neither route
+takes a domain time, and no observation is ever rolled up or deleted.
+
+### `POST /fluent/observations`
+
+Append one observation. The body is a closed JSON object of at most 64 KiB
+(a larger body is refused with HTTP 413):
+
+```json
+{
+  "graph": "urn:example:graph",
+  "fluent": "urn:example:count",
+  "event": "urn:example:event:1",
+  "subject": "urn:example:subject",
+  "predicate": "urn:example:count-predicate",
+  "property_shape": "urn:example:count-shape",
+  "as_of": "2026-11-12T01:00:00Z",
+  "value": {"Integer": 3}
+}
+```
+
+`value` is `{"Integer": n}` for max and sum fluents (sum values are increments)
+or `{"Term": "<iri>"}` for latest and set. A missing field or an unknown one,
+including a caller-supplied writer, transaction or recording time, is rejected
+with HTTP 422 before the identity check.
+
+The request needs an authenticated writer IRI: a registered named bearer whose
+principal is an IRI. An open-write server, an anonymous request and a legacy
+shared token supply no such identity and get HTTP 401
+`authenticated writer IRI required`; the identity is never taken from a
+header or the body. A scoped writer needs the `fluent_append` operation on a
+grant for `graph`, and ROOT is never grantable
+([scoped writers](scoped-writers.md)). The graph must already exist.
+
+Success returns `{"tx": 123}`. Repeating the same event with the same content
+returns the original transaction and appends nothing; changing an existing
+event's content is refused. Validation refusals (an unknown graph, a property
+shape that does not select the subject, an invalid IRI) return HTTP 400. A
+transport timeout is indeterminate: keep the event ID and bytes and retry them
+unchanged.
+
+### `GET /fluent/current`
+
+```bash
+curl -s 'http://localhost:3030/fluent/current?graph=urn:example:graph&fluent=urn:example:count'
+```
+
+Both `graph` and `fluent` are required, and no other parameter is accepted
+(HTTP 400 otherwise; there is no `as_of` or other domain-time parameter).
+Returns the fluent's current value under its declared policy, at the store's
+latest transaction:
+
+```json
+{
+  "graph": "urn:example:graph",
+  "fluent": "urn:example:count",
+  "policy": "sum",
+  "current": {"values": [{"Integer": 3}], "produced_by": ["urn:example:event:1"]},
+  "producing_txs": [123],
+  "snapshot_tx": 130
+}
+```
+
+An unknown graph, an undeclared fluent or an invalid IRI returns HTTP 400; an
+absent declaration is an error, never a zero. The read creates nothing.
+
+It is an ordinary read. It is open unless the server sets
+`read_auth = "bearer"` ([Require credentials for reads](#require-credentials-for-reads)),
+in which case it needs a store credential. The default-off
+[scoped-reads profile](scoped-reads.md) does not offer it and refuses it.
+
 ## Linked-Data Surface
 
 Standards-flavoured read endpoints for semantic-web tooling.
