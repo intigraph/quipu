@@ -56,6 +56,7 @@ fn configured_scoped_listener_has_no_unrestricted_write_fallback() {
         revision: 1,
         revoked: false,
         mint_scope: None,
+        cas_scope: None,
         append_scope: None,
     };
     // A deliberately has no owner CLI: enroll the isolated fixture through
