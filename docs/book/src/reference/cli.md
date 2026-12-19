@@ -735,11 +735,16 @@ quipu audit quarantine --db my.db                          # list entries
 quipu audit quarantine list --verdict <iri> --json --db my.db
 quipu audit quarantine purge --graph urn:quipu:graph:root --db my.db
 quipu audit quarantine purge --older-than 90 --db my.db
+quipu audit quarantine purge --all --json --db my.db
 ```
 
 `purge` erases the sealed attempts matching `--graph`, `--before <ts>` or
 `--older-than <days>` (or `--all`, which must be named) and keeps each
-entry's digests and seal, and the verdict facts untouched.
+entry's digests and seal, and the verdict facts untouched. With `--json` it
+prints `{"purged": <n>, "purged_at": <ts>, "graph": …, "before": …, "all":
+<bool>, "kept": ["verdict", "digests", "seal"]}`, where `before` is the
+resolved cutoff (an `--older-than` age becomes a timestamp). The unscoped
+refusal and every other error stay on stderr with exit `1` in either format.
 
 ### `quipu audit tree <trace.jsonl>`
 
@@ -960,13 +965,20 @@ The trajectory IRI is the first positional argument to every subcommand.
 | `--dead-end <step-IRI>` | `draft` | Mark a step a dead end in the drafted grammar. Repeatable |
 | `--name <local-name>` | `draft` | Local name for the drafted grammar (required) |
 | `--label <text>` | `draft` | Human label for the drafted grammar (required) |
-| `--json` | `cone`, `backtest` | Emit the report as JSON instead of the text table |
+| `--json` | `cone`, `backtest`, `draft` | Emit the report as JSON instead of the text table (or, for `draft`, the bare Turtle) |
 
 `cone` verdicts are `IN-CONE` (load-bearing; pruning needs a human Decision),
 `OUT-OF-CONE` (mechanically prunable) or `CANNOT-EVALUATE` (no derivation edges
 recorded — never silently prunable). `draft` refuses when the count of `--omit`
 flags does not match the count of `--by` flags: a human cut without its Decision
 is a silent edit of history.
+
+`draft --json` prints one object: `trajectory`, `golden_path` (the drafted
+IRI), `name`, `label`, `omissions` (each with `index`, `step`, `authority` —
+`cone-analysis` or `human-decision` — and the `ruling` Decision of a human
+cut), `dead_ends`, `written: false` (a draft never writes the store) and
+`turtle`, the exact Turtle the text form prints. Errors stay on stderr with
+exit `1` in either format.
 
 ### `quipu ontology`
 
