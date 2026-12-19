@@ -219,9 +219,11 @@ The model files are fetched separately (for example from the
 environments may not have network access to a model host, in which case the
 files have to be provisioned into the image or volume ahead of time.
 
-`dimension` must match the model. Both `model_path` and `tokenizer_path` must
-be set. A partial or invalid configuration is an error; omitting both produces
-a visible unavailable status. The same setup is used by native CLI loaders and
+`dimension` must match the model. For a custom model, set both `model_path`
+and `tokenizer_path`. Setting only one is a partial configuration and an
+error, as is an invalid one. Omitting both uses the installed default model
+if one was installed explicitly (see above). Otherwise it produces a visible
+unavailable status. The same setup is used by native CLI loaders and
 the server.
 
 ## Telling whether it worked
@@ -274,7 +276,21 @@ Only the semantic half. Everything lexical keeps working:
 - **Empty or refused:** vector similarity in `/search` and
   `quipu_hybrid_search`, the `Semantic` relevance hits inside `/context`.
 
-`quipu_hybrid_search` called with a `query` string and no provider returns an
-error naming the missing configuration, rather than an empty result set. You
-can also bypass the provider entirely by passing a pre-computed `embedding`
-array.
+What a request without a provider gets depends on whether it is eligible for
+the lexical fallback described at the top of this page:
+
+- **Eligible plain text.** A `query` string with none of `embedding`,
+  `anchor`, `structured_query`, `filters` or `mode` set, sent to
+  `quipu_search` or `quipu_hybrid_search`. With no provider, or no stored
+  vectors, it returns bounded lexical matches marked
+  `retrieval.mode = "lexical"`, `status = "degraded"`. It is not an error.
+- **Explicit requests.** A request that sets any of those fields keeps its
+  own gate. A semantic request that needs a query embedding fails with an
+  error naming the missing configuration, rather than an empty result set.
+
+You can also bypass the provider entirely by passing a pre-computed
+`embedding` array.
+
+The embedding count in a degraded response is the current inventory only. A
+positive count does not certify that every entity is embedded or that a
+"no match" is complete.
