@@ -53,6 +53,10 @@ pub(crate) struct Params {
     /// Opt-in fresh empty-range proofs for one named graph and predicate.
     #[serde(default)]
     progress: bool,
+    /// ROOT event stream only: end with an error frame, before any event,
+    /// when retention deleted history this cursor's filter would match.
+    #[serde(default)]
+    require_history: bool,
     types: Option<String>,
     group: Option<String>,
     graph: Option<String>,
@@ -339,6 +343,16 @@ impl Cursor {
                     ));
                 }
             };
+            // Checked on every page, empty ones included, so a cursor whose
+            // whole remaining history was pruned still stops.
+            if self.params.require_history && body["history_lost"].as_bool() == Some(true) {
+                self.terminal = true;
+                return Some(FeedFrame::error(&format!(
+                    "history lost: events after cursor {} were pruned through offset {}; \
+                     restore history or move the checkpoint",
+                    self.offset, body["pruned_through"]
+                )));
+            }
             // The first store page validated this stream's graph: from here
             // on it is served from the shared reader.
             let attached = self.changes && self.hub.is_none();
@@ -586,3 +600,7 @@ mod tests;
 #[cfg(test)]
 #[path = "feed_boundary_tests.rs"]
 mod boundary_tests;
+
+#[cfg(test)]
+#[path = "feed_history_tests.rs"]
+mod history_tests;

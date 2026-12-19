@@ -356,6 +356,12 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("graph_consumers", "graph", TermIdKind::None),
     ("graph_consumers", "committed_offset", TermIdKind::None),
     ("graph_consumers", "updated_at", TermIdKind::None),
+    // -- Store::migrate_event_prune_floor --
+    // Offsets and event-type names; no term ids.
+    ("event_prune_floor", "type", TermIdKind::None),
+    ("event_prune_floor", "through_offset", TermIdKind::None),
+    ("event_history_floor", "id", TermIdKind::None),
+    ("event_history_floor", "unknown_through", TermIdKind::None),
     // -- Store::migrate_forks (quipu-gp5) --
     // `g` is the fork graph's term id; `parent_branch` matches
     // `graphs.parent_branch` (v1 only writes ROOT `0`, the exempt sentinel).

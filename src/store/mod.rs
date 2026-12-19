@@ -120,6 +120,7 @@ pub mod demotions;
 #[cfg(test)]
 mod demotions_tests;
 pub mod events;
+mod events_history;
 mod events_retention;
 pub mod fluent_guard;
 mod fluent_persistence;

@@ -21,6 +21,7 @@ pub(crate) fn scope_ok(params: &Params, changes: bool) -> bool {
             || params.subject.is_some()
             || params.member.is_some())
         || changes && (params.types.is_some() || params.group.is_some())
+        || params.require_history && (changes || params.graph.is_some())
         || !changes
             && (params.predicate.is_some() || params.subject.is_some() || params.member.is_some())
         || params
