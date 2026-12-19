@@ -363,9 +363,11 @@ fn explain_takes_exactly_three_operands() {
     let dir = sandbox();
     let root = dir.path();
     fs::write(root.join("cwd/data.ttl"), "<urn:s> <urn:p> \"v\" .").unwrap();
-    assert!(run(root, &["knot", "data.ttl", "--db", "data.db"])
-        .status
-        .success());
+    assert!(
+        run(root, &["knot", "data.ttl", "--db", "data.db"])
+            .status
+            .success()
+    );
     let before = snapshot(root);
     let output = run(
         root,
