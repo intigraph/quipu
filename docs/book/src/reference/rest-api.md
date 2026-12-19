@@ -483,6 +483,39 @@ unknown or expired bound, incomplete bootstrap or a stopped applier returns
 503 with a reason. Rebuild a relay whose stored subscription is missing or
 differs from the configured source, key or graphs before restarting it.
 
+Relays request `X-Quipu-Shapes: v1` on the stream and have no opt-out: a
+relay that cannot verify shapes never answers as current. For graph-scoped
+credentials the source refuses this request unless
+the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. Enable this
+only if **every** admitted follower may read the entire store's shape history,
+including closed versions. Graph grants still apply to all fact data.
+
+Upgrade the source before every pinned relay, including relays using
+full-store credentials. Only scoped credentials need the grant. To revoke
+it, unset the variable, restart the source and verify that a scoped stream
+request with `X-Quipu-Shapes: v1` returns 403.
+A `[quipu.server.replica]` hot standby fed by
+`quipu follow` needs neither the header nor the opt-in. See
+[Breaking changes and corrections](breaking-changes.md).
+
+The first complete coverage after connecting and every change carry a
+`shapes_v1` frame inside signed coverage. It includes all six columns in load
+order, a SHA-256 revision and a signature binding the revision to that
+coverage signature. Unchanged coverage can reference the same revision.
+Shape-only changes can advance the revision without advancing the fact
+cursor. The relay installs history and coverage atomically. A history too
+large for one stream frame stops replication. Reconnects require a fresh
+full frame. During partial bootstrap or tail catch-up, the source sends no
+heartbeat until a complete page establishes a shapes revision covering all
+transactions sent so far.
+
+Read the verified `X-Quipu-Shapes-Revision` response header or
+`shapes_revision` on successful readiness. To pin a query or keyword search, send
+`X-Quipu-Require-Shapes-Revision`. A different revision returns 409
+`shapes_revision_mismatch`. Missing or invalid evidence prevents reads
+(503 `shapes_revision_unknown` or `bootstrap_incomplete`). A revision
+identifies the covered snapshot. Check readiness separately for freshness.
+
 Use `/query` with explicit `FROM`, `FROM NAMED` or the JSON `graph` field.
 Only configured data graphs are admitted. Every graph must be in scope,
 including nested patterns. Bind variable graphs with `FROM NAMED`.
@@ -3313,8 +3346,8 @@ underlying SDK operation with `X-Quipu-Operation`. Start and terminal logs retai
 these separately as `declared_source` and `declared_operation`. Quipu checks
 syntax only and gives no particular value a meaning: any single label matching
 `[a-z][a-z0-9._-]{0,63}` is accepted, and a missing, malformed or duplicated
-header is `null` (UNKNOWN). Each client owns its own vocabulary; source and
-operation names such as `sd-show` or `query` are examples, not an allowlist.
+header is `null` (UNKNOWN). Each client chooses its own labels. For example, a client
+might send `X-Quipu-Source: example-client` and `X-Quipu-Operation: query`.
 Cardinality is bounded per field by `server.declared_label_limit` (default
 256 distinct labels per process): after that, a new label is logged as
 `_overflow` while labels already seen keep logging as themselves. These

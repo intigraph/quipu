@@ -977,3 +977,92 @@ fn as_of_literal_lookup_keeps_value_seek_with_temporal_parity() {
         "as_of value seek required: {plans:?}"
     );
 }
+
+/// A request `graph` field (or `FROM <g>`) reads one graph as the default. Its
+/// object-bound leaf must seek value and graph together: without the hint the
+/// leaf's GROUP BY drew SQLite onto `idx_current_gea (g=?)`, a whole-graph walk
+/// per seeded literal, and the value-only `idx_vaet` would range over every
+/// graph for a dense IRI object such as `?c a <Comment>`.
+#[test]
+fn one_graph_default_scope_seeks_value_and_graph() {
+    let (store, graph) = fixture();
+    index(&store);
+    let (pattern, _) = shape();
+    let seed = Bindings::from_iter([("text".to_owned(), crate::Value::Str("SEEDS alpha".into()))]);
+    let ctx = TemporalContext {
+        graph: GraphScope::Default(vec![graph]),
+        ..TemporalContext::default()
+    };
+    let source = object_source(&store, &ctx, &pattern, &seed).unwrap();
+    assert_eq!(source, Some("facts INDEXED BY idx_active_vge"));
+    let a = store.lookup(&format!("{EX}title")).unwrap().unwrap();
+    let value = crate::Value::Str("SEEDS alpha".into()).to_bytes();
+    let sql = format!(
+        "EXPLAIN QUERY PLAN SELECT e,a,v FROM {} WHERE a=?1 AND v IN (?2,?3) AND op=1 \
+         AND g=?4 AND valid_to IS NULL GROUP BY e,a,quipu_term_key(v)",
+        source.unwrap()
+    );
+    let plans: Vec<String> = store
+        .conn
+        .prepare(&sql)
+        .unwrap()
+        .query_map(rusqlite::params![a, value, value, graph], |r| r.get(3))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert!(
+        plans
+            .iter()
+            .any(|p| p.contains("idx_active_vge") && p.contains("v=?") && p.contains("g=?")),
+        "value and graph seek required: {plans:?}"
+    );
+
+    // Unbound object, ROOT, several graphs, and an as_of read keep SQLite's plan.
+    assert_eq!(
+        object_source(&store, &ctx, &pattern, &Bindings::default()).unwrap(),
+        None
+    );
+    for (scope, as_of_tx) in [
+        (GraphScope::Default(vec![0]), None),
+        (GraphScope::Default(vec![graph, graph + 1]), None),
+        (GraphScope::Default(vec![graph]), Some(1)),
+    ] {
+        let other = TemporalContext {
+            graph: scope,
+            as_of_tx,
+            ..TemporalContext::default()
+        };
+        assert_eq!(
+            object_source(&store, &other, &pattern, &seed).unwrap(),
+            None
+        );
+    }
+
+    // Rows are the graph's own, identical to the named-graph form; the other
+    // graph's same-titled fact stays out. VALUES seeds the literal per row.
+    let values = "VALUES ?text { \"SEEDS alpha\" \"seeds FOREIGN\" \"other\" }";
+    let from = format!("SELECT ?s ?text FROM <{EX}g> WHERE {{ {values} ?s <{EX}title> ?text }}");
+    let named =
+        format!("SELECT ?s ?text WHERE {{ GRAPH <{EX}g> {{ {values} ?s <{EX}title> ?text }} }}");
+    let sorted = |q: &str| {
+        let mut out: Vec<String> = query(&store, q)
+            .unwrap()
+            .rows()
+            .iter()
+            .map(|row| format!("{:?}/{:?}", row["s"], row["text"]))
+            .collect();
+        out.sort();
+        out
+    };
+    let rows = sorted(&from);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows, sorted(&named));
+
+    // An index of another shape cannot prove the current-only seek.
+    store
+        .conn
+        .execute_batch("DROP INDEX idx_active_vge; CREATE INDEX idx_active_vge ON facts(v, g, e)")
+        .unwrap();
+    assert_eq!(object_source(&store, &ctx, &pattern, &seed).unwrap(), None);
+    assert_eq!(sorted(&from), rows);
+}

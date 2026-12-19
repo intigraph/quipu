@@ -94,15 +94,14 @@ or bytes is refused, not offered as a degraded bootstrap.
 - `scope_digest` is SHA-256 over the compact JSON
   `{"context_graphs": [...], "scope": [...]}`, each list sorted. The lists are
   tagged, so moving an IRI from one to the other always changes the digest.
-- `policy_digest` binds the read authorization the cut was served under.
-  Until per-graph read authorization exists, it names the single rule in
-  force: an authenticated write-class principal is required.
+- `policy_digest` identifies the fixed policy version. Callers with different
+  graph grants receive the same digest (see [implementation notes](#implementation-notes)).
 - Each graph's `digest` is the shared applier's `share_graph_digest`: SHA-256
   over its records as compact UTF-8 JSON with keys sorted at every level,
   the lines sorted and joined by `\n`. A `sha256:` prefix is allowed. The
-  producer cannot sort millions of lines in memory, so it sorts runs of at
-  most 32 MiB, spills them beside the spool and merges them into the hash;
-  the bytes hashed are the same.
+  producer spills the largest pending run when the combined runs reach
+  32 MiB. It merges the sorted runs into the hash. The threshold applies
+  across graphs and a single record can take a run past it.
 
 The manifest's own hash is computed the same way as the acquisition receipt
 hash.
@@ -290,6 +289,11 @@ these notes govern.
   (`src/asof_share/manifest.rs`). It does not change with the admission path
   described below, so it identifies the manifest's policy version and does
   not identify the caller or its grants.
+- **Request and admission.** The request accepts `graphs`, `expected_store_id`
+  and optional `context_graphs`, `tx` and `destination`. Unknown fields are
+  refused. An explicit `tx` must be a positive JSON integer. The route checks
+  graph access before reserving a stream slot, then takes the process-wide
+  read-phase lock.
 - **Authorization.** The route is still refused in read-only mode. Besides an
   authenticated writer, the source now accepts the replication-only identities
   and the graph-scoped replication grants described in the book's
@@ -301,27 +305,36 @@ these notes govern.
   `destination`, `"outward"` by default. Only `"internal"` keeps the
   `host` and `session` keys of carried write declarations. Any other
   destination removes them before records are serialized, and the manifest
-  lists them in `declarations_scrubbed`. The manifest carries
-  `"destination": "internal"` only for an internal cut. Both fields are
-  omitted when empty or outward, so a manifest from an older producer has the
-  same hash.
+  lists them in `declarations_scrubbed`. An audience binding for an exact
+  receiver also undergoes this scrub. The manifest records both internal
+  and audience-bound destinations. It omits the default outward destination
+  and omits `declarations_scrubbed` when empty.
 - **Optional signature.** When the source has a stream signing identity, it
   signs the manifest (`sign_manifest`, domain `quipu-asof-manifest/v1`) and
   sends the hex signature as `manifest_signature` in the `quipu.asof` or
-  `quipu.asof.begin` frame. Without an identity the field is `null`. A follower
+  `quipu.asof.begin` frame. The route uses the writer's
+  signing identity even for pooled reads. Without an identity the field is
+  `null`. A follower
   configured with an admitted, signed bootstrap descriptor refuses a manifest
   that is unsigned, signed by another key, or differs from the descriptor's
   lineage, epoch, scope digest, policy digest or manifest hash. A follower
   without such a descriptor does not check the signature.
 - **Read-phase limits.** The ceilings in §Budget are the defaults of
   `asof_share::Limits`: 300 s of read time, 1 GiB of WAL growth, an 8 GiB
-  spool quota, a 1 GiB free-disk floor and 32 MiB digest runs. The server
+  spool quota, a 1 GiB free-disk floor and a 32 MiB spill threshold. The server
   always uses these defaults. The configuration keys
   `asof_read_timeout_secs` and `asof_wal_growth_max_mib` named in §Budget were
   never added, and no configuration key changes these values. A library caller
   of `asof_share::cut` can pass its own `Limits`; the tests do this to lower
   the ceilings. Only the spool directory is configurable, through
   `QUIPU_ASOF_SPOOL_DIR` (default `<tmp>/quipu-asof-spool`).
+- **Spool accounting.** The cut charges each spool part and sorted run before
+  writing it, including residual runs spilled during the final merge
+  (`src/asof_share/support.rs`). A new cut sweeps expired spools after one
+  hour. The 120 s and 256 MiB production targets remain unmeasured here.
+- **Epoch changes.** The follower must stop, discard its state and bootstrap
+  again when the source epoch changes. Removing the route stops new cuts
+  but leaves previously adopted cuts in place.
 - **Refusals.** In addition to the `cut_aborted` and `cut_in_progress`
   responses designed above, `503` with `Retry-After: 60` also answers
   `stream_capacity_exhausted` when every stream slot is taken. Scope and

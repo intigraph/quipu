@@ -35,6 +35,24 @@
 > recorded as its own fact (§5), and the surface an agent uses against its
 > replica (§6). Source claims cite `origin/main` 07f1a770. A claim marked
 > INFERRED was read from the code but not exercised.
+>
+> **Later status (checked against current `main`).** "Nothing here is
+> implemented" is no longer true for §3's first slice (C1). Version-pinned,
+> one-hop shape mappings now exist in `src/shape_mapping/`: a canonical shape
+> digest, registry-qualified pins, propose, decide and apply with inverse
+> uniqueness, a transaction-bound mapping record, and a stale flag raised
+> without silently repinning. They are exposed as `quipu_mapping_propose`,
+> `quipu_mapping_decide` and `quipu_mapping_apply`, and as `POST
+> /mapping/propose`, `/mapping/decide` and `/mapping/apply`. They are kept
+> separate from instance alignment (`quipu_align_*`). A mapping grants no
+> access.
+>
+> The rest is still design: transparent query rewriting through mappings,
+> translated edits landing in the source graph, a source-qualified derivation
+> cursor (`derivedAsOfTx` is still a local transaction), promotion out of
+> companions, subscription and operation records, the catalog/status envelope,
+> and the C2–C6 acceptance. The §2 table and the citations in this document
+> describe `07f1a770`, not current source.
 
 ## 1. Goal
 

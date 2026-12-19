@@ -12,12 +12,13 @@
 > and shipped through the `respace` machinery, so it attaches to a consumer
 > as-is.
 
-**Status (original, historical):** at the time of writing, the layering
-designs made knowledge *attachable* and nothing yet made it *distributable*;
-§1–§2 have since been built (banner above). Two parts remain unbuilt and are
-**not** guarantees of the shipped pack: the retrieval-policy block (§3), and
-any binary policy or delta/diff carriage. Shipped packs carry the graph's
-labels and whole-layer content only.
+**Current implementation.** Quipu can produce, verify, attach and unpack
+packs as described in [§1.5](#15-current-pack-format), which corrects the
+manifest and content-hash text in §§1.2–1.3. Packs carry whole layers and
+their graph labels. They omit the retrieval-policy block (§3), binary policy
+and deltas.
+
+**Original motivation.** The following proposal and build order are historical.
 
 The layering designs make knowledge *attachable*; nothing yet makes
 it *distributable*. A knowledge layer should be a single artifact you can pack,
@@ -116,6 +117,68 @@ snapshot). `quipu pack --verify <file>` recomputes and compares.
 - `--format turtle` emits the interop bundle instead — `graph.ttl` (via
   `export_rdf_subset`), `shapes.ttl`, `queries.json`, `manifest.json` —
   export-only in v1.
+
+### 1.5 Current pack format
+
+Checked against `src/pack.rs` and `src/cli_pack/archive.rs`.
+
+- **`pack_format`** is the string `"1"` for a graph pack, not an integer. A
+  whole-store `--full` pack uses its own format value and its own verifier.
+- **Defaults.** `name` defaults to the graph IRI's local name, and `version` to
+  `0.1.0`.
+- **`producer`** is JSON with `version`, `git_sha`, `tool`,
+  `pack_schema_version`, `repository`, `repository_sha`, `model_id` and
+  `model_version`. It does not list compiled features.
+- **`counts`** is JSON with `facts`, `shapes`, `queries`, `vectors`,
+  `embedding_model` and `embedding_dimension`. The embedding model and
+  dimension live there, not in `producer`.
+- **`destination`** records the destination the pack was built for, and so
+  whether the outward identifier scrub ran. It is absent on older packs, and a
+  consumer must treat absence as UNKNOWN, not as scrubbed.
+- **No policy block.** The manifest has no dedicated recommended-floor or
+  default-dataset field, and the content hash has no such section. The pack
+  copies the graph's own label: freshness, trust, policy tokens and data kind.
+  It deliberately drops durability, which is the consumer's judgment. §3's
+  recommendation and activation fields remain design. Separate default-dataset
+  and floor APIs exist in the store, but a pack does not carry them, and an
+  independent pack-to-attach round trip has not been shown.
+
+**Content hash.** `sha256:` over a sectioned text, not over "sorted N-Triples of
+everything":
+
+```text
+# quipu-pack-content v1
+## triples
+<sorted, de-duplicated N-Triples lines of the graph's current facts>
+## shapes
+### <name>
+<the named shape set's stored text>
+## queries
+### <name>
+<description>
+<template>
+dataset=<iri>                     (only when set)
+param <name> <kind> <required> <default or ->
+## labels
+freshness=<value>                 (each line only when declared)
+trust=<iri> chain=<chain> rank=<rank>
+policy=<tokens>
+kind=<kind>
+```
+
+Only the triples section is sorted. Shapes and queries appear in the selection
+order, and a query is rendered field by field. Independent verification must
+reproduce this exact text; hashing sorted N-Triples alone will not match.
+
+**CLI.** `quipu pack --verify <file>` recomputes the hash; it dispatches to the
+full-pack verifier for a `--full` pack. There is no `--verify-hash` flag.
+`--format` accepts only `turtle` and `text`, and any other value is refused.
+`--format text` requires `--full` and produces the lossless text whole-store
+pack. `--full --format turtle` is refused. A graph pack may be cut from ROOT.
+A non-zero `--space` is refused for the Turtle bundle and for in-memory packs,
+because they carry no term ids. Attaching a pack composes it read-only.
+`quipu unpack` materializes it through the normal write path. These are
+different operations.
 
 ## 2. The stored-query registry
 
