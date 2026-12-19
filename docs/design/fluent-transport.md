@@ -40,13 +40,12 @@ It takes the server's ordinary read authentication; the scoped tenant-read
 profile does not serve it. It reads the current value
 in source order; domain valid-time selection is not served.
 
-There is no subscription to fluent changes. The subscription is deferred,
-and `GET /feed/ws` refuses `{"feed":"fluent"}`. Its prerequisites are in
-source: per-graph subscription authorization, cursor resume and the hub
-split. Follow the change stream for the fluent's graph and re-read
-`GET /fluent/current`. That stream resumes from its last delivered cursor and
-is authorized per graph. The design and the ranked list of remaining deltas
-are in [stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions-deferred-not-built).
+`GET /feed/ws` subscribes to a fluent's changes with
+`{"feed":"fluent","fluent":"<IRI>","graph":"<IRI>"}`. It sends a
+`quipu.fluent` frame `{fluent, value, tx}` only when the projected value
+changes, resumes from the last applied transaction and is authorized per
+graph. No SSE route streams fluent values. The design and the ranked list of
+remaining deltas are in [stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions).
 
 The CLI requires the `remote` feature and an explicit server origin:
 

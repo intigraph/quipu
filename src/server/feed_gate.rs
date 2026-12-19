@@ -66,4 +66,4 @@ impl Cursor {
 
 #[cfg(test)]
 #[path = "feed_gate_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -91,6 +91,8 @@ pub(crate) struct Hub {
     pub(crate) catchup_reads: AtomicU64,
     /// Membership reads made by the hub, for the per-condition cost control.
     pub(crate) member_reads: AtomicU64,
+    /// Store reads made by fluent subscriptions, for the fan-out control.
+    pub(crate) fluent_reads: AtomicU64,
     /// Live `member` conditions and how many subscriptions hold each.
     members: Mutex<HashMap<MemberSpec, usize>>,
     progress_users: AtomicU64,
@@ -148,6 +150,7 @@ impl Hub {
                     reads: AtomicU64::new(0),
                     catchup_reads: AtomicU64::new(0),
                     member_reads: AtomicU64::new(0),
+                    fluent_reads: AtomicU64::new(0),
                     members: Mutex::new(HashMap::new()),
                     progress_users: AtomicU64::new(0),
                     progress_wake: tokio::sync::Notify::new(),
@@ -212,6 +215,23 @@ impl Hub {
     /// A receiver that changes whenever the ring's head moves.
     pub(crate) fn watch(&self) -> watch::Receiver<i64> {
         self.head.subscribe()
+    }
+
+    /// Whether any transaction in the ring after `after` wrote to `graph`
+    /// (a change record's graph label: `ROOT` for the root graph), with the
+    /// ring's head; `None` when the ring cannot tell (not yet read, or `after`
+    /// is behind its floor), so the caller reads the store instead.
+    pub(crate) fn touches(&self, graph: &str, after: i64) -> Option<(bool, i64)> {
+        let ring = self.ring.lock().ok()?;
+        if !ring.ready || after < ring.floor {
+            return None;
+        }
+        let touched = ring
+            .entries
+            .iter()
+            .filter(|e| e.tx > after)
+            .any(|e| e.records.iter().any(|r| r["graph"].as_str() == Some(graph)));
+        Some((touched, ring.head))
     }
 
     /// The next page for a subscriber at `cursor` with an optional graph IRI.
