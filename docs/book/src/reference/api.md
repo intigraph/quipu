@@ -1,14 +1,18 @@
 # Rust API
 
-Quipu's public API is organized into modules. All types are re-exported
-from the crate root via `quipu::*`.
+Quipu's public API is organized into modules; import items by module path,
+for example `quipu::store::AsOf` or `quipu::provider::FederatedProvider`.
+The crate root re-exports only a selection of common items, such as
+`quipu::Store`, `quipu::Value`, `quipu::VectorMatch` and
+`quipu::KnowledgeVectorStore`. Not every module item is available there:
+`AsOf`, for one, is only `quipu::store::AsOf`.
 
 ## Store (`quipu::store::Store`)
 
 The core fact log store backed by SQLite.
 
 ```rust
-use quipu::store::Store;
+use quipu::store::{AsOf, Store};
 
 // Open or create a store
 let mut store = Store::open("quipu.db")?;
@@ -62,7 +66,8 @@ use quipu::sparql;
 // SELECT
 let result = sparql::query(&store, "SELECT ?s ?p ?o WHERE { ?s ?p ?o }")?;
 for row in result.rows() {
-    println!("{:?}", row.get("name"));
+    // Read a variable the query selects: ?s, ?p or ?o here.
+    println!("{:?} {:?} {:?}", row.get("s"), row.get("p"), row.get("o"));
 }
 
 // ASK
@@ -121,14 +126,31 @@ use quipu::provider::{FederatedProvider, LocalProvider};
 
 let mut federation = FederatedProvider::new();
 federation.add(Box::new(LocalProvider::new(&store, "local")));
-let result = federation.query_all("SELECT ?s ?p ?o WHERE { ?s ?p ?o }")?;
+// No `?`: a member that fails does not fail the whole query.
+let federated = federation.query_all("SELECT ?s ?p ?o WHERE { ?s ?p ?o }");
+if !federated.complete {
+    for member in federated.providers.iter().filter(|m| !m.ok) {
+        eprintln!("{} did not answer: {:?}", member.name, member.error);
+    }
+}
+let rows = federated.result.rows(); // merged rows, each tagged `_provider`
 ```
 
-## Vector Search (`quipu::store::Store`)
+`query_all` returns a `FederatedQuery`, not a `Result`. Its `result` holds the
+merged rows from the members that answered; `providers` reports each member's
+outcome (`ok`, `rows`, `error`); `complete` is true only when every member
+contributed. Check `complete` before treating the rows as exhaustive.
 
-Embedding storage and similarity search.
+## Vector Search (`quipu::vector`)
+
+Embedding storage and similarity search. `Store` implements the
+`quipu::vector::KnowledgeVectorStore` trait; results are
+`quipu::vector::VectorMatch` values.
 
 ```rust
+// The vector methods come from the KnowledgeVectorStore trait.
+use quipu::vector::KnowledgeVectorStore;
+
 // Store embedding
 store.embed_entity(entity_id, "description text", &embedding_vec, "2026-04-04")?;
 
@@ -156,22 +178,30 @@ let mut store = Store::open("quipu.db")?;
 let report: EvalReport = evaluate(&mut store, &ruleset, "2026-04-04T12:00:00Z")?;
 println!("{} asserted, {} retracted", report.asserted, report.retracted);
 
+// Counterfactual queries: the closure gets a read-only &Store
+let rows = store.speculate(&hypothetical_datums, "2026-04-04T12:00:00Z", |s| {
+    quipu::sparql::query(s, "SELECT ?s WHERE { ?s ?p ?o }")
+})?;
+// Store is unchanged — the hypothetical write was rolled back.
+```
+
+`speculate` takes `&mut self` but hands its closure only `&Store`, so the
+closure can read but cannot call `evaluate`, which needs `&mut Store`. To see
+derived facts inside a speculation, register a reactive observer first; it
+fires on the speculative write too.
+
+```rust
 // Reactive evaluation (auto-derive on every transact)
 #[cfg(feature = "reactive-reasoner")]
 {
     use quipu::reasoner::reactive::ReactiveReasoner;
     use std::sync::Arc;
 
-    let observer = Arc::new(ReactiveReasoner::new(ruleset));
+    // `new` takes the RuleSet by value; clone it to keep using it.
+    let observer = Arc::new(ReactiveReasoner::new(ruleset.clone()));
     store.add_observer(observer.clone());
     // Derived facts now update automatically on every commit.
 }
-
-// Counterfactual queries
-let result = store.speculate(&hypothetical_datums, timestamp, |s| {
-    evaluate(s, &ruleset, timestamp)
-})?;
-// Store is unchanged — hypothetical was rolled back.
 ```
 
 See [Reasoner Reference](reasoner.md) for rule syntax, error catalogue,
@@ -184,11 +214,12 @@ Schema enforcement at write time (requires `shacl` feature).
 ```rust
 use quipu::shacl::Validator;
 
-let validator = Validator::from_turtle(shapes_turtle)?;
-let feedback = validator.validate(data_turtle)?;
+let validator = Validator::from_turtle(shapes_turtle)?; // &str
+let feedback = validator.validate(data_turtle.as_bytes())?; // &[u8] of Turtle
 
 if feedback.conforms {
-    // Safe to write
+    // The data conforms to these shapes. This is not write permission:
+    // writes still pass the store's own validation and authorization.
 } else {
     for issue in &feedback.results {
         let message = issue.message.as_deref().unwrap_or("(no message)");
@@ -201,9 +232,13 @@ if feedback.conforms {
 
 Core data structures used across modules:
 
-- `Value` -- typed value (Ref, Str, Int, Float, Bool, Bytes)
+- `Value` -- typed value (`Ref`, `Str`, `Int`, `Float`, `Bool`, `Bytes`,
+  `Triple` for an RDF 1.2 triple term, `Lang` for a language-tagged literal
+  and `Typed` for a literal with any other datatype IRI)
 - `Fact` -- a single EAVT fact entry
 - `Op` -- Assert (1) or Retract (0)
 - `Term` -- dictionary entry (id + IRI)
 - `Transaction` -- recorded transaction metadata
-- `VectorMatch` -- vector search result with score
+
+`VectorMatch`, the vector search result with its score, lives in
+`quipu::vector`, not `quipu::types`.
