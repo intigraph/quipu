@@ -10,7 +10,10 @@ use super::support::GraphDigest;
 use super::{AbortReason, CutError};
 
 fn lines(prefix: &str, count: usize) -> Vec<String> {
-    (0..count).rev().map(|i| format!("{prefix}-{i:03}")).collect()
+    (0..count)
+        .rev()
+        .map(|i| format!("{prefix}-{i:03}"))
+        .collect()
 }
 
 /// Bytes a run of these lines writes: each line and its newline.
