@@ -675,44 +675,7 @@ formats, including term spelling and escaping. For `CONSTRUCT` and `DESCRIBE`, r
 `text/turtle` or `application/n-triples`. All transports share the configured
 query deadline and return HTTP 408 when evaluation exceeds it.
 
-### `POST /update`
-
-Execute SPARQL 1.1 Update using either `application/sparql-update` or an
-`application/x-www-form-urlencoded` body containing exactly one `update`
-parameter. The endpoint requires write authentication when a bearer is
-configured. Protocol `using-graph-uri` and `using-named-graph-uri` parameters
-scope a `DELETE`/`INSERT WHERE`; mixing them with an in-body `USING` clause is
-rejected. Every affected graph passes through Quipu's normal authority and
-governance gates, and the request commits atomically across graphs.
-
-```bash
-curl localhost:3030/update -X POST \
-  -H 'Authorization: Bearer <token>' \
-  -H 'Content-Type: application/sparql-update' \
-  --data 'INSERT DATA { <http://example/s> <http://example/p> "value" }'
-```
-
-A successful update returns `200` with what it committed:
-
-```json
-{"tx": 4182, "asserted": 1, "retracted": 0,
- "graphs": [{"graph": null, "tx": 4182, "asserted": 1, "retracted": 0}]}
-```
-
-`asserted` and `retracted` count the triples the update changed, so a
-conditional `DELETE`/`INSERT ... WHERE` used as a compare-and-swap (claim if
-unassigned, release if still mine) can tell whether it won without a read-back:
-both zero means the `WHERE` matched nothing, or the update changed nothing, and
-`tx` is `null`. Each graph with changes commits its own transaction (`graph` is
-`null` for the default graph); `tx` is the last of them, usable with `--at` /
-`tx` reads. The SPARQL 1.1 Protocol leaves this body to the implementation.
-
-Attribute a write with the optional `actor` and `source` query parameters (or
-form fields beside `update=`), each at most once, 1–256 characters, no control
-characters: `POST /update?actor=agent:wu&source=seeds:claim`. They are recorded
-on the transaction as declared, like `/knot`'s fields; the verified caller is
-recorded separately as its `authenticated` principal. Without `actor` the
-transaction's actor is unknown (`null`); `source` defaults to `sparql-update`.
+#### JSON query options
 
 Quipu's JSON extension compacts result IRIs to CURIEs by default using prefixes
 established by retained shape history. Shape versions are replayed in insertion
@@ -748,9 +711,59 @@ operator-declared `label`) and a `complete` flag, with every row
 The composed dataset `labels` fold the remotes in as members, and configured
 `[quipu.labels]` floors refuse a federated query exactly as a local one — an
 undeclared remote fails a configured freshness/trust floor (quipu-fd1). The
-temporal/graph fields are refused on a federated query (they only shape the
-local evaluator's context). See
+`valid_at`, `tx`, `graph` and `row_labels` fields are refused on a federated
+query (they only shape the local evaluator's context). See
 [Federation](../architecture/federation.md).
+
+### `POST /update`
+
+Execute SPARQL 1.1 Update using either `application/sparql-update` or an
+`application/x-www-form-urlencoded` body containing exactly one `update`
+parameter. The endpoint requires write authentication when a bearer is
+configured. Protocol `using-graph-uri` and `using-named-graph-uri` parameters
+are read from the URL query string only and scope a `DELETE`/`INSERT WHERE`.
+They are inserted before the update's last `WHERE`; an update without one is
+refused. If the update text contains the word `USING` or `WITH` anywhere, the
+protocol parameters are refused with 400. `default-graph-uri` and
+`named-graph-uri` are refused with 400. Every affected graph passes through
+Quipu's normal authority and governance gates, and the request commits
+atomically across graphs.
+
+With a graph-set router installed (`[quipu.graph_sets]`), an update whose
+graphs all belong to one routed owner runs on that owner, and an update with no
+routed graph runs on the ordinary writer. An update that reaches routed and
+legacy graphs, two owners, the default graph beside a routed graph, or an open
+reach (a variable graph, `USING`, `WITH` or graph management) on a routed graph
+is refused with 409 before evaluation, naming the graphs.
+
+```bash
+curl localhost:3030/update -X POST \
+  -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/sparql-update' \
+  --data 'INSERT DATA { <http://example/s> <http://example/p> "value" }'
+```
+
+A successful update returns `200` with what it committed:
+
+```json
+{"tx": 4182, "asserted": 1, "retracted": 0,
+ "graphs": [{"graph": null, "tx": 4182, "asserted": 1, "retracted": 0}]}
+```
+
+`asserted` and `retracted` count the triples the update changed, so a
+conditional `DELETE`/`INSERT ... WHERE` used as a compare-and-swap (claim if
+unassigned, release if still mine) can tell whether it won without a read-back:
+both zero means the `WHERE` matched nothing, or the update changed nothing, and
+`tx` is `null`. Each graph with changes commits its own transaction (`graph` is
+`null` for the default graph); `tx` is the last of them, usable with `--at` /
+`tx` reads. The SPARQL 1.1 Protocol leaves this body to the implementation.
+
+Attribute a write with the optional `actor` and `source` query parameters (or
+form fields beside `update=`), each at most once, 1–256 characters, no control
+characters: `POST /update?actor=agent:wu&source=seeds:claim`. They are recorded
+on the transaction as declared, like `/knot`'s fields; the verified caller is
+recorded separately as its `authenticated` principal. Without `actor` the
+transaction's actor is unknown (`null`); `source` defaults to `sparql-update`.
 
 #### Durable write IDs on routed updates
 
@@ -765,13 +778,19 @@ graph selection; this capability object grants no authority.
 An update whose graphs all belong to ONE enrolled graph-set owner
 (`[quipu.graph_sets]`) may opt in to the same durable completion contract as
 `/knot` v2: send `X-Quipu-Completion-Contract: quipu.knot-completion/v2` and
-exactly one `X-Quipu-Write-Id` (64 lowercase hex characters). It needs the same
-named, stable authenticated credential. The binding is the write ID, that
-credential (principal, credential ID, authentication class) and the SHA-256 of
-the exact update text as the server received it, re-based on
-`http://<Host>/update`. A write ID on an update that is not routed is refused
-(`400`): the legacy writer keeps no ledger, so it never claims durability it
-does not have. Without the headers `/update` is unchanged.
+exactly one `X-Quipu-Write-Id` (64 lowercase hex characters). Both headers are
+required. An `X-Quipu-Write-Id` sent without the contract header is ignored and
+the update runs with no durable admission; the contract header with no ID, or
+with more than one, is refused with 400. It needs the same named, stable
+authenticated credential. The binding is the write ID, that credential
+(principal, credential ID, authentication class) and the SHA-256 of a JSON
+context `{"update": <processed text>}`, plus `write_membership` when one is
+declared (below). The processed text is the update body prefixed with
+`BASE <http://<Host>/update>`. Routed updates refuse `USING`, so protocol
+`using-graph-uri` parameters never alter it. A write ID on an update that is
+not routed is refused (`400`): the legacy writer keeps no ledger, so it never
+claims durability it does not have. Without the headers `/update` is
+unchanged.
 
 Scoped writers must pass graph authorization for the full referenced reach and
 declared mutation membership before an ID consumes ledger capacity. Authorization
@@ -806,10 +825,38 @@ credential and Host:
  "update": "INSERT DATA { GRAPH <https://example.test/project/p> { <urn:i> <urn:p> 1 } }"}
 ```
 
-Status answers `{"contract": "quipu.update-completion/v1", "write_id": ..., "state": ...}`
+Send the original update body, not a re-based copy; the server adds the same
+`BASE` from the request's Host. Status answers
+`{"contract": "quipu.update-completion/v1", "write_id": ..., "state": ...}`
 with `store_id`, `log_epoch` and, when recorded, `commit.tx_id` and `receipt`.
 A binding this owner does not hold, or an update that is not routed, is
-`unknown`, which is never proof that nothing ran.
+`unknown` and carries no `store_id` or `log_epoch`; `unknown` is never proof
+that nothing ran. Seal refuses a binding it does not hold, and a committed or
+terminal attempt, with an error rather than a status.
+
+With a routed write ID, a form-encoded request may also carry a
+`write_membership` field: a JSON array
+of distinct absolute graph IRIs (1–128 members, at most 2048 bytes per IRI;
+order is irrelevant, the set is what binds). A declaration without a write ID
+is refused.
+The declaration only narrows the authenticated bearer's existing authority.
+The server checks parsed write templates and evaluated mutation graphs against
+it before committing, and checks the declared members through the owner catalog
+and existing bearer scope. Authorization covers the declaration and every
+referenced graph, including WHERE reads:
+scoped bearers still need an Update grant for each dependency graph even when
+the declaration excludes it from mutation. The declaration is part of the
+admission context digest; changing it cannot reuse a consumed ID. Status and
+seal JSON must carry the same `write_membership` array.
+
+The receipt then adds `owner.write_authorized` (the bound declaration),
+`owner.dependency_cut` and `owner.dependency_cut_phase: "post_commit"`.
+`owner.write_mutated` echoes the existing `graphs[]` committed mutation deltas, possibly empty on a
+no-op, and form a subset of the authorized membership. The dependency cut covers
+the referenced reach, including WHERE reads; it is a post-commit observation,
+never a precondition snapshot or write authorization. An unavailable capture
+is null; a client requiring complete custody must preserve indeterminacy.
+Requests without a declaration keep the existing receipt and binding behavior.
 
 ### `GET /diff` and `POST /patch`
 
@@ -829,13 +876,17 @@ fork side). Send `Accept: application/rdf-patch` for the
 `application/sparql-update`. Blank nodes are refused: skolemize first. A
 side holding more statements than `server.update_full_copy_max_facts` (default
 250000, the same ceiling `/update` uses for a whole-store copy) is refused with
-`422` and `{"error": "diff_too_large", "side", "statements", "limit"}`. The
+`422` and `{"error": "diff_too_large", "side", "statements", "limit",
+"message"}`. The
 sides are counted before either is read; narrow the diff with `graph=` or a
 closer pair of transactions.
 
 ```bash
 curl 'localhost:3030/diff?from=tx:4180&to=main' -H 'Authorization: Bearer <token>'
 ```
+
+The `store-id`, `shapes-hash` and `digest` values below are abbreviated for
+illustration; real headers carry the full values.
 
 ```sparql
 # quipu-changeset: v1
@@ -872,8 +923,10 @@ before anything is written. Transaction time is always the server's. `source` is
 transaction source unless a `source` query parameter overrides it; `actor`
 and `source` parameters work as on `/update`. A declared `digest` that does
 not match the statements is refused. `shapes_hash_matches` reports whether
-the sender's `shapes-hash` equals the server's current one. It is advisory:
-the server always validates against its own shapes.
+the sender's `shapes-hash` equals the server's current one, and is `null` when
+the change-set carries no `shapes-hash` header. It is advisory: the server
+always validates applied statements against its own shapes. An
+already-applied patch writes nothing, so it is not revalidated.
 
 ```bash
 curl 'localhost:3030/diff?from=tx:4180&to=main' > change.ru
@@ -908,7 +961,11 @@ Optional fields: `shapes` (SHACL Turtle), `timestamp`, `valid_from`, `actor`,
 `source`, `replace_snapshot` + `snapshot` (diffed replacement of a producer's
 prior facts under a stable key), and `graph` (a named-graph IRI that must
 already be registered committed-class via `POST /graph/create`; unknown IRIs
-error, overlay-class targets are refused, omitted means ROOT).
+error, overlay-class targets are refused, omitted means ROOT), and
+`blank_node_scope` (an explicit blank-node document identity: distinct IDs
+separate repeated identical input, and the same ID shares blank nodes across
+graphs only for byte-identical input; by default the document bytes and the
+destination graph define the scope).
 
 `timestamp` is **transaction** time (when this store came to believe the facts,
 queried with `tx`/`as_of_tx`); `valid_from` is **valid** time (when they became
@@ -926,30 +983,11 @@ curl -s localhost:3030/knot -X POST \
        "valid_from": "2026-03-04T09:15:00+01:00"}'
 ```
 
-Response: `{"tx_id": 1, "count": 2, "conforms": true,
-"valid_from": "2026-03-04T08:15:00Z"}` — the echoed `valid_from` is the
-normalised key the facts were actually stored under.
-
-For a routed write ID, the form may also carry `write_membership`, a JSON array
-of distinct absolute graph IRIs (1–128 members, at most 2048 bytes per IRI).
-The declaration only narrows the authenticated bearer's existing authority.
-The server checks parsed write templates and evaluated mutation graphs against
-it before committing, and checks the declared members through the owner catalog
-and existing bearer scope. Authorization covers the declaration and every
-referenced graph, including WHERE reads:
-scoped bearers still need an Update grant for each dependency graph even when
-the declaration excludes it from mutation. The declaration is part of the
-admission context digest; changing it cannot reuse a consumed ID. Status and
-seal JSON must carry the same `write_membership` array.
-
-The receipt then adds `owner.write_authorized` (the bound declaration),
-`owner.dependency_cut` and `owner.dependency_cut_phase: "post_commit"`.
-`owner.write_mutated` echoes the existing `graphs[]` committed mutation deltas, possibly empty on a
-no-op, and form a subset of the authorized membership. The dependency cut covers
-the referenced reach, including WHERE reads; it is a post-commit observation,
-never a precondition snapshot or write authorization. An unavailable capture
-is null; a client requiring complete custody must preserve indeterminacy.
-Requests without a declaration keep the existing receipt and binding behavior.
+Response (abridged): `{"tx_id": 1, "count": 1, "conforms": true,
+"valid_from": "2026-03-04T08:15:00Z", …}` — the Turtle holds one triple, so
+`count` is 1. The full response also carries the `source`, `snapshot` and
+`replaced` fields. The echoed `valid_from` is the normalised key the facts
+were actually stored under.
 
 #### Completion evidence after a lost response
 
@@ -1056,7 +1094,9 @@ Those are byte limits, **not a bound on promotion memory**. Promotion still
 validates and replaces the complete producer snapshot atomically.
 
 Start or poll with `POST /knot/promote` and `{"upload_id":"sha256:..."}`.
-A pending response includes `"state":"running"` and `"lease_seconds":30`.
+A pending response includes `"pending":true`, `"lease_seconds":30` and
+`"state":"running"`, or `"state":"cancellation_requested"` once a cancel has
+been accepted but the worker has not yet exited.
 Poll regularly (for example once per second) using the same authenticated
 identity. Each live poll renews the lease. Bound the heartbeat request timeout
 and retry sequence below the lease (for example a five-second timeout with
@@ -1087,7 +1127,8 @@ that every validation or individual SQLite statement can be interrupted within
 30 seconds. Measure stop latency and peak memory for the intended workload
 before admitting a larger publication; raising memory limits is not a substitute.
 
-Terminal receipts are retained for an hour in a bounded process-local cache.
+Terminal receipts are retained for an hour in a process-local cache of at
+most 512 receipts.
 Cancelled jobs stay terminal while their receipt is retained; polling does not
 restart them. To deliberately resume after confirmed terminal cancellation, the
 same identity can send `{"upload_id":"sha256:...","retry_cancelled":true}` to
@@ -1095,7 +1136,9 @@ same identity can send `{"upload_id":"sha256:...","retry_cancelled":true}` to
 with an indeterminate commit, or a completed job. A fresh server process does
 not retain these receipts. After a
 restart or an indeterminate response, verify snapshot contents before starting
-another promotion. Staging remains content-addressed and independently expires.
+another promotion. Staging remains content-addressed and independently
+expires: the stage response reports `expires_in_seconds` (3600), after which
+an inert staged upload is no longer promotable.
 
 ### `POST /cord`
 
@@ -3354,7 +3397,12 @@ curl localhost:3030/rdf-graph-store?graph=http%3A%2F%2Fexample.org%2Fg \
 
 Supported request and response syntaxes are Turtle (`text/turtle`) and
 N-Triples (`application/n-triples`). Unsupported request media types return
-415; unsupported response types return 406; unknown named graphs return 404.
+415; unsupported response types return 406. `GET`, `HEAD` and `DELETE` of an
+unknown named graph return 404. `PUT` and `POST` to an unknown named graph
+create it and return 201; on an existing graph they return 204, as does a
+successful `DELETE`. `GET` also accepts `&transport=compact-v1` with a named
+graph to return the graph in Quipu's compact transport; any other `transport`
+value, or `compact-v1` with `?default`, is refused with 400.
 
 ### `POST /export`
 
@@ -3403,7 +3451,11 @@ cut or selection refusals.
 ```
 
 Omit `cut` to read the current published head. All selected graphs must belong
-to one routed owner. A routed `/update` receipt's `owner.cut` may be supplied
+to one routed owner; a selection that spans owner files returns 409. The
+request body is at most 131,072 bytes and must not carry a URL query string.
+`graphs` lists 1–64 distinct IRIs, `query` is at most 65,536 bytes and `cut`
+at most 16,384 bytes. A request outside these bounds is denied with 403 like
+any unauthorized request, before a cut is parsed. A routed `/update` receipt's `owner.cut` may be supplied
 to read that exact head: success returns the SPARQL result and the
 `Quipu-Composition-Cut` header. A second write makes the old token refuse
 HTTP 409 with `kind: behind-head`, `requested`, and `head`; historical vector
@@ -3419,14 +3471,20 @@ accepted on legacy `/query` by this feature.
 ### `POST /import`
 
 Verify a v1 share manifest and its exact `export.nt` and `shapes.ttl` payloads,
-then stage the resolved triples in a per-share named graph. Exact canonical-name
-matches are rewritten to local IRIs; fuzzy matches are returned as review
+then stage the resolved triples in a per-share named graph. Exact
+canonical-name matches are reported as proposals in `resolution.exact_merges`
+and the foreign IRIs are kept. Only a request with `accept_exact: true`
+rewrites them to the local IRIs. Fuzzy matches are returned as review
 candidates and never merged automatically. Local loaded shapes remain the
 authority: bundled shapes are evidence only. Off-vocabulary or non-conforming
 data is retained in a quarantine graph and is not eligible for promotion.
 
-The request fields are `manifest`, `export_ntriples`, `shapes_turtle`, `source`,
-and optional `actor`. The response reports `staged`, `quarantined`, or
+The required request fields are `manifest`, `export_ntriples`,
+`shapes_turtle` and `source`. Optional fields are `actor` (a declared label,
+not the authenticated principal), `accept_exact` (default false),
+`queries_turtle`, `query_namespace`, `replace_queries`, `alignments_turtle`,
+`competency_toml`, `commands_turtle` and `attestation`. The
+response reports `staged`, `quarantined`, or
 `unchanged`, the stable import and graph IRIs, accepted/quarantined counts,
 resolution candidates, the SHACL report, and promotion blockers. This is an
 authenticated write endpoint.
@@ -3434,7 +3492,13 @@ authenticated write endpoint.
 ### `POST /import/promote`
 
 Explicitly copy an eligible staging graph into ROOT. The body is
-`{"share_id":"sha256:...","actor":"optional"}`. Quarantined shares have no
+`{"share_id":"sha256:...","actor":"optional"}`, with `share_id` taken from the
+`/import` response. Optional `target_graph` promotes into that named graph
+instead, replacing only the staged share's subjects there. With
+`target_graph`, `retire_from` retracts those subjects' facts from the named
+source graph in the same transaction, and `dry_run: true` reports the move
+without writing. The response then also carries `target_graph`, `retired`,
+`replaced` and, for a dry run, `warning`. Quarantined shares have no
 eligible staging graph and are refused. Importing never promotes implicitly.
 Promotion preserves exact-fact ROOT retractions: replaying a snapshot cannot
 restore a locally removed fact. `suppressed_retractions` reports withheld facts;
