@@ -29,6 +29,18 @@ fn reject_half(shapes: Option<&str>) -> Option<String> {
     shapes.map(str::to_owned)
 }
 
+/// Stage the same registry state for a migration and its preview.
+fn stage_shapes(store: &Store, proposal: &Proposal, timestamp: &str) -> Result<Option<String>> {
+    if proposal.kind != ProposalKind::Shape {
+        return Ok(None);
+    }
+    let reused = proposal.reused_set(&store.list_shapes()?)?;
+    if reused.is_none() {
+        store.load_shapes_enclosed(&proposal.target, &proposal.diff, timestamp)?;
+    }
+    Ok(reused)
+}
+
 /// Accept `proposal` and run its migration: the shape change, the decision,
 /// and the migration's facts commit together or not at all.
 ///
@@ -45,7 +57,8 @@ pub(crate) fn accept_with_migration(
     decided_by: &str,
     decided_at: &str,
     note: Option<&str>,
-) -> Result<Option<i64>> {
+) -> Result<(Option<i64>, Option<String>)> {
+    let mut reused_set = None;
     let planned = plan(store, program)?;
     let source = migration_source(proposal.id);
     let (asserted, retracted) = planned.n_triples(store)?;
@@ -56,11 +69,16 @@ pub(crate) fn accept_with_migration(
         .execute_batch("SAVEPOINT quipu_proposal_migration")?;
     let result = (|| -> Result<Option<i64>> {
         // As without a migration: shapes load only where SHACL is compiled in.
-        #[cfg(feature = "shacl")]
-        if proposal.kind == ProposalKind::Shape {
-            store.load_shapes_enclosed(&proposal.target, &proposal.diff, decided_at)?;
+        if cfg!(feature = "shacl") {
+            reused_set = stage_shapes(store, proposal, decided_at)?;
         }
-        store.mark_proposal_accepted(proposal.id, decided_by, decided_at, note)?;
+        store.mark_proposal_accepted(
+            proposal.id,
+            decided_by,
+            decided_at,
+            note,
+            reused_set.as_deref(),
+        )?;
         let shapes = store.get_combined_shapes()?;
         if let Some(refusal) = write_gate::check(store, shapes.as_deref(), &asserted, &retracted)? {
             let reason = refusal.reason.clone();
@@ -86,7 +104,7 @@ pub(crate) fn accept_with_migration(
                 store.clear_pending_write_events();
                 return Err(error.into());
             }
-            Ok(tx)
+            Ok((tx, reused_set))
         }
         Err(error) => {
             let rollback =
@@ -131,14 +149,12 @@ pub fn dry_run(store: &Store, id: i64, limit: usize) -> Result<DryRun> {
         .conn
         .execute_batch("SAVEPOINT quipu_proposal_dry_run")?;
     let report = (|| -> Result<JsonValue> {
-        if proposal.kind == ProposalKind::Shape {
-            store.load_shapes_enclosed(
-                &proposal.target,
-                &proposal.diff,
-                &crate::time::now_iso(),
-            )?;
+        let report_reuse = stage_shapes(store, &proposal, &crate::time::now_iso())?;
+        let mut report = judge(store, &proposal, &planned, limit)?;
+        if let Some(name) = report_reuse {
+            report["reused_set"] = json!(name);
         }
-        judge(store, &proposal, &planned, limit)
+        Ok(report)
     })();
     let rollback = crate::store::release::rollback_release(&store.conn, "quipu_proposal_dry_run");
     // Clear even when the empty release itself is vetoed and settled.

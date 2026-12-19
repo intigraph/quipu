@@ -98,9 +98,20 @@ fn query_temporal_inner(store: &Store, sparql: &str, ctx: &TemporalContext) -> R
         row_cap,
         ..ctx.clone()
     };
-    let _guard = deadline
-        .map(|dl| ProgressGuard::install(&store.conn, dl))
-        .transpose()?;
+    let _guard = if let Some(dl) = deadline {
+        Some(ProgressGuard::install(&store.conn, dl)?)
+    } else {
+        // Disabling the wall clock must not disable the path work limit.
+        let pattern = match &parsed {
+            Query::Select { pattern, .. }
+            | Query::Construct { pattern, .. }
+            | Query::Describe { pattern, .. }
+            | Query::Ask { pattern, .. } => pattern,
+        };
+        path_budget::contains_path(pattern)
+            .then(|| ProgressGuard::path_only(&store.conn))
+            .transpose()?
+    };
 
     let base_iri = parsed.base_iri().map(ToString::to_string);
     let result = filter::with_base_iri(base_iri.as_deref(), || {

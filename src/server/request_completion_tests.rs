@@ -28,6 +28,7 @@ fn completion<'a>(
         endpoint: "/pending".into(),
         declared_host: None,
         declared_agent: None,
+        declared_agent_class: None,
         authenticated: None,
         command_context: super::super::request_command::CommandContext::default(),
         started: Instant::now(),

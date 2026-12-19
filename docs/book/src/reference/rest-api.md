@@ -2575,6 +2575,12 @@ transaction and the response adds `migration_source` and `migration_tx`.
 With `"dry_run": true` (and optional `limit`) nothing is accepted and the
 response is the dry-run report.
 
+If another loaded shape set has byte-identical Turtle, acceptance and dry
+run return its name in `reused_set`. Acceptance records the name in the
+decision note and skips the shape load. Any migration still runs. If the
+target already holds different Turtle, reuse is refused and the proposal
+stays pending.
+
 ### `POST /proposal/reject`
 
 Reject a pending proposal. Body: `id`, `note`, `decided_by` (required),
@@ -2924,8 +2930,12 @@ Before the first successful refresh, graph-size gauges are omitted and
 snapshot and increments `quipu_graph_counts_refresh_failures_total`; it never
 substitutes zero counts. `quipu_graph_counts_age_seconds` and
 `quipu_graph_counts_last_success_timestamp_seconds` expose stale data, while
-`quipu_graph_counts_refresh_duration_seconds` includes the last attempt's pool
-wait and scan time. These freshness signals must be considered when consuming
+`quipu_graph_counts_refresh_duration_seconds` includes the last attempt's
+connection wait and scan time. On pooled stores, graph counts and registry
+digest scans share one additional read-only SQLite connection. Signed requests
+use another for local session verification so graph scans cannot block it.
+If either connection fails to open, the server logs the failure and uses the
+ordinary read path for that work. These freshness signals must be considered when consuming
 the graph-size gauges: a successful HTTP scrape alone does not prove fresh counts.
 
 Caller attribution uses the normalized `X-Quipu-Client` header (falling back
@@ -2983,7 +2993,14 @@ line with its wait, held, and SHACL write-gate phase timings.
 read-heavy client such as `seeds` can be split by the crew member it acts for.
 The value is caller-declared and unauthenticated. It is normalised like the
 client label and capped at 32 agents; a missing or unusable value is
-`undeclared` and overflow folds into `other`. There is no task or endpoint
+`undeclared` and overflow folds into `other`. A caller that mints a fresh
+agent name per run can declare a stable bucket in `X-Quipu-Agent-Class`: when
+that header survives the same normalisation, the metrics count it instead of
+the agent, so `X-Quipu-Agent: worker-review-x7` with
+`X-Quipu-Agent-Class: worker-review` appears as `agent="worker-review"`.
+Quipu applies no naming convention of its own; without the header the agent
+is the label. The class is equally unauthenticated, and request logs keep the
+declared agent. There is no task or endpoint
 dimension, so the series count stays at most clients x 32:
 
 - `quipu_http_agent_query_requests_total{client,agent}` — completed `/query`
@@ -3176,8 +3193,9 @@ microsecond durations in this order: verification, pre-handler blocking dispatch
 pre-handler writer-lock wait, pre-handler lock hold, handler, post-handler blocking
 dispatch, post-handler writer-lock wait, and post-handler lock hold. Verification
 includes body decoding, read admission and signature checks; these inner costs
-are not separated. Lock holds include existing nonce settlement. The observer
-changes no nonce, timeout, retry or authorization policy.
+are not separated. Signed reads commit the nonce before dispatch and return
+without reacquiring the writer. Their three post-handler entries are `null`.
+Signed writes retain post-handler settlement to cover rollback.
 
 `auth_phase_started` and `auth_phase_complete` are bit masks with bit zero naming
 the first array entry. An unstarted phase is `null`. An unfinished phase reports

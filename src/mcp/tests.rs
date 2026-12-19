@@ -34,6 +34,20 @@ ex:bob a ex:Person ; ex:name "Bob" ; ex:age "25"^^xsd:integer .
 }
 
 #[test]
+fn ask_refuses_a_bare_id_for_a_whole_iri_param_instead_of_answering_zero_rows() {
+    let store = test_store_with_data();
+    let err = tool_ask(
+        &store,
+        &serde_json::json!({"name":"entity_facts", "params":{"entity":"item-42"}}),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("'item-42' is not an absolute IRI"),
+        "{err}"
+    );
+}
+
+#[test]
 fn ask_truncation_marker_covers_catalog_builtin_and_empty_reads() {
     let store = test_store_with_data();
     for request in [serde_json::json!({}), serde_json::json!({"name":"list"})] {

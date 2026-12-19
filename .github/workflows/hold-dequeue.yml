@@ -7,6 +7,11 @@ name: Hold dequeue
 # armed it is disarmed, and a comment on the PR says what was done and why.
 # A refused mutation fails the job loudly; it never reports success.
 #
+# It also runs when a PR enters the merge queue (`enqueued`). A PR queued while
+# it already carries `hold` fires no `labeled` event, so without this it would
+# sit in the queue until hold-gate failed its merge group. The same live-label
+# read decides: a queued PR without `hold` is left alone.
+#
 # Same-repository PRs receive the write token. Fork PRs are skipped before
 # any API call because their pull_request token is read-only. No PR code is run.
 #
@@ -16,14 +21,14 @@ name: Hold dequeue
 # docs/runbooks/hold-gate.md.
 on:
   pull_request:
-    types: [labeled]
+    types: [labeled, enqueued]
 
 permissions: {}
 
 jobs:
   hold-dequeue:
     name: hold-dequeue
-    if: github.event.label.name == 'hold'
+    if: github.event.action == 'enqueued' || github.event.label.name == 'hold'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -40,6 +45,7 @@ jobs:
           TOKEN_SOURCE: ${{ secrets.HOLD_DEQUEUE_TOKEN != '' && 'HOLD_DEQUEUE_TOKEN' || 'GITHUB_TOKEN' }}
           REPO: ${{ github.repository }}
           HOLD_LABEL: hold
+          ACTION: ${{ github.event.action }}
           IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
@@ -81,6 +87,9 @@ jobs:
             exit 1
           fi
           if [ "$queued" = false ] && [ "$armed" = false ]; then
+            if [ "$ACTION" = enqueued ]; then
+              echo "::warning::#$PR_NUMBER was enqueued but no longer reads as queued; the hold-gate check holds it."
+            fi
             echo "#$PR_NUMBER is neither queued nor armed; the hold-gate check holds it."
             exit 0
           fi
@@ -115,7 +124,12 @@ jobs:
               failed="$failed- could NOT disarm auto-merge ($TOKEN_SOURCE was refused)"$'\n'
             fi
           fi
-          body="The \`$HOLD_LABEL\` label was added, so the hold-dequeue workflow:"$'\n\n'"$did$failed"
+          if [ "$ACTION" = enqueued ]; then
+            why="This PR entered the merge queue while it carries the \`$HOLD_LABEL\` label"
+          else
+            why="The \`$HOLD_LABEL\` label was added"
+          fi
+          body="$why, so the hold-dequeue workflow:"$'\n\n'"$did$failed"
           if [ -n "$failed" ]; then
             body="$body"$'\n'"A maintainer must finish this by hand (see docs/runbooks/hold-gate.md)."
           fi

@@ -74,7 +74,7 @@ pub(crate) fn layer<S: Clone + Send + Sync + 'static>(
                         return relay::write_refusal(&path);
                     }
                     if is_relay && !is_write && !matches!(path.as_str(),
-                        "/query" | "/replica/ready" | "/health" | "/version" | "/metrics" | "/replicate/stream" | "/replicate/challenge") {
+                        "/query" | "/search" | "/replica/ready" | "/health" | "/version" | "/metrics" | "/replicate/stream" | "/replicate/challenge") {
                         return relay::outside();
                     }
                     // A signed write authenticates by attestation, never by a

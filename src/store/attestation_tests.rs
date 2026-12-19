@@ -349,3 +349,34 @@ fn nonce_prune_has_a_hard_batch_cap() {
         1
     );
 }
+
+#[test]
+fn signed_read_requires_a_committed_nonce_before_dispatch() {
+    let store = Store::open_in_memory().unwrap();
+    let mut binding = binding_for(&keypair(), "read-session");
+    let now = crate::time::epoch_secs();
+    binding.issued_at_epoch = now - 60;
+    binding.expires_at_epoch = now + 60;
+    binding.allow_write = true;
+    store.attestation_register(&binding).unwrap();
+    let pending = crate::transaction_auth::PendingAttestation::new(
+        binding.session.clone(),
+        NONCE.into(),
+        binding.key_id,
+        binding.introducer,
+    );
+    store.conn.execute_batch("SAVEPOINT outer_work").unwrap();
+    assert!(store.settle_read_attestation(&pending).is_err());
+    assert!(
+        !store
+            .attestation_nonce_spent(&binding.session, NONCE)
+            .unwrap()
+    );
+    store.conn.execute_batch("RELEASE outer_work").unwrap();
+    store.settle_read_attestation(&pending).unwrap();
+    assert!(
+        store
+            .attestation_nonce_spent(&binding.session, NONCE)
+            .unwrap()
+    );
+}

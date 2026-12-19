@@ -225,6 +225,10 @@ async fn main() {
         });
     } else {
         base::apply_search(&mut store, &config.search);
+        if config.server.relay.is_some() {
+            // Shard readers cannot share the snapshot proving relay coverage.
+            store.search_config_mut().parallel = false;
+        }
     }
     // quipu #68: the floors and their consumer land together — a settable knob
     // that nothing reads is the bug config.rs guards against.
@@ -559,7 +563,7 @@ fn api_routes() -> Router<SharedStore> {
         .route("/unravel", post(unravel))
         .route("/validate", post(validate))
         .route("/episode", post(episode))
-        .route("/search", post(search))
+        .route("/search", post(relay::search))
         // Read-only resolution dry-run: "what would resolution
         // say about this name?" WITHOUT writing. Before this route, the answer
         // was observable only as a side effect of POST /episode — consumers

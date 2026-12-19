@@ -5,7 +5,7 @@ use tower::ServiceExt;
 
 fn app() -> axum::Router {
     let policy = quipu::http_auth::BearerPolicy::new(None, None, None, 1).unwrap();
-    let routes = ["/query", "/version", "/watermark", "/mcp"]
+    let routes = ["/search", "/query", "/version", "/watermark", "/mcp"]
         .into_iter()
         .fold(axum::Router::new(), |router, path| {
             router.route(
@@ -43,6 +43,7 @@ async fn call(method: &str, path: &str, body: &str) -> axum::http::StatusCode {
 async fn a_relay_serves_its_version_but_not_its_local_watermark() {
     assert_eq!(call("GET", "/version", "").await, 200);
     assert_eq!(call("GET", "/query", "").await, 200);
+    assert_eq!(call("POST", "/search", "{}").await, 200);
     // The watermark is relay-local numbering, not the source's.
     assert_eq!(call("GET", "/watermark", "").await, 403);
 }

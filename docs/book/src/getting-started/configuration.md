@@ -890,6 +890,16 @@ signed challenge response yields a nonzero exit. The local store is retained.
 - It accepts writes only from its upstream stream. Every write endpoint except
   `/replicate/*` answers 503 with `reason: relay`. Like a replica, it runs no
   writer jobs, reasoner, OWL materialization or projection installs.
+- For local FTS5 search, send `POST /search` with an explicit dataset, for
+  example `{"mode":"keyword","query":"clockwork","graph":"urn:graph:board"}`.
+  Use `graphs` for a nonempty list. Every graph must belong to the relay's
+  data subscription. Select subscribed `ROOT` as `urn:quipu:graph:root`.
+  Omitted, unrestricted and outside scopes are refused. The relay checks
+  `X-Quipu-Min-Source-Tx` and returns the same evidence headers as `/query`.
+  A missing bootstrap or disabled, absent or incomplete index returns HTTP
+  503 with `reason` set to `index_unknown`. For semantic, hybrid or automatic
+  mode, HTTP 503 with `fallback` set to `main` tells the client to retry on
+  the primary. The relay never forwards the request or computes embeddings.
 - A child may ask only for graphs inside `graphs` and `context_graphs`.
 - A child's freshness challenge is answered only from an upstream proof the
   relay requests after the challenge arrives. With the upstream unreachable,
@@ -961,7 +971,9 @@ signer, enable the store's attested-write switch, or authorize a deployment.
 Writable primary servers prune spent attestation nonces once per minute,
 starting immediately. Set `[quipu.server] attestation_nonce_prune_batch_size`
 to control the rows deleted per pass (default `2000`, hard cap `2000`); `0`
-disables the worker. Read-only primaries, replicas and relays do not run it.
+disables the worker. Each pass uses one cutoff and releases the writer after
+at most 32 deletions per transaction so waiting requests can proceed between
+transactions. Read-only primaries, replicas and relays do not run it.
 Only rows strictly older than the verifier's nonce horizon are eligible:
 twice the 300-second attestation clock-skew window, including its safety
 margin. Recent spent nonces remain recorded, so pruning preserves replay

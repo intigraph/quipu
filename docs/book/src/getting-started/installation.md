@@ -138,6 +138,13 @@ Other target names are `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin` and
 companion server and supporting files, not just the CLI. Add its absolute
 directory to `PATH`, or use the release installer to manage command links.
 
+Each archive also has a CycloneDX 1.5 software bill of materials beside it,
+`<archive>.cdx.json`. It lists every crate that archive's build resolved for
+its target, with the SHA-256 that `Cargo.lock` pins for each crate, and the
+archive's own SHA-256 on its top-level component. Crates used only at build
+time (build dependencies, and proc macros with everything they pull in) have
+scope `excluded`.
+
 **Upgrade:** download and verify the next bundle into a different directory;
 change your PATH or dedicated links after all three version checks succeed.
 Do not extract a new archive over a running installation.

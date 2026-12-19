@@ -32,7 +32,7 @@ mod auth;
 pub(crate) mod finite;
 #[path = "relay_reads.rs"]
 mod reads;
-pub(crate) use reads::outside;
+pub(crate) use reads::{outside, search};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Wait before reconnecting to the upstream after its stream ends.
