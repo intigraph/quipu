@@ -6,6 +6,42 @@ only one graph needs the separate `scoped_writer_credentials_file` profile and
 an owner-enrolled write grant. Declared actors and provenance headers cannot
 grant authority. Read grants and human WebAuthn enrollment are separate.
 
+## Conditional writes to one ROOT predicate
+
+To let a machine maintain a single literal, add a dedicated credential to
+the version-1 `scoped_writer_credentials_file` described below. Include this
+`grant` object alongside its verifier and identity fields.
+
+```json
+{
+  "kind": "predicate-cas",
+  "predicate": "https://quipu.dev/ontology/expiresAt",
+  "class_graph": "https://example.org/registry",
+  "subject_classes": ["https://example.org/Lease"],
+  "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
+}
+```
+
+Only this credential can use its grant. It can call
+[POST /current and POST /cas](rest-api.md#post-current-and-post-cas) and
+nothing else, including when general reads are open. No graph enrollment
+is needed. Remove the credential and reload the server to revoke access.
+Omitting the grant selects the ordinary scoped writer profile below.
+
+Use one absolute predicate IRI other than `rdf:type`, 1 to 64 absolute
+class IRIs, and the full datatype IRI for `xsd:dateTime` or `xsd:string`.
+The subject needs a current, explicit `rdf:type` assertion for at least one
+listed class. Omit `class_graph` to check ROOT. To check a single named graph
+instead, set `class_graph` to its absolute IRI as shown above. JSON `null` and
+the reserved ROOT IRI are invalid. Choose a graph whose type assertions you
+trust, since its writers can determine which subjects qualify.
+
+Neither endpoint falls back to ROOT if the named graph lacks a matching
+type, is unreadable or the check times out. Both endpoints read the
+predicate value in ROOT and only change that ROOT value. The credential
+grants no direct access to the class graph. For expiry, supply an RFC 3339
+instant with an offset so the ROOT lapse sweep can process it.
+
 ## Enrollment
 
 The serving owner can read an existing committed local graph's enrollment pin

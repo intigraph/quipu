@@ -14,6 +14,21 @@ pub fn authorize_http_bearers(
     auth_header: Option<&str>,
     now_epoch_secs: u64,
 ) -> Authorization {
+    let cas_route = matches!(path, "/current" | "/cas");
+    let cas_token = policy.predicate_cas(auth_header).is_some();
+    if cas_route || cas_token {
+        let decision = if read_only && path == "/cas" {
+            AccessDecision::ReadOnly
+        } else if !cas_token || !cas_route || method != "POST" {
+            AccessDecision::Unauthorized
+        } else {
+            AccessDecision::Allow
+        };
+        return Authorization {
+            decision,
+            generation: (decision == AccessDecision::Allow).then_some(AuthGeneration::Named),
+        };
+    }
     if policy.attest_gateway_principal(auth_header).is_some() {
         let allowed = super::AttestGatewayOperation::for_route(method, path).is_some();
         return Authorization {
