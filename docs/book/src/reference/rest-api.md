@@ -4251,68 +4251,16 @@ outstanding: an event stays in the log after its node is repaired.
 
 ## Fluents
 
-The fluent adapter (design: `docs/design/fluent-transport.md`, contract:
-`docs/design/fluents-v1-contract.md`). These routes are source capabilities:
-a fluent is usable only on a store that has loaded the fluent shapes and
-declares the fluent's property binding. A fluent's value changes are served
-over [`GET /feed/ws`](#get-feedws) as `{"feed": "fluent"}`; no SSE route streams
-them.
-
-### `POST /fluent/observations`
-
-Append one immutable observation through the native writer. The body is this
-closed JSON object, at most 64 KiB:
-
-```json
-{"graph": "urn:example:graph", "fluent": "urn:example:count",
- "event": "urn:example:event:1", "subject": "urn:example:subject",
- "predicate": "urn:example:count-predicate",
- "property_shape": "urn:example:count-shape",
- "as_of": "2026-11-12T01:00:00Z", "value": {"Integer": 3}}
-```
-
-- `value` is `{"Integer": n}` for `max` and `sum` (a `sum` value is an
-  increment) or `{"Term": "<urn:example:value>"}` for `latest` and `set`.
-- **Authentication:** a write route. The caller must present a registered
-  named bearer that resolves to an authenticated writer IRI; that IRI is the
-  observation's writer. An open-write server or a legacy shared token has no
-  such IRI and is refused with 401. A scoped machine writer is admitted only on
-  a granted graph with the fluent operation, never on ROOT. `writer`,
-  transaction and recording-time fields cannot be supplied.
-- **Response:** `{"tx": <id>}`. Repeating the same `event` with the same
-  content returns the original transaction and appends nothing; the same
-  `event` with different content is refused. The graph must exist and the
-  property shape must select the subject.
-- A transport timeout leaves the outcome unknown: retry with the same `event`
-  and bytes.
-
-### `GET /fluent/current`
-
-`graph=<IRI>&fluent=<IRI>`, both required; no other parameter is accepted.
-Returns the declared policy's current value, derived from the graph's
-observations in source order:
-
-```json
-{"graph": "urn:example:graph", "fluent": "urn:example:count", "policy": "sum",
- "current": {"values": [{"Integer": 3}], "produced_by": ["urn:example:event:1"]},
- "producing_txs": [123], "snapshot_tx": 130}
-```
-
-An unknown graph or an undeclared fluent is refused, not answered with zero.
-The read writes nothing. It is an ordinary read route: present whatever read
-credential the server requires. A server running the scoped tenant-read
-profile serves only that profile's routes (`/query`, `/export`, `/acquire`,
-`/graphs`) and refuses this one, as it refuses the feeds. Domain valid-time
-selection (`as_of`) is not served.
-
-## Fluents
-
 The HTTP adapter over the native fluent writer
 ([fluent contract](https://github.com/intigraph/quipu/blob/main/docs/design/fluents-v1-contract.md),
 [adapter design](https://github.com/intigraph/quipu/blob/main/docs/design/fluent-transport.md)).
 These routes are in the source; they do not activate fluents. Valid-time reads
 and retention are separate, still-open gates of the contract: neither route
 takes a domain time, and no observation is ever rolled up or deleted.
+
+A store must load the fluent shapes and declare the fluent's property binding.
+Subscribe to projected value changes over [`GET /feed/ws`](#get-feedws)
+with `{"feed": "fluent"}`. No SSE route streams fluent values.
 
 ### `POST /fluent/observations`
 
