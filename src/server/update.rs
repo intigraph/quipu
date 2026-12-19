@@ -23,10 +23,17 @@ use super::{
     update_slice::{self, Plan, Subjects},
 };
 
+#[path = "cas.rs"]
+pub(crate) mod cas;
+
 /// SPARQL update and its durable completion endpoints, all POST-only.
 pub(crate) fn routes() -> axum::Router<SharedStore> {
     use axum::routing::post;
     axum::Router::new()
+        .route(
+            "/cas",
+            post(cas::post).layer(axum::extract::DefaultBodyLimit::max(65536)),
+        )
         .route("/update", post(update_post))
         .route("/update/status", post(write_id::update_status_post))
         .route("/update/seal", post(write_id::update_seal_post))
