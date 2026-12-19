@@ -4030,9 +4030,11 @@ observations in source order:
 ```
 
 An unknown graph or an undeclared fluent is refused, not answered with zero.
-The read writes nothing. It is a read route, so a server with scoped read
-authentication requires a credential. Domain valid-time selection
-(`as_of`) is not served.
+The read writes nothing. It is an ordinary read route: present whatever read
+credential the server requires. A server running the scoped tenant-read
+profile serves only that profile's routes (`/query`, `/export`, `/acquire`,
+`/graphs`) and refuses this one, as it refuses the feeds. Domain valid-time
+selection (`as_of`) is not served.
 
 ## Linked-Data Surface
 

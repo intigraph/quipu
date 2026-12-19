@@ -1244,7 +1244,7 @@ quipu fluent current --server https://quipu.example.org \
   from `QUIPU_AUTH_TOKEN`, else `QUIPU_AUTH_TOKEN_FILE` (at most 16 KiB);
   credentials are never taken from arguments.
 - `current` needs `--graph` and `--fluent`. It sends a bearer only when one of
-  those variables is set, for a server with scoped read authentication.
+  those variables is set, for a server that requires read authentication.
 - Redirects are not followed, the transport times out after 30 seconds, and a
   response over 1 MiB is refused. The response body is printed as returned.
 - An HTTP refusal exits 1 with its status. A transport failure exits 1 and

@@ -47,7 +47,8 @@ Sections 1 to 7 are the proposal as written. Against the current source:
   (`src/server/feed_boundary_tests.rs`).
 - **Authorization.** Feeds use the route-level read check at request or
   upgrade time. The feed handlers perform no per-subscription or per-frame
-  graph authorization, so the per-frame check in §2 is not implemented.
+  graph authorization, so the per-frame check in §2 is not implemented. A
+  server running the scoped tenant-read profile refuses the feed routes.
 - **Not claimed.** These are source tests on test stores. No production
   throughput, subscriber count or retention volume is measured or claimed
   here; the production-copy measurement §4 asks for is not recorded.

@@ -36,7 +36,8 @@ retain the event ID and bytes for an idempotent retry.
 `GET /fluent/current?graph=<IRI>&fluent=<IRI>` derives the declared policy's
 current value, producing event IDs, producing transaction IDs and store snapshot
 transaction. An unknown fluent or graph refuses. This read creates nothing.
-Existing scoped-read authorization still applies. It reads the current value
+It takes the server's ordinary read authentication; the scoped tenant-read
+profile does not serve it. It reads the current value
 in source order; domain valid-time selection is not served. There is no
 subscription to fluent changes; see
 [stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions-deferred-not-built).
@@ -51,7 +52,7 @@ quipu fluent current --server https://example.org --graph urn:example:graph --fl
 The append credential comes from `QUIPU_AUTH_TOKEN`, then
 `QUIPU_AUTH_TOKEN_FILE`; credentials never appear in command arguments.
 `current` sends a bearer only when one of those variables is set, for servers
-with scoped read authentication. The CLI calls these HTTP routes only, refuses
+that require read authentication. The CLI calls these HTTP routes only, refuses
 `--db`, disables redirects, refuses an append file over 64 KiB and a response
 over 1 MiB, and uses a 30-second transport timeout. A transport failure
 prints that the outcome may be indeterminate. A build without the `remote`
