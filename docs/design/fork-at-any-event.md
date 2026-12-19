@@ -109,13 +109,15 @@ base. Two layers then gate the delta:
 
 The SHACL check is deliberately **not** inside `transact_to_graph` — that
 would change the contract of every caller. It lives at the promote call site,
-exactly like `/knot`'s. And it is deliberately not skippable: a fork is the
+exactly like `/knot`'s. And it is deliberately not skippable at runtime (it is
+compiled only with the `shacl` feature; see [§9](#9-current-behaviour)): a fork is the
 ergonomic place to accumulate speculative facts, which is exactly why its
 exit must present the same evidence bar as any other write. Limits worth
 stating: SHACL validates the *asserted* delta (a retraction that strips
 context out from under surviving ROOT facts is the policy/OWL gates' domain,
 same as any other retraction), and promotion stamps the delta with the fork
-facts' own `valid_from` claims, not the promote instant.
+facts' own `valid_from` claims, not the promote instant. The asserted-only
+limit is historical; §9 records the current deletion gate.
 
 ## 6. Registry, provenance, events
 
@@ -161,3 +163,46 @@ it is the same honest gap every `as_of_tx` read has.
 - **A full MCP fork-management surface.** v1 mirrors only the read path (the
   `fork` query param). Create/diff/drop/promote over MCP is follow-up work —
   file it when an agent consumer materializes.
+
+## 9. Current behaviour
+
+Checked against current `main` (`src/store/forks.rs`, `src/cli_fork.rs`,
+`src/mcp/mod.rs`). Where this differs from §§1–8, this section is current.
+
+**Creation.** The snapshot is materialized with one row per `(e, a, v)`. When
+ROOT holds the same triple more than once at `fork_tx`, the fork keeps the
+earliest `valid_from` (`MIN(valid_from)`). A native fork of a store holding raw
+fluent event rows refuses atomically, writing nothing. A physical copy cannot
+grant a new logical source scope, so fluent history is not transferred by a
+fork.
+
+**Reading.** On the MCP/REST query context, `fork` is mutually exclusive with
+`graph` and with a nonempty `include_kinds`. A `FROM` clause in the query text
+still overrides the request-level scope, including `fork`.
+
+**Promotion gates.** The SHACL gates run only in builds with the `shacl`
+feature. In such a build, the asserted side is validated against the
+reject-mode shapes, and the retraction side goes through the deletion gate, so
+a promote that only removes a required value is refused like an assert. A
+build without `shacl` skips both checks; the write gates of
+`transact_to_graph` still apply. While a deployment merge-risk policy is
+active, the plan gate checks the receive and decide steps before writing.
+
+**Receive and decide.** Promotion writes the merge core's receive step and then
+its decide step to ROOT as separate transactions inside one savepoint. Closes
+carry the fork's own valid time, clamped, so nothing is re-timed afterwards.
+The decide transaction's source ends with `;step=decide`. The returned `tx` is
+the decide transaction when there is one, otherwise the receive transaction.
+
+**Conflict resolution.** A conflict no longer has to be repaired in the fork.
+`quipu fork promote <name> --emit-decisions <file> [--propose]` writes the
+decision records. `--decisions <file> --reviewer <who>` applies them, and the
+source and `fork.promoted` event then name the reviewer and the decisions
+file's SHA-256 (see [merge-reconcile.md](merge-reconcile.md)). Applying the same
+decisions again is recognised. `--dry-run` is documented in the CLI. It is not
+exercised here and is not described as side-effect free.
+
+**MCP.** Fork merge decisions are also reachable through `quipu_merge_decisions`
+and `quipu_merge_apply` with `fork: <name>`, so §8's "read path only" MCP
+limit is historical for promotion. Create, diff and drop remain CLI and
+library operations.

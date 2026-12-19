@@ -89,9 +89,11 @@ Apply rules, unchanged from #435 and extended to forks:
   SQLite savepoint, so a refusal at any point writes nothing. Inside it the
   merge core still records its steps separately, as a receive transaction and
   then a decide transaction, each with a non-empty step. Their `source` names
-  the reviewer and the SHA-256 of the decisions file, with a `;step=receive` or
-  `;step=decide` suffix. Atomicity means none of the steps commits alone, not
-  that receive and decide share one transaction number;
+  the reviewer and the SHA-256 of the decisions file. A share merge suffixes
+  each step's source with `;step=receive` or `;step=decide`. A fork promote
+  suffixes only the decide step and reports both `receive_tx` and
+  `promote_tx` in its `fork.promoted` event. Atomicity means no step commits
+  alone, not that receive and decide share one transaction number;
 - refuses on an undecided or deferred row, a stale file (either side of a
   reviewed slot moved, or the conflict set changed), too many values, or a
   value that is not an RDF term;
