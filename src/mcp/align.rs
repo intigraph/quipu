@@ -147,8 +147,8 @@ pub fn tool_align_apply(store: &mut Store, input: &JsonValue) -> Result<JsonValu
     // REQUIRED, never defaulted — see the module docs on set_version.
     let expected = required_str(input, "expected_version").map_err(|_| {
         Error::InvalidValue(
-            "missing 'expected_version'. It is returned by align_propose and align_decide and \
-             must be carried from the decision being applied: computing it here would hash the \
+            "missing 'expected_version'. It is returned by align_decide for the decided set \
+             and must be carried from the decision being applied: computing it here would hash the \
              set about to be written, always match, and silently discard a concurrent \
              operator's decision"
                 .into(),
@@ -157,19 +157,12 @@ pub fn tool_align_apply(store: &mut Store, input: &JsonValue) -> Result<JsonValu
 
     let graph_iri = apply::derived_graph_iri(graph_a, graph_b);
 
-    // Create the alignment graph if it does not exist yet.
-    //
-    // The IRI is DERIVED from the two source graphs — a hash pair, so that the
-    // target depends on the inputs rather than on somebody typing the same
-    // string twice. That is the right design, and it means the operator cannot
-    // know the IRI in advance to `graph_create` it: `apply` would fail with
-    // "not interned; create it with graph_create first" against a name they
-    // were never given. Requiring a manual create of a hash-derived IRI is a
-    // usability trap with no safety benefit, so the wiring closes it here.
-    //
-    // This is the only graph this tool will ever create, and it cannot be
-    // pointed elsewhere: the IRI is a pure function of graph_a and graph_b.
-    store.graph_create(&graph_iri)?;
+    // The derived alignment graph is NOT created here. Its IRI is a hash of
+    // the source pair, so the operator cannot `graph_create` it in advance,
+    // and `apply::apply` registers it itself — after the version check, so a
+    // stale `expected_version` writes nothing: no interned term, no registry
+    // row, no data and no transaction. This is the only graph the tool will
+    // ever create, and it cannot be pointed elsewhere.
 
     let timestamp = crate::time::now_iso();
     let report = apply::apply(
