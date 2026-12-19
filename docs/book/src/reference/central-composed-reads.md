@@ -89,7 +89,9 @@ transaction head must match the captured cut. A ROOT commit racing capture,
 or temporary pool/fence contention is retried only within the configured
 request deadline, releasing every partial capture before retrying. Exhaustion
 at the deadline or an unavailable member returns `503 incomplete-read`;
-no partial or weaker snapshot is returned.
+no partial or weaker snapshot is returned. This deadline (the `reads`
+table's `timeout_secs`) bounds admission, capture and its retries; it is not
+an evaluation timeout for the query once the cut is captured.
 
 Absent Accept, `*/*`, and `application/json` keep the central bespoke rows JSON.
 Explicit standard Accept headers use the existing W3C serializers. Standard

@@ -14,7 +14,10 @@ quipu search-index status --kind substring --db COPY.db
 ```
 
 Each invocation processes one bounded batch; an operator decides whether to run
-another. The CLI retains its existing protected ingest-minute refusal. `status`
+another. `--kind` defaults to `keyword`, so pass `--kind substring` explicitly,
+and `--batch-size` defaults to 500. `backfill` refuses during UTC minutes 10
+through 20 (inclusive) of every hour, the protected ingest lane, before it opens
+or creates the index. `status`
 opens the store through the maintenance path; it is not a promise of a file-free
 observation. A complete, supported schema is required for `ready: true`.
 

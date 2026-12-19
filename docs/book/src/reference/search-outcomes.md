@@ -63,7 +63,8 @@ redaction, **not anonymization**. Keep journals private. Ordinary process logs
 omit this evidence and caller provenance. Declared provenance is not authenticated
 identity; missing fields remain unknown.
 
-Records over 16 KiB are refused. A failed append preserves its possible partial
+A record whose JSON encoding is 16,384 bytes or more, before its trailing
+newline, is refused and counted as `oversized`. A failed append preserves its possible partial
 tail and stops further appends to that file. Capture metrics distinguish
 `written`, `disabled`, `error` and `oversized`; the last-success timestamp is
 absent until a durable append succeeds. Uninitialized capture has no health
@@ -85,6 +86,10 @@ python3 scripts/search-outcome-replay.py \
   --state /private/search-consumer/state.sqlite \
   --max-records 1000 --max-files 128
 ```
+
+`--max-records` (default 1000) must be 1–100,000 and `--max-files` (default
+128) must be 1–10,000; a value outside either range is refused before any
+state is opened.
 
 Both directories must already exist, be absolute, owned and private. State is
 bound to the source directory identity. SQLite commits each validated event's
