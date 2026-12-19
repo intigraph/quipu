@@ -6,8 +6,14 @@ for section order. Keep the same frame, palette, lettering and layout when addin
 Each tool has its own hand-authored object; Quipu uses hanging knotted cords.
 
 The source canvas is 352 × 176 pixels. `header.png` is the integer-scale-4
-1408 × 704 render, displayed at 704 CSS pixels. Its transparent margin and warm
-rim work on light and dark backgrounds; lettering stays on the opaque ink panel.
+1408 × 704 render; its intended display width is 704 CSS pixels (the
+`display_width` in `readme-hero.json`). Its transparent margin and warm rim work
+on light and dark backgrounds; lettering stays on the opaque ink panel.
+
+The hero is a retained template, not the current README header: `README.md`
+renders `assets/logo.svg` at 160 pixels wide and does not reference
+`header.png`. Keep the hero source, render and digests so a stack README can
+adopt it without re-rendering.
 Do not smooth, trace, add a series number or encode the stack size in a card.
 
 Palette: ink `#172B3B`, depth `#10212F`, paper `#F2E6CF`, muted `#95AFB4`,
