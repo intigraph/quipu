@@ -10,6 +10,26 @@ Start with an opt-in, read-only extension to `POST /search` and `quipu_search`. 
 unchanged. Ship one strict mode on SQLite and ROOT first. The release question is whether an agent can answer more
 tasks with verifiable evidence within the same token, tool-call and latency budgets.
 
+> **Implementation status (rechecked on current main).** Request validation is
+> built. Execution is not. `src/neighborhood.rs` parses and checks the request
+> described below, then `Plan::execute` refuses with `scoped ranking
+> unavailable`. No global ranking or lexical fallback runs in its place. A
+> request that passes every check still returns no rows. Treat the worked
+> example and the response fields as the target contract.
+>
+> Before the validator accepts a request, all of these must hold:
+>
+> - The build includes the `owl` Cargo feature. It is part of the default
+>   `full` feature set. Without it the request fails with `requires the owl
+>   build feature`.
+> - `[quipu.search]` enables `neighborhood`, `anchored`, `hybrid` and
+>   `keyword`. `neighborhood` and `anchored` default to `false`, so both must
+>   be switched on explicitly.
+> - The store uses the local SQLite vector backend (`requires local SQLite
+>   vectors`).
+> - ROOT is not in `exclude_graphs`, and `limit` is between 1 and
+>   `min(1000, max_limit)`.
+
 ## A decision linked through the ontology
 
 An agent receives “Why did we change the embedding engine?” It can search the label *Embedding Engine* separately
