@@ -21,6 +21,10 @@ fn registry() -> Value {
 }
 
 fn app() -> (Router, SharedStore) {
+    configured_app(registry())
+}
+
+fn configured_app(config: Value) -> (Router, SharedStore) {
     let mut store = Store::open_in_memory().unwrap();
     let ty = store.intern(quipu::namespace::RDF_TYPE).unwrap();
     for (subject, class) in [("urn:a", "urn:Allowed"), ("urn:b", "urn:Other")] {
@@ -38,7 +42,7 @@ fn app() -> (Router, SharedStore) {
     let policy = BearerPolicy::new(Some("operator".into()), None, None, 0)
         .unwrap()
         .with_scoped_writers(
-            CredentialRegistry::parse_scoped(registry().to_string().as_bytes(), "quipu").unwrap(),
+            CredentialRegistry::parse_scoped(config.to_string().as_bytes(), "quipu").unwrap(),
         )
         .unwrap();
     let routes = Router::new()
@@ -206,6 +210,9 @@ fn grants_are_scoped_and_fail_closed() {
         ("kind", json!("other")),
         ("predicate", json!("*")),
         ("subject_classes", json!([])),
+        ("class_graph", Value::Null),
+        ("class_graph", json!("relative")),
+        ("class_graph", json!(quipu::schema::ROOT_GRAPH_IRI)),
         ("datatype", json!("unknown")),
     ] {
         let mut input = registry();
@@ -264,5 +271,65 @@ async fn returning_to_the_same_literal_does_not_revive_a_stale_tx() {
             .await
             .0,
         409
+    );
+}
+
+#[tokio::test]
+async fn class_graph_only_controls_eligibility() {
+    let mut config = registry();
+    config["credentials"][0]["grant"]["class_graph"] = json!("urn:classes");
+    let (app, shared) = configured_app(config);
+    let create = change(json!("absent"), json!(FIRST));
+    // The graph is unknown and the subject has an allowed ROOT type.
+    assert_eq!(call(&app, "/current", slot(), "fixture").await.0, 403);
+    let (graph, entity) = {
+        let mut store = shared.lock();
+        let graph = store.intern("urn:classes").unwrap();
+        let entity = store.intern("urn:named").unwrap();
+        store.intern("urn:untyped").unwrap();
+        let fact = Datum {
+            entity,
+            attribute: store.intern(quipu::namespace::RDF_TYPE).unwrap(),
+            value: quipu::Value::Ref(store.intern("urn:Allowed").unwrap()),
+            valid_from: FIRST.into(),
+            valid_to: None,
+            op: Op::Assert,
+        };
+        store
+            .transact_to_graph(&[fact], FIRST, None, None, graph)
+            .unwrap();
+        (graph, entity)
+    };
+    for subject in ["urn:a", "urn:untyped"] {
+        for (path, mut input) in [("/current", slot()), ("/cas", create.clone())] {
+            input["subject"] = json!(subject);
+            assert_eq!(call(&app, path, input, "fixture").await.0, 403);
+        }
+    }
+    let mut write = create;
+    write["subject"] = json!("urn:named");
+    let (status, result) = call(&app, "/cas", write, "fixture").await;
+    assert_eq!(status, 200, "{result}");
+    let mut read = slot();
+    read["subject"] = json!("urn:named");
+    assert_eq!(
+        call(&app, "/current", read, "fixture").await,
+        (200, json!({"value": FIRST, "fact_tx": result["fact_tx"]}))
+    );
+    let store = shared.lock();
+    let expiry = store.lookup(EXPIRES_AT).unwrap().unwrap();
+    assert!(
+        store
+            .entity_facts_in_graph(entity, 0)
+            .unwrap()
+            .iter()
+            .any(|f| f.attribute == expiry)
+    );
+    assert!(
+        store
+            .entity_facts_in_graph(entity, graph)
+            .unwrap()
+            .iter()
+            .all(|f| f.attribute != expiry)
     );
 }

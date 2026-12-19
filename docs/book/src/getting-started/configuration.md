@@ -141,6 +141,14 @@ stops being read.
 | `ingest_pilot` | unset | One enrolled per-graph owner served at `/owner/knot` (`[quipu.ingest_pilot]`); unset is ordinary startup. Requires an `ownership-witness-s3` build; see below |
 | `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup currently validates and then refuses; see below |
 
+## Predicate grants
+
+In the JSON registry named by `[quipu.server].scoped_writer_credentials_file`,
+a [predicate-cas grant](../reference/scoped-writers.md#conditional-writes-to-one-root-predicate)
+can specify `class_graph` as one absolute named graph IRI. This selects the
+only graph checked for explicit membership in `subject_classes`. Omit the
+field to check ROOT. The predicate value stays in ROOT in either case.
+
 ## HTTP request metrics
 
 Reserve client labels in the server configuration before startup.

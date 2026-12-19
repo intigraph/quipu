@@ -1233,6 +1233,8 @@ which lands a structural identity fact with no audit trail. Pass `actor` and `so
 ### `POST /current` and `POST /cas`
 
 Both require a dedicated [predicate grant](scoped-writers.md#conditional-writes-to-one-root-predicate).
+The grant selects where to check explicit subject types (`class_graph`,
+default ROOT). The value and its transaction always come from ROOT.
 Send the subject and predicate IRIs to `POST /current`.
 
 ```json

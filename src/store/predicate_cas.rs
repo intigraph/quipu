@@ -42,11 +42,22 @@ impl PredicateGrant {
         let ty = store
             .lookup(crate::namespace::RDF_TYPE)?
             .ok_or_else(denied)?;
+        let class_graph = match &self.class_graph {
+            None => crate::schema::ROOT_GRAPH,
+            Some(iri) => store.lookup(iri)?.ok_or_else(denied)?,
+        };
+        // One snapshot for eligibility and the ROOT slot, including on recheck.
         let mut stmt = store.conn.prepare(
             "SELECT e,a,v,tx,valid_from,valid_to,op FROM facts
-             WHERE g=0 AND e=?1 AND a IN (?2,?3) AND op=1 AND valid_to IS NULL",
+             WHERE g=?4 AND e=?1 AND a=?2 AND op=1 AND valid_to IS NULL
+             UNION ALL
+             SELECT e,a,v,tx,valid_from,valid_to,op FROM facts
+             WHERE g=0 AND e=?1 AND a=?3 AND op=1 AND valid_to IS NULL",
         )?;
-        let facts = Store::collect_facts(&mut stmt, rusqlite::params![entity, ty, attribute])?;
+        let facts = Store::collect_facts(
+            &mut stmt,
+            rusqlite::params![entity, ty, attribute, class_graph],
+        )?;
         let mut allowed = false;
         for f in &facts {
             if f.attribute == ty

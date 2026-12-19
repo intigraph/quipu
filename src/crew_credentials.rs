@@ -28,7 +28,7 @@ struct Credential {
     principal: String,
     audience: String,
     token_sha256: String,
-    #[serde(default, deserialize_with = "present_grant")]
+    #[serde(default, deserialize_with = "present")]
     grant: Option<PredicateGrant>,
 }
 
@@ -172,11 +172,11 @@ impl CredentialRegistry {
     }
 }
 
-// An explicitly null grant must never turn into an ordinary scoped credential.
-fn present_grant<'de, D: serde::Deserializer<'de>>(
+// Explicit null must never select the default credential or class scope.
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     d: D,
-) -> Result<Option<PredicateGrant>, D::Error> {
-    PredicateGrant::deserialize(d).map(Some)
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 /// A credential-local grant, accepted only in the scoped writer registry.
@@ -186,6 +186,8 @@ pub struct PredicateGrant {
     kind: GrantKind,
     pub(crate) predicate: String,
     pub(crate) subject_classes: Vec<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub(crate) class_graph: Option<String>,
     pub(crate) datatype: Datatype,
 }
 
@@ -209,6 +211,10 @@ impl PredicateGrant {
         iri(&self.predicate)
             && self.predicate != crate::namespace::RDF_TYPE
             && (1..=64).contains(&self.subject_classes.len())
+            && self
+                .class_graph
+                .as_ref()
+                .is_none_or(|g| iri(g) && g != crate::schema::ROOT_GRAPH_IRI)
             && self.subject_classes.iter().all(iri)
     }
 }
