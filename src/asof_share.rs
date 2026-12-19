@@ -524,7 +524,7 @@ pub(crate) fn cut_with_control(
                         .max_by_key(|(_, d, _)| d.pending())
                         .expect("at least one graph");
                     in_memory -= largest.pending();
-                    largest.spill(&charge)?;
+                    largest.spill(charge)?;
                     // A spill sorts and writes at most one run while the snapshot
                     // is held; the ceilings are checked again after it.
                     check_ceilings(started, limits, wal.as_deref(), wal_start)?;
@@ -552,7 +552,7 @@ pub(crate) fn cut_with_control(
                 iri.clone(),
                 GraphCompleteness {
                     records,
-                    digest: format!("sha256:{}", digest.finish(&charge)?),
+                    digest: format!("sha256:{}", digest.finish(charge)?),
                     frozen: frozen
                         .iter()
                         .find(|(f, ..)| *f == iri)
