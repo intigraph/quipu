@@ -108,11 +108,15 @@ pub(crate) fn check(args: &[String]) -> Result<Action, String> {
         }
         i += 1;
     }
-    let spec = SPECS
+    // A family may be catalogued by its leaves only; an unmatched path is a
+    // refusal, never a panic.
+    let Some(spec) = SPECS
         .iter()
         .filter(|s| matches_path(s, &positionals))
         .max_by_key(|s| s.path.split_whitespace().count())
-        .expect("known root");
+    else {
+        return Err(format!("{command} requires a supported subcommand"));
+    };
     let path_len = spec.path.split_whitespace().count();
     let operands = &positionals[path_len..];
     for flag in options {
@@ -191,11 +195,23 @@ pub(crate) fn print_help(path: &str) {
         println!(
             "Owner map: QUIPU_MINI_OWNERS, selected by --owner; no --db, URL or credential override."
         );
+    } else if path == "fluent" || path.starts_with("fluent ") {
+        print_fluent_scope();
     } else if let Some(feature) = feature_gate(path) {
         print_gate(feature);
     } else {
         print_scope();
     }
+}
+
+fn print_fluent_scope() {
+    println!(
+        "\nHTTP only: --server <URL> names the Quipu HTTP origin; --db is refused and no local store is opened."
+    );
+    println!(
+        "Requires the remote feature. append sends the bearer from QUIPU_AUTH_TOKEN or QUIPU_AUTH_TOKEN_FILE; current sends it when one is set."
+    );
+    println!("Help (-h/--help or help <command>) never reads configuration or contacts a server.");
 }
 
 fn print_gate(feature: &str) {
@@ -220,6 +236,9 @@ pub(crate) fn print_scope() {
         "Store commands operate on a local database, not the HTTP service; there is no --remote flag."
     );
     println!(
+        "fluent is the exception: it uses --server over HTTP, refuses --db and requires the remote feature."
+    );
+    println!(
         "import can fetch a share URL; read --federation uses configured remotes; mcp starts the local stdio companion."
     );
     println!(
@@ -236,6 +255,50 @@ pub(crate) fn print_scope() {
     println!(
         "-h, --help  Print help and exit. Value options consume the following argument literally."
     );
+}
+
+#[cfg(test)]
+mod root_tests {
+    use super::{Action, catalogue::SPECS, check};
+
+    fn argv(words: &[&str]) -> Vec<String> {
+        std::iter::once("qp")
+            .chain(words.iter().copied())
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn every_family_has_a_root_spec() {
+        let missing: Vec<_> = SPECS
+            .iter()
+            .filter_map(|s| s.path.split_whitespace().next())
+            .filter(|root| !SPECS.iter().any(|s| s.path == *root))
+            .collect();
+        assert!(missing.is_empty(), "add a root spec for: {missing:?}");
+    }
+
+    #[test]
+    fn entity_ref_group_help_and_refusals_do_not_panic() {
+        for words in [&["entity-ref", "--help"][..], &["help", "entity-ref"]] {
+            assert!(matches!(check(&argv(words)), Ok(Action::Help(p)) if p == "entity-ref"));
+        }
+        assert!(matches!(
+            check(&argv(&["entity-ref", "mint", "--help"])),
+            Ok(Action::Help(p)) if p == "entity-ref mint"
+        ));
+        assert!(matches!(
+            check(&argv(&["entity-ref", "mint", "r.json"])),
+            Ok(Action::Run)
+        ));
+        for words in [
+            &["entity-ref"][..],
+            &["entity-ref", "bogus"],
+            &["help", "entity-ref", "bogus"],
+        ] {
+            assert!(check(&argv(words)).is_err(), "{words:?}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -267,3 +330,6 @@ mod about_tests {
         assert!(stale.is_empty(), "ABOUT names unknown commands: {stale:?}");
     }
 }
+
+#[cfg(test)]
+mod book_examples_tests;

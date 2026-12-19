@@ -5,6 +5,9 @@ no schema loader, credential issuer or alternate local database write path.
 The existing native writer reserves the transaction, binds the authenticated
 writer IRI, checks ownership and SHACL, and commits the observation atomically.
 Live use still requires the governed fluent vocabulary and a property binding.
+This adapter is the writer and transport part of the contract only. Valid-time
+reads and retention are separate gates in the contract, and neither is
+implemented here; this source does not activate fluents.
 
 `POST /fluent/observations` accepts this closed JSON object, at most 64 KiB:
 
@@ -21,7 +24,8 @@ Live use still requires the governed fluent vocabulary and a property binding.
 }
 ```
 
-Use a registered named bearer with an authenticated IRI. Anonymous/open-write
+The request body is limited to 64 KiB. Use a registered named bearer with an
+authenticated IRI. Anonymous/open-write
 requests and legacy shared credentials without such an IRI are refused.
 Restricted writer credentials retain their existing route restrictions.
 Caller-supplied `writer`, transaction and recording-time fields are rejected.
@@ -35,10 +39,11 @@ retain the event ID and bytes for an idempotent retry.
 
 `GET /fluent/current?graph=<IRI>&fluent=<IRI>` derives the declared policy's
 current value, producing event IDs, producing transaction IDs and store snapshot
-transaction. An unknown fluent or graph refuses. This read creates nothing.
-It takes the server's ordinary read authentication; the scoped tenant-read
-profile does not serve it. It reads the current value
-in source order; domain valid-time selection is not served.
+transaction. Both parameters are required and no others are accepted; the read
+takes no domain time. An unknown fluent or graph refuses. This read creates
+nothing. It is an ordinary read: open unless the server sets
+`read_auth = "bearer"`, in which case a store credential is required. The
+default-off scoped-reads profile does not offer it, so there it is refused.
 
 `GET /feed/ws` subscribes to a fluent's changes with
 `{"feed":"fluent","fluent":"<IRI>","graph":"<IRI>"}`. It sends a

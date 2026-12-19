@@ -621,3 +621,29 @@ aegis:private-host-rule a aegis:InternalIdentifierPattern ;
     assert!(!error.to_string().contains("private.example"));
     assert!(!out.exists(), "a refused share left a partial directory");
 }
+
+#[test]
+fn staging_clears_a_stale_sibling_and_refuses_an_existing_destination() {
+    let store = fixture();
+    let root = tempfile::tempdir().unwrap();
+    let out = root.path().join("out");
+    let stale = root.path().join("out.building");
+    std::fs::create_dir_all(&stale).unwrap();
+    std::fs::write(stale.join("stray.txt"), "left by an interrupted run").unwrap();
+    // The sibling is cleared even when the share itself then fails.
+    let missing = ShareOptions {
+        shapes: vec!["no-such-shapes".into()],
+        ..Default::default()
+    };
+    assert!(share(&store, out.to_str().unwrap(), &missing).is_err());
+    assert!(!stale.exists() && !out.exists());
+    std::fs::create_dir_all(&stale).unwrap();
+    std::fs::write(stale.join("stray.txt"), "again").unwrap();
+    share(&store, out.to_str().unwrap(), &ShareOptions::default()).unwrap();
+    assert!(!out.join("stray.txt").exists() && !stale.exists());
+    // An existing destination is refused before the sibling is touched.
+    std::fs::create_dir_all(&stale).unwrap();
+    let error = share(&store, out.to_str().unwrap(), &ShareOptions::default()).unwrap_err();
+    assert!(error.to_string().contains("destination already exists"));
+    assert!(stale.exists());
+}

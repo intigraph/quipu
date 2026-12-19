@@ -451,12 +451,23 @@ pub struct EventsConfig {
     /// keeps every event forever. Measured cost of forever at 10k episodes:
     /// the log is 30% of the database (`docs/design/wasm-support.md` §5.1).
     pub retention_days: u32,
+    /// File holding the HMAC-SHA256 key that signs outbound push deliveries
+    /// (`quipu::push_signing`). Unset sends unsigned requests. Set but
+    /// unreadable or shorter than 32 bytes: the push worker does not start.
+    pub push_signing_key_file: Option<std::path::PathBuf>,
+    /// Attempts per push batch before it is recorded `undelivered` (default 8).
+    pub push_max_attempts: u32,
+    /// Per-attempt timeout for a push POST, in seconds (default 10).
+    pub push_timeout_s: u64,
 }
 
 impl Default for EventsConfig {
     fn default() -> Self {
         Self {
             retention_days: DEFAULT_EVENTS_RETENTION_DAYS,
+            push_signing_key_file: None,
+            push_max_attempts: 8,
+            push_timeout_s: 10,
         }
     }
 }
@@ -784,6 +795,8 @@ pub struct ServerConfig {
     /// Separate verifier registry for exact-graph machine writers. Every write
     /// requires an owner-local grant; no shared/ordinary-named fallback.
     pub scoped_writer_credentials_file: Option<String>,
+    /// Explicit CAS policies by graph for already-authorized update writers.
+    pub update_cas: std::collections::BTreeMap<String, crate::writer_scope::cas::CasScope>,
     /// Dedicated verifier-only transport for native passkey challenge/commit.
     /// No ordinary write authority and no default registry.
     pub attest_gateway_credentials_file: Option<String>,
@@ -934,6 +947,7 @@ impl Default for ServerConfig {
             session_keys: crate::http_auth::SessionKeyPolicy::default(),
             crew_credentials_file: None,
             scoped_writer_credentials_file: None,
+            update_cas: Default::default(),
             attest_gateway_credentials_file: None,
             attest_gateway_max_lifetime_secs: 900,
             replication_credentials_file: None,
@@ -967,35 +981,8 @@ impl Default for ServerConfig {
     }
 }
 
-impl ServerConfig {
-    /// Validate against actual usable ordinary readers, after point reservation.
-    ///
-    /// # Errors
-    /// Returns an error for unsupported operations or a cap that cannot leave
-    /// at least one ordinary reader free for other operations.
-    pub fn validate_heavy_reads(&self, ordinary_readers: usize) -> std::result::Result<(), String> {
-        if self.heavy_read_operations.is_empty() {
-            return Ok(());
-        }
-        for (index, operation) in self.heavy_read_operations.iter().enumerate() {
-            if !crate::request_usage::request_label(operation) {
-                return Err(format!(
-                    "heavy_read_operations: {operation:?} is not a valid declared label \
-                     ([a-z][a-z0-9._-]{{0,63}})"
-                ));
-            }
-            if self.heavy_read_operations[..index].contains(operation) {
-                return Err(format!(
-                    "heavy_read_operations: {operation:?} is listed twice"
-                ));
-            }
-        }
-        if self.heavy_read_permits == 0 || self.heavy_read_permits >= ordinary_readers {
-            return Err("heavy reads require 0 < heavy_read_permits < ordinary_readers".into());
-        }
-        Ok(())
-    }
-}
+#[path = "config/heavy_reads.rs"]
+mod heavy_reads;
 
 #[cfg(test)]
 #[path = "config/heavy_reads_tests.rs"]

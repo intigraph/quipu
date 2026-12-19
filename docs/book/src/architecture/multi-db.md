@@ -6,10 +6,10 @@
 > the composed facts source (`src/store/attach.rs`), and term aliases
 > (`src/store/alias.rs` — quipu #76, with one deviation: the alias table is
 > TEMP and rebuilt at open, not persisted). `GRAPH ?g` ranges attached graphs
-> end-to-end. **Not built:** the full fail-loud cross-DB limit surface (quipu
-> #77) and the blob sidecar (design §7, consumer-gated). Mounting is a
-> library API today — `Store::open_with_attachments` — no config or CLI
-> surface yet.
+> end-to-end. The cross-DB limits (design §6) are enforced. Mounting is
+> configured with `[[quipu.attachments]]`, and `quipu db attach --list` shows
+> what is mounted. **Not built:** the blob sidecar (design §7,
+> consumer-gated: no `blobs` table, blob route or blob GC exists).
 > See `docs/design/multi-db-composition.md`.
 
 A quipu store is one SQLite file. Composition mounts several of those files —
@@ -91,7 +91,7 @@ and quipu is WAL). Transaction ids are file-local with no cross-file
 ordering, so `as_of_tx` over a composed store is refused with an error rather
 than answered wrongly — **valid-time travel works** (`valid_from`/`valid_to`
 are portable ISO strings), transaction-time does not cross files. The event
-log stays local. The remaining fail-loud refusals are tracked as quipu #77.
+log stays local.
 
 ## Operating it
 
@@ -117,11 +117,17 @@ agree.
 - `docs/design/multi-db-composition.md` — the full design, including the
   consumer-gated blob sidecar (§7)
 
-## Proposed writable graph owners
+## Writable graph owners
 
-The separate `docs/design/per-graph-writable-stores.md` proposal describes
+The separate `docs/design/per-graph-writable-stores.md` design describes
 independent graph files, writer owners and read pools, with Seeds as the first
-application pilot. Existing attachments remain read-only. The proposal defines
+application pilot. Existing attachments remain read-only. The design defines
 explicit multi-file cuts and a durable participant/publication protocol because
-WAL does not make attached multi-file writes crash-atomic. It is a design and
-phased qualification plan, not an available routing mode or migration permission.
+WAL does not make attached multi-file writes crash-atomic.
+
+Parts are built and opt-in: [per-graph stores](../recipes/per-graph-stores.md),
+the default-off ingest pilot, and [offline graph-set preparation and
+cutover](../recipes/graph-set-preparation.md). The participant protocol exists
+only as a native library API. An HTTP update that spans writable files is
+refused, and Seeds has not moved. `docs/design/multi-file-delivery-evidence.md`
+maps each scenario to its source and tests.

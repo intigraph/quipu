@@ -52,9 +52,11 @@ conflict. Otherwise the result is
   G_m \;=\; \bigl( \ours \cup \theirs \bigr) \setminus \bigl( R_o \cup R_t \bigr),
 \]
 a retraction on either side being honoured against the other side's retained
-triples. The transaction records \emph{both} parent share identifiers, so the
+triples. The transaction records two parents --- the hash of the local graph
+the merge started from, then the identifier of the incoming share --- so the
 merge is itself provenance: the lineage of a merged graph is inspectable in the
-same way a merge commit's is.
+same way a merge commit's is. The local side is named by its graph hash rather
+than a share identifier because it need not have been shared at all.
 
 \paragraph{Two properties worth stating.} The operator never lands a value for a
 slot it flagged --- a conflicted merge writes nothing at all --- so it cannot

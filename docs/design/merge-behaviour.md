@@ -362,7 +362,12 @@ Mode per graph, overridable per call. **Default `atomic`.**
 | `partial-slot` | every slot that is clean or decided | only the undecided slots | as above |
 
 A held slot is **not received**: its incoming values are written nowhere. It
-becomes a pending decision row bound to the partial apply's `receive` tx. A
+becomes a pending decision row bound to the partial apply's `receive` tx.
+(Current source: a partial apply that holds everything and receives nothing
+writes no `receive` or `decide` transaction. Its pending receipt carries
+`receive_tx` and `decide_tx` as null and is bound by the merge id and ledger
+transaction instead. Partial modes and merge units are opt-in profiled-session
+behaviour; the default CLI merge stays `atomic`.) A
 later apply of the remainder is its own sequenced merge with a new merge id
 that names the earlier one. Re-applying either part is a no-op (R7). The
 report gives `applied N, held M`.
@@ -476,3 +481,15 @@ the response row has `base [a]`, `ours [b]`, `theirs [c]`, and no transaction.
   acceptance check).
 - Fluent properties (karb.8) and blast-radius gating (karb.11). They build on
   this oracle and do not change it.
+- Signed client changeset admission. The native client master admission
+  ([client-master-admission.md](client-master-admission.md)) reuses the share
+  merge core for conflict-free proposals only. Resolver-signed conflict
+  decisions, multi-graph scopes and bounded temporal proposals refuse there.
+  Verifying a resolver artifact is not atomic master admission. Admitting a
+  resolved conflict needs the joined candidate, snapshot and validator checks
+  listed in [client-resolver-artifact.md](client-resolver-artifact.md), not a
+  change to this oracle; that joined check is planned with signed mini-Quipu
+  merge-back and is not built.
+- Cross-adapter qualification of every case on every path, and the U4
+  conditional-write question, remain open. Passing fixtures on one adapter
+  does not qualify another.

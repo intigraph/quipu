@@ -137,6 +137,10 @@ impl McpServer {
         if schema.get("additionalProperties") == Some(&Value::Bool(false)) {
             input::validate(&schema, &input, "arguments")?;
         }
+        if name == "quipu_search" {
+            search_context::check_request(&input)
+                .map_err(|reason| ErrorData::invalid_params(reason, None))?;
+        }
         let (method, mut path) = endpoint(name);
         if method == Method::GET {
             let mut query = url::form_urlencoded::Serializer::new(String::new());

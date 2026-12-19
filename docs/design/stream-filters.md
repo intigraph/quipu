@@ -13,6 +13,9 @@ and are kept as history; they no longer describe the server.
 
 ## 1. Problem (historical baseline)
 
+This section records the baseline before the filters landed; it is historical,
+not the current behaviour.
+
 A push consumer that receives every change and then re-runs its board query has
 only moved the busy read (2026-11-11). At that time the transaction stream
 (`GET /changes/stream`, and `{"feed":"changes"}` on `GET /feed/ws`) filters by
@@ -53,12 +56,13 @@ WebSocket `subscribe` message. All are optional.
   subscriber's scanned watermark (as `graph` does today), so a quiet filter never
   falls into catch-up.
 - Filter kinds stay separated: these three are change-stream filters. On the
-  event stream they are refused (as `graph`-only rules are today).
+  event stream they are refused, as `types` and `group` are refused on the
+  change stream.
 
 ### 3.1 `member`: class and property membership
 
 `member` names a condition on the subject: `<predicate> <value>`, where value is
-an IRI (`{"ref": ...}`) or a literal. A class filter is the special case
+one RDF term in N-Triples syntax, an IRI or a literal (see value matching below). A class filter is the special case
 `rdf:type <Class>`; "items assigned to alice" is
 `<assignee> "alice"`. One condition per subscription in the first slice.
 

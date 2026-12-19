@@ -7,7 +7,10 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_BYTES = 1024 * 1024
-OPERATIONS = {'managed-reader-first-writer-upgrade/v1'}
+VOCABULARY = 'vocabulary-alias-identity/v1'
+# Each detection operation pairs with exactly one correction operation.
+OPERATIONS = {VOCABULARY: 'managed-reader-first-writer-upgrade/v1',
+              'replication-upgrade-order/v1': 'managed-source-first-relay-upgrade/v1'}
 
 
 def unique_object(pairs):
@@ -42,12 +45,13 @@ def validate(record):
         # Never echo untrusted field values or an entire supplied observation.
         raise ValueError('record violates breaking-change/v1: ' + error.validator)
     detection = record['detection']
-    if set(detection['canonical_terms']) & set(detection['legacy_terms']):
+    if (detection['operation'] == VOCABULARY
+            and set(detection['canonical_terms']) & set(detection['legacy_terms'])):
         raise ValueError('canonical and historical term sets overlap')
     tools = [scope['tool'] for scope in record['affected']]
     if len(tools) != len(set(tools)):
         raise ValueError('duplicate affected tool')
-    if record['correction']['operation'] not in OPERATIONS:
+    if record['correction']['operation'] != OPERATIONS[detection['operation']]:
         raise ValueError('unsupported correction operation')
     keys = [(t['tool'], t['version'], p) for t in record['targets'] for p in t['platforms']]
     if len(keys) != len(set(keys)):

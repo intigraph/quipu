@@ -53,6 +53,9 @@ pub(super) fn replication_policy(
     }
     if let Some((scope, registry)) = scoped {
         policy = policy.with_scoped_replication(scope.clone(), registry)?;
+        if std::env::var("QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES").as_deref() == Ok("true") {
+            policy = policy.with_scoped_shapes();
+        }
     }
     Ok(policy)
 }

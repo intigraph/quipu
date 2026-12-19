@@ -2,13 +2,24 @@
 \label{sec:impl}
 
 The operator ships in \sys, a governed bitemporal RDF store, as
-\texttt{share\_merge} (approximately 480 lines of Rust). It exposes two entry
-points. \texttt{status} loads an incoming bundle, resolves the common ancestor
-through the manifest's parent pointer, and reports what each side added and
-removed together with the contended slots --- without writing anything, so a
-peer can be inspected before it is merged. \texttt{merge} performs the algebra
-of \S\ref{sec:operator} and commits, recording both parent share identifiers on
-the transaction.
+\texttt{share\_merge}. It exposes two entry points. \texttt{status} loads an
+incoming bundle, resolves the common ancestor through the manifest's parent
+pointer, and reports what each side added and removed together with the
+contended slots --- without writing anything, so a peer can be inspected before
+it is merged. \texttt{merge} performs the algebra of \S\ref{sec:operator} and
+commits, recording two parents on the transaction: the local graph hash, then
+the incoming share identifier.
+
+\paragraph{Evaluated snapshot and current code.} The results of
+\S\ref{sec:synthetic} and \S\ref{sec:replay} are a historical snapshot: they
+were produced by an earlier revision of the operator, when \texttt{share\_merge} was
+approximately 480 lines of Rust, and they are reported here unchanged. The
+two-parent lineage described above is the same in that snapshot and in the
+current code. The current module is smaller because its per-slot value rule now
+lives in a merge module shared with \sys's other merge paths. It also derives a
+merge identifier from the incoming share and the base, so repeating a merge that
+already landed reports \texttt{already-applied} rather than writing again, and
+it commits inside one atomic store transaction.
 
 Three implementation choices are worth naming because they affect what the
 evaluation can claim.

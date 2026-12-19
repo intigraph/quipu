@@ -18,19 +18,21 @@ deferred.
   (`src/fluent/writer.rs`). One authenticated HTTP adapter and its CLI use it:
   `POST /fluent/observations`, `GET /fluent/current`, `quipu fluent append` and
   `quipu fluent current` ([fluent HTTP and CLI adapter](fluent-transport.md)).
+  Write fluents only through this adapter, never through ordinary adapters.
   A domain valid-time selector (`Log::current_as_of`, `src/fluent/valid_time.rs`)
   exists as a library function only; no HTTP route or CLI command serves it,
   and `GET /fluent/current` derives the current value in source order.
-- **Not activated by this document.** The source above does not certify any
-  deployment. Activation on a served store is a separate operational decision
-  under the gates in [Activation and implementation gates](#activation-and-implementation-gates).
-- **Deferred.** Retention and roll-up have no disposition, and this contract
-  authorizes no raw-history deletion. Fluent-value change subscriptions are
+  Fluent-value change subscriptions are
   built in source over `GET /feed/ws`, with per-graph authorization and a
   per-frame recheck, cursor resume and the shared reader. Building them
   activates nothing
   ([stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions),
   which ranks the remaining deltas).
+- **Not activated by this document.** The source above does not certify any
+  deployment. Activation on a served store is a separate operational decision
+  under the gates in [Activation and implementation gates](#activation-and-implementation-gates).
+- **Deferred.** Retention and roll-up have no disposition, and this contract
+  authorizes no raw-history deletion.
 
 `shapes/fluents-v2.ttl` is a proposed successor and is not accepted. It enforces
 three rules that this contract states and v1 does not check: timezone-qualified
@@ -202,6 +204,7 @@ this contract requires that no adapter provides yet.
 | Gate | Status | Fixture evidence |
 | --- | --- | --- |
 | Structural v1 profile | Accepted; v2 excluded | `shapes/MANIFEST` |
+| Native writer and [HTTP and CLI adapter](fluent-transport.md) | Implemented. The writer binds the authenticated writer IRI and checks ownership, SHACL and log immutability under reservation. Replaying an identical event returns the original transaction. `GET /fluent/current` reads at the latest store transaction | `src/fluent/writer_tests.rs`, `src/server/fluent_transport_tests.rs` |
 | Source order, ties, checked `sum`, `set` identity, replay conflict | Implemented in the native writer and kernel | `src/fluent/tests.rs`, `src/fluent/writer_tests.rs` |
 | Immutability against raw SQL, replacement, cross-graph moves and offline import | Implemented in the native store | `src/store/fluent_persistence_tests.rs` |
 | Domain valid-time selection (kernel) | Implemented as a library reader only: `Log::current_as_of` and `Log::domain_intervals` in `src/fluent/valid_time.rs`. Domain time filters eligibility and never replaces source order as the tie-break | `native_domain_corrections_source_cut_and_restart_preserve_all_events` in `src/store/fluent_persistence_tests.rs` |

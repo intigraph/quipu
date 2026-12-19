@@ -1,5 +1,24 @@
 # Claim-review pattern (future idea, from ClaimsKG)
 
+> **Historical research note, not shipped behaviour.** This is an explicit,
+> unscheduled idea, kept as research. Quipu does not implement the ClaimsKG
+> claim/review/rating model, and in particular has no normalized rating
+> scale. The nearest shipped surfaces are different things:
+>
+> - A governance verdict (`src/governance/verdict_facts.rs`) is a signed
+>   `Verdict` fact recording the write gate's `satisfied` / `unsatisfied` /
+>   `unknown` outcome for one policy against one target, bound to an
+>   evidence hash. It has no reviewer label beside a shared scale, and it
+>   judges a policy check, not an arbitrary claim.
+> - Alignment `verify` (`src/align/verify.rs`) reports `Ok` /
+>   `NothingVerified` / `Failed` for a whole set of `owl:sameAs` /
+>   `quipu:distinctFrom` mappings, not a per-statement judgment.
+>
+> Do not cite this note as a description of current behaviour. The
+> reconsideration condition below still stands: revisit only if the mapping
+> in "Next step" finds a gap that a real requirement needs closed. The text
+> after this banner is the original note, unchanged.
+>
 > Created: 2026-10-15
 > Status: IDEA, not scheduled. Revisit only if the comparison below finds a gap.
 > Source: BeyondFacts 2027 CFP on the W3C semantic-web list (GESIS / LIRMM group).

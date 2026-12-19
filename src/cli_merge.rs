@@ -8,8 +8,33 @@ pub(crate) const MERGE_USAGE: &str = "usage: quipu merge <share-dir> [--actor <i
        quipu merge <share-dir> --emit-decisions <file.json> [--slot-scoped] [--propose] [--db <path>]\n\
        quipu merge <share-dir> --decisions <file.json> --reviewer <who> [--dry-run] [--actor <id>] [--db <path>]";
 
+/// Flags of `quipu merge <share-dir>` that only mean something beside
+/// another flag, each paired with the flag it requires.
+const MERGE_PAIRED_FLAGS: &[(&str, &str)] = &[
+    ("--propose", "--emit-decisions"),
+    ("--slot-scoped", "--emit-decisions"),
+    ("--dry-run", "--decisions"),
+    ("--reviewer", "--decisions"),
+];
+
+/// Refuse a modifier given without the flag it belongs to, before any store
+/// is opened. Without this, a lone `--dry-run` or `--propose` was ignored and
+/// the command fell through to an ordinary, mutating merge or promotion.
+pub(crate) fn refuse_unpaired(args: &[String], pairs: &[(&str, &str)], command: &str, usage: &str) {
+    for (flag, requires) in pairs {
+        if args.iter().any(|a| a == flag) && !args.iter().any(|a| a == requires) {
+            eprintln!(
+                "{command}: {flag} is only valid with {requires}; refusing rather than \
+                 running an ordinary {command} that writes to the store. Nothing was written.\n{usage}"
+            );
+            std::process::exit(2);
+        }
+    }
+}
+
 /// Handle `--emit-decisions` / `--decisions`; false when neither was given.
 pub fn cmd_merge_decisions(args: &[String], db_path: &str, dir: &str) -> bool {
+    refuse_unpaired(args, MERGE_PAIRED_FLAGS, "merge", MERGE_USAGE);
     if let Some(out) = flag_value(args, "--emit-decisions") {
         let store = crate::cli_open::open_store(db_path);
         let emit = if args.iter().any(|a| a == "--slot-scoped") {
