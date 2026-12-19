@@ -148,14 +148,17 @@ Two read modes are explicit:
   while waiting in another graph's writer queue. At the successful common
   capture point, all selected heads represent one published state. Release
   fences before evaluation and use retained history at the captured heads.
-- **Vector cut:** opt-in historical/replica reads may use an explicitly supplied
-  cut that was never one wall-clock instant. Check identity/epoch, retention,
-  catalog and causal closure, including batch publication dependencies. Return
-  that weaker contract in the result. Missing coordinates or dependencies refuse.
-  *Not built.* `POST /graph-sets/query` accepts a cut only at the owner's
-  published head and refuses an older one with 409 `behind-head`. The only
-  shipped historical read is the central reader's owner-qualified `tx` pin,
-  which reads one owner file as of its own `local_tx`, not a multi-file cut.
+- **Vector cut (Proposal, opt-in, not implemented):** historical/replica reads
+  may use an explicitly supplied cut that was never one wall-clock instant.
+  Check identity/epoch, retention, catalog and causal closure, including batch
+  publication dependencies. Return that weaker contract in the result. Missing
+  coordinates or dependencies refuse. None of this is built.
+  `POST /graph-sets/query` accepts a cut only at the owner's published head and
+  rejects an older one with 409 `behind-head`, naming the requested and head
+  cuts. That strict default is intended: an old cut is never answered at head,
+  and enabling historical cuts would be a separate opt-in. The only shipped
+  historical read is the central reader's owner-qualified `tx` pin, which reads
+  one owner file as of its own `local_tx`, not a multi-file cut.
 
 The attached reader fences routed owners and captures ROOT from its last
 committed WAL snapshot. ROOT never participates in a multi-file publication,
@@ -398,7 +401,9 @@ build with `[quipu.graph_sets]` enabled (see the
 - **Single-owner reads.** `POST /graph-sets/query` (with
   `[quipu.graph_sets.reads]`) reads the members of exactly one routed owner at
   its published head under a named-bearer grant. ROOT, legacy members and
-  multi-owner selections refuse 409.
+  multi-owner selections refuse 409. A cut older than the owner's head is
+  rejected with 409 `behind-head`; this strict default is intended, and
+  historical vector cuts remain a proposal (opt-in, not implemented).
 - **Central composed reads.** With `central_reads = true`, ordinary `/query`
   composes explicitly selected routed members with ROOT at one strict cut,
   under the full reader authority of named and legacy shared bearers. A scalar
