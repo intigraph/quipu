@@ -1,0 +1,42 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-SET-CUTOVER-STATUS 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-set\-cutover\-status \- Read graph\-set cutover state with the set\-cutover flags; never writes
+.SH SYNOPSIS
+\fBquipu pilot set\-cutover\-status\fR [\fB\-\-db\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-journal\fR] [\fB\-\-publish\-catalog\fR] [\fB\-\-legacy\-inventory\fR] [\fB\-\-owner\-inventory\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-owner\-witness\-config\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Read graph\-set cutover state with the set\-cutover flags; never writes
+.SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-owner\-file\fR \fI<VALUE>\fR
+Owner store file
+.TP
+\fB\-\-graph\-set\fR \fI<VALUE>\fR
+Graph\-set planning catalog
+.TP
+\fB\-\-journal\fR \fI<VALUE>\fR
+Journal file
+.TP
+\fB\-\-publish\-catalog\fR \fI<VALUE>\fR
+Catalog file published at cutover
+.TP
+\fB\-\-legacy\-inventory\fR \fI<VALUE>\fR
+Legacy inventory file
+.TP
+\fB\-\-owner\-inventory\fR \fI<VALUE>\fR
+Owner inventory file
+.TP
+\fB\-\-legacy\-witness\-config\fR \fI<VALUE>\fR
+Legacy witness configuration file
+.TP
+\fB\-\-owner\-witness\-config\fR \fI<VALUE>\fR
+Owner witness configuration file
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.

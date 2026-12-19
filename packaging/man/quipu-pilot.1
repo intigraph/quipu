@@ -1,0 +1,67 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot \- File\-level operator verbs for the per\-graph ingest pilot; dry run unless \-\-execute
+.SH SYNOPSIS
+\fBquipu pilot\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+File\-level operator verbs for the per\-graph ingest pilot; dry run unless \-\-execute
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+quipu\-pilot\-fence(1)
+Fence a routed graph in the legacy store, or verify an existing fence
+.TP
+quipu\-pilot\-export\-slice(1)
+Export one tagged graph slice from the legacy store to a new file
+.TP
+quipu\-pilot\-import\-slice(1)
+Import an exported slice into the owner file, optionally into another graph
+.TP
+quipu\-pilot\-cutover(1)
+Cut a tagged routed source over to its owner at a fenced revision
+.TP
+quipu\-pilot\-catalog(1)
+Validate a graph catalog file, or write a new one from JSON input
+.TP
+quipu\-pilot\-set\-prepare(1)
+Prepare one member of a graph set in an empty owner file
+.TP
+quipu\-pilot\-set\-reverse(1)
+Reverse one graph\-set member back to the legacy store
+.TP
+quipu\-pilot\-set\-status(1)
+Read an owner file\*(Aqs graph\-set prepare state; never writes
+.TP
+quipu\-pilot\-set\-recover(1)
+Recover or abort an interrupted graph\-set prepare
+.TP
+quipu\-pilot\-set\-cutover(1)
+Cut a prepared graph set over with authenticated witness receipts
+.TP
+quipu\-pilot\-set\-cutover\-status(1)
+Read graph\-set cutover state with the set\-cutover flags; never writes
+.TP
+quipu\-pilot\-set\-admit(1)
+Admit one graph into a cut\-over set with witness receipts
+.TP
+quipu\-pilot\-read\-policy(1)
+Build a local owner read policy from a protected grant file
+.TP
+quipu\-pilot\-enroll(1)
+Enroll a full store under a witness\-backed owner principal
+.TP
+quipu\-pilot\-reverse(1)
+Reverse a cut\-over graph back to the legacy store
+.TP
+quipu\-pilot\-retire(1)
+Retire a pilot owner and publish the next catalog
+.TP
+quipu\-pilot\-help(1)
+Print this message or the help of the given subcommand(s)
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.

@@ -40,6 +40,43 @@ impl Evidence {
         response
     }
 
+    fn check_requirements(&self, headers: &HeaderMap) -> Option<Response> {
+        let mut revisions = headers.get_all("x-quipu-require-shapes-revision").iter();
+        if let Some(v) = revisions.next()
+            && (revisions.next().is_some()
+                || v.to_str().ok() != self.revision.as_deref()
+                || self.revision.is_none())
+        {
+            return Some(
+                (
+                    StatusCode::CONFLICT,
+                    Json(json!({"reason":"shapes_revision_mismatch"})),
+                )
+                    .into_response(),
+            );
+        }
+        let Ok(min) = minimum(headers) else {
+            return Some(
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"reason":"invalid_min_source_tx"})),
+                )
+                    .into_response(),
+            );
+        };
+        if min.is_some_and(|t| self.cursor.is_none_or(|c| c < t)) {
+            return Some(
+                (
+                    StatusCode::CONFLICT,
+                    Json(json!({"reason":"min_source_tx_not_covered",
+                    "source_tx":self.cursor})),
+                )
+                    .into_response(),
+            );
+        }
+        None
+    }
+
     fn readiness(&self, max: Option<u64>) -> Option<&'static str> {
         match (self.cursor, self.bound, max) {
             (None, _, _) => Some("bootstrap_incomplete"),
@@ -169,37 +206,89 @@ impl Relay {
                 }
                 Err(_) => return Ok(outside()),
             }
-            let mut revisions = headers.get_all("x-quipu-require-shapes-revision").iter();
-            if let Some(v) = revisions.next()
-                && (revisions.next().is_some()
-                    || v.to_str().ok() != e.revision.as_deref()
-                    || e.revision.is_none())
-            {
-                return Ok((
-                    StatusCode::CONFLICT,
-                    Json(json!({"reason":"shapes_revision_mismatch"})),
-                )
-                    .into_response());
-            }
-            let Ok(min) = minimum(headers) else {
-                return Ok((
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"reason":"invalid_min_source_tx"})),
-                )
-                    .into_response());
-            };
-            if min.is_some_and(|t| e.cursor.is_none_or(|c| c < t)) {
-                return Ok((
-                    StatusCode::CONFLICT,
-                    Json(json!({"reason":"min_source_tx_not_covered",
-                    "source_tx":e.cursor})),
-                )
-                    .into_response());
+            if let Some(response) = e.check_requirements(headers) {
+                return Ok(response);
             }
             if e.cursor.is_none() {
                 return Ok(unavailable("bootstrap_incomplete"));
             }
             run(store)
         })
+    }
+}
+
+pub(crate) async fn search(
+    state: axum::extract::State<crate::SharedStore>,
+    headers: HeaderMap,
+    Json(input): Json<Value>,
+) -> Result<Response, AppError> {
+    let Some(relay) = state.0.relay.clone() else {
+        return crate::tools::search(state, Json(input)).await;
+    };
+    crate::admission::read_blocking(move || {
+        let store = state.0.read();
+        relay.snapshot(&store, |e| {
+            if input["mode"] != "keyword" {
+                return Ok((
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({"reason":"requires_primary","fallback":"main"})),
+                )
+                    .into_response());
+            }
+            if !relay.keyword_scope(&input) {
+                return Ok(outside());
+            }
+            if let Some(response) = e.check_requirements(&headers) {
+                return Ok(response);
+            }
+            if e.cursor.is_none()
+                || store.search_config().parallel
+                || !store.attachments().is_empty()
+                || !store.scoped_lexical_ready().unwrap_or(false)
+            {
+                return Ok(unavailable("index_unknown"));
+            }
+            Ok(Json(quipu::tool_search(&store, &input)?).into_response())
+        })
+    })
+    .await
+}
+
+impl Relay {
+    fn keyword_scope(&self, input: &Value) -> bool {
+        let Some(fields) = input.as_object() else {
+            return false;
+        };
+        if fields.keys().any(|k| {
+            !matches!(
+                k.as_str(),
+                "query"
+                    | "mode"
+                    | "limit"
+                    | "fields"
+                    | "require_complete"
+                    | "verbose"
+                    | "graph"
+                    | "graphs"
+            )
+        }) {
+            return false;
+        }
+        let admitted = |value: &Value| {
+            let Some(iri) = value.as_str() else {
+                return false;
+            };
+            let graph = match iri {
+                quipu::schema::ROOT_GRAPH_IRI => quipu::asof_share::ROOT,
+                "all" | "ROOT" => return false,
+                _ => iri,
+            };
+            self.graphs.iter().any(|g| g == graph)
+        };
+        match (input.get("graph"), input.get("graphs")) {
+            (Some(g), None) => admitted(g),
+            (None, Some(Value::Array(gs))) => !gs.is_empty() && gs.iter().all(admitted),
+            _ => false,
+        }
     }
 }

@@ -155,8 +155,20 @@ impl Tree {
         http: Option<crate::relay::HttpUpstream>,
         limit: Option<u64>,
     ) -> Self {
+        Self::scoped(master, master_key, http, limit, vec![BOARD.to_string()])
+    }
+
+    fn scoped(
+        master: SharedStore,
+        master_key: &str,
+        http: Option<crate::relay::HttpUpstream>,
+        limit: Option<u64>,
+        graphs: Vec<String>,
+    ) -> Self {
         let master_id = master.read().store_id().unwrap();
         let mut store = Store::open_in_memory().unwrap();
+        crate::base::apply_search(&mut store, &Default::default());
+        store.search_config_mut().parallel = false;
         let doc = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
         let identity = quipu::signing::SigningIdentity::new(
             Ed25519KeyPair::from_pkcs8(doc.as_ref()).unwrap(),
@@ -176,7 +188,7 @@ impl Tree {
         };
         let mut relay = Relay::new(
             &store,
-            vec![BOARD.to_string()],
+            graphs,
             Vec::new(),
             master_id.clone(),
             master_key,
@@ -656,3 +668,6 @@ async fn relay_shapes_queries_pin_revision_and_refuse_local_drift() {
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body(response).await["reason"], "shapes_revision_unknown");
 }
+
+#[path = "relay_keyword_tests.rs"]
+mod keyword;

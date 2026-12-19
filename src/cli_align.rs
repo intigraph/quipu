@@ -181,9 +181,9 @@ fn cmd_apply(args: &[String], db_path: &str) {
     let Some(expected) = flag_value(args, "--expected-version") else {
         eprintln!(
             "align apply: --expected-version is REQUIRED.\n\
-             It is printed by `align propose` and `align decide`. Pass the value from the\n\
-             decision you are applying: computing it here would hash the set being written,\n\
-             always match, and silently discard a concurrent operator's decision."
+             It is printed by `align decide` for the decided set you are applying. Pass that\n\
+             value: computing it here would hash the set being written, always match, and\n\
+             silently discard a concurrent operator's decision."
         );
         std::process::exit(1);
     };
@@ -203,14 +203,10 @@ fn cmd_apply(args: &[String], db_path: &str) {
     };
     let graph_iri = apply::derived_graph_iri(graph_a, graph_b);
     let mut store = crate::cli_open::open_store(db_path);
-    // Create the derived alignment graph if absent — same reasoning as the MCP
-    // tool, and done here too so the two surfaces cannot diverge. The IRI is a
-    // hash of the source pair, so the operator was never given a name they
-    // could `graph_create` in advance.
-    if let Err(e) = store.graph_create(&graph_iri) {
-        eprintln!("align apply: creating alignment graph {graph_iri}: {e}");
-        std::process::exit(1);
-    }
+    // The derived alignment graph is NOT created here: `apply::apply` registers
+    // it itself, after the version check, so a stale `--expected-version`
+    // leaves the store untouched. Creating it first would intern and register
+    // the graph even when the apply is then refused.
     let timestamp = chrono_now();
     match apply::apply(
         &mut store,

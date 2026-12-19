@@ -107,6 +107,16 @@ impl GraphMetrics {
     }
 }
 
+/// Counts and digest status scan only local tables. Serialize these long
+/// scans on one separate connection so they cannot occupy request readers.
+/// Writer-only stores and partial startup failures keep their usual fallback.
+pub(super) fn scan_reader(store: &SharedStore) -> parking_lot::FairMutexGuard<'_, quipu::Store> {
+    match &store.scanner {
+        Some(reader) => reader.lock(),
+        None => store.read(),
+    }
+}
+
 /// First refresh is immediate; each subsequent one starts five minutes after
 /// completion. Awaiting each scan bounds the work to one even on a slow store.
 /// Scrapes never start refreshes, and a dropped handle stops this task.
@@ -117,7 +127,8 @@ pub(crate) fn spawn_refresh(store: &SharedStore) {
             let Some(store) = weak.upgrade() else { break };
             let started = Instant::now();
             let reader = store.clone();
-            let result = tokio::task::spawn_blocking(move || reader.read().graph_counts()).await;
+            let result =
+                tokio::task::spawn_blocking(move || scan_reader(&reader).graph_counts()).await;
             let result = result.unwrap_or_else(|e| {
                 Err(quipu::Error::InvalidValue(format!(
                     "graph metrics task failed: {e}"

@@ -155,8 +155,8 @@ pub fn tool_accept_proposal(store: &mut Store, input: &JsonValue) -> Result<Json
     };
 
     let migrates = store.get_proposal_migration(id)?.is_some();
-    let (proposal, migration_tx) =
-        store.accept_proposal_with_migration(id, decided_by, timestamp, note.as_deref())?;
+    let (proposal, migration_tx, reused_set) =
+        store.accept_proposal_details(id, decided_by, timestamp, note.as_deref())?;
 
     Ok(serde_json::json!({
         "proposal_id": proposal.id,
@@ -165,6 +165,7 @@ pub fn tool_accept_proposal(store: &mut Store, input: &JsonValue) -> Result<Json
         "kind": proposal.kind,
         "migration_source": migrates.then(|| crate::proposal_migration::migration_source(id)),
         "migration_tx": migration_tx,
+        "reused_set": reused_set,
         "plan": plan,
     }))
 }

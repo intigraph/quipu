@@ -517,3 +517,7 @@ async fn ownership_unadopted_disk_copy_is_forbidden_before_http_stream_admission
 
 #[path = "scoped_replication_tests.rs"]
 mod scoped_replication;
+
+#[cfg(test)]
+#[path = "scoped_replication_coexist_tests.rs"]
+mod scoped_replication_coexist;

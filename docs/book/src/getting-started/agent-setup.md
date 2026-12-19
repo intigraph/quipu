@@ -77,6 +77,46 @@ curl --fail http://127.0.0.1:3030/health
 A healthy HTTP endpoint proves the server answers, not that a particular client
 has connected or can write.
 
+## VS Code and GitHub Copilot
+
+VS Code reads MCP servers from a workspace's `.vscode/mcp.json`. Copilot
+agent mode, and other extensions that use VS Code's MCP registry, can then call
+the Quipu tools. Copy
+[`examples/vscode/mcp.json`](https://github.com/intigraph/quipu/blob/main/examples/vscode/mcp.json)
+to `<workspace>/.vscode/mcp.json`:
+
+```json
+{{#include ../../../../examples/vscode/mcp.json}}
+```
+
+This configuration runs a local stdio server against a store for each
+workspace, at `.quipu/quipu.db`. `quipu mcp` creates the `.quipu/` directory
+on first start. Add `.quipu/` to the workspace's `.gitignore` so the store is
+not committed. The template contains no credential. A local store without
+write authentication needs none.
+
+- **Executable:** `"command": "quipu"` requires `quipu` on the `PATH` that
+  VS Code starts servers with, with `quipu-server` in the same directory. If
+  VS Code cannot find it, replace the command with the absolute path to
+  `quipu`.
+- **Shared store:** to use one store across workspaces, replace the
+  `--db` value with an absolute path.
+- **Without editing a file:** to register the same server in your VS Code
+  user profile, run
+  `code --add-mcp '{"name":"quipu","type":"stdio","command":"quipu","args":["mcp","--db","/absolute/path/to/store.db"]}'`.
+  Use an absolute store path, because the user profile has no single workspace
+  folder.
+- **HTTP server:** to connect to a running `quipu-server`, use an entry of the
+  form `"quipu": {"type": "http", "url": "http://127.0.0.1:3030/mcp"}`.
+  If that server requires a write bearer, supply it through a VS Code `inputs`
+  entry with `"password": true`. VS Code then prompts for the bearer and keeps
+  it in its secret storage, so it never appears in `mcp.json`.
+
+Open the Chat view in **Agent** mode and open its tools picker. The Quipu
+tools appear under the `quipu` server. If the server does not start, use
+**MCP: List Servers** and then **Show Output** to read its stderr. Then run the
+connection check below by asking the agent to call `quipu_query`.
+
 ## Verify the client's connection
 
 Ask the client to list the server's tools, then call `quipu_query` with:

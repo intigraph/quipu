@@ -15,15 +15,6 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use quipu::http_auth::BearerPolicy;
 
-pub(super) fn bind(policy: BearerPolicy, profile: &ScopedReplicationConfig) -> BearerPolicy {
-    let policy = policy.with_scoped_replication(profile.clone());
-    if std::env::var("QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES").as_deref() == Ok("true") {
-        policy.with_scoped_shapes()
-    } else {
-        policy
-    }
-}
-
 struct Caller {
     shapes: bool,
     profile: ScopedReplicationConfig,

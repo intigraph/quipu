@@ -134,7 +134,10 @@ async fn live_grants_cover_bootstrap_tail_context_and_challenge() {
             .status(),
         StatusCode::OK
     );
-    let rebound = enabled.with_scoped_replication(config.scoped_replication.clone().unwrap());
+    let registry = enabled.scoped_replication().unwrap().1.clone();
+    let rebound = enabled
+        .with_scoped_replication(config.scoped_replication.clone().unwrap(), registry)
+        .unwrap();
     assert!(!rebound.allows_scoped_shapes());
     let response = post(&app, bootstrap, "first", &cut).await;
     assert_eq!(response.status(), StatusCode::OK);
