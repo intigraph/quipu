@@ -127,13 +127,13 @@ Ingest a structured episode from a JSON file.
 ```bash
 quipu episode deploy.json --db my.db
 echo '{"name": "test", "nodes": []}' | quipu episode - --db my.db  # stdin
-quipu episode deploy.json --base-ns "https://quarterdeck.internal/ontology#" --db my.db
+quipu episode deploy.json --base-ns "https://example.org/ontology#" --db my.db
 quipu episode deploy.json --timestamp 2026-03-15T00:00:00Z --db my.db
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--base-ns <IRI>` | Namespace to mint entity IRIs in (default: the built-in aegis namespace). Lets non-aegis deployments use the episode abstraction |
+| `--base-ns <IRI>` | Namespace to mint entity IRIs in: an absolute IRI ending in `/` or `#`. Overrides `[quipu] base_ns`; with neither set the write is refused, because Quipu has no default namespace |
 | `--timestamp <ISO-8601>` | `valid_from` for the facts (default: now) |
 
 ### `quipu retract <entity-IRI>`
@@ -437,6 +437,13 @@ quipu audit trace.jsonl --json --db my.db
 
 **Exit code `1` when the trace contradicts the spec, `0` otherwise** — so a CI
 job can gate on it without parsing anything.
+
+Before any pass runs, `quipu audit` (every form below) requires a usable
+`[quipu] base_ns` in the configuration, and exits `2` without one. It takes no
+`--base-ns` flag, even though the refusal message suggests one. A
+missing trace argument, an unreadable trace file or a store error also exits `1`,
+so `1` alone does not tell a contradiction from a failed run; read the summary
+or stderr to tell them apart.
 
 Four passes run over every record: **coverage** (is every constraint the trace
 cites actually in Σ, and does every refusal name one), **placement** (was each
