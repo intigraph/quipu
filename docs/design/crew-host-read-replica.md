@@ -8,6 +8,13 @@
 > reviewable slice. A second replica on a developer laptop (local sync) is out
 > of scope; it stays behind its own signed-changeset gates
 > (`local-sync-mode.md`).
+>
+> **Source status, checked against current `main`:** slices S1–S3 in §8 now have
+> source implementations, and the relay serves scoped keyword searches.
+> [§2.1](#21-current-source-status) records what shipped and how it differs from
+> the design text. The "Gap" column in §2 and the "new" labels in §4 describe
+> the state when this design was written. Installation, routing, the slice, the
+> admission packet and every stage in §7 remain unauthorized and unexecuted.
 
 ## 1. Goal
 
@@ -43,10 +50,72 @@ other than the crew host.
 | Change-stream filters | `predicate`, `subject`, `member` (`stream-filters.md`) | Per-subscriber push filtering for change consumers. | Record-level; see §3.2 for why a replica does not use it. |
 | HA read profile | `ha-read-profile` feature (`sqlite-ha-read-profile.md`) | Same-snapshot `min_tx`, exact-scope policy check, zero-lag and explicit age bound, Query plus Replicate authority. | Library only; no server path constructs it. |
 
-The pieces cover the mechanism. What is missing is small and listed in §8:
-a readiness answer and a source-transaction header for the scoped role, a
-`min_tx` check on the serving path, and a scoped read credential for the
-stream.
+The pieces cover the mechanism. What was missing when this design was
+written is listed in §8: a readiness answer and a source-transaction header for
+the scoped role, a `min_tx` check on the serving path, and a scoped read
+credential for the stream. §2.1 records the current state.
+
+### 2.1 Current source status
+
+The relay role (`[quipu.server.relay]`, `src/server/relay.rs`,
+`src/server/relay_reads.rs`) now implements the following.
+
+**Upstream transport (was "Gap").** The relay sends the bearer read from
+`upstream_credential_file`, an optional absolute path that it reloads for each
+stream and challenge. That file authenticates transport only. A source can
+separately accept a dedicated replication credential registry
+(`[quipu.server] scoped_replication`, with its own `credentials_file` and an
+owner read policy). Those credentials are distinct from the ordinary write
+bearer. They are bound to the owner's grants and rechecked on bootstrap, tail
+and challenge. A stream request outside the grant is refused with `403`.
+
+**Write refusal.** Every write route answers `503` with `reason: "relay"` and
+the endpoint, and is never forwarded.
+
+**Query admission (`POST /query`).** The relay answers only on the exact local
+snapshot that its applier evidence was read from, in this order:
+
+| Condition | Answer |
+|---|---|
+| Request field outside `query`, `graph`, `limit`, `verbose`, `row_labels` | `400` `unsupported_relay_field` |
+| Dataset not provably inside `graphs` (implicit ROOT not in the slice, unbound `GRAPH ?g` without a named dataset, `SERVICE`, `DESCRIBE`, a dataset IRI, any attachment mounted) | `403` `outside_replica_scope`, naming the primary |
+| Malformed or repeated `X-Quipu-Min-Source-Tx` | `400` `invalid_min_source_tx` |
+| Minimum above the coverage cursor, or no cursor yet | `409` `min_source_tx_not_covered`, with `source_tx` (`null` when unknown) |
+| No coverage cursor yet (no minimum sent) | `503` `bootstrap_incomplete` |
+| Applier stopped or position unreadable | `503` `rebuild` |
+
+When the minimum is valid but no cursor exists yet, the minimum check comes
+first, so the answer is `409` with `source_tx: null` rather than `503`. Every
+answer, including refusals, carries `x-quipu-replica-source-tx`,
+`x-quipu-replica-source-time` and `x-quipu-relay-staleness-ms`, each `unknown`
+when not known. The `x-quipu-replica-confirmed-age-s` and `-lag-tx` headers of
+full-follower replica mode are not emitted by the relay.
+
+**Readiness (`GET /replica/ready`).** In relay mode it answers `200` with
+`source_tx`, `source_time` and `staleness_ms` only when a cursor exists, the
+bound is known and `max_staleness_ms` is configured and not exceeded.
+Otherwise it answers `503` with `bootstrap_incomplete`, `staleness_unknown`,
+`max_staleness_unconfigured` or `max_staleness_exceeded`. With
+`max_staleness_ms` absent, readiness never passes. The age threshold gates
+readiness only. A query is not refused because the bound exceeds it; the
+reader sees the bound in the header.
+
+**Keyword search (`POST /search`).** The relay serves `mode: "keyword"`
+searches whose `graph` or `graphs` are all inside the slice. Other modes answer
+`503` `requires_primary` with `fallback: "main"`. A subscribed ROOT is
+selected as `urn:quipu:graph:root`; the literals `ROOT` and `all`, an omitted
+scope and any graph outside the slice are refused with `403`. Fields other than `query`, `mode`,
+`limit`, `fields`, `require_complete`, `verbose`, `graph` and `graphs` are
+refused. The search answers `503` `index_unknown` when the scoped lexical index
+is not ready, parallel search is enabled or an attachment is mounted. It
+checks `X-Quipu-Min-Source-Tx` and carries the same evidence headers as
+`/query`. Vector and hybrid search remain
+primary-only, which partly answers open question 3 in §10.
+
+**Still client-side (S4).** Rendering the headers and falling back to the
+primary on `409`, `503` or `unknown` is the client's job. The relay never
+redirects. Lag statistics of non-relay replica modes are not the relay's
+coverage cursor.
 
 ## 3. Mechanism
 
@@ -254,6 +323,10 @@ rebuild a refused replica from a fresh bootstrap.
 
 Each slice is source-only with private synthetic tests, and none starts a
 process, opens a route on a real host or provisions a credential.
+
+Status: S1, S2 and S3 have source implementations (§2.1). S4 is not in this
+repository. The proofs below are the design's acceptance, not a record of an
+executed deployment.
 
 | Slice | Change | Proof |
 |---|---|---|

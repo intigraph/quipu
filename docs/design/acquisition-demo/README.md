@@ -42,4 +42,7 @@ the end or use a slower replay speed to read the short acquisition sequence.
 This small recording and transcript are retained in Git alongside the caption.
 Source execution was guarded: 156 watched paths and five UID resources were
 untouched, and the demonstration exited zero. Attached-store acquisition remains
-refused; deployment and consumer activation require their separate acceptance.
+refused on this `/acquire` v1 contract. Mounted attachments are served only by
+the separate opt-in `quipu-acquisition/composed-v1` route described in
+[the composed recording](COMPOSED.md), which keeps attachments fenced outside the
+data scope. Deployment and consumer activation require their separate acceptance.

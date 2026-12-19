@@ -278,6 +278,14 @@ fixture revision demonstrates a bounded storage layout and a time budget.
 If the full matrix cannot fit, review each proposed slice separately before
 any execution. A partial slice cannot qualify the full matrix.
 
+> **Later source status.** The storage analysis below describes `7fa6c64f7`.
+> The expanded fixture in current source has since adopted the proposed reuse.
+> A test checks that only the verified ON database survives until the index
+> pair reuses it, and the copy budget counts every other artifact of the run.
+> These are source changes and test-only checks. They are not a new
+> measurement, do not show that the time budget fits, and do not change the NO
+> GO above. The paired measurement also refuses to run in a debug build.
+
 ### Where the space goes
 
 At `7fa6c64f7`, `expanded_qualification_run` in

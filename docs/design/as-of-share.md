@@ -1,9 +1,16 @@
 # As-of scoped share: the replica bootstrap
 
-Status: design, not implemented. This document fills in the bootstrap half of
-`local-sync-mode.md` §5. Per-graph read authorization (that design's P1, second
-half) is a separate design and a separate ruling. Nothing here grants a second
-principal any read.
+Status: implemented as `POST /share/asof` (`src/asof_share.rs`,
+`src/asof_share/`, `src/server/asof.rs`). This document fills in the bootstrap
+half of `local-sync-mode.md` §5. The design text below is kept as written; the
+[current implementation notes](#current-implementation-notes) record where the
+shipped route differs from it. Per-graph read authorization (that design's P1,
+second half) is a separate design. Nothing here grants a second principal any
+read.
+
+The "Problem" section is the original motivation. Its premise that replaying
+the feed from zero is the only complete bootstrap path is historical: the
+as-of cut described here is that path now.
 
 ## Problem
 
@@ -74,10 +81,11 @@ or bytes is refused, not offered as a degraded bootstrap.
     "graphs": {
       "<graph IRI>": {"records": 123, "digest": "sha256:...", "frozen": null},
       "<frozen graph IRI>": {"records": 45, "digest": "sha256:...",
-                             "frozen": {"pack_content_hash": "...", "frozen_at_tx": 700001}}
+                             "frozen": {"pack_content_hash": "...", "frozen_at": 700001}}
     }
   },
-  "producer": {"version": "...", "git_sha": "...", "git_dirty": false}
+  "producer": {"version": "...", "git_sha": "...", "git_dirty": false},
+  "declarations_scrubbed": ["host", "session"]
 }
 ```
 
@@ -86,9 +94,18 @@ or bytes is refused, not offered as a degraded bootstrap.
 - `scope_digest` is SHA-256 over the compact JSON
   `{"context_graphs": [...], "scope": [...]}`, each list sorted. The lists are
   tagged, so moving an IRI from one to the other always changes the digest.
-- `policy_digest` binds the read authorization the cut was served under.
-  Until per-graph read authorization exists, it names the single rule in
-  force: an authenticated write-class principal is required.
+- `policy_digest` is SHA-256 of the fixed policy identity
+  `quipu-asof-policy/write-class-principal/v1` (`POLICY` in
+  `src/asof_share/manifest.rs`). It names the rule the route enforces. It does
+  not hash the caller's own grants: two callers with different scoped
+  replication grants receive the same `policy_digest`.
+- `destination` and `declarations_scrubbed` are omitted for the default
+  outward destination with nothing scrubbed. An outward cut removes the
+  `host` and `session` keys from every carried write declaration and lists
+  them in `declarations_scrubbed`, so a receiver can tell a scrubbed
+  declaration from an undeclared one. The example shows that outward default.
+  `internal`, or an audience binding for an exact receiver, must be requested
+  by name; either one is stamped in `destination` and skips the scrub.
 - Each graph's `digest` is the shared applier's `share_graph_digest`: SHA-256
   over its records as compact UTF-8 JSON with keys sorted at every level,
   the lines sorted and joined by `\n`. A `sha256:` prefix is allowed. The
@@ -316,3 +333,66 @@ The new route also needs the same classification every route gets:
 - Remove the route. Nothing else changes, and no stored state is added.
 - Followers fall back to full feed replay, which still cannot reproduce frozen
   graphs.
+
+## Current implementation notes
+
+Checked against current `main`. These notes take precedence over the design
+text above where they differ.
+
+**Request.** `{graphs, context_graphs?, tx?, expected_store_id,
+destination?}`. Unknown fields are refused. `tx`, when present, must be a
+positive JSON integer.
+
+**Manifest signature.** When the source has a signing identity, the response
+carries `manifest_signature` (on the single `quipu.asof` frame and on the
+begin frame of a chunked cut). It signs the domain-separated canonical manifest
+bytes (`quipu-asof-manifest/v1`). The server takes the identity from the
+writer, so a cut served through a pooled reader is still signed. Without an
+identity the field is `null`. A follower that pins a public key outside the
+frame verifies it with `verify_manifest`. The signature does not establish
+trust in the key.
+
+**Admission order.** The route takes, in order:
+
+1. scoped replication access, when the caller authenticated with a dedicated
+   scoped replication credential. A caller whose grant does not cover every
+   scope and context graph gets `403`.
+2. a stream slot. When none is free, it answers `503`
+   `stream_capacity_exhausted`.
+3. the process-wide read-phase lock. When another cut is reading, it answers
+   `503` `cut_in_progress`.
+
+The route stays write-class in `http_auth` for ordinary bearer callers.
+
+**Ceilings and quota.** The server builds the cut with `Limits::default()`:
+300 s read time, 1 GiB WAL growth, an 8 GiB spool quota, a 1 GiB free-disk
+floor and a 32 MiB shared digest-run threshold. The setting names
+`asof_read_timeout_secs` and `asof_wal_growth_max_mib` above are design names.
+They are not read from configuration on this route. The 32 MiB threshold
+triggers a spill of the largest pending run. It is not a strict per-run byte
+cap.
+
+The quota statement "each part and each sorted run is charged against the
+allowance before it is written" holds for spool parts only. A spilled digest
+run is charged after it has been written and flushed. A residual run spilled
+while digests are merged after the read phase is not charged at all. Peak spool
+disk can therefore exceed the allowance by up to one run, plus the residual
+runs. Treat the quota as a post-write check for runs until both paths are
+pre-charged and peak usage is measured under a forced spill with an
+insufficient allowance. Spools left by a crashed send are swept after one hour
+when the next cut starts.
+
+**Production targets.** The 120 s and 256 MiB targets in (a) remain targets.
+No production-sized measurement is recorded in this document.
+
+**Frozen graphs.** The as-of cut reads a selected frozen graph from its
+mounted pack and records `pack_content_hash` and `frozen_at`. The live
+replication stream (`/replicate/stream`) shares the scope rules but still
+refuses a frozen graph. A frozen graph can therefore be bootstrapped by a cut
+but not tailed by that stream.
+
+**Epoch changes and rollback.** The source names its epoch on every page and
+frame. Stopping, discarding state and bootstrapping again on an epoch change
+is the follower's job. The route does not discard or re-bootstrap a follower
+automatically. Removing the route stops new cuts but does not revert followers
+that have already adopted a cut.
