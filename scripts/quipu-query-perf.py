@@ -359,7 +359,7 @@ CLASSES: dict[str, dict] = {
     },
     # A census anchor: one keyword literal per tracked class, read through a
     # one-graph default (`FROM <g>`, as a request `graph` field reads). Each
-    # VALUES row seeds a literal-object seek. Its defeated form joins the
+    # VALUES row triggers a literal-object seek. Its defeated form joins the
     # labels to a subselect, so the leaf is evaluated once, bottom-up, over
     # every keyword in the graph. Before the value-and-graph index hint, the
     # seeded leaf walked the whole graph per label and lost to that scan.
