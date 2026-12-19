@@ -22,6 +22,11 @@ presented as a wrong answer.
 | Jena Fuseki | 6.2.0 (`--mem`, JDK 25) | 155/168 | 12 | 93/93 |
 | rdflib | 7.6.0 (`Dataset`, in-process) | 154/168 | 9 | 69/93 |
 
+The quipu row is historical: it records quipu 0.8.0 in this comparison run. The
+current committed ledger for quipu scores query evaluation 167/168 (one
+`:agg-min-02` failure); see the [conformance page](../../docs/book/src/benchmarks/conformance.md).
+The other systems were not re-run.
+
 Once same-value failures are set aside, the remaining deviations, each checked by hand
 against the expected result and the spec:
 

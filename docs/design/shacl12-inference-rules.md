@@ -14,7 +14,7 @@ implemented and tested.
 
 Do not implement the feature inside Quipu or substitute Quipu's RDFS closure for
 the W3C rule programs. Quipu can adopt a released rudof API afterward. When this
-proposal was written, Quipu pinned `shacl` 0.3.36 with default features disabled.
+proposal was written (2026-12-06), Quipu pinned `shacl` 0.3.36 with default features disabled.
 `main` now pins `shacl`, `rudof_rdf` and `rudof_iri` at exactly 0.3.42, still with
 default features disabled (`Cargo.toml`). This proposal changes neither the pin
 nor write-time validation behavior.
