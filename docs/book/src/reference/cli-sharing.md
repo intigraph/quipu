@@ -328,6 +328,13 @@ quipu merge <share-dir> --decisions <file.json> --reviewer <who> [--dry-run] [--
 The same split as `quipu align`: a merge that cannot auto-merge is finished by a
 person, with the evidence in front of them.
 
+`--propose` and `--slot-scoped` belong to `--emit-decisions`; `--dry-run` and
+`--reviewer` belong to `--decisions`. Given without that flag, the command exits
+`2` before opening the store and writes nothing. It never runs an ordinary
+merge in their place. `quipu fork promote` applies the same rule to
+`--propose`, `--dry-run`, `--reviewer` and `--actor`. There is no stand-alone
+preview of a plain merge; emit decisions to see what it would hold.
+
 1. **Emit.** `--emit-decisions` writes one row per conflict to a JSON file and
    changes nothing. Each row has the slot (`subject`, `predicate`,
    `max_count`), the `base` / `ours` / `theirs` values, and each side's
