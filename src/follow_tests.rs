@@ -441,3 +441,44 @@ fn bootstrap_gap_or_nonprogress_cannot_mark_a_partial_follower_ready() {
         ));
     }
 }
+
+/// The unscoped hot standby (`server.replica` fed by `quipu follow`) is
+/// unchanged by graph-scoped shape replication: a source holding shape
+/// history serves it the same `/changes` pages, with no shapes header or
+/// shape frame, before and after a shape change.
+#[test]
+fn an_unscoped_standby_needs_no_shapes_capability_from_its_source() {
+    let source = source_with(4);
+    source
+        .borrow_mut()
+        .load_shapes("rules", "<urn:a> <urn:p> <urn:b> .", T)
+        .unwrap();
+    assert_fact(
+        &mut source.borrow_mut(),
+        "urn:item:before",
+        "head",
+        Op::Assert,
+    );
+    let mut replica = Store::open_in_memory().unwrap();
+    let (feed, _) = fake(&source);
+    let mut follower = Follower::open(&mut replica, feed).unwrap();
+    follower.bootstrap(small_pace(), &mut |_| {}).unwrap();
+    {
+        let mut s = source.borrow_mut();
+        s.load_shapes("rules", "<urn:a> <urn:p> <urn:c> .", "2026-10-25T00:00:01Z")
+            .unwrap();
+        assert_fact(&mut s, "urn:item:after", "tail", Op::Assert);
+    }
+    follower.tail_once(None).unwrap();
+    assert_eq!(follower.cursor(), source.borrow().latest_tx_id().unwrap());
+    drop(follower);
+    assert_eq!(live_digest(&replica), live_digest(&source.borrow()));
+    assert!(
+        !page_json(&source.borrow(), 0, 100).contains("shapes_v1"),
+        "the change feed carries no shape frame"
+    );
+    assert!(
+        !include_str!("follow_http.rs").contains("X-Quipu-Shapes"),
+        "the standby never asks for shapes"
+    );
+}

@@ -19,6 +19,7 @@ from breaking_changes.doctor import assess
 from breaking_changes.render import OUTPUTS, render
 
 FIXTURE = ROOT / 'releases/changes/w3id-writer-vocabulary-transition.json'
+RELAY = ROOT / 'releases/changes/scoped-relay-shapes-source-first.json'
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 CANDIDATE = 'c' * 64
 
@@ -119,6 +120,39 @@ class Contracts(unittest.TestCase):
         record['detection']['legacy_terms'] = record['detection']['canonical_terms']
         with self.assertRaises(ValueError):
             validate(record)
+
+    def test_upgrade_order_record_pairs_its_own_correction_and_has_no_automated_doctor(self):
+        record, _ = load(RELAY)
+        validate(record)
+        self.assertTrue(readiness(record))
+        self.assertNotIn('canonical_terms', record['detection'])
+        # Each detection admits only its paired correction, in both directions.
+        swapped = copy.deepcopy(record)
+        swapped['correction']['operation'] = 'managed-reader-first-writer-upgrade/v1'
+        with self.assertRaises(ValueError):
+            validate(swapped)
+        swapped = copy.deepcopy(self.record)
+        swapped['correction']['operation'] = 'managed-source-first-relay-upgrade/v1'
+        with self.assertRaises(ValueError):
+            validate(swapped)
+        # Vocabulary terms do not belong to the manual replication detection.
+        mixed = copy.deepcopy(record)
+        mixed['detection']['canonical_terms'] = ['urn:fixture:term']
+        with self.assertRaises(ValueError):
+            validate(mixed)
+        # Even a structurally complete record never yields an automated plan.
+        ready = copy.deepcopy(record)
+        ready.update(status='ready', review_ref='urn:fixture:review', approval_ref='urn:fixture:approval')
+        ready['affected'] = [{'tool': 'quipu', 'versions': ['9.9.9']}]
+        ready['targets'] = [{'tool': 'quipu', 'version': '9.9.9', 'platforms': ['linux-x86-64']}]
+        for section in ['correction', 'rollback']:
+            ready[section].update(packet_ref='urn:fixture:' + section, packet_sha256='b' * 64)
+        self.assertEqual(readiness(ready), [])
+        self.unknown(record=ready)
+        self.assertIn('no automated detection', self.result(record=ready)['reason'])
+        body = render()
+        self.assertIn('managed-source-first-relay-upgrade/v1', body)
+        self.assertIn('QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES', body)
 
     def test_nonobject_and_unreadable_observation_is_unknown(self):
         for evidence in [None, [], 'untrusted', 42]:
@@ -264,7 +298,8 @@ class Contracts(unittest.TestCase):
     def test_real_cli_rejects_generated_drift_in_an_isolated_source_copy(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            paths = [ROOT / 'scripts/breaking-changes.py', FIXTURE, ROOT / 'cliff.toml', ROOT / 'CHANGELOG.md',
+            paths = [ROOT / 'scripts/breaking-changes.py', ROOT / 'cliff.toml', ROOT / 'CHANGELOG.md',
+                     *(ROOT / 'releases/changes').glob('*.json'),
                      ROOT / 'releases/schemas/breaking-change-v1.schema.json', *OUTPUTS,
                      *(ROOT / 'scripts/breaking_changes').glob('*.py')]
             for source in paths:
