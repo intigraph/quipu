@@ -388,6 +388,7 @@ impl Upstream for HttpUpstream {
                     .redirects(0)
                     .build()
                     .post(&url)
+                    .set("X-Quipu-Shapes", "v1")
                     .set("X-Quipu-Client", "replica-relay")
                     .set("Content-Type", "application/json");
                 if let Some(header) = credential {
