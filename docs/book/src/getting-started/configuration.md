@@ -77,6 +77,8 @@ stops being read.
 | `server.auth_token` | unset | Bearer token required on write endpoints when set |
 | `server.previous_auth_token` | unset | Previous write bearer accepted temporarily during rotation; requires `server.auth_token` and a positive grace duration |
 | `server.previous_auth_token_expires_at_epoch_secs` | unset | Absolute UTC Unix epoch expiry for the previous bearer; at most 24 hours away when starting; expired previous bearers are ignored |
+| `server.replication_credentials_file` | unset | Version-1 verifier registry for full-store (unscoped) replication identities; see [Replication-only identities](../reference/rest-api.md#replication-only-identities) |
+| `server.scoped_replication` | unset | `[quipu.server.scoped_replication]`: a separate verifier registry (`credentials_file`) and owner read policy (`policy.policy_path`, `policy.owner`) for graph-scoped replication. May be set beside `server.replication_credentials_file` only when the two registries share no principal, credential id or verifier; see [Graph-scoped replication](../reference/rest-api.md#graph-scoped-replication) |
 | `server.read_only` | `false` | Refuse all write endpoints and suppress event and superseded-vector retention workers. Writable servers retain their configured policy; zero retention disables the corresponding worker |
 | `server.cors_allowed_origins` | `[]` | CORS allowlist for the UI/API |
 | `server.read_pool_size` | `4` | Read-only connection pool size (0 = all reads take the writer lock) |
