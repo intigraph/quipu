@@ -440,6 +440,12 @@ Conditionally apply an exact configured owner-local namespace declaration.
 qp namespaces apply-if <request.json>
 ```
 
+## `qp entity-ref`
+
+Mint or resolve stable entity references.
+
+Subcommands: `entity-ref mint`, `entity-ref resolve`, `entity-ref verify`.
+
 ### `qp entity-ref mint`
 
 Mint a typed stable entity reference from a JSON request.

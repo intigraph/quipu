@@ -78,6 +78,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("namespaces apply", "", 0, 0, "", ""),
     spec!("namespaces remove", "<request.json>", 1, 1, "", ""),
     spec!("namespaces apply-if", "<request.json>", 1, 1, "", ""),
+    spec!("entity-ref", "", GROUP, 0, "", ""),
     spec!("entity-ref mint", "<request.json>", 1, 1, "", ""),
     spec!("entity-ref resolve", "<request.json>", 1, 1, "", ""),
     spec!("entity-ref verify", "<request.json>", 1, 1, "", ""),
