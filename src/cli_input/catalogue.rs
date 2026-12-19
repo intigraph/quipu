@@ -216,6 +216,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("mini merge", "", 0, 0, "owner name mini mode decisions timestamp", ""),
     spec!("mini receipt", "", 0, 0, "owner name merge-id incoming mode decisions", ""),
     spec!("mini retire", "", 0, 0, "owner name mini reason timestamp", ""),
+    spec!("mini refresh", "", 0, 0, "owner name mini timestamp", ""),
     spec!("fork list", "", 0, 0, "", ""),
     spec!("fork diff", "<a> <b>", 2, 2, "", ""),
     spec!("fork drop", "<name>", 1, 1, "", ""),

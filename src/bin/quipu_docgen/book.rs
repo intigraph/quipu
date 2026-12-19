@@ -22,7 +22,12 @@ pub fn cli_page() -> String {
          that admits arguments, so it cannot list a command the binary refuses or miss \
          one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` \
          (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` \
-         and refuse `--db`. For explanations and examples see \
+         and refuse `--db`, and store-free commands (hooks, Git merge drivers, \
+         `share diff`, `asof-rdf`, `mini`) do not list it. Two surfaces parse their own \
+         arguments before this catalogue: `mini` (help still comes from here; \
+         `bind`, `promote` and `release` are refused as unsupported) and the `pilot` \
+         verbs, which exist only in Unix builds with the `ownership-witness-s3` \
+         feature and are not listed here. For explanations and examples see \
          [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax.\n",
     );
     for spec in SPECS {

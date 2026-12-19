@@ -123,14 +123,12 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;competency' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('lint', 'lint', [CompletionResultType]::ParameterValue, 'Validate competency.toml schema and query/command syntax offline; execute nothing')
             break
         }
         'qp;competency;lint' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -172,13 +170,11 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;version' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;install-alias' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--bin-dir', '--bin-dir', [CompletionResultType]::ParameterName, 'Directory containing the CLI alias')
             [CompletionResult]::new('--check', '--check', [CompletionResultType]::ParameterName, 'Check the alias without installing it')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -725,7 +721,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;share;diff' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--format', '--format', [CompletionResultType]::ParameterName, 'Output or input format for this operation')
             [CompletionResult]::new('--old-shapes', '--old-shapes', [CompletionResultType]::ParameterName, 'Shapes used to validate the old share')
             [CompletionResult]::new('--new-shapes', '--new-shapes', [CompletionResultType]::ParameterName, 'Shapes used to validate the new share')
@@ -896,7 +891,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;asof-rdf' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--binding', '--binding', [CompletionResultType]::ParameterName, 'Private JSON cut/profile binding and finite resource limits')
             [CompletionResult]::new('--frames', '--frames', [CompletionResultType]::ParameterName, 'Private retained event/data JSONL file, with exact transport data strings')
             [CompletionResult]::new('--scratch', '--scratch', [CompletionResultType]::ParameterName, 'Empty canonical private directory matching SQLITE_TMPDIR')
@@ -932,14 +926,12 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;git-mergetool' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--by', '--by', [CompletionResultType]::ParameterName, 'Identity recording a resolution')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;git-merge' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Show a pendant''s pending merge decisions in the standard layout')
@@ -947,14 +939,12 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;git-merge;show' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--format', '--format', [CompletionResultType]::ParameterName, 'Output or input format for this operation')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;git-merge;resolve' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--choose', '--choose', [CompletionResultType]::ParameterName, 'Conflict side to choose')
             [CompletionResult]::new('--by', '--by', [CompletionResultType]::ParameterName, 'Identity recording a resolution')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -962,38 +952,32 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;merge-driver' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;databook-merge-driver' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;databook-check' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;pendant-resolve' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;pendant-check' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--history', '--history', [CompletionResultType]::ParameterName, 'Check the pendant merge history')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;diff-textconv' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -1010,20 +994,17 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;hook' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('session-capture', 'session-capture', [CompletionResultType]::ParameterValue, 'Stop hook: solicit one knowledge episode per session from stdin JSON')
             break
         }
         'qp;hook;session-capture' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;hooks' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('bundle', 'bundle', [CompletionResultType]::ParameterValue, 'Print quipu''s hook bundle (st.hook-bundle/1)')
@@ -1033,13 +1014,11 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;hooks;bundle' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;hooks;install' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--harness', '--harness', [CompletionResultType]::ParameterName, 'Agent harness: claude or codex')
             [CompletionResult]::new('--project', '--project', [CompletionResultType]::ParameterName, 'Use this repository''s project graph or project-local hooks')
             [CompletionResult]::new('--no-st', '--no-st', [CompletionResultType]::ParameterName, 'Do not integrate hooks with the crew orchestrator')
@@ -1048,7 +1027,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;hooks;uninstall' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--harness', '--harness', [CompletionResultType]::ParameterName, 'Agent harness: claude or codex')
             [CompletionResult]::new('--project', '--project', [CompletionResultType]::ParameterName, 'Use this repository''s project graph or project-local hooks')
             [CompletionResult]::new('--no-st', '--no-st', [CompletionResultType]::ParameterName, 'Do not integrate hooks with the crew orchestrator')
@@ -1057,7 +1035,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;hooks;status' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--harness', '--harness', [CompletionResultType]::ParameterName, 'Agent harness: claude or codex')
             [CompletionResult]::new('--project', '--project', [CompletionResultType]::ParameterName, 'Use this repository''s project graph or project-local hooks')
             [CompletionResult]::new('--no-st', '--no-st', [CompletionResultType]::ParameterName, 'Do not integrate hooks with the crew orchestrator')
@@ -1638,6 +1615,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge through native owner authority; decision files remain unsupported')
             [CompletionResult]::new('receipt', 'receipt', [CompletionResultType]::ParameterValue, 'Verify a receipt by ID or frozen identity-qualified incoming cursor')
             [CompletionResult]::new('retire', 'retire', [CompletionResultType]::ParameterValue, 'Fence and retire a mini with an explicit reason; never delete its file')
+            [CompletionResult]::new('refresh', 'refresh', [CompletionResultType]::ParameterValue, 'Advance a clean mini''s home cut by replaying the home change feed')
             break
         }
         'qp;mini;register' {
@@ -1731,6 +1709,15 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
             [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
             [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Required final-merge or abandoned retirement reason')
+            [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;refresh' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
             [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')

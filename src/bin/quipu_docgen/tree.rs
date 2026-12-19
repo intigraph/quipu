@@ -33,8 +33,37 @@ pub fn build(bin: &str) -> Command {
     root
 }
 
-/// `--db`, which admission accepts on every command. Added to each command
-/// rather than marked global, so every man page lists it.
+/// Commands that never open a store. `main.rs` dispatches them before it reads
+/// `--db` or configuration, so they either ignore the option or refuse it as
+/// an unexpected argument. Their generated help must not advertise it.
+/// `fluent` is HTTP-only and refuses a local store explicitly.
+const STORE_FREE: &[&[&str]] = &[
+    &["fluent"],
+    &["mini"],
+    &["competency"],
+    &["install-alias"],
+    &["git-mergetool"],
+    &["git-merge"],
+    &["merge-driver"],
+    &["pendant-resolve"],
+    &["pendant-check"],
+    &["databook-merge-driver"],
+    &["databook-check"],
+    &["diff-textconv"],
+    &["asof-rdf"],
+    &["hook"],
+    &["hooks"],
+    &["version"],
+    &["share", "diff"],
+];
+
+/// Whether the command at `words` (or an ancestor) is in [`STORE_FREE`].
+fn store_free(words: &[&str]) -> bool {
+    STORE_FREE.iter().any(|prefix| words.starts_with(prefix))
+}
+
+/// `--db`, which admission accepts on store commands. Added to each command
+/// rather than marked global, so every store command's man page lists it.
 fn db_arg() -> Arg {
     Arg::new("db")
         .long("db")
@@ -48,8 +77,7 @@ fn insert(mut cmd: Command, words: &[&str], depth: usize, spec: &Spec) -> Comman
     let head = words[depth - 1];
     if !cmd.get_subcommands().any(|c| c.get_name() == head) {
         let mut child = Command::new(head.to_string());
-        // Fluent commands are HTTP-only and explicitly refuse a local store.
-        if !matches!(words[0], "fluent" | "mini") {
+        if !store_free(&words[..depth]) {
             child = child.arg(db_arg());
         }
         if let Some(text) = about(&words[..depth].join(" ")) {
@@ -180,5 +208,28 @@ mod tests {
         for command in std::iter::once(fluent).chain(fluent.get_subcommands()) {
             assert!(!command.get_arguments().any(|a| a.get_long() == Some("db")));
         }
+    }
+
+    /// Store-free commands are dispatched before `--db` is read; their help
+    /// must not offer it, while their store-backed parents keep it.
+    #[test]
+    fn store_free_commands_do_not_advertise_db() {
+        let cmd = build("quipu");
+        let has_db = |c: &Command| c.get_arguments().any(|a| a.get_long() == Some("db"));
+        for prefix in STORE_FREE {
+            let mut node = &cmd;
+            for word in *prefix {
+                node = node
+                    .find_subcommand(word)
+                    .unwrap_or_else(|| panic!("store-free path missing: {prefix:?}"));
+            }
+            let mut stack = vec![node];
+            while let Some(c) = stack.pop() {
+                assert!(!has_db(c), "{prefix:?}: {} advertises --db", c.get_name());
+                stack.extend(c.get_subcommands());
+            }
+        }
+        assert!(has_db(cmd.find_subcommand("share").unwrap()));
+        assert!(has_db(cmd.find_subcommand("query").unwrap()));
     }
 }

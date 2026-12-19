@@ -102,6 +102,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("mini merge", "Merge through native owner authority; decision files remain unsupported"),
     ("mini receipt", "Verify a receipt by ID or frozen identity-qualified incoming cursor"),
     ("mini retire", "Fence and retire a mini with an explicit reason; never delete its file"),
+    ("mini refresh", "Advance a clean mini's home cut by replaying the home change feed"),
     ("audit", "Check traces, namespaces, replays and quarantine against policy"),
     ("shapes list", "List the loaded SHACL shapes"),
     ("shapes load", "Load a named SHACL shapes file; later writes are validated against it"),

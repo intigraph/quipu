@@ -2,7 +2,7 @@
 
 # CLI Command Index
 
-Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax.
+Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`, and store-free commands (hooks, Git merge drivers, `share diff`, `asof-rdf`, `mini`) do not list it. Two surfaces parse their own arguments before this catalogue: `mini` (help still comes from here; `bind`, `promote` and `release` are refused as unsupported) and the `pilot` verbs, which exist only in Unix builds with the `ownership-witness-s3` feature and are not listed here. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax.
 
 ## `qp fluent`
 
@@ -2126,7 +2126,7 @@ qp fork <tx>
 
 Owner-bound local mini lifecycle with one JSON result; no database override.
 
-Subcommands: `mini register`, `mini materialize`, `mini status`, `mini list`, `mini recover`, `mini hold`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`.
+Subcommands: `mini register`, `mini materialize`, `mini status`, `mini list`, `mini recover`, `mini hold`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`, `mini refresh`.
 
 ### `qp mini register`
 
@@ -2297,6 +2297,22 @@ qp mini retire
 - `--mini <VALUE>`: One relative filename under the configured private mini directory.
 
 - `--reason <VALUE>`: Required final-merge or abandoned retirement reason.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
+
+### `qp mini refresh`
+
+Advance a clean mini's home cut by replaying the home change feed.
+
+```text
+qp mini refresh
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
 
 - `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
