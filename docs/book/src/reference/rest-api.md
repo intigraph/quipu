@@ -3819,9 +3819,24 @@ event of a matching type in another group also sets it. Deletions made before
 this server version are unknown: a log with any offset missing at upgrade
 reports every cursor below its highest offset as lost, whatever the filter.
 The watermark is durable, survives restarts and is read after the page, so a
-prune that commits during the read can only report loss, never hide it. To
-continue after accepting the loss, move the cursor to `pruned_through`.
+prune that commits during the read can only report loss, never hide it.
 Only ROOT pages carry these two fields.
+
+Jumping directly to `pruned_through` waives **every** event after the
+checkpoint through that offset, including retained matches. Retention uses
+timestamps, so offset 3 can expire while offset 2 remains available.
+
+To recover retained matches after a strict stream stops:
+
+1. Record the reported `pruned_through` as the recovery target. Start
+   `GET /events` at the original checkpoint with the same filters.
+2. Even when `history_lost` is true, process each entire page in order.
+   Save `next_offset` only after success and use it as the next `since`.
+   Stop when the checkpoint reaches or passes the target or a page is empty.
+3. Restore missing history if required. If you accept the loss, resume
+   `GET /events/stream?require_history=true` with the same filters and
+   `since` set to the greater of the saved checkpoint and the target.
+   If the watermark advances, handle the new loss separately.
 
 `/events` serves ROOT's events, as it always has, and refuses a `graph`
 parameter (HTTP 400).

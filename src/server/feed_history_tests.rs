@@ -130,6 +130,38 @@ async fn the_stream_stops_on_a_pruned_match_and_crosses_a_filter_gap() {
 }
 
 #[tokio::test]
+async fn recover_retained_pages_before_resuming_strict_history() {
+    for crosses_target in [false, true] {
+        let store = handle();
+        let since = matching(&store, OLD);
+        let first = matching(&store, NEW);
+        let second = matching(&store, NEW);
+        let target = matching(&store, OLD);
+        let beyond = crosses_target.then(|| matching(&store, NEW));
+        prune(&store);
+
+        let stop = frame(&mut cursor(&store, since, true)).await;
+        assert_eq!(stop.event, "quipu.error");
+        assert!(stop.data.contains(&format!("offset {target}")));
+
+        let mut checkpoint = since;
+        for expected in [Some(first), Some(second), beyond] {
+            let params = json!({"since": checkpoint, "types": KIND, "limit": 1});
+            let body = page(&store, params).await;
+            assert_eq!(body["history_lost"], true);
+            assert_eq!(body["pruned_through"], target);
+            assert_eq!(offsets(&body), expected.as_slice());
+            assert_eq!(body["next_offset"], expected.unwrap_or(checkpoint));
+            checkpoint = body["next_offset"].as_i64().unwrap();
+        }
+
+        let next = matching(&store, NEW);
+        let resumed = frame(&mut cursor(&store, checkpoint.max(target), true)).await;
+        assert_eq!((resumed.event, resumed.id), ("quipu.events", Some(next)));
+    }
+}
+
+#[tokio::test]
 async fn an_existing_reader_is_served_as_before() {
     let (store, since, kept) = model(true);
     let next = frame(&mut cursor(&store, since, false)).await;

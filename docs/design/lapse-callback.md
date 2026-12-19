@@ -102,11 +102,20 @@ Open the stream with `require_history=true`. Quipu then checks every page,
 including an empty one, against a durable per-type watermark of deleted
 offsets. It ends the stream with a `quipu.error` frame when an
 `entity.lapsed` event after the cursor was pruned. On that frame, stop and
-alert until the missing history is restored. Do not reconnect in a loop: the
-same cursor fails the same way. An operator who accepts the loss moves the
-checkpoint to the reported `pruned_through`. History that a store deleted
-before it had the watermark is unknown, so it fails safe. Every cursor below
-that store's highest offset at upgrade reports lost history.
+alert. Restore missing history if complete delivery is required. A store
+with gaps at upgrade reports lost history below its highest offset because
+it cannot identify earlier deletions.
+
+Jumping to `pruned_through` waives the whole interval after the checkpoint,
+including retained lapses with newer timestamps at lower offsets. If an
+operator accepts the missing events, record the reported watermark and
+page through `GET /events?types=entity.lapsed&since=<checkpoint>` from the
+original checkpoint. Apply the transaction above even on pages reporting
+`history_lost`. Use each committed `next_offset` as `since` until it reaches
+or passes the recorded watermark or a page is empty. Only then advance the
+checkpoint to that watermark if still below it. Resume the same stream with
+`require_history=true` from the saved checkpoint. Stop and alert again if
+further pruning causes another error.
 
 Registering a consumer cursor (`POST /events/commit`) would instead stop
 retention from deleting unconsumed events. Activation of a staged relay
