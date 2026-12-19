@@ -14,6 +14,7 @@ fn completion<'a>(
         response_bytes: None,
         search: None,
         auth_phases: None,
+        episode_timing: Default::default(),
         alloc: crate::query_usage::request_alloc::Registration::begin(
             7,
             "test-client",
@@ -390,6 +391,70 @@ fn search_shard_histogram_reconciles_with_http_duration_across_outcomes() {
     let http = count("quipu_http_request_duration_seconds_count{endpoint=\"/search\"}");
     assert_eq!(by_bucket.iter().sum::<u64>(), http);
     assert_eq!(http, cases.len() as u64);
+}
+
+#[test]
+fn episode_wait_cancelled_request_has_a_single_terminal_timeline() {
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut guard = completion(&metrics, &counters, logs.clone());
+    guard.method = "POST".into();
+    guard.endpoint = "/episode".into();
+    guard.path = "/episode".into();
+    guard.episode_timing = crate::request_middleware::episode_timing::Timeline::new(
+        &guard.method,
+        &guard.endpoint,
+        guard.started,
+    );
+    drop(guard);
+    let logs = logs.lock().unwrap();
+    assert_eq!(logs.len(), 1);
+    let event: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    assert_eq!(event["request_id"], 7);
+    assert_eq!(event["completion_outcome"], "cancelled");
+    assert_eq!(event["episode_cancelled_in"], "request");
+    assert!(event["episode_spans_us"]["request"].is_u64());
+    assert_eq!(
+        event["episode_wall_us"],
+        event["episode_spans_us"]["request"]
+    );
+    assert_eq!(
+        event["episode_wall_us"].as_u64().unwrap() / 1000,
+        event["duration_ms"]
+    );
+}
+
+#[tokio::test]
+async fn episode_wait_cancellation_freezes_partial_span_before_worker_returns() {
+    use crate::request_middleware::episode_timing::Timeline;
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut guard = completion(&metrics, &counters, logs.clone());
+    guard.endpoint = "/episode".into();
+    guard.method = "POST".into();
+    guard.episode_timing = Timeline::new(&guard.method, &guard.endpoint, guard.started);
+    let worker = guard.episode_timing.clone();
+    let (ready, entered) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let handle = tokio::task::spawn_blocking(move || {
+        worker.enter("lock_wait");
+        ready.send(()).unwrap();
+        wait.recv().unwrap();
+        worker.enter("write");
+        assert!(worker.finish_at(std::time::Instant::now()).is_none());
+    });
+    entered.await.unwrap();
+    drop(guard);
+    release.send(()).unwrap();
+    handle.await.unwrap();
+    let logs = logs.lock().unwrap();
+    assert_eq!(logs.len(), 1);
+    let event: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    assert_eq!(event["episode_cancelled_in"], "lock_wait");
+    assert!(event["episode_spans_us"]["lock_wait"].is_u64());
+    assert!(event["episode_spans_us"].get("write").is_none());
 }
 
 #[test]
