@@ -485,9 +485,11 @@ the response row has `base [a]`, `ours [b]`, `theirs [c]`, and no transaction.
   ([client-master-admission.md](client-master-admission.md)) reuses the share
   merge core for conflict-free proposals only. Resolver-signed conflict
   decisions, multi-graph scopes and bounded temporal proposals refuse there.
-  Admitting a resolved conflict needs the joined checks listed in
-  [client-resolver-artifact.md](client-resolver-artifact.md), not a change to
-  this oracle.
+  Verifying a resolver artifact is not atomic master admission. Admitting a
+  resolved conflict needs the joined candidate, snapshot and validator checks
+  listed in [client-resolver-artifact.md](client-resolver-artifact.md), not a
+  change to this oracle; that joined check is planned with signed mini-Quipu
+  merge-back and is not built.
 - Cross-adapter qualification of every case on every path, and the U4
   conditional-write question, remain open. Passing fixtures on one adapter
   does not qualify another.

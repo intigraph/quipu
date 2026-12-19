@@ -456,6 +456,19 @@ clone (F5).
 
 ## 9. HA reads and authority (HA boundary)
 
+**Status of this section.** It mixes four kinds of statement, kept apart
+in §14.5:
+
+- **Ships:** the point freshness proof. One answered challenge bounds
+  staleness at one instant, in the applier and the relay.
+- **Planned:** a continuous subscription with a freshness guarantee over
+  time. It is planned with the relay tail and is not built.
+- **Proposal:** offline leases, per-frame grant revocation and cross-owner
+  snapshots. They are design text only.
+- **Historical:** HA, standby, failover and phase 2 below. They stay
+  historical design until an explicitly authorized failover and recovery
+  test records its evidence. Nothing here claims HA.
+
 - **Phase 1 followers are read-only.** Failover is phase 2 and separately
   gated.
 - **Per-request consistency** (staleness as defined in §5). A read may declare `eventual`,
@@ -550,6 +563,9 @@ Benchmarks and production replays need their own authorization. None are
 granted by this document.
 
 ## 13. Open questions
+
+These questions belong to the Proposal and Historical rows of §14.5. Answering
+one does not ship the feature it concerns.
 
 1. **OPEN (quipu lead):** the six store and merge recommendations in this
    design: named-graph unit; F1/F2 fix by emitting records rather than
@@ -655,19 +671,22 @@ identity. The actual wire differs from the informal recipe in §§7–8:
 ### 14.5 Offline replication and HA design gates (§9, §11, §13)
 
 These remain design gates, kept separate from the local read features that
-have shipped:
+have shipped. Each row has one of four states: **Ships** (in source on
+`main`), **Planned** (scheduled with a named slice, not built), **Proposal**
+(design text only) or **Historical** (design that stays historical until the
+evidence named below exists).
 
-| Capability | State in source |
-|---|---|
-| Point freshness proof (one challenge, one bound) | Implemented in the applier and relay |
-| Relay read minimum (`X-Quipu-Min-Source-Tx`) and readiness | Implemented for the relay role only |
-| Continuous subscription with a freshness guarantee over time | Not established. A proof bounds one instant per challenge. |
-| Offline leases (`offline_max`) and offline client operation | Design only |
-| Per-frame grant revocation and revocation fanout | Not established. Signatures do not carry a current grant. |
-| Cross-owner snapshots (one cut across several owners) | Design only |
-| Read router choosing follower, primary or `503` per request (§9) | Not implemented. Clients fall back themselves. |
-| Promotion, fencing, authority epoch, N/N+1 rolling upgrades | Design only (phase 2) |
-| Browser (wasm) offline stack and key custody | Design only. Locally retained wasm snapshots exist and never establish freshness. |
+| Capability | State | In source |
+|---|---|---|
+| Point freshness proof (one challenge, one bound) | Ships | Implemented in the applier and relay |
+| Relay read minimum (`X-Quipu-Min-Source-Tx`) and readiness | Ships | Implemented for the relay role only |
+| Continuous subscription with a freshness guarantee over time | Planned, with the relay tail | Not built. A proof bounds one instant per challenge. |
+| Offline leases (`offline_max`) and offline client operation | Proposal | Design only |
+| Per-frame grant revocation and revocation fanout | Proposal | Not built. Signatures do not carry a current grant. |
+| Cross-owner snapshots (one cut across several owners) | Proposal | Design only |
+| Read router choosing follower, primary or `503` per request (§9) | Proposal | Not implemented. Clients fall back themselves. |
+| HA standby, promotion, fencing, authority epoch, N/N+1 rolling upgrades | Historical | Design only (phase 2) |
+| Browser (wasm) offline stack and key custody | Proposal | Design only. Locally retained wasm snapshots exist and never establish freshness. |
 
 No document or test here demonstrates HA. Before any HA or failover claim, an
 explicitly authorized failover and recovery exercise must record its evidence:

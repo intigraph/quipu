@@ -55,8 +55,12 @@ its tests cover tampering, conflicts, reopening, rollback and shapes.
 acceptance, production routing, real grant issuance, browser admission,
 qualification of named-graph validation on a deployed store, or signed
 conflict-resolution admission (see
-[client-resolver-artifact.md](client-resolver-artifact.md#admission-boundary-current-main)). Multi-graph scopes, resolver-selected conflicts
-and transport stay outside admission. Keep journals and committed receipts
+[client-resolver-artifact.md](client-resolver-artifact.md#admission-boundary-current-main)).
+Verifying a signed resolver artifact is not atomic master admission: this
+writer refuses resolver-signed conflict decisions. Multi-graph scopes,
+resolver-selected conflicts and transport stay outside admission. The joined
+candidate, snapshot and validator check that resolved-conflict admission
+needs is planned with signed mini-Quipu merge-back and is not built. Keep journals and committed receipts
 during rollback; withdraw future routing rather than rewind accepted history.
 
 ## Issuer, keyholder and scope binding

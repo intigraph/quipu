@@ -51,11 +51,12 @@ under s24 c120 and the source-only disposition.
 
 ## Admission boundary (current `main`)
 
+**Artifact verification is not atomic master admission.**
 `client_changeset::master` still accepts conflict-free merges only. A
 resolver-signed conflict decision refuses there, as do multi-graph scopes and
 bounded temporal proposals. Verifying a `SignedResolverArtifact`, and even
-binding it to one actual validator observation, is therefore not atomic master
-admission of a resolved merge.
+binding it to one actual validator observation, therefore admits nothing: no
+resolved merge is written, and no receipt is issued.
 
 Before such admission can be claimed, a separately reviewed slice must join
 these checks under one writer reservation and one receipt:
@@ -74,3 +75,10 @@ That slice must keep this artifact's envelope separate from the
 `quipu-changeset-v1` envelope and keep the existing admission policy. It must
 not activate a route or change any default. Until it lands, documentation
 must describe resolved-conflict admission as unimplemented.
+
+**Status: planned, not built.** The joined candidate, snapshot and validator
+check is planned with signed mini-Quipu merge-back (the client surface over
+`GraphSetOwner::merge_mini_quipu`; see
+[mini-quipu-main-inventory.md](mini-quipu-main-inventory.md)). It is not a
+separate admission route, and no merge-back route admits a resolved conflict
+today.
