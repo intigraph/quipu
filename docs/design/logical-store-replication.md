@@ -44,7 +44,9 @@ Snapshot output is staging until its receipt, signature and independent
 admission are verified. An output error or cap leaves an unusable partial
 spool. Source rows are capped at one MiB before Rust decoding, encoded records
 at eight MiB, and total output at the caller's explicit byte budget. Journal
-frames cap rows and canonical bytes; a gap or oversized prefix requires a
+frames cap rows and canonical bytes: `read_revision` clamps the caller's
+change limit to 100,000 changes and reads at most eight MiB. A gap or
+oversized prefix requires a
 fresh bootstrap, never partial transaction publication. Production spool
 headroom, cut deadlines and journal retention still need their transport and
 resource contracts before activation.

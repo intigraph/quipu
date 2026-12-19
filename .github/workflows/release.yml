@@ -566,8 +566,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Every OS, not only Windows: the release SBOM step needs Python 3.11+
+      # (tomllib), and the ubuntu-22.04 images ship 3.10.
       - uses: actions/setup-python@v5
-        if: runner.os == 'Windows'
         with:
           python-version: '3.12'
 
@@ -766,6 +767,20 @@ jobs:
           # so this proves the exec path resolves without serving anything.
           "${BIN}/quipu" mcp --help >/dev/null
 
+      # The archive's CycloneDX SBOM: every crate the build above resolved
+      # (same lockfile, features and target), each with its Cargo.lock SHA-256,
+      # and the archive's own SHA-256 on the application component.
+      # Build-provenance consumers map it to "artifact built from dependency
+      # at checksum". A reachable crate without a pinned checksum fails here.
+      - name: Write the release SBOM
+        env:
+          NAME: ${{ steps.package.outputs.name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          python scripts/release-sbom.py --target "$TARGET" \
+            --archive-file "dist/${NAME}.tar.gz" --out "dist/${NAME}.cdx.json"
+
       - name: Upload native binaries to the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -775,7 +790,8 @@ jobs:
           set -euo pipefail
           gh release view "$TAG" >/dev/null
           gh release upload "$TAG" \
-            "dist/${NAME}.tar.gz" "dist/${NAME}.tar.gz.sha256" --clobber
+            "dist/${NAME}.tar.gz" "dist/${NAME}.tar.gz.sha256" \
+            "dist/${NAME}.cdx.json" --clobber
 
       - name: Read back published Windows binaries and checksum
         if: runner.os == 'Windows'
@@ -1183,3 +1199,48 @@ jobs:
             exit 0
           fi
           echo "Notified scbrown/homebrew-tap: $REPO $TAG"
+
+  # Tell scbrown/apt that a release was published, so its publisher repackages
+  # the new binaries now. Unlike notify-tap this fails the run: apt has no
+  # schedule that would reconcile a missed event, so a missing token, a
+  # transport error or any reply other than 204 must be visible. It is its own
+  # job so a failed dispatch is retried alone, without rebuilding anything.
+  notify-apt:
+    name: Notify signed apt repository
+    # The apt publisher repackages the release's Linux archives, which exist
+    # only once the artifacts matrix has uploaded them.
+    needs: [release-plz, artifacts]
+    if: >-
+      always() && !cancelled() &&
+      github.event_name != 'pull_request' &&
+      needs.artifacts.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+       needs.release-plz.outputs.releases_created == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Dispatch release-published to scbrown/apt
+        shell: bash
+        env:
+          # Fine-grained token with Contents write on scbrown/apt only.
+          APT_TOKEN: ${{ secrets.APT_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APT_TOKEN:-}" ]]; then
+            echo "::error::APT_DISPATCH_TOKEN is required to notify scbrown/apt"
+            exit 1
+          fi
+          # The token reaches curl on stdin, never on a command line or in the log.
+          status="$(printf 'Authorization: Bearer %s\n' "$APT_TOKEN" |
+            curl --silent --show-error --proto '=https' --max-time 30 --header @- \
+              --header 'Accept: application/vnd.github+json' \
+              --header 'Content-Type: application/json' \
+              --data '{"event_type":"release-published"}' \
+              --output /dev/null --write-out '%{http_code}' \
+              https://api.github.com/repos/scbrown/apt/dispatches)"
+          if [[ "$status" != 204 ]]; then
+            echo "::error::scbrown/apt dispatch returned HTTP $status (expected 204)"
+            exit 1
+          fi
+          echo "Notified scbrown/apt: release-published"

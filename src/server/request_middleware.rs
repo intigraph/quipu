@@ -3,6 +3,9 @@
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "episode_timing.rs"]
+pub(crate) mod episode_timing;
+
 #[path = "request_completion.rs"]
 mod request_completion;
 
@@ -11,6 +14,11 @@ mod request_sizes;
 
 #[path = "request_command.rs"]
 mod request_command;
+
+#[path = "request_provenance.rs"]
+mod request_provenance;
+use request_provenance::{REQUEST_WRITE_PROVENANCE, write_provenance_of};
+pub(crate) use request_provenance::{request_write_provenance, with_verified_write_identity};
 
 static REQUEST_STARTS: AtomicU64 = AtomicU64::new(0);
 
@@ -62,6 +70,7 @@ pub(crate) fn render_request_starts(out: &mut String) {
         "quipu_http_requests_started_total {}",
         REQUEST_STARTS.load(Ordering::Relaxed)
     );
+    crate::resolve_profile::metrics::render(out);
     request_completion::cancellations().render(out);
     quipu::metrics::inflight::http().render(out, false);
     quipu::metrics::inflight::store().render(out, true);
@@ -75,54 +84,6 @@ tokio::task_local! {
 /// The request's write kind, to carry across a `spawn_blocking` hop.
 pub(crate) fn request_write_kind() -> Option<quipu::write_kind::WriteKind> {
     REQUEST_WRITE_KIND.try_with(|k| *k).ok().flatten()
-}
-
-tokio::task_local! {
-    /// The declared write provenance of this request (aegis-7zp4rc), set on
-    /// write routes only.
-    static REQUEST_WRITE_PROVENANCE: Option<std::sync::Arc<quipu::write_provenance::RequestProvenance>>;
-}
-
-/// The request's write provenance, to carry across a `spawn_blocking` hop.
-pub(crate) fn request_write_provenance()
--> Option<std::sync::Arc<quipu::write_provenance::RequestProvenance>> {
-    REQUEST_WRITE_PROVENANCE
-        .try_with(Clone::clone)
-        .ok()
-        .flatten()
-}
-
-/// Run `fut` with this request's write provenance credited with a VERIFIED
-/// attestation identity (aegis-7zp4rc.2). Call only after the attestation has
-/// verified. A request with no write provenance (not a write route) is left as
-/// it is.
-pub(crate) async fn with_verified_write_identity<F: std::future::Future>(fut: F) -> F::Output {
-    let credited =
-        request_write_provenance().map(|p| std::sync::Arc::new(p.with_verified_identity()));
-    REQUEST_WRITE_PROVENANCE.scope(credited, fut).await
-}
-
-/// Classify the request's provenance headers, for a write route only.
-fn write_provenance_of(
-    headers: &axum::http::HeaderMap,
-    client: &str,
-    endpoint: &str,
-) -> Option<std::sync::Arc<quipu::write_provenance::RequestProvenance>> {
-    quipu::write_kind::WriteKind::for_route(endpoint)?;
-    let value = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    Some(std::sync::Arc::new(
-        quipu::write_provenance::RequestProvenance::classify(
-            client,
-            endpoint,
-            [
-                value("x-quipu-agent"),
-                value("x-quipu-harness"),
-                value("x-quipu-host"),
-                value("x-quipu-session"),
-                value("x-quipu-model"),
-            ],
-        ),
-    ))
 }
 
 pub(crate) async fn log_request(
@@ -236,6 +197,7 @@ async fn log_request_tracked_stores(
         .get("x-quipu-agent")
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
+    let declared_agent_class = quipu::metrics::agents::declared_class(req.headers());
     let command_context = request_command::CommandContext::from_headers(req.headers());
     let peer = req
         .extensions()
@@ -273,18 +235,22 @@ async fn log_request_tracked_stores(
         )
     );
     let completion_provenance = provenance.clone();
-    let auth_phases = super::auth_phase::Observation::for_request(
-        method.as_str(),
-        &endpoint,
-        req.headers()
-            .contains_key(super::auth::write_attest::HEADER),
-    );
     let mut req = req;
-    if let Some(observation) = &auth_phases {
-        req.extensions_mut().insert(observation.clone());
-    }
+    let auth_phases = super::auth_phase::Observation::install(&mut req, &endpoint);
     let started = std::time::Instant::now();
+    let resolve = matches!(endpoint.as_str(), "/resolve" | "/hybrid_search").then(|| {
+        crate::resolve_profile::Call::for_endpoint(
+            &endpoint,
+            started,
+            req.extensions()
+                .get::<crate::resolve_profile::Worker>()
+                .is_some(),
+        )
+    });
+    let timeline = episode_timing::Timeline::new(method.as_str(), &endpoint, started);
     let mut completion = request_completion::Completion {
+        resolve: resolve.clone(),
+        worker_report: None,
         episode: (endpoint == "/episode").then(|| quipu::episode_profile::Request::new(started)),
         response_bytes: None,
         search: search.clone(),
@@ -298,9 +264,11 @@ async fn log_request_tracked_stores(
         endpoint: endpoint.clone(),
         declared_host,
         declared_agent,
+        declared_agent_class,
         authenticated: None,
         command_context,
         started,
+        episode_timing: timeline.clone(),
         metrics: quipu::metrics::metrics(),
         cancellations: request_completion::cancellations(),
         emit: Box::new(move |log| {
@@ -326,8 +294,11 @@ async fn log_request_tracked_stores(
                 id,
                 super::search_observation::REQUEST.scope(
                     search,
-                    REQUEST_WRITE_PROVENANCE
-                        .scope(provenance.clone(), super::admission::shed::run(next, req)),
+                    REQUEST_WRITE_PROVENANCE.scope(
+                        provenance.clone(),
+                        episode_timing::CURRENT
+                            .scope(timeline, super::admission::shed::run(next, req)),
+                    ),
                 ),
             ),
         ),
@@ -335,7 +306,10 @@ async fn log_request_tracked_stores(
     let dispatch = completion.alloc.scope(dispatch);
     let resp = match &completion.episode {
         Some(profile) => EPISODE.scope(profile.clone(), dispatch).await,
-        None => dispatch.await,
+        None => match resolve {
+            Some(call) => crate::resolve_profile::REQUEST.scope(call, dispatch).await,
+            None => dispatch.await,
+        },
     };
     let resp = super::knot_refusal::annotate(&endpoint, resp, id).await;
     completion.finish_response(resp)
@@ -507,42 +481,11 @@ mod tests {
         );
         assert_eq!(body(call("/query", &named).await.unwrap()).await, "none");
     }
-
-    /// aegis-ufw: a completed `/query` is counted by its DECLARED agent; a
-    /// missing agent is `undeclared`; other routes do not enter this counter.
-    #[tokio::test]
-    async fn query_completions_are_counted_by_declared_agent() {
-        async fn ok() -> &'static str {
-            "ok"
-        }
-        let app = axum::Router::new()
-            .route("/query", axum::routing::post(ok))
-            .route("/knot", axum::routing::post(ok))
-            .layer(axum::middleware::from_fn(log_request));
-        let send = |uri: &'static str, agent: Option<&'static str>| {
-            let mut req = axum::http::Request::builder()
-                .method("POST")
-                .uri(uri)
-                .header("x-quipu-client", "ufw-agent-probe");
-            if let Some(agent) = agent {
-                req = req.header("x-quipu-agent", agent);
-            }
-            app.clone()
-                .oneshot(req.body(axum::body::Body::empty()).unwrap())
-        };
-        send("/query", Some("Tim")).await.unwrap();
-        send("/query", Some("tim")).await.unwrap();
-        send("/query", None).await.unwrap();
-        send("/knot", Some("tim")).await.unwrap();
-        let metrics = quipu::metrics::metrics().render(0, 0, 0, None);
-        assert!(metrics.contains(
-            "quipu_http_agent_query_requests_total{client=\"ufw-agent-probe\",agent=\"tim\"} 2\n"
-        ), "{metrics}");
-        assert!(metrics.contains(
-            "quipu_http_agent_query_requests_total{client=\"ufw-agent-probe\",agent=\"undeclared\"} 1\n"
-        ));
-    }
 }
+
+#[cfg(test)]
+#[path = "request_middleware_agent_tests.rs"]
+mod agent_tests;
 
 #[cfg(test)]
 #[path = "request_inflight_tests.rs"]

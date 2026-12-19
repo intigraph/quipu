@@ -26,7 +26,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 use serde_json::Value as Json;
 
 use super::{Applier, Outcome, Source, digest, refused, source_of};
@@ -61,7 +61,9 @@ impl Freshness {
 /// The verified coverage watermark, persisted beside the cursor.
 pub(super) const COVERAGE_DDL: &str = "CREATE TABLE IF NOT EXISTS replica_coverage (\
      id INTEGER PRIMARY KEY CHECK (id = 1), \
-     store_id TEXT NOT NULL, log_epoch TEXT NOT NULL, watermark INTEGER NOT NULL)";
+     store_id TEXT NOT NULL, log_epoch TEXT NOT NULL, watermark INTEGER NOT NULL);
+     CREATE TABLE IF NOT EXISTS replica_coverage_time (
+     id INTEGER PRIMARY KEY CHECK (id = 1), watermark INTEGER NOT NULL, timestamp TEXT NOT NULL)";
 
 /// What the caller pinned for the stream.
 #[derive(Debug, Clone)]
@@ -83,6 +85,8 @@ struct Session {
 /// and proofs are process memory, so a reopened applier holds none.
 #[derive(Debug, Default)]
 pub(super) struct Stream {
+    pub(super) shapes_revision: Option<String>,
+    pub(super) pinned_store: Option<String>,
     trust: Option<Trust>,
     session: Option<Session>,
     coverage: Option<i64>,
@@ -226,6 +230,7 @@ impl Applier {
 
     /// The transport closed the session: its proofs end with it.
     pub fn end_session(&mut self) {
+        self.stream.shapes_revision = None;
         self.stream.session = None;
         self.stream.forget_proofs();
     }
@@ -270,7 +275,7 @@ impl Applier {
             }
             event::TX_PART => Ok(self.chunk_part(data)),
             event::TX_COMMIT => {
-                if self.bootstrap_trust.is_some()
+                if (self.bootstrap_trust.is_some() || self.stream.pinned_store.is_some())
                     && !self.transaction_signed(
                         &frame,
                         frame["digest"].as_str().unwrap_or_default(),
@@ -411,7 +416,7 @@ impl Applier {
                 "tx frame records do not all belong to its source tx",
             ));
         }
-        if self.bootstrap_trust.is_some()
+        if (self.bootstrap_trust.is_some() || self.stream.pinned_store.is_some())
             && !self.transaction_signed(
                 frame,
                 &crate::replicate_wire::records_digest(&records),
@@ -450,64 +455,6 @@ impl Applier {
                 chunked,
             },
         )
-    }
-
-    fn stream_coverage(&mut self, store: &Store, frame: &Json) -> Result<Outcome> {
-        let session = self.session().unwrap_or_default().to_string();
-        let seq = frame["frame_seq"].as_u64().unwrap_or_default();
-        let (Some(watermark), Some(nonce)) = (
-            frame["watermark"].as_i64(),
-            frame["nonce"]
-                .as_str()
-                .or(frame["nonce"].is_null().then_some("")),
-        ) else {
-            return Ok(self.fault());
-        };
-        let Some((scope, source)) = self.signing_context(frame) else {
-            return Ok(self.fault());
-        };
-        let signed = Signed::Coverage {
-            session: &session,
-            store_id: &source.store_id,
-            log_epoch: &source.log_epoch,
-            scope: &scope,
-            frame_seq: seq,
-            watermark,
-            nonce,
-        };
-        if !self.signed_by_source(frame, &signed) {
-            // Unsigned or wrongly signed coverage proves nothing.
-            return Ok(self.fault());
-        }
-        if let Some(outcome) = self.check_source(&source) {
-            return Ok(outcome);
-        }
-        // Coverage follows the transactions it covers and never regresses.
-        let last_tx = self.stream.session.as_ref().map_or(0, |s| s.last_tx);
-        if self.chunk.is_some()
-            || watermark < last_tx
-            || self.stream.coverage.is_some_and(|c| watermark < c)
-        {
-            return Ok(self.fault());
-        }
-        store.conn.execute(
-            "INSERT INTO replica_coverage (id, store_id, log_epoch, watermark) VALUES (1, ?1, ?2, ?3) \
-             ON CONFLICT(id) DO UPDATE SET store_id = ?1, log_epoch = ?2, watermark = ?3",
-            params![source.store_id, source.log_epoch, watermark],
-        )?;
-        self.stream.coverage = Some(watermark);
-        self.stream.covered = Some(source);
-        if let Some(s) = self.stream.session.as_mut() {
-            s.last_tx = s.last_tx.max(watermark);
-        }
-        let answered = parse_nonce(nonce).and_then(|n| self.stream.outstanding.remove(&n));
-        Ok(match answered {
-            Some(t_send_ms) => {
-                self.stream.proof = Some((t_send_ms, watermark));
-                Outcome::ProofAccepted { t_send_ms }
-            }
-            None => Outcome::CoverageAdvanced { watermark },
-        })
     }
 
     fn stream_control(&mut self, store: &Store, frame: &Json) -> Result<Outcome> {
@@ -566,6 +513,9 @@ impl Applier {
         })
     }
 }
+
+#[path = "applier_coverage.rs"]
+mod coverage;
 
 fn parse_nonce(hex_nonce: &str) -> Option<[u8; 16]> {
     hex::decode(hex_nonce).ok()?.try_into().ok()

@@ -193,3 +193,80 @@ fn walk<'a>(
     }
     Ok(())
 }
+
+/// Request fields a relay honours. Anything else could widen the dataset past
+/// the admitted graphs or pin a read to relay-local transaction numbering.
+pub const RELAY_QUERY_FIELDS: &[&str] = &[
+    "query",
+    "graph",
+    "limit",
+    "verbose",
+    "row_labels",
+    "_sparql_protocol",
+];
+
+/// Verify a local query against an explicit replica slice before evaluation.
+///
+/// # Errors
+/// `InvalidValue` for a request field outside [`RELAY_QUERY_FIELDS`];
+/// `CannotVerify` for implicit or unbounded datasets and external providers.
+pub fn check_relay_scope(
+    store: &crate::Store,
+    input: &serde_json::Value,
+    graphs: &[String],
+) -> Result<()> {
+    let refused = || Error::CannotVerify("query requires the primary".into());
+    let fields = input.as_object().ok_or_else(refused)?;
+    if let Some(field) = fields
+        .keys()
+        .find(|k| !RELAY_QUERY_FIELDS.contains(&k.as_str()))
+    {
+        return Err(Error::InvalidValue(format!(
+            "relay does not accept request field '{field}'"
+        )));
+    }
+    if !store.attachments().is_empty() {
+        return Err(refused());
+    }
+    let admit = |iri: &str| {
+        if graphs.iter().any(|g| g == iri) && !store.is_dataset(iri)? {
+            Ok(())
+        } else {
+            Err(refused())
+        }
+    };
+    if let Some(graph) = input.get("graph") {
+        admit(graph.as_str().ok_or_else(refused)?)?;
+    }
+    let text = input["query"].as_str().ok_or_else(refused)?;
+    let parsed = crate::sparql_structure::parse_query(super::sparql_parser(), text)?
+        .map_err(|_| refused())?;
+    let dataset = match &parsed {
+        Query::Select { dataset, .. }
+        | Query::Ask { dataset, .. }
+        | Query::Construct { dataset, .. } => dataset.as_ref(),
+        Query::Describe { .. } => return Err(refused()),
+    };
+    if let Some(ds) = dataset {
+        for iri in ds.default.iter().chain(ds.named.iter().flatten()) {
+            admit(iri.as_str())?;
+        }
+    } else if input.get("graph").is_none() {
+        admit(crate::schema::ROOT_GRAPH_IRI)?;
+    }
+    walk(
+        &parsed,
+        |scope| match scope {
+            Scope::Graph(NamedNodePattern::NamedNode(iri)) => admit(iri.as_str()),
+            Scope::Graph(NamedNodePattern::Variable(_))
+                if dataset
+                    .and_then(|d| d.named.as_ref())
+                    .is_some_and(|v| !v.is_empty()) =>
+            {
+                Ok(())
+            }
+            _ => Err(refused()),
+        },
+        |_| Err(refused()),
+    )
+}

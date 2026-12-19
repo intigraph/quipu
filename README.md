@@ -37,7 +37,7 @@ The full case is in [Why Quipu](https://intigraph.github.io/quipu/why-quipu.html
 | **Reasoning** | An OWL layer and a rule engine that says when an answer is unknown instead of guessing. [The reasoner](https://intigraph.github.io/quipu/concepts/reasoning.html) |
 | **Search** | Keyword search with no model to download, semantic search once an embedding model is installed, and hybrid ranking over both. [Embeddings and search](https://intigraph.github.io/quipu/concepts/embeddings.html) |
 | **Verified sharing** | Export a signed share, verify it in quarantine, then promote what you admit. Conflicts come back as decisions, not silent merges. [Sharing and federation](https://intigraph.github.io/quipu/sharing/index.html) |
-| **A change stream** | Committed changes are published in order, so other tools react to the graph without polling. [Committed feed streams](https://intigraph.github.io/quipu/architecture/event-stream.html) |
+| **A change stream** | Committed changes are published in order, so other tools react to the graph without polling. A change subscriber can filter by graph, predicate, subject or one membership condition, and hears only the matching records. [Committed feed streams](https://intigraph.github.io/quipu/architecture/event-stream.html) |
 | **Files from the graph** | Render graph data into files such as agent instructions and configuration. [Render](https://intigraph.github.io/quipu/reference/render.html) |
 | **Runs where you are** | One store behind a CLI, an HTTP server with a graph explorer, an MCP server, a Rust library, a Python client and WebAssembly. It works offline. |
 
@@ -50,11 +50,10 @@ Month-level targets, in order. The stack-wide plan is the
 |---|---|
 | **Now** (December 2026) | **Faster reads:** the slow tail of board-shaped queries, anti-joins and aggregates under one second. |
 | | **A store per graph:** each named graph gets its own store file and writer, composed into one read view. [Design](docs/design/per-graph-writable-stores.md) |
-| | **Fluents:** frequently changing values kept as append-only observations with a derived current value, so they merge without conflict. [Contract](docs/design/fluents-v1-contract.md) |
+| | **Fluents:** frequently changing values kept as append-only observations with a derived current value, so they merge without conflict. The native writer, the `POST /fluent/observations` and `GET /fluent/current` routes and the `quipu fluent` CLI are in the source; valid-time reads, retention and activation are still open. [Contract](docs/design/fluents-v1-contract.md), [adapter](docs/design/fluent-transport.md) |
 | **Next** (January and February 2027) | **Read standby:** a follower of the change stream that takes reads if the primary stops. |
-| | **Subscription filters:** by class, predicate and subject, so a consumer hears only what it asked for. |
 | | **Local sync:** a scoped copy that stays fresh from the stream, works offline and reports how stale it is. [Design](docs/design/local-sync-mode.md) |
-| | **Search v2:** keyword and semantic ranking with a configurable balance. |
+| | **Search v2:** further keyword and semantic ranking work. The configurable balance already ships as an option; see [Before you start](#before-you-start). |
 | | **Pendants that write files:** a pendant, the cut of the graph handed to one job, declares the files an agent needs, and the client writes them with a receipt. |
 | **Later** (March to May 2027) | **Merge-back:** a signed changeset from a local copy, merged three-way, with a conflict returned as a decision for a person. |
 | | **A data map:** Quipu as the catalog of where data lives, with a read-only tool that joins those locations and keeps provenance. |
@@ -134,12 +133,14 @@ claude mcp add quipu -- quipu mcp --db /path/to/knowledge.db
 
 The MCP Registry identifier is `mcp-name: io.github.intigraph/quipu`.
 Other clients, HTTP MCP and credential configuration: [Agent Setup](https://intigraph.github.io/quipu/getting-started/agent-setup.html).
+For VS Code and GitHub Copilot agent mode, copy [`examples/vscode/mcp.json`](examples/vscode/mcp.json) to `.vscode/mcp.json` ([setup](https://intigraph.github.io/quipu/getting-started/agent-setup.html#vs-code-and-github-copilot)).
 Use [Tambo](https://github.com/intigraph/tambo) to configure and verify the tools together.
 
 ## Before you start
 
 - The CLI runs locally; `quipu-server` supplies the network API and explorer.
 - Fresh stores support keyword search without downloading a model. `quipu search "your terms"` uses keyword search until an embedding provider is configured; explicit `--mode semantic` still requires a model and vectors. Install the pinned default model with `quipu model install --db graph.db` in a full build. This also prepares up to 1,024 existing ROOT subjects in bounded batches; larger stores receive a resume cursor. Check readiness with `quipu doctor search --db graph.db`.
+- Hybrid ranking with a configurable keyword/semantic balance ships now. It needs the keyword index, an embedding provider and vectors (the model step above), and `search.hybrid` left on: `quipu search "backup failure" --mode hybrid --alpha 0.7 --fusion weighted --db graph.db`. `--alpha` (0–1, default 0.5) is the semantic share. `--fusion` is `rrf` (default) or `weighted`. Without `--mode`, `auto` picks hybrid only when a provider is loaded and the keyword index is complete.
 - [Configuration](https://intigraph.github.io/quipu/getting-started/configuration.html) covers storage and server settings.
 
 ## What's next

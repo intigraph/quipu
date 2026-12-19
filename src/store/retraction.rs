@@ -41,19 +41,36 @@ impl OrphanPolicy {
 pub struct IdentityOrphan {
     /// The entity term id.
     pub entity: i64,
+    /// The graph in which the entity would lose its identity.
+    pub graph: i64,
     /// The episode declared this entity's only `rdfs:label`.
     pub lost_label: bool,
     /// The episode declared this entity's only `rdf:type`.
     pub lost_type: bool,
 }
 
+/// One graph's share of an episode-scoped retraction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphRetraction {
+    /// The graph the retraction was written to (ROOT is `0`).
+    pub graph: i64,
+    /// That graph's retraction transaction.
+    pub tx_id: i64,
+    /// Facts closed in that graph.
+    pub retracted: usize,
+}
+
 /// Result of an episode-scoped retraction.
 #[derive(Debug, Clone)]
 pub struct RetractEpisodeOutcome {
-    /// The retraction transaction, or [`crate::episode::NOOP_TX`] for a no-op.
+    /// The last retraction transaction, or [`crate::episode::NOOP_TX`] for a
+    /// no-op. An episode that wrote into several graphs gets one transaction
+    /// per graph; see [`Self::graphs`].
     pub tx_id: i64,
-    /// Facts actually closed by this retraction.
+    /// Facts actually closed by this retraction, in graph order.
     pub retracted: Vec<Fact>,
+    /// Per graph, where each retraction was written. Empty for a no-op.
+    pub graphs: Vec<GraphRetraction>,
     /// Identity facts deliberately left active under `Preserve`.
     pub preserved_identity: Vec<Fact>,
     /// Entities whose identity was at risk.

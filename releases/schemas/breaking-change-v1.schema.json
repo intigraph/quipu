@@ -117,46 +117,68 @@
       "uniqueItems": true
     },
     "detection": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "operation",
-        "description",
-        "canonical_terms",
-        "legacy_terms"
-      ],
-      "properties": {
-        "operation": {
-          "const": "vocabulary-alias-identity/v1"
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "description",
+            "canonical_terms",
+            "legacy_terms"
+          ],
+          "properties": {
+            "operation": {
+              "const": "vocabulary-alias-identity/v1"
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "canonical_terms": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 4096
+              },
+              "minItems": 1,
+              "maxItems": 100,
+              "uniqueItems": true
+            },
+            "legacy_terms": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 4096
+              },
+              "minItems": 1,
+              "maxItems": 100,
+              "uniqueItems": true
+            }
+          }
         },
-        "description": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
-        },
-        "canonical_terms": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uri",
-            "maxLength": 4096
-          },
-          "minItems": 1,
-          "maxItems": 100,
-          "uniqueItems": true
-        },
-        "legacy_terms": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "format": "uri",
-            "maxLength": 4096
-          },
-          "minItems": 1,
-          "maxItems": 100,
-          "uniqueItems": true
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "description"
+          ],
+          "properties": {
+            "operation": {
+              "const": "replication-upgrade-order/v1"
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
         }
-      }
+      ]
     },
     "prerequisites": {
       "type": "array",
@@ -180,7 +202,10 @@
       ],
       "properties": {
         "operation": {
-          "const": "managed-reader-first-writer-upgrade/v1"
+          "enum": [
+            "managed-reader-first-writer-upgrade/v1",
+            "managed-source-first-relay-upgrade/v1"
+          ]
         },
         "steps": {
           "type": "array",

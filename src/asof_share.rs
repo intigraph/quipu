@@ -352,8 +352,9 @@ pub(crate) fn cut_with_control(
     let written = (|| {
         let mut file = std::io::BufWriter::new(std::fs::File::create(&spool)?);
         let quota = allowance;
-        // Spool parts and spilled digest runs both count against the quota,
-        // as they are written.
+        // Spool parts and spilled digest runs, the residual run a merge
+        // spills included, are all charged against the quota BEFORE they
+        // are written.
         let spooled = std::cell::Cell::new(0u64);
         let charge = |bytes: u64| -> std::result::Result<(), CutError> {
             spooled.set(spooled.get() + bytes);
@@ -523,7 +524,7 @@ pub(crate) fn cut_with_control(
                         .max_by_key(|(_, d, _)| d.pending())
                         .expect("at least one graph");
                     in_memory -= largest.pending();
-                    charge(largest.spill()?)?;
+                    largest.spill(charge)?;
                     // A spill sorts and writes at most one run while the snapshot
                     // is held; the ceilings are checked again after it.
                     check_ceilings(started, limits, wal.as_deref(), wal_start)?;
@@ -551,7 +552,7 @@ pub(crate) fn cut_with_control(
                 iri.clone(),
                 GraphCompleteness {
                     records,
-                    digest: format!("sha256:{}", digest.finish()?),
+                    digest: format!("sha256:{}", digest.finish(charge)?),
                     frozen: frozen
                         .iter()
                         .find(|(f, ..)| *f == iri)
@@ -642,3 +643,7 @@ use support::{
 #[cfg(test)]
 #[path = "asof_share/declarations_tests.rs"]
 mod declarations_tests;
+
+#[cfg(test)]
+#[path = "asof_share/spill_quota_tests.rs"]
+mod spill_quota_tests;

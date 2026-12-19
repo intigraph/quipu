@@ -338,9 +338,13 @@ invisible to label/type scans.
 | `actor` | No | Who is retracting |
 | `on_orphan` | No | `preserve` (default) \| `refuse` (reject if it would orphan identity) \| `allow` (retract everything). Alias: `orphan_policy` |
 
-Response: `tx_id`, `retracted`, `episode`, `statements`, plus identity accounting —
-`on_orphan`, `identity_preserved` (+`identity_preserved_statements`), and
-`identity_orphans` (+`identity_orphan_entities`).
+Each fact is retracted in the graph that owns it, ROOT or named, one
+transaction per graph, all-or-nothing. A refusal in any graph changes nothing.
+
+Response: `tx_id`, `retracted`, `episode`, `statements`, `graphs` (per owning
+graph: `graph`, `tx_id`, `retracted`), plus identity accounting — `on_orphan`,
+`identity_preserved` (+`identity_preserved_statements`), and `identity_orphans`
+(+`identity_orphan_entities`, each naming its `graph`).
 
 Retraction is a more sensitive write than assertion. The endpoint honours
 read-only mode and bearer auth today; when per-principal scopes (hq-azs) and
@@ -882,6 +886,24 @@ to list every query, its parameters, and their types.
 |-----------|----------|-------------|
 | `name` | No | Named query to run; omit (or `"list"`) to list the catalog |
 | `params` | No | Parameter map for the named query (names/types from the catalog) |
+| `graph` | No | Graph scope: a registered named graph IRI, a dataset name, or the ROOT IRI |
+
+**Graph scope.** With `graph` omitted, a stored query with a dataset answers
+from that dataset, and every other query answers from ROOT. A `graph` value
+replaces that default with the graph you name. A `graph` that is a dataset name
+answers from the dataset's members. A `graph` that is the ROOT IRI
+(`urn:quipu:graph:root`) answers from ROOT. A `FROM` clause in the query text
+still takes precedence. These requests are refused with an error, and no other
+scope is used in their place:
+
+- a `graph` value that is not a registered graph, a dataset or ROOT;
+- a `graph` value that is not a single IRI string;
+- the `graphs`, `fork` and `include_kinds` selectors, which `quipu_ask` does
+  not support.
+
+```json
+{ "name": "my_stored_query", "graph": "https://example.org/graph/project-b" }
+```
 
 **Catalog:**
 
@@ -907,7 +929,14 @@ groups, unrelated predicates with the same local name, and nodes without an
 episode remain outside a requested group scope.
 
 Parameters are validated and escaped by type before substitution, so values are
-safe against SPARQL injection. The response includes the resolved `sparql`, the
+safe against SPARQL injection. An `iri` parameter that a query uses as a whole
+IRI (`<{entity}>`) must be an **absolute** IRI with a scheme, such as
+`https://example.org/item-42` or `urn:example:item-42`. A bare value such as
+`item-42` is refused with a named error, rather than bound as a relative IRI
+that matches nothing. Prefixes are not expanded in parameter values. A value
+whose scheme is one of the query's own `PREFIX` names (`ex:item-42` when the
+query declares `PREFIX ex:`) is refused as a prefixed name: pass the full IRI.
+Any other `scheme:rest` value is used verbatim as an IRI. The response includes the resolved `sparql`, the
 result `columns`, and `rows`.
 
 **Example** — service dependencies of an entity:
@@ -1025,6 +1054,12 @@ migration leaves the proposal pending and nothing written. The blast-radius
 [plan](../concepts/schema-evolution.md#blast-radius-plan-and-risk-gate) is
 computed first and returned as `plan`; a `fail` or `undetermined` plan is
 refused unless `accept_risk` is `true` with a `risk_reason`.
+
+If another loaded shape set has byte-identical Turtle, acceptance and dry
+run return its name in `reused_set`. Acceptance records the name in the
+decision note and skips the shape load. Any migration still runs. If the
+target already holds different Turtle, reuse is refused and the proposal
+stays pending.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|

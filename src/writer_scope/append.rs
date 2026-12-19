@@ -66,6 +66,9 @@ fn admitted(store: &Store, scope: &AppendScope, datum: &Datum) -> Result<bool> {
 /// subject under the prefix; anything else refuses the whole write. Other
 /// graphs fall through to the ordinary capability check.
 pub(crate) fn check_append(store: &Store, graph: i64, datums: &[Datum]) -> Result<()> {
+    if super::cas::restricted() {
+        return super::cas::check_batch(store, graph, datums);
+    }
     if restricted(graph) {
         let scopes = CAPABILITY.with(|slot| {
             slot.borrow()

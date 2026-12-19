@@ -11,6 +11,9 @@ pub(super) const GRAPH: &str = "https://example.org/operational/github";
 const TS: &str = "2026-12-01T00:00:00Z";
 const SHAPES: &str = include_str!("github_shapes_test.ttl");
 
+#[path = "github_reader_profile_tests.rs"]
+mod reader_profile;
+
 thread_local! {
     static SQL: RefCell<Vec<(String, Duration)>> = const { RefCell::new(Vec::new()) };
 }

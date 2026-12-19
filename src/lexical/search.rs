@@ -338,7 +338,8 @@ impl Store {
         shared::counts::record(self.conn.path().unwrap_or_default(), split);
 
         while let Some(r) = rows.next()? {
-            let graph = if split { r.get(2)? } else { 0 };
+            let graph_id: i64 = r.get(2)?;
+            let graph = if split { graph_id } else { 0 };
             let out = buckets.entry(graph).or_default();
             let entity_id: i64 = r.get(0)?;
             let score: f64 = r.get(1)?;
@@ -359,7 +360,10 @@ impl Store {
                 continue;
             }
             let rowid: i64 = r.get(3)?;
-            if let Some(position) = out.iter().position(|hit| hit.entity_id == entity_id) {
+            if let Some(position) = out
+                .iter()
+                .position(|hit| hit.entity_id == entity_id && hit.graph_id == graph_id)
+            {
                 let previous = &out[position];
                 if score < previous.score || rowid.abs() >= previous.rowid.abs() {
                     continue;
@@ -368,12 +372,14 @@ impl Store {
             }
             if out.len() >= limit.max(1)
                 && score == out.last().unwrap().score
-                && entity_id > out.last().unwrap().entity_id
+                && (entity_id, graph_id)
+                    > (out.last().unwrap().entity_id, out.last().unwrap().graph_id)
             {
                 continue;
             }
             out.push(shared::Winner {
                 entity_id,
+                graph_id,
                 score,
                 rowid,
                 evidence: read(r)?,

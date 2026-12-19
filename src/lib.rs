@@ -4,6 +4,8 @@
 //! designed as a foundation for agent-enforced knowledge graphs.
 
 pub mod acquisition;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod agent_search_tests;
 pub mod align;
 pub mod applier;
 pub mod asof_rdf;
@@ -108,6 +110,7 @@ pub mod onnx_runtime;
 #[path = "asof_share/manifest.rs"]
 pub mod replica_manifest;
 pub mod replica_provider;
+mod replicate_shapes;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod replicate_source;
 pub mod replicate_wire;
@@ -177,6 +180,7 @@ pub mod graph_catalog;
 pub mod ha_read;
 /// Experimental pure ownership-handoff model; no Store or runtime integration.
 pub mod ownership_handoff_model;
+pub mod push_signing;
 mod rdf_graph_store;
 mod rdf_scope;
 pub mod read_authorization;

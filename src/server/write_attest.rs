@@ -5,8 +5,10 @@
 //! method, path, content type and body hash with a key registered once, out of
 //! band, through `quipu attest`. Nothing secret crosses the wire.
 //!
-//! Signed reads settle under the writer lock BEFORE handler dispatch, so only
-//! one concurrent copy can observe the read result. Signed writes have three
+//! Signed reads settle BEFORE handler dispatch, so only one concurrent copy can
+//! observe the read result. They spend into a ledger file of their own and
+//! re-read the binding on the verifier connection, so they never wait for the
+//! graph writer; without that file they settle under the writer lock. Signed writes have three
 //! stages, each for a reason stated where it happens:
 //! 1. HERE, before the handler: decode the envelope, hash the body, and run every
 //!    check except the nonce spend against a READ connection, plus a read of
@@ -56,6 +58,9 @@ pub(crate) async fn handle(
             return refuse(&refusal);
         }
     };
+    // Only reads have already committed their nonce in verify. Capture this
+    // before dispatch: a write may become Spent inside a rolled-back savepoint.
+    let settled_read = pending.state() == AttestState::Spent;
     let mut req = req;
     req.extensions_mut()
         .insert(quipu::http_auth::AuthenticatedPrincipal::attested(
@@ -83,7 +88,7 @@ pub(crate) async fn handle(
     // replayable against a later state, so answer INDETERMINATE (503) rather
     // than 2xx. That loses nothing and a client re-signs (malcolm, bys8d1).
     let was_unspent = pending.state() == AttestState::Unspent;
-    if let Err(e) = spend_durably(&store, &pending, observation).await {
+    if !settled_read && let Err(e) = spend_durably(&store, &pending, observation).await {
         eprintln!(
             "{} signed write: durable nonce spend failed for session {}: {e}",
             quipu::time::now_iso(),
@@ -174,7 +179,12 @@ async fn verify(
         let (method, path, content_type) = (method.clone(), path.clone(), content_type.clone());
         let bytes = bytes.clone();
         crate::base::spawn_tracked(move || {
-            let reader = store.read();
+            // Only local binding, audience and nonce tables are consulted.
+            // A graph query can hold an ordinary reader for its entire scan.
+            let reader = match &store.verifier {
+                Some(verifier) => verifier.lock(),
+                None => store.read(),
+            };
             let request = SignedRequest {
                 method: &method,
                 path: &path,
@@ -232,13 +242,24 @@ async fn verify(
             if let Some(trace) = &observation {
                 trace.transition(Phase::PreDispatch, Phase::PreWait);
             }
-            let guard = store.lock_observed(|| {
+            let held = || {
                 if let Some(trace) = &observation {
                     trace.transition(Phase::PreWait, Phase::PreHeld);
                 }
-            });
-            let result = guard.settle_attestation(&pending);
-            drop(guard);
+            };
+            // With its own ledger a read never queues behind a graph write
+            // transaction; the verifier re-reads the binding in autocommit.
+            let result = match (&store.verifier, &store.read_nonces) {
+                (Some(verifier), Some(ledger)) => {
+                    let reader = verifier.lock();
+                    held();
+                    let checked = reader.recheck_read_binding(&pending);
+                    // Release the shared verifier before the ledger's commit sync.
+                    drop(reader);
+                    checked.and_then(|()| ledger.settle(&pending))
+                }
+                _ => store.lock_observed(held).settle_read_attestation(&pending),
+            };
             if let Some(trace) = &observation {
                 trace.finish(Phase::PreHeld);
             }

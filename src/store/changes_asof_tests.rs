@@ -1354,3 +1354,66 @@ fn a_frozen_scan_never_reuses_main_metadata_for_its_own_tx_numbers() {
         assert_eq!(timestamp, want[&fact].1, "{fact} timestamp");
     }
 }
+
+/// The cut's allowance covers every byte it writes: the spool's parts and
+/// every sorted digest run, the residual run spilled at the merge included.
+/// The smallest quota a cut succeeds under is exactly that sum. One byte less
+/// is refused as `spool_quota` with nothing left behind; at it the cut is the
+/// unbounded one.
+#[test]
+fn the_smallest_sufficient_quota_is_every_byte_the_cut_writes() {
+    let mut source = Store::open_in_memory().unwrap();
+    fixture(&mut source);
+    for run_bytes in [64, 700] {
+        let limits = |quota| Limits {
+            digest_run_bytes: run_bytes,
+            spool_quota_bytes: quota,
+            ..Limits::default()
+        };
+        let try_cut = |quota| {
+            let spool = tempfile::tempdir().unwrap();
+            let result = cut(
+                &source,
+                &request(&source, None),
+                spool.path(),
+                &limits(quota),
+            );
+            (spool, result)
+        };
+        let (_keep, unbounded) = try_cut(u64::MAX);
+        let unbounded = unbounded.unwrap();
+        let records = spooled_records(&unbounded);
+        let parts = std::fs::metadata(&unbounded.spool).unwrap().len();
+        // Every record line reaches a run once a graph has spilled, and each
+        // is written with its newline.
+        let runs: u64 = records
+            .iter()
+            .map(|r| serde_json::to_string(r).unwrap().len() as u64 + 1)
+            .sum();
+        let need = parts + runs;
+        let (mut low, mut high) = (1, need * 2);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if try_cut(mid).1.is_ok() {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+        assert_eq!(low, need, "run_bytes {run_bytes}: the smallest quota");
+
+        let (spool, short) = try_cut(need - 1);
+        assert_eq!(aborted(short), AbortReason::SpoolQuota);
+        assert!(spool_is_empty(spool.path()), "run_bytes {run_bytes}");
+
+        let (spool, exact) = try_cut(need);
+        let exact = exact.unwrap();
+        assert_eq!(
+            exact.manifest.completeness.graphs[G].digest,
+            unbounded.manifest.completeness.graphs[G].digest
+        );
+        assert_eq!(spooled_records(&exact), records);
+        let left: Vec<_> = std::fs::read_dir(spool.path()).unwrap().collect();
+        assert_eq!(left.len(), 1, "only the spool remains: {left:?}");
+    }
+}

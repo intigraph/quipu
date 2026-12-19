@@ -8,6 +8,25 @@ use crate::{Error, Result, Store};
 
 const MAX_SCOPED_ROWS: usize = 1000;
 
+// Without statistics SQLite can walk every current embedding per IN-list
+// through idx_vectors_valid. Legacy stores have only the composite primary
+// key for entity probes, so disqualify the validity index there.
+fn candidate_sql(placeholders: &str, historical: bool, indexed: bool) -> String {
+    let (source, validity) = if historical {
+        (
+            "vectors",
+            "valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)",
+        )
+    } else if indexed {
+        ("vectors INDEXED BY idx_vectors_current", "valid_to IS NULL")
+    } else {
+        ("vectors", "+valid_to IS NULL")
+    };
+    format!(
+        "SELECT entity_id, embedding, valid_from FROM {source} WHERE entity_id IN ({placeholders}) AND {validity} LIMIT 1001"
+    )
+}
+
 impl Store {
     pub(crate) fn vector_search_scoped_sqlite(
         &self,
@@ -53,18 +72,11 @@ impl Store {
         let mut scored = Vec::new();
         // The primary key starts with entity_id; no global vector scan or pool
         // widening. Keep each chunk below SQLite's conservative bind limit.
+        let indexed = valid_at.is_none() && self.has_current_vector_index()?;
         for chunk in entities.chunks(100) {
             check()?;
             let placeholders = vec!["?"; chunk.len()].join(",");
-            let validity = if valid_at.is_some() {
-                "valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)"
-            } else {
-                "valid_to IS NULL"
-            };
-            let sql = format!(
-                "SELECT entity_id, embedding, valid_from FROM vectors \
-                               WHERE entity_id IN ({placeholders}) AND {validity} LIMIT 1001"
-            );
+            let sql = candidate_sql(&placeholders, valid_at.is_some(), indexed);
             let mut values: Vec<Value> = chunk.iter().copied().map(Value::Integer).collect();
             if let Some(at) = valid_at {
                 values.extend([Value::Text(at.into()), Value::Text(at.into())]);
@@ -149,6 +161,37 @@ impl Store {
 mod tests {
     use super::*;
     use crate::vector::KnowledgeVectorStore;
+
+    #[test]
+    fn scoped_current_batches_seek_entities_even_without_statistics() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .embed_entity(7, "seven", &[1.0], "2026-01-01")
+            .unwrap();
+        for indexed in [true, false] {
+            if !indexed {
+                store
+                    .conn
+                    .execute_batch("DROP INDEX idx_vectors_current")
+                    .unwrap();
+            }
+            assert_eq!(store.has_current_vector_index().unwrap(), indexed);
+            let ids = (1..=100)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let sql = candidate_sql(&ids, false, indexed);
+            let plan: String = store
+                .conn
+                .query_row(&format!("EXPLAIN QUERY PLAN {sql}"), [], |row| row.get(3))
+                .unwrap();
+            assert!(plan.contains("entity_id=?"), "{plan}");
+            let hits = store
+                .vector_search_scoped_sqlite(&[1.0], &[7], 1, None)
+                .unwrap();
+            assert_eq!(hits[0].text, "seven");
+        }
+    }
 
     #[test]
     fn scoped_search_preserves_exact_temporal_text() {

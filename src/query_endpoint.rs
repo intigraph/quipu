@@ -40,7 +40,7 @@ pub(crate) async fn query_get(
     if uri.to_string().len() > MAX_QUERY_URI_BYTES {
         return Ok((StatusCode::URI_TOO_LONG, "query URI exceeds 8192 bytes").into_response());
     }
-    let query = protocol_dataset_query(&params.query, &uri)?;
+    let query = routes::protocol_dataset_query(&params.query, &uri)?;
     query_core(
         store,
         headers,
@@ -135,53 +135,9 @@ async fn query_post_at(
         .unwrap_or(false)
     {
         let query = input.get("query").and_then(JsonValue::as_str).unwrap_or("");
-        input["query"] = json!(protocol_dataset_query(query, &uri)?);
+        input["query"] = json!(routes::protocol_dataset_query(query, &uri)?);
     }
     query_core(store, headers, input, true).await
-}
-
-fn protocol_dataset_query(query: &str, uri: &axum::http::Uri) -> Result<String, AppError> {
-    let pairs = uri
-        .query()
-        .map(|query| url::form_urlencoded::parse(query.as_bytes()))
-        .into_iter()
-        .flatten();
-    let mut clauses = String::new();
-    for (name, value) in pairs {
-        match name.as_ref() {
-            "default-graph-uri" => clauses.push_str(&format!(" FROM <{value}>")),
-            "named-graph-uri" => clauses.push_str(&format!(" FROM NAMED <{value}>")),
-            _ => {}
-        }
-    }
-    if clauses.is_empty() {
-        return Ok(query.to_string());
-    }
-    let upper = query.to_ascii_uppercase();
-    let position = if upper.trim_start().starts_with("CONSTRUCT") {
-        upper.find("WHERE").ok_or_else(|| {
-            AppError::from(quipu::Error::InvalidValue(
-                "SPARQL CONSTRUCT dataset requires WHERE".into(),
-            ))
-        })?
-    } else if upper.trim_start().starts_with("DESCRIBE") {
-        upper.find("WHERE").unwrap_or(query.len())
-    } else {
-        upper
-            .find("WHERE")
-            .or_else(|| query.find('{'))
-            .ok_or_else(|| {
-                AppError::from(quipu::Error::InvalidValue(
-                    "SPARQL protocol dataset requires a query graph pattern".into(),
-                ))
-            })?
-    };
-    Ok(format!(
-        "{}{} {}",
-        &query[..position],
-        clauses,
-        &query[position..]
-    ))
 }
 
 /// Direct legacy JSON entry point retained for unit callers.
@@ -205,6 +161,9 @@ async fn query_core(
     // Every failure, a deadline 408 included, still names its shape in the
     // request log (aegis-raq1ok.1). It returned no result: its size is
     // unknown, which is not an empty result.
+    if store.relay.is_some() {
+        return answer_query(store, headers, input, is_post, query_shape, None).await;
+    }
     singleflight::answer(store, headers, input, is_post, query_shape)
         .await
         .map_err(|error| {
@@ -224,6 +183,10 @@ async fn answer_query(
     proof: Option<std::sync::Arc<singleflight::Proof>>,
 ) -> Result<axum::response::Response, AppError> {
     terms_v2::validate_request(&headers, &input)?;
+    #[cfg(unix)]
+    if store.relay.is_some() && store.central_reads.get().is_some() {
+        return Ok(crate::relay::outside());
+    }
     #[cfg(unix)]
     if let Some(serving) = store.central_reads.get()
         && let Some(graphs) = composed::plan(serving, &input)?
@@ -263,10 +226,7 @@ async fn answer_query(
     // passed through two layers.
     let client = super::query_usage::client(&headers);
     // Carry the same declared attribution into uncancellable worker accounting.
-    let declared_agent = headers
-        .get("x-quipu-agent")
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
+    let agent_bucket = quipu::metrics::agents::metrics_agent_for(&headers);
     let require_substring = match headers.get("x-quipu-require-substring") {
         None => false,
         Some(value) if value.as_bytes() == b"v6" => true,
@@ -326,6 +286,7 @@ async fn answer_query(
         // read-only connection instead of the writer's mutex. `wait_secs` keeps
         // meaning the same thing — time spent acquiring — which is what makes
         // the before/after curve comparable rather than merely different.
+        let relay = store.relay.clone();
         let store = if point {
             store.point_read()
         } else {
@@ -525,6 +486,9 @@ async fn answer_query(
         // Pin readiness and evaluation to the same schema/fact snapshot: a
         // concurrent explicit index drop cannot turn this into a scan fallback.
         let evaluate = || {
+            if let Some(relay) = relay {
+                return relay.query(&store, &input, &headers, run);
+            }
             if let Some(proof) = &proof {
                 // Pin the actual evaluation snapshot and validate admission's
                 // generation before sharing. A later commit does not invalidate
@@ -579,7 +543,7 @@ async fn answer_query(
         {
             quipu::metrics::metrics().observe_deadline_interrupt(&client);
             quipu::metrics::metrics()
-                .observe_agent_deadline_interrupt(&client, declared_agent.as_deref());
+                .observe_agent_deadline_interrupt(&client, agent_bucket.as_deref());
         }
         // The request line above has method+status+duration; only a slow or
         // failed query earns its TEXT in the log — that is the one thing the

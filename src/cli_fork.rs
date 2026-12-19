@@ -200,7 +200,17 @@ fn cmd_promote_decisions(args: &[String], db_path: &str, name: &str) -> bool {
     false
 }
 
+/// Flags of `quipu fork promote` that only mean something beside another
+/// flag, each paired with the flag it requires.
+const PROMOTE_PAIRED_FLAGS: &[(&str, &str)] = &[
+    ("--propose", "--emit-decisions"),
+    ("--dry-run", "--decisions"),
+    ("--reviewer", "--decisions"),
+    ("--actor", "--decisions"),
+];
+
 fn cmd_promote(args: &[String], db_path: &str, name: &str) {
+    crate::cli_merge::refuse_unpaired(args, PROMOTE_PAIRED_FLAGS, "fork promote", USAGE);
     if cmd_promote_decisions(args, db_path, name) {
         return;
     }

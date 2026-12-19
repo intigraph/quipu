@@ -13,6 +13,9 @@ use std::sync::Arc;
 mod admission;
 #[path = "server/align.rs"]
 mod align;
+#[cfg(test)]
+#[path = "server/ask_scope_tests.rs"]
+mod ask_scope_tests;
 #[path = "server/assets.rs"]
 mod assets;
 #[path = "server/attest.rs"]
@@ -85,6 +88,8 @@ mod point_reads;
 mod process_pool;
 #[path = "server/projections.rs"]
 mod projections;
+#[path = "server/protection.rs"]
+mod protection;
 #[path = "server/publication.rs"]
 mod publication;
 #[path = "server/query_capture.rs"]
@@ -103,6 +108,8 @@ mod relay;
 mod replica;
 #[path = "server/request_middleware.rs"]
 mod request_middleware;
+#[path = "server/resolve_profile.rs"]
+mod resolve_profile;
 #[path = "server/scoped_reads.rs"]
 mod scoped_reads;
 #[path = "server/search_observation.rs"]
@@ -119,6 +126,9 @@ mod stats_tests;
 mod tests;
 #[path = "server/tools.rs"]
 mod tools;
+#[cfg(test)]
+#[path = "server/ui_example_tests.rs"]
+mod ui_example_tests;
 #[path = "server/update.rs"]
 mod update;
 #[path = "server/update_eval.rs"]
@@ -142,6 +152,7 @@ mod event_cursor;
 mod feed_stream;
 pub(crate) use handle::{ReadPool, SharedStore, StoreHandle};
 use namespaces::namespaces_get;
+use protection::protected_app;
 #[cfg(test)]
 use query_endpoint::query;
 use reason::{explain, reason, shapes};
@@ -212,6 +223,10 @@ async fn main() {
         });
     } else {
         base::apply_search(&mut store, &config.search);
+        if config.server.relay.is_some() {
+            // Shard readers cannot share the snapshot proving relay coverage.
+            store.search_config_mut().parallel = false;
+        }
     }
     // quipu #68: the floors and their consumer land together — a settable knob
     // that nothing reads is the bug config.rs guards against.
@@ -440,7 +455,8 @@ async fn main() {
 
     let attest_store = state.clone();
     let graph_set_reads = graph_sets_startup::start(&config, &state, set_catalog);
-    let app = knot_durable::mount_pilot(api_routes(), &config, &state);
+    let routes = update::cas::configure(api_routes(), &config.server);
+    let app = knot_durable::mount_pilot(routes, &config, &state);
     let app = graph_sets_startup::mount_reads(app, graph_set_reads);
     let app = protected_app(
         app,
@@ -543,7 +559,7 @@ fn api_routes() -> Router<SharedStore> {
         .route("/unravel", post(unravel))
         .route("/validate", post(validate))
         .route("/episode", post(episode))
-        .route("/search", post(search))
+        .route("/search", post(relay::search))
         // Read-only resolution dry-run: "what would resolution
         // say about this name?" WITHOUT writing. Before this route, the answer
         // was observable only as a side effect of POST /episode — consumers
@@ -627,25 +643,4 @@ fn api_routes() -> Router<SharedStore> {
         .route("/fragments", get(fragments_handler))
         .route("/reconcile", post(reconcile_handler))
         .route("/preview/{iri}", get(preview_handler))
-}
-
-/// The protection stack around [`api_routes`], innermost first: worker-pool
-/// proxying, then the scoped-read guard, then authentication. A proxied worker
-/// request therefore cannot bypass the scoped guard, and the guard only ever
-/// sees authenticated identity evidence.
-fn protected_app(
-    routes: Router<SharedStore>,
-    workers: &process_pool::ProcessPool,
-    scoped_profile: Option<(quipu::read_authorization::profile::ScopedReadConfig, String)>,
-    scoped_source: SharedStore,
-    auth: auth_guard::Config,
-) -> Router<SharedStore> {
-    auth_guard::layer(
-        scoped_reads::guard(
-            process_pool::route(routes, workers),
-            scoped_profile,
-            scoped_source,
-        ),
-        auth,
-    )
 }

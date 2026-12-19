@@ -22,7 +22,7 @@ mod testutil;
 
 pub use backtest::{BacktestReport, BacktestRow, RowResult, backtest};
 pub use cone::{ConeOptions, ConeReport, ConeStep, ConeVerdict, cone};
-pub use draft::{DraftOptions, draft};
+pub use draft::{DraftOmission, DraftOptions, draft, omissions as draft_omissions};
 pub use grammar::{GRAMMAR_VERSION, MatchOutcome, StepSig, match_pattern};
 
 /// The golden-path vocabulary, resolved against a base namespace.

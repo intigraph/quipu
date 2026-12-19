@@ -50,6 +50,11 @@ attest_gateway_max_lifetime_secs = 900
 # genesis. Event ages compare as instants, and an event whose timestamp
 # cannot be parsed is kept.
 # retention_days = 30
+# Sign push webhook deliveries (HMAC-SHA256 over delivery id, timestamp
+# and body). Unset sends them unsigned.
+# push_signing_key_file = "/etc/quipu/push-signing.key"
+# push_max_attempts = 8
+# push_timeout_s = 10
 
 # Read-only databases mounted alongside the store. Each block is one layer:
 # a knowledge pack, a shared reference database, a frozen archive someone
@@ -77,6 +82,8 @@ stops being read.
 | `server.auth_token` | unset | Bearer token required on write endpoints when set |
 | `server.previous_auth_token` | unset | Previous write bearer accepted temporarily during rotation; requires `server.auth_token` and a positive grace duration |
 | `server.previous_auth_token_expires_at_epoch_secs` | unset | Absolute UTC Unix epoch expiry for the previous bearer; at most 24 hours away when starting; expired previous bearers are ignored |
+| `server.replication_credentials_file` | unset | Version-1 verifier registry for full-store (unscoped) replication identities; see [Replication-only identities](../reference/rest-api.md#replication-only-identities) |
+| `server.scoped_replication` | unset | `[quipu.server.scoped_replication]`: a separate verifier registry (`credentials_file`) and owner read policy (`policy.policy_path`, `policy.owner`) for graph-scoped replication. May be set beside `server.replication_credentials_file` only when the two registries share no principal, credential id or verifier; see [Graph-scoped replication](../reference/rest-api.md#graph-scoped-replication) |
 | `server.read_only` | `false` | Refuse all write endpoints and suppress event and superseded-vector retention workers. Writable servers retain their configured policy; zero retention disables the corresponding worker |
 | `server.cors_allowed_origins` | `[]` | CORS allowlist for the UI/API |
 | `server.read_pool_size` | `4` | Read-only connection pool size (0 = all reads take the writer lock) |
@@ -91,6 +98,9 @@ stops being read.
 | `server.inflight_snapshot_rss_bytes` | `6442450944` (6 GiB) | Resident-memory threshold for in-flight request snapshots. At or over it, the server logs one `request_inflight_snapshot` record per in-flight request (request id, client, task, endpoint, elapsed time, allocation so far), at most once every 10 s. `0` disables the watcher. See [Request memory attribution](../reference/rest-api.md#request-memory-attribution). |
 | `server.update_full_copy_max_facts` | `250000` | Facts an unsliceable `/update` (open subject AND open predicate) may copy before it is refused with advice; 0 = unbounded |
 | `events.retention_days` | `30` | Prune events older than N days, never past any registered consumer's committed offset; `0` keeps every event |
+| `events.push_signing_key_file` | unset | File holding the HMAC-SHA256 key (at least 32 bytes; a trailing newline is ignored) that signs push webhook deliveries. Unset sends unsigned requests. Set but unreadable or too short, the push worker does not start. The key is never logged. See [`POST /subscriptions`](../reference/rest-api.md#post-subscriptions). |
+| `events.push_max_attempts` | `8` | Attempts per push batch before it is recorded `undelivered` and the subscription moves past it |
+| `events.push_timeout_s` | `10` | Per-attempt timeout for one push POST, in seconds |
 | `labels.min_freshness` | unset | Graph-label floor: refuse results staler than this |
 | `labels.min_trust_rank` / `labels.min_trust_chain` | unset | Trust floors on the query path |
 | `labels.deny_policy_tokens` | `[]` | Policy-class tokens that exclude a graph from results |
@@ -140,6 +150,26 @@ stops being read.
 | `graph_stores` | `[]` | Separate named-graph owners mounted read-only; each requires `graph`, `alias`, and `path`; see [Per-graph stores](../recipes/per-graph-stores.md) |
 | `ingest_pilot` | unset | One enrolled per-graph owner served at `/owner/knot` (`[quipu.ingest_pilot]`); unset is ordinary startup. Requires an `ownership-witness-s3` build; see below |
 | `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup currently validates and then refuses; see below |
+
+## HTTP request metrics
+
+Reserve client labels in the server configuration before startup.
+
+```toml
+[quipu.metrics]
+declared_clients = ["example-worker", "example-reader"]
+```
+
+Use unique, normalized client labels (1–32 lowercase ASCII letters, digits,
+dots, underscores or hyphens). The server rejects invalid labels, duplicates,
+`other` and lists longer than 31. The 32-label limit includes `other`.
+
+Each declared client reserves a slot for HTTP request counts, elapsed seconds
+and duration histograms, even before its first request. Its slot never expires.
+Undeclared callers share the remaining slots. When full, the server reclaims
+the least recently used undeclared slot idle for at least 30 minutes or counts
+the new caller under `other`. Omitting the key or setting `[]` leaves all 31
+named slots available to undeclared callers.
 
 ## Zero-downtime bearer rotation
 
@@ -848,6 +878,18 @@ context_graphs = []
 - It accepts writes only from its upstream stream. Every write endpoint except
   `/replicate/*` answers 503 with `reason: relay`. Like a replica, it runs no
   writer jobs, reasoner, OWL materialization or projection installs.
+- For local FTS5 search, send `POST /search` with an explicit dataset, for
+  example `{"mode":"keyword","query":"clockwork","graph":"urn:graph:board"}`.
+  Use `graphs` for a nonempty list. Every graph must belong to the relay's
+  data subscription. Select subscribed `ROOT` as `urn:quipu:graph:root`.
+  Omitted, unrestricted and outside scopes are refused. The relay checks
+  `X-Quipu-Min-Source-Tx` and returns the same evidence headers as `/query`.
+  A missing bootstrap or disabled, absent or incomplete index returns HTTP
+  503 with `reason` set to `index_unknown`. For semantic, hybrid or automatic
+  mode, HTTP 503 with `fallback` set to `main` tells the client to retry on
+  the primary. The relay never forwards the request or computes embeddings.
+  The full request contract is in
+  [Scoped keyword search on a relay](../reference/rest-api.md#scoped-keyword-search-on-a-relay).
 - A child may ask only for graphs inside `graphs` and `context_graphs`.
 - A child's freshness challenge is answered only from an upstream proof the
   relay requests after the challenge arrives. With the upstream unreachable,
@@ -919,7 +961,9 @@ signer, enable the store's attested-write switch, or authorize a deployment.
 Writable primary servers prune spent attestation nonces once per minute,
 starting immediately. Set `[quipu.server] attestation_nonce_prune_batch_size`
 to control the rows deleted per pass (default `2000`, hard cap `2000`); `0`
-disables the worker. Read-only primaries, replicas and relays do not run it.
+disables the worker. Each pass uses one cutoff and releases the writer after
+at most 32 deletions per transaction so waiting requests can proceed between
+transactions. Read-only primaries, replicas and relays do not run it.
 Only rows strictly older than the verifier's nonce horizon are eligible:
 twice the 300-second attestation clock-skew window, including its safety
 margin. Recent spent nonces remain recorded, so pruning preserves replay

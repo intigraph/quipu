@@ -9,7 +9,7 @@
 //! - **Snapshot.** Each poll reads its page and the head in ONE read
 //!   transaction. Coverage `W` is that head when the page held every
 //!   transaction after the cursor, and the page's last transaction when it was
-//!   cut short: every in-scope transaction up to `W` is then in this session.
+//!   cut short. Sessions carrying shapes defer coverage until the full page.
 //! - **Challenge.** A nonce is answered only by a poll that read after the
 //!   challenge arrived and reached the head, so its `W` was observed after
 //!   receipt. A short page leaves the nonce for the next poll.
@@ -30,6 +30,10 @@ use crate::replicate_wire::{Signed, event, message};
 use crate::signing::SigningIdentity;
 use crate::store::Store;
 use crate::store::changes::Capture;
+
+#[path = "replicate_heartbeat.rs"]
+mod heartbeat;
+use crate::replicate_shapes as shapes;
 
 /// What a follower asks the stream for.
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -98,6 +102,8 @@ pub struct Session {
     since: i64,
     cursor: i64,
     coverage: Option<i64>,
+    shapes: bool,
+    shapes_revision: Option<String>,
     seq: u64,
     ended: bool,
     part_max_len: Option<usize>,
@@ -172,6 +178,8 @@ impl Session {
             since: request.since,
             cursor: request.since,
             coverage: None,
+            shapes: false,
+            shapes_revision: None,
             seq: 0,
             ended: false,
             part_max_len: None,
@@ -232,6 +240,11 @@ impl Session {
         self
     }
 
+    /// Enable store-wide shape history for an authorized relay before polling.
+    pub fn include_shapes(&mut self) {
+        self.shapes = true;
+    }
+
     /// Read at most `max_txs` new transactions and the coverage they reach.
     /// `nonce` is an unanswered challenge: it is answered if this poll reaches
     /// the head, and returned unanswered (`false`) otherwise. On a relay it is
@@ -263,7 +276,6 @@ impl Session {
         } else {
             self.source_page(store, max_txs.max(1))?
         };
-        drop(read);
         let mut frames = Vec::new();
         let Page { by_tx, full, head } = match outcome {
             Outcome::Page(page) => page,
@@ -299,9 +311,33 @@ impl Session {
         if answer.is_some() && self.relay {
             self.upstream_proof = None;
         }
-        if answer.is_some() || self.coverage.is_none_or(|c| watermark > c) {
-            frames.push(self.coverage_frame(watermark, answer));
+        // A partial fact page cannot attest to the current shape table.
+        if self.shapes && !full {
+            return Ok((frames, false));
         }
+        let held = self.shapes_revision.as_deref();
+        let changed = match self
+            .shapes
+            .then(|| shapes::changed(store, held))
+            .transpose()?
+        {
+            Some(shapes::Change::Oversized) => {
+                self.ended = true;
+                frames.push(self.control("tx_too_large", "shape history exceeds one frame"));
+                return Ok((frames, false));
+            }
+            Some(shapes::Change::New(snapshot)) => Some(snapshot),
+            Some(shapes::Change::Same) | None => None,
+        };
+        if changed.is_some() || answer.is_some() || self.coverage.is_none_or(|c| watermark > c) {
+            let time = crate::applier::map::coverage_time(store, watermark, self.relay)?;
+            let frame = self.coverage_frame(watermark, answer, time.as_deref(), changed);
+            frames.push(frame);
+            if self.ended {
+                return Ok((frames, false));
+            }
+        }
+        drop(read);
         Ok((frames, answer.is_some()))
     }
 
@@ -382,14 +418,6 @@ impl Session {
             full,
             head: page.watermark_tx,
         }))
-    }
-
-    /// A signed heartbeat: the last coverage again, so an idle follower keeps
-    /// proving completeness. Never a freshness proof.
-    #[must_use]
-    pub fn heartbeat(&mut self) -> Frame {
-        let watermark = self.coverage.unwrap_or(self.cursor);
-        self.coverage_frame(watermark, None)
     }
 
     fn next_seq(&mut self) -> u64 {
@@ -494,8 +522,14 @@ impl Session {
         }))
     }
 
-    fn coverage_frame(&mut self, watermark: i64, nonce: Option<[u8; 16]>) -> Frame {
-        let seq = self.next_seq();
+    fn coverage_frame(
+        &mut self,
+        watermark: i64,
+        nonce: Option<[u8; 16]>,
+        time: Option<&str>,
+        changed: Option<shapes::Snapshot>,
+    ) -> Frame {
+        let seq = self.seq + 1;
         let nonce_hex = nonce.map_or_else(Default::default, hex::encode);
         let signature = self.identity.sign(&message(&Signed::Coverage {
             session: &self.id,
@@ -506,17 +540,36 @@ impl Session {
             watermark,
             nonce: &nonce_hex,
         }));
-        self.coverage = Some(watermark);
+        let time_signature = time.map(|t| {
+            self.identity
+                .sign(&crate::replicate_wire::time_message(&signature, t))
+        });
         let nonce = if nonce_hex.is_empty() {
             Json::Null
         } else {
             json!(nonce_hex)
         };
+        let mut data = json!({"session": self.id, "frame_seq": seq, "source": self.source(),
+                         "watermark": watermark, "nonce": nonce, "signature": signature,
+                         "source_time": time, "time_signature": time_signature});
+        if let Some(snapshot) = &changed {
+            self.shapes_revision = Some(snapshot.revision.clone());
+        }
+        if let Some(revision) = &self.shapes_revision {
+            shapes::attach(&mut data, &self.identity, revision, changed);
+        }
+        let data = data.to_string();
+        // Escaping and the signed envelope can still exceed the raw budget.
+        // A refusal takes the same sequence slot as the unsent coverage.
+        if !fits_frame_len(data.len()) {
+            self.ended = true;
+            return self.control("tx_too_large", "shape history exceeds one frame");
+        }
+        self.seq = seq;
+        self.coverage = Some(watermark);
         Frame {
             event: event::COVERAGE,
-            data: json!({"session": self.id, "frame_seq": seq, "source": self.source(),
-                         "watermark": watermark, "nonce": nonce, "signature": signature})
-            .to_string(),
+            data,
         }
     }
 

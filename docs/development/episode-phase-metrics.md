@@ -588,3 +588,52 @@ This fixture does not reproduce the deployed magnitude: production measured
 give single-digit milliseconds. Per-segment merge cost grows with the size of
 the FTS indexes. The deployed index configuration and size were not available
 to this probe. Confirm the effect with the deployed phase histogram.
+
+## Reused subjects skip entity resolution
+
+Every GitHub delivery carries one new activity and the subject the event is
+about: a pull request, issue or run that an earlier delivery already wrote.
+Resolution searched that subject like a new node. It embedded the subject,
+ranked it against every stored vector, scored its name against every label
+and read its `distinctFrom` records. None of that can change the answer for a
+node whose IRI already holds current facts in ROOT or in the delivery's
+destination graph. Facts in another named graph or an attached layer do not
+count, because the `exact_iri` hint would disclose them. Such a node now skips the search
+and carries one `exact_iri` hint naming itself. If every node is reused, the
+label index is not built at all. A new node is resolved exactly as before.
+The in-writer revalidation keeps the exact hint, or resolves in full if the
+subject was retracted between the two phases.
+
+`github_batch_reader_profile` in `src/episode/github_reader_profile_tests.rs`
+profiles a delivery batch the way `/episode` runs it. Reader preparation runs
+under the request clock, so the `reader_*` sub-phases are charged, and the
+commit runs under a writer window. A deterministic 384-dimension embedder
+stands in for the model, so the vector half runs:
+
+```bash
+EPISODE_SCALE_SIZE=300000 EPISODE_SCALE_VECTORS=100000 EPISODE_SCALE_SAMPLES=50 \
+  cargo test --release --lib github_batch_reader_profile -- --ignored --nocapture
+```
+
+Same fixture and same 50 deliveries. The reused-subject case is one new
+activity and one existing run. Release build, before and after on one host:
+
+| Phase | Before (s) | After (s) |
+| --- | --- | --- |
+| `reader_matching` | 3.87 | 2.49 |
+| `reader_vector_match` | 2.24 | 1.44 |
+| `commit` | 0.71 | 0.44 |
+| `provenance_and_graph` | 0.69 | 0.33 |
+| `embedding_apply` | 1.79 | 1.40 |
+| `shacl_validation` | 0.14 | 0.10 |
+| Batch total | 9.75 | 6.43 |
+
+Only the reader phases do less work. The writer phases moved between two
+single runs on a shared host, so treat their change as noise until it is
+repeated.
+
+The new activity node still pays for most of `reader_matching`. Its name
+`github.activity.<key>` shares a long prefix with every earlier activity, so
+Jaro-Winkler scores about 0.91 against them, and each delivery gets hints
+naming unrelated activities. Changing that changes what a new node reports,
+which this change does not do.

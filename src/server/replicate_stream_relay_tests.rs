@@ -37,7 +37,8 @@ impl Upstream for InProcess {
         let master = self.master.clone();
         self.opens.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
-            let response = stream(State(master), axum::Json(request)).await;
+            let response =
+                super::super::open_stream(State(master), axum::Json(request), true).await;
             if response.status() != StatusCode::OK {
                 return None;
             }
@@ -90,7 +91,10 @@ impl Tree {
     async fn over_http_authenticated(file: Option<std::path::PathBuf>) -> Self {
         let (master, master_key) = source(true);
         let app = axum::Router::new()
-            .route("/replicate/stream", axum::routing::post(stream))
+            .route(
+                "/replicate/stream",
+                axum::routing::post(super::super::http_stream),
+            )
             .route("/replicate/challenge", axum::routing::post(challenge))
             .with_state(master.clone());
         let app = if file.is_some() {
@@ -142,8 +146,29 @@ impl Tree {
         master_key: &str,
         http: Option<crate::relay::HttpUpstream>,
     ) -> Self {
+        Self::with_limit(master, master_key, http, None)
+    }
+
+    fn with_limit(
+        master: SharedStore,
+        master_key: &str,
+        http: Option<crate::relay::HttpUpstream>,
+        limit: Option<u64>,
+    ) -> Self {
+        Self::scoped(master, master_key, http, limit, vec![BOARD.to_string()])
+    }
+
+    fn scoped(
+        master: SharedStore,
+        master_key: &str,
+        http: Option<crate::relay::HttpUpstream>,
+        limit: Option<u64>,
+        graphs: Vec<String>,
+    ) -> Self {
         let master_id = master.read().store_id().unwrap();
         let mut store = Store::open_in_memory().unwrap();
+        crate::base::apply_search(&mut store, &Default::default());
+        store.search_config_mut().parallel = false;
         let doc = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
         let identity = quipu::signing::SigningIdentity::new(
             Ed25519KeyPair::from_pkcs8(doc.as_ref()).unwrap(),
@@ -161,17 +186,17 @@ impl Tree {
                 opens: opens.clone(),
             }),
         };
-        let relay = Arc::new(
-            Relay::new(
-                &store,
-                vec![BOARD.to_string()],
-                Vec::new(),
-                master_id.clone(),
-                master_key,
-                upstream,
-            )
-            .unwrap(),
-        );
+        let mut relay = Relay::new(
+            &store,
+            graphs,
+            Vec::new(),
+            master_id.clone(),
+            master_key,
+            upstream,
+        )
+        .unwrap();
+        relay.max_staleness_ms = limit;
+        let relay = Arc::new(relay);
         let mut handle = StoreHandle::writer_only(store);
         handle.relay = Some(relay.clone());
         let shared: SharedStore = Arc::new(handle);
@@ -435,3 +460,214 @@ async fn protected_http_source_replicates_and_proves_freshness_through_relay() {
         "{proof:?}"
     );
 }
+
+async fn read(tree: &Tree, query: &str, min: Option<i64>) -> axum::response::Response {
+    let mut headers = axum::http::HeaderMap::new();
+    if let Some(n) = min {
+        headers.insert("x-quipu-min-source-tx", n.into());
+    }
+    crate::query(
+        State(tree.relay.clone()),
+        headers,
+        axum::Json(serde_json::json!({"query":query})),
+    )
+    .await
+    .unwrap()
+}
+
+async fn body(response: axum::response::Response) -> serde_json::Value {
+    let bytes = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+const SELECT: &str = "SELECT ?s FROM <urn:graph:board> WHERE { ?s <urn:p:title> ?v }";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_query_checks_signed_coverage_even_for_filtered_transactions() {
+    let tree = Tree::new();
+    tree.relay_covered().await;
+    let head = tree.master.read().latest_tx_id().unwrap();
+    let response = read(&tree, SELECT, Some(head + 1)).await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        response.headers()["x-quipu-replica-source-tx"],
+        head.to_string()
+    );
+    assert_eq!(response.headers()["x-quipu-replica-source-time"], super::T);
+    assert_eq!(response.headers()["x-quipu-relay-staleness-ms"], "unknown");
+    assert_eq!(
+        body(response).await,
+        serde_json::json!({"reason":"min_source_tx_not_covered","source_tx":head})
+    );
+    for q in [
+        "SELECT * WHERE { ?s ?p ?o }",
+        "SELECT * FROM <urn:other> WHERE { ?s ?p ?o }",
+        "SELECT * FROM <urn:graph:board> FROM <urn:other> WHERE { ?s ?p ?o }",
+        "SELECT * FROM <urn:graph:board> WHERE { GRAPH ?g { ?s ?p ?o } }",
+        "ASK FROM <urn:graph:board> { FILTER EXISTS { GRAPH <urn:other> { ?s ?p ?o } } }",
+        "ASK FROM <urn:graph:board> { SERVICE <urn:remote> { ?s ?p ?o } }",
+    ] {
+        let response = read(&tree, q, None).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{q}");
+        assert!(body(response).await.get("rows").is_none());
+    }
+    write_other(&mut tree.master.lock());
+    let next = tree.master.read().latest_tx_id().unwrap();
+    assert!(next > head);
+    let relay = tree.relay.relay.as_ref().unwrap();
+    assert!(relay.fresh_proof(Duration::from_secs(5)).await.unwrap() >= next);
+    let response = read(&tree, SELECT, Some(next)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()["x-quipu-replica-source-tx"],
+        next.to_string()
+    );
+    assert_eq!(response.headers()["x-quipu-replica-source-time"], super::T);
+    assert_eq!(body(response).await["count"], 2);
+    write(&mut tree.master.lock(), "urn:item:3", "three");
+    let next = tree.master.read().latest_tx_id().unwrap();
+    assert!(relay.fresh_proof(Duration::from_secs(5)).await.unwrap() >= next);
+    assert_eq!(
+        body(read(&tree, SELECT, Some(next)).await).await["count"],
+        3
+    );
+}
+
+async fn read_input(tree: &Tree, input: serde_json::Value) -> axum::response::Response {
+    crate::query(
+        State(tree.relay.clone()),
+        axum::http::HeaderMap::new(),
+        axum::Json(input),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_query_admits_only_allowlisted_request_fields() {
+    let tree = Tree::new();
+    tree.relay_covered().await;
+    let select = "SELECT ?s WHERE { ?s <urn:p:title> ?v }";
+    let base = serde_json::json!({"query":select,"graph":"urn:graph:board"});
+    let mut allowed = base.clone();
+    for (field, value) in [
+        ("verbose", serde_json::json!(true)),
+        ("row_labels", serde_json::json!(true)),
+        ("limit", serde_json::json!(10)),
+    ] {
+        allowed[field] = value;
+    }
+    for input in [base.clone(), allowed, serde_json::json!({"query":SELECT})] {
+        let response = read_input(&tree, input.clone()).await;
+        assert_eq!(response.status(), StatusCode::OK, "{input}");
+        assert_eq!(body(response).await["count"], 2, "{input}");
+    }
+    // Each of these widens the admitted dataset or pins relay-local numbering.
+    for (field, value) in [
+        ("include_kinds", serde_json::json!(["context"])),
+        ("tx", serde_json::json!(1)),
+        ("entailment", serde_json::json!("rdfs")),
+        ("valid_at", serde_json::json!(super::T)),
+        ("fork", serde_json::json!("f")),
+        ("federated", serde_json::json!(false)),
+        ("execution_profile", serde_json::json!(true)),
+    ] {
+        let mut input = base.clone();
+        input[field] = value;
+        let response = read_input(&tree, input).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{field}");
+        let body = body(response).await;
+        assert_eq!(body["reason"], "unsupported_relay_field", "{field}");
+        assert!(body["error"].as_str().unwrap().contains(field), "{body}");
+        assert!(body.get("rows").is_none());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_readiness_needs_a_current_challenge() {
+    let (master, key) = source(true);
+    let tree = Tree::with_limit(master, &key, None, Some(500));
+    tree.relay_covered().await;
+    let ready = || crate::replica::ready(State(tree.relay.clone()));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while ready().await.status() != StatusCode::OK {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tree.answering.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(850)).await;
+    let stale = ready().await;
+    assert_eq!(stale.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body(stale).await["reason"], "max_staleness_exceeded");
+    assert_eq!(read(&tree, SELECT, None).await.status(), StatusCode::OK);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_refuses_an_ended_epoch_and_unknown_age_is_never_ready() {
+    let tree = Tree::new();
+    tree.relay_covered().await;
+    let ready = || crate::replica::ready(State(tree.relay.clone()));
+    let response = ready().await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body(response).await["reason"], "staleness_unknown");
+    tree.master.lock().mint_log_epoch("test epoch").unwrap();
+    tree.master.commit_wake.send_replace(());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while body(ready().await).await["reason"] != "rebuild" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        read(&tree, SELECT, None).await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_shapes_queries_pin_revision_and_refuse_local_drift() {
+    let tree = Tree::new();
+    tree.relay_covered().await;
+    let response = read(&tree, SELECT, None).await;
+    let old = response.headers()["x-quipu-shapes-revision"].clone();
+    let pinned = |revision| async {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-quipu-require-shapes-revision", revision);
+        crate::query(
+            State(tree.relay.clone()),
+            headers,
+            axum::Json(serde_json::json!({"query":SELECT})),
+        )
+        .await
+        .unwrap()
+    };
+    assert_eq!(pinned(old.clone()).await.status(), StatusCode::OK);
+    tree.master
+        .lock()
+        .load_shapes("rules", "<urn:a> <urn:p> <urn:b> .", super::T)
+        .unwrap();
+    tree.relay
+        .relay
+        .as_ref()
+        .unwrap()
+        .fresh_proof(Duration::from_secs(5))
+        .await
+        .unwrap();
+    let response = pinned(old).await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let new = response.headers()["x-quipu-shapes-revision"].clone();
+    assert_eq!(body(response).await["reason"], "shapes_revision_mismatch");
+    assert_eq!(pinned(new.clone()).await.status(), StatusCode::OK);
+    tree.relay.lock().remove_shapes("rules").unwrap();
+    let response = pinned(new).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body(response).await["reason"], "shapes_revision_unknown");
+}
+
+#[path = "relay_keyword_tests.rs"]
+mod keyword;

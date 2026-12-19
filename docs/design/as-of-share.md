@@ -1,11 +1,18 @@
 # As-of scoped share: the replica bootstrap
 
-Status: design, not implemented. This document fills in the bootstrap half of
-`local-sync-mode.md` §5. Per-graph read authorization (that design's P1, second
-half) is a separate design and a separate ruling. Nothing here grants a second
-principal any read.
+Status: implemented as source. `POST /share/asof` (`src/server/asof.rs`)
+serves the cut built by `src/asof_share.rs`, and the shared applier
+(`src/applier_bootstrap.rs`) consumes it. This document fills in the bootstrap
+half of `local-sync-mode.md` §5. The text below is the reviewed design. Where
+the implementation differs or has moved on, §Implementation notes says so;
+that section governs. The book's
+[`POST /share/asof` reference](../book/src/reference/rest-api.md#post-shareasof)
+is the user-facing contract. Nothing here grants a second principal any read.
 
 ## Problem
+
+This section records the problem as it stood before the route existed. It is
+kept as the design's premise, not as a description of current main.
 
 A follower must start from a state equal to its source at some transaction
 `T`, then tail `/changes` from `T`. Today it cannot do either well:
@@ -74,10 +81,11 @@ or bytes is refused, not offered as a degraded bootstrap.
     "graphs": {
       "<graph IRI>": {"records": 123, "digest": "sha256:...", "frozen": null},
       "<frozen graph IRI>": {"records": 45, "digest": "sha256:...",
-                             "frozen": {"pack_content_hash": "...", "frozen_at_tx": 700001}}
+                             "frozen": {"pack_content_hash": "...", "frozen_at": "2026-..."}}
     }
   },
-  "producer": {"version": "...", "git_sha": "...", "git_dirty": false}
+  "producer": {"version": "...", "git_sha": "...", "git_dirty": false},
+  "declarations_scrubbed": ["host", "session"]
 }
 ```
 
@@ -86,15 +94,14 @@ or bytes is refused, not offered as a degraded bootstrap.
 - `scope_digest` is SHA-256 over the compact JSON
   `{"context_graphs": [...], "scope": [...]}`, each list sorted. The lists are
   tagged, so moving an IRI from one to the other always changes the digest.
-- `policy_digest` binds the read authorization the cut was served under.
-  Until per-graph read authorization exists, it names the single rule in
-  force: an authenticated write-class principal is required.
+- `policy_digest` identifies the fixed policy version. Callers with different
+  graph grants receive the same digest (see [implementation notes](#implementation-notes)).
 - Each graph's `digest` is the shared applier's `share_graph_digest`: SHA-256
   over its records as compact UTF-8 JSON with keys sorted at every level,
   the lines sorted and joined by `\n`. A `sha256:` prefix is allowed. The
-  producer cannot sort millions of lines in memory, so it sorts runs of at
-  most 32 MiB, spills them beside the spool and merges them into the hash;
-  the bytes hashed are the same.
+  producer spills the largest pending run when the combined runs reach
+  32 MiB. It merges the sorted runs into the hash. The threshold applies
+  across graphs and a single record can take a run past it.
 
 The manifest's own hash is computed the same way as the acquisition receipt
 hash.
@@ -259,6 +266,81 @@ The new route also needs the same classification every route gets:
 - a `share_completeness` classification for anything it persists (the spool
   is scratch, not store state);
 - a `rest-api.md` reference entry.
+
+## Implementation notes
+
+These notes compare the design above with current main. Where they disagree,
+these notes govern.
+
+- **The replay-only premise.** Full feed replay is no longer the only
+  complete bootstrap. A follower bootstraps from this cut, including frozen
+  graphs, and then tails `/changes`. Full replay remains the fallback named in
+  §Rollback.
+- **Frozen graphs.** The cut reads a frozen graph from its verified pack, as
+  designed. The manifest's `frozen` object is
+  `{"pack_content_hash", "frozen_at"}`, where `frozen_at` is the freeze
+  timestamp from the source's pack registry. It does not carry a
+  `frozen_at_tx` transaction number. Unfrozen graphs carry `"frozen": null`.
+  The scoped replication stream (`POST /replicate/stream`) still refuses
+  frozen graphs. A follower whose scope includes one can bootstrap from the
+  cut, but its stream request for that scope is refused.
+- **Policy digest.** `policy_digest` is SHA-256 over the fixed identifier
+  `quipu-asof-policy/write-class-principal/v1`
+  (`src/asof_share/manifest.rs`). It does not change with the admission path
+  described below, so it identifies the manifest's policy version and does
+  not identify the caller or its grants.
+- **Request and admission.** The request accepts `graphs`, `expected_store_id`
+  and optional `context_graphs`, `tx` and `destination`. Unknown fields are
+  refused. An explicit `tx` must be a positive JSON integer. The route checks
+  graph access before reserving a stream slot, then takes the process-wide
+  read-phase lock.
+- **Authorization.** The route is still refused in read-only mode. Besides an
+  authenticated writer, the source now accepts the replication-only identities
+  and the graph-scoped replication grants described in the book's
+  [authentication reference](../book/src/reference/rest-api.md#replication-only-identities).
+  A scoped caller without a current `replicate` grant for every scope and
+  context graph receives `403` before any cut is taken. The grant is
+  rechecked before each frame is sent.
+- **Destination and declaration scrub.** The request accepts an optional
+  `destination`, `"outward"` by default. Only `"internal"` keeps the
+  `host` and `session` keys of carried write declarations. Any other
+  destination removes them before records are serialized, and the manifest
+  lists them in `declarations_scrubbed`. An audience binding for an exact
+  receiver also undergoes this scrub. The manifest records both internal
+  and audience-bound destinations. It omits the default outward destination
+  and omits `declarations_scrubbed` when empty.
+- **Optional signature.** When the source has a stream signing identity, it
+  signs the manifest (`sign_manifest`, domain `quipu-asof-manifest/v1`) and
+  sends the hex signature as `manifest_signature` in the `quipu.asof` or
+  `quipu.asof.begin` frame. The route uses the writer's
+  signing identity even for pooled reads. Without an identity the field is
+  `null`. A follower
+  configured with an admitted, signed bootstrap descriptor refuses a manifest
+  that is unsigned, signed by another key, or differs from the descriptor's
+  lineage, epoch, scope digest, policy digest or manifest hash. A follower
+  without such a descriptor does not check the signature.
+- **Read-phase limits.** The ceilings in §Budget are the defaults of
+  `asof_share::Limits`: 300 s of read time, 1 GiB of WAL growth, an 8 GiB
+  spool quota, a 1 GiB free-disk floor and a 32 MiB spill threshold. The server
+  always uses these defaults. The configuration keys
+  `asof_read_timeout_secs` and `asof_wal_growth_max_mib` named in §Budget were
+  never added, and no configuration key changes these values. A library caller
+  of `asof_share::cut` can pass its own `Limits`; the tests do this to lower
+  the ceilings. Only the spool directory is configurable, through
+  `QUIPU_ASOF_SPOOL_DIR` (default `<tmp>/quipu-asof-spool`).
+- **Spool accounting.** The cut charges each spool part and sorted run before
+  writing it, including residual runs spilled during the final merge
+  (`src/asof_share/support.rs`). A new cut sweeps expired spools after one
+  hour. The 120 s and 256 MiB production targets remain unmeasured here.
+- **Epoch changes.** The follower must stop, discard its state and bootstrap
+  again when the source epoch changes. Removing the route stops new cuts
+  but leaves previously adopted cuts in place.
+- **Refusals.** In addition to the `cut_aborted` and `cut_in_progress`
+  responses designed above, `503` with `Retry-After: 60` also answers
+  `stream_capacity_exhausted` when every stream slot is taken. Scope and
+  identity refusals are `400`. The scope is 1 to 64 graphs, context graphs
+  included, with no graph in both lists. The source-local graph-metadata graph
+  and graphs contributed by an attached pack are refused.
 
 ## Verification plan
 
