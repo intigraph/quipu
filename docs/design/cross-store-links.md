@@ -357,6 +357,27 @@ they point from routed ingest graphs at entities that stay in ROOT.
 | F5 | Bounded `VALUES` bind join for `SERVICE` under the per-endpoint `disclose_from` rule | Independent; first remote consumer | Remote receives only the bound values; over-limit query refuses with the limit named; a binding from a graph outside `disclose_from` refuses and the capturing endpoint receives nothing |
 | F6 | Trust minimum per row and the inference floor for quarantined graphs | Peer network work | A peer-graph edge never appears in derived facts; row trust equals the minimum contributor |
 
+Status of F4–F6 at `b54b2b4` (2026-12-19). None of the three is built, and
+no default changes until each is reviewed and built:
+
+- **F4 (cross-store SHACL context): not built.** Shapes cannot declare
+  context graphs. Write-time validation runs against the shapes loaded in
+  ROOT, with repair context from the destination graph and ROOT only.
+- **F5 (bounded `VALUES` bind join): not built.** `SERVICE` sends
+  `SELECT * WHERE { inner }` to an endpoint that must exactly match a
+  configured remote, evaluates it once, and joins locally. No outer binding is
+  pushed, so no local IRI or literal produced by the left side of the join
+  reaches the remote; only constants written inside the `SERVICE` block do. A
+  regression test (`src/provider/service_disclosure_tests.rs`) holds this.
+  There is no `disclose_from` setting. `SERVICE` is refused under the
+  scoped-read profile and inside composed reads of routed graphs.
+- **F6 (per-row trust minimum and quarantine inference floor): not built.**
+  `SERVICE` and `federated: true` rows carry the remote's operator-declared
+  `_provider`, `_freshness` and `_trust` stamps, and configured
+  `[quipu.labels]` floors refuse an undeclared or lower-ranked remote. No row
+  carries the minimum over all of its contributors, and there is no inference
+  floor that keeps peer-graph edges out of derived facts.
+
 F1 and F2 need no new storage and no new write path, so they can run inside the
 pilot's qualification without adding a second write-path PR.
 
