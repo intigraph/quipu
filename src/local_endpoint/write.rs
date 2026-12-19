@@ -67,7 +67,7 @@ impl LocalEndpoint {
         let Some(mode) = self.grant(principal, graph) else {
             return Err(not_authorized());
         };
-        let Some(set) = self.route(graph) else {
+        let Some(set) = self.route_write(graph) else {
             return Err(LocalResponse::refuse(
                 409,
                 "unowned_graph",
@@ -85,7 +85,7 @@ impl LocalEndpoint {
     }
 
     /// Route one exact member through the graph-set catalog to its set.
-    pub(crate) fn route(&self, graph: &str) -> Option<&LocalSet> {
+    fn route_write(&self, graph: &str) -> Option<&LocalSet> {
         let set = self.manifest.set_of(graph)?;
         let selection = self
             .catalog

@@ -156,10 +156,18 @@ fn non_route_mounts_and_out_of_census_routes_are_exactly_known() {
             outside.insert(rel);
         }
     }
-    // /mcp: enforcement is per tool, through the guarded app (test above).
+    // Directory traversal order varies. Keep duplicates visible to the census.
+    mounts.sort_unstable();
     assert_eq!(
         mounts,
-        vec!["src/mcp_transport.rs .nest_service(\"/mcp\"".to_owned()],
+        [
+            // The separate local listener authenticates the peer and bearer
+            // before serving version or metrics and passes the authenticated
+            // principal to each allowed data operation.
+            "src/local_endpoint/listen.rs .fallback(dispatch",
+            // /mcp: enforcement is per tool, through the guarded app (test above).
+            "src/mcp_transport.rs .nest_service(\"/mcp\"",
+        ],
         "a new non-route mount serves paths the read census does not describe; \
          classify what it serves and record how it is guarded"
     );
