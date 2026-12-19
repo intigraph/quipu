@@ -11,6 +11,7 @@
 //! idempotent.
 
 use std::path::Path;
+#[cfg(feature = "shacl")]
 use std::process::{Command, Output};
 
 use quipu::align::apply::derived_graph_iri;
@@ -136,6 +137,7 @@ fn derived_state(db: &Path) -> (bool, bool, i64) {
     (true, registered == 1, facts)
 }
 
+#[cfg(feature = "shacl")]
 fn cli_apply(dir: &Path, db: &Path, set_tsv: &str, version: &str) -> Output {
     let set = dir.join("decided.tsv");
     std::fs::write(&set, set_tsv).unwrap();
@@ -170,6 +172,7 @@ fn mcp_apply(db: &Path, set_tsv: &str, version: &str) -> quipu::Result<Json> {
     )
 }
 
+#[cfg(feature = "shacl")]
 #[test]
 fn cli_stale_version_on_a_fresh_store_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -220,6 +223,7 @@ fn mcp_stale_version_on_a_fresh_store_writes_nothing() {
     );
 }
 
+#[cfg(feature = "shacl")]
 #[test]
 fn cli_decided_version_creates_the_graph_and_repeats_idempotently() {
     let dir = tempfile::tempdir().unwrap();
