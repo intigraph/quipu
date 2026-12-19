@@ -1,5 +1,11 @@
 # SHACL 1.2 measurement
 
+> **Historical measurement.** The engine versions below (0.3.36 baseline,
+> 0.3.40 comparison) were current when this was measured. Current main pins
+> rudof 0.3.42 (`Cargo.toml`); its ledger is in
+> [shacl12-measurement-refresh.md](shacl12-measurement-refresh.md). The counts
+> here are kept as recorded and are not re-run against 0.3.42.
+
 The measurement adapter exercises `validate_shapes` and the real `/knot`
 handler with identical, absolute RDF terms. It changes neither the production
 engine nor the production write gate. The existing SHACL 1.0 ratchet remains
@@ -78,7 +84,8 @@ an empty graph an inference result would give false evidence.
 
 ## Engine comparison
 
-The production pins remain at 0.3.36. The 0.3.40 experiment uses the clean upstream
+At the time of this measurement the production pins were 0.3.36 (now 0.3.42).
+The 0.3.40 experiment uses the clean upstream
 `rudof-project/rudof` tag `0.3.40`, since crates.io does not publish a matching
 `shacl` package. All three direct dependencies (`rudof_rdf`, `rudof_iri`, and
 `shacl`) must come from that same tag. Restore both Cargo files after measuring;
@@ -142,7 +149,7 @@ measurements. Keep split-parity fixes and public report submission separate.
 
 ## Report and expression probe
 
-With the production 0.3.36 dependency, a batch-only run at the suite revision
+With the then-production 0.3.36 dependency, a batch-only run at the suite revision
 above discovers 592 cases and executes all 276 direct expression actions.
 Strict report matches are deliberately separate from the historical boolean
 matches above.

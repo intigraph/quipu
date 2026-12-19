@@ -19,6 +19,29 @@
 > Census phases 5–6. The body below is kept as written; §1's description of
 > the latest-only tables is now historical.
 
+## Current behaviour (checked 2026-12-19)
+
+The design body below is kept as written. Where it and this section disagree,
+this section describes the code:
+
+- **Current and as-of checks are separate.** Write-time validation uses the
+  shape set in effect now (`get_combined_shapes` in `src/store/registry.rs`).
+  An earlier shape set is selected only by an explicit read: `POST /validate`
+  or the MCP shapes tool with `valid_at` / `as_of_tx` (`src/mcp/tools/shapes.rs`),
+  and `replay_as_of` for audit fidelity. No write is re-judged against an older
+  version.
+- **Activation boundary.** A shape load commits a new version; writes after
+  that commit are validated against it. In a server built with the
+  `reactive-reasoner` feature, a successful `POST /shapes` write also reloads
+  the live Datalog ruleset (`src/server/reason.rs`, `ReactiveReasoner::reload`
+  in `src/reasoner/reactive.rs`), so §4's "rules loaded after startup still
+  need a restart" is historical for that route. If the stored rules fail to
+  parse, the shapes still commit and the reasoner keeps its previous ruleset,
+  with a log line saying so. Other load paths do not call that reload.
+- **`(shape_name, shape_tx)` feedback (§2.4) is not implemented.** Validation
+  reports do not carry the shape version that judged a write; the as-of reads
+  above do not establish that link.
+
 **Status:** The store's *data* is bitemporal; the *rules that validate it* are
 not. That asymmetry is currently invisible and it should not be: governance
 policies (ordinary `aegis:Policy` facts) can be time-traveled, but the SHACL

@@ -85,10 +85,11 @@ They are drafts, not Recommendations, so this table is revisited when they move.
 | `singleLine`, `someValue` | Missing, refused | |
 | `ShapeClass`, explicit `sh:shape` targets | Missing, refused; vocabulary discovery doesn't see them | `src/vocabulary.rs` |
 | `memberShape`, `min/maxListLength`, `uniqueMembers` | Missing, refused | |
-| `closed sh:ByTypes`; list-valued `class`/`datatype`/`nodeKind` | Missing (not refused by the matrix: needs a check) | rudof `closed.rs`, `class.rs` |
-| `TripleTerm` node kind | Missing | rudof `node_kind.rs` |
+| `closed sh:ByTypes`; list-valued `class`/`datatype`/`nodeKind` | Missing, refused | `src/shacl_feature_matrix.rs`; rudof `closed.rs`, `class.rs` |
+| `TripleTerm` node kind | Missing, refused | `src/shacl_feature_matrix.rs`; rudof `node_kind.rs` |
 | `rootClass`, `uniqueValuesFor` | Missing, refused | |
-| `values`, `defaultValue`, `condition` | Missing, refused | |
+| `values`, `condition`; computed (blank-node) `defaultValue` | Missing, refused | `src/shacl_feature_matrix.rs` |
+| Plain `defaultValue` (IRI or literal) | Kept as metadata only; admitted | `src/shacl_feature_matrix.rs` |
 | Reified per-constraint severity/message/deactivated | Missing, refused | |
 | `conformanceDisallows`, `used*` report fields, incomplete-data reports | Missing | rudof report; `ValidationFeedback` |
 | `dataGraph`/`shapesGraph` selection, imports | Missing, refused | `resolve_validation_shapes` |
