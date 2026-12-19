@@ -47,10 +47,16 @@ A lost response can therefore be retried after reopening the store. An API
 call inside someone else's transaction refuses rather than claiming a durable
 acceptance before that transaction commits.
 
-This source slice does not establish full P3 acceptance, production routing,
-real grant issuance, browser admission, named-graph validation or signed
-conflict-resolution admission. Keep journals and committed receipts during
-rollback; withdraw future routing rather than rewind accepted history.
+Two things are kept separate here. **Source support:** this library validates
+an admitted named-graph proposal against current shapes in that one graph (see
+[A mini's work as a signed proposal](#a-minis-work-as-a-signed-proposal)), and
+its tests cover tampering, conflicts, reopening, rollback and shapes.
+**Deployment qualification:** this source slice does not establish full P3
+acceptance, production routing, real grant issuance, browser admission,
+qualification of named-graph validation on a deployed store, or signed
+conflict-resolution admission. Multi-graph scopes, resolver-selected conflicts
+and transport stay outside admission. Keep journals and committed receipts
+during rollback; withdraw future routing rather than rewind accepted history.
 
 ## Issuer, keyholder and scope binding
 

@@ -32,16 +32,23 @@ the same bytes:
 # base-tx: 4180
 # target-tx: 4182
 # source: fork:feature
-# shapes-hash: 6f1c…
-# digest: sha256:9a0e…
 DELETE DATA {
-  <http://ex/s> <http://ex/status> "open" .
   GRAPH <http://ex/g> { <http://ex/s> <http://ex/owner> "wu" . }
+  <http://ex/s> <http://ex/status> "open" .
 };
 INSERT DATA {
   <http://ex/s> <http://ex/status> "closed" .
 };
 ```
+
+Statements sort by their rendered triple first and their graph second, so the
+`owner` statement precedes the `status` statement whatever its graph. The
+example omits `digest`, which is optional on read, so it parses as written. A
+writer always appends `# digest: sha256:<64 lowercase hex>`, computed as in
+[Digest](#digest). A declared digest that does not match refuses the
+change-set, so a placeholder or an elided digest such as `sha256:9a0e…` is not
+a usable value. A producer that knows its shapes also emits
+`shapes-hash: sha256:<64 hex>` before `digest`; that key is advisory.
 
 An empty side is omitted. A change-set with no statements is just the
 header.
@@ -60,7 +67,7 @@ Every key is optional when reading. Writers always emit `quipu-changeset`; a bod
 | `base-share` | Parent share id, when the pre-state is a share (share deltas). |
 | `store-id` | `store_id` of the store the base was read from. |
 | `valid-time` | RFC 3339 `valid_from` for inserted statements, normalized to UTC (`Z`) on read; anything else is refused. Defaults to the apply time. Transaction time is always the receiver's. |
-| `source` | Provenance label, recorded as the applying transaction's `source`. |
+| `source` | Provenance label, recorded as the applying transaction's `source` when the request names none. On `POST /patch` an explicit `source` query parameter wins, then this header, then `changeset-patch`. |
 | `shapes-hash` | SHA-256 of the shape sets the producer had in force, in the as-of-share encoding (`/diff`: at `base-tx`; share deltas: the result share's). It is advisory: the receiver always validates against its own current shapes. |
 | `digest` | `sha256:` once, then the digest defined below as 64 lowercase hex characters. When present, it must match or the change-set is refused. |
 
@@ -86,13 +93,16 @@ Header keys become `H` rows with string literals. The statements sit in one
 H quipu-changeset "v1" .
 H base-tx "4180" .
 TX .
-D <http://ex/s> <http://ex/status> "open" .
 D <http://ex/s> <http://ex/owner> "wu" <http://ex/g> .
+D <http://ex/s> <http://ex/status> "open" .
 A <http://ex/s> <http://ex/status> "closed" .
 TC .
 ```
 
-Both forms parse to the same change-set, with the same digest.
+Both forms parse to the same statements, with the same digest. This RDF Patch
+example carries fewer header rows than the SPARQL example above, so the two
+change-sets differ in metadata only. A writer also emits
+`H digest "sha256:…" .` after the other header rows.
 
 ## Apply semantics (`POST /patch`)
 
@@ -109,6 +119,13 @@ compared, in one store lock:
   are already in their post-state, and nothing is written. Three-way merging
   at `base-tx` is s24.4's job. `/patch` never retargets a change-set onto a
   different base.
+
+The response reports `shapes_hash_matches`: `true` or `false` when the
+change-set declares `shapes-hash` (compared with the receiver's shapes at its
+current head), and `null` when it does not. A mismatch is reported, not
+refused. `base-tx` is diagnostic only. `/patch` echoes it in a `409` body but
+never compares it with the receiver's transactions; the pre-state and
+post-state checks above decide.
 
 Blank nodes are refused on `/diff` and `/patch`. Re-inserting a blank node
 mints a new node, so applying it again would not be idempotent. Skolemize
