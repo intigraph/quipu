@@ -8,9 +8,6 @@ pub mod attach;
 pub mod attestation;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod attested_write;
-/// Signed-read nonces, kept apart from the graph database's single writer.
-#[cfg(not(target_arch = "wasm32"))]
-pub mod read_nonce_ledger;
 mod batches;
 pub mod changes;
 #[cfg(unix)]
@@ -39,6 +36,9 @@ mod ownership_fence;
 mod ownership_latch;
 #[cfg(not(target_arch = "wasm32"))]
 mod ownership_scope;
+/// Signed-read nonces, kept apart from the graph database's single writer.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod read_nonce_ledger;
 /// Legacy-file fence for graphs routed to their own owner (per-graph pilot).
 mod routed_fence;
 pub use routed_fence::{FenceClass, FencedColumn};
