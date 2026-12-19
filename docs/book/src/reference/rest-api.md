@@ -1713,6 +1713,15 @@ diagnostic. `query_terms` and `fusion_rank_limit` accompany this rule so native
 MCP projection and outcome accounting validate the same evidence. Unknown
 admission rules remain UNKNOWN. Pure semantic admission keeps its cosine floor.
 
+A merged parallel graph search (more than one shard, merged with RRF) uses
+`context.admission: "parallel-ranked-evidence/v1"`. It does not validate the
+merged RRF `score`. It checks each row's own shard evidence instead: a
+`shard_rank` from 1 through 20, plus the evidence for that row's
+`ranking_reason`. That is the keyword or hybrid rule applied to
+`evidence_score`, a `literal_substring` row with `evidence_mode: "lexical"`
+and no similarity, or otherwise a raw `similarity` within the floor. The
+subject, identifier and term-coverage checks then apply as above.
+
 Keyword-only results (`ranking: "keyword"`, for example `"mode": "keyword"`)
 use `context.admission: "keyword-ranked-terms/v1"` instead of reporting
 `similarity_unavailable`. An admitted row must have `ranking_reason:
@@ -1752,6 +1761,10 @@ or more characters. An uncorroborated top candidate produces NO CONTEXT even
 if a lower candidate appears usable. Admitted rows preserve source and valid-time
 metadata. An admitted historical incident is not a verified cause or current state.
 
+The raw-cosine requirement above applies to the semantic rule only: a response
+whose rows carry no ranked admission rule. Hybrid, keyword and parallel
+results use the ranked rules described earlier and never need a cosine.
+
 The default raw-cosine floor is **0.52**, provisionally measured on a small set
 with only a 0.023 separation margin. `context_similarity_floor` may explicitly
 select a finite floor in `[0,1]`; it does not change ranking. Coverage and subject
@@ -1761,10 +1774,13 @@ A high score alone is insufficient: a nonsense subject with domain vocabulary
 can exceed the floor. Re-evaluate thresholds against positive and truly absent
 controls before changing policy.
 
-Without query terms, or without a finite raw cosine (for example a keyword-only
-or lexical-only fusion result), context admission refuses with an explicit
-reason. BM25, normalized fusion, content and graph scores never substitute for
-cosine. Empty candidates produce `no_candidates`; all candidates below the floor
+Without query terms, context admission refuses with an explicit reason. On the
+semantic rule, a row without a finite raw cosine also refuses
+(`similarity_unavailable`), and BM25, normalized fusion, content and graph
+scores never substitute for cosine there. Rows on a ranked rule fail with
+`invalid_fused_rank_or_score`, `invalid_keyword_rank_or_score` or
+`invalid_parallel_rank_or_evidence` when their rank or score evidence is
+malformed or out of range. Empty candidates produce `no_candidates`; all candidates below the floor
 produce `no_result_above_floor`. A below-floor top hit with another above-floor
 candidate produces `top_result_below_floor`. Other reasons include
 `similarity_unavailable`, `query_terms_unavailable`, `query_too_long`,
@@ -1798,7 +1814,8 @@ term costs time in proportion to how many documents contain it.
 work. When an expression matches more indexed documents than the ceiling,
 ranking uses only labels and type names; if that tier also exceeds the ceiling,
 the keyword leg returns no candidates. Either way the response is
-`truncated: true` and `complete: false`, and names the bound. Hybrid responses
+`truncated: true` and `complete: false`, and names the bound. This can happen
+even when fewer entities were returned than `limit`. Hybrid responses
 carry the same object when their lexical leg was bounded:
 
 ```json
@@ -1823,6 +1840,9 @@ enabled keyword index is complete. No `ranking` override is needed. If hybrid is
 disabled or the keyword index is unavailable, auto selects semantic when embeddings
 are available, keyword otherwise. Embedding-only requests select semantic.
 Explicit `mode: "semantic"` always requires embeddings; it never falls back.
+An omitted `limit` uses `[quipu.search] default_limit` (10). Requests above
+`max_limit` (1000) are refused. Vector candidates are oversampled by
+`oversample_factor` (10) before scoping and ranking.
 Automatic keyword responses include `search_mode: "keyword"` and
 `mode_reason: "no_embedding_provider"`. Explicit configured modes remain authoritative.
 
@@ -1846,13 +1866,17 @@ combines their named-graph facts. Scopes containing named graphs refuse ROOT
 content and anchor reranking; an explicit ROOT selection supports both.
 
 Named-graph retrieval for semantic and hybrid search, and automatic
-named-only embedding text, are disabled by default (`[quipu.search]
-named_graphs = false`). Keyword mode (`mode: "keyword"`) accepts an explicit
+named-only embedding text, are controlled by `[quipu.search] named_graphs`,
+which defaults to `true`. The flag is separate from the store's persisted
+default graph scope and from whether named-graph vectors have been prepared:
+a legacy store keeps its ROOT default, and a named graph without vectors
+contributes nothing semantic until it is backfilled. Keyword mode (`mode: "keyword"`) accepts an explicit
 scope without the flag, because the lexical index records each assertion's
 graph; it still refuses until that index is complete. Prepare existing named-only
 vectors through bounded `POST /embed_backfill_graph` calls, then enable the
-flag. This avoids turning the next producer snapshot into an unpaced initial
-embedding drain. Graph backfill leaves entities with any ROOT history alone,
+flag. On a store that existed before named vectors, set `named_graphs = false`
+until that backfill finishes. This avoids turning the next producer snapshot
+into an unpaced initial embedding drain. Graph backfill leaves entities with any ROOT history alone,
 including ROOT entities without vectors. Roll back exposure by setting `default_graph_scope = "root"` and disabling
 `named_graphs`; retain this binary's ROOT exclusion while named vectors exist.
 Reverting to a pre-scope binary after backfill can expose those vectors in
@@ -1878,6 +1902,9 @@ Coverage adds `search_scope.execution = "parallel-graphs/v1"`, `partial`, and
 `timeout`, `busy`, `capacity`, `unavailable`, or `error`). A slow or unavailable
 shard produces an HTTP 200 partial answer when at least one shard completes.
 If none completes, search returns an explicit timeout error (HTTP 408).
+A partial keyword answer reports `complete: false`, so a request with
+`require_complete: true` refuses it rather than returning HTTP 200. Native MCP
+uses the same retrieval but returns only admitted context rows.
 Single-shard scopes ignore the shard deadline and use the overall request budget.
 The automatic multi-shard deadline uses 80% of remaining request time, or
 30 seconds without a request deadline. Missing results under partial coverage do not establish
@@ -1917,6 +1944,9 @@ merged `score` is an RRF score; raw `similarity` remains cosine evidence.
 Context admission uses the underlying evidence after merging, and reports
 `context.coverage_partial`. Shard coverage retains backend readiness metadata.
 
+`ranking: "content"` is refused on a parallel search whose scope is anything
+other than ROOT alone (`content ranking currently supports ROOT only`).
+
 In-memory stores, external vector backends, anchored search and structured
 search retain their existing execution contracts. Fan-out does not migrate
 facts or write to attached databases. Moving directives into their own graph
@@ -1929,9 +1959,10 @@ is reconstructed; it is not exported as factual content.
 
 #### Hybrid fusion
 
-Hybrid is disabled by default. With `[quipu.search] hybrid = true` and a ready
-keyword index, request `mode: "hybrid"`, `alpha` in `[0,1]`,
-`fusion: "weighted" | "rrf"`, and positive `rrf_k` (default 60).
+Hybrid is enabled by default: `[quipu.search] hybrid = true`, `mode = "auto"`,
+`alpha = 0.5`, `fusion = "rrf"` and `rrf_k = 60`. It still needs a ready
+keyword index. Request `mode: "hybrid"`, `alpha` in `[0,1]`,
+`fusion: "weighted" | "rrf"`, and positive `rrf_k`, or let `auto` choose it.
 Alpha is the semantic contribution: `alpha: 1` returns the existing semantic
 response exactly, without accessing the lexical index; `alpha: 0` returns the
 keyword response exactly, without embedding. Omitted mode and parameters use
@@ -1950,7 +1981,9 @@ semantic and keyword endpoints retain their configured result limits.
 Both branches retain temporal, graph and provenance scopes. Intermediate hybrid
 weights use semantic type inference for both branches (`infer_types: true`);
 asserted-only hybrid type scopes are refused until both branches support them.
-Content reranking is not composed with intermediate fusion. Graph anchors
+Content reranking (`ranking: "content"`) is composed with intermediate fusion:
+it demotes the semantic leg before fusion, and the keyword leg keeps its BM25
+scale. Anchor ranking is not accepted at intermediate weights. Graph anchors
 compose with semantic, keyword and hybrid ranking when `anchored = true`.
 Intermediate weights require query text; an optional embedding supplies the
 semantic branch. Endpoints retain their pure modes' input requirements and
@@ -1964,9 +1997,16 @@ Lexical snippets use the winning FTS assertion and tokenizer; semantic-only
 snippets use the vector text. Both are bounded, HTML-escaped text with `<mark>`
 highlights. The CLI accepts `--mode hybrid --alpha 0.5 --fusion rrf --rrf-k 60
 --explain`; native MCP exposes the same fields. Fleet proxy rollout is a separate
-surface gate. Disable `search.hybrid` for rollback: callers omitting mode return
-to semantic even if the configured default remains hybrid. Explicit hybrid
-requests are refused while disabled. Fusion creates no additional persisted index.
+surface gate. Disable `search.hybrid` for rollback. Callers omitting mode then
+get semantic search if the configured mode is `hybrid`. Under the default
+`auto` they get semantic search when an embedding provider or query embedding
+is available, and keyword search otherwise. Explicit hybrid requests are
+refused while disabled. Fusion creates no additional persisted index.
+
+When a search fans out over several graphs, the outer merge re-ranks every
+shard's results with reciprocal rank fusion. The final `score` is that RRF
+score, even for a pure keyword or semantic leg; each hit's `provenance` keeps
+the shard's original score.
 
 #### Keyword index
 
@@ -1978,7 +2018,9 @@ enabled when the setting is omitted.
 Startup installs an empty FTS5 index and same-transaction fact triggers; it
 never backfills during startup or a read. Writes, source replacement, closure,
 rollback and physical deletion are reflected atomically. Index documents are
-assertion rows with graph IDs; omitted scope reads ROOT only. `valid_at`
+assertion rows with graph IDs. An omitted scope reads the store's default
+search scope (see graph selection above): ROOT on a legacy store, ROOT plus
+registered named graphs on a new one. `valid_at`
 checks their original valid-time intervals, with an exclusive `valid_to`
 boundary. Attached packs are not part of this index.
 
@@ -2005,13 +2047,18 @@ triggers index newer writes. The CLI refuses backfill during UTC minutes
 true; an incomplete index returns an error instead of a partial answer.
 
 `mode: "keyword"` requires query text and needs no embedding provider. It
-accepts literal terms and double-quoted phrases, with conjunctions scoped to
-one fact document; it does not interpret field/boolean syntax yet. All literal
+accepts literal terms and double-quoted phrases; it does not interpret
+field/boolean syntax yet. With `fields` set, all terms must match within one
+assertion. Without `fields`, matching can also use an entity's current entity
+document (once entity documents are activated), so terms can match across
+different assertions of the same entity. All literal
 codecs are decoded, full comments/body text is retained, and type/entity local
 names include CamelCase tokens. Scores are positive BM25 relevance (`score`,
 higher first); `bm25` exposes SQLite's negative raw rank. Entity duplicates
 are collapsed and group/type scope is filtered before applying the limit.
-Embedding arrays, anchors and content reranking are refused in this mode.
+Embedding arrays and content reranking are refused in this mode. Anchors
+compose with keyword ranking through [anchored search](#anchored-search) when
+`anchored = true`.
 
 Rollback: disable the flag, then `quipu search-index drop --db <path>` to remove
 the derived index and its triggers/progress only. Existing facts/vectors are
@@ -2044,10 +2091,15 @@ searches classify candidates using facts valid at the requested `valid_at`.
 ```bash
 curl -s localhost:3030/search -X POST \
   -H "Content-Type: application/json" \
-  -d '{"embedding": [0.1, 0.2, ...], "limit": 10}'
+  -d '{"query": "single writer", "mode": "semantic", "limit": 10}'
 ```
 
-`group_ids` is a best-effort **provenance** filter, not an isolation boundary:
+To search with a precomputed vector, replace `query` with a complete
+`embedding` array whose length equals the configured model dimension (384 for
+the default model). A literal `...` inside the array is not valid JSON.
+
+`group_ids` is a best-effort **provenance** filter, not an isolation boundary.
+It selects entities, not facts:
 it narrows to entities whose facts trace (via `prov:wasGeneratedBy → episode →
 groupId`) to a listed group, and it **drops** ungrouped `/knot` facts (they have
 no episode to trace). `entity_type` restricts to an rdf:type IRI. See
@@ -2056,12 +2108,14 @@ no episode to trace). `entity_type` restricts to an rdf:type IRI. See
 > ⚠️ **The `type: A, B` in a result's `text` is NOT valid as `/episode` input.** A
 > multi-typed entity renders as `... type: Feature, Tool, Concept`, and that string
 > looks exactly like a `type` value you could paste back. It is not one — `/episode`
-> takes `type` as a SINGLE class and refuses a comma-separated value (400). To give an
-> entity several types, send **one node entry per type, repeating the same name**;
-> the canonical-name resolver folds them into one entity:
+> takes `type` as a SINGLE class and refuses a comma-separated value (400).
+> Repeating the same node name with a different `type` in one episode does not work
+> either: `/episode` refuses a duplicate node name, even when the descriptions match.
+> To give an entity several types, assert them as Turtle through
+> [`POST /knot`](#post-knot):
 >
 > ```json
-> {"nodes":[{"name":"governor","type":"Feature"},{"name":"governor","type":"Concept"}]}
+> {"turtle": "@prefix ex: <http://example.org/> . ex:governor a ex:Feature , ex:Concept ."}
 > ```
 >
 > This bites careful readers specifically: searching first to reuse existing
@@ -2092,10 +2146,13 @@ without `anchor` is unchanged.
 
 The neighbourhood is walked with bound single-pattern lookups over current ROOT
 facts (`valid_at` applies). `owl:sameAs` costs no hop. `rdf:type`,
-`rdfs:subClassOf`, PROV links, `distinctFrom`, `mentions` and `inDocument` are
-not traversed. Without that, everything is two hops from everything through a
+`rdfs:subClassOf`, five PROV links (`prov:wasGeneratedBy`, `wasDerivedFrom`,
+`used`, `wasAssociatedWith` and `wasAttributedTo`; other PROV predicates are
+traversed), `distinctFrom`, `mentions` and `inDocument` are not traversed.
+Passing `via` replaces this exclusion list. Without that, everything is two hops from everything through a
 class, an activity or a document. A node with more than 150 edges is reached
 but not expanded along ordinary edges; zero-cost aliases remain traversable.
+The anchor itself is always expanded, however many edges it has.
 Non-anchor reads fetch at most 151 object edges per direction before applying
 the hub rule. At the outer hop ring, only alias edges are queried. The anchor
 read is bounded by the node budget, and a possibly incomplete ring is reported
@@ -2105,9 +2162,13 @@ nodes. The response's `anchor` block reports `reached`, `hubs_not_expanded`,
 complete.
 
 Each result gains `hops` (null when unreachable) and `text_score` (the
-blended text score before hop ranking). Global text candidates and candidates
-restricted to the bounded neighbourhood are unioned before fusion. Each source
-gets half the configured candidate pool; each text branch is capped at 1,000.
+blended text score before hop ranking). The candidate pool is the oversampled
+request limit, raised to at least 200 and capped at the server limit and
+1,000, so a request for one result still draws a real pool. Global text
+candidates and candidates restricted to the bounded neighbourhood are unioned
+before fusion. Each source gets half the configured candidate pool; each text
+branch is capped at 1,000. When the pool is a single row, the neighbourhood
+candidate is preferred.
 This admits a near text match that falls below the global pool. Normalization
 and ranks use that bounded union. Anchored result limits above 1,000 are refused.
 Explicit named-graph anchors remain unsupported; traversal is ROOT-only.
@@ -2130,10 +2191,17 @@ curl -s localhost:3030/hybrid_search -X POST \
   -H "Content-Type: application/json" \
   -d '{
     "sparql": "SELECT ?s WHERE { ?s a <http://example.org/Service> }",
-    "embedding": [0.1, 0.2, ...],
+    "query": "single writer",
     "limit": 5
   }'
 ```
+
+`query` is embedded by the configured provider. Pass a complete `embedding`
+array of the model's dimension instead to skip that step; a literal `...` in
+the array is not valid JSON. `sparql` is optional: without it, ranking covers
+all candidates. `limit` defaults to `[quipu.search] default_limit` (10), and
+optional `valid_at` applies to both the SPARQL filter and the ranking. When a write bearer is configured,
+send `Authorization: Bearer <token>` as for other tool routes.
 
 ### `POST /project`
 
@@ -2144,6 +2212,9 @@ curl -s localhost:3030/project -X POST \
   -H "Content-Type: application/json" \
   -d '{"algorithm": "in_degree", "limit": 10}'
 ```
+
+`algorithm` defaults to `stats`, and `limit` defaults to 20 for ranked
+algorithms such as `in_degree`.
 
 ### `POST /render`
 
@@ -2168,7 +2239,8 @@ The server neither writes files nor accepts a destination. The CLI declares `cli
 Pass `spec` as an absolute specification IRI instead of `adhoc`. Optional
 `graph` selects the same default dataset as `/query`; optional `valid_at` is an
 ISO timestamp. Unknown fields, including `dest` and `dry_run`, refuse rather
-than being ignored. Existing query floors, truncation and time-budget guards
+than being ignored. A store with attachments, and query forms whose output is
+not deterministic, are refused. Existing query floors, truncation and time-budget guards
 apply. Incomplete data cannot authorize a deletion.
 
 The response contains `schema`, `spec`, `source_tx`, `valid_at` and `files`.
