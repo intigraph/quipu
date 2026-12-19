@@ -39,8 +39,11 @@ receipts; a missing receipt must fail even when facts and history match.
 
 ```sh
 cargo run --locked --example merge_native_oracle --features shacl \
-  < benchmark/usecase-oracle/native-c4-input.json > <private-capture.json>
+  < benchmark/usecase-oracle/native-c4-input.json > capture.json
 ```
+
+Name the capture file anything you like; keep it out of the repository, because
+it records the scratch database's transaction IDs and source tags.
 
 This is a future qualification command, not a result from this revision.
 The capture contains actual ROOT physical rows, native transaction IDs and
