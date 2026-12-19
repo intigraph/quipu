@@ -54,7 +54,7 @@ Month-level targets, in order. The stack-wide plan is the
 | **Next** (January and February 2027) | **Read standby:** a follower of the change stream that takes reads if the primary stops. |
 | | **Subscription filters:** by class, predicate and subject, so a consumer hears only what it asked for. |
 | | **Local sync:** a scoped copy that stays fresh from the stream, works offline and reports how stale it is. [Design](docs/design/local-sync-mode.md) |
-| | **Search v2:** keyword and semantic ranking with a configurable balance. |
+| | **Search v2:** keyword and semantic ranking beyond what ships today. Hybrid search with a configurable balance is already available as an opt-in: `quipu search --mode hybrid --alpha 0.3 --fusion weighted "terms"` needs a keyword index and an embedding provider with vectors ([search settings](https://intigraph.github.io/quipu/getting-started/configuration.html#config-fields)). |
 | | **Pendants that write files:** a pendant, the cut of the graph handed to one job, declares the files an agent needs, and the client writes them with a receipt. |
 | **Later** (March to May 2027) | **Merge-back:** a signed changeset from a local copy, merged three-way, with a conflict returned as a decision for a person. |
 | | **A data map:** Quipu as the catalog of where data lives, with a read-only tool that joins those locations and keeps provenance. |

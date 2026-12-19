@@ -982,12 +982,32 @@ quipu ontology remove my-domain --db my.db
 ### `quipu model install` and `quipu model backfill`
 
 `quipu model install` explicitly downloads and verifies the pinned default ONNX
-model and tokenizer. It opens no graph and never runs during an ordinary search.
-See [embeddings](../concepts/embeddings.md) for the cache, hashes, feature
+model and tokenizer. It never runs during an ordinary search or open. See
+[embeddings](../concepts/embeddings.md) for the cache, hashes, feature
 requirements and default discovery contract.
 
+What it does to a graph depends on the selected database path (`--db`, or the
+configured default):
+
+- **The path does not exist:** asset-only. It installs the model, creates no
+  database and opens no graph.
+- **The path is an existing database:** after installing the model, it opens
+  that store and prepares missing vectors for its ROOT subjects, at most 32
+  passes of 32 subjects (1,024 in total). This writes embeddings into the
+  existing store. Existing vectors are kept. The preparation runs under the
+  same conditions as `quipu model backfill`; if they are not met, for example
+  an attached or non-SQLite vector store, the command reports an error after
+  the model is installed.
+
+The JSON output's `preparation` field reports `complete`, `embedded`,
+`stale_skipped` and `next_cursor`, and `next` says what to run. When
+`complete` is false, continue with `quipu model backfill --after <next_cursor>`.
+When it is complete but `stale_skipped` is above zero, concurrent changes were
+skipped; rerun `quipu model install`, which starts again from cursor zero, to
+revisit them.
+
 ```bash
-quipu model install
+quipu model install --db my.db
 quipu model backfill --batch-size 32 --after 0 --db my.db
 ```
 
