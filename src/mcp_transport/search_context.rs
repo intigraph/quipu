@@ -40,8 +40,8 @@ pub(super) fn render_for(text: &str, strict: bool) -> Result<String, &'static st
     if context["contract"].as_str() != Some("quipu-context/v1") || response.get("error").is_some() {
         return Err("UNKNOWN: search context contract unavailable");
     }
-    let _floor = projectable_floor(&context["similarity_floor"])
-        .ok_or("UNKNOWN: invalid context floor")?;
+    let _floor =
+        projectable_floor(&context["similarity_floor"]).ok_or("UNKNOWN: invalid context floor")?;
     let rows = match (
         response["insufficient_context"].as_bool(),
         context["outcome"].as_str(),
@@ -299,7 +299,11 @@ mod tests {
             let body = json!({"count":1,"results":[{"entity":"urn:fixture","text":"OrchidLedger","similarity":similarity}],
                 "semantic_context":{"contract":"quipu-context/v1","outcome":"CONTEXT","similarity_floor":floor},
                 "retrieval":{"contract":"quipu-lexical-results/v1","mode":"mixed","status":"degraded"}});
-            assert_eq!(render(&body.to_string()).is_ok(), ok, "{floor} {similarity}");
+            assert_eq!(
+                render(&body.to_string()).is_ok(),
+                ok,
+                "{floor} {similarity}"
+            );
         }
     }
 }

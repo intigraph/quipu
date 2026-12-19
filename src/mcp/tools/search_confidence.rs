@@ -316,8 +316,8 @@ pub(crate) fn valid_admitted_row(context: &Value, row: &Value) -> bool {
     }
     projectable_floor(&context["similarity_floor"]).is_some_and(|floor| {
         row["similarity"]
-                .as_f64()
-                .is_some_and(|s| s.is_finite() && (floor..=1.0).contains(&s))
+            .as_f64()
+            .is_some_and(|s| s.is_finite() && (floor..=1.0).contains(&s))
     })
 }
 
