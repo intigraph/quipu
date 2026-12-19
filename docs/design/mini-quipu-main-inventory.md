@@ -7,6 +7,24 @@ That establishes revision containment, not execution or enrollment of every API
 below. No store was created, copied, attached, merged or reconfigured for this
 inventory. Tests named below were inspected, not rerun.
 
+> **Later status (checked against current `main`).** This inventory is dated
+> and pinned to the revision above; its table is kept as recorded. Two of its
+> gaps have since closed in source:
+>
+> - The "no lifecycle CLI/HTTP/MCP adapter" and "missing client surface"
+>   statements are superseded for the CLI. `quipu mini` now dispatches an
+>   owner-bound native adapter (`src/cli_mini_native.rs`) with the verbs
+>   `register`, `materialize`, `status`, `plan`, `merge`, `receipt`, `retire`,
+>   `list`, `recover`, `hold` and `refresh`. It calls the existing
+>   `GraphSetOwner` mini fork, merge, retire and recovery APIs rather than a
+>   second merge algorithm, and refuses `bind`, `promote` and `release`. See
+>   [mini-quipu-cli.md](mini-quipu-cli.md). No HTTP or MCP mini lifecycle route
+>   was added.
+> - The M6 per-member decision correction (PR #1389) has merged.
+>
+> A source adapter is not an enrolled deployment. Seeds integration and the
+> two-agent acceptance remain separate.
+
 ## Existing primitives and surfaces
 
 Paths below refer to that exact revision. CLI names are dispatched by

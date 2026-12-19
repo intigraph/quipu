@@ -14,8 +14,12 @@ registration, signer, operation UUID, issued time and nonce. Native and Wasm use
 the same serializer. Private keys never enter serialized overlay state.
 
 Master-side base reconstruction, current registration/capabilities, three-way
-admission and atomic idempotent receipts are separate work. This source slice
-exposes no admission method or endpoint. A signed proposal is not permission.
+admission and atomic idempotent receipts were separate work when this slice
+landed, and this library itself still exposes no admission method or endpoint.
+That master-side admission now exists as source in `src/client_changeset/master.rs`
+and is described in [client-master-admission.md](client-master-admission.md).
+Source support there is not deployment: no route, enrollment or activation is
+implied. A signed proposal is not permission.
 
 This slice supports one explicit complete graph with open valid intervals and
 canonical skolemized terms. Bounded or proposed intervals, multi-graph/context
