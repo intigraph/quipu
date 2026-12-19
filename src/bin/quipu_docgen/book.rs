@@ -78,7 +78,13 @@ pub fn mcp_page(tools: &[Value]) -> String {
     out.push_str(&format!(
         "All {} tools that `quipu mcp` and `quipu-server` serve in a build with the `owl` \
          feature, generated from the tool definitions. For connection details, workflows \
-         and examples see [MCP Tools](mcp-tools.md).\n",
+         and examples see [MCP Tools](mcp-tools.md).\n\n\
+         Each table lists a tool's top-level input properties. A `no` in Required means \
+         only that the property is not unconditionally required: several are required \
+         in combination with others, nested object fields and limits are not expanded, \
+         and handler checks can refuse inputs the schema admits. The full input schema \
+         is what `tools/list` returns. Generation from the definitions does not show \
+         that a given build or runtime registers every tool.\n",
         sorted.len()
     ));
     for tool in sorted {
