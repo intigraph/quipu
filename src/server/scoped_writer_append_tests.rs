@@ -33,6 +33,7 @@ fn append_grant(store: &Store, graph: &str, revision: u64, revoked: bool) -> Wri
         revision,
         revoked,
         mint_scope: None,
+        cas_scope: None,
         append_scope: Some(AppendScope {
             subject_prefix: ITEM.into(),
             predicates: [
@@ -100,41 +101,7 @@ async fn comment_append_admits_comment_and_label_and_refuses_everything_else() {
     withdrawn.revoked = true;
     store.writer_grant_apply(&withdrawn).unwrap();
     assert!(store.writer_grant_apply(&broad).is_err());
-    let shared = Arc::new(crate::StoreHandle::writer_only(store));
-    let policy = BearerPolicy::new(Some("fixture-operator".into()), None, None, 0)
-        .unwrap()
-        .with_scoped_writers(registry())
-        .unwrap();
-    let router = Router::new()
-        .route("/update", post(crate::update::update_post))
-        .route("/knot", post(crate::publication::knot))
-        .with_state(shared.clone())
-        .layer(middleware::from_fn(
-            move |req: axum::extract::Request, next| {
-                let policy = policy.clone();
-                async move {
-                    let (header, authorization) =
-                        super::super::authorize_request(&req, &policy, false);
-                    if authorization.decision != AccessDecision::Allow {
-                        return (axum::http::StatusCode::UNAUTHORIZED, "invalid credential")
-                            .into_response();
-                    }
-                    super::super::run_authorized(
-                        req,
-                        next,
-                        &policy,
-                        authorization,
-                        header.as_deref(),
-                    )
-                    .await
-                }
-            },
-        ));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    let serving = tokio::spawn(async move {
-        axum::serve(listener, router).await.unwrap();
-    });
+    let (shared, address, serving) = serve(store, crate::update::routes()).await;
     tokio::task::spawn_blocking(move || {
         let mime = "application/json";
         let knot = |graph: &str, turtle: String| {
@@ -262,4 +229,45 @@ async fn comment_append_admits_comment_and_label_and_refuses_everything_else() {
     .await
     .unwrap();
     serving.abort();
+}
+
+pub(super) async fn serve(
+    store: Store,
+    routes: Router<crate::SharedStore>,
+) -> (crate::SharedStore, String, tokio::task::JoinHandle<()>) {
+    let shared = Arc::new(crate::StoreHandle::writer_only(store));
+    let policy = BearerPolicy::new(Some("fixture-operator".into()), None, None, 0)
+        .unwrap()
+        .with_scoped_writers(registry())
+        .unwrap();
+    let router = routes
+        .route("/knot", post(crate::publication::knot))
+        .with_state(shared.clone())
+        .layer(middleware::from_fn(
+            move |req: axum::extract::Request, next| {
+                let policy = policy.clone();
+                async move {
+                    let (header, authorization) =
+                        super::super::authorize_request(&req, &policy, false);
+                    if authorization.decision != AccessDecision::Allow {
+                        return (axum::http::StatusCode::UNAUTHORIZED, "invalid credential")
+                            .into_response();
+                    }
+                    super::super::run_authorized(
+                        req,
+                        next,
+                        &policy,
+                        authorization,
+                        header.as_deref(),
+                    )
+                    .await
+                }
+            },
+        ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let serving = tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    (shared, address, serving)
 }

@@ -383,6 +383,7 @@ pub struct PreparedEpisode {
     episode: Episode,
     resolved: crate::resolution::EpisodeResolution,
     read_at: crate::resolution::ResolutionGeneration,
+    vocabulary: std::sync::Arc<episode::preparation::CheckedVocabulary>,
     admission: Option<crate::episode::preparation::PreparedAdmission>,
     timestamp: String,
 }
@@ -414,12 +415,7 @@ fn prepare_episode_in_snapshot(
     let episode: Episode = serde_json::from_value(input.clone())
         .map_err(|e| Error::InvalidValue(format!("invalid episode JSON: {e}")))?;
     let base_ns = store.base_ns().to_string();
-    let shapes = store.list_shapes()?;
-    crate::vocabulary::enforce_episode_types_from_shapes(
-        &shapes,
-        episode.nodes.iter().filter_map(|n| n.node_type.as_deref()),
-        &base_ns,
-    )?;
+    let vocabulary = episode::preparation::CheckedVocabulary::check(store, &episode)?;
     let read_at = crate::resolution::ResolutionGeneration::of(store)?;
     let resolved = crate::resolution::resolve_episode_nodes(
         store,
@@ -431,12 +427,18 @@ fn prepare_episode_in_snapshot(
     .map_err(request_timeout_if_expired)?;
     let timestamp = crate::time::now_iso();
     let _shacl = crate::episode_profile::reader_phase(crate::episode_profile::Phase::ReaderShacl);
-    let admission =
-        crate::episode::preparation::prepare(store, &episode, &timestamp, &base_ns, shapes)?;
+    let admission = crate::episode::preparation::prepare(
+        store,
+        &episode,
+        &timestamp,
+        &base_ns,
+        vocabulary.clone(),
+    )?;
     Ok(Some(PreparedEpisode {
         episode,
         resolved,
         read_at,
+        vocabulary,
         admission,
         timestamp,
     }))
@@ -457,6 +459,7 @@ pub fn tool_episode_commit(store: &mut Store, prepared: PreparedEpisode) -> Resu
         episode: ep,
         resolved,
         read_at,
+        vocabulary,
         admission,
         timestamp,
     } = prepared;
@@ -467,11 +470,7 @@ pub fn tool_episode_commit(store: &mut Store, prepared: PreparedEpisode) -> Resu
     };
     let opts = episode::IngestResolutionOpts::from_config(store.resolution_config());
     let base_ns = store.base_ns().to_string();
-    crate::vocabulary::enforce_episode_types(
-        store,
-        ep.nodes.iter().filter_map(|n| n.node_type.as_deref()),
-        &base_ns,
-    )?;
+    vocabulary.revalidate(store, &ep)?;
     let current = if opts.enabled && !opts.strict_mode {
         crate::resolution::revalidate_episode_resolution(
             store, &ep.nodes, &base_ns, &opts, &read_at, resolved,

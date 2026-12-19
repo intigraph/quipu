@@ -234,6 +234,64 @@ async fn episode_phase_http_success_noop_refusal_and_unrelated_write() {
     assert_eq!(metric(client, "insert", "sum"), before);
 }
 
+#[tokio::test]
+async fn episode_wait_partitions_pooled_and_writer_only_requests() {
+    use crate::request_middleware::episode_timing::{CURRENT, Timeline};
+    use std::time::Instant;
+
+    for pooled in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("timing.db");
+        let path = db.to_str().unwrap();
+        let mut store = quipu::Store::open(path).unwrap();
+        store.set_base_ns("https://example.org/");
+        store.resolution_config_mut().enabled = true;
+        let state = if pooled {
+            let readers = crate::ReadPool::open(path, &store, 1);
+            crate::StoreHandle::serving(store, readers, path, Default::default())
+        } else {
+            crate::StoreHandle::writer_only(store)
+        };
+        let app = Router::new()
+            .route("/episode", post(super::episode))
+            .with_state(Arc::new(state));
+        let started = Instant::now();
+        let timing = Timeline::new("POST", "/episode", started);
+        let payload = json!({"name":"wait-test","nodes":[{"name":"sample","type":"Document"}]});
+        let status = CURRENT
+            .scope(timing.clone(), call(&app, "episode-timing-test", payload))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let end = Instant::now();
+        let snapshot = timing.finish_at(end).unwrap();
+        let mut log = json!({});
+        snapshot.annotate(&mut log, false);
+        assert!(log.get("episode_cancelled_in").is_none());
+        let spans = log["episode_spans_us"].as_object().unwrap();
+        for stage in [
+            "request",
+            "write_permit",
+            "write_dispatch",
+            "lock_wait",
+            "write",
+            "response",
+        ] {
+            assert!(spans.contains_key(stage), "{stage}: {spans:?}");
+        }
+        for stage in [
+            "read_gate",
+            "read_permit",
+            "read_dispatch",
+            "pool_wait",
+            "prepare",
+        ] {
+            assert_eq!(spans.contains_key(stage), pooled, "{stage}: {spans:?}");
+        }
+        let total: u64 = spans.values().map(|v| v.as_u64().unwrap()).sum();
+        assert_eq!(u128::from(total), end.duration_since(started).as_micros());
+    }
+}
+
 fn assert_partition(client: &str) {
     let rendered = quipu::metrics::metrics().render(0, 0, 0, None);
     let sum = |prefix: String| -> f64 {
@@ -284,4 +342,71 @@ async fn episode_phase_extraction_failure_is_counted_before_admission() {
     assert_partition(client);
     assert!(metric(client, "request_read", "sum") > 0.);
     assert_eq!(metric(client, "writer_lock_wait", "sum"), 0.);
+}
+
+/// Pause the first resolution inference inside a real HTTP request. Neither
+/// a pooled reader nor a reader that needs the writer should queue behind it.
+#[tokio::test]
+async fn episode_ingress_reader_progress_during_preparation() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    type Gate = (tokio::sync::oneshot::Sender<()>, mpsc::Receiver<()>);
+    struct PauseOnce(Mutex<Option<Gate>>);
+    impl quipu::EmbeddingProvider for PauseOnce {
+        fn embed_text(&self, _: &str) -> quipu::Result<Vec<f32>> {
+            if let Some((entered, resume)) = self.0.lock().unwrap().take() {
+                entered.send(()).unwrap();
+                resume.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+            Ok(vec![1., 0., 0.])
+        }
+        fn dimension(&self) -> usize {
+            3
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ingress.db");
+    let path = path.to_str().unwrap();
+    let mut store = quipu::Store::open(path).unwrap();
+    store.set_base_ns("https://example.org/");
+    store.resolution_config_mut().enabled = true;
+    let (entered, waiting) = tokio::sync::oneshot::channel();
+    let (resume, paused) = mpsc::channel();
+    store.set_embedding_provider(Arc::new(PauseOnce(Mutex::new(Some((entered, paused))))));
+    let readers = crate::ReadPool::open(path, &store, 2);
+    let state = Arc::new(crate::StoreHandle::serving(
+        store,
+        readers,
+        path,
+        Default::default(),
+    ));
+    let app = Router::new()
+        .route("/episode", post(super::episode))
+        .with_state(state.clone())
+        .layer(middleware::from_fn(crate::request_middleware::log_request));
+    let tx = state.read().latest_tx_id().unwrap();
+    let request = tokio::spawn(async move {
+        call(
+            &app,
+            "episode-ingress",
+            json!({
+                "name":"workflow-delivery", "graph":"urn:test:github",
+                "nodes":[{"name":"activity","type":"GitHubActivity"},
+                         {"name":"run","type":"GitHubWorkflowRun"}],
+                "edges":[{"source":"activity","target":"run","relation":"aboutGitHubEntity"}]
+            }),
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(10), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(state.writer.try_lock().unwrap().latest_tx_id().unwrap(), tx);
+    assert_eq!(state.read().latest_tx_id().unwrap(), tx);
+    resume.send(()).unwrap();
+    assert_eq!(request.await.unwrap(), StatusCode::OK);
+    assert!(state.read().latest_tx_id().unwrap() > tx);
 }

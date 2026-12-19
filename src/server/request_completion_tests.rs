@@ -14,6 +14,7 @@ fn completion<'a>(
         response_bytes: None,
         search: None,
         auth_phases: None,
+        episode_timing: Default::default(),
         alloc: crate::query_usage::request_alloc::Registration::begin(
             7,
             "test-client",
@@ -393,6 +394,70 @@ fn search_shard_histogram_reconciles_with_http_duration_across_outcomes() {
 }
 
 #[test]
+fn episode_wait_cancelled_request_has_a_single_terminal_timeline() {
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut guard = completion(&metrics, &counters, logs.clone());
+    guard.method = "POST".into();
+    guard.endpoint = "/episode".into();
+    guard.path = "/episode".into();
+    guard.episode_timing = crate::request_middleware::episode_timing::Timeline::new(
+        &guard.method,
+        &guard.endpoint,
+        guard.started,
+    );
+    drop(guard);
+    let logs = logs.lock().unwrap();
+    assert_eq!(logs.len(), 1);
+    let event: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    assert_eq!(event["request_id"], 7);
+    assert_eq!(event["completion_outcome"], "cancelled");
+    assert_eq!(event["episode_cancelled_in"], "request");
+    assert!(event["episode_spans_us"]["request"].is_u64());
+    assert_eq!(
+        event["episode_wall_us"],
+        event["episode_spans_us"]["request"]
+    );
+    assert_eq!(
+        event["episode_wall_us"].as_u64().unwrap() / 1000,
+        event["duration_ms"]
+    );
+}
+
+#[tokio::test]
+async fn episode_wait_cancellation_freezes_partial_span_before_worker_returns() {
+    use crate::request_middleware::episode_timing::Timeline;
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let mut guard = completion(&metrics, &counters, logs.clone());
+    guard.endpoint = "/episode".into();
+    guard.method = "POST".into();
+    guard.episode_timing = Timeline::new(&guard.method, &guard.endpoint, guard.started);
+    let worker = guard.episode_timing.clone();
+    let (ready, entered) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let handle = tokio::task::spawn_blocking(move || {
+        worker.enter("lock_wait");
+        ready.send(()).unwrap();
+        wait.recv().unwrap();
+        worker.enter("write");
+        assert!(worker.finish_at(std::time::Instant::now()).is_none());
+    });
+    entered.await.unwrap();
+    drop(guard);
+    release.send(()).unwrap();
+    handle.await.unwrap();
+    let logs = logs.lock().unwrap();
+    assert_eq!(logs.len(), 1);
+    let event: serde_json::Value = serde_json::from_str(&logs[0]).unwrap();
+    assert_eq!(event["episode_cancelled_in"], "lock_wait");
+    assert!(event["episode_spans_us"]["lock_wait"].is_u64());
+    assert!(event["episode_spans_us"].get("write").is_none());
+}
+
+#[test]
 fn episode_phase_cancellation_stops_at_http_completion() {
     use quipu::episode_profile::{Request, waiting_for_writer, writer_window};
     let metrics = quipu::metrics::Metrics::default();
@@ -471,4 +536,45 @@ fn request_complete_carries_the_worker_allocation() {
         worked["request_peak_alloc_bytes"].as_u64().unwrap() >= 4 << 20,
         "{worked}"
     );
+}
+
+#[test]
+fn write_agent_requests_count_write_routes_by_agent_class_once() {
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    for endpoint in ["/episode", "/knot", "/update", "/query", "/graphs"] {
+        for (agent, class) in [
+            (Some("worker-x7"), Some("Worker")),
+            (Some("Alpha"), None),
+            (None, None),
+        ] {
+            let mut request = completion(&metrics, &counters, Arc::default());
+            request.endpoint = endpoint.into();
+            request.client = "seeds".into();
+            request.declared_agent = agent.map(str::to_owned);
+            request.declared_agent_class = class.map(str::to_owned);
+            if agent.is_some() {
+                request.finish(
+                    200,
+                    quipu::request_usage::AuthOutcome::NotRequired,
+                    None,
+                    false,
+                );
+            } // Otherwise drop the request to cover terminal 499 accounting.
+        }
+    }
+    let text = metrics.render(0, 0, 0, None);
+    let lines: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("quipu_http_agent_write_requests_total{"))
+        .collect();
+    assert_eq!(lines.len(), 9, "{lines:?}");
+    for endpoint in ["/episode", "/knot", "/update"] {
+        for agent in ["worker", "alpha", "undeclared"] {
+            let expected = format!(
+                "quipu_http_agent_write_requests_total{{client=\"seeds\",agent=\"{agent}\",endpoint=\"{endpoint}\"}} 1"
+            );
+            assert!(lines.contains(&expected.as_str()), "{lines:?}");
+        }
+    }
 }

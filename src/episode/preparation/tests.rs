@@ -406,3 +406,25 @@ fn preparation_reads_stored_shapes_once_and_writer_checks_again() {
     assert_eq!(READS.with(std::cell::Cell::get), 3);
     assert_eq!(evaluations(), before + 1);
 }
+
+#[test]
+fn prepared_vocabulary_rechecks_namespace_and_same_timestamp_replacement() {
+    for change_namespace in [false, true] {
+        let mut store = store();
+        store.load_shapes("types", SHAPES, NOW).unwrap();
+        let plan = tool_episode_prepare(&store, &payload()).unwrap().unwrap();
+        if change_namespace {
+            store.set_base_ns("https://other.example/");
+        } else {
+            store
+                .load_shapes("types", &SHAPES.replace("Thing", "Other"), NOW)
+                .unwrap();
+        }
+        let before = store.latest_tx_id().unwrap();
+        let error = tool_episode_commit(&mut store, plan).unwrap_err();
+        assert!(
+            matches!(error, Error::InvalidValue(message) if message.contains("unknown rdf:type"))
+        );
+        assert_eq!(store.latest_tx_id().unwrap(), before);
+    }
+}

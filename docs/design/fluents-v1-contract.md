@@ -9,9 +9,13 @@ it as `load`. Proposal 51 remains pending and unchanged as historical evidence.
 The v1 file keeps its original opening comment, now stale, because its exact
 bytes are the accepted set and the native writer's admission check.
 
-Accepting the shape is structural only. The writer, transport and retention
-gates below are still open, so accepting v1 does not make fluents safe to
-write through ordinary adapters.
+Accepting the shape is structural only. The source now has the native writer
+and its one adapter, `POST /fluent/observations`, `GET /fluent/current` and
+`quipu fluent` ([fluent adapter](fluent-transport.md)); write fluents only
+through that adapter, never through ordinary adapters. Compiling the adapter is
+not activation: the remaining gates below are still open. Two of them are
+separate and must not be read as one: valid-time query semantics (a domain-time
+read) and retention (roll-up and any raw-history disposition).
 
 `shapes/fluents-v2.ttl` is a proposed successor and is not accepted. It enforces
 three rules that this contract states and v1 does not check: timezone-qualified
@@ -188,6 +192,7 @@ this contract requires that no adapter provides yet.
 | Gate | Status | Fixture evidence |
 | --- | --- | --- |
 | Structural v1 profile | Accepted; v2 excluded | `shapes/MANIFEST` |
+| Native writer and [HTTP and CLI adapter](fluent-transport.md) | Implemented. The writer binds the authenticated writer IRI and checks ownership, SHACL and log immutability under reservation. Replaying an identical event returns the original transaction. `GET /fluent/current` reads at the latest store transaction | `src/fluent/writer_tests.rs`, `src/server/fluent_transport_tests.rs` |
 | Source order, ties, checked `sum`, `set` identity, replay conflict | Implemented in the native writer and kernel | `src/fluent/tests.rs`, `src/fluent/writer_tests.rs` |
 | Immutability against raw SQL, replacement, cross-graph moves and offline import | Implemented in the native store | `src/store/fluent_persistence_tests.rs` |
 | Domain valid-time selection (kernel) | Implemented as a library reader only: `Log::current_as_of` and `Log::domain_intervals` in `src/fluent/valid_time.rs`. Domain time filters eligibility and never replaces source order as the tie-break | `native_domain_corrections_source_cut_and_restart_preserve_all_events` in `src/store/fluent_persistence_tests.rs` |

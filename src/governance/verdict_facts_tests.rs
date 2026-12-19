@@ -171,6 +171,7 @@ fn a_scoped_denied_write_preserves_server_audit_after_the_outer_rollback() {
             revision: 1,
             revoked: false,
             mint_scope: None,
+            cas_scope: None,
             append_scope: None,
         })
         .unwrap();

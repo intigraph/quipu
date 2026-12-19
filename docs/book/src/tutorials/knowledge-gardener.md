@@ -68,7 +68,7 @@ ont:DependencyShape a sh:NodeShape ;
 Load the shapes:
 
 ```bash
-quipu shapes load --name ontology --file ontology.shapes.ttl --db knowledge.db
+quipu shapes load ontology ontology.shapes.ttl --db knowledge.db
 ```
 
 ## Step 2: Validate Existing Data
@@ -82,21 +82,25 @@ quipu validate --shapes ontology.shapes.ttl --data <(quipu export --db knowledge
 Or via REST:
 
 ```bash
-# Export current data
-DATA=$(curl -s localhost:3030/query -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"query": "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"}' | jq -r '.triples')
+# Export current data (N-Triples, a subset of Turtle)
+quipu export --db knowledge.db > data.nt
 
-# Validate
-curl -s localhost:3030/validate -X POST \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"shapes\": \"$(cat ontology.shapes.ttl)\",
-    \"data\": \"$DATA\"
-  }"
+# Validate: let jq encode both multi-line Turtle documents as JSON strings
+jq -n --rawfile shapes ontology.shapes.ttl --rawfile data data.nt \
+    '{shapes: $shapes, data: $data}' |
+  curl -s localhost:3030/validate -X POST \
+    -H "Content-Type: application/json" \
+    -d @-
 ```
 
-The response tells you exactly what's wrong:
+`/validate` takes `shapes` and `data` as RDF strings. Interpolating raw
+Turtle into a hand-written JSON string breaks on the first newline or quote,
+so build the body with `jq`. A `CONSTRUCT` reply from `/query` is not a
+substitute for the export: its `triples` field is an array of JSON objects,
+not RDF text. Omit `shapes` to validate against the shapes already loaded in
+the store.
+
+The response tells you exactly what's wrong (abridged to one issue):
 
 ```json
 {
@@ -108,8 +112,10 @@ The response tells you exactly what's wrong:
       "severity": "Violation",
       "focus_node": "http://aegis.gastown.local/ontology/orphan-svc",
       "path": "http://aegis.gastown.local/ontology/runsOn",
-      "component": "MinCountConstraintComponent",
-      "message": "Less than 1 values for ont:runsOn"
+      "component": "http://www.w3.org/ns/shacl#MinCountConstraintComponent",
+      "message": "MinCount(1) not satisfied",
+      "value": null,
+      "source_shape": "_:b0"
     }
   ]
 }
@@ -227,16 +233,16 @@ Different domains can have different shapes:
 
 ```bash
 # Infrastructure shapes
-quipu shapes load --name infra --file infra.shapes.ttl --db knowledge.db
+quipu shapes load infra infra.shapes.ttl --db knowledge.db
 
 # Code entity shapes
-quipu shapes load --name code --file code.shapes.ttl --db knowledge.db
+quipu shapes load code code.shapes.ttl --db knowledge.db
 
 # List all loaded shapes
 quipu shapes list --db knowledge.db
 
 # Remove outdated shapes
-quipu shapes remove --name old-shapes --db knowledge.db
+quipu shapes remove old-shapes --db knowledge.db
 ```
 
 All loaded shapes are combined during validation — a write must satisfy
@@ -279,13 +285,18 @@ ex:runs_on_transitive a rule:Rule ;
 ```
 
 After running the reasoner, query for services that *don't* transitively
-reach any host:
+reach any host. Derived `runsOn` edges live in the ROOT graph's companion
+inferred graph, so compose it with the base graph; without the `FROM` lines
+every service that reaches a host only through a container would be
+reported as a gap:
 
 ```sparql
 PREFIX ont: <http://aegis.gastown.local/ontology/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
 SELECT ?svc ?label
+FROM <urn:quipu:graph:root>
+FROM <urn:quipu:graph:root#inferred>
 WHERE {
   ?svc a ont:Service .
   ?svc rdfs:label ?label .
@@ -302,9 +313,13 @@ data quality signal: the garden needs tending.
 
 ### Reactive Gardening
 
-With reactive evaluation enabled, derived facts update as agents write
-new data. You can run validation checks after the reasoner fires to catch
-problems immediately:
+When agents write through `quipu-server`, derived facts update as they
+write: the server registers a reactive reasoner over the rules stored in the
+shapes table (`quipu shapes load garden-rules garden-rules.ttl`). A
+`quipu reason --reactive` run does not do this for you, because its
+observer lives only in that short-lived CLI process. With CLI writes, rerun
+`quipu reason` after each batch instead. You can run validation checks
+after the reasoner fires to catch problems immediately:
 
 1. Agent writes a new service with `runsOn` pointing to a container
 2. Reactive reasoner fires, tries to derive the transitive `runsOn` to a host
@@ -323,11 +338,18 @@ sudden spike in retractions might mean an agent is writing bad data that
 broke a dependency chain. A plateau in assertions might mean your rules
 have converged and the ontology is stable.
 
+With the one rule above saved as `garden-rules.ttl`, a second run with no
+new writes in between reports:
+
 ```bash
 quipu reason --rules garden-rules.ttl --db knowledge.db
-# reasoner: 3 rules across 2 strata — asserted 0, retracted 0
-# ^ All derived facts are up to date — the garden is healthy
+# reasoner: 1 rules across 1 strata — asserted 0, retracted 0
 ```
+
+`asserted 0, retracted 0` means only that the derived facts already match
+the current base facts. It is not a health check on its own: a graph with
+broken chains is just as "up to date". Pair it with the gap query above and
+with shape validation.
 
 ## What's Next
 
