@@ -11,7 +11,7 @@ Implementation waits for design approval and qualification of the relay.
 Build a host-local view with the exact membership checks of
 [GraphSetCatalog](../../src/graph_catalog/graph_sets.rs) and the fencing and
 snapshot rules of [per-graph stores](per-graph-writable-stores.md). Keep the
-home catalog unchanged. A mini owns local proposals only, as required by
+home catalog unchanged. A bound mini owns local proposals only, as required by
 [mini-Quipu](mini-quipu.md). Never enroll it as another home writer.
 
 Extend the local manifest with the following fields. Publish a validated
@@ -25,7 +25,7 @@ epoch, generation, schema and policy revisions, owner fence and resource limits.
 | `references` | Read-only links to admitted relay members for bound minis. No duplicate membership or write rights |
 | `base` | Signed coverage lineage and slice revision for relay, registered fork and fixed base cut for bound mini, `UNBOUND` for standalone |
 | `grant_revision` | Pin to owner-managed principal, exact graph, operation and expiry grants |
-| `actions` | Closed list of validated operation classes per target with disposition `local` or `home_required` |
+| `actions` | Closed list of operation classes with disposition `local` or `home_required` for `relay` and `bound_mini` only. Reject this field on `standalone` |
 
 For example, the shared relay holds the approved slice including read-only
 Seeds. A bound set for A holds `urn:example:lead:a:work` and
@@ -64,7 +64,7 @@ Advertise capabilities in `GET /version`. Deny unlisted operations.
 | `POST /search` | Keyword over exactly covered authorized indexes. Hybrid and semantic use the fallback below |
 | `POST /knot`, `POST /episode` | Validate the complete mutation and commit once through the selected mini writer |
 | `POST /set` | Preserve the current ROOT-only contract. A supplied graph returns 400. An implicit ROOT write is refused locally |
-| Declared governed action | Return 403 `home_required` with `target: "main"`. The caller uses its existing authenticated home path |
+| Declared governed action on `relay` or `bound_mini` | Return 403 `home_required` with `target: "main"`. Publication requires a separate explicit home request |
 
 The [current set contract](../book/src/reference/rest-api.md#post-set)
 precludes graph-scoped local supersession. Before enabling that use case,
@@ -79,12 +79,18 @@ the caller. Graphless legacy writes cannot migrate by changing a URL alone.
    every mutation. Resolve any request-level graph and item-level targets
    consistently. Include retractions, derived writes and generated companions.
    Reject conflicting declarations before opening a writer.
-2. Check authority and classify by the trusted action table and validated
-   content, including mixed batches. Decisions, directives, operational rules,
-   actionable work changes and alerts require home. A draft destination cannot
-   downgrade an authoritative operation. A direct data write to a relay graph
-   remains read-only. No client flag selects a proxy.
-3. Admit only declared local operations on one writable set. Check shape
+2. Check authority for every target and reject batches spanning owners before
+   classifying actions. A `standalone` set has no home and publishes nothing.
+   It admits every validated operation class locally, including private
+   operator messages and directives. Never return `home_required` for a
+   standalone target. To issue an authoritative action, the caller must
+   explicitly select home in a separate request. Never redirect a capture.
+3. Only for `relay` and `bound_mini`, classify the validated content of the
+   entire batch using the trusted action table. Decisions, directives,
+   operational rules, actionable work changes and alerts require home even
+   when addressed to a bound draft. Refuse direct relay writes and admit
+   only declared local operations on a bound mini.
+4. Commit to one writable set. Check shape
    revision, grant revision and owner fence inside the writer. Run ordinary
    validation and provenance handling. Acknowledge after durable commit.
    Preserve native completion and reconciliation semantics on timeout.
@@ -97,7 +103,7 @@ Return JSON with `error` and stable `reason`, also filling the required
 | 401 | `local_identity_required` | Missing or invalid local binding |
 | 400 | `graph_required`, `ambiguous_target` | Missing or conflicting target |
 | 403 | `graph_not_authorized` | Hidden or ungranted graph, including unknown targets for ordinary callers |
-| 403 | `read_only_graph`, `action_not_allowed` | Visible relay target or unclassified action |
+| 403 | `read_only_graph`, `action_not_allowed` | Direct relay write or unclassified action on a relay or bound mini |
 | 409 | `unowned_graph`, `multiple_owners` | Authorized target lacks a route or batch spans owners |
 | 403 | `no_export` | Attempt to transfer restricted data |
 | 503 | `owner_unavailable`, `validation_unknown` | Unreachable or unfenced owner, missing required shape or reference evidence |
@@ -188,7 +194,7 @@ enable an authenticated loopback listener on the same service, for example
 
 | Client | Configuration |
 | --- | --- |
-| st | Set the local QuipuRegistry `server` to the base URL for local operations. Keep governed routes explicitly at home |
+| st | Set the local QuipuRegistry `server` to the base URL for local operations. Target standalone graphs for private captures. Select home explicitly for authoritative actions |
 | Seeds | Use `--quipu http://127.0.0.1:3031` for scoped reads. Send actionable changes through the home writer |
 | ingest-episode | Set its Quipu base URL to the listener and supply the existing explicit destination graph for staged episodes |
 
@@ -205,7 +211,11 @@ does not resend local-only operations to a default server.
    mid-read and mid-write and verify no release or commit after the fence.
 2. **Local writes.** Exercise all three clients and compare HTTP fixtures with
    home. Commit a draft, immediately query and keyword-search it as A, reopen
-   and repeat. B and home see no draft. For each refused write compare store
+   and repeat. B and home see no draft. Post a valid `Directive` knot via
+   `POST /knot` to A's standalone no-export graph. Verify a successful commit,
+   local read-back after reopen, unchanged home head and facts, and zero
+   outbound bytes. Send a separate synthetic directive to a bound draft and
+   expect 403 `home_required`. For each refused write compare store
    heads, facts and outbound requests before and after. All stay unchanged.
    Stop A's owner and verify refusal, retained spool and continued B service.
 3. **Composition.** Join a relay fact to a draft and assert both source IRIs.
