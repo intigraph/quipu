@@ -433,7 +433,18 @@ invalidate the result.
 
 ## Endpoints
 
-All POST endpoints accept `Content-Type: application/json`.
+POST endpoints take a JSON body (`Content-Type: application/json`) unless the
+endpoint's section says otherwise. These POST endpoints accept other media
+types:
+
+| Endpoint | Accepted request media types |
+|----------|------------------------------|
+| [`POST /query`](#get-query-and-post-query) | `application/json`, `application/sparql-query`, `application/x-www-form-urlencoded` |
+| [`POST /update`](#post-update) | `application/sparql-update`, `application/x-www-form-urlencoded` (not JSON) |
+| [`POST /patch`](#get-diff-and-post-patch) | `application/sparql-update`, `application/rdf-patch` (not JSON) |
+| [`POST /rdf-graph-store`](#getheadputpostdelete-rdf-graph-store) | `text/turtle`, `application/n-triples` (not JSON) |
+
+Each of these returns 415 for any other `Content-Type`.
 
 ### `GET /replica/ready`
 
@@ -600,11 +611,48 @@ curl localhost:3030/query -X POST \
   -H 'Accept: text/turtle' \
   --data 'CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } LIMIT 5'
 
+# Standard form POST (body limited to 1 MiB)
+curl localhost:3030/query -X POST \
+  -H 'Accept: application/sparql-results+json' \
+  --data-urlencode 'query=SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5'
+
 # Quipu JSON extension
 curl -s localhost:3030/query -X POST \
   -H "Content-Type: application/json" \
   -d '{"query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5"}'
 ```
+
+`POST /query` accepts three request media types:
+
+- `application/sparql-query`: the body is the query text, UTF-8.
+- `application/x-www-form-urlencoded`: the body holds exactly one `query`
+  field. Zero or several `query` fields return 400. Other form fields are
+  ignored.
+- `application/json`: the Quipu extension, with the request fields described
+  below.
+
+Any other `Content-Type` returns 415. Every `POST /query` body, whatever its
+media type, is limited to 1 MiB (1,048,576 bytes); a larger body returns 413.
+A GET request target over 8 KiB returns 414.
+
+The protocol transports (GET, `application/sparql-query` and form POST) also
+take the SPARQL Protocol dataset parameters `default-graph-uri` and
+`named-graph-uri`. Put them in the request URL's query string, repeated for
+several graphs. They are read only from the URL, never from form fields, and
+the JSON extension ignores them; select graphs there with `FROM`, `FROM NAMED`
+or the `graph` field. Each `default-graph-uri` adds a `FROM` clause and each
+`named-graph-uri` adds a `FROM NAMED` clause to the query, so the same dataset
+rules apply as for an explicit `FROM`. For example, this local `SELECT` reads
+only one named graph as its default graph:
+
+```bash
+curl 'localhost:3030/query?default-graph-uri=http%3A%2F%2Fexample.org%2Fg' \
+  -X POST -H 'Accept: application/sparql-results+json' \
+  --data-urlencode 'query=SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5'
+```
+
+For typed rule answers over the same store, use `POST /rule_query`, described
+in [Rule answers](../concepts/rule-answers.md#request-and-interfaces).
 
 For `SELECT` and `ASK`, request `application/sparql-results+json` or
 `application/sparql-results+xml`, `text/csv`, or
@@ -3256,7 +3304,8 @@ curl localhost:3030/rdf-graph-store?graph=http%3A%2F%2Fexample.org%2Fg \
 ```
 
 Supported request and response syntaxes are Turtle (`text/turtle`) and
-N-Triples (`application/n-triples`). Unsupported request media types return
+N-Triples (`application/n-triples`); `PUT` and `POST` bodies are RDF, not
+JSON. Unsupported request media types return
 415; unsupported response types return 406; unknown named graphs return 404.
 
 ### `POST /export`
