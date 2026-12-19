@@ -3860,6 +3860,14 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
     records}`;
   - a `quipu.asof.commit` barrier repeating the totals, digest, source and
     manifest hash. Only the barrier carries an SSE id.
+- `manifest_signature`, in the `quipu.asof` or `quipu.asof.begin` frame, is
+  the source's stream-key signature over the manifest (domain
+  `quipu-asof-manifest/v1`), or `null` when the source has no signing
+  identity. A follower with an admitted, signed bootstrap descriptor refuses
+  an unsigned or mismatched manifest. The manifest's `policy_digest` is
+  SHA-256 over the fixed identifier
+  `quipu-asof-policy/write-class-principal/v1`; it names the policy version,
+  not the caller.
 - `digest` is SHA-256 over every part's data in order; each part's
   `digest_before` is the same hash over the parts before it. Stage every part
   and apply nothing until the barrier's digest matches. A disconnect discards
@@ -3878,8 +3886,13 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   `scope_digest` is SHA-256 over `{"context_graphs": [...], "scope": [...]}`. A fact retracted after `T` reports `valid_to: null`, as its `/changes`
   assert record does; the retract arrives in the tail.
 - **Refusals** are ordinary responses, sent before any frame:
-  - `400`: an invalid selection, an overlay or dataset IRI, a graph served from
-    an attached or frozen pack (not yet supported), or a store identity mismatch;
+  - `400`: an invalid selection, an overlay or dataset IRI, the graph-metadata
+    graph, a graph contributed by an attached pack, a frozen graph whose pack
+    is not mounted or fails its hash check, or a store identity mismatch. A
+    frozen graph whose pack verifies is cut from the pack; its manifest entry
+    names `pack_content_hash` and `frozen_at`. `POST /replicate/stream` still
+    refuses frozen graphs;
+  - `403`: a scoped caller without a current grant for every graph;
   - `503` with `Retry-After`: `cut_in_progress` (one read phase at a time),
     `stream_capacity_exhausted`, or
     `{"error":"cut_aborted","reason":"time_ceiling|wal_ceiling|spool_quota|disk_full"}`.
@@ -3889,7 +3902,8 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   deleted once the stream ends. The read phase aborts after 300 s or 1 GiB of
   WAL growth, checked inside SQLite as well as between records. A cut may use
   at most the 8 GiB quota less what the spool directory already holds, and
-  never the last 1 GiB of free disk.
+  never the last 1 GiB of free disk. These ceilings are fixed; no
+  configuration key changes them.
 
 ### `POST /replicate/stream`
 
