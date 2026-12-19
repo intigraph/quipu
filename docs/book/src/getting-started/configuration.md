@@ -141,7 +141,7 @@ stops being read.
 | `attachments` | `[]` | Read-only databases mounted alongside the store (`[[quipu.attachments]]` with `alias` and `path`); see below |
 | `graph_stores` | `[]` | Separate named-graph owners mounted read-only; each requires `graph`, `alias`, and `path`; see [Per-graph stores](../recipes/per-graph-stores.md) |
 | `ingest_pilot` | unset | One enrolled per-graph owner served at `/owner/knot` (`[quipu.ingest_pilot]`); unset is ordinary startup. Requires an `ownership-witness-s3` build; see below |
-| `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup currently validates and then refuses; see below |
+| `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup admits the owners and routes their members' `/update` writes; it requires a Unix `ownership-witness-s3` build and refuses in any other; see below |
 
 ## HTTP request metrics
 
@@ -254,8 +254,10 @@ credentials_file = "/etc/quipu/witness.json"      # owner-only (0600)
 "https://example.org/app/data" = "lineage/app"
 ```
 
-Every key except `witness_ca_file` is required and an unknown key refuses the
-config. `prefixes` must name exactly the routed owner graphs of the catalog. `catalog_file` is
+Every key shown except `witness_ca_file` is required and an unknown key
+refuses the config. `legacy_witness_config`, the path of a protected legacy
+enrollment witness TOML, is optional. The optional `[quipu.graph_sets.reads]`
+table and `central_reads` key are described below. `prefixes` must name exactly the routed owner graphs of the catalog. `catalog_file` is
 JSON that no group or other user can write. Every member is an exact IRI; there
 is no prefix or pattern membership, so an open-ended family of graphs stays on
 the ordinary writer:
@@ -282,8 +284,20 @@ credential is read, the prefixes must match the routed owners and the legacy
 writer's fence must name exactly every routed member. Each owner file then
 opens through enrolled ownership (S1) against the live witness. **Any refusal
 exits the server** with one line; it never falls back to an ordinary writable
-open. This release admits the owners but mounts no HTTP route for them. A build
-without `ownership-witness-s3` exits with
+open. The admitted owners live for the process, and `/update` requests that
+target their members are routed to the owning file (see
+[routed updates](../reference/rest-api.md#durable-write-ids-on-routed-updates)).
+Two read surfaces are opt-in and off by default:
+
+- `[quipu.graph_sets.reads]` mounts `POST /graph-sets/query`, an authenticated
+  reader of one routed owner at its published head (see
+  [routed graph-set reads](../reference/rest-api.md#routed-graph-set-reads-opt-in)).
+  Without the table nothing read-side is mounted.
+- `central_reads = true` lets the ordinary `/query` compose routed members with
+  ROOT. It requires the `reads` table for its budget and timeout; see
+  [central composed reads](../reference/central-composed-reads.md).
+
+A build without `ownership-witness-s3`, or a non-Unix build, exits with
 `graph_sets enabled but enrolled set-owner open is not available; refusing`.
 
 ## Ingest pilot (per-graph owner)

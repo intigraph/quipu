@@ -28,7 +28,7 @@ use rusqlite::{OptionalExtension, params};
 use std::path::Path;
 
 use crate::error::{Error, Result};
-use crate::lattice_kind::{DataKind, KIND_ARCHIVE, KIND_OPERATIONAL};
+use crate::lattice_kind::{DataKind, KIND_ARCHIVE, KIND_IDENTITY, KIND_OPERATIONAL};
 use crate::namespace::{QUIPU_FROZEN_AT, QUIPU_FROZEN_INTO, QUIPU_LIFECYCLE_STATE};
 use crate::types::{Op, Value};
 
@@ -86,8 +86,8 @@ impl Store {
     /// # Errors
     /// Refuses: ROOT and the meta-graph (reserved), overlay-class graphs
     /// (compose-only staging has no history to freeze), graphs contributed by
-    /// an attachment (another owner's artifact), already-frozen graphs, and
-    /// unregistered IRIs. Authority: the relabel inside goes through the
+    /// an attachment (another owner's artifact), already-frozen graphs,
+    /// graphs whose declared `dataKind` is `identity`, and unregistered IRIs. Authority: the relabel inside goes through the
     /// meta-graph gate exactly as `set_graph_label` does, and the graph
     /// itself passes `enforce_graph_authority` when a principal chain is set.
     pub fn freeze_graph(
@@ -111,15 +111,16 @@ impl Store {
                 "freeze refuses the label meta-graph: it governs every other graph".into(),
             ));
         }
-        let row: Option<(String, Option<String>, Option<String>)> = self
+        type Row = (String, Option<String>, Option<String>, Option<String>);
+        let row: Option<Row> = self
             .conn
             .query_row(
-                "SELECT class, source, lifecycle FROM main.graphs WHERE g = ?1",
+                "SELECT class, source, lifecycle, data_kind FROM main.graphs WHERE g = ?1",
                 params![g],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let Some((class, source, lifecycle)) = row else {
+        let Some((class, source, lifecycle, kind)) = row else {
             return Err(Error::InvalidValue(format!(
                 "freeze: '{graph_iri}' is interned but not a registered graph"
             )));
@@ -139,6 +140,15 @@ impl Store {
         if lifecycle.as_deref() == Some("frozen") {
             return Err(Error::InvalidValue(format!(
                 "freeze: '{graph_iri}' is already frozen"
+            )));
+        }
+        // Identity graphs hold the keys and registrations that verify other
+        // graphs' signatures; freezing one would strand them
+        // (graph-kinds-and-deep-freeze.md section 1).
+        if kind.as_deref() == Some(KIND_IDENTITY) {
+            return Err(Error::InvalidValue(format!(
+                "freeze refuses '{graph_iri}': its dataKind is identity, which is \
+                 never frozen"
             )));
         }
         self.enforce_graph_authority(g)?;
