@@ -838,6 +838,8 @@ _arguments "${_arguments_options[@]}" : \
 '*--attest-introducer=[Attestation introducer identifier]:VALUE:_default' \
 '*--attest-nonce=[Unique attestation nonce]:VALUE:_default' \
 '*--pointers=[TOML file declaring external graph pointers]:VALUE:_default' \
+'*--require-profile=[Exact recipient shapes registry reference to require; needs --require-profile-sha256]:VALUE:_default' \
+'*--require-profile-sha256=[Lowercase sha256\:<64 hex> of the reviewed profile Turtle bytes; needs --require-profile]:VALUE:_default' \
 '--no-shapes[Omit shapes from the share]' \
 '--no-queries[Omit stored queries from the share]' \
 '--turtle[Include a human-readable Turtle export]' \
