@@ -285,18 +285,10 @@ The runtime remains a release asset; no binary is committed in this directory.
 ## The ingest
 
 `scripts/ingest-repos.py` emits Turtle against the **existing**
-`shapes/code-entities.ttl` vocabulary — no new classes. Predicate choice is
-constrained by shapes that fire on *any* subject: `aegis:contains` is bound to
-`sh:class aegis:Bead` by `shapes/provenance.ttl`, and `bobbin:` is the same IRI
-namespace as `aegis:`, so a Document-contains-Section edge would violate it.
-Sections therefore use `bobbin:inDocument`, which nothing targets; symbols use
-`bobbin:definedIn`, constrained only inside `CodeSymbolShape`.
-
-(Updated 2026-12-19: `shapes/code-entities.ttl` now targets
-`bobbin:inDocument`. `DocumentShape` and a warning-severity label debt shape
-use `sh:targetObjectsOf bobbin:inDocument`, so a section's document must carry
-exactly one `bobbin:filePath`. `SectionShape` requires one integer
-`bobbin:headingDepth`. "Nothing targets" was true when the ingest was written.)
+`shapes/code-entities.ttl` vocabulary — no new classes. A section links to its document.
+When a shape uses `sh:targetObjectsOf` with that link predicate, each linked
+document becomes a focus node for validation. Check the loaded shapes for
+constraints on both ends of the link.
 
 Symbol IRIs carry their line number, because two symbols may share a name in
 one file (methods across `impl` blocks) and a collision would assert two values
@@ -304,7 +296,7 @@ for the `maxCount 1` name and symbolKind properties.
 
 Verified clean, when written, against `code-entities.ttl`, `provenance.ttl`,
 and the full ontology shapes file, then 1 615 lines (2 356 lines on 2026-12-19).
-`code-entities.ttl` has since gained the targets above; the verification has
+`code-entities.ttl` has since gained object targets; the verification has
 not been repeated against the current shapes.
 
 ## Verification
