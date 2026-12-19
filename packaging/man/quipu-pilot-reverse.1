@@ -1,0 +1,42 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-REVERSE 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-reverse \- Reverse a cut\-over graph back to the legacy store
+.SH SYNOPSIS
+\fBquipu pilot reverse\fR [\fB\-\-db\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\fR] [\fB\-\-revision\fR] [\fB\-\-generation\fR] [\fB\-\-catalog\fR] [\fB\-\-next\-catalog\fR] [\fB\-\-journal\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Reverse a cut\-over graph back to the legacy store
+.SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-owner\-file\fR \fI<VALUE>\fR
+Owner store file
+.TP
+\fB\-\-graph\fR \fI<VALUE>\fR
+Exact routed graph IRI
+.TP
+\fB\-\-revision\fR \fI<VALUE>\fR
+Catalog revision the fence or reversal is bound to
+.TP
+\fB\-\-generation\fR \fI<VALUE>\fR
+Owner generation the fence or reversal is bound to
+.TP
+\fB\-\-catalog\fR \fI<VALUE>\fR
+Live graph catalog file
+.TP
+\fB\-\-next\-catalog\fR \fI<VALUE>\fR
+Next graph catalog file
+.TP
+\fB\-\-journal\fR \fI<VALUE>\fR
+Journal file
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.

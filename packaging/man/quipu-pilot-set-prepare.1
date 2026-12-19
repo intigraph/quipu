@@ -1,0 +1,30 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-SET-PREPARE 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-set\-prepare \- Prepare one member of a graph set in an empty owner file
+.SH SYNOPSIS
+\fBquipu pilot set\-prepare\fR [\fB\-\-db\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-graph\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Prepare one member of a graph set in an empty owner file
+.SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-owner\-file\fR \fI<VALUE>\fR
+Owner store file
+.TP
+\fB\-\-graph\-set\fR \fI<VALUE>\fR
+Graph\-set planning catalog
+.TP
+\fB\-\-graph\fR \fI<VALUE>\fR
+Exact member graph IRI
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.

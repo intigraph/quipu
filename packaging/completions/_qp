@@ -2199,6 +2199,43 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(refresh)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(bind)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(promote)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(release)
+_arguments "${_arguments_options[@]}" : \
+'*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
+'*--name=[Required confined fork name]:VALUE:_default' \
+'*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -2376,6 +2413,230 @@ esac
     ;;
 esac
 ;;
+(pilot)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_qp__subcmd__pilot_commands" \
+"*::: :->pilot" \
+&& ret=0
+
+    case $state in
+    (pilot)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:qp-pilot-command-$line[1]:"
+        case $line[1] in
+            (fence)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--graph=[Exact routed graph IRI]:VALUE:_default' \
+'*--revision=[Catalog revision the fence or reversal is bound to]:VALUE:_default' \
+'*--generation=[Owner generation the fence or reversal is bound to]:VALUE:_default' \
+'--verify[Verify the existing fence read-only instead of writing one]' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(export-slice)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--tag=[Snapshot tag, written snapshot\:KEY]:VALUE:_default' \
+'*--graph=[Exact routed graph IRI]:VALUE:_default' \
+'*--out=[New slice file; an existing file is never overwritten]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(import-slice)
+_arguments "${_arguments_options[@]}" : \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--in=[Slice file written by export-slice]:VALUE:_default' \
+'*--into=[Graph IRI to land the slice in; given together with --legacy-db]:VALUE:_default' \
+'*--legacy-db=[Legacy store file]:VALUE:_default' \
+'*--at=[RFC 3339 transaction timestamp]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(cutover)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--tag=[Snapshot tag, written snapshot\:KEY]:VALUE:_default' \
+'*--graph=[Exact routed graph IRI]:VALUE:_default' \
+'*--revision=[Catalog revision the fence or reversal is bound to]:VALUE:_default' \
+'*--generation=[Owner generation the fence or reversal is bound to]:VALUE:_default' \
+'*--at=[RFC 3339 transaction timestamp]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(catalog)
+_arguments "${_arguments_options[@]}" : \
+'*--validate=[Catalog file to validate read-only]:VALUE:_default' \
+'*--write=[New catalog file to write; never overwritten]:VALUE:_default' \
+'*--from=[Catalog JSON input for --write]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(set-prepare)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph-set=[Graph-set planning catalog]:VALUE:_default' \
+'*--graph=[Exact member graph IRI]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(set-reverse)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph=[Exact member graph IRI]:VALUE:_default' \
+'*--graph-set=[Current graph-set catalog]:VALUE:_default' \
+'*--catalog=[Live graph catalog file]:VALUE:_default' \
+'*--next-catalog=[Next graph catalog file]:VALUE:_default' \
+'*--set-journal=[Graph-set journal file]:VALUE:_default' \
+'*--witness-config=[Witness configuration file; credentials live in its 0600 file]:VALUE:_default' \
+'*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(set-status)
+_arguments "${_arguments_options[@]}" : \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph-set=[Optional planning catalog; refuses when the recorded set changed]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(set-recover)
+_arguments "${_arguments_options[@]}" : \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph-set=[Graph-set planning catalog]:VALUE:_default' \
+'--abort[Abort the interrupted prepare instead of completing it]' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(set-cutover)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph-set=[Graph-set planning catalog]:VALUE:_default' \
+'*--journal=[Journal file]:VALUE:_default' \
+'*--publish-catalog=[Catalog file published at cutover]:VALUE:_default' \
+'*--legacy-inventory=[Legacy inventory file]:VALUE:_default' \
+'*--owner-inventory=[Owner inventory file]:VALUE:_default' \
+'*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
+'*--owner-witness-config=[Owner witness configuration file]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(set-cutover-status)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph-set=[Graph-set planning catalog]:VALUE:_default' \
+'*--journal=[Journal file]:VALUE:_default' \
+'*--publish-catalog=[Catalog file published at cutover]:VALUE:_default' \
+'*--legacy-inventory=[Legacy inventory file]:VALUE:_default' \
+'*--owner-inventory=[Owner inventory file]:VALUE:_default' \
+'*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
+'*--owner-witness-config=[Owner witness configuration file]:VALUE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(set-admit)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph-set=[Graph-set planning catalog]:VALUE:_default' \
+'*--graph=[Exact member graph IRI]:VALUE:_default' \
+'*--members=[Member list file]:VALUE:_default' \
+'*--journal=[Journal file]:VALUE:_default' \
+'*--legacy-inventory=[Legacy inventory file]:VALUE:_default' \
+'*--owner-inventory=[Owner inventory file]:VALUE:_default' \
+'*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
+'*--owner-witness-config=[Owner witness configuration file]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(read-policy)
+_arguments "${_arguments_options[@]}" : \
+'*--file=[Absolute policy file in a private owner directory]:VALUE:_default' \
+'*--owner=[Owner IRI the policy belongs to]:VALUE:_default' \
+'*--grant-file=[Protected absolute 0600 read-grant JSON file]:VALUE:_default' \
+'*--source=[Provenance source recorded with the grant]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(enroll)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Store file to enroll]:VALUE:_default' \
+'*--journal=[Journal file]:VALUE:_default' \
+'*--unit=[Enrollment unit; full-store]:VALUE:_default' \
+'*--principal=[Owner principal to enroll]:VALUE:_default' \
+'*--witness-config=[Witness configuration file; credentials live in its 0600 file]:VALUE:_default' \
+'*--identity-registry=[Credential registry that verifies the principals]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(reverse)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph=[Exact routed graph IRI]:VALUE:_default' \
+'*--revision=[Catalog revision the fence or reversal is bound to]:VALUE:_default' \
+'*--generation=[Owner generation the fence or reversal is bound to]:VALUE:_default' \
+'*--catalog=[Live graph catalog file]:VALUE:_default' \
+'*--next-catalog=[Next graph catalog file]:VALUE:_default' \
+'*--journal=[Journal file]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(retire)
+_arguments "${_arguments_options[@]}" : \
+'*--journal=[Journal file]:VALUE:_default' \
+'*--legacy-db=[Legacy store file]:VALUE:_default' \
+'*--root-principal=[Root principal authorizing retirement]:VALUE:_default' \
+'*--operator=[Operator principal performing retirement]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--catalog=[Live graph catalog file]:VALUE:_default' \
+'*--next-catalog=[Next graph catalog file]:VALUE:_default' \
+'*--witness-config=[Witness configuration file; credentials live in its 0600 file]:VALUE:_default' \
+'*--identity-registry=[Credential registry that verifies the principals]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
         esac
     ;;
 esac
@@ -2459,6 +2720,7 @@ _qp_commands() {
 'mini:Owner-bound local mini lifecycle with one JSON result; no database override' \
 'fork:Create, list, diff, drop or promote named forks of ROOT' \
 'audit:Check traces, namespaces, replays and quarantine against policy' \
+'pilot:File-level operator verbs for the per-graph ingest pilot; dry run unless --execute' \
     )
     _describe -t commands 'qp commands' commands "$@"
 }
@@ -3140,8 +3402,17 @@ _qp__subcmd__mini_commands() {
 'merge:Merge through native owner authority; decision files remain unsupported' \
 'receipt:Verify a receipt by ID or frozen identity-qualified incoming cursor' \
 'retire:Fence and retire a mini with an explicit reason; never delete its file' \
+'refresh:Refresh a mini from its home feed behind a persistent writer fence' \
+'bind:Reserved verb\: parsed, then always refused as unsupported-mini-operation; writes nothing' \
+'promote:Reserved verb\: parsed, then always refused as unsupported-mini-operation; writes nothing' \
+'release:Reserved verb\: parsed, then always refused as unsupported-mini-operation; writes nothing' \
     )
     _describe -t commands 'qp mini commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__bind_commands] )) ||
+_qp__subcmd__mini__subcmd__bind_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini bind commands' commands "$@"
 }
 (( $+functions[_qp__subcmd__mini__subcmd__hold_commands] )) ||
 _qp__subcmd__mini__subcmd__hold_commands() {
@@ -3168,6 +3439,11 @@ _qp__subcmd__mini__subcmd__plan_commands() {
     local commands; commands=()
     _describe -t commands 'qp mini plan commands' commands "$@"
 }
+(( $+functions[_qp__subcmd__mini__subcmd__promote_commands] )) ||
+_qp__subcmd__mini__subcmd__promote_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini promote commands' commands "$@"
+}
 (( $+functions[_qp__subcmd__mini__subcmd__receipt_commands] )) ||
 _qp__subcmd__mini__subcmd__receipt_commands() {
     local commands; commands=()
@@ -3178,10 +3454,20 @@ _qp__subcmd__mini__subcmd__recover_commands() {
     local commands; commands=()
     _describe -t commands 'qp mini recover commands' commands "$@"
 }
+(( $+functions[_qp__subcmd__mini__subcmd__refresh_commands] )) ||
+_qp__subcmd__mini__subcmd__refresh_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini refresh commands' commands "$@"
+}
 (( $+functions[_qp__subcmd__mini__subcmd__register_commands] )) ||
 _qp__subcmd__mini__subcmd__register_commands() {
     local commands; commands=()
     _describe -t commands 'qp mini register commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__mini__subcmd__release_commands] )) ||
+_qp__subcmd__mini__subcmd__release_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp mini release commands' commands "$@"
 }
 (( $+functions[_qp__subcmd__mini__subcmd__retire_commands] )) ||
 _qp__subcmd__mini__subcmd__retire_commands() {
@@ -3303,6 +3589,108 @@ _qp__subcmd__pendant-check_commands() {
 _qp__subcmd__pendant-resolve_commands() {
     local commands; commands=()
     _describe -t commands 'qp pendant-resolve commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot_commands] )) ||
+_qp__subcmd__pilot_commands() {
+    local commands; commands=(
+'fence:Fence a routed graph in the legacy store, or verify an existing fence' \
+'export-slice:Export one tagged graph slice from the legacy store to a new file' \
+'import-slice:Import an exported slice into the owner file, optionally into another graph' \
+'cutover:Cut a tagged routed source over to its owner at a fenced revision' \
+'catalog:Validate a graph catalog file, or write a new one from JSON input' \
+'set-prepare:Prepare one member of a graph set in an empty owner file' \
+'set-reverse:Reverse one graph-set member back to the legacy store' \
+'set-status:Read an owner file'\''s graph-set prepare state; never writes' \
+'set-recover:Recover or abort an interrupted graph-set prepare' \
+'set-cutover:Cut a prepared graph set over with authenticated witness receipts' \
+'set-cutover-status:Read graph-set cutover state with the set-cutover flags; never writes' \
+'set-admit:Admit one graph into a cut-over set with witness receipts' \
+'read-policy:Build a local owner read policy from a protected grant file' \
+'enroll:Enroll a full store under a witness-backed owner principal' \
+'reverse:Reverse a cut-over graph back to the legacy store' \
+'retire:Retire a pilot owner and publish the next catalog' \
+    )
+    _describe -t commands 'qp pilot commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__catalog_commands] )) ||
+_qp__subcmd__pilot__subcmd__catalog_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot catalog commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__cutover_commands] )) ||
+_qp__subcmd__pilot__subcmd__cutover_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot cutover commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__enroll_commands] )) ||
+_qp__subcmd__pilot__subcmd__enroll_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot enroll commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__export-slice_commands] )) ||
+_qp__subcmd__pilot__subcmd__export-slice_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot export-slice commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__fence_commands] )) ||
+_qp__subcmd__pilot__subcmd__fence_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot fence commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__import-slice_commands] )) ||
+_qp__subcmd__pilot__subcmd__import-slice_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot import-slice commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__read-policy_commands] )) ||
+_qp__subcmd__pilot__subcmd__read-policy_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot read-policy commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__retire_commands] )) ||
+_qp__subcmd__pilot__subcmd__retire_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot retire commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__reverse_commands] )) ||
+_qp__subcmd__pilot__subcmd__reverse_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot reverse commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__set-admit_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-admit_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-admit commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__set-cutover_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-cutover_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-cutover commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__set-cutover-status_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-cutover-status_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-cutover-status commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__set-prepare_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-prepare_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-prepare commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__set-recover_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-recover_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-recover commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__set-reverse_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-reverse_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-reverse commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__set-status_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-status_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-status commands' commands "$@"
 }
 (( $+functions[_qp__subcmd__policy_commands] )) ||
 _qp__subcmd__policy_commands() {
