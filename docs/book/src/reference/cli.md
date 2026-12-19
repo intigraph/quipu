@@ -216,7 +216,7 @@ quipu share --output next-share --parent-share sha256:abc123 --db my.db
 
 | Flag | Description |
 |------|-------------|
-| `--output <dir>` | New destination directory (required; an existing path is refused) |
+| `--output <dir>` | New destination directory (required; an existing path is refused). A sibling `<dir>.building` is deleted and used for staging; see [staging](cli-sharing.md#where-a-share-is-staged-and-what-it-deletes) |
 | `--graph <iri>` | Share one named graph |
 | `--group-id <id>` | Share entities attributed to one episode group |
 | `--construct <query>` | Share a SPARQL CONSTRUCT or DESCRIBE result |

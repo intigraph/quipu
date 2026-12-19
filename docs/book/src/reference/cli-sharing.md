@@ -47,6 +47,32 @@ when there are any), and JSON plus PROV-O/DCAT/SPDX Turtle manifests.
 | `--turtle` | additionally write a Turtle view for humans |
 | `--destination internal` | skip the outward scrub and stamp the manifest `destination: internal`. LAN-internal destinations only — see below |
 
+### Where a share is staged, and what it deletes
+
+`--output <dir>` must name a path that does not exist yet. An existing `<dir>`,
+even an empty one, is refused with exit 1 (`destination already exists: <dir>`,
+or `delta destination exists: <dir>` for `--since`), and nothing on disk changes.
+There is no overwrite flag: to re-share, choose a new directory or remove the
+old one yourself. `--project` is the one exception, described
+[below](#the-project-graph-quipu-share---project-and-quipu-load).
+
+The share is written into a sibling staging directory, `<dir>.building`, and
+renamed to `<dir>` only once every file is written. If that sibling already
+exists — left by an interrupted run, or simply a directory of yours that
+happens to have that name — **it is deleted recursively, whatever it holds,
+before the share is built**. That happens even when the share then fails, for
+example on a missing shape set or a scrub refusal. On failure the staging
+directory is removed again, so a failed share leaves neither `<dir>` nor
+`<dir>.building`.
+
+So give each share a dedicated path under a directory that holds nothing else
+you keep, such as `pendant/2026-12-19`, and never point `--output` at `x` when
+`x.building` is yours. A `--since` delta uses the same `<dir>.building` sibling,
+in a different order: it computes the delta first, then checks the destination,
+then clears the sibling and writes. A delta that fails while being computed
+therefore leaves the sibling alone, and a refused destination comes after that
+work.
+
 ### Competency contract carriage
 
 `--competency competency.toml` compiles the offline contract and carries its
@@ -273,6 +299,28 @@ re-shares the graph into `.quipu/graph/`. Re-running it replaces the bundle;
 it never re-points a repository at a different id. The outward scrub applies
 exactly as for any share, because the repository may be public; use
 `--destination internal` only for a private one.
+
+`.quipu/` is resolved against the current directory, so run the command from
+the repository root. **The project setup runs before the other flags are
+checked**, and its effects stay even when the command is then refused:
+
+1. it creates `.quipu/` and rewrites `.quipu/.gitignore` with the allow-list,
+   replacing whatever that file held;
+2. given an `<id>` and no `.quipu/project`, it writes `.quipu/project` (a
+   different `<id>` from the committed one is refused, leaving the file alone);
+3. it deletes a stale `.quipu/graph.next/` left by an interrupted run.
+
+Only after that does it refuse `--output` or `--since` ("share --project writes
+.quipu/graph itself") and `--graph` ("--project names the graph"), each with
+exit 1. A mistyped `quipu share --project demo --output x` has therefore already
+named the project `demo`.
+
+The bundle is staged like any other share: written to `.quipu/graph.next`
+(through `.quipu/graph.next.building`, which is cleared the same way), then
+swapped in. The old `.quipu/graph/` moves to `.quipu/graph.prev/` for the swap
+and is put back if the swap fails; on success it is deleted, as is any stale
+`.quipu/graph.prev/` found beforehand. A share that fails before the swap
+leaves `.quipu/graph/` untouched.
 
 `load <dir>`, on a directory holding a share manifest, is the one command a
 fresh clone needs:

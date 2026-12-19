@@ -610,3 +610,24 @@ fn delta_update_is_a_quipu_changeset_bound_to_its_parent() {
     assert!(cs.deletes[0].triple.contains("\"before\""));
     assert!(cs.inserts[0].triple.contains("\"after\""));
 }
+
+#[test]
+fn write_delta_clears_a_stale_build_sibling_instead_of_publishing_it() {
+    let root = tempfile::tempdir().unwrap();
+    let parent_dir = root.path().join("parent");
+    crate::share::share(&store("before"), parent_dir.to_str().unwrap(), &opts()).unwrap();
+    let out = root.path().join("delta");
+    let stale = root.path().join("delta.building");
+    std::fs::create_dir_all(&stale).unwrap();
+    std::fs::write(stale.join("stray.txt"), "left by an interrupted run").unwrap();
+    write_delta(
+        &store("after"),
+        parent_dir.to_str().unwrap(),
+        out.to_str().unwrap(),
+        &opts(),
+    )
+    .unwrap();
+    assert!(!out.join("stray.txt").exists(), "stale build files leaked");
+    assert!(!stale.exists());
+    assert!(out.join("delta.ru").exists());
+}
