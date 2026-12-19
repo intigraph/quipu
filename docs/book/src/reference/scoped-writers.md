@@ -193,7 +193,7 @@ constraints, comment structure and item state.
 
 ## Conditional additions
 
-`POST /predicate/cas` appends facts to one existing subject and one empty child in the
+`POST /cas` appends facts to one existing subject and one empty child in the
 same named graph. The owner selects which predicates may be added and which
 two predicates the server manages. Use the normal grant envelope above with
 these operation fields.
@@ -219,7 +219,7 @@ For a client that already holds a scoped `update` grant, the owner can enable
 this endpoint for that graph in the server configuration and restart the
 listener. This policy grants no credentials or graph access. It applies only
 to current `update` holders on that graph. Without it an `update` grant alone
-cannot use `/predicate/cas`. A dedicated `cas` grant needs no configuration entry.
+cannot use `/cas`. A dedicated `cas` grant needs no configuration entry.
 Remove broader access separately when migration is complete.
 
 ```toml
