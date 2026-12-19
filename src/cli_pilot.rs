@@ -1,6 +1,6 @@
 //! `quipu pilot …` — file-level operator verbs for the per-graph ingest pilot
 //! (aegis-4qv). Built only with `ownership-witness-s3`, like the server pilot;
-//! the default build never sees the word `pilot`.
+//! a build without it refuses `pilot` at admission, and help marks it gated.
 //!
 //! Every verb wraps an existing library API and adds no semantics:
 //! `fence` → `Store::fence_routed_graph`, `fence --verify` →
@@ -95,7 +95,7 @@ usage: quipu pilot <verb> [--execute]   (dry run unless --execute)
   pilot catalog --write FILE --from INPUT [--execute]
   pilot set-prepare --db LEGACY --owner-file EMPTY --graph-set PLAN --graph MEMBER [--execute]
   pilot set-reverse --db LEGACY --owner-file OWNER --graph MEMBER --graph-set PLAN --catalog LIVE --next-catalog NEXT --set-journal JOURNAL --witness-config CONFIG [--legacy-witness-config CONFIG] [--execute]
-  pilot set-status --owner-file OWNER
+  pilot set-status --owner-file OWNER [--graph-set PLAN]
   pilot set-recover --owner-file OWNER --graph-set PLAN [--abort] [--execute]
   pilot set-cutover --db LEGACY --owner-file OWNER --graph-set PLAN --journal J --publish-catalog NEW --legacy-inventory LI --owner-inventory OI --legacy-witness-config LC --owner-witness-config OC [--execute]
   pilot set-cutover-status (same file/config flags as set-cutover, read-only)

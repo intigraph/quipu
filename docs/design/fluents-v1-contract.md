@@ -170,24 +170,29 @@ fluents are written through any adapter, require:
 - Bounded observable evaluation and cycle/unknown-input refusal controls.
 - Explicit retention/roll-up disposition. Exact versioned shape bytes, the
   deployment classification and the schema-activation decision are satisfied
-  for v1. The remaining gates are tracked on aegis-karb.8.
+  for v1. The remaining gates stay open in the project tracker.
 
 Until then, the loaded profile and source-contract review unblock
 implementation work only. They do not certify the private algebra kernel or
 any installed fluent feature.
 
-Status of the source on `main`, gate by gate, without claiming activation:
+### Gate status on `main` (checked 2026-12-19)
 
-- **Writer and transport.** Implemented. The native writer appends through
-  reservation, ownership, SHACL and immutable-log checks, binds the
-  authenticated writer IRI, and returns the original transaction for a repeated
-  event. The HTTP and CLI adapter is described in
-  [fluent-transport.md](fluent-transport.md).
-- **Valid-time query semantics.** Library only. `Log::current_as_of` and
-  `Log::domain_intervals` (`src/fluent/valid_time.rs`) select observations by
-  domain time. No HTTP or CLI read takes a domain time: `GET /fluent/current`
-  returns the current value at the store's latest transaction.
-- **Retention.** Not implemented. There is no roll-up and no raw-history
-  deletion; every observation is kept. Valid-time support does not satisfy this
-  gate, and a retention decision does not satisfy the valid-time gate.
-- **Activation.** Not decided by this source.
+Structural shape acceptance and engine support are separate. Accepting the v1
+profile proves only that the shapes parse and load. Each row below says what the
+engine does today and which fixture is the evidence. "Intended" marks behavior
+this contract requires that no adapter provides yet.
+
+| Gate | Status | Fixture evidence |
+| --- | --- | --- |
+| Structural v1 profile | Accepted; v2 excluded | `shapes/MANIFEST` |
+| Native writer and [HTTP and CLI adapter](fluent-transport.md) | Implemented. The writer binds the authenticated writer IRI and checks ownership, SHACL and log immutability under reservation. Replaying an identical event returns the original transaction. `GET /fluent/current` reads at the latest store transaction | `src/fluent/writer_tests.rs`, `src/server/fluent_transport_tests.rs` |
+| Source order, ties, checked `sum`, `set` identity, replay conflict | Implemented in the native writer and kernel | `src/fluent/tests.rs`, `src/fluent/writer_tests.rs` |
+| Immutability against raw SQL, replacement, cross-graph moves and offline import | Implemented in the native store | `src/store/fluent_persistence_tests.rs` |
+| Domain valid-time selection (kernel) | Implemented as a library reader only: `Log::current_as_of` and `Log::domain_intervals` in `src/fluent/valid_time.rs`. Domain time filters eligibility and never replaces source order as the tie-break | `native_domain_corrections_source_cut_and_restart_preserve_all_events` in `src/store/fluent_persistence_tests.rs` |
+| Domain valid-time selection (adapters) | Intended, not implemented. `GET /fluent/current` accepts only `graph` and `fluent` and refuses unknown query fields, so a `valid_at` read is refused; the CLI and MCP adapters expose no as-of read either. The kernel fixture does not prove this gate | None yet |
+| Fork and pendant boundary | Raw event copies refuse atomically; transfer of admitted events is not available | `src/fluent/source_boundary_tests.rs` |
+| Retention and roll-up | Intended, not implemented. No roll-up path exists, raw observations are kept, and nothing deletes them. A disposition with a measured producer growth bound is still required | None yet |
+
+This section records state. It activates nothing, changes no default and
+authorizes no deletion.

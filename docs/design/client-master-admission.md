@@ -47,8 +47,13 @@ A lost response can therefore be retried after reopening the store. An API
 call inside someone else's transaction refuses rather than claiming a durable
 acceptance before that transaction commits.
 
-This source slice does not establish full P3 acceptance, production routing,
-real grant issuance, browser admission, named-graph validation or signed
+Source support and deployment are separate. In source, admission plans,
+writes and SHACL-validates ROOT or one exact named graph (see the named-graph
+section below). That path has a test of named-graph admission under an exact
+grant (`src/store/mini_quipu_signed_proposal_tests.rs`). The merged-graph
+SHACL rollback test covers ROOT only. No deployment runs any of this. This
+source slice does not establish full P3 acceptance, production routing, real
+grant issuance, browser admission, deployed named-graph admission or signed
 conflict-resolution admission. Keep journals and committed receipts during
 rollback; withdraw future routing rather than rewind accepted history.
 
@@ -114,5 +119,6 @@ A named-graph proposal is planned and written in that graph only: base and
 current rows, row starts, the write, the validator observation and the full
 post-merge SHACL check all use the one graph. While a deployment merge-risk
 policy is active, a named-graph merge refuses, because that gate measures
-ROOT only. Admission stays capped at 10,000 rows per graph. No key, grant, route or
-runtime is added.
+ROOT only. Admission stays capped at 10,000 rows per graph. This is
+source behaviour of `client_changeset::master::admit`. No key, grant, route
+or runtime is added, so no deployment admits named-graph proposals yet.
