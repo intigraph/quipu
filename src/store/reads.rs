@@ -501,41 +501,28 @@ impl Store {
     /// some named graph and has never had a fact in ROOT. Unscoped search
     /// excludes these so ROOT results are unchanged (aegis-rcz5ib.10).
     pub fn entity_is_named_graph_only(&self, entity: i64) -> Result<bool> {
-        let ever_root = self
-            .conn
-            .query_row(
-                "SELECT 1 FROM facts WHERE g = 0 AND e = ?1 LIMIT 1",
-                params![entity],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some();
-        if ever_root {
-            return Ok(false);
-        }
-        let origins: bool = self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='named_search_entities')",
-            [],
-            |r| r.get(0),
-        )?;
-        if origins
-            && self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM named_search_entities WHERE entity_id=?1)",
-                params![entity],
-                |r| r.get::<_, bool>(0),
-            )?
-        {
-            return Ok(true);
-        }
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT 1 FROM facts WHERE e = ?1 AND g != 0 LIMIT 1",
-                params![entity],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some())
+        // Called once per ranked candidate while a ROOT search walks the
+        // semantic ranking, so it is one cached statement: no per-call parse
+        // and no `sqlite_master` scan. CASE stops at the first decisive arm.
+        const WITH_ORIGINS: &str = "SELECT CASE \
+            WHEN EXISTS(SELECT 1 FROM facts WHERE g = 0 AND e = ?1) THEN 0 \
+            WHEN EXISTS(SELECT 1 FROM main.named_search_entities WHERE entity_id = ?1) THEN 1 \
+            ELSE EXISTS(SELECT 1 FROM facts WHERE e = ?1 AND g != 0) END";
+        const FACTS_ONLY: &str = "SELECT CASE \
+            WHEN EXISTS(SELECT 1 FROM facts WHERE g = 0 AND e = ?1) THEN 0 \
+            ELSE EXISTS(SELECT 1 FROM facts WHERE e = ?1 AND g != 0) END";
+        // A store that has never written a named-only vector has no origin
+        // table yet; the facts alone then decide.
+        let mut stmt = match self.conn.prepare_cached(WITH_ORIGINS) {
+            Ok(stmt) => stmt,
+            Err(rusqlite::Error::SqliteFailure(_, Some(message)))
+                if message.starts_with("no such table") =>
+            {
+                self.conn.prepare_cached(FACTS_ONLY)?
+            }
+            Err(error) => return Err(error.into()),
+        };
+        Ok(stmt.query_row(params![entity], |r| r.get(0))?)
     }
 
     /// Retain the origin of a named-only vector independently of fact cleanup.
@@ -709,3 +696,7 @@ impl Store {
         Ok(facts)
     }
 }
+
+#[cfg(test)]
+#[path = "named_graph_only_tests.rs"]
+mod named_graph_only_tests;

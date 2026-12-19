@@ -134,6 +134,15 @@ impl CredentialRegistry {
         self.credentials.is_empty()
     }
 
+    /// The first principal IRI that both registries list, if any.
+    #[must_use]
+    pub fn shared_principal(&self, other: &Self) -> Option<&str> {
+        self.credentials
+            .iter()
+            .map(|c| c.principal.as_str())
+            .find(|principal| other.lists_principal(principal))
+    }
+
     /// A restricted verifier must not also appear in a more privileged registry.
     #[must_use]
     pub fn overlaps(&self, other: &Self) -> bool {

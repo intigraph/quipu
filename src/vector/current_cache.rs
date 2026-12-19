@@ -42,8 +42,8 @@ use std::time::{Duration, Instant};
 use parking_lot::{RwLock, RwLockWriteGuard};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{members, squared_norm};
-use crate::{Error, Result, Store};
+use super::squared_norm;
+use crate::{Result, Store};
 
 /// Databases with a copy at once. A server opens one; parallel tests open many.
 const MAX_DATABASES: usize = if cfg!(test) { 256 } else { 4 };
@@ -246,69 +246,6 @@ impl Snapshot {
         self.live = vec![true; kept];
         self.dead = 0;
     }
-
-    /// Every live row's `(entity_id, score)`, in `rowid` order.
-    fn score(&self, query: &[f32]) -> Result<Option<Vec<(i64, f64)>>> {
-        if !self.usable {
-            return Ok(None);
-        }
-        let mut out = Vec::with_capacity(self.rows.len() - self.dead);
-        let Some(first) = self.rows.iter().zip(&self.live).find(|(_, l)| **l) else {
-            return Ok(Some(out));
-        };
-        if self.dims != query.len() {
-            return Err(Error::Store(format!(
-                "embedding dimension mismatch: query has {} dims but the stored \
-                 vector for entity {} has {} — re-embed after changing the \
-                 embedding model/dimension",
-                query.len(),
-                first.0.entity_id,
-                self.dims
-            )));
-        }
-        let dims = self.dims;
-        let query64: Vec<f64> = query.iter().map(|x| f64::from(*x)).collect();
-        let query_norm = squared_norm(query).sqrt();
-        let finish = |dot: f64, norm: f64| {
-            let denominator = query_norm * norm;
-            if denominator == 0.0 {
-                0.0
-            } else {
-                dot / denominator
-            }
-        };
-        for (block_index, block) in self.data.chunks(dims * BLOCK).enumerate() {
-            if block_index.is_multiple_of(256) {
-                crate::time::check_request_deadline()?;
-            }
-            let base = block_index * BLOCK;
-            let mut dots = [0.0f64; BLOCK];
-            if block.len() == dims * BLOCK {
-                let rows: [&[f32]; BLOCK] =
-                    std::array::from_fn(|r| &block[r * dims..(r + 1) * dims]);
-                for (d, x) in query64.iter().enumerate() {
-                    for (dot, row) in dots.iter_mut().zip(&rows) {
-                        *dot += x * f64::from(row[d]);
-                    }
-                }
-            } else {
-                for (dot, row) in dots.iter_mut().zip(block.chunks(dims)) {
-                    for (x, y) in query64.iter().zip(row) {
-                        *dot += x * f64::from(*y);
-                    }
-                }
-            }
-            let count = block.len() / dims;
-            for (offset, dot) in dots.iter().enumerate().take(count) {
-                let index = base + offset;
-                if self.live[index] {
-                    members::count_scored();
-                    out.push((self.rows[index].entity_id, finish(*dot, self.norms[index])));
-                }
-            }
-        }
-        Ok(Some(out))
-    }
 }
 
 /// Ends a read transaction this module began; a read has nothing to keep.
@@ -465,6 +402,9 @@ impl Store {
 #[path = "current_cache_batch.rs"]
 mod batch;
 
+#[path = "current_cache_score.rs"]
+mod score;
+
 #[cfg(test)]
 #[path = "current_cache_tests.rs"]
 mod tests;
@@ -472,3 +412,7 @@ mod tests;
 #[cfg(test)]
 #[path = "current_cache_benchmark.rs"]
 mod benchmark;
+
+#[cfg(test)]
+#[path = "scan_phase_benchmark_tests.rs"]
+mod phase_benchmark;

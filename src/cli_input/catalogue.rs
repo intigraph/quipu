@@ -29,6 +29,16 @@ pub(super) fn is_group(spec: &Spec) -> bool {
     spec.min == GROUP
 }
 
+/// The cargo feature `pilot` is compiled under (Unix only). Help, the book
+/// index and the man pages show every gated path and name this feature; a
+/// build without it refuses the verbs at admission.
+pub(super) const PILOT_FEATURE: &str = "ownership-witness-s3";
+
+/// The cargo feature a command path needs, if any.
+pub(super) fn feature_gate(path: &str) -> Option<&'static str> {
+    (path == "pilot" || path.starts_with("pilot ")).then_some(PILOT_FEATURE)
+}
+
 #[rustfmt::skip]
 pub(super) static SPECS: &[Spec] = &[
     spec!("fluent", "", GROUP, 0, "", ""),
@@ -68,6 +78,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("namespaces apply", "", 0, 0, "", ""),
     spec!("namespaces remove", "<request.json>", 1, 1, "", ""),
     spec!("namespaces apply-if", "<request.json>", 1, 1, "", ""),
+    spec!("entity-ref", "", GROUP, 0, "", ""),
     spec!("entity-ref mint", "<request.json>", 1, 1, "", ""),
     spec!("entity-ref resolve", "<request.json>", 1, 1, "", ""),
     spec!("entity-ref verify", "<request.json>", 1, 1, "", ""),
@@ -98,7 +109,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("pack", "[graph-iri]", 0, 1, "verify out space name version shapes queries repo repo-sha model-id model-version destination format", "with-vectors full allow-missing-embedding-recipe"),
     spec!("unpack", "<file.pendant.db>", 1, 1, "into expect-repo head-sha", ""),
     spec!("restore", "<full-pack|text-pack-dir>", 1, 1, "", "force"),
-    spec!("share", "", 0, 0, "output graph group-id construct shapes queries competency alignments parent-share since destination pack-dir actor attest-key attest-issued-at attest-ttl attest-agent attest-session attest-introducer attest-nonce pointers require-profile require-profile-sha256", "no-shapes no-queries turtle attest project"),
+    spec!("share", "", 0, 0, "output graph group-id construct shapes queries competency alignments parent-share since destination pack-dir attest-key attest-issued-at attest-ttl attest-agent attest-session attest-introducer attest-nonce pointers require-profile require-profile-sha256", "no-shapes no-queries turtle attest project"),
     spec!("share diff", "<old> <new>", 2, 2, "format old-shapes new-shapes decisions", "report fail-on-introduced"),
     spec!("status", "<share-dir>", 1, 1, "", ""),
     spec!("merge", "<share-dir>", 1, 1, "actor emit-decisions decisions reviewer", "slot-scoped propose dry-run"),
@@ -106,7 +117,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("merge resolve", "<decisions.json> <row>", 2, 2, "choose value by", ""),
     spec!("import", "<share-dir|archive|URL>", 1, 1, "source actor destination query-namespace", "replace-queries"),
     spec!("import delta", "<parent-share> <delta-share>", 2, 2, "actor destination query-namespace", ""),
-    spec!("import promote", "<share-id>", 1, 1, "actor", ""),
+    spec!("import promote", "<share-id>", 1, 1, "actor into retire-from", "dry-run"),
     spec!("import review", "", GROUP, 0, "", ""),
     spec!("import review pending", "", 0, 0, "after limit", ""),
     spec!("import review notify", "", 0, 0, "after limit age-seconds route", ""),
@@ -216,6 +227,10 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("mini merge", "", 0, 0, "owner name mini mode decisions timestamp", ""),
     spec!("mini receipt", "", 0, 0, "owner name merge-id incoming mode decisions", ""),
     spec!("mini retire", "", 0, 0, "owner name mini reason timestamp", ""),
+    spec!("mini refresh", "", 0, 0, "owner name mini timestamp", ""),
+    spec!("mini bind", "", 0, 0, "owner name mini", ""),
+    spec!("mini promote", "", 0, 0, "owner name mini", ""),
+    spec!("mini release", "", 0, 0, "owner name mini", ""),
     spec!("fork list", "", 0, 0, "", ""),
     spec!("fork diff", "<a> <b>", 2, 2, "", ""),
     spec!("fork drop", "<name>", 1, 1, "", ""),
@@ -229,6 +244,23 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("audit quarantine", "", 0, 0, "verdict", "json"),
     spec!("audit quarantine list", "", 0, 0, "verdict", "json"),
     spec!("audit quarantine purge", "", 0, 0, "graph before older-than", "all json"),
+    spec!("pilot", "", GROUP, 0, "", ""),
+    spec!("pilot fence", "", 0, 0, "db graph revision generation", "verify execute"),
+    spec!("pilot export-slice", "", 0, 0, "db tag graph out", "execute"),
+    spec!("pilot import-slice", "", 0, 0, "owner-file in into legacy-db at", "execute"),
+    spec!("pilot cutover", "", 0, 0, "db tag graph revision generation at", "execute"),
+    spec!("pilot catalog", "", 0, 0, "validate write from", "execute"),
+    spec!("pilot set-prepare", "", 0, 0, "db owner-file graph-set graph", "execute"),
+    spec!("pilot set-reverse", "", 0, 0, "db owner-file graph graph-set catalog next-catalog set-journal witness-config legacy-witness-config", "execute"),
+    spec!("pilot set-status", "", 0, 0, "owner-file graph-set", ""),
+    spec!("pilot set-recover", "", 0, 0, "owner-file graph-set", "abort execute"),
+    spec!("pilot set-cutover", "", 0, 0, "db owner-file graph-set journal publish-catalog legacy-inventory owner-inventory legacy-witness-config owner-witness-config", "execute"),
+    spec!("pilot set-cutover-status", "", 0, 0, "db owner-file graph-set journal publish-catalog legacy-inventory owner-inventory legacy-witness-config owner-witness-config", ""),
+    spec!("pilot set-admit", "", 0, 0, "db owner-file graph-set graph members journal legacy-inventory owner-inventory legacy-witness-config owner-witness-config", "execute"),
+    spec!("pilot read-policy", "", 0, 0, "file owner grant-file source", "execute"),
+    spec!("pilot enroll", "", 0, 0, "db journal unit principal witness-config identity-registry", "execute"),
+    spec!("pilot reverse", "", 0, 0, "db owner-file graph revision generation catalog next-catalog journal", "execute"),
+    spec!("pilot retire", "", 0, 0, "journal legacy-db root-principal operator owner-file catalog next-catalog witness-config identity-registry", "execute"),
 ];
 
 #[path = "option_help.rs"]

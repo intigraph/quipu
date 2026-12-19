@@ -42,6 +42,9 @@ pub(crate) struct StoreHandle {
     /// connection serves graph queries or participates in graph composition.
     pub(crate) scanner: Option<FairMutex<quipu::Store>>,
     pub(crate) verifier: Option<FairMutex<quipu::Store>>,
+    /// Spent signed-read nonces, outside the graph database's single writer.
+    /// Present only with `verifier`, which re-reads the binding at the spend.
+    pub(crate) read_nonces: Option<quipu::store::read_nonce_ledger::ReadNonceLedger>,
     pub(crate) graph_metrics: super::graph_metrics::GraphMetrics,
     pub(crate) writer: FairMutex<quipu::Store>,
     pub(crate) readers: ReadPool,
@@ -228,11 +231,21 @@ impl StoreHandle {
                 }
             }
         };
+        let verifier = local_reader("attestation verification");
+        let read_nonces = verifier.as_ref().and_then(|_| {
+            let path = quipu::store::read_nonce_ledger::ReadNonceLedger::path_for(db_path);
+            quipu::store::read_nonce_ledger::ReadNonceLedger::open(&path)
+                .inspect_err(|error| {
+                    eprintln!("signed reads settling under the writer: {path}: {error}");
+                })
+                .ok()
+        });
         Self {
             commit_wake,
             changes_hub: std::sync::OnceLock::new(),
             scanner: local_reader("background scans"),
-            verifier: local_reader("attestation verification"),
+            verifier,
+            read_nonces,
             graph_metrics: super::graph_metrics::GraphMetrics::new(db_path),
             vector_reads_pooled: store.has_sqlite_vector_backend(),
             embedding_provider: store.embedding_provider(),
@@ -285,6 +298,7 @@ impl StoreHandle {
             changes_hub: std::sync::OnceLock::new(),
             scanner: None,
             verifier: None,
+            read_nonces: None,
             graph_metrics: super::graph_metrics::GraphMetrics::new(":memory:"),
             vector_reads_pooled: store.has_sqlite_vector_backend(),
             embedding_provider: store.embedding_provider(),
@@ -378,8 +392,17 @@ impl StoreHandle {
     pub(crate) fn write_lock(
         &self,
     ) -> Result<writer_timing::StoreGuard<'_>, super::base::AppError> {
+        self.write_lock_observed(|| {})
+    }
+
+    #[track_caller]
+    pub(crate) fn write_lock_observed(
+        &self,
+        acquired: impl FnOnce(),
+    ) -> Result<writer_timing::StoreGuard<'_>, super::base::AppError> {
         quipu::episode_profile::waiting_for_writer();
         let guard = writer_timing::StoreGuard::new(self.writer.lock());
+        acquired();
         super::admission::reject_expired_write()?;
         if let Some(pending) = quipu::transaction_auth::current_attestation() {
             let _refusal_is_recorded_on_the_request = guard.settle_attestation(&pending);

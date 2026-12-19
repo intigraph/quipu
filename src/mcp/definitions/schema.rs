@@ -14,7 +14,7 @@ pub(super) fn defs() -> Vec<JsonValue> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "graph": {"type": "string", "description": "Named graph override for the stored query."},
+                    "graph": {"type": "string", "description": "Graph scope override: a registered named graph IRI, a dataset name, or the ROOT IRI. Replaces a stored query's dataset default; omit to keep it. An unknown graph is refused, never widened."},
                     "name": { "type": "string", "description": "Named query to run; omit (or 'list') to list the catalog." },
                     "params": { "type": "object", "description": "Parameter map for the named query (see catalog for names/types)." }
                 }

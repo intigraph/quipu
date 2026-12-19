@@ -96,6 +96,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand mini 'Owner-bound local mini lifecycle with one JSON result; no database override'
             cand fork 'Create, list, diff, drop or promote named forks of ROOT'
             cand audit 'Check traces, namespaces, replays and quarantine against policy'
+            cand pilot 'File-level operator verbs for the per-graph ingest pilot; dry run unless --execute'
         }
         &'qp;fluent'= {
             cand -h 'Print help'
@@ -633,7 +634,6 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --since 'Starting share or transaction for incremental output'
             cand --destination 'Publication destination evaluated by policy'
             cand --pack-dir 'Existing pack directory to share'
-            cand --actor 'Actor recorded in operation provenance'
             cand --attest-key 'Ed25519 attestation signing key file'
             cand --attest-issued-at 'Attestation issue time as Unix seconds'
             cand --attest-ttl 'Attestation lifetime in seconds'
@@ -674,10 +674,10 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --actor 'Actor recorded in operation provenance'
             cand --emit-decisions 'Write merge decisions to this file'
             cand --decisions 'Conflict decisions file'
-            cand --reviewer 'Identity reviewing the merge'
-            cand --slot-scoped 'Restrict the merge to selected slots'
-            cand --propose 'Produce a merge proposal without applying it'
-            cand --dry-run 'Preview the operation without applying it'
+            cand --reviewer 'With --decisions only: identity reviewing the decided rows'
+            cand --slot-scoped 'With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone'
+            cand --propose 'With --emit-decisions only: also fill a proposal per row; refused alone'
+            cand --dry-run 'With --decisions only: preview applying the decisions; refused alone'
             cand -h 'Print help'
             cand --help 'Print help'
             cand show 'Show a merge''s conflicts in the standard layout'
@@ -721,6 +721,9 @@ set edit:completion:arg-completer[qp] = {|@words|
         &'qp;import;promote'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --actor 'Actor recorded in operation provenance'
+            cand --into 'Named graph to move the staged subjects into instead of ROOT'
+            cand --retire-from 'With --into: retract the moved subjects'' facts from this graph'
+            cand --dry-run 'With --into: report the move''s counts and write nothing'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1462,6 +1465,10 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand merge 'Merge through native owner authority; decision files remain unsupported'
             cand receipt 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
             cand retire 'Fence and retire a mini with an explicit reason; never delete its file'
+            cand refresh 'Refresh a mini from its home feed behind a persistent writer fence'
+            cand bind 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+            cand promote 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+            cand release 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
         }
         &'qp;mini;register'= {
             cand --owner 'Required opaque key in the protected local owner map'
@@ -1549,6 +1556,35 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'qp;mini;refresh'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;bind'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;promote'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;release'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --mini 'One relative filename under the configured private mini directory'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'qp;fork'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --name 'Name of the generated object'
@@ -1580,10 +1616,10 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --timestamp 'Valid-time timestamp for the operation'
             cand --emit-decisions 'Write merge decisions to this file'
             cand --decisions 'Conflict decisions file'
-            cand --reviewer 'Identity reviewing the merge'
-            cand --actor 'Actor recorded in operation provenance'
-            cand --propose 'Produce a merge proposal without applying it'
-            cand --dry-run 'Preview the operation without applying it'
+            cand --reviewer 'With --decisions only: identity reviewing the decided rows'
+            cand --actor 'With --decisions only: actor recorded in the promotion''s provenance'
+            cand --propose 'With --emit-decisions only: also fill a proposal per row; refused alone'
+            cand --dry-run 'With --decisions only: preview applying the decisions; refused alone'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1658,6 +1694,200 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --older-than 'Minimum age for quarantine purging'
             cand --all 'Select all retained quarantine entries'
             cand --json 'Print machine-readable JSON'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot'= {
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand fence 'Fence a routed graph in the legacy store, or verify an existing fence'
+            cand export-slice 'Export one tagged graph slice from the legacy store to a new file'
+            cand import-slice 'Import an exported slice into the owner file, optionally into another graph'
+            cand cutover 'Cut a tagged routed source over to its owner at a fenced revision'
+            cand catalog 'Validate a graph catalog file, or write a new one from JSON input'
+            cand set-prepare 'Prepare one member of a graph set in an empty owner file'
+            cand set-reverse 'Reverse one graph-set member back to the legacy store'
+            cand set-status 'Read an owner file''s graph-set prepare state; never writes'
+            cand set-recover 'Recover or abort an interrupted graph-set prepare'
+            cand set-cutover 'Cut a prepared graph set over with authenticated witness receipts'
+            cand set-cutover-status 'Read graph-set cutover state with the set-cutover flags; never writes'
+            cand set-admit 'Admit one graph into a cut-over set with witness receipts'
+            cand read-policy 'Build a local owner read policy from a protected grant file'
+            cand enroll 'Enroll a full store under a witness-backed owner principal'
+            cand reverse 'Reverse a cut-over graph back to the legacy store'
+            cand retire 'Retire a pilot owner and publish the next catalog'
+        }
+        &'qp;pilot;fence'= {
+            cand --db 'Legacy store file'
+            cand --graph 'Exact routed graph IRI'
+            cand --revision 'Catalog revision the fence or reversal is bound to'
+            cand --generation 'Owner generation the fence or reversal is bound to'
+            cand --verify 'Verify the existing fence read-only instead of writing one'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;export-slice'= {
+            cand --db 'Legacy store file'
+            cand --tag 'Snapshot tag, written snapshot:KEY'
+            cand --graph 'Exact routed graph IRI'
+            cand --out 'New slice file; an existing file is never overwritten'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;import-slice'= {
+            cand --owner-file 'Owner store file'
+            cand --in 'Slice file written by export-slice'
+            cand --into 'Graph IRI to land the slice in; given together with --legacy-db'
+            cand --legacy-db 'Legacy store file'
+            cand --at 'RFC 3339 transaction timestamp'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;cutover'= {
+            cand --db 'Legacy store file'
+            cand --tag 'Snapshot tag, written snapshot:KEY'
+            cand --graph 'Exact routed graph IRI'
+            cand --revision 'Catalog revision the fence or reversal is bound to'
+            cand --generation 'Owner generation the fence or reversal is bound to'
+            cand --at 'RFC 3339 transaction timestamp'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;catalog'= {
+            cand --validate 'Catalog file to validate read-only'
+            cand --write 'New catalog file to write; never overwritten'
+            cand --from 'Catalog JSON input for --write'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;set-prepare'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --graph 'Exact member graph IRI'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;set-reverse'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph 'Exact member graph IRI'
+            cand --graph-set 'Current graph-set catalog'
+            cand --catalog 'Live graph catalog file'
+            cand --next-catalog 'Next graph catalog file'
+            cand --set-journal 'Graph-set journal file'
+            cand --witness-config 'Witness configuration file; credentials live in its 0600 file'
+            cand --legacy-witness-config 'Legacy witness configuration file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;set-status'= {
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Optional planning catalog; refuses when the recorded set changed'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;set-recover'= {
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --abort 'Abort the interrupted prepare instead of completing it'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;set-cutover'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --journal 'Journal file'
+            cand --publish-catalog 'Catalog file published at cutover'
+            cand --legacy-inventory 'Legacy inventory file'
+            cand --owner-inventory 'Owner inventory file'
+            cand --legacy-witness-config 'Legacy witness configuration file'
+            cand --owner-witness-config 'Owner witness configuration file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;set-cutover-status'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --journal 'Journal file'
+            cand --publish-catalog 'Catalog file published at cutover'
+            cand --legacy-inventory 'Legacy inventory file'
+            cand --owner-inventory 'Owner inventory file'
+            cand --legacy-witness-config 'Legacy witness configuration file'
+            cand --owner-witness-config 'Owner witness configuration file'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;set-admit'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph-set 'Graph-set planning catalog'
+            cand --graph 'Exact member graph IRI'
+            cand --members 'Member list file'
+            cand --journal 'Journal file'
+            cand --legacy-inventory 'Legacy inventory file'
+            cand --owner-inventory 'Owner inventory file'
+            cand --legacy-witness-config 'Legacy witness configuration file'
+            cand --owner-witness-config 'Owner witness configuration file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;read-policy'= {
+            cand --file 'Absolute policy file in a private owner directory'
+            cand --owner 'Owner IRI the policy belongs to'
+            cand --grant-file 'Protected absolute 0600 read-grant JSON file'
+            cand --source 'Provenance source recorded with the grant'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;enroll'= {
+            cand --db 'Store file to enroll'
+            cand --journal 'Journal file'
+            cand --unit 'Enrollment unit; full-store'
+            cand --principal 'Owner principal to enroll'
+            cand --witness-config 'Witness configuration file; credentials live in its 0600 file'
+            cand --identity-registry 'Credential registry that verifies the principals'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;reverse'= {
+            cand --db 'Legacy store file'
+            cand --owner-file 'Owner store file'
+            cand --graph 'Exact routed graph IRI'
+            cand --revision 'Catalog revision the fence or reversal is bound to'
+            cand --generation 'Owner generation the fence or reversal is bound to'
+            cand --catalog 'Live graph catalog file'
+            cand --next-catalog 'Next graph catalog file'
+            cand --journal 'Journal file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;retire'= {
+            cand --journal 'Journal file'
+            cand --legacy-db 'Legacy store file'
+            cand --root-principal 'Root principal authorizing retirement'
+            cand --operator 'Operator principal performing retirement'
+            cand --owner-file 'Owner store file'
+            cand --catalog 'Live graph catalog file'
+            cand --next-catalog 'Next graph catalog file'
+            cand --witness-config 'Witness configuration file; credentials live in its 0600 file'
+            cand --identity-registry 'Credential registry that verifies the principals'
+            cand --execute 'Write; without it the verb is a read-only dry run'
             cand -h 'Print help'
             cand --help 'Print help'
         }

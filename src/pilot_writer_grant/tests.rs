@@ -36,6 +36,7 @@ impl Lab {
             revision: 1,
             revoked: false,
             mint_scope: None,
+            cas_scope: None,
             append_scope: None,
         };
         let catalog = Catalog::new(

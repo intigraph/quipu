@@ -97,7 +97,7 @@ hw:HostShape
 ### CLI
 
 ```bash
-quipu shapes load --name homelab --file shapes/homelab.shapes.ttl --db homelab.db
+quipu shapes load homelab shapes/homelab.shapes.ttl --db homelab.db
 ```
 
 ### REST API

@@ -448,6 +448,11 @@ pub use observed::tool_ask;
 #[path = "named_query/observed.rs"]
 mod observed;
 use observed::json_to_param_str;
+#[path = "named_query/scope.rs"]
+mod scope;
+#[cfg(test)]
+#[path = "named_query/scope_tests.rs"]
+mod scope_tests;
 
 fn ask(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     let name = match input.get("name").and_then(JsonValue::as_str) {
@@ -485,19 +490,11 @@ fn ask(store: &Store, input: &JsonValue) -> Result<JsonValue> {
     };
 
     // A dataset-scoped query ACTIVATES its dataset (#69 FROM expansion) —
-    // unless the caller named a graph, in which case the caller wins. The
-    // scope is a default, not a lock: a consumer must always be able to say
-    // where it wants a question answered.
-    let result = match dataset {
-        Some(ds) if input.get("graph").is_none() => {
-            let ctx = sparql::TemporalContext {
-                graph: sparql::GraphScope::Default(store.dataset_member_ids(&ds)?),
-                ..Default::default()
-            };
-            sparql::query_temporal(store, &sparql, &ctx)?
-        }
-        _ => sparql::query(store, &sparql)?,
-    };
+    // unless the caller named a graph, in which case that graph is BOUND in
+    // its place. The scope is a default, not a lock, but an override must
+    // apply the caller's graph or refuse; it must never just drop the default.
+    let ctx = scope::resolve(store, input, dataset.as_deref())?;
+    let result = sparql::query_temporal(store, &sparql, &ctx)?;
 
     let columns: Vec<String> = result.variables().to_vec();
     let rows: Vec<JsonValue> = result

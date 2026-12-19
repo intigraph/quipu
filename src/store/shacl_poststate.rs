@@ -311,7 +311,7 @@ impl Store {
                 continue;
             };
             let bytes = object.to_bytes();
-            let mut stmt = self.conn.prepare(
+            let mut stmt = self.conn.prepare_cached(
                 "SELECT e,a,v,tx,valid_from,valid_to,op FROM facts INDEXED BY idx_vaet \
                  WHERE v=?1 AND a=?2 \
                  AND g=?3 AND op=1 AND valid_to IS NULL LIMIT 100001",
@@ -394,7 +394,16 @@ impl Store {
         let mut params: Vec<rusqlite::types::Value> = vec![entity.into(), graph.into()];
         params.extend(attributes.unwrap_or_default().iter().map(|&a| a.into()));
         params.push(i64::from(limit).into());
-        let mut stmt = self.conn.prepare(&sql)?;
+        // SQL varies only by predicate count. Keep large, unusual lists
+        // from displacing the common focus and type lookups.
+        let (mut cached, mut fresh);
+        let stmt: &mut rusqlite::Statement<'_> = if attributes.unwrap_or_default().len() <= 16 {
+            cached = self.conn.prepare_cached(&sql)?;
+            &mut cached
+        } else {
+            fresh = self.conn.prepare(&sql)?;
+            &mut fresh
+        };
         let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
         let mut selected = Vec::new();
         while let Some(row) = rows.next()? {

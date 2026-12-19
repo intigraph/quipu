@@ -90,7 +90,7 @@ quipu read "SELECT ?s WHERE { ?s a <http://ex.org/Person> }" --valid-at "2026-03
 | Flag | Description |
 |------|-------------|
 | `--valid-at <date>` | Time-travel: query as of this ISO-8601 timestamp |
-| `--tx <N>` | Time-travel: query as of this transaction ID |
+| `--tx <N>` | Time-travel: query as of this transaction ID. `N` must be a non-negative decimal integer; any other value (text, a sign, empty, out of range) exits 2 with usage and reads nothing |
 | `--fork <name>` | Scope the default graph to a named fork (see `quipu fork`); unknown or dropped forks are refused |
 
 Alias: `query`
@@ -118,7 +118,14 @@ quipu unravel --tx 5 --db my.db
 quipu unravel --valid-at "2026-03-15T00:00:00Z" --db my.db
 ```
 
-Requires at least one of `--tx` or `--valid-at`.
+Requires at least one of `--tx` or `--valid-at`. Given both, a fact must
+satisfy both to appear.
+
+`--tx` must be a plain non-negative decimal transaction number. An empty,
+signed, non-numeric or out-of-range value, or `--tx` with no value, is a
+usage error: the command exits 2, names the value on stderr, prints nothing
+on stdout and does not open the store. This holds with or without
+`--valid-at`; a malformed `--tx` is never silently ignored.
 
 ### `quipu episode <file.json>`
 
@@ -216,7 +223,7 @@ quipu share --output next-share --parent-share sha256:abc123 --db my.db
 
 | Flag | Description |
 |------|-------------|
-| `--output <dir>` | New destination directory (required; an existing path is refused) |
+| `--output <dir>` | New destination directory (required; an existing path is refused). A sibling `<dir>.building` is deleted and used for staging; see [staging](cli-sharing.md#where-a-share-is-staged-and-what-it-deletes) |
 | `--graph <iri>` | Share one named graph |
 | `--group-id <id>` | Share entities attributed to one episode group |
 | `--construct <query>` | Share a SPARQL CONSTRUCT or DESCRIBE result |
@@ -274,14 +281,14 @@ Run the Datalog reasoner to derive facts from rules.
 ```bash
 quipu reason --db my.db
 quipu reason --rules custom-rules.ttl --db my.db
-# --reactive needs a non-default feature (see below):
-quipu reason --reactive --db my.db   # requires: cargo build --features reactive-reasoner
+# --reactive is an explicit runtime opt-in; the feature is in the default build:
+quipu reason --reactive --db my.db
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--rules <file>` | `shapes/aegis-rules.ttl` | Turtle file containing rules |
-| `--reactive` | off | Register reactive observer after evaluation. **Requires the non-default `reactive-reasoner` feature**; on a build without it, `quipu reason --reactive` errors and exits non-zero rather than silently doing nothing. |
+| `--reactive` | off | Register reactive observer after evaluation. Off unless you pass the flag. Requires the `reactive-reasoner` Cargo feature, which the default build includes through `full`. A build without it (for example `--no-default-features` without `--features reactive-reasoner`) refuses `quipu reason --reactive` with a non-zero exit rather than silently doing nothing. |
 
 Output shows asserted/retracted counts per rule. Derived facts are written
 with `source = "reasoner:<rule-id>"` provenance.
@@ -735,11 +742,16 @@ quipu audit quarantine --db my.db                          # list entries
 quipu audit quarantine list --verdict <iri> --json --db my.db
 quipu audit quarantine purge --graph urn:quipu:graph:root --db my.db
 quipu audit quarantine purge --older-than 90 --db my.db
+quipu audit quarantine purge --all --json --db my.db
 ```
 
 `purge` erases the sealed attempts matching `--graph`, `--before <ts>` or
 `--older-than <days>` (or `--all`, which must be named) and keeps each
-entry's digests and seal, and the verdict facts untouched.
+entry's digests and seal, and the verdict facts untouched. With `--json` it
+prints `{"purged": <n>, "purged_at": <ts>, "graph": …, "before": …, "all":
+<bool>, "kept": ["verdict", "digests", "seal"]}`, where `before` is the
+resolved cutoff (an `--older-than` age becomes a timestamp). The unscoped
+refusal and every other error stay on stderr with exit `1` in either format.
 
 ### `quipu audit tree <trace.jsonl>`
 
@@ -751,7 +763,10 @@ quipu audit tree trace.jsonl --json
 ```
 
 Needs no store — the tree is a property of the trace alone — and exits `0`
-always. A shape is not a verdict; the findings that *are* verdicts (a laundered
+always once the trace is read. It never opens `--db` and does not require a
+base namespace, so an absent or unopenable store does not affect it. An
+unreadable trace file exits `1`; a missing trace argument or an unknown option
+(including the Git flags) is a usage error and exits `2`. A shape is not a verdict; the findings that *are* verdicts (a laundered
 chain, a partial attribution tuple) belong to `quipu audit <trace>`.
 
 SARC §9.5's **attribution dilution** is what this addresses: an orchestrator
@@ -960,13 +975,20 @@ The trajectory IRI is the first positional argument to every subcommand.
 | `--dead-end <step-IRI>` | `draft` | Mark a step a dead end in the drafted grammar. Repeatable |
 | `--name <local-name>` | `draft` | Local name for the drafted grammar (required) |
 | `--label <text>` | `draft` | Human label for the drafted grammar (required) |
-| `--json` | `cone`, `backtest` | Emit the report as JSON instead of the text table |
+| `--json` | `cone`, `backtest`, `draft` | Emit the report as JSON instead of the text table (or, for `draft`, the bare Turtle) |
 
 `cone` verdicts are `IN-CONE` (load-bearing; pruning needs a human Decision),
 `OUT-OF-CONE` (mechanically prunable) or `CANNOT-EVALUATE` (no derivation edges
 recorded — never silently prunable). `draft` refuses when the count of `--omit`
 flags does not match the count of `--by` flags: a human cut without its Decision
 is a silent edit of history.
+
+`draft --json` prints one object: `trajectory`, `golden_path` (the drafted
+IRI), `name`, `label`, `omissions` (each with `index`, `step`, `authority` —
+`cone-analysis` or `human-decision` — and the `ruling` Decision of a human
+cut), `dead_ends`, `written: false` (a draft never writes the store) and
+`turtle`, the exact Turtle the text form prints. Errors stay on stderr with
+exit `1` in either format.
 
 ### `quipu ontology`
 
@@ -982,17 +1004,41 @@ quipu ontology remove my-domain --db my.db
 ### `quipu model install` and `quipu model backfill`
 
 `quipu model install` explicitly downloads and verifies the pinned default ONNX
-model and tokenizer. It opens no graph and never runs during an ordinary search.
-See [embeddings](../concepts/embeddings.md) for the cache, hashes, feature
+model and tokenizer. It never runs during an ordinary search or open. See
+[embeddings](../concepts/embeddings.md) for the cache, hashes, feature
 requirements and default discovery contract.
 
+What else it does depends on the selected database, which is `--db` or, without
+it, the configured store path:
+
+- **The database file does not exist:** installation is asset-only. No graph is
+  opened or created, and `preparation` is `null`.
+- **The database file exists:** after installing the assets, the command opens
+  that store and prepares missing vectors for ROOT subjects: at most 32 passes
+  of 32 subjects, so up to 1,024 subjects. It writes embeddings into that
+  store. Existing vectors are kept. Named-graph-only subjects are not visited.
+  Preparation needs a loaded provider (a build with `onnx`) and an unattached
+  SQLite store. If either is missing the command exits non-zero after the
+  assets are installed. Rerunning is safe because verified assets are reused.
+
+The JSON output reports `preparation` (`next_cursor`, `complete`, `embedded`,
+`stale_skipped`) and a `next` hint:
+
+- `complete: false`: the store has more ROOT subjects. Continue from
+  `next_cursor` with `quipu model backfill`.
+- `stale_skipped` above zero: those subjects changed concurrently between
+  inference and commit and were skipped. Restart from cursor `0` (or rerun
+  `quipu model install`) to revisit them. The `next` hint names this case only
+  once the pass is complete; an incomplete pass still has skips to revisit.
+
 ```bash
-quipu model install
-quipu model backfill --batch-size 32 --after 0 --db my.db
+quipu model install --db my.db
+quipu model backfill --batch-size 32 --after <next_cursor> --db my.db
 ```
 
-Backfill handles one bounded batch of missing vectors for ROOT subjects. Use the
-returned cursor with `--after` to continue; it preserves existing vectors and
+Backfill handles one bounded batch (`--batch-size` 1–256, default 32) of missing
+vectors for ROOT subjects. Repeat with the returned `progress.next_cursor` as
+`--after` until `progress.complete` is true. It preserves existing vectors and
 requires an unattached SQLite store and a loaded provider.
 
 ### `quipu doctor search`
@@ -1100,6 +1146,45 @@ does not require a regeneration recipe.
 Like `--full`, this refuses an outward destination: it carries the event log and
 every operational table, and publishing one is the operator's decision.
 
+### `quipu fluent append` and `quipu fluent current`
+
+HTTP-only client for the fluent routes
+([`POST /fluent/observations` and `GET /fluent/current`](rest-api.md#fluents)).
+There is no local database path: the commands never open a store.
+
+```bash
+quipu fluent append observation.json --server https://quipu.example.org
+quipu fluent current --server https://quipu.example.org \
+  --graph urn:example:graph --fluent urn:example:count
+```
+
+| Flag | Description |
+|------|-------------|
+| `--server <origin>` | Required. An `http` or `https` origin with no credentials, path, query or fragment |
+| `--graph <IRI>` | `current` only, required. The graph that holds the fluent |
+| `--fluent <IRI>` | `current` only, required. The fluent to read |
+
+- **Build feature.** The commands need the `remote` Cargo feature, which the
+  default build includes (through `server`). A build without it refuses with
+  `requires the remote feature; no local database write path exists`.
+- **No `--db`.** `--db` is refused. `--server`, `--graph` and `--fluent` may
+  each be given once.
+- **`append`** reads the JSON file (at most 64 KiB), checks it against the
+  closed append contract before sending, and always sends a bearer:
+  `QUIPU_AUTH_TOKEN`, else the file named by `QUIPU_AUTH_TOKEN_FILE` (at most
+  16 KiB). With neither, it refuses with `named bearer credential required`.
+  The server also requires that bearer to carry an authenticated writer IRI.
+- **`current`** sends a bearer only when `QUIPU_AUTH_TOKEN` or
+  `QUIPU_AUTH_TOKEN_FILE` is set, so it works against an open-read server
+  and against one with `read_auth = "bearer"` when a credential is supplied.
+  The scoped-reads profile refuses this route.
+- **Limits.** Redirects are not followed, the transport timeout is 30 seconds,
+  and a response larger than 1 MiB is refused. The response body is printed as
+  received. A server refusal prints only `server refused fluent request: HTTP
+  <status>`, not the server's reason; a transport failure reports the outcome as indeterminate, so
+  retry an append with the same event and bytes. Every failure exits with
+  status 1.
+
 ### `quipu graph`
 
 The graph-registry commands: offline import, and the deep-freeze lifecycle
@@ -1136,15 +1221,44 @@ shares. Both print the same JSON fields as the REST endpoints.
 ### `quipu mini`
 
 The owner-bound mini lifecycle adapter provides `register`, `materialize`,
-`status`, `merge`, `receipt` and `retire`. Each command requires an opaque
-`--owner KEY` and `--name NAME` and prints one versioned JSON object. It accepts
-no database path, endpoint, bearer or actor override. `plan` and decision files
-refuse without opening a store. See the
+`status`, `refresh`, `merge`, `receipt`, `retire`, `list`, `recover` and
+`hold`. Each command requires an opaque `--owner KEY`, every command except
+`list` requires `--name NAME`, and each prints one versioned JSON object. It
+accepts no database path, endpoint, bearer or actor override. `plan` and
+decision files refuse without opening a store. `refresh` takes a required
+`--timestamp` and refreshes the mini from its home feed.
+
+`bind`, `promote` and `release` are reserved verbs. They parse, then always
+refuse with `unsupported-mini-operation` (exit 64) and write nothing; they are
+listed in help and the [command index](cli-commands.md#qp-mini) so the
+completeness claim stays true, not because they do anything yet. See the
 [CLI contract](https://github.com/intigraph/quipu/blob/main/docs/design/mini-quipu-cli.md) for argv, wire objects,
 owner configuration, refusal codes and reconciliation.
 
 For registration graph selection, configurable row bounds and the exact
 transaction-visible counting basis, see [mini bases](../sharing/mini.md#select-members-and-bound-the-base).
+
+### `quipu pilot`
+
+File-level operator verbs for the per-graph ingest pilot: `fence`,
+`export-slice`, `import-slice`, `cutover`, `catalog`, `set-prepare`,
+`set-reverse`, `set-status`, `set-recover`, `set-cutover`,
+`set-cutover-status`, `set-admit`, `read-policy`, `enroll`, `reverse` and
+`retire`. They are **feature-gated**: compiled only on Unix with the
+`ownership-witness-s3` cargo feature, which the default and `full` feature
+sets include. A build without it lists every `pilot` path in help, the man
+pages and the [command index](cli-commands.md#qp-pilot), marks it gated, and
+refuses to run it with a usage error (exit 2).
+
+Write verbs are a read-only dry run unless `--execute` is given, and each verb
+prints one JSON receipt with the target file's identity before and after. No
+verb contacts a server or reads an environment variable, and a secret flag on
+argv refuses before any file opens. `set-status` takes an optional
+`--graph-set PLAN` and refuses when the recorded set no longer matches it.
+`quipu pilot <verb> --help` prints the catalogue's help, as for every other
+command, without reading configuration or opening a file. See
+[graph-set preparation](../recipes/graph-set-preparation.md) for an operator
+walk-through.
 
 ### `quipu fork`
 
