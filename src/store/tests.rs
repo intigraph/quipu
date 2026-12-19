@@ -1187,6 +1187,7 @@ fn identity_orphan_planning_obeys_the_store_query_budget() {
         .identity_orphans_until(
             &[],
             "snapshot:probe",
+            0,
             crate::time::Stopwatch::start(),
             Some(crate::time::Deadline::after_millis(0)),
         )

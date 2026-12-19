@@ -1,16 +1,15 @@
 # Handoff startup boundary: enrollment is unavailable
 
-> **Later status (rechecked at `b54b2b4`, 2026-12-19).** This page records an
-> earlier checkpoint. Later slices added an opt-in production path: in a Unix
-> `ownership-witness-s3` build, `[quipu.ingest_pilot]` and `[quipu.graph_sets]`
-> startup open each routed owner file through enrolled startup (S1: protected
-> inventory, marker, journal and live witness) and install its ownership pin
-> (`src/store/graph_router_enrolled.rs`, `src/store/ownership_admission.rs`).
-> `quipu pilot enroll` enrolls an owner (`src/store/ownership_enroll_pilot.rs`).
-> Statements below that no production caller, enrollment API or admitted
-> startup exists describe that checkpoint, not current main. Ordinary startup
-> with neither table enabled is unchanged, and the physical two-host fencing
-> and cross-file guarantees this page leaves open remain unimplemented.
+> *(Historical title and first sections.)* They describe the first P1
+> increment, before S1. On current main, `Store::open_enrolled` admits an
+> enrolled writer through the witness and sets the generation pin.
+> `quipu pilot enroll` enrolls a store. Opt-in `[quipu.graph_sets]` startup
+> with `legacy_witness_config` is the production caller. Ordinary opens still
+> refuse enrolled databases. See the [S1 section](#s1-authenticated-enrolled-startup-contract-for-the-next-increment)
+> and [delivery evidence](multi-file-delivery-evidence.md).
+> With the Unix `ownership-witness-s3` feature, the ingest pilot also opens
+> routed owners through enrolled startup (`src/store/graph_router_enrolled.rs`).
+> Physical two-host fencing remains outside this contract.
 
 This is the first Store increment of P1 in the
 [handoff plan](ownership-handoff-plan.md). It reserves a fail-closed startup

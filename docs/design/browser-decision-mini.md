@@ -20,6 +20,23 @@ but that's where eventually I want to take this."
 | **First non-agent mini consumer: Today decisions in the browser** | **aegis-x6g2** | this design |
 | Remote Mac minis, sync mode, merge preview | aegis-y84 | epic |
 
+The State column records the design date. Rechecked against main on
+2026-12-19: the remote merge-back source has landed (quipu#1617), and so has
+the configurable mini fork base row budget (quipu#1531).
+
+Two different row limits apply, and only one of them is configurable:
+
+- **Mini fork base row budget.** A mini's `base_row_budget` limits the rows
+  it reads when it forks a member and when it prepares a proposal. It
+  defaults to 10,000. The mini configuration file or `--base-row-budget` can
+  change it (`src/store/mini_fork_base.rs`, `src/cli_mini_native.rs`).
+- **Master admission cap.** `client_changeset::master::admit` refuses a base,
+  current or merged graph over 10,000 rows (`MAX_ROWS` in
+  `src/client_changeset/master.rs`). Nothing configures it.
+
+Raising a mini's budget above 10,000 does not raise the master cap. Such a
+mini can prepare a proposal that home then refuses.
+
 x6g2 is the 2ndq.13 path with a person and a browser in place of an agent and
 a host. It adds no merge semantics: the browser proposes, home admits through
 `client_changeset::master::admit`, and the same write gate, SHACL check,

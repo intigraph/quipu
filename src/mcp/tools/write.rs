@@ -185,11 +185,16 @@ pub fn tool_set(store: &mut Store, input: &JsonValue) -> Result<JsonValue> {
 /// `orphan_policy` for `on_orphan`.
 /// Output: `{ "tx_id", "retracted": <count>, "episode": "<name>",
 ///            "statements": [{ "entity", "predicate", "value" }, ...],
+///            "graphs": [{ "graph", "tx_id", "retracted" }, ...],
 ///            "on_orphan", "identity_preserved": <count>,
 ///            "identity_preserved_statements": [...],
 ///            "identity_orphans": <count>,
-///            "identity_orphan_entities": [{ "entity", "lost_label",
+///            "identity_orphan_entities": [{ "entity", "graph", "lost_label",
 ///                                           "lost_type" }, ...] }`.
+///
+/// **Owning graph.** Each fact is retracted in the graph the episode wrote it
+/// to, one transaction per graph, all-or-nothing; `graphs` reports each.
+/// `tx_id` is the last of them.
 ///
 /// **Ghost nodes (aegis-arup).** Identity triples are ordinary facts, so
 /// scope-only retraction strips `rdfs:label` / `rdf:type` from any node this
@@ -275,8 +280,21 @@ pub fn tool_retract_episode(store: &mut Store, input: &JsonValue) -> Result<Json
         .map(|o| {
             serde_json::json!({
                 "entity": store.resolve(o.entity).unwrap_or_default(),
+                "graph": store.graph_iri_of(o.graph),
                 "lost_label": o.lost_label,
                 "lost_type": o.lost_type,
+            })
+        })
+        .collect();
+    // Where each retraction was written: a fact closes only in its own graph.
+    let graphs: Vec<JsonValue> = outcome
+        .graphs
+        .iter()
+        .map(|g| {
+            serde_json::json!({
+                "graph": store.graph_iri_of(g.graph),
+                "tx_id": g.tx_id,
+                "retracted": g.retracted,
             })
         })
         .collect();
@@ -286,6 +304,7 @@ pub fn tool_retract_episode(store: &mut Store, input: &JsonValue) -> Result<Json
         "retracted": outcome.retracted.len(),
         "episode": episode_name,
         "statements": statements,
+        "graphs": graphs,
         // aegis-arup: the caller must be able to tell a cleanup from a
         // mutilation. Under `preserve` these nodes kept their identity; under
         // `allow` they are now ghosts and need an identity re-post.

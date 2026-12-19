@@ -36,6 +36,9 @@ mod ownership_fence;
 mod ownership_latch;
 #[cfg(not(target_arch = "wasm32"))]
 mod ownership_scope;
+/// Signed-read nonces, kept apart from the graph database's single writer.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod read_nonce_ledger;
 /// Legacy-file fence for graphs routed to their own owner (per-graph pilot).
 mod routed_fence;
 pub use routed_fence::{FenceClass, FencedColumn};
@@ -116,6 +119,7 @@ pub use poststate_profile::PoststateProfile;
 pub mod demotions;
 #[cfg(test)]
 mod demotions_tests;
+mod episode_retract;
 pub mod events;
 mod events_retention;
 pub mod fluent_guard;
@@ -153,6 +157,7 @@ pub mod ops;
 pub mod overlays;
 mod projections;
 pub mod push;
+pub mod push_outbox;
 pub mod queries;
 pub mod read_model;
 mod reads;

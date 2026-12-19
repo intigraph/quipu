@@ -9,6 +9,9 @@
 cli load Aliases of commands the primer names
 cli query Aliases of commands the primer names
 
+# Feature-gated file-level operator verbs for the ownership pilot
+cli pilot Feature-gated file-level operator verbs for the ownership pilot
+
 # Identity and installation, not graph work
 cli version Identity and installation, not graph work
 cli install-alias Identity and installation, not graph work

@@ -1,6 +1,8 @@
 # Per-graph ingest pilot
 
-Status: proposed implementation contract; no production migration authority.
+Status: implementation contract; no production migration authority. The
+source checkpoints below are built and default-off. No production graph has
+moved. [Delivery evidence](multi-file-delivery-evidence.md) records what is and is not delivered.
 
 This is the first application of [per-graph writable stores](per-graph-writable-stores.md).
 It isolates regenerable deterministic ingest before moving an application with
