@@ -104,7 +104,10 @@ impl LocalEndpoint {
                 Some(e) if e.check_minimum(minimum).is_some() => not_covered(e.cursor),
                 _ => match crate::tool_query(&reader, input) {
                     Ok(mut body) => {
-                        super::provenance::annotate_query(&mut body, &selected);
+                        let exact = (selected.len() > 1)
+                            .then(|| super::row_graphs::exact(&reader, input, &body, &selected))
+                            .flatten();
+                        super::provenance::annotate_query(&mut body, &selected, exact);
                         LocalResponse::ok(body)
                     }
                     Err(e) => LocalResponse::refuse(400, "invalid_query", &e.to_string()),

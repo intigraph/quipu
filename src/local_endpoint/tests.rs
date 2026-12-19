@@ -501,4 +501,8 @@ fn relay_keyword_search_carries_coverage_or_refuses() {
 
 #[cfg(all(feature = "server", unix))]
 mod listen;
+mod row_graphs;
 mod s3;
+#[cfg(all(feature = "server", unix))]
+mod serve;
+mod shapes;

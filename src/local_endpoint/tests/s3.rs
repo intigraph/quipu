@@ -221,7 +221,7 @@ fn every_row_and_hit_names_its_graphs() {
 
     let joined = e.query(Some("lead-a"), &join(), &[]);
     assert_eq!(joined.body["count"], 1, "{}", joined.body);
-    assert_eq!(joined.body["graph_provenance"], "dataset");
+    assert_eq!(joined.body["graph_provenance"], "exact");
     assert_eq!(joined.body["row_graphs"], json!([[A_DRAFT, SEEDS]]));
     assert_eq!(joined.body["graphs"], json!([A_DRAFT, SEEDS]));
 

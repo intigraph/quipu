@@ -33,6 +33,7 @@ pub const OPERATIONS: &[&str] = &[
     "GET /metrics",
     "POST /query",
     "POST /search",
+    "POST /shapes",
     "POST /knot",
     "POST /episode",
 ];
@@ -272,7 +273,7 @@ async fn dispatch(
             shared.endpoint.metrics_text(),
         )
             .into_response(),
-        ("POST", "/query" | "/search" | "/knot" | "/episode") => {
+        ("POST", "/query" | "/search" | "/shapes" | "/knot" | "/episode") => {
             let Ok(input) = serde_json::from_slice::<Value>(&body) else {
                 return respond(LocalResponse::refuse(
                     400,
@@ -293,6 +294,7 @@ async fn dispatch(
                 match path.as_str() {
                     "/query" => endpoint.query(p, &input, &minimums),
                     "/search" => endpoint.search(p, &input, &minimums),
+                    "/shapes" => endpoint.shapes(p, &input),
                     "/knot" => endpoint.knot(p, &input),
                     _ => endpoint.episode(p, &input),
                 }

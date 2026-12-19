@@ -30,6 +30,10 @@ mod manifest;
 mod open;
 mod provenance;
 mod read;
+mod row_graphs;
+#[cfg(all(feature = "server", unix))]
+pub mod serve;
+mod shapes;
 mod write;
 
 pub use lag::RelayLagMetric;
