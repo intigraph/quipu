@@ -7,6 +7,33 @@ That establishes revision containment, not execution or enrollment of every API
 below. No store was created, copied, attached, merged or reconfigured for this
 inventory. Tests named below were inspected, not rerun.
 
+## Changes since this inventory
+
+Rechecked against main on 2026-12-19. The rest of this page is unchanged
+as dated evidence for the revision above. Where it says no lifecycle adapter
+exists, read it with these later changes:
+
+- **Owner-bound lifecycle CLI.** `quipu mini` (quipu#1426, merge previews
+  and portable decisions in quipu#1488) adapts the native lifecycle without a
+  second merge algorithm. Its verbs are `register`/`materialize`, `status`,
+  `list`, `refresh`, `recover`, `hold`, `plan`, `merge`, `receipt` and
+  `retire` (`src/cli_mini_args.rs`, `src/cli_mini_native.rs`). It is
+  built on Unix only (`src/cli_mini_unavailable.rs` elsewhere), and it
+  acts only for an owner in the protected owner map. `bind`, `promote` and
+  `release` parse but refuse: `unsupported-mini-operation` for a
+  catalog-bound owner, `catalog-unbound` for a standalone proposal mini,
+  which supports only `register`/`materialize`, `list`, `status` and
+  `retire --reason abandoned` (`src/cli_mini_unbound.rs`).
+  See [the book's mini page](../book/src/sharing/mini.md).
+- **Served surface.** A served writer instance adds `POST /mini/list`,
+  `/mini/recover` and `/mini/hold` for the authenticated owner's recovery
+  controls (`src/server/mini_recovery.rs`). No HTTP or MCP route
+  materializes, merges or retires a mini.
+- **M6.** The per-member decision scoping PR named below as open,
+  quipu#1389, has since merged.
+- **Base row budget.** A mini's fork base row budget is now configurable,
+  with a default of 10,000 (quipu#1531).
+
 ## Existing primitives and surfaces
 
 Paths below refer to that exact revision. CLI names are dispatched by
