@@ -91,7 +91,9 @@ identity, graph instance, and validity interval. Ordinary governance, SHACL,
 ownership, and human-attestation protection still apply.
 
 `POST /update` accepts statically named graph targets in INSERT/DELETE data or
-conditional DELETE/INSERT templates. Every mutation target must be granted,
+conditional DELETE/INSERT templates. The server collects the request's targets
+itself from the parsed update (1 to 64 graphs; none or more than 64 is
+refused), so a client does not declare them. Every mutation target must be granted,
 including a foreign template whose WHERE would match nothing. One grant must cover the entire nonempty mutation target set. Each write grant
 pins one graph instance, so writes across distinct graphs are refused together
 before evaluation or term interning; separate requests can use separate grants. Default-graph,
