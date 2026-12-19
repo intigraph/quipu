@@ -59,7 +59,8 @@ impl Store {
     /// Emit `entity.lapsed` for every current ROOT `expiresAt` fact whose
     /// instant is at or before `now` (RFC 3339) and has not fired yet. At most
     /// `limit` events are appended; a sweep that returns `limit` may have more
-    /// to emit on the next call. Events and their marks commit atomically.
+    /// to emit on the next call. Selection, marks and events share one
+    /// savepoint so a concurrent refresh cannot leave a stale lapse.
     ///
     /// # Errors
     /// [`crate::Error::InvalidValue`] when `now` is not an RFC 3339 instant;
@@ -70,14 +71,35 @@ impl Store {
                 "lapse sweep time is not RFC 3339: {now}"
             )));
         };
-        let mut sweep = LapseSweep::default();
         let Some(attr) = self.lookup(EXPIRES_AT)? else {
-            return Ok(sweep);
+            return Ok(LapseSweep::default());
         };
         if limit == 0 {
-            return Ok(sweep);
+            return Ok(LapseSweep::default());
         }
         self.ensure_ownership_writable()?;
+        self.conn.execute_batch("SAVEPOINT quipu_lapse")?;
+        let result = self
+            .sweep_lapses(attr, now_secs, now, limit)
+            .and_then(|sweep| {
+                release(&self.conn, "quipu_lapse")?;
+                Ok(sweep)
+            });
+        // A failed outer RELEASE can leave the savepoint open.
+        if result.is_err() && !self.conn.is_autocommit() {
+            let _ = rollback_release(&self.conn, "quipu_lapse");
+        }
+        result
+    }
+
+    fn sweep_lapses(
+        &self,
+        attr: i64,
+        now_secs: i64,
+        now: &str,
+        limit: usize,
+    ) -> Result<LapseSweep> {
+        let mut sweep = LapseSweep::default();
         let mut due = Vec::new();
         {
             let mut stmt = self.conn.prepare(
@@ -115,22 +137,10 @@ impl Store {
                 }
             }
         }
-        if due.is_empty() {
-            return Ok(sweep);
+        if !due.is_empty() {
+            sweep.emitted = self.append_lapses(&due, now, limit)?;
         }
-        self.conn.execute_batch("SAVEPOINT quipu_lapse")?;
-        let result = self.append_lapses(&due, now, limit);
-        match result {
-            Ok(emitted) => {
-                release(&self.conn, "quipu_lapse")?;
-                sweep.emitted = emitted;
-                Ok(sweep)
-            }
-            Err(e) => {
-                let _ = rollback_release(&self.conn, "quipu_lapse");
-                Err(e)
-            }
-        }
+        Ok(sweep)
     }
 
     fn append_lapses(&self, due: &[Due], now: &str, limit: usize) -> Result<usize> {

@@ -9,7 +9,7 @@ activates no delivery.
 
 | Capability | Status | Evidence |
 | --- | --- | --- |
-| Atomic event and mark | Exists | `src/store/lapse.rs` appends a ROOT event and mark in the same savepoint. The due scan precedes it. |
+| Atomic selection, event and mark | Exists | `src/store/lapse.rs` selects due facts and writes ROOT events and marks in one savepoint. |
 | Direct stream read | Exists | `GET /events/stream` replays durable ROOT events by offset. |
 | Unlocked legacy push | Exists | `src/server/push_worker.rs` prepares a batch into the `push_deliveries` outbox under the writer and posts with it released. `src/store/push_outbox.rs` advances the cursor only if the subscription generation, cursor and row are unchanged. |
 | Bounded push retries and terminal alert | Exists | Per-attempt timeout, capped exponential backoff with jitter. Exhausted batches become `undelivered` and increment `quipu_push_undelivered_total`. |
@@ -48,8 +48,10 @@ sequenceDiagram
 
 ### Record the lapse
 
-Use the durable ROOT event log as the outbox. On a writable primary, move
-due selection inside the sweep transaction. For each newly marked fact,
+Use the durable ROOT event log as the outbox. On a writable primary, the
+sweep selects due facts inside the transaction that records them. If a
+concurrent write invalidates the snapshot, the next sweep selects again
+from current facts. For each newly marked fact,
 generate a UUIDv4 once and persist it as `payload.event_id` alongside
 `fact_tx`, `predicate` and `expires_at`. Preserve the entity IRI in
 `subject` and the event timestamp in `ts` on every replay. Roll back
