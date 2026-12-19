@@ -1075,6 +1075,22 @@ similarity scores and match explanations.
 | `top_k` | No | Max candidates to return (default: 3) |
 | `threshold` | No | Similarity threshold 0.0–1.0 (default: 0.85) |
 
+### `quipu_explain` (requires `owl` feature)
+
+Walk one fact's derivation chain. Read-only; the same walk as `quipu explain`
+and `POST /explain` (`src/mcp/explain.rs`). A base fact answers with its
+transaction and source. A `reasoner:<rule-id>` fact answers with the rule and
+the premises it currently re-matches. An `owl:materialize` fact answers with
+every axiom family that currently re-derives it, premises recursed to base
+facts. Only registered when Quipu is built with the `owl` feature.
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `s` | Yes | Subject IRI |
+| `p` | Yes | Predicate IRI |
+| `o` | Yes | Object IRI, or a string literal (a non-IRI value is treated as a string) |
+| `depth` | No | Recursion depth for the walk (default: 5) |
+
 ### `quipu_load_ontology` (requires `owl` feature)
 
 Manage OWL ontologies: `load` (parse + materialize entailments), `list`, or

@@ -9,6 +9,16 @@ correction's `git push`; setting only the action environment is insufficient.
 
 ## Provision
 
+> **Repository moved (checked 2026-12-19).** The repository is now
+> `intigraph/quipu`. The `scbrown` owner and `scbrown/quipu` paths below record
+> the original setup. A fine-grained token can only reach repositories owned by
+> its resource owner, so for the current repository the resource owner is the
+> `intigraph` organization (subject to that organization's token policy and
+> approval). Commands that name the repository should use `intigraph/quipu`.
+> Despite its name, the proposal workflow `release-pr-daily.yml` now runs every
+> six hours and on manual dispatch. It still fails explicitly when
+> `RELEASE_PLZ_TOKEN` is missing.
+
 Create a **fine-grained personal access token** on the `scbrown` account:
 
 - Resource owner: `scbrown`.
