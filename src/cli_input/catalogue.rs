@@ -106,7 +106,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("merge resolve", "<decisions.json> <row>", 2, 2, "choose value by", ""),
     spec!("import", "<share-dir|archive|URL>", 1, 1, "source actor destination query-namespace", "replace-queries"),
     spec!("import delta", "<parent-share> <delta-share>", 2, 2, "actor destination query-namespace", ""),
-    spec!("import promote", "<share-id>", 1, 1, "actor", ""),
+    spec!("import promote", "<share-id>", 1, 1, "actor into retire-from", "dry-run"),
     spec!("import review", "", GROUP, 0, "", ""),
     spec!("import review pending", "", 0, 0, "after limit", ""),
     spec!("import review notify", "", 0, 0, "after limit age-seconds route", ""),

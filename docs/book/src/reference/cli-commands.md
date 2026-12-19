@@ -1018,6 +1018,12 @@ qp import promote <share-id>
 
 - `--actor <VALUE>`: Actor recorded in operation provenance.
 
+- `--into <VALUE>`: Named graph to move the staged subjects into instead of ROOT.
+
+- `--retire-from <VALUE>`: With --into: retract the moved subjects' facts from this graph.
+
+- `--dry-run`: With --into: report the move's counts and write nothing.
+
 ### `qp import review`
 
 Review staged shares awaiting promotion.
