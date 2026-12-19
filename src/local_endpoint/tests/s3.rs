@@ -117,15 +117,10 @@ fn a_revocation_during_a_write_commits_nothing() {
     let a = f.root.join("a.db");
     let e = endpoint(&f.manifest);
     let before = head(&a);
-    let response = std::thread::scope(|scope| {
-        // Hold the writer so the request is admitted but cannot commit yet.
-        let held = e.writers["lead_a"].lock();
-        let write = scope.spawn(|| e.knot(Some("lead-a"), &knot(A_DRAFT, "ex:m a ex:Note .")));
-        std::thread::sleep(Duration::from_millis(200));
-        assert!(e.revoke_grant("lead-a", A_DRAFT));
-        drop(held);
-        write.join().unwrap()
-    });
+    let response =
+        e.knot_after_admission(Some("lead-a"), &knot(A_DRAFT, "ex:m a ex:Note ."), || {
+            assert!(e.revoke_grant("lead-a", A_DRAFT));
+        });
     assert_eq!(response.reason(), Some("graph_not_authorized"));
     drop(e);
     assert_eq!(head(&a), before);
@@ -136,14 +131,8 @@ fn a_revocation_during_a_read_releases_no_rows() {
     let f = fixture();
     let e = endpoint(&f.manifest);
     annotate(&e);
-    let response = std::thread::scope(|scope| {
-        // Hold composition so the read has already planned over the relay.
-        let held = e.compositions.lock();
-        let read = scope.spawn(|| e.query(Some("lead-a"), &join(), &[]));
-        std::thread::sleep(Duration::from_millis(200));
+    let response = e.query_before_release(Some("lead-a"), &join(), &[], || {
         assert!(e.revoke_grant("lead-a", RELAY_GRAPH));
-        drop(held);
-        read.join().unwrap()
     });
     assert_eq!(response.reason(), Some("scope_not_contained"));
     assert!(response.body.get("rows").is_none());
@@ -294,4 +283,40 @@ fn relay_lag_p95_is_measured_under_load_and_reflects_staleness() {
         assert_eq!(e.search(Some("lead-a"), &input, &[]).status, 200);
     }
     assert!(e.relay_lag().p95_ms.unwrap() > 5_000);
+}
+
+#[test]
+fn cached_mini_refuses_search_and_both_writes_after_epoch_change() {
+    let f = fixture();
+    let e = endpoint(&f.manifest);
+    annotate(&e);
+    let principal = Some("lead-a");
+    let search = json!({"query":"annotation","graph":A_DRAFT,"mode":"keyword"});
+    assert_eq!(e.search(principal, &search, &[]).status, 200);
+    let path = f.root.join("a.db");
+    let old = identity(&path);
+    Store::open(path.to_str().unwrap())
+        .unwrap()
+        .mint_log_epoch("reset")
+        .unwrap();
+    let new = identity(&path);
+    assert_eq!(old.0, new.0);
+    assert_ne!(old.1, new.1);
+    let before = head(&path);
+    let result = e.search(principal, &search, &[]);
+    assert_eq!(result.reason(), Some("graph_unavailable"));
+    assert!(!result.body.to_string().contains("annotation"));
+    for response in [
+        e.knot(principal, &knot(A_DRAFT, "ex:later a ex:Note .")),
+        e.episode(principal, &episode(A_DRAFT, "later", &["urn:example:Note"])),
+    ] {
+        assert_eq!(
+            response.reason(),
+            Some("policy_denied"),
+            "{:?}",
+            response.body
+        );
+        assert!(response.body.to_string().contains("identity or epoch"));
+    }
+    assert_eq!(head(&path), before);
 }

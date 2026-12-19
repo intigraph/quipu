@@ -1,4 +1,4 @@
-//! Write admission: every refusal precedes the writer opening a transaction.
+//! Write admission: verify the owner inside the transaction before mutation.
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
@@ -30,6 +30,15 @@ impl LocalEndpoint {
     /// `home_required` class answers 403 with `target: "main"` and nothing is
     /// forwarded; an undeclared class answers 403 `action_not_allowed`.
     pub fn knot(&self, principal: Option<&str>, input: &Value) -> LocalResponse {
+        self.knot_after_admission(principal, input, || {})
+    }
+
+    pub(super) fn knot_after_admission(
+        &self,
+        principal: Option<&str>,
+        input: &Value,
+        after_admission: impl FnOnce(),
+    ) -> LocalResponse {
         let (principal, graph, set) = match self.admit_write(principal, input) {
             Ok(admitted) => admitted,
             Err(response) => return response,
@@ -42,6 +51,7 @@ impl LocalEndpoint {
         {
             return refusal;
         }
+        after_admission();
         self.commit(principal, graph, set, |store| {
             crate::tool_knot(store, input)
         })
@@ -115,14 +125,23 @@ impl LocalEndpoint {
             return LocalResponse::refuse(503, "owner_unavailable", "the set's writer is not open");
         };
         let mut store = writer.lock();
-        if self.grant(principal, graph) != Some(GrantMode::Write) {
-            return not_authorized();
-        }
-        if !super::open::standalone_pinned(set, &store) {
-            return LocalResponse::refuse(403, "no_export", "a no-export policy pin is missing");
-        }
-        match write(&mut store) {
-            Ok(body) => LocalResponse::ok(body),
+        // Pin the SQLite snapshot before invoking either tool. Its nested
+        // savepoints cannot commit independently of this owner check.
+        match store.ownership_transaction(|store| {
+            super::open::verify_owner(store, set, "main")?;
+            if !super::open::standalone_pinned(set, store) {
+                return Ok(LocalResponse::refuse(
+                    403,
+                    "no_export",
+                    "a no-export policy pin is missing",
+                ));
+            }
+            if self.grant(principal, graph) != Some(GrantMode::Write) {
+                return Ok(not_authorized());
+            }
+            write(store).map(LocalResponse::ok)
+        }) {
+            Ok(response) => response,
             Err(e @ (crate::Error::InvalidValue(_) | crate::Error::ValidationFailed { .. })) => {
                 LocalResponse::refuse(400, "invalid_request", &e.to_string())
             }

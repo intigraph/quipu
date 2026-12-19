@@ -278,8 +278,9 @@ impl Rewrite<'_> {
                 variable: variable.clone(),
                 expression: expression.clone(),
             },
-            // The right side only removes rows; it contributes no bindings.
-            G::Minus { left, right } => G::Minus {
+            // A widened named dataset could let the unchanged right side
+            // remove only some derivations of the same projected row.
+            G::Minus { left, right } if !self.widened => G::Minus {
                 left: self.sub(left)?,
                 right: right.clone(),
             },

@@ -51,6 +51,16 @@ impl LocalEndpoint {
         input: &Value,
         min_source_tx: &[&str],
     ) -> LocalResponse {
+        self.query_before_release(principal, input, min_source_tx, || {})
+    }
+
+    pub(super) fn query_before_release(
+        &self,
+        principal: Option<&str>,
+        input: &Value,
+        min_source_tx: &[&str],
+        before_release: impl FnOnce(),
+    ) -> LocalResponse {
         let Some(principal) = principal.filter(|p| self.manifest.knows(p)) else {
             return identity();
         };
@@ -118,6 +128,7 @@ impl LocalEndpoint {
                 None => response,
             })
         });
+        before_release();
         // Release fence: a grant revoked while this read was evaluated
         // releases nothing, and answers as a fresh request would.
         if !self.still_granted(principal, &selected) {
@@ -212,7 +223,13 @@ impl LocalEndpoint {
             return not_covered(None);
         } else if let Some(writer) = self.writers.get(&set.id) {
             // The writer's own connection: an acknowledged draft is visible.
-            keyword(&writer.lock(), input)
+            let store = writer.lock();
+            match store.query_snapshot(|_| {
+                super::open::verify_owner(&store, set, "main").map(|()| keyword(&store, input))
+            }) {
+                Ok(Ok(response)) => response,
+                Ok(Err(e)) | Err(e) => unavailable("graph_unavailable", &e),
+            }
         } else {
             return LocalResponse::refuse(503, "graph_unavailable", "the set is not open");
         };

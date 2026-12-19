@@ -133,3 +133,28 @@ fn unattributable_plans_keep_the_dataset_superset() {
     );
     assert_eq!(path["graph_provenance"], "dataset", "{path}");
 }
+
+#[test]
+fn minus_cannot_see_default_graph_blockers_in_the_named_dataset() {
+    let f = fixture();
+    let e = endpoint(&f.manifest);
+    for (graph, data) in [
+        (
+            A_DRAFT,
+            "ex:a a ex:Note ; ex:value ex:same ; ex:block ex:yes .",
+        ),
+        (A_WORK, "ex:b a ex:Note ; ex:value ex:same ."),
+    ] {
+        assert_eq!(e.knot(Some("lead-a"), &knot(graph, data)).status, 200);
+    }
+    let body = query(
+        &e,
+        &format!(
+            "SELECT DISTINCT ?v FROM <{A_DRAFT}> FROM <{A_WORK}> FROM NAMED <{RELAY_GRAPH}>
+         WHERE {{ ?s <{EX}value> ?v MINUS {{ GRAPH ?g {{ ?s <{EX}block> ?x }} }} }}"
+        ),
+    );
+    assert_eq!(body["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(body["graph_provenance"], "dataset", "{body}");
+    assert_eq!(body["row_graphs"], json!([[A_DRAFT, A_WORK, RELAY_GRAPH]]));
+}

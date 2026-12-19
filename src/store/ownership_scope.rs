@@ -1,7 +1,7 @@
 //! Private P1 commit seam, not startup or enrollment authority. A permit
 //! holds the native lineage latch across the real SQL call. The SQLite hook
 //! checks the same permit; it does not acquire and release a latch early.
-//! No production caller pins a handle or enters this dormant seam yet.
+//! The local endpoint uses the transaction boundary on ordinary disk writers.
 #![allow(dead_code)]
 
 use std::sync::{Arc, atomic::Ordering};
@@ -122,11 +122,11 @@ impl Store {
         Ok(value)
     }
 
-    /// Private source-only transaction boundary. Savepoint-compatible Store
+    /// Disk writer transaction boundary. Savepoint-compatible Store
     /// methods can run inside its body; only this seam may commit the outer
     /// scope. Their returned receipts escape only after physical RELEASE.
     /// It neither pins a handle nor authorizes enrolled startup.
-    pub(super) fn ownership_transaction<T>(
+    pub(crate) fn ownership_transaction<T>(
         &mut self,
         body: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
