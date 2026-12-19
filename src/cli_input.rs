@@ -267,3 +267,6 @@ mod about_tests {
         assert!(stale.is_empty(), "ABOUT names unknown commands: {stale:?}");
     }
 }
+
+#[cfg(test)]
+mod book_examples_tests;
