@@ -123,6 +123,9 @@ mod stats_tests;
 mod tests;
 #[path = "server/tools.rs"]
 mod tools;
+#[cfg(test)]
+#[path = "server/ui_example_tests.rs"]
+mod ui_example_tests;
 #[path = "server/update.rs"]
 mod update;
 #[path = "server/update_eval.rs"]
