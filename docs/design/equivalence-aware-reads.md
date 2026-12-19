@@ -1,6 +1,13 @@
 # Equivalence-aware namespace reads
 
 Status: proposed contract; no implementation or default change in this document.
+Rechecked on current main: no `alias_read` request field exists in `src/`,
+`wasm/` or the tests. Two existing mechanisms touch equivalence but are not
+this read mode: OWL materialization of `owl:equivalentClass` and
+`owl:equivalentProperty` writes derived facts into `#inferred` companion
+graphs, and query-time RDFS expansion widens constant `rdf:type` patterns
+over ROOT's `rdfs:subClassOf` hierarchy. Neither selects a versioned bridge
+by digest or provides the isolation and refusal behaviour specified below.
 This specifies a possible read mode after the namespace migration. That migration
 continues to use explicit dual reads and is not blocked on this proposal.
 

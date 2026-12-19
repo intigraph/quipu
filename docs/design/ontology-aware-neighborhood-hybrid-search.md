@@ -275,6 +275,12 @@ proofs out of metric labels and public benchmark artifacts.
 
 ## Evaluation plan for the agent platform
 
+> **Status:** everything in this section and in Delivery and rollback is an
+> acceptance plan. No benchmark, staged tuning or rollback result has been
+> observed, and the weights and thresholds below are proposals, not measured
+> settings. The request semantics above are separate: their validation is
+> built (see the status note at the top of this page).
+
 **Use supported task success at a fixed budget as the primary metric.** Score one when the agent gives the correct
 answer with citations covering every decisive claim, or explicitly abstains on a judged unanswerable task. Otherwise
 score zero, including timeouts and budget overruns. Report answerable success and correct abstention separately to
