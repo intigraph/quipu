@@ -1514,6 +1514,19 @@ episode actually wrote* — entities and facts contributed by other episodes (ev
 about the same shared IRIs) survive untouched. This is the safe way to undo a
 specific episode's contributions without SQL surgery on shared entities.
 
+**Named graphs.** An episode source can write into ROOT and into registered
+named graphs. Each fact is retracted in the graph that owns it, so a named-graph
+fact leaves that graph's current reads, and ROOT gains nothing. The retraction
+writes one transaction per owning graph, and `graphs` in the response lists them.
+Identity orphans are judged within each graph. Every graph's shapes are checked
+before anything is written, and the per-graph writes commit together. A refusal
+in any graph leaves every graph unchanged: a shape violation, a frozen graph or
+another graph-write check. An episode that re-asserted a value another source
+already owns is a co-owner. Its retraction counts the released claim, but the
+value stays current for the remaining owner, in ROOT and named graphs alike.
+Facts in a frozen graph live in its archive pack and are not selected; thaw the
+graph first to retract them.
+
 ```bash
 curl -s localhost:3030/episode/retract -X POST \
   -H "Content-Type: application/json" \
@@ -1525,11 +1538,13 @@ Aliases for `episode`: `episode_id`, `name`. Optional: `timestamp`, `actor`,
 above). **Idempotent** — retracting an already-retracted or unknown episode
 returns `{"retracted": 0}` and changes nothing.
 
-Response fields: `tx_id`, `retracted` (count), `episode`, `statements` (the
-retracted facts), and the identity accounting — `on_orphan` (the policy applied),
-`identity_preserved` (count) with `identity_preserved_statements`, and
-`identity_orphans` (count) with `identity_orphan_entities` (`entity`,
-`lost_label`, `lost_type`).
+Response fields: `tx_id` (the last retraction transaction), `retracted`
+(count), `episode`, `statements` (the retracted facts), `graphs` (one entry per
+owning graph: `graph` IRI, `tx_id`, `retracted` count), and the identity
+accounting — `on_orphan` (the policy applied), `identity_preserved` (count) with
+`identity_preserved_statements`, and `identity_orphans` (count) with
+`identity_orphan_entities` (`entity`, `graph`, `lost_label`, `lost_type`). ROOT
+is reported as `urn:quipu:graph:root`.
 
 > **Auth (hq-azs / hq-otm).** Retraction is a write — and a *more* sensitive one
 > than assertion, since it removes facts from current views. The endpoint is in
