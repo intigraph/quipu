@@ -253,6 +253,29 @@ The copy holds about 730 MB of vector data for 477k rows at 384 dimensions,
 plus identities, norms and bookkeeping, per database per process. Scoring also
 needs transient space. Account for this in each read worker's memory budget.
 
+A copy of at least 32k live rows is scored on up to eight threads per search,
+bounded by the process's available parallelism. Each thread scores a
+contiguous, block-aligned range of rows, and the parts are joined in row
+order. Every score uses the same arithmetic as one thread, so results and
+tie-breaks do not change. Each thread inherits the request deadline. On a
+synthetic production-shaped store (477k rows, 384 dimensions), this halved
+the ROOT `vector_search_where` call's median, from 294 ms to 142 ms. That
+measurement does not stand in for live acceptance.
+
+A ROOT search, the legacy default scope, walks the ranking and probes each
+candidate until it has enough ROOT-visible entities. The probe is one cached
+statement: a ROOT fact decides first, then a recorded named-only origin, then
+any named-graph fact. When few of the best candidates are in ROOT, the walk
+probes thousands of them, so its cost follows that selectivity rather than
+the store's size.
+
+To profile the vector phase offline, run the ignored benchmarks in
+`src/vector/scan_phase_benchmark_tests.rs` with
+`cargo test --release --lib phase_benchmark -- --ignored --nocapture`.
+`QUIPU_VECTOR_BENCH_SIZES` takes a comma-separated list of row counts.
+`vector_phase_same_binary_ab` compares the serial scorer and the uncached
+probe with the current code in one build, and requires identical rankings.
+
 To roll back, set `[quipu.search] shared_vector_copy = false` and restart to
 release the copy. Current searches then scan SQLite, using the compact mirror
 when enabled. A normal revert of the shared-copy change also leaves the mirror

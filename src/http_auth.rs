@@ -381,6 +381,7 @@ pub struct BearerPolicy {
     replication_only: crate::crew_credentials::CredentialRegistry,
     scoped_replication:
         Option<std::sync::Arc<crate::read_authorization::profile::ScopedReplicationConfig>>,
+    scoped_replicators: crate::crew_credentials::CredentialRegistry,
     scoped_writers: crate::crew_credentials::CredentialRegistry,
     attest_gateways: crate::crew_credentials::CredentialRegistry,
 }
@@ -435,6 +436,7 @@ impl BearerPolicy {
             previous,
             named: crate::crew_credentials::CredentialRegistry::default(),
             scoped_replication: None,
+            scoped_replicators: crate::crew_credentials::CredentialRegistry::default(),
             replication_only: crate::crew_credentials::CredentialRegistry::default(),
             scoped_writers: crate::crew_credentials::CredentialRegistry::default(),
             attest_gateways: crate::crew_credentials::CredentialRegistry::default(),
@@ -448,42 +450,16 @@ impl BearerPolicy {
         self
     }
 
-    /// A separate verifier registry grants only the full-store replication
-    /// transport. These credentials are never looked up by graph-write auth.
-    ///
-    /// # Errors
-    /// An empty registry or any credential shared with ordinary writer authority.
-    pub fn with_replication_only(
-        mut self,
-        registry: crate::crew_credentials::CredentialRegistry,
-    ) -> Result<Self, &'static str> {
-        let shared_collision = self.current.as_ref().is_some_and(|token| {
-            registry
-                .authenticate(Some(&format!("Bearer {token}")))
-                .is_some()
-        }) || self.previous.as_ref().is_some_and(|previous| {
-            registry
-                .authenticate(Some(&format!("Bearer {}", previous.token)))
-                .is_some()
-        });
-        if registry.is_empty()
-            || registry.overlaps(&self.named)
-            || registry.overlaps(&self.scoped_writers)
-            || shared_collision
-        {
-            return Err("replication credentials must be nonempty and distinct from writers");
-        }
-        self.replication_only = registry;
-        Ok(self)
-    }
-
-    /// Look up only the dedicated replication transport identity.
+    /// Look up only a dedicated replication transport identity, legacy or
+    /// scoped. The registries are disjoint, so at most one can match.
     #[must_use]
     pub fn replication_principal(
         &self,
         header: Option<&str>,
     ) -> Option<crate::crew_credentials::CrewPrincipal> {
-        self.replication_only.authenticate(header)
+        self.replication_only
+            .authenticate(header)
+            .or_else(|| self.scoped_replicators.authenticate(header))
     }
 
     /// Identity lookup never uses caller-declared metadata.

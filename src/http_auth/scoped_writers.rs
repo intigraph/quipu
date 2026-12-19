@@ -18,7 +18,7 @@ impl BearerPolicy {
             });
         if registry.is_empty()
             || registry.overlaps(&self.named)
-            || registry.overlaps(&self.replication_only)
+            || self.overlaps_replication(&registry)
             || collision
         {
             return Err("scoped writer credentials must be nonempty and distinct");

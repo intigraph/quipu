@@ -228,17 +228,28 @@ impl Store {
         allowed_skew_secs: u64,
         limit: usize,
     ) -> Result<usize> {
-        let limit = limit.min(2_000) as i64;
-        let horizon = nonce_horizon_secs(allowed_skew_secs);
-        let cutoff = i64::try_from(now_epoch.saturating_sub(horizon)).unwrap_or(i64::MAX);
-        Ok(self.conn.execute(
-            "DELETE FROM attestation_nonces WHERE rowid IN (
-                SELECT rowid FROM attestation_nonces
-                WHERE consumed_at_epoch < ?1 ORDER BY consumed_at_epoch LIMIT ?2
-             )",
-            params![cutoff, limit],
-        )?)
+        prune_nonces_on(&self.conn, now_epoch, allowed_skew_secs, limit)
     }
+}
+
+/// Delete at most `limit` (capped at 2,000) nonces older than the replay
+/// horizon from `conn`'s `attestation_nonces`.
+pub(crate) fn prune_nonces_on(
+    conn: &rusqlite::Connection,
+    now_epoch: u64,
+    allowed_skew_secs: u64,
+    limit: usize,
+) -> Result<usize> {
+    let limit = limit.min(2_000) as i64;
+    let horizon = nonce_horizon_secs(allowed_skew_secs);
+    let cutoff = i64::try_from(now_epoch.saturating_sub(horizon)).unwrap_or(i64::MAX);
+    Ok(conn.execute(
+        "DELETE FROM attestation_nonces WHERE rowid IN (
+            SELECT rowid FROM attestation_nonces
+            WHERE consumed_at_epoch < ?1 ORDER BY consumed_at_epoch LIMIT ?2
+         )",
+        params![cutoff, limit],
+    )?)
 }
 
 impl Store {
@@ -265,6 +276,21 @@ impl Store {
             ));
         }
         self.settle_attestation(pending)
+    }
+
+    /// The binding half of a signed read's settlement, on this (autocommit)
+    /// connection. The nonce is then spent in a
+    /// [`super::read_nonce_ledger::ReadNonceLedger`], never under the writer.
+    pub fn recheck_read_binding(
+        &self,
+        pending: &crate::transaction_auth::PendingAttestation,
+    ) -> Result<()> {
+        if !self.conn.is_autocommit() {
+            return Err(crate::Error::InvalidValue(
+                "signed read admission requires autocommit".into(),
+            ));
+        }
+        crate::transaction_auth::recheck_binding(&self.conn, pending, crate::time::epoch_secs())
     }
 
     /// Whether `nonce` is already spent for `session`. A READ: the cheap

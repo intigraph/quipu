@@ -167,44 +167,9 @@ pub(super) mod replication_access;
 mod scoped_writer_auth;
 use scoped_writer_auth::scoped_writer_policy;
 
-fn replication_policy(
-    config: &quipu::config::ServerConfig,
-    auth_policy: quipu::http_auth::BearerPolicy,
-) -> Result<quipu::http_auth::BearerPolicy, &'static str> {
-    let profile = config.scoped_replication.as_ref();
-    let path = match (profile, config.replication_credentials_file.as_deref()) {
-        (Some(_), Some(_)) => return Err("conflicting replication profiles"),
-        (Some(scope), None) => {
-            scope
-                .policy
-                .open_policy()
-                .map_err(|_| "replication policy unavailable")?;
-            Some(scope.credentials_file.as_str())
-        }
-        (None, path) => path,
-    };
-    match path {
-        None => Ok(auth_policy),
-        Some(path) => match load_registry(path) {
-            Ok(registry)
-                if !registry.is_empty()
-                    && auth_policy.requires_auth()
-                    && config.scoped_reads.is_none()
-                    && config.replica.is_none()
-                    && config.relay.is_none()
-                    && !config.session_keys.required
-                    && !config.read_only =>
-            {
-                let policy = auth_policy.with_replication_only(registry)?;
-                Ok(match profile {
-                    Some(scope) => policy.with_scoped_replication(scope.clone()),
-                    None => policy,
-                })
-            }
-            _ => Err("replication credential authority unavailable"),
-        },
-    }
-}
+#[path = "replication_profile.rs"]
+mod replication_profile;
+use replication_profile::replication_policy;
 
 pub(crate) fn load_registry(
     path: &str,
@@ -235,7 +200,7 @@ pub(super) async fn run_authorized(
     }
     if authorization.generation == Some(quipu::http_auth::AuthGeneration::Named) {
         if let Some((profile, registry)) = policy.scoped_replication()
-            && let Some(principal) = policy.replication_principal(header)
+            && let Some(principal) = policy.scoped_replication_principal(header)
         {
             return replication_access::run(profile, registry, header, principal, req, next).await;
         }
