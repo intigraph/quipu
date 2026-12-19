@@ -20,7 +20,6 @@ use super::super::feed_gate::tests::{Fixture, GRANTED, WITHHELD, write};
 use super::super::feed_gate::{DENIED, REVOKED};
 use super::super::{Cursor, FeedFrame, Params, feed_hub::Hub};
 use super::FluentFeed;
-use crate::auth::replication_access::Scope;
 use crate::{SharedStore, StoreHandle};
 
 const ROOT: &str = quipu::schema::ROOT_GRAPH_IRI;
