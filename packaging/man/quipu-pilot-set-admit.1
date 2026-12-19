@@ -1,0 +1,48 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-SET-ADMIT 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-set\-admit \- Admit one graph into a cut\-over set with witness receipts
+.SH SYNOPSIS
+\fBquipu pilot set\-admit\fR [\fB\-\-db\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-graph\fR] [\fB\-\-members\fR] [\fB\-\-journal\fR] [\fB\-\-legacy\-inventory\fR] [\fB\-\-owner\-inventory\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-owner\-witness\-config\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Admit one graph into a cut\-over set with witness receipts
+.SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-owner\-file\fR \fI<VALUE>\fR
+Owner store file
+.TP
+\fB\-\-graph\-set\fR \fI<VALUE>\fR
+Graph\-set planning catalog
+.TP
+\fB\-\-graph\fR \fI<VALUE>\fR
+Exact member graph IRI
+.TP
+\fB\-\-members\fR \fI<VALUE>\fR
+Member list file
+.TP
+\fB\-\-journal\fR \fI<VALUE>\fR
+Journal file
+.TP
+\fB\-\-legacy\-inventory\fR \fI<VALUE>\fR
+Legacy inventory file
+.TP
+\fB\-\-owner\-inventory\fR \fI<VALUE>\fR
+Owner inventory file
+.TP
+\fB\-\-legacy\-witness\-config\fR \fI<VALUE>\fR
+Legacy witness configuration file
+.TP
+\fB\-\-owner\-witness\-config\fR \fI<VALUE>\fR
+Owner witness configuration file
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.
