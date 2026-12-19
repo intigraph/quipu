@@ -43,7 +43,7 @@ use parking_lot::{RwLock, RwLockWriteGuard};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::squared_norm;
-use crate::{Error, Result, Store};
+use crate::{Result, Store};
 
 /// Databases with a copy at once. A server opens one; parallel tests open many.
 const MAX_DATABASES: usize = if cfg!(test) { 256 } else { 4 };
