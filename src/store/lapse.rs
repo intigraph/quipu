@@ -151,7 +151,11 @@ impl Store {
             if marked == 0 {
                 continue;
             }
+            // Minted once, inside the savepoint that writes the event, so
+            // every replay of this event carries the same id.
+            let event_id = super::open::new_urn_uuid("lapse event id")?;
             let payload = json!({
+                "event_id": event_id.trim_start_matches("urn:uuid:"),
                 "predicate": EXPIRES_AT,
                 "expires_at": expires_at,
                 "fact_tx": fact_tx,

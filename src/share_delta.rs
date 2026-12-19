@@ -348,6 +348,10 @@ pub fn write_delta(
         )));
     }
     let build = PathBuf::from(format!("{out_dir}.building"));
+    // As `share()` does: a stale sibling's files would otherwise be published.
+    if build.exists() {
+        std::fs::remove_dir_all(&build).map_err(|e| Error::Store(format!("delta stale: {e}")))?;
+    }
     std::fs::create_dir_all(&build).map_err(|e| Error::Store(format!("delta create: {e}")))?;
     // One file list, shared with the wasm producer (`DeltaPayload::files`), so
     // the two cannot disagree about which members a delta has.

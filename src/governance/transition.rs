@@ -51,6 +51,7 @@
 //! next unverifiable transition.
 
 use crate::error::{Error, Result};
+use crate::governance::trust_root::AMENDMENT_SCHEME;
 use crate::namespace::PROV;
 use crate::store::{Datum, Store};
 use crate::types::Value;
@@ -199,10 +200,12 @@ impl Transition {
                 "transition '{iri}' was performed by '{agent}', who has no \
                  trust-root-governed ROOT aegis:VerifierRegistration in this \
                  store. A valid signature does not authorize self-enrollment. \
-                 Have a human trust-root holder register and endorse agent \
-                 '{agent}''s public key in ROOT using `quipu trust-root \
-                 endorse-challenge` / `endorse`, then retry. A named identity \
-                 graph or an unsigned registration is not a trust root."
+                 Have a human trust-root holder register agent '{agent}''s \
+                 public key in ROOT and endorse it with a registry amendment \
+                 ({AMENDMENT_SCHEME}) signed by an enrolled human key, then \
+                 retry; `quipu trust-root status` lists unendorsed \
+                 registrations. A named identity graph or an unsigned \
+                 registration is not a trust root."
             )));
         }
         let message = if self.version.is_empty() {

@@ -3,9 +3,14 @@
 This implements only P0 of the [accepted plan](ownership-handoff-plan.md):
 an executable authority model and candidate record serialization. The module is
 `quipu::ownership_handoff_model`. It performs no filesystem, database, signing,
-IPC or network operations. Nothing in `Store`, adoption, restore, commit hooks,
-replication, startup or the CLI calls it. It does not fix the retained physical
-old-A writer counterexample or enroll any store.
+IPC or network operations. It does not fix the retained physical old-A writer
+counterexample or enroll any store.
+
+*(Historical: this section said nothing in `Store`, startup or the CLI calls
+the model. That is superseded. The protected journal, S1 enrolled startup,
+`quipu pilot enroll` and `quipu pilot retire` now use its records and codec.
+Adoption, restore and replication still do not. See
+[delivery evidence](multi-file-delivery-evidence.md).)*
 
 ## Assumptions and observations
 

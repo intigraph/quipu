@@ -2,7 +2,7 @@
 
 > **Implementation status (2026-07-23, kelly):** ✅ **Implemented** — verified by
 > mechanism. `Store::retract_episode_with_policy` + `OrphanPolicy::{Preserve,Refuse,Allow}`
-> (`src/store/ops.rs`, both-outcomes tested in `src/store/tests.rs`); the
+> (`src/store/episode_retract.rs`, both-outcomes tested in `src/store/tests.rs`); the
 > `/episode/retract` and single-statement `/retract` routes (`src/server.rs`,
 > `src/http_auth.rs` write-endpoints); the `tool_retract_episode` MCP tool
 > (`src/mcp/tools.rs`); the `identity_orphans` report + default `preserve` policy are
@@ -49,7 +49,7 @@ That transaction source is the complete, precise provenance handle:
 
 So "retract episode X" = remove episode X's claim from every currently-active
 asserted fact whose owning transaction carried `source = "episode:X"`, or that
-X co-claims (`src/store/ops.rs`, `retract_episode_with_policy`). A fact
+X co-claims (`src/store/episode_retract.rs`, `retract_episode_with_policy`). A fact
 disappears from current reads only when its last claim is removed; a fact that
 another source still claims stays current. The REST regression
 `src/server/source_claims_tests.rs` checks that removing one source leaves an
@@ -65,14 +65,14 @@ one of the episode's currently-active contributions is caught.
 
 ## Mechanism: Logical, Not Physical
 
-`Store::retract_episode` builds `Op::Retract` datums for the in-scope facts and
-commits them through the normal `transact` path. This sets `valid_to` on the
-original assertions and records retract rows — it never deletes anything. So:
+The store checks identity and shapes in each owning graph, then writes one
+retraction transaction per affected graph inside a shared savepoint. A refusal
+in any graph rolls back the whole operation. The response lists the graph IRIs,
+transaction IDs and claim counts in `graphs`. The top-level `tx_id` identifies
+the last transaction.
 
-- The facts drop out of **current** queries (`current_facts`, `/search`, SPARQL
-  at `valid_now`).
-- Time-travel (`/cord`, `/unravel`, `facts_as_of`, `entity_history`) still shows
-  them, now closed.
+When the last claim closes, the fact leaves current reads (including `/cord`).
+The original assertion and retraction remain available in history.
 
 Idempotent: a second retraction finds no active facts and is a no-op
 (`tx_id == NOOP_TX`, `retracted == 0`). Unknown episodes are likewise no-ops.
@@ -138,7 +138,7 @@ A retraction can also be refused by SHACL, independently of `on_orphan`. If a
 node that is still typed after the retraction (another writer asserts its type,
 or `preserve` kept it) would miss a value a reject shape requires (`sh:minCount`,
 `sh:hasValue`), the whole retraction is refused with the violations listed and
-nothing written (`enforce_retraction_shapes` in `src/store/ops.rs`, tested in
+nothing written (`enforce_retraction_shapes` in `src/store/retraction_gate.rs`, tested in
 `src/store/retraction_gate_tests.rs`). A node the episode removes entirely is not
 judged. Emit-only shapes queue `shacl.violation` events instead of refusing, and
 `shacl.validate_on_write = false` turns the check off for the store.

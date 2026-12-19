@@ -1639,6 +1639,19 @@ last claim goes, and entities and facts contributed by other episodes or sources
 (even identical triples about the same shared IRIs) survive untouched. This is the safe way to undo a
 specific episode's contributions without SQL surgery on shared entities.
 
+**Named graphs.** An episode source can write into ROOT and into registered
+named graphs. Each fact is retracted in the graph that owns it, so a named-graph
+fact leaves that graph's current reads, and ROOT gains nothing. The retraction
+writes one transaction per owning graph, and `graphs` in the response lists them.
+Identity orphans are judged within each graph. Every graph's shapes are checked
+before anything is written, and the per-graph writes commit together. A refusal
+in any graph leaves every graph unchanged: a shape violation, a frozen graph or
+another graph-write check. An episode that re-asserted a value another source
+already owns is a co-owner. Its retraction counts the released claim, but the
+value stays current for the remaining owner, in ROOT and named graphs alike.
+Facts in a frozen graph live in its archive pack and are not selected; thaw the
+graph first to retract them.
+
 ```bash
 curl -s localhost:3030/episode/retract -X POST \
   -H "Content-Type: application/json" \
@@ -1648,19 +1661,19 @@ curl -s localhost:3030/episode/retract -X POST \
 Aliases for `episode`: `episode_id`, `name`. Optional: `timestamp`, `actor`,
 `on_orphan` (`preserve` | `refuse` | `allow`, default `preserve` — see the table
 above). **Idempotent** — retracting an already-retracted or unknown episode
-returns `{"retracted": 0}` and changes nothing.
+reports `retracted: 0` and changes nothing.
 
-There is no `graph` selector. The shape check and the retraction transaction
-target ROOT; retracting an episode that wrote to a named graph is not a supported
-contract, and its effect on named-graph facts is not verified. A `refuse` that
-finds orphans, or a shape refusal, returns an HTTP 400 error naming the nodes;
-it does not return the success counters below.
+The request has no `graph` selector. If `refuse` finds orphans or a shape
+check rejects the retraction, the server returns HTTP 400 with the affected
+nodes or violations instead of the success counters below.
 
-Response fields: `tx_id`, `retracted` (count), `episode`, `statements` (the
-retracted facts), and the identity accounting — `on_orphan` (the policy applied),
-`identity_preserved` (count) with `identity_preserved_statements`, and
-`identity_orphans` (count) with `identity_orphan_entities` (`entity`,
-`lost_label`, `lost_type`).
+Response fields: `tx_id` (the last retraction transaction), `retracted`
+(count), `episode`, `statements` (the retracted facts), `graphs` (one entry per
+owning graph: `graph` IRI, `tx_id`, `retracted` count), and the identity
+accounting — `on_orphan` (the policy applied), `identity_preserved` (count) with
+`identity_preserved_statements`, and `identity_orphans` (count) with
+`identity_orphan_entities` (`entity`, `graph`, `lost_label`, `lost_type`). ROOT
+is reported as `urn:quipu:graph:root`.
 
 > **Auth.** Retraction is a write — and a *more* sensitive one than assertion,
 > since it removes facts from current views. The endpoint is in
@@ -3409,8 +3422,10 @@ evidence for individual slow requests, not proof of a historical cause.
 
 `GET /` and `GET /ui` serve the built-in web UI; `GET /quipu-components.js`,
 `GET /graph-canvas.js`, `GET /datalinks.js` and
-`GET /vendor/three.module.min.js` serve its static assets, vendored so the UI
-renders on an air-gapped deploy. They are part of the UI, not the API surface.
+`GET /vendor/three.module.min.js` serve its static assets, vendored so the
+graph views render on an air-gapped deploy. The SPARQL Workbench's CodeMirror
+editor is the exception: it loads from cdnjs, and without it the Workbench falls
+back to a plain text box. These routes are part of the UI, not the API surface.
 
 ## Export
 
@@ -3670,6 +3685,37 @@ scheduling path.
 Event-push subscription registry: `{"action": "create"|"list"|"delete", ...}`
 — register an HTTP endpoint to receive graph-change events pushed by the
 server's delivery worker (mirrors `quipu_subscriptions`).
+
+Delivery is at least once and never blocks writes. The worker cuts a batch of
+up to 500 matching events into a durable outbox while it holds the store
+lock, releases the lock, and only then sends the `POST`. A `2xx` answer
+advances the subscription's cursor. The advance happens only if the
+subscription was not deleted or recreated and its cursor did not move while
+the request was in flight.
+
+Each request body is
+`{"subscription", "delivery_id", "events": [...]}` and carries these headers:
+
+| Header | Value |
+| --- | --- |
+| `X-Quipu-Delivery-Id` | Stable for the batch: every retry resends the identical body under the same id. Deduplicate on it, and on each event's `offset`. |
+| `X-Quipu-Timestamp` | Unix seconds of this attempt |
+| `X-Quipu-Signature` | `sha256=<hex>`, present when `events.push_signing_key_file` is set |
+
+The signature is HMAC-SHA256 under the shared key over
+`<delivery id>\n<timestamp>\n<body>`, using the exact body bytes. A receiver
+recomputes it, compares in constant time and rejects timestamps outside its
+replay window.
+
+A failed attempt (transport error, timeout or non-`2xx`) is retried with
+capped exponential backoff and jitter. The default timeout is 10 s per attempt
+(`events.push_timeout_s`). After `events.push_max_attempts` attempts (default
+8) the batch is recorded `undelivered` in the `push_deliveries` table. The
+cursor then moves past the batch,
+`quipu_push_undelivered_total` increments, and the server logs an `ALERT`
+line. Alert on any increase of that counter. To replay an undelivered batch,
+commit the subscription's cursor (`sub:<consumer_id>`) back to the batch's
+`from_offset`. The same delivery id is then retried from attempt one.
 
 ### `POST /datasets`
 
