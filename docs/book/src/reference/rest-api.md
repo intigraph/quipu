@@ -1045,6 +1045,12 @@ curl -s localhost:3030/cord -X POST \
   -d '{"type": "http://example.org/Person", "limit": 50}'
 ```
 
+Optional `type` (class IRI) or `predicate` (IRI) filters the entities; when
+both are given, `type` wins. `limit` defaults to 100. The response is
+`{"entities": [{"iri", "facts": [{"predicate", "value"}, ...]}, ...], "count"}`
+over current facts. `/cord` takes no time parameter; use `/unravel` to read as
+of a transaction or valid time.
+
 ### `POST /unravel`
 
 Time-travel query.
@@ -1054,6 +1060,10 @@ curl -s localhost:3030/unravel -X POST \
   -H "Content-Type: application/json" \
   -d '{"tx": 5}'
 ```
+
+Optional `tx` (transaction ID) and `valid_at` (timestamp) select the point in
+time. The response is `{"facts": [{"entity", "predicate", "value",
+"valid_from", "valid_to", "tx"}, ...], "count"}`.
 
 ### `POST /episode`
 
@@ -1187,30 +1197,37 @@ an explanation of which path to use. It never silently rewrites a predicate.
 | `foo:bar` (undeclared prefix) | **400**, naming `/set` and the angle-bracket form |
 | `runs on` (would not round-trip sanitization) | **400** — spaces are not accepted in a bare relation |
 
-The declared prefix set is `KNOWN_PREFIXES` in `src/episode/mod.rs`, kept in lockstep
-with the `@prefix` block `episode_to_turtle` emits.
+The declared prefix set is `KNOWN_PREFIXES` in `src/episode/edge_predicate.rs`, kept
+in lockstep with the `@prefix` block `episode_to_turtle` emits.
 
 #### Asserting an alias — entity dedup with `owl:sameAs`
 
 `owl:sameAs` is this graph's alias convention, and `/episode`'s `resolution_hints`
 exist to tell you at ingest time that you are about to split an entity. Acting on that
-hint is a normal `/episode` edge:
+hint is a normal `/episode` edge between the two existing nodes. Name them only
+as edge endpoints; do not list them in `nodes`, where every node needs a non-empty
+`type` (an untyped node refuses the whole episode):
 
 ```bash
 curl -s localhost:3030/episode -X POST -H "Content-Type: application/json" \
-  -d '{"name": "alias-fix", "source": "<bead-id>",
-       "nodes": [{"name": "backup-freshness.timer"}, {"name": "backup-freshness-exporter"}],
+  -d '{"name": "alias-fix", "source": "agent:example",
+       "nodes": [],
        "edges": [{"source": "backup-freshness.timer",
                   "target": "backup-freshness-exporter",
                   "relation": "owl:sameAs"}]}'
 ```
 
+On an episode, `source` is recorded as the transaction's actor; the transaction's
+`source` is always `episode:<name>`.
+
 Two rules that are not obvious from the 200:
 
-- **Reuse the existing node names byte-for-byte.** Node identity here is the literal
-  name string: quipu matches `canonical_name:exact` and merges, or it does not match
-  and mints a second node. Re-wording a name on a follow-up post is how aliases get
-  created rather than resolved. `/search` or `/resolve` first, and copy the name out.
+- **Reuse the existing node names.** A node's IRI is the store's `base_ns` plus its
+  sanitized name: characters other than ASCII letters, digits, `-`, `_` and `.`
+  become `_` (`sanitize_iri_local` in `src/episode/mod.rs`). Names that sanitize
+  to the same local name address the same node; a re-worded name mints a second
+  node, which is how aliases get created rather than resolved. `/search` or
+  `/resolve` first, and copy the name out.
 - **`count > 0` proves the write landed, not that a reader can find it.** Follow every
   alias write with the query a reader would actually run:
 
@@ -1219,21 +1236,29 @@ Two rules that are not obvious from the 200:
     -d '{"query":"SELECT ?o WHERE { <http://aegis.gastown.local/ontology/backup-freshness.timer> <http://www.w3.org/2002/07/owl#sameAs> ?o }"}'
   ```
 
-  A `0` here on a `200` write is the silent-rewrite shape: the fact is present and
-  misnamed. Pair it with a control (query a predicate you know is populated) before
-  believing an empty result.
+  This query assumes the example `base_ns` and ROOT; adjust both for your store. A
+  `0` here on a `200` write can mean the fact is present under a different IRI
+  (another base namespace, graph or name). Pair it with a control (query a predicate
+  you know is populated) before believing an empty result; a zero alone cannot
+  diagnose which.
 
 Historical note, since the answer is not guessable from the data: the alias pairs
-predating this fix were written through **`/knot`** (Turtle), which is the only write
-path that accepts a caller-supplied `source`. Their transaction `source` strings are
-free text — e.g. `"schema-gate ruling 2026-07-20"` — where `/episode` always stamps
-`episode:<name>`, `/set` stamps `set`, and `/retract` stamps `retract`. Some are stamped `actor: null, source: null`: `/knot` called with neither,
-which lands a structural identity fact with no audit trail. Pass `actor` and `source`.
+predating this fix were written through **`/knot`** (Turtle). Their transaction
+`source` strings are free text — e.g. `"schema-gate ruling 2026-07-20"`. Some are
+stamped `actor: null, source: null`: `/knot` called with neither, which at the time
+landed a structural identity fact with no audit trail.
+
+Today `/episode` always stamps `episode:<name>`. `/knot`, `/set` and `/retract`
+accept a caller-supplied `source`; without one they derive `<endpoint>:<actor>`
+(for example `set:agent-wu`), or `<endpoint>:anonymous` when no actor is given
+(`src/store/source_tag.rs`). Pass `actor` and `source`.
 
 ### `POST /set`
 
-Atomic single-call supersede: set `(entity, predicate)` to exactly `value`, retracting
-every current object on that predicate and asserting the new one in ONE transaction.
+Atomic single-call supersede: set `(entity, predicate)` to exactly `value` in ONE
+transaction. Every other current object on that predicate is retracted; if `value`
+is already current it is kept (not retracted and re-asserted, so `asserted` is 0),
+otherwise it is asserted.
 Re-parenting (`reports_to` A → B) is one call with no window where the predicate is
 empty and no way to end up multi-valued by forgetting the retract half.
 
@@ -1245,7 +1270,8 @@ curl -s localhost:3030/set -X POST -H "Content-Type: application/json" \
        "actor": "<who>"}'
 ```
 
-Optional: `timestamp`, `actor`. Returns
+Optional: `timestamp`, `actor`, `source` (the transaction source; defaults to
+`set:<actor>`). Returns
 `{"tx_id", "retracted": N, "asserted": 0|1, "entity", "predicate"}`; setting the
 already-sole-current value is an idempotent no-op (`tx_id: 0, retracted: 0,
 asserted: 0`).
@@ -1279,8 +1305,16 @@ Dry-run SHACL validation.
 ```bash
 curl -s localhost:3030/validate -X POST \
   -H "Content-Type: application/json" \
-  -d '{"shapes": "@prefix sh: ...", "data": "@prefix ex: ..."}'
+  -d '{"shapes": "@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix ex: <http://example.org/> .\nex:PersonShape a sh:NodeShape ; sh:targetClass ex:Person ; sh:property [ sh:path ex:name ; sh:minCount 1 ] .\n",
+       "data": "@prefix ex: <http://example.org/> .\nex:alice a ex:Person .\n"}'
+# {"conforms":false,"violations":1,"warnings":0,"issues":[{"severity":"Violation",
+#   "focus_node":"http://example.org/alice","path":"http://example.org/name",
+#   "component":"http://www.w3.org/ns/shacl#MinCountConstraintComponent",
+#   "message":"MinCount(1) not satisfied","source_shape":"_:…","value":null}]}
 ```
+
+Both fields are complete Turtle documents (prefix declarations included); a
+literal `...` placeholder is not valid Turtle.
 
 ### Decision deck: `POST /deck/present`, `POST /deck/attest`, `POST /deck/receipt`
 
@@ -1354,9 +1388,11 @@ startup. Credential IDs and verifiers must be distinct from operator, crew,
 replication and ordinary scoped-writer identities.
 
 The credential permits only exact `POST /attest/challenge` and
-`POST /attest/commit`. It cannot update graphs, enroll signers, manage grants,
-protect graphs or change switches. Read-only receipt recovery uses an
-uncredentialed read route, not this credential. A credential is transport
+`POST /attest/commit`, and refuses those routes with a query string. It cannot
+update graphs, enroll signers, manage grants, protect graphs or change switches.
+Read-only receipt recovery (`POST /attest/receipt`) is an ordinary read, not part
+of this credential: it is uncredentialed only under the default open-read
+profile; with bearer read auth it needs a read credential. A credential is transport
 authority, never a substitute for the enrolled passkey signature.
 
 An operator separately enrolls a one-shot native proposal grant with
@@ -1434,8 +1470,18 @@ curl -s localhost:3030/retract -X POST \
   -d '{"entity": "http://example.org/old-service"}'
 ```
 
-Optional: `predicate` (only retract matching), `timestamp`, `actor`, and `value`
-(retract only the one matching triple).
+Optional: `predicate` (only retract matching), `timestamp`, `actor`, `source`
+(transaction source; defaults to `retract:<actor>`), `value` (retract only the one
+matching triple) and `allow_orphan` (default `false`). The response is
+`{"tx_id", "retracted", "entity"}`.
+
+The entity, and the predicate when given, must already be known to the store: an
+unknown IRI is an error (`entity not found` / `predicate not found`), not
+`{"retracted": 0}`. A zero count only follows a successful lookup. With the default
+`allow_orphan: false`, a retraction that would remove an entity's last `rdf:type`
+while other facts about it survive is refused, since it would leave a typeless
+node; retracting the whole entity stays allowed. Pass `allow_orphan: true` to
+accept that deliberately.
 
 This operation retracts **ROOT/default-graph facts only**; named-graph facts
 survive. Supplying `graph`, including `null`, is refused with HTTP 400 before
@@ -1469,11 +1515,26 @@ Preview or apply a retraction by the **exact transaction source** string. Requir
 previews; `apply: true` retracts the planned facts and stamps the transaction source
 as `repair:<ticket>`. Optional fields are `graph` (defaults to ROOT), `timestamp`,
 and `actor`. The graph must be committed; source matching is literal, not a prefix
-or pattern. As a write route, even preview requires the configured bearer.
+or pattern (surrounding whitespace in `source` and `repair` is trimmed). As a
+write route, even preview requires the configured bearer.
+
+**`apply: true` alone is refused (HTTP 400).** Applying is a plan-then-confirm
+handshake: send `expect` with the integer `planned` count from the preview you are
+confirming. A missing `expect`, or one that no longer matches the current plan,
+refuses without writing; re-run the preview and confirm the new count.
+
+```bash
+curl -s localhost:3030/retract/source -X POST -H "Content-Type: application/json" \
+  -d '{"source": "agent:old-producer", "repair": "cleanup-42"}'
+# {"planned": 3, "applied": false, ...}
+curl -s localhost:3030/retract/source -X POST -H "Content-Type: application/json" \
+  -d '{"source": "agent:old-producer", "repair": "cleanup-42", "apply": true, "expect": 3}'
+```
 
 The response reports `planned`, the affected `entities` count, a bounded `sample`,
 `sample_truncated`, and `repair_source`. A preview has `applied: false` and null
-`tx_id`/`retracted`; an applied result reports the actual retraction transaction.
+`tx_id`/`retracted`; an applied result reports the actual retraction transaction
+and `remaining`, a fresh read of live statements that still carry the source.
 
 Source cleanup removes only that source's ownership claims. A statement remains
 visible while another recorded claim survives. **This protection is forward-only
@@ -1489,7 +1550,8 @@ Episode-scoped **logical** retraction. Retracts the facts an episode's ingest
 contributed — its activity node, generated entities, the bare relationship
 triples (edges), and any reified confidence statements — by closing their
 `valid_to` via the bitemporal retract path. Facts are never physically deleted,
-so time-travel queries (`/cord`, `/unravel`) still show them.
+so time-travel reads (`/unravel` with `tx` or `valid_at`, and `/entity_history`)
+still show them. `/cord` reads current facts only.
 
 **Identity of surviving nodes is preserved by default.** Identity triples
 (`rdfs:label`, `rdf:type`) are ordinary facts, so a naive scope retraction would
@@ -1526,18 +1588,25 @@ Aliases for `episode`: `episode_id`, `name`. Optional: `timestamp`, `actor`,
 above). **Idempotent** — retracting an already-retracted or unknown episode
 returns `{"retracted": 0}` and changes nothing.
 
+There is no `graph` selector. The shape check and the retraction transaction
+target ROOT; retracting an episode that wrote to a named graph is not a supported
+contract, and its effect on named-graph facts is not verified. A `refuse` that
+finds orphans, or a shape refusal, returns an HTTP 400 error naming the nodes;
+it does not return the success counters below.
+
 Response fields: `tx_id`, `retracted` (count), `episode`, `statements` (the
 retracted facts), and the identity accounting — `on_orphan` (the policy applied),
 `identity_preserved` (count) with `identity_preserved_statements`, and
 `identity_orphans` (count) with `identity_orphan_entities` (`entity`,
 `lost_label`, `lost_type`).
 
-> **Auth (hq-azs / hq-otm).** Retraction is a write — and a *more* sensitive one
-> than assertion, since it removes facts from current views. The endpoint is in
-> `http_auth::WRITE_ENDPOINTS`, so it already honours read-only mode and the
-> bearer token like every other write. When per-principal scopes (hq-azs) and
-> crew identity (hq-otm) land, retraction should be gated to an authorized
-> principal, not merely the same token that permits assertion.
+> **Auth.** Retraction is a write — and a *more* sensitive one than assertion,
+> since it removes facts from current views. The endpoint is in
+> `http_auth::WRITE_ENDPOINTS`, so it honours read-only mode and the same write
+> credential checks as every other write, including named crew credentials
+> (`crew_credentials_file`) where configured. There is no separate, higher
+> retraction privilege yet: any credential that may write may retract. A
+> dedicated retraction scope remains a design goal.
 
 ### `POST /resolve`
 
@@ -1553,10 +1622,11 @@ curl -s localhost:3030/resolve -X POST \
 
 # {"candidates":[{"iri":"http://example.org/ontology/example-service",
 #                "score":0.9,"matched_on":"canonical_name:jaro_winkler:0.90"}],
-#  "count":1,"has_matches":true}
+#  "count":1,"has_matches":true,"vector_scope":{"kind":"whole_store"}}
 ```
 
-`name` is required. `properties` (object), `top_k` and `threshold` are optional;
+`name` is required. `properties` (object; only string values are used, others
+are ignored), `top_k` and `threshold` are optional;
 `top_k` and `threshold` default to `[quipu.resolution]` config, so this route and
 the ingest path agree by construction rather than by convention.
 
@@ -1575,8 +1645,14 @@ Notes:
   actually holds this route read-only is the explicit assertion in
   `tool_resolve_entity_is_a_genuine_read_commits_nothing`.
 - **It is not a write endpoint** (absent from `http_auth::WRITE_ENDPOINTS`), so it
-  needs no bearer token and answers normally on a `read_only = true` server —
-  where `POST /episode` returns 403.
+  answers normally on a `read_only = true` server — where `POST /episode` returns
+  403. Under the default open-read profile it needs no bearer token; with bearer
+  read auth (`read_auth = "bearer"`) it needs the read credential like any other
+  read.
+- **`vector_scope` says what the embedding half searched.** `{"kind":
+  "whole_store"}` means it covered what the name half reads; `{"kind":
+  "local_only", "attached_layers": N}` means N attached layers were not searched
+  by embedding, so an empty list does not prove there is no duplicate there.
 - **It does not require `[quipu.resolution].enabled`.** Resolution being off
   disables the *ingest-time* hints; this route still answers.
 - Not to be confused with `POST /reconcile` — the W3C Reconciliation API, which
@@ -1588,10 +1664,10 @@ Notes:
 Manage persistent SHACL shapes.
 
 ```bash
-# Load
+# Load (the turtle field is a complete Turtle document)
 curl -s localhost:3030/shapes -X POST \
   -H "Content-Type: application/json" \
-  -d '{"action": "load", "name": "person", "turtle": "@prefix sh: ..."}'
+  -d '{"action": "load", "name": "person", "turtle": "@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix ex: <http://example.org/> .\nex:PersonShape a sh:NodeShape ; sh:targetClass ex:Person ; sh:property [ sh:path ex:name ; sh:minCount 1 ] .\n"}'
 
 # List
 curl -s localhost:3030/shapes -X POST \
@@ -1604,10 +1680,15 @@ curl -s localhost:3030/shapes -X POST \
   -d '{"action": "remove", "name": "person"}'
 ```
 
-Rule Turtle (`a rule:Rule` subjects) may be stored alongside SHACL shapes. A
-successful load or remove also **hot-reloads the reactive reasoner's ruleset**
-— rules take effect on the next write, no restart (before 2026-08-27 the
-ruleset was a startup snapshot).
+Rule Turtle (`a rule:Rule` subjects) may be stored alongside SHACL shapes. In a
+server built with the `reactive-reasoner` feature (part of `full`) and running a
+reactive reasoner, a successful load or remove also **hot-reloads the reasoner's
+ruleset** — rules take effect on the next write, no restart (before 2026-08-27
+the ruleset was a startup snapshot). The reload reparses the combined stored
+shapes; if they fail to parse, the request still succeeds (the shapes are
+committed), the reasoner keeps its previous ruleset, and the server logs
+`reactive reasoner NOT reloaded`. A 200 is therefore not proof that new rules
+are live.
 
 ### `POST /reason`
 
@@ -1616,34 +1697,46 @@ Run a Datalog ruleset to fixpoint and persist its derivations
 retract through the fact log — so it is bearer-gated like `/episode`.
 
 Derivations land in the target graph's **companion inferred graph**
-(`<graph>#inferred`; ROOT's is `urn:quipu:graph:root#inferred`, quipu-0b6).
+(`<graph>#inferred`; ROOT's is `urn:quipu:graph:root#inferred`, quipu-0b6). A
+premise graph IRI that already contains `#` gets `-inferred` appended instead
+(`<graph>-inferred`), so `http://example.org/g#main` pairs with
+`http://example.org/g#main-inferred`.
 Read them composed: `FROM <urn:quipu:graph:root> FROM
 <urn:quipu:graph:root#inferred>` in a `/query` body. The suffix is reserved —
 external writes to a companion graph are refused.
 
 Body fields, all optional: `rules` (inline rule Turtle; absent, the stored
 combined shapes are used), `prefix` (default IRI prefix for unqualified
-predicate names), `graph` (a named-graph IRI — premises and derivations both
-scope to it; absent means ROOT), `timestamp` (valid-from for derived facts).
+predicate names; defaults to the store's `base_ns`), `graph` (a named-graph IRI
+— premises and derivations both scope to it; absent means ROOT), `timestamp`
+(valid-from for derived facts; defaults to now). The request fails with an
+error when there are no rules (none inline and none stored), when the rules fail
+to parse or contain no `a rule:Rule` subject, or when `graph` names an unknown
+graph.
 
 ```bash
 # Evaluate the rules already loaded via /shapes, against ROOT
 curl -s localhost:3030/reason -X POST \
   -H "Content-Type: application/json" -d '{}'
 
-# Evaluate an inline ruleset against a named graph
-curl -s localhost:3030/reason -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"rules": "@prefix rule: ...", "graph": "http://example.org/graphs/staging"}'
+# Evaluate an inline ruleset against a named graph. RULES must hold complete
+# rule Turtle (see the reasoner reference); "..." is not valid Turtle.
+jq -n --rawfile rules rules.ttl \
+  '{rules: $rules, graph: "http://example.org/graphs/staging"}' |
+  curl -s localhost:3030/reason -X POST \
+    -H "Content-Type: application/json" --data-binary @-
 # {"rules":2,"strata_run":1,"asserted":14,"retracted":0,
 #  "per_rule":[{"rule":"R1","asserted":14},{"rule":"R2","asserted":0}]}
 ```
 
 ### `POST /explain`
 
-Walk a fact's derivation chain from the provenance in the fact log. Read-only
-and open (no bearer token). Body: `s`, `p`, `o` (IRIs; a non-IRI `o` is
-treated as a string literal), optional `depth` (default 5).
+Walk a fact's derivation chain from the provenance in the fact log. Read-only;
+under the default open-read profile it needs no bearer token. Body: `s`, `p`,
+`o` (IRIs; a non-IRI `o` is treated as a string literal), optional `depth`
+(default 5). The route is registered in every build, but a binary built without
+the `owl` feature answers it with an invalid-value error asking for a rebuild
+with `--features owl`.
 
 A base fact answers with its transaction and source. A `reasoner:<rule-id>`
 fact answers with the rule and the premise facts it currently re-matches; an
@@ -2720,9 +2813,11 @@ Each entry is `{id, timestamp, actor, source, authenticated, declared}`. `authen
 is null when local credential evidence is absent; otherwise it contains
 `principal`, `credential_id` (null for a shared bearer), and `auth_class`
 (`named_bearer` or `legacy_shared_bearer`). It is separate from declared fields. `source` identifies the write path:
-`episode:<name>` (`/episode`), `set` (`/set`), `retract` (`/retract`,
-`/episode/retract`), or caller-supplied free text (`/knot`). `actor` and `source` are
-both optional on `/knot`. Supply them for source provenance; authenticated
+`episode:<name>` (`/episode`), `retract-episode:<name>` (`/episode/retract`), and
+for `/knot`, `/set` and `/retract` the caller-supplied `source`, or without one
+`<endpoint>:<actor>` (`knot:…`, `set:…`, `retract:…`; `<endpoint>:anonymous` with
+no actor). A `/knot` snapshot write is `snapshot:<key>`. Supply `actor` and
+`source` for source provenance; authenticated
 credential evidence does not reconstruct a missing source or historical actor.
 
 `declared` is the committed request's caller-declared `agent`, `harness`, `host`,
