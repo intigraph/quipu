@@ -9,6 +9,13 @@
 > provider per request, returning `providers` + `complete` alongside the
 > `_provider`-tagged rows. Startup still health-checks every configured
 > remote.
+>
+> **Reading this document now.** §§1, 3, 4 and 5 were written before the
+> feature was built. Their "currently" and "today" statements — the two-field
+> `RemoteEndpoint`, the ignored `federation.remotes` warning, the silent skip
+> in `query_all` and the two §4.1 bugs — describe that earlier source and are
+> historical. [§9](#9-current-behaviour) records the behaviour checked against
+> current `main`.
 
 ## 1. The dependency question is already answered
 
@@ -18,6 +25,10 @@ dep decision." That is **stale**. `Cargo.toml` already carries:
 ```toml
 ureq = { version = "2", default-features = false }
 ```
+
+(That was the declaration when this was written. The dependency is now
+`ureq = { version = "2", features = ["tls"], optional = true }`, enabled by the
+`remote` feature, because remotes can be HTTPS.)
 
 and the event-push delivery worker already makes outbound POSTs with it
 (`quipu-server`'s push tick, via `store::push::deliver_tick`). So:
@@ -177,3 +188,50 @@ sufficient and adds no dependency:
   whose 🟡 banner comes down when this ships.
 - `src/provider.rs`, `src/config.rs` (`FederationConfig` / `RemoteEndpoint`).
 - quipu#47 (this feature).
+
+## 9. Current behaviour
+
+Checked against current `main` (`src/provider/remote.rs`,
+`src/provider/mod.rs`, `src/config/federation.rs`, `src/query_endpoint.rs`).
+
+**Build and endpoints.** `RemoteProvider` needs the `remote` feature, which
+`server` implies. It calls `POST /query`, `POST /cord` and `GET /stats` on the
+remote, sending `Authorization: Bearer …` when `auth_token` is set.
+
+**Timeouts.** A remote built from configuration uses `timeout_ms`, which
+defaults to 5000 ms. A bare `RemoteProvider::new` uses 30 s until
+`with_timeout` overrides it.
+
+**Labels and floors.** A remote can carry an operator-declared label: trust,
+trust chain, trust rank and freshness, declared locally and never read from
+the remote. A partial declaration is refused. Configured `[quipu.labels]`
+floors gate the federated path as they gate the local one, so a remote below a
+floor fails the query rather than widening it. `federation.pendants` declares
+local verified pendants for exact SPARQL `SERVICE` URLs only. They are not
+`GraphProvider` members.
+
+**Federated `POST /query`.** With `"federated": true`:
+
+- `valid_at`, `tx`, `graph` and `row_labels` are refused with `400`, because
+  they shape only the local evaluator and are not forwarded;
+- the response has `variables`, `rows`, `count`, `providers` (each with
+  `name`, `ok`, `rows`, `error` and `label`, which is `null` when undeclared),
+  `complete` and the composed dataset `labels`;
+- rows already carrying `_provider` keep their tag;
+- a provider whose variable list disagrees with the established one is
+  recorded as a failed provider, not merged;
+- the union is capped at `max_sparql_rows`. When it is cut, the body adds
+  `truncated: true`. This is independent of `complete`.
+
+`complete` means every provider answered successfully. It is not a proof that
+any provider's underlying data is complete, and `complete: true` with
+`truncated: true` is possible.
+
+**SERVICE is separate.** SPARQL `SERVICE` evaluation uses its own planner
+path (`src/provider/service.rs`) and does not go through this whole-query
+fanout.
+
+**Still unchecked.** The §6 boxes for `/cord` round-trips, `/stats` health
+mapping and a hung peer bounded by `timeout_ms` remain open. A dead-port test
+does not prove the hung-peer case. Startup health-check coverage is not
+established here.

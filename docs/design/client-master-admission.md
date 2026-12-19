@@ -54,7 +54,12 @@ grant (`src/store/mini_quipu_signed_proposal_tests.rs`). The merged-graph
 SHACL rollback test covers ROOT only. No deployment runs any of this. This
 source slice does not establish full P3 acceptance, production routing, real
 grant issuance, browser admission, deployed named-graph admission or signed
-conflict-resolution admission. Keep journals and committed receipts during
+conflict-resolution admission. The writer refuses resolver-signed decisions
+even when the signature verifies. See the [resolver admission
+boundary](client-resolver-artifact.md#admission-boundary-current-main) for
+the candidate, snapshot and validation checks still required.
+
+Keep journals and committed receipts during
 rollback; withdraw future routing rather than rewind accepted history.
 
 ## Issuer, keyholder and scope binding

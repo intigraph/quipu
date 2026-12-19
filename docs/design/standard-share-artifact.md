@@ -28,6 +28,18 @@ facts nor depend on the homelab store.
 
 ## Wire form and identity
 
+> **Current source differs from this section.** Checked against current `main`
+> (`src/share_transport.rs`, `src/share.rs`), a share requires
+> `manifest.json`, `export.nt` and `shapes.ttl`. `queries.ttl` and the
+> alignments member are optional, and the manifest says whether they must be
+> present. The manifest is JSON, and import reads only that JSON manifest.
+> `manifest.ttl`, `payload.nq`, RDFC-1.0 payload identity and the
+> `urn:sha256:` manifest identity below are the target design, not the current
+> wire form. The producer also writes a `manifest.ttl` view derived from the
+> JSON manifest, and can write an optional `export.ttl` view. Import reads
+> neither, so neither is an import authority. Optional stored queries and parent-bound, hash-checked
+> delta shares (below) are implemented as described.
+
 A full share contains `manifest.ttl`, `payload.nq`, and `shapes.ttl`, plus
 `queries.ttl` when it carries stored queries (see [Stored queries](#stored-queries-queriesttl)). A release
 asset is those files in a deterministic POSIX tar archive named `*.pendant`; a
@@ -226,6 +238,18 @@ contributor "completing" the format.
 | Derived | `vectors` | regenerated under a pinned model, never serialized |
 | Log | `events` | serialized; `consumers` and `subscriptions` excluded |
 | **Excluded** | `attestation_bindings`, `attestation_nonces`, `frozen_packs.path`, `snapshot_uploads`, `snapshot_upload_parts` | never carried |
+
+This table lists the original groups. The current exclusion inventory
+(`share_completeness_tests.rs`) is wider. It also never carries client
+changeset grants and master receipts, standalone mini identity and its
+proposal-graph write scope, search graph membership and vector cache state, or
+participant commit journals, intents and member migration boundaries. Each of
+these is either authority or local derived state, and a reconstructed copy
+must not inherit it.
+
+A whole-store `--full` pack restores this declared set. That is a different
+contract from exporting one graph's current facts with `quipu share` or a
+graph pack.
 
 ### Why the excluded group is excluded
 

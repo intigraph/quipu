@@ -1,6 +1,11 @@
 # Shared applier: the library API
 
-**Status:** proposed (2026-10-24). This is the API surface of the ONE
+**Status:** implemented in `src/applier.rs` and its `applier_*` modules;
+proposed 2026-10-24. §§2–3 below are the proposed type sketches and are kept as
+written. They are conceptual, not the compiled signatures:
+[§3.1](#31-implemented-api) records the actual entry points. §4's phase list is
+historical, because the as-of share, the scoped stream, signed coverage and
+relays have all shipped. This is the API surface of the ONE
 bootstrap-and-tail applier that `local-sync-mode.md` §3 requires: HA
 followers, scoped followers, the in-page browser store and command-line
 clients all configure the same component. The design rules (bootstrap, cut,
@@ -220,6 +225,58 @@ Rules, in the order `apply` checks them:
    `ProofAccepted` when it is a valid challenge answer (above). A nonce that
    is not outstanding is not a proof; the frame still counts as coverage
    only if its signature verifies.
+
+### 3.1 Implemented API
+
+Checked against current `main`. The applier is driven by raw transport frames,
+not by a pre-parsed `Frame` enum:
+
+```rust
+impl Applier {
+    pub fn open(store: &Store) -> Result<Applier>;
+    pub fn progress(&self) -> Option<&Progress>;
+    pub fn apply_frame(&mut self, store: &mut Store, event: &str, data: &str,
+                       now_ms: u64) -> Result<Outcome>;
+    pub fn require_signed_bootstrap(&mut self, trust: BootstrapTrust) -> Result<()>;
+    pub fn trust_stream(&mut self, public_key_hex: &str, scope_digest: &str);
+    pub fn challenge(&mut self, session: &str, nonce: [u8; 16], t_send_ms: u64)
+        -> std::result::Result<(), String>;
+    pub fn clock_discontinuity(&mut self);
+    pub fn end_session(&mut self);
+    pub fn freshness(&self, now_ms: u64) -> Freshness;
+    pub fn coverage(&self) -> Option<i64>;
+    pub fn session(&self) -> Option<&str>;
+}
+```
+
+Differences from the §§2–3 sketch:
+
+- There is no separate `bootstrap` constructor. An as-of share (`quipu.asof`,
+  or `quipu.asof.begin`/`part`/`commit`) is fed through `apply_frame` into an
+  empty replica and answers `Bootstrapped { source_tx }`.
+- `Progress` holds only `source` and `source_tx`. Coverage and the stream
+  session are read separately, through `coverage()` and `session()`, and are
+  not part of the persisted cursor record.
+- `progress()` returns `None` before the first applied transaction.
+- `Outcome` is serialized with a snake-case `kind` tag for the browser bridge.
+  `Applied` carries `source_txs`, a vector in commit order, because one page
+  can apply several transactions. `Duplicate` carries no transaction. Extra
+  variants are `Idle`, `Refused { reason }`, `Bootstrapped`, `Ignored` and
+  `SessionOpened { session }`.
+- `Freshness` reports `source_tx: Option<i64>`, `last_frame_age_ms`,
+  `coverage`, `staleness_bound_ms` and `bounded`.
+- JSON `/changes` pages are accepted through the same `apply_frame` entry.
+- Logical store replicas use a separate signed composite-cursor path
+  (`require_logical_store`, `bootstrap_logical_store`,
+  `apply_logical_revision`; see
+  [logical-store-replication.md](logical-store-replication.md)). On such a
+  replica `apply_frame` refuses.
+- Relays bind with `new_replica_refusal`, `bind_relay` and `relay_position`.
+
+Tests cover duplicate and changed redelivery, epoch changes, equality and
+invisible partial chunks, signed sessions, coverage and freshness. They do not
+establish every proposed acceptance in §5 and §6, such as grandchild relays,
+N-leaf fanout, challenge age under load or throughput.
 
 ## 4. Phases against what ships today
 
