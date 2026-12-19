@@ -410,7 +410,6 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --help 'Print help'
         }
         &'qp;validate'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --shapes 'Shapes used for validation or packaging'
             cand --data 'RDF data file to validate'
             cand --format 'Output or input format for this operation'

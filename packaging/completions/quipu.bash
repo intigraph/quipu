@@ -6389,16 +6389,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__validate)
-            opts="-h --db --shapes --data --format --help"
+            opts="-h --shapes --data --format --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --shapes)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0

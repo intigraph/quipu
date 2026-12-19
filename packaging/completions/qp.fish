@@ -278,7 +278,6 @@ complete -c qp -n "__fish_qp_using_subcommand ontology; and __fish_seen_subcomma
 complete -c qp -n "__fish_qp_using_subcommand ontology; and __fish_seen_subcommand_from load" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand ontology; and __fish_seen_subcommand_from remove" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand ontology; and __fish_seen_subcommand_from remove" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand validate" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand validate" -l shapes -d 'Shapes used for validation or packaging' -r
 complete -c qp -n "__fish_qp_using_subcommand validate" -l data -d 'RDF data file to validate' -r
 complete -c qp -n "__fish_qp_using_subcommand validate" -l format -d 'Output or input format for this operation' -r

@@ -459,7 +459,6 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             break
         }
         'quipu;validate' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--shapes', '--shapes', [CompletionResultType]::ParameterName, 'Shapes used for validation or packaging')
             [CompletionResult]::new('--data', '--data', [CompletionResultType]::ParameterName, 'RDF data file to validate')
             [CompletionResult]::new('--format', '--format', [CompletionResultType]::ParameterName, 'Output or input format for this operation')
