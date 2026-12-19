@@ -88,7 +88,7 @@ fn tree_ignores_an_unopenable_store() {
 }
 
 #[test]
-fn tree_reports_its_own_input_errors_with_exit_one() {
+fn tree_reports_its_own_input_errors_not_store_errors() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let db = unopenable_db(dir);
@@ -98,10 +98,13 @@ fn tree_reports_its_own_input_errors_with_exit_one() {
     let stderr = String::from_utf8_lossy(&missing.stderr);
     assert!(stderr.contains("error reading missing.jsonl"), "{stderr}");
 
+    // A missing trace argument is a usage error, refused by the argument
+    // parser with exit 2 -- still never a store error.
     let usage = quipu(dir, &["audit", "tree", "--db", &db]);
-    assert_eq!(code(&usage), Some(1), "{}", describe(&usage));
+    assert_eq!(code(&usage), Some(2), "{}", describe(&usage));
     let stderr = String::from_utf8_lossy(&usage.stderr);
-    assert!(stderr.contains("usage: quipu audit tree"), "{stderr}");
+    assert!(stderr.contains("usage: qp audit tree"), "{stderr}");
+    assert!(!stderr.contains("error opening store"), "{stderr}");
 }
 
 #[test]
@@ -113,7 +116,10 @@ fn tree_still_refuses_git_flags() {
     let o = quipu(dir, &["audit", "tree", "trace.jsonl", "--repo", "."]);
     assert_eq!(code(&o), Some(2), "{}", describe(&o));
     let stderr = String::from_utf8_lossy(&o.stderr);
-    assert!(stderr.contains("Git flags require"), "{stderr}");
+    assert!(
+        stderr.contains("unknown option for audit tree: --repo"),
+        "{stderr}"
+    );
 }
 
 #[test]
