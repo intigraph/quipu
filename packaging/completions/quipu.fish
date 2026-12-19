@@ -494,6 +494,9 @@ complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subc
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from delta" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l actor -d 'Actor recorded in operation provenance' -r
+complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l into -d 'Named graph to move the staged subjects into instead of ROOT' -r
+complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l retire-from -d 'With --into: retract the moved subjects\' facts from this graph' -r
+complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l dry-run -d 'With --into: report the move\'s counts and write nothing'
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from review" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from review" -s h -l help -d 'Print help'

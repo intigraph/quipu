@@ -54,6 +54,7 @@ fn staged(root: &Path) -> (String, String) {
         dir.to_str().unwrap(),
         &quipu::share::ShareOptions {
             no_shapes: true,
+            destination: quipu::share::ShareDestination::Internal,
             ..Default::default()
         },
     )
@@ -157,7 +158,7 @@ fn invalid_combinations_are_refused_by_promotion_without_writing() {
     );
     // Options the command does not take are still refused by the parser.
     refused(&promote(&["--graph", INBOX]), "--graph");
-    refused(&promote(&["--into"]), "--into");
+    refused(&promote(&["--into"]), "for import promote");
     assert_eq!(snapshot(&db), before, "a refusal wrote");
 }
 

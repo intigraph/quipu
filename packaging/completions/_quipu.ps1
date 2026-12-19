@@ -799,6 +799,9 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         'quipu;import;promote' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
+            [CompletionResult]::new('--into', '--into', [CompletionResultType]::ParameterName, 'Named graph to move the staged subjects into instead of ROOT')
+            [CompletionResult]::new('--retire-from', '--retire-from', [CompletionResultType]::ParameterName, 'With --into: retract the moved subjects'' facts from this graph')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'With --into: report the move''s counts and write nothing')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
