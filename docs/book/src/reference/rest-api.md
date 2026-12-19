@@ -15,7 +15,10 @@ Write-route logs also include the bounded declaration class in
 they do not assert that a transaction committed and must not replace committed
 write-coverage metrics. Model and session values are not added to logs.
 
-The `quipu-server` binary exposes all Quipu operations over HTTP (Axum).
+The `quipu-server` binary exposes the Quipu server API over HTTP (Axum). Not
+every operation is an HTTP route: some, such as applying the namespace registry,
+are CLI-only. Which routes need which credential depends on the authentication
+profile the server runs with.
 
 ## Entity namespaces
 
@@ -123,7 +126,7 @@ CPU when eight run at once (2.6x for a full scan, 1.4x for an index lookup —
 shared-cache contention, not a lock). The pool removes the serialisation; it
 cannot make a memory-bandwidth-bound scan free.
 
-Two cases where the pool disables itself, both announced on stderr at startup:
+Three cases where the pool disables itself, all announced on stderr at startup:
 
 - **an in-memory store** — each `:memory:` connection is its own empty database,
   so a pool there would not be slow, it would be wrong;
@@ -131,9 +134,14 @@ Two cases where the pool disables itself, both announced on stderr at startup:
   shareable with a read-only connection, and several pooled handlers
   (`/search_nodes`, `/search_facts`, `/unified_search`, `/ask`) are vector-backed.
   Rather than answer the same question from two different indexes depending on
-  which connection took it, the pool stands down.
+  which connection took it, the pool stands down;
+- **configured attachments** — a plain read-only open does not mount them, so
+  reads use the composed writer connection.
 
-`read_pool_size = 0` is the rollback, and it is runtime config — no redeploy.
+A read-process profile (`read_processes > 0`) also changes how many pooled
+readers the primary opens. `read_pool_size = 0` is the rollback. It is startup
+configuration: edit the config and restart the server (no rebuild or redeploy),
+but a running server does not pick it up live.
 
 ## Authentication
 
@@ -179,7 +187,10 @@ read_auth_exempt_paths = ["/health", "/version"] # default; [] protects both
 Anonymous reads and another store's bearer receive the existing JSON HTTP 401
 refusal. The current bearer, an unexpired previous bearer, or a registered named
 credential authenticates reads, including `/query` with a `tx` pin, `/watermark`,
-`/validate`, `/stats`, search, and entity reads. Write authorization is unchanged.
+`/validate`, `/stats`, search, and entity reads. Write authorization is unchanged,
+and that cuts both ways: with only named credentials configured and no shared
+`auth_token`, reads require a named bearer but ordinary writes stay open. Set a
+write bearer (or read-only mode) as well if writes must be closed.
 A read-only server can also serve authenticated reads. Signed reads additionally
 need an accepted bearer when this profile is enabled; strict session-key policy
 continues to apply independently.
@@ -386,9 +397,10 @@ metadata alone; it is an observation, not a receipt (see
 `POST /share` is also read-only. It returns the canonical Git-share manifest and
 exact file contents in one JSON response, allowing a proxy on another host to
 forward Quipu's own canonicalization, hashes, and share ID instead of reproducing
-them. The body accepts `scope`, `shapes`, `no_shapes`, `parent_share`,
+them. The body accepts `scope`, `shapes`, `no_shapes`, `queries`,
+`alignments_turtle`, `competency_toml`, `required_profile`, `parent_share`,
 `turtle_view`, and an optional `max_bytes` that can lower (but not raise) the 8
-MiB server cap.
+MiB server cap (`SharePayloadRequest` in `src/share.rs` is the full schema).
 
 **The authoritative list is `http_auth::WRITE_ENDPOINTS` in `src/http_auth.rs`, not
 this page.** It is enforced: `write_endpoints_cover_every_route` fails the build if
@@ -467,7 +479,11 @@ differs from the configured source, key or graphs before restarting it.
 Use `/query` with explicit `FROM`, `FROM NAMED` or the JSON `graph` field.
 Only configured data graphs are admitted. Every graph must be in scope,
 including nested patterns. Bind variable graphs with `FROM NAMED`.
-Send federated reads, searches and other unsupported reads to the primary.
+Send federated reads, searches and other unsupported reads to the primary. The
+one search a relay answers is `POST /search` with `mode: "keyword"`, in scope,
+using only the fields `query`, `mode`, `limit`, `fields`, `require_complete`,
+`verbose`, `graph` and `graphs`; any other search returns 503 with
+`reason: "requires_primary"`.
 An unprovable dataset returns 403 without rows.
 
 A relay accepts only these `/query` request fields: `query`, `graph`, `limit`,
@@ -509,7 +525,8 @@ have identical contents.
 Opt-in [read-only followers](../getting-started/configuration.md#read-only-follower-serving)
 poll their configured primary every 15 seconds (two-second HTTP timeout). Their
 responses carry `X-Quipu-Replica-Lag-Tx`: primary minus follower transaction IDs
-from the last fresh observation, or `unknown`. Metrics
+from the last fresh observation, or `unknown`. An observation is fresh for 30
+seconds; after that, with no newer poll, lag reads `unknown` (-1 in metrics). Metrics
 `quipu_replica_lag_transactions` (-1 for unknown) and `quipu_replica_lag_known`
 expose the same bounded observation. Failure, stale metadata or mismatched
 lineage never means zero lag. Replica writes return 503 naming the primary;
@@ -1878,12 +1895,13 @@ combines their named-graph facts. Scopes containing named graphs refuse ROOT
 content and anchor reranking; an explicit ROOT selection supports both.
 
 Named-graph retrieval for semantic and hybrid search, and automatic
-named-only embedding text, are disabled by default (`[quipu.search]
-named_graphs = false`). Keyword mode (`mode: "keyword"`) accepts an explicit
+named-only embedding text, are controlled by `[quipu.search] named_graphs`,
+which defaults to `true`; a deployment that has not prepared named-only vectors
+can set it to `false`. Keyword mode (`mode: "keyword"`) accepts an explicit
 scope without the flag, because the lexical index records each assertion's
-graph; it still refuses until that index is complete. Prepare existing named-only
-vectors through bounded `POST /embed_backfill_graph` calls, then enable the
-flag. This avoids turning the next producer snapshot into an unpaced initial
+graph; it still refuses until that index is complete. On a store with
+existing named-only entities, prepare their vectors through bounded
+`POST /embed_backfill_graph` calls before leaving the flag on. This avoids turning the next producer snapshot into an unpaced initial
 embedding drain. Graph backfill leaves entities with any ROOT history alone,
 including ROOT entities without vectors. Roll back exposure by setting `default_graph_scope = "root"` and disabling
 `named_graphs`; retain this binary's ROOT exclusion while named vectors exist.
