@@ -166,18 +166,40 @@ fluents are written through any adapter, require:
 - Bounded observable evaluation and cycle/unknown-input refusal controls.
 - Explicit retention/roll-up disposition. Exact versioned shape bytes, the
   deployment classification and the schema-activation decision are satisfied
-  for v1. The remaining gates are tracked on aegis-karb.8.
+  for v1. The remaining gates stay open in the project tracker.
 
 Until then, the loaded profile and source-contract review unblock
 implementation work only. They do not certify the private algebra kernel or
 any installed fluent feature.
 
-### Gate status (checked 2026-12-19)
+### Gate status on `main` (checked 2026-12-19)
 
-These gates remain open. Nothing here activates fluents or changes a default.
+Structural shape acceptance and engine support are separate. Accepting the v1
+profile proves only that the shapes parse and load. Each row below says what the
+engine does today and which fixture is the evidence. "Intended" marks behavior
+this contract requires that no adapter provides yet.
 
-| Gate | What exists | What is not proven | Fixture evidence needed to close |
-| --- | --- | --- | --- |
-| Domain valid-time selection | A store-level reader, `current_as_of` in `src/fluent/valid_time.rs`, tested including reopen | No HTTP or CLI exposure: `/fluent/current` and `quipu fluent current` take no `valid_at`; adapters other than the store reader are untested | An HTTP-level `valid_at` read returning the policy value as of that domain time, with clock-skew and naive-timestamp refusal controls showing a skewed `asOf` never changes the plain current winner |
-| Retention and roll-up | Raw immutable events are kept; no retention or roll-up path exists | Growth bound per producer, and how a graph that reaches the per-graph registry cap (128 base fluents, `Registry::BASE_LIMIT` in `src/fluent/observable.rs`) recovers | A recorded disposition (keep-forever with a growth bound and alert, or an overlap-safe roll-up with a deduplication proof); any raw-history deletion needs a separate decision |
-| Immutability through every adapter | Native fork and ordinary pendant transfer refuse raw event copies (`src/fluent/source_boundary_tests.rs`) | That every ordinary write adapter refuses replacement, retraction and mutation of events | One refusal control per write adapter |
+| Gate | Status | Fixture evidence |
+| --- | --- | --- |
+| Structural v1 profile | Accepted; v2 excluded | `shapes/MANIFEST` |
+| Source order, ties, checked `sum`, `set` identity, replay conflict | Implemented in the native writer and kernel | `src/fluent/tests.rs`, `src/fluent/writer_tests.rs` |
+| Immutability against raw SQL, replacement, cross-graph moves and offline import | Implemented in the native store | `src/store/fluent_persistence_tests.rs` |
+| Domain valid-time selection (kernel) | Implemented as a library reader only: `Log::current_as_of` and `Log::domain_intervals` in `src/fluent/valid_time.rs`. Domain time filters eligibility and never replaces source order as the tie-break | `native_domain_corrections_source_cut_and_restart_preserve_all_events` in `src/store/fluent_persistence_tests.rs` |
+| Domain valid-time selection (adapters) | Intended, not implemented. `GET /fluent/current` accepts only `graph` and `fluent` and refuses unknown query fields, so a `valid_at` read is refused; the CLI and MCP adapters expose no as-of read either. The kernel fixture does not prove this gate | None yet |
+| Fork and pendant boundary | Raw event copies refuse atomically; transfer of admitted events is not available | `src/fluent/source_boundary_tests.rs` |
+| Retention and roll-up | Intended, not implemented. No roll-up path exists, raw observations are kept, and nothing deletes them. A disposition with a measured producer growth bound is still required | None yet |
+
+This section records state. It activates nothing, changes no default and
+authorizes no deletion.
+
+### Evidence still needed
+
+- Exercise an HTTP `valid_at` read at a known domain time. Include a naive
+  timestamp refusal and verify that clock skew in `asOf` cannot change the
+  plain current winner.
+- Measure growth per producer and show how a graph recovers at the 128-base
+  limit (`Registry::BASE_LIMIT` in `src/fluent/observable.rs`). Keeping all
+  events needs a growth bound and alert. A roll-up needs an overlap and
+  deduplication test. Deleting raw history requires a separate decision.
+- Test refusal of event replacement, retraction and mutation through each
+  ordinary write adapter.

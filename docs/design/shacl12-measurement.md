@@ -84,7 +84,8 @@ an empty graph an inference result would give false evidence.
 
 ## Engine comparison
 
-At the time of this measurement the production pins were 0.3.36 (now 0.3.42).
+At the time of this measurement the production pins were 0.3.36. `main` now pins
+all three crates at 0.3.42 (see [the refresh](shacl12-measurement-refresh.md)).
 The 0.3.40 experiment uses the clean upstream
 `rudof-project/rudof` tag `0.3.40`, since crates.io does not publish a matching
 `shacl` package. All three direct dependencies (`rudof_rdf`, `rudof_iri`, and

@@ -76,7 +76,7 @@ They are drafts, not Recommendations, so this table is revisited when they move.
 | SHACL 1.0 Core constraints, ordinary paths | Supported (not full conformance) | `src/shacl.rs` delegates to rudof |
 | Node expressions, generalized `targetNode`, dynamic `deactivated` | Partial: evaluated; atomic-only on the write gate; incremental target completeness unproved | rudof `node_expr`; `shacl_write_paths.rs`; `shacl_focus_reach.rs` |
 | `targetWhere` | Partial: atomic-only | rudof `targets/where_shape.rs` |
-| `subsetOf`; pair constraints with path operands | Partial: `subsetOf` takes a path; `equals`/`disjoint`/`lessThan*` still take an IRI | rudof `ast/component.rs` |
+| `subsetOf`; pair constraints with path operands | Partial: `subsetOf` takes a path; `equals`/`disjoint`/`lessThan*` take an IRI, and a non-IRI operand is refused | rudof `ast/component.rs`; `src/shacl_feature_matrix.rs` |
 | `reifierShape`, `reificationRequired` | Partial: atomic-only | rudof `shape_based/reifier_shape.rs` |
 | Integer `sh:order` | Supported | rudof `non_shape/order.rs` |
 | `Trace`/`Debug` severities | Partial: parsed; `conforms` counts Violation/Warning; admission blocks on Violation only | `src/shacl.rs` |
@@ -85,7 +85,7 @@ They are drafts, not Recommendations, so this table is revisited when they move.
 | `singleLine`, `someValue` | Missing, refused | |
 | `ShapeClass`, explicit `sh:shape` targets | Missing, refused; vocabulary discovery doesn't see them | `src/vocabulary.rs` |
 | `memberShape`, `min/maxListLength`, `uniqueMembers` | Missing, refused | |
-| `closed sh:ByTypes`; list-valued `class`/`datatype`/`nodeKind` | Missing, refused | `src/shacl_feature_matrix.rs`; rudof `closed.rs`, `class.rs` |
+| `closed sh:ByTypes`; list-valued `class`/`datatype`/`nodeKind` | Missing, refused (the matrix now detects both forms, including empty and cyclic list heads) | `src/shacl_feature_matrix.rs`; rudof `closed.rs`, `class.rs` |
 | `TripleTerm` node kind | Missing, refused | `src/shacl_feature_matrix.rs`; rudof `node_kind.rs` |
 | `rootClass`, `uniqueValuesFor` | Missing, refused | |
 | `values`, `condition`; computed (blank-node) `defaultValue` | Missing, refused | `src/shacl_feature_matrix.rs` |
@@ -95,7 +95,26 @@ They are drafts, not Recommendations, so this table is revisited when they move.
 | `dataGraph`/`shapesGraph` selection, imports | Missing, refused | `resolve_validation_shapes` |
 | SHACL-SPARQL constraints and components | Missing, refused | `shacl_unsupported.rs` |
 | SPARQL node expressions and functions | Missing, refused | |
-| Rules (`Infer`, 42 tests) | Missing; upstream rudof design exists | `shacl12-inference-rules.md` |
+| Rules (`Infer`, 42 tests) | Missing, refused (`sh:rule`, `sh:SPARQLRule`, `sh:construct`); upstream rudof design exists, no inference pass | `src/shacl_feature_matrix.rs`; `shacl12-inference-rules.md` |
+
+### Structural acceptance is not engine support
+
+A term that passes admission is not thereby evaluated, and a refused term is not
+thereby unsupported by rudof. The table records the evidence for each gate as of 2026-12-19.
+
+| Gate | Status on `main` | Fixture evidence |
+| --- | --- | --- |
+| Admission refusal of an unevaluated term | Implemented. Each matrix term has a named refusal; metadata and lookalike literals pass | `src/shacl_feature_matrix_tests.rs` (`feature_matrix_each_term_has_a_named_refusal`, `feature_matrix_identity_and_metadata_controls`) |
+| Node expressions on the write gate | Partial. Native expressions run on atomic whole-graph checks with rudof 0.3.42. SPARQL expressions are refused | `src/shacl_write_paths.rs`, `tests/shacl12_engine.rs` and 276 `EvalNodeExpr` cases in `benchmark/public/shacl12-results/shacl12-rudof-0.3.42.json` |
+| Complete incremental coverage per feature family | Intended, not implemented. Expression and dynamic-target writes on graphs with prior history return `CannotVerify` and roll back. See slice 12 | `shacl12-write-parity.md` records 58 unjudged refusals |
+| Expression and report identity (`used*` fields, incomplete-data reports) | Intended, not implemented | None yet |
+| Inference rules | Intended, not implemented. Rule terms are refused at admission and no `Infer` case runs | The matrix tests cover refusal. The ledger records 42 unsupported `Infer` cases |
+| Shape version on validation feedback (`shape_tx`) | Open. As-of shape reads are available separately | No feedback fixture yet. See `shape-versioning.md` |
+
+No row changes a default or activates a feature.
+
+Fluent valid-time and retention gates are tracked separately in
+[fluents-v1-contract.md](fluents-v1-contract.md#activation-and-implementation-gates).
 
 ## Slices
 
@@ -181,24 +200,6 @@ that must pass before the slice merges. Every behavior slice also keeps the
 - **Rules (`Infer`, 42 tests).** An upstream rudof rules processor,
   then Quipu adoption, as designed in `shacl12-inference-rules.md`
   (`aegis-uig.3`). Rules never run inside ordinary validation.
-
-## Gate status (checked 2026-12-19)
-
-Shape acceptance and engine support are separate gates. A shape that loads
-(structural acceptance) proves only that the admission matrix does not refuse
-its terms; it does not prove the engine evaluates them, or evaluates them
-incrementally on independent writes. No gate below is activated or changed by
-this table, and none is closed without the fixture evidence named in its row.
-
-| Gate | Structural acceptance | Engine support | Fixture evidence today | Status |
-| --- | --- | --- | --- | --- |
-| Node expressions (`sh:expression`, `sh:nodeByExpression`, `sh:targetWhere`) | Admitted when native grammar is used; SPARQL expressions refused | Whole-graph evaluation through rudof 0.3.42 | 276 `EvalNodeExpr` cases execute in the adapter; strict results in `benchmark/public/shacl12-results/shacl12-rudof-0.3.42.json` | Partial; report identity comparison open (slice 1) |
-| Incremental expression and dynamic-target checks | Same as above | None: writes using these features on a graph with prior history return `CannotVerify` and roll back | `shacl12-write-parity.md` ledger (58 unjudged refusals) and `tests/shacl12_engine.rs` | Open (slice 12); atomic fresh-graph submission only |
-| Inference rules (`sh:rule`, `sh:SPARQLRule`, `Infer`) | Refused at admission | None in the pinned engine | 42 `Infer` cases recorded `unsupported`; no passing fixture | Open; upstream design in `shacl12-inference-rules.md` |
-| Shape version on validation feedback (`shape_tx`) | Not applicable | Not implemented; as-of shape reads exist separately | None | Open; see `shape-versioning.md` |
-
-Fluent valid-time and retention gates are tracked separately in
-[fluents-v1-contract.md](fluents-v1-contract.md#activation-and-implementation-gates).
 
 ## Open questions
 

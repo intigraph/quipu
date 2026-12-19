@@ -32,9 +32,19 @@ if path == "graphql":
     if "graphql_fail" in fixture:
         sys.exit(fixture["graphql_fail"])
     fields = dict(a.split("=", 1) for a in args if "=" in a and not a.startswith("query="))
+    after = fields.pop("after", "")
     assert fields == {"owner": "o", "name": "r", "branch": "main"}, fields
+    # "graphql" is one response, or {"pages": {cursor: response}} where the
+    # first page is keyed by "".
+    answer = fixture["graphql"]
+    if isinstance(answer, dict) and "pages" in answer:
+        if after not in answer["pages"]:
+            sys.exit("unknown cursor " + after)
+        answer = answer["pages"][after]
+    elif after:
+        sys.exit("unexpected cursor " + after)
     jq = args[args.index("--jq") + 1]
-    out = subprocess.run(["jq", "-r", jq], input=json.dumps(fixture["graphql"]),
+    out = subprocess.run(["jq", "-r", jq], input=json.dumps(answer),
                          capture_output=True, text=True)
     sys.stdout.write(out.stdout)
     sys.exit(out.returncode)
@@ -51,13 +61,38 @@ else:
 HEAD = "b" * 40
 
 
-def queue(*entries, total=None):
-    """A mergeQueue GraphQL response: entries are (position, head oid, PR)."""
-    nodes = [{"position": pos, "headCommit": {"oid": oid}, "pullRequest": {"number": pr}}
+def queue(*entries, total=None, next_cursor=None):
+    """A mergeQueue GraphQL page: entries are (position, head oid or None, PR)."""
+    nodes = [{"position": pos, "headCommit": None if oid is None else {"oid": oid},
+              "pullRequest": {"number": pr}}
              for pos, oid, pr in entries]
     count = len(nodes) if total is None else total
     return {"data": {"repository": {"mergeQueue": {"entries": {
-        "totalCount": count, "nodes": nodes}}}}}
+        "totalCount": count,
+        "pageInfo": {"hasNextPage": next_cursor is not None, "endCursor": next_cursor},
+        "nodes": nodes}}}}}
+
+
+def long_queue(size, mine, built=5):
+    """A queue of `size` entries, PRs 1000+position. Only the first `built`
+    entries have been built into groups and carry a head commit; `mine` is the
+    position whose head is HEAD. Served as pages of 100."""
+    entries = []
+    for pos in range(1, size + 1):
+        if pos == mine:
+            oid = HEAD
+        elif pos <= built:
+            oid = f"{pos:040x}"
+        else:
+            oid = None
+        entries.append((pos, oid, 1000 + pos))
+    pages, cursor = {}, ""
+    for start in range(0, size, 100):
+        chunk = entries[start:start + 100]
+        nxt = f"c{start + 100}==" if start + 100 < size else None
+        pages[cursor] = queue(*chunk, total=size, next_cursor=nxt)
+        cursor = nxt
+    return {"pages": pages}
 
 
 def group(pr):
@@ -156,13 +191,68 @@ class HoldGate(unittest.TestCase):
         self.assertNotIn("PASS", result.stdout)
         self.assertNotIn("repos/o/r/issues/20/labels", calls)
 
+    def test_long_queue_with_unbuilt_entries_passes_when_none_held(self):
+        # A 44-entry queue: entries behind the building groups have no head
+        # commit yet. That is complete, not a gap.
+        q = long_queue(44, mine=3)
+        labels = {str(1000 + pos): [] for pos in range(1, 45)}
+        result, calls = self.run_gate(group(1003), labels, q)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PASS", result.stdout)
+        self.assertEqual(calls, ["graphql"] + [f"repos/o/r/issues/{1000 + p}/labels"
+                                               for p in (1, 2, 3)])
+
+    def test_long_queue_held_member_in_group_fails(self):
+        q = long_queue(44, mine=3)
+        labels = {str(1000 + pos): [] for pos in range(1, 45)}
+        labels["1002"] = ["hold"]
+        result, _ = self.run_gate(group(1003), labels, q)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("#1002 carries", result.stdout)
+        self.assertNotIn("PASS", result.stdout)
+
+    def test_long_queue_held_pr_outside_group_does_not_fail_it(self):
+        q = long_queue(44, mine=3)
+        labels = {str(1000 + pos): [] for pos in range(1, 45)}
+        labels["1040"] = ["hold"]
+        labels["1004"] = ["hold"]
+        result, calls = self.run_gate(group(1003), labels, q)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("repos/o/r/issues/1040/labels", calls)
+
+    def test_queue_over_one_page_is_read_in_full(self):
+        q = long_queue(230, mine=150, built=200)
+        labels = {str(1000 + pos): [] for pos in range(1, 231)}
+        result, calls = self.run_gate(group(1150), labels, q)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls.count("graphql"), 3)
+        labels["1120"] = ["hold"]
+        result, _ = self.run_gate(group(1150), labels, q)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("#1120 carries", result.stdout)
+
     def test_incomplete_queue_answer_fails_closed(self):
+        two_pages = long_queue(150, mine=1)
+        missing_page = {"pages": {"": two_pages["pages"][""]}}
+        drifting = long_queue(150, mine=1)
+        drifting["pages"]["c100=="]["data"]["repository"]["mergeQueue"]["entries"][
+            "totalCount"] = 151
+        looping = {"pages": {"": queue((1, HEAD, 20), total=2, next_cursor="c1"),
+                             "c1": queue((2, None, 21), total=2, next_cursor="c1")}}
         cases = {
             "truncated page": queue((1, HEAD, 20), total=2),
-            "over one page": queue((1, HEAD, 20), total=101),
-            "entry without a PR": {"data": {"repository": {"mergeQueue": {"entries": {
+            "page says more but no cursor": queue((1, HEAD, 20), total=101),
+            "next page missing": missing_page,
+            "total changes between pages": drifting,
+            "cursor repeats": looping,
+            "duplicate position": queue((1, "a" * 40, 19), (1, HEAD, 20)),
+            "no page info": {"data": {"repository": {"mergeQueue": {"entries": {
                 "totalCount": 1, "nodes": [{"position": 1, "headCommit": {"oid": HEAD},
-                                            "pullRequest": None}]}}}}},
+                                            "pullRequest": {"number": 20}}]}}}}},
+            "entry without a PR": {"data": {"repository": {"mergeQueue": {"entries": {
+                "totalCount": 1, "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": [{"position": 1, "headCommit": {"oid": HEAD},
+                           "pullRequest": None}]}}}}},
             "no queue": {"data": {"repository": {"mergeQueue": None}}},
         }
         for name, q in cases.items():
