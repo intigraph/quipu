@@ -1,0 +1,36 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-CUTOVER 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-cutover \- Cut a tagged routed source over to its owner at a fenced revision
+.SH SYNOPSIS
+\fBquipu pilot cutover\fR [\fB\-\-db\fR] [\fB\-\-tag\fR] [\fB\-\-graph\fR] [\fB\-\-revision\fR] [\fB\-\-generation\fR] [\fB\-\-at\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Cut a tagged routed source over to its owner at a fenced revision
+.SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-tag\fR \fI<VALUE>\fR
+Snapshot tag, written snapshot:KEY
+.TP
+\fB\-\-graph\fR \fI<VALUE>\fR
+Exact routed graph IRI
+.TP
+\fB\-\-revision\fR \fI<VALUE>\fR
+Catalog revision the fence or reversal is bound to
+.TP
+\fB\-\-generation\fR \fI<VALUE>\fR
+Owner generation the fence or reversal is bound to
+.TP
+\fB\-\-at\fR \fI<VALUE>\fR
+RFC 3339 transaction timestamp
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.

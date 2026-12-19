@@ -1,0 +1,33 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-FENCE 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-fence \- Fence a routed graph in the legacy store, or verify an existing fence
+.SH SYNOPSIS
+\fBquipu pilot fence\fR [\fB\-\-db\fR] [\fB\-\-graph\fR] [\fB\-\-revision\fR] [\fB\-\-generation\fR] [\fB\-\-verify\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Fence a routed graph in the legacy store, or verify an existing fence
+.SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-graph\fR \fI<VALUE>\fR
+Exact routed graph IRI
+.TP
+\fB\-\-revision\fR \fI<VALUE>\fR
+Catalog revision the fence or reversal is bound to
+.TP
+\fB\-\-generation\fR \fI<VALUE>\fR
+Owner generation the fence or reversal is bound to
+.TP
+\fB\-\-verify\fR
+Verify the existing fence read\-only instead of writing one
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.
