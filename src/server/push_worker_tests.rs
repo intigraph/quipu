@@ -109,7 +109,8 @@ fn one_shot_receiver(status: u16) -> (String, std::thread::JoinHandle<String>) {
                 }
             }
         }
-        let reply = format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+        let reply =
+            format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
         sock.write_all(reply.as_bytes()).unwrap();
         String::from_utf8(buf).unwrap()
     });
@@ -133,19 +134,26 @@ async fn the_real_transport_signs_id_timestamp_and_body() {
     let store = store_with_event(&url);
     let key = Arc::new(SigningKey::from_bytes(KEY).unwrap());
     let poster_key = key.clone();
-    let poster: Poster =
-        Arc::new(move |d| http_post(d, Some(&poster_key), Duration::from_secs(5)));
+    let poster: Poster = Arc::new(move |d| http_post(d, Some(&poster_key), Duration::from_secs(5)));
     let out = tick(&store, &poster, &RetryPolicy::default()).await;
     assert!(matches!(out[0].1, Delivery::Delivered { .. }), "{out:?}");
     let request = receiver.join().unwrap();
     let id = header(&request, push_signing::DELIVERY_ID_HEADER);
-    let ts: i64 = header(&request, push_signing::TIMESTAMP_HEADER).parse().unwrap();
+    let ts: i64 = header(&request, push_signing::TIMESTAMP_HEADER)
+        .parse()
+        .unwrap();
     let sig = header(&request, push_signing::SIGNATURE_HEADER);
     let body = &request[request.find("\r\n\r\n").unwrap() + 4..];
-    assert!(key.verify(id, ts, body, sig), "signature over the bytes sent");
+    assert!(
+        key.verify(id, ts, body, sig),
+        "signature over the bytes sent"
+    );
     let parsed: serde_json::Value = serde_json::from_str(body).unwrap();
     assert_eq!(parsed["delivery_id"], id);
-    assert!(!request.contains(std::str::from_utf8(KEY).unwrap()), "key never sent");
+    assert!(
+        !request.contains(std::str::from_utf8(KEY).unwrap()),
+        "key never sent"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

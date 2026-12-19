@@ -118,11 +118,25 @@ mod tests {
     #[test]
     fn matches_reference_hmac() {
         let key = SigningKey::from_bytes(KEY).unwrap();
-        let expected = crate::ownership_handoff_model::witness::s3::hmac_sha256(
-            KEY,
-            b"id\n7\nbody",
+        // RFC 2104 with SHA-256, written out independently of `ring`.
+        let expected = {
+            use sha2::{Digest as _, Sha256};
+            let mut block = [0_u8; 64];
+            block[..KEY.len()].copy_from_slice(KEY);
+            let pad = |b: u8| block.map(|k| k ^ b);
+            let inner = Sha256::new()
+                .chain_update(pad(0x36))
+                .chain_update(b"id\n7\nbody")
+                .finalize();
+            Sha256::new()
+                .chain_update(pad(0x5c))
+                .chain_update(inner)
+                .finalize()
+        };
+        assert_eq!(
+            key.sign("id", 7, "body"),
+            format!("sha256={}", hex::encode(expected))
         );
-        assert_eq!(key.sign("id", 7, "body"), format!("sha256={}", hex::encode(expected)));
     }
 
     #[test]

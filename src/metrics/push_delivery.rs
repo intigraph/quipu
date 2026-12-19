@@ -39,7 +39,10 @@ impl PushDeliveryMetrics {
              # TYPE quipu_push_delivery_attempts_total counter\n",
         );
         for (o, n) in OUTCOMES.iter().zip(s.attempts) {
-            let _ = writeln!(out, "quipu_push_delivery_attempts_total{{outcome=\"{o}\"}} {n}");
+            let _ = writeln!(
+                out,
+                "quipu_push_delivery_attempts_total{{outcome=\"{o}\"}} {n}"
+            );
         }
         let _ = write!(
             out,
