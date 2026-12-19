@@ -1,5 +1,17 @@
 # Ownership handoff: enrollment inventory, chain-head witness and startup admission
 
+> **Later status (rechecked at `b54b2b4`, 2026-12-19).** This page records an
+> earlier checkpoint. Later slices added an opt-in production path: in a Unix
+> `ownership-witness-s3` build, `[quipu.ingest_pilot]` and `[quipu.graph_sets]`
+> startup open each routed owner file through enrolled startup (S1: protected
+> inventory, marker, journal and live witness) and install its ownership pin
+> (`src/store/graph_router_enrolled.rs`, `src/store/ownership_admission.rs`).
+> `quipu pilot enroll` enrolls an owner (`src/store/ownership_enroll_pilot.rs`).
+> Statements below that no production caller, enrollment API or admitted
+> startup exists describe that checkpoint, not current main. Ordinary startup
+> with neither table enabled is unchanged, and the physical two-host fencing
+> and cross-file guarantees this page leaves open remain unimplemented.
+
 Status: proposed design. It fills the control-plane gaps that
 [explicit source retirement](ownership-handoff.md) leaves as prerequisites:
 where an enrolled store's protected journal lives, what the external chain-head
