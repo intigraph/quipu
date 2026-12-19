@@ -321,3 +321,50 @@ fn the_fork_fixture_is_clean_and_supported_emit_still_works() {
     );
     assert_ne!(snapshot(&dir), before);
 }
+
+/// Emit a decisions file, then preview applying it with `--dry-run`: the
+/// supported pairing passes the guard and leaves every store byte unchanged.
+fn assert_decisions_dry_run_writes_nothing(
+    root: &Path,
+    cmd: &[&str],
+    dir: &Path,
+    apply_extra: &[&str],
+) {
+    let file = root.join("decisions.json");
+    let file = file.to_str().unwrap();
+    let mut emit = cmd.to_vec();
+    emit.extend_from_slice(&["--emit-decisions", file]);
+    let out = cli(root, &emit);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let before = snapshot(dir);
+    let mut apply = cmd.to_vec();
+    apply.extend_from_slice(&["--decisions", file, "--reviewer", "rev", "--dry-run"]);
+    apply.extend_from_slice(apply_extra);
+    let out = cli(root, &apply);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{apply:?}: {stderr}");
+    assert!(!stderr.contains("Nothing was written"), "{stderr}");
+    assert_eq!(snapshot(dir), before, "--decisions --dry-run wrote");
+}
+
+#[test]
+fn merge_decisions_dry_run_is_still_accepted_and_writes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (share, db, dir) = clean_merge_fixture(tmp.path());
+    let cmd = ["merge", share.as_str(), "--db", db.as_str()];
+    assert_decisions_dry_run_writes_nothing(tmp.path(), &cmd, &dir, &["--actor", "a"]);
+}
+
+#[test]
+fn fork_promote_decisions_dry_run_is_still_accepted_and_writes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (db, dir) = clean_fork_fixture(tmp.path());
+    let cmd = ["fork", "promote", "triage", "--db", db.as_str()];
+    assert_decisions_dry_run_writes_nothing(tmp.path(), &cmd, &dir, &["--actor", "a"]);
+    let store = quipu::Store::open(&db).unwrap();
+    assert_eq!(store.fork_lookup("triage").unwrap().unwrap().status, "open");
+}
