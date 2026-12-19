@@ -378,7 +378,6 @@ shapes table contains no rules. It derives facts only after rules are loaded.
 `POST /shapes` reloads the rules without a restart. Followers skip registration.
 Library callers register the observer themselves as shown below.
 
-
 ```rust
 use quipu::reasoner::reactive::ReactiveReasoner;
 use std::sync::Arc;
