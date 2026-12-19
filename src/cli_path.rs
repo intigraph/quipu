@@ -1,9 +1,12 @@
 //! `quipu path` — golden-path analysis: cone, backtest, draft.
 //!
-//! All three are reads; `draft` prints Turtle for a human to review and load.
+//! All three are reads; `draft` prints Turtle for a human to review and load
+//! (with `--json`, the same Turtle inside a report naming what it declares).
 //! See `docs/design/golden-paths-blessing.md`.
 
-use quipu::path::{ConeOptions, ConeVerdict, DraftOptions, PathVocab, backtest, cone, draft};
+use quipu::path::{
+    ConeOptions, ConeVerdict, DraftOptions, PathVocab, backtest, cone, draft, draft_omissions,
+};
 use quipu::store::Store;
 
 fn open(db_path: &str) -> Store {
@@ -20,7 +23,7 @@ const USAGE: &str = "usage: quipu path <cone|backtest|draft> <trajectory-IRI> [o
   backtest --omit <step-IRI>...  [--json]
   draft    --name <local-name> --label <text>
            --via <predicate-IRI>...  [--omit <step-IRI> --by <decision-IRI>]...
-           [--dead-end <step-IRI>]...";
+           [--dead-end <step-IRI>]...  [--json]";
 
 /// Dispatch `quipu path <sub>`.
 pub fn cmd_path(args: &[String], db_path: &str, base_ns: &str) {
@@ -125,6 +128,16 @@ pub fn cmd_path(args: &[String], db_path: &str, base_ns: &str) {
                 vocabulary: map.clone(),
             };
             match draft(&report, &draft_opts) {
+                Ok(ttl) if json => print_json(&serde_json::json!({
+                    "trajectory": report.trajectory,
+                    "golden_path": format!("{base_ns}{}", draft_opts.name),
+                    "name": draft_opts.name,
+                    "label": draft_opts.label,
+                    "omissions": draft_omissions(&report, &draft_opts),
+                    "dead_ends": draft_opts.dead_ends,
+                    "written": false,
+                    "turtle": ttl,
+                })),
                 Ok(ttl) => print!("{ttl}"),
                 Err(e) => fail(&e),
             }

@@ -44,6 +44,7 @@ fn owner_cli_observes_enrolls_revises_and_withdraws_without_policy_sql() {
         revision: 1,
         revoked: false,
         mint_scope: None,
+        cas_scope: None,
         append_scope: None,
     };
     let file = dir.path().join("grant.json");

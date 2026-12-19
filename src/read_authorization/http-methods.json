@@ -35,6 +35,9 @@
   "/attest/receipt": [
     "post"
   ],
+  "/cas": [
+    "post"
+  ],
   "/changes": [
     "get"
   ],

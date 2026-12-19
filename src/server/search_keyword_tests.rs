@@ -536,3 +536,35 @@ async fn neighborhood_embeds_once_before_taking_the_store_lock() {
     assert!(worker.join().unwrap().try_recv().is_err());
     assert!(shared.lock().lexical_progress().unwrap().is_none());
 }
+
+#[tokio::test]
+async fn neighborhood_switch_preserves_legacy_search_bytes() {
+    async fn legacy(enabled: bool) -> axum::body::Bytes {
+        let mut store = Store::open_in_memory().unwrap();
+        store.search_config_mut().neighborhood = enabled;
+        store.initialize_lexical_index().unwrap();
+        store.backfill_lexical_batch(10).unwrap();
+        quipu::ingest_rdf(
+            &mut store,
+            br#"<urn:a> <http://www.w3.org/2000/01/rdf-schema#label> "engine" ."#.as_slice(),
+            oxrdfio::RdfFormat::Turtle,
+            None,
+            "2026-01-01T00:00:00Z",
+            None,
+            None,
+        )
+        .unwrap();
+        let shared = Arc::new(super::super::StoreHandle::writer_only(store));
+        let response = super::super::tools::search(
+            State(shared),
+            axum::Json(json!({"query":"engine","mode":"keyword"})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+    }
+    assert_eq!(legacy(false).await, legacy(true).await);
+}

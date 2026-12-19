@@ -272,12 +272,29 @@ promotion requirements still apply.
 ## `quipu import promote` — admit a staged share into ROOT
 
 ```text
-quipu import promote <share-id> [--actor <id>] [--db <path>]
+quipu import promote <share-id> [--actor <id>]
+    [--into <graph-iri> [--retire-from <graph-iri>] [--dry-run]] [--db <path>]
 ```
 
 The second, separate verb. Nothing reaches ROOT because a file arrived; it
 reaches ROOT because someone ran this. Keeping admission in its own command is
 the point rather than an inconvenience — see the [primitive](../sharing/index.md).
+
+Without `--into`, the staged share is promoted into ROOT. That is the default,
+and the move options below do not change it.
+
+| option | effect |
+|---|---|
+| `--into <graph-iri>` | promote into this named graph instead of ROOT, replacing only the staged share's subjects there; the graph's other subjects are untouched |
+| `--retire-from <graph-iri>` | with `--into`: in the same transaction, retract exactly the moved subjects' facts from this graph |
+| `--dry-run` | with `--into`: report what the move would assert, replace and retire, and write nothing — no graph is created and the review stays open |
+
+`--retire-from` and `--dry-run` each require `--into`, and `--retire-from` must
+name a different graph than `--into`; promotion refuses those combinations and
+writes nothing. A dry-run result has `outcome: "dry_run"` and `tx_id: 0`. A
+`replaced` count above zero means the move would retract target-graph facts of
+the moved subjects that the share does not carry; the result then carries a
+`warning`.
 
 ## The project graph: `quipu share --project` and `quipu load`
 
@@ -376,6 +393,13 @@ quipu merge <share-dir> --decisions <file.json> --reviewer <who> [--dry-run] [--
 
 The same split as `quipu align`: a merge that cannot auto-merge is finished by a
 person, with the evidence in front of them.
+
+`--propose` and `--slot-scoped` belong to `--emit-decisions`; `--dry-run` and
+`--reviewer` belong to `--decisions`. Given without that flag, the command exits
+`2` before opening the store and writes nothing. It never runs an ordinary
+merge in their place. `quipu fork promote` applies the same rule to
+`--propose`, `--dry-run`, `--reviewer` and `--actor`. There is no stand-alone
+preview of a plain merge; emit decisions to see what it would hold.
 
 1. **Emit.** `--emit-decisions` writes one row per conflict to a JSON file and
    changes nothing. Each row has the slot (`subject`, `predicate`,

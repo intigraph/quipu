@@ -155,6 +155,89 @@ higher revoked revision before enabling the narrow grant under its own ID.
 The selectors constrain subjects and predicates only. Use shapes for object
 constraints, comment structure and item state.
 
+## Conditional additions
+
+`POST /cas` appends facts to one existing subject and one empty child in the
+same named graph. The owner selects which predicates may be added and which
+two predicates the server manages. Use the normal grant envelope above with
+these operation fields.
+
+```json
+{
+  "operations": ["cas"],
+  "cas_scope": {
+    "subject_prefix": "urn:record:",
+    "predicates": ["urn:tag", "urn:text", "urn:parent"],
+    "revision_predicate": "urn:rev",
+    "modified_predicate": "urn:modified"
+  }
+}
+```
+
+The grant must contain only `cas`. Its normal graph pin, validity, revision
+and withdrawal rules apply. The prefix and 1 to 64 allowed predicates must
+be absolute IRIs. The two metadata IRIs must differ and neither may appear
+in the allow-list. A single scope must cover every addition.
+
+For a client that already holds a scoped `update` grant, the owner can enable
+this endpoint for that graph in the server configuration and restart the
+listener. This policy grants no credentials or graph access. It applies only
+to current `update` holders on that graph. Without it an `update` grant alone
+cannot use `/cas`. A dedicated `cas` grant needs no configuration entry.
+Remove broader access separately when migration is complete.
+
+```toml
+[quipu.server.update_cas."urn:g:a"]
+subject_prefix = "urn:record:"
+predicates = ["urn:tag", "urn:text", "urn:parent"]
+revision_predicate = "urn:rev"
+modified_predicate = "urn:modified"
+```
+
+Send a scoped bearer and `Content-Type: application/json`. The request body
+limit is 65,536 bytes. For a parent at integer revision 7, the following
+request attempts to fill child slot 1 and add a tag.
+
+```json
+{
+  "graph": "urn:g:a",
+  "subject": "urn:record:1",
+  "expected_revision": 7,
+  "absent_subject": "urn:record:1/entry/1",
+  "additions": [
+    {"subject": "urn:record:1", "predicate": "urn:tag", "value": {"string": "yes"}},
+    {"subject": "urn:record:1/entry/1", "predicate": "urn:text", "value": {"string": "hello"}},
+    {"subject": "urn:record:1/entry/1", "predicate": "urn:parent", "value": {"iri": "urn:record:1"}}
+  ]
+}
+```
+
+The parent must extend the prefix. The child must start with the parent IRI
+followed by `/` and a nonempty suffix. Only those two subjects are writable.
+Supply 1 to 256 additions, including at least one on the child. Each value
+has exactly one key, either `string`, `integer` (signed 64-bit), `iri`
+(absolute), or `date_time` (RFC 3339 string). Deletes, extra fields, caller
+metadata and `X-Quipu-Write-Id` are refused.
+
+The writer checks the exact current revision, requires no current assertions
+on the child and at most one modified value, then applies the additions,
+increments the revision once and sets a UTC `xsd:dateTime` in one transaction.
+The expected revision must be nonnegative and leave room for a signed 64-bit
+increment. Success returns HTTP 200 with the local transaction ID and new
+metadata.
+
+```json
+{"tx": 42, "revision": 8, "modified": "2026-01-01T12:00:00Z"}
+```
+
+HTTP 409 with `{"error":"conflict"}` means the precondition failed. No
+additions or metadata changes committed for that request. After a lost
+response, retrying the same committed request conflicts too. Read the parent
+and child through an authorized reader to reconcile the intended facts before
+deciding whether to issue a new request. A conflict alone cannot identify
+the winner. Treat HTTP 403 as a refusal. Never retry through a broader
+mutation route.
+
 ## Other routes and responses
 
 `/set` currently writes ROOT only and is refused for scoped credentials, even
