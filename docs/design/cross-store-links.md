@@ -138,6 +138,26 @@ across files; the composed reader compares terms.
 Nothing new is needed for correctness. What this design adds is the reporting in
 section 3 and the dangling-link diagnostic in F1.
 
+What ships today is narrower than "full SPARQL" (rechecked at `b54b2b4`; see
+[central composed reads](../book/src/reference/central-composed-reads.md)). The
+central composed reader is off by default and, when enabled:
+
+- accepts only named crew bearers and the legacy shared bearer; anonymous and
+  scoped identities are refused with 403;
+- refuses with 400 a scalar `tx`, `valid_at`, `federated`, `execution_profile`,
+  request-level `graph`/`fork`, graph-kind expansion and entailment;
+- refuses `GRAPH ?g` unless `FROM NAMED` bounds it, refuses `SERVICE` inside a
+  composed read, and bounds both the logical graph count and the attached
+  owner-file count;
+- returns `503` with `"outcome": "incomplete-read"` when a selected owner is
+  unavailable, never an empty success;
+- offers history only as an owner-qualified `tx` pin over a single owner, not
+  as a cut across several files.
+
+So the link-following join in this section works for current reads over
+explicitly named graph-set members. The `cut` vector, `complete` flag and
+vector mode described in section 3 are not built.
+
 ### Other host
 
 `SERVICE` today sends `SELECT * WHERE { inner }` to an exactly configured endpoint,
@@ -145,11 +165,17 @@ evaluates it once and joins the rows locally. It does not push outer bindings to
 the remote, so a link-following query such as
 
 ```sparql
+PREFIX ex: <https://example.org/vocab#>
 SELECT ?item ?title WHERE {
-  GRAPH <code> { ?commit <references> ?item }
-  SERVICE <https://work.example/sparql> { ?item <title> ?title }
+  GRAPH <https://example.org/graph/code> { ?commit ex:references ?item }
+  SERVICE <https://work.example/sparql> { ?item ex:title ?title }
 }
 ```
+
+Quipu's SPARQL parser resolves a relative reference such as `<code>` against a
+reserved placeholder base (`http://example.invalid/`), so it would name
+`http://example.invalid/code`, not a graph in the store. Use absolute IRIs, or
+declare `BASE` explicitly. Examples here use absolute IRIs.
 
 pulls every `title` from the remote. The smallest useful change is a **bounded
 bind join**: when the left side has produced at most `N` distinct bindings for the
@@ -299,7 +325,7 @@ links therefore need an explicit rule:
 1. **Local constraints validate locally.** Cardinality, datatype and value
    constraints on `G`'s own triples are validated in `G` as today.
 2. **A constraint that needs the neighbour declares its context.** For example,
-   "the object of `<references>` must be a `WorkItem`" depends on `H`. The shape
+   "the object of `ex:references` must be a `WorkItem`" depends on `H`. The shape
    (or the graph's validation policy) declares `H` as context. The declared set is
    bounded; an undeclared or unbounded dependency is refused at shape load, not at
    write time.
