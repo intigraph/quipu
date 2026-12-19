@@ -147,7 +147,7 @@ For production use, always validate:
 1. **Load shapes first**:
 
     ```bash
-    quipu shapes load --name infra --file infra.shapes.ttl --db knowledge.db
+    quipu shapes load infra infra.shapes.ttl --db knowledge.db
     ```
 
 2. **Dry-run validate**:

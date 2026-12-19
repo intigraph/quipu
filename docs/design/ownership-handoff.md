@@ -4,6 +4,12 @@ Status: proposed source design. The controller selected explicit retirement,
 not distributed lease failover. This document grants no implementation,
 installation, adoption, retirement or production activation authority.
 
+Current main: the model, protected journal, generation pin, enrolled startup,
+enrollment and retirement to legacy ROOT exist. Retirement that hands a store
+to another host, and destination activation, do not. The retained old-A
+counterexample still applies to unenrolled stores. See
+[delivery evidence](multi-file-delivery-evidence.md).
+
 ## Ground and scope
 
 The retained two-host native fixture at source

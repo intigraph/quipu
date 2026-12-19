@@ -196,6 +196,122 @@ fn the_sharing_reference_page_covers_every_sharing_verb() {
     );
 }
 
+/// `--help` usage lines for `verb`, under either supported command name.
+///
+/// The usage text spells commands `qp <verb>` while the pages say
+/// `quipu <verb>`; matching only one prefix makes the flag check vacuous, which
+/// is how the first version of this test passed while comparing nothing.
+fn usage_lines<'a>(help: &'a str, verb: &str) -> Vec<&'a str> {
+    help.lines()
+        .filter(|line| names_command(line, verb))
+        .collect()
+}
+
+/// Whether `text` names `verb` as a whole word after either command name:
+/// `qp merge` names `merge`, `qp merge-driver` and `qp databook import` do not
+/// name `merge` or `import`.
+fn names_command(text: &str, verb: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    ["quipu ", "qp "].iter().any(|prefix| {
+        let needle = format!("{prefix}{verb}");
+        text.match_indices(&needle).any(|(i, _)| {
+            text[..i].chars().next_back().is_none_or(|c| !word(c))
+                && text[i + needle.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| !word(c))
+        })
+    })
+}
+
+/// Every long flag token on `line`.
+fn long_flags(line: &str) -> Vec<String> {
+    line.split_whitespace()
+        .map(|token| token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-'))
+        .filter(|flag| flag.starts_with("--") && flag.len() > 2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The page text that documents `verb`: every section (with its subsections)
+/// whose heading names `quipu <verb>` or `qp <verb>`. A flag documented only
+/// under another command's heading does not document this command's flag.
+/// `None` when no heading names the verb, in which case the whole page is the
+/// documentation for it.
+fn command_sections(page: &str, verb: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut found = false;
+    let mut inside: Option<usize> = None;
+    for line in page.lines() {
+        let level = line.chars().take_while(|c| *c == '#').count();
+        if level > 0 && line[level..].starts_with(' ') {
+            if inside.is_some_and(|open| level <= open) {
+                inside = None;
+            }
+            if inside.is_none() && names_command(line, verb) {
+                inside = Some(level);
+                found = true;
+            }
+        }
+        if inside.is_some() {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    found.then_some(out)
+}
+
+/// Checks every flag advertised for each sharing verb against the page.
+/// Returns how many (verb, flag) pairs were compared and which were missing.
+fn undocumented_sharing_flags(help: &str, page: &str, verbs: &[&str]) -> (usize, Vec<String>) {
+    let mut checked = BTreeSet::new();
+    let mut missing = BTreeSet::new();
+    for verb in verbs {
+        let local = command_sections(page, verb);
+        let scope = local.as_deref().unwrap_or(page);
+        for line in usage_lines(help, verb) {
+            for flag in long_flags(line) {
+                if !scope.contains(&flag) {
+                    missing.insert(format!("{verb}: {flag}"));
+                }
+                checked.insert((verb.to_string(), flag));
+            }
+        }
+    }
+    (checked.len(), missing.into_iter().collect())
+}
+
+#[test]
+fn sharing_flag_check_reads_both_command_names_and_reports_missing_flags() {
+    let page = "## `quipu share` — produce a share\n\nUse `--output` and `--graph`.\n\n\
+                ## `quipu import` — receive\n\nUse `--actor`.\n";
+    for prefix in ["qp", "quipu"] {
+        let help = format!(
+            "    {prefix} share --output <dir> [--graph IRI] [--turtle]\n\
+             {prefix} import <dir> [--actor <id>]\n\
+             {prefix} databook import <f> [--with-shapes]\n"
+        );
+        let (checked, missing) = undocumented_sharing_flags(&help, page, &["share", "import"]);
+        assert_eq!(checked, 4, "{prefix}: every advertised flag is compared");
+        assert_eq!(
+            missing,
+            vec!["share: --turtle".to_string()],
+            "{prefix}: an advertised flag absent from the page fails"
+        );
+    }
+}
+
+#[test]
+fn sharing_flag_check_is_command_local() {
+    // `--actor` is documented, but only under `import`; `share` advertising it
+    // is still undocumented for `share`.
+    let page = "## `quipu share`\n\n`--output`\n\n## `qp import`\n\n`--actor`\n";
+    let help = "    qp share --output <d> [--actor <id>]\n    qp import <d> [--actor <id>]\n";
+    let (checked, missing) = undocumented_sharing_flags(help, page, &["share", "import"]);
+    assert_eq!(checked, 3);
+    assert_eq!(missing, vec!["share: --actor".to_string()]);
+}
+
 #[test]
 fn the_sharing_reference_page_matches_the_help_text_flags() {
     let main_rs = read("src/main.rs");
@@ -203,23 +319,16 @@ fn the_sharing_reference_page_matches_the_help_text_flags() {
     let page = read("docs/book/src/reference/cli-sharing.md");
 
     // For each sharing verb, every long flag `--help` advertises must appear on
-    // the page. The reverse is not asserted: a page may explain a flag that
-    // `--help` compresses away, and prose is allowed to be richer than usage.
-    let mut missing: Vec<String> = Vec::new();
-    for verb in SHARING_VERBS {
-        let needle = format!("quipu {verb} ");
-        for line in help.lines().filter(|l| l.contains(&needle)) {
-            for token in line.split_whitespace() {
-                let flag = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-');
-                if flag.starts_with("--") && flag.len() > 2 && !page.contains(flag) {
-                    missing.push(format!("{verb}: {flag}"));
-                }
-            }
-        }
-    }
-    missing.sort();
-    missing.dedup();
+    // the page, in that command's own section when it has one. The reverse is
+    // not asserted: a page may explain a flag that `--help` compresses away,
+    // and prose is allowed to be richer than usage.
+    let (checked, missing) = undocumented_sharing_flags(&help, &page, SHARING_VERBS);
 
+    assert!(
+        checked >= 40,
+        "only {checked} advertised sharing flags were compared — the usage \
+         extraction is broken, not the CLI"
+    );
     assert!(
         missing.is_empty(),
         "flags advertised by `--help` but absent from the sharing reference page: {missing:?}"

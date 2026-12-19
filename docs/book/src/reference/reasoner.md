@@ -195,7 +195,7 @@ quipu reason [--rules <file.ttl>] [--reactive] [--db <path>]
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--rules <file>` | `shapes/aegis-rules.ttl` | Path to Turtle file containing rules |
-| `--reactive` | off | Register a `ReactiveReasoner` observer after evaluation (requires `reactive-reasoner` feature) |
+| `--reactive` | off | Register a `ReactiveReasoner` observer after evaluation (requires the `reactive-reasoner` feature, which the default build includes) |
 | `--db <path>` | config default | Store database path |
 
 ### Output
@@ -369,12 +369,15 @@ any jurisdiction-specific example as an accepted model result.
 
 ### Reactive Evaluation
 
-Requires the `reactive-reasoner` feature. It is part of the `full` feature
-set, which is a default feature, so a default build compiles it. Compiling
-it does not run it. `quipu serve` registers a reactive reasoner on a
-writable (non-follower) server, and it derives only once rules are loaded
-in the shapes table; `POST /shapes` hot-reloads them. Library callers
-register it themselves as shown below.
+Reactive evaluation requires the `reactive-reasoner` feature. The default
+build includes it through `full`. With `--no-default-features`, enable
+`reactive-reasoner` explicitly.
+
+On a writable server, `quipu serve` registers the observer even when the
+shapes table contains no rules. It derives facts only after rules are loaded.
+`POST /shapes` reloads the rules without a restart. Followers skip registration.
+Library callers register the observer themselves as shown below.
+
 
 ```rust
 use quipu::reasoner::reactive::ReactiveReasoner;

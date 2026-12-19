@@ -372,6 +372,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("substring_fts_config", Disposition::Excluded),
     // Webhook URLs. Restoring them aims a new store at another store's endpoints.
     ("subscriptions", Disposition::Excluded),
+    // Delivery outbox for those subscriptions; local to this store's cursors.
+    ("push_deliveries", Disposition::Excluded),
     // `path` is a producer-local filesystem path; restored verbatim it points at
     // files that do not exist on the consumer.
     ("frozen_packs", Disposition::Excluded),

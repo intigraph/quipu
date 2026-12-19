@@ -451,12 +451,23 @@ pub struct EventsConfig {
     /// keeps every event forever. Measured cost of forever at 10k episodes:
     /// the log is 30% of the database (`docs/design/wasm-support.md` §5.1).
     pub retention_days: u32,
+    /// File holding the HMAC-SHA256 key that signs outbound push deliveries
+    /// (`quipu::push_signing`). Unset sends unsigned requests. Set but
+    /// unreadable or shorter than 32 bytes: the push worker does not start.
+    pub push_signing_key_file: Option<std::path::PathBuf>,
+    /// Attempts per push batch before it is recorded `undelivered` (default 8).
+    pub push_max_attempts: u32,
+    /// Per-attempt timeout for a push POST, in seconds (default 10).
+    pub push_timeout_s: u64,
 }
 
 impl Default for EventsConfig {
     fn default() -> Self {
         Self {
             retention_days: DEFAULT_EVENTS_RETENTION_DAYS,
+            push_signing_key_file: None,
+            push_max_attempts: 8,
+            push_timeout_s: 10,
         }
     }
 }

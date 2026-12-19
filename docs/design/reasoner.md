@@ -16,6 +16,10 @@
 > mutually supporting rules (`World::load` reads base facts, not the evaluated
 > rules' own prior derivations) — see
 > [reasoning-engine-fixes.md](./reasoning-engine-fixes.md).
+> CORRECTION: "non-default" above is outdated. `reactive-reasoner` is in the
+> `full` feature set, which `default` includes, so a default build compiles it
+> in. `quipu reason --reactive` stays an explicit runtime opt-in, and only a
+> build without the feature (for example `--no-default-features`) refuses it.
 >
 > RECHECKED on current main. These corrections supersede parts of the two
 > notes above:
