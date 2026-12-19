@@ -751,7 +751,9 @@ quipu audit tree trace.jsonl --json
 ```
 
 Needs no store — the tree is a property of the trace alone — and exits `0`
-always. A shape is not a verdict; the findings that *are* verdicts (a laundered
+always once the trace is read. It never opens `--db` and does not require a
+base namespace, so an absent or unopenable store does not affect it. A missing
+argument or an unreadable trace file exits `1`; Git flags exit `2`. A shape is not a verdict; the findings that *are* verdicts (a laundered
 chain, a partial attribution tuple) belong to `quipu audit <trace>`.
 
 SARC §9.5's **attribution dilution** is what this addresses: an orchestrator

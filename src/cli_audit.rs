@@ -25,11 +25,18 @@ mod git;
 /// transaction, `audit quarantine` for the refused-attempt evidence behind it,
 /// `audit namespace` for base-namespace drift.
 pub fn cmd_audit(args: &[String], db_path: &str, base_ns: &str) {
-    if let Err(e) = quipu::namespace::require_base_ns(base_ns) {
-        eprintln!("error: {e}");
-        std::process::exit(2);
+    let subject = args.get(2).filter(|a| !a.starts_with("--"));
+    // `tree` reads the trace file and nothing else, so neither the namespace
+    // nor the store may stand between it and its input: an absent or
+    // unopenable `--db` must not fail a command that never reads it.
+    let is_tree = subject.is_some_and(|s| s == "tree");
+    if !is_tree {
+        if let Err(e) = quipu::namespace::require_base_ns(base_ns) {
+            eprintln!("error: {e}");
+            std::process::exit(2);
+        }
     }
-    let Some(subject) = args.get(2).filter(|a| !a.starts_with("--")) else {
+    let Some(subject) = subject else {
         eprintln!(
             "usage: quipu audit <trace.jsonl>|inventory|namespace|replay <trace.jsonl>|\
              replay <verdict> [--delta <file>]|quarantine [list|purge]|\
@@ -41,6 +48,10 @@ pub fn cmd_audit(args: &[String], db_path: &str, base_ns: &str) {
         eprintln!("cannot verify Git coverage: {e}");
         std::process::exit(2);
     });
+    if is_tree {
+        cmd_tree(args);
+        return;
+    }
     let mut store = crate::cli_open::open_store(db_path);
 
     if subject == "replay" {
@@ -56,10 +67,6 @@ pub fn cmd_audit(args: &[String], db_path: &str, base_ns: &str) {
     }
     if subject == "quarantine" {
         crate::cli_quarantine::cmd_quarantine(args, &store);
-        return;
-    }
-    if subject == "tree" {
-        cmd_tree(args);
         return;
     }
     if subject == "namespace" {
