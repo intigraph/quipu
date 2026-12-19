@@ -413,6 +413,7 @@ fn health_status_carries_the_declared_label() {
 
 /// A listener that is never served: after the query, `accept` tells whether
 /// anything connected at all.
+#[cfg(feature = "remote")]
 fn unserved_listener() -> (std::net::TcpListener, String) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -420,6 +421,7 @@ fn unserved_listener() -> (std::net::TcpListener, String) {
     (listener, url)
 }
 
+#[cfg(feature = "remote")]
 fn service_query(store: &Store, remote: RemoteEndpoint, silent: bool) -> Result<QueryResult> {
     let url = remote.url.clone();
     let fed = FederationConfig {
@@ -438,6 +440,7 @@ fn service_query(store: &Store, remote: RemoteEndpoint, silent: bool) -> Result<
     .map(|(result, _)| result)
 }
 
+#[cfg(feature = "remote")]
 #[test]
 fn service_to_an_under_trust_remote_refuses_before_any_request() {
     for silent in [false, true] {
@@ -462,6 +465,7 @@ fn service_to_an_under_trust_remote_refuses_before_any_request() {
     }
 }
 
+#[cfg(feature = "remote")]
 #[test]
 fn service_to_an_undeclared_remote_fails_a_configured_floor() {
     let (listener, url) = unserved_listener();
@@ -473,6 +477,7 @@ fn service_to_an_undeclared_remote_fails_a_configured_floor() {
     assert!(listener.accept().is_err(), "no request reaches the remote");
 }
 
+#[cfg(feature = "remote")]
 #[test]
 fn service_to_a_remote_at_the_floor_is_read() {
     use std::io::{Read, Write};
