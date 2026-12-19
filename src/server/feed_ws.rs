@@ -22,6 +22,10 @@
 //! cursor. The server keeps no session state. A refused subscribe or an
 //! unknown `op` answers that message with `quipu.error`; the connection stays.
 //! The heartbeat proves the connection only, never freshness.
+//!
+//! A graph-scoped caller's subscription is authorized per graph before its
+//! first frame and rechecked before each one (`feed_gate`); a denial is that
+//! subscription's `quipu.error`, and the connection stays.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -40,6 +44,7 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
 use super::{Cursor, FeedFrame, Params, member_lease, scope_ok, stream_slot};
 use crate::SharedStore;
+use crate::auth::replication_access::Scope;
 use crate::event_cursor::resume_offset;
 
 /// Subscriptions one connection may hold at once.
@@ -81,7 +86,7 @@ impl Drop for Held {
     }
 }
 
-struct Subscription {
+pub(super) struct Subscription {
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -96,10 +101,17 @@ pub(crate) async fn feed_ws(
         )
             .into_response();
     };
-    upgrade.on_upgrade(move |socket| serve(store, socket, slot))
+    // The upgraded socket outlives the request scope: keep its caller.
+    let scope = Scope::current();
+    upgrade.on_upgrade(move |socket| serve(store, scope, socket, slot))
 }
 
-async fn serve(store: SharedStore, mut socket: WebSocket, _slot: OwnedSemaphorePermit) {
+async fn serve(
+    store: SharedStore,
+    scope: Scope,
+    mut socket: WebSocket,
+    _slot: OwnedSemaphorePermit,
+) {
     let (outbox, mut frames) = mpsc::channel::<String>(OUTBOX);
     let mut subs: HashMap<String, Subscription> = HashMap::new();
     let mut heartbeat = tokio::time::interval(HEARTBEAT);
@@ -109,7 +121,7 @@ async fn serve(store: SharedStore, mut socket: WebSocket, _slot: OwnedSemaphoreP
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => {
                     if let Some(reply) =
-                        handle(&store, text.as_str(), &mut subs, &outbox, &SUBSCRIPTIONS)
+                        handle(&store, &scope, text.as_str(), &mut subs, &outbox, &SUBSCRIPTIONS)
                         && socket.send(Message::Text(reply.into())).await.is_err()
                     {
                         break;
@@ -147,8 +159,9 @@ fn refusal(sub: Option<&str>, reason: &str) -> String {
 }
 
 /// Apply one client message; the reply to send for it, if any.
-fn handle(
+pub(super) fn handle(
     store: &SharedStore,
+    scope: &Scope,
     text: &str,
     subs: &mut HashMap<String, Subscription>,
     outbox: &mpsc::Sender<String>,
@@ -159,7 +172,7 @@ fn handle(
     };
     let sub = message["sub"].as_str().map(str::to_string);
     match message["op"].as_str() {
-        Some("subscribe") => subscribe(store, &message, subs, outbox, quota).err(),
+        Some("subscribe") => subscribe(store, scope, &message, subs, outbox, quota).err(),
         Some("unsubscribe") => {
             let Some(sub) = sub else {
                 return Some(refusal(None, "unsubscribe names no sub"));
@@ -178,6 +191,7 @@ fn handle(
 
 fn subscribe(
     store: &SharedStore,
+    scope: &Scope,
     message: &Value,
     subs: &mut HashMap<String, Subscription>,
     outbox: &mpsc::Sender<String>,
@@ -273,8 +287,15 @@ fn subscribe(
     cursor.member = member;
     let name = sub.to_string();
     let outbox = outbox.clone();
+    let scope = scope.clone();
     let task = tokio::spawn(async move {
         let _held = held;
+        // Per-graph admission precedes the first frame (feed_gate).
+        if let Err(reason) = cursor.authorize(&scope).await {
+            let refused = encode(&name, &FeedFrame::error(reason), cursor.offset());
+            let _ = outbox.send(refused).await;
+            return;
+        }
         while let Some(frame) = cursor.next_frame().await {
             let message = encode(&name, &frame, cursor.offset());
             if outbox.send(message).await.is_err() {

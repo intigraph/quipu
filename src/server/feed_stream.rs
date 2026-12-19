@@ -29,6 +29,8 @@ use super::{
 
 #[path = "feed_frame.rs"]
 mod feed_frame;
+#[path = "feed_gate.rs"]
+mod feed_gate;
 #[path = "feed_hub.rs"]
 pub(crate) mod feed_hub;
 #[path = "feed_progress.rs"]
@@ -117,6 +119,10 @@ pub(crate) struct Cursor {
     progress_lease: Option<feed_hub::ProgressLease>,
     progress_source: Option<Value>,
     progress_observed: f64,
+    /// A graph-scoped caller's grant, rechecked before every frame.
+    gate: Option<crate::auth::replication_access::Access>,
+    /// The last id delivered, where a revoked subscription leaves its cursor.
+    delivered: i64,
     _slot: Option<OwnedSemaphorePermit>,
 }
 
@@ -125,7 +131,7 @@ pub(crate) async fn events_stream(
     headers: HeaderMap,
     params: Query<Params>,
 ) -> Response {
-    stream(state.0, &headers, params.0, false)
+    stream(state.0, &headers, params.0, false).await
 }
 
 pub(crate) async fn changes_stream(
@@ -133,10 +139,26 @@ pub(crate) async fn changes_stream(
     headers: HeaderMap,
     params: Query<Params>,
 ) -> Response {
-    stream(state.0, &headers, params.0, true)
+    stream(state.0, &headers, params.0, true).await
 }
 
-fn stream(store: SharedStore, headers: &HeaderMap, params: Params, changes: bool) -> Response {
+async fn stream(
+    store: SharedStore,
+    headers: &HeaderMap,
+    params: Params,
+    changes: bool,
+) -> Response {
+    let scope = crate::auth::replication_access::Scope::current();
+    scoped_stream(store, headers, params, changes, &scope).await
+}
+
+async fn scoped_stream(
+    store: SharedStore,
+    headers: &HeaderMap,
+    params: Params,
+    changes: bool,
+    scope: &crate::auth::replication_access::Scope,
+) -> Response {
     let Ok(last) = headers.get("last-event-id").map(|v| v.to_str()).transpose() else {
         return (StatusCode::BAD_REQUEST, "invalid Last-Event-ID").into_response();
     };
@@ -164,6 +186,9 @@ fn stream(store: SharedStore, headers: &HeaderMap, params: Params, changes: bool
     };
     let mut cursor = Cursor::open(store, offset, params, changes, Some(slot));
     cursor.member = member;
+    if let Err(message) = cursor.authorize(scope).await {
+        return (StatusCode::FORBIDDEN, message).into_response();
+    }
     let output = unfold(cursor, |mut cursor| async move {
         let frame = cursor.next_frame().await?;
         Some((Ok::<_, Infallible>(frame.into_sse()), cursor))
@@ -203,6 +228,8 @@ impl Cursor {
             progress_lease: None,
             progress_source: None,
             progress_observed: 0.0,
+            gate: None,
+            delivered: offset,
             _slot: slot,
         }
     }
@@ -212,9 +239,8 @@ impl Cursor {
         self.offset
     }
 
-    /// The next frame for this subscription, transport-independent; `None`
-    /// once it has ended (after its last error frame).
-    pub(crate) async fn next_frame(&mut self) -> Option<FeedFrame> {
+    /// [`Cursor::next_frame`] before the subscription's grant recheck.
+    async fn next_ungated(&mut self) -> Option<FeedFrame> {
         if let Some(frame) = self.pending.pop_front() {
             return Some(frame);
         }

@@ -537,10 +537,30 @@ async fn a_finished_subscription_frees_its_place_without_another_message() {
     let mut subs = std::collections::HashMap::new();
     let live =
         json!({"op": "subscribe", "sub": "live", "feed": "changes", "since": 0, "graph": BOARD});
-    assert!(super::handle(&store, &live.to_string(), &mut subs, &outbox, &QUOTA).is_none());
+    assert!(
+        super::handle(
+            &store,
+            &super::Scope::current(),
+            &live.to_string(),
+            &mut subs,
+            &outbox,
+            &QUOTA
+        )
+        .is_none()
+    );
     let gone = json!({"op": "subscribe", "sub": "gone", "feed": "changes", "since": 0,
                       "graph": "urn:not-registered"});
-    assert!(super::handle(&store, &gone.to_string(), &mut subs, &outbox, &QUOTA).is_none());
+    assert!(
+        super::handle(
+            &store,
+            &super::Scope::current(),
+            &gone.to_string(),
+            &mut subs,
+            &outbox,
+            &QUOTA
+        )
+        .is_none()
+    );
     assert_eq!(count(), 2);
     let error = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
