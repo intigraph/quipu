@@ -38,6 +38,13 @@ fn duration(value: &str) -> Result<Duration, &'static str> {
     unreachable!()
 }
 
+pub(crate) fn parse_or_exit(args: &[String], relay: bool) -> Option<Limits> {
+    parse(args, relay).unwrap_or_else(|reason| {
+        eprintln!("error: {reason}");
+        std::process::exit(2)
+    })
+}
+
 pub(crate) fn parse(args: &[String], relay: bool) -> Result<Option<Limits>, &'static str> {
     let mut limits = Limits::default();
     let mut args = args.iter().map(String::as_str);

@@ -162,14 +162,10 @@ async fn main() {
     }
 
     let config = base::load_config(&args);
-    let limits = relay::finite::parse(
+    let limits = relay::finite::parse_or_exit(
         &args,
         config.server.relay.is_some() && config.server.replica.is_none(),
-    )
-    .unwrap_or_else(|reason| {
-        eprintln!("error: {reason}");
-        std::process::exit(2)
-    });
+    );
     scoped_reads::validate(&config, &args);
     let memory_allocation = process_pool::startup_allocation(&config, &args);
 
