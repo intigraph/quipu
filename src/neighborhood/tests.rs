@@ -180,11 +180,9 @@ fn snapshot_and_no_activation() {
     })
     .unwrap();
     assert!(store.conn.is_autocommit());
-    assert!(
-        plan.execute(&store)
-            .unwrap_err()
-            .to_string()
-            .contains("scoped ranking unavailable")
+    assert_eq!(
+        plan.execute(&store).unwrap()["neighborhood"]["status"],
+        "no_seeds"
     );
     assert!(store.conn.is_autocommit());
 }
@@ -261,7 +259,9 @@ fn concurrent_commit_cannot_shift_the_read_snapshot() {
         assert_eq!(plan.request.versions(store)?[0].source().version, at);
         crate::ingest_rdf(
             &mut writer,
-            b"<urn:x> <urn:p> <urn:y> .".as_slice(),
+            br#"<urn:x> <urn:new> <urn:y> ;
+                <http://www.w3.org/2000/01/rdf-schema#label> "engine" ."#
+                .as_slice(),
             oxrdfio::RdfFormat::Turtle,
             None,
             at,
@@ -272,11 +272,19 @@ fn concurrent_commit_cannot_shift_the_read_snapshot() {
         assert_eq!(snapshot.snapshot_tx, before);
         assert_eq!(store.latest_tx_id()?, before);
         assert!(store.lookup("urn:x")?.is_none());
+        assert_eq!(
+            walk::diagnostics(store, snapshot)?["neighborhood"]["status"],
+            "no_seeds"
+        );
         Ok(())
     })
     .unwrap();
     assert!(reader.latest_tx_id().unwrap() > before);
-    plan.with_snapshot(&reader, |_, snapshot| {
+    plan.with_snapshot(&reader, |store, snapshot| {
+        assert_eq!(
+            walk::diagnostics(store, snapshot)?["neighborhood"]["eligible"],
+            1
+        );
         use crate::owl::schema_closure::{Direction::Out, State::Predicate};
         let (_, proof) = snapshot.closure.proof(Predicate("urn:new", Out)).unwrap();
         assert_eq!(proof[0].source.version, "2026-01-02T00:00:00Z");
@@ -299,6 +307,8 @@ mod registry {
         <urn:part> r:subPropertyOf <urn:affects> .
         <urn:affects> r:subPropertyOf <urn:part> ."#;
     const OTHER: &str = "<urn:part> <http://www.w3.org/2002/07/owl#inverseOf> <urn:reverse> .";
+
+    mod walk_tests;
 
     fn ready() -> Store {
         let mut store = Store::open_in_memory().unwrap();
@@ -414,16 +424,18 @@ mod registry {
             )
             .unwrap();
         let mut i = input();
-        for (types, reason) in [
-            (json!([]), "scoped ranking unavailable"),
-            (json!(["urn:type"]), "schema state limit"),
-        ] {
-            i["ontology"]["types"] = types;
-            let err = prepare(store.search_config(), &i, None)
+        assert_eq!(
+            prepare(store.search_config(), &i, None)
                 .unwrap()
                 .execute(&store)
-                .unwrap_err();
-            assert!(err.to_string().contains(reason), "{err}");
-        }
+                .unwrap()["neighborhood"]["status"],
+            "no_seeds"
+        );
+        i["ontology"]["types"] = json!(["urn:type"]);
+        let err = prepare(store.search_config(), &i, None)
+            .unwrap()
+            .execute(&store)
+            .unwrap_err();
+        assert!(err.to_string().contains("schema state limit"), "{err}");
     }
 }
