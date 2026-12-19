@@ -3197,6 +3197,19 @@ are not separated. Signed reads commit the nonce before dispatch and return
 without reacquiring the writer. Their three post-handler entries are `null`.
 Signed writes retain post-handler settlement to cover rollback.
 
+A file-backed server with a read pool keeps signed-read nonces in their own
+SQLite file, `<database>.read-nonces`, beside the database. The binding is
+re-read on a dedicated read connection. A signed read therefore never waits for
+the graph writer or an open write transaction such as an episode commit. For
+these reads the pre-handler "writer-lock" entries time the verification
+connection instead. The signature binds the method and path, so a read can
+never be replayed as a write or a write as a read; each class keeps its own
+nonce uniqueness. The file is pruned with the database's nonces. Without a read
+pool, or when the file cannot be opened (logged at startup), signed reads settle
+under the writer as before. A file backup that omits this file can re-admit a
+signed read only while that read is still within the signature's freshness
+window.
+
 `auth_phase_started` and `auth_phase_complete` are bit masks with bit zero naming
 the first array entry. An unstarted phase is `null`. An unfinished phase reports
 elapsed time at the snapshot with its completion bit unset; a completed zero is
