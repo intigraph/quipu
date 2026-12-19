@@ -52,14 +52,33 @@ bash docs/probes/ontology-write-latency/run-probe.sh
 Inline holds every write for nearly the whole derivation. Off-lock modes keep
 writes flowing, but derivation is about eight times slower on this workload.
 
-Off-lock is not stall-free. The `materialize` response reported
-`max_writer_batch_micros` of 3,728,391: one 64-assertion publication batch held
-the writer for 3.7 s. That batch accounts for most of the 7.67 s maximum. Which
-batch it was, and why it was slow, is not established here.
-That matches the earlier measurement on a production copy: 5.23 s blocked
-inline against a 1.03 s maximum deferred, with the load taking 44 s instead of 5 s.
+Off-lock `materialize` keeps the maximum write latency under one second on a
+quiet host. The 7.67 s maximum in the table above comes from a host under heavy
+load (load average 36 to 46): that response reported `max_writer_batch_micros`
+of 3,728,391, so one 64-assertion publication batch held the writer for 3.7 s.
+Two reruns of the same `materialize` probe on a quiet host, using a release
+build, give:
 
-The single-run numbers are from one host. They show the shape of the trade-off;
+| Run | Call duration | Max write latency | Longest writer batch |
+|---|---|---|---|
+| 1 | 263 s | 0.719 s | 0.487 s |
+| 2 | 211 s | 0.586 s | 0.350 s |
+
+The batch tail is the SQLite `COMMIT`. Across three logged runs (11,250
+batches), of the 32 batches that held the writer
+for more than 200 ms, 29 spent most of that time committing; per-batch guard,
+remap and validation work is about 9 ms at the median. Disabling
+`wal_autocheckpoint` leaves the spikes in place, so they come from fsync and
+I/O latency, not checkpoints. A time bound on a batch cannot shorten one slow
+commit, and smaller batches double the number of commits, so the 64-assertion
+paging stays. If production `materialize` stalls recur, measure commit fsync
+latency and the `synchronous` mode on the serving host first.
+
+The inline and deferred results match the earlier measurement on a production
+copy: 5.23 s blocked inline against a 1.03 s maximum deferred, with the load
+taking 44 s instead of 5 s.
+
+These numbers come from single hosts. They show the shape of the trade-off;
 they are not a production latency bound.
 
 ## Recommendation
