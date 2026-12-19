@@ -17,7 +17,7 @@ pub(crate) struct SetExpectation {
     pub entity: i64,
     pub attribute: i64,
     pub values: Vec<Vec<u8>>,
-    pub cas: Option<super::predicate_cas::Guard>,
+    pub(super) cas: Option<super::predicate_cas::Guard>,
 }
 
 impl Store {

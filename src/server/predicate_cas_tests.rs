@@ -198,6 +198,9 @@ async fn credential_is_exclusive_and_bound_to_class_predicate_and_datatype() {
 
 #[test]
 fn grants_are_scoped_and_fail_closed() {
+    let mut null = registry();
+    null["credentials"][0]["grant"] = Value::Null;
+    assert!(CredentialRegistry::parse_scoped(null.to_string().as_bytes(), "quipu").is_err());
     assert!(CredentialRegistry::parse(registry().to_string().as_bytes(), "quipu").is_err());
     for (field, value) in [
         ("kind", json!("other")),
@@ -209,4 +212,57 @@ fn grants_are_scoped_and_fail_closed() {
         input["credentials"][0]["grant"][field] = value;
         assert!(CredentialRegistry::parse_scoped(input.to_string().as_bytes(), "quipu").is_err());
     }
+}
+
+#[tokio::test]
+async fn ambiguous_slot_refuses_read_replace_and_clear() {
+    let (app, shared) = app();
+    let tx = {
+        let mut store = shared.lock();
+        let entity = store.lookup("urn:a").unwrap().unwrap();
+        let attribute = store.intern(EXPIRES_AT).unwrap();
+        let facts = [FIRST, NEXT].map(|s| Datum {
+            entity,
+            attribute,
+            op: Op::Assert,
+            valid_from: FIRST.into(),
+            valid_to: None,
+            value: quipu::Value::Typed {
+                lexical: s.into(),
+                datatype: "http://www.w3.org/2001/XMLSchema#dateTime".into(),
+            },
+        });
+        store.transact(&facts, FIRST, None, None).unwrap()
+    };
+    assert_eq!(call(&app, "/current", slot(), "fixture").await.0, 409);
+    for value in [json!(FIRST), Value::Null] {
+        assert_eq!(
+            call(&app, "/cas", change(json!(tx), value), "fixture")
+                .await
+                .0,
+            409
+        );
+    }
+}
+
+#[tokio::test]
+async fn returning_to_the_same_literal_does_not_revive_a_stale_tx() {
+    let (app, _) = app();
+    let mut expected = json!("absent");
+    let mut stale = Value::Null;
+    for value in [FIRST, NEXT, FIRST] {
+        let (status, body) = call(&app, "/cas", change(expected, json!(value)), "fixture").await;
+        assert_eq!(status, 200);
+        expected = body["fact_tx"].clone();
+        if stale.is_null() {
+            stale = expected.clone();
+        }
+    }
+    assert_ne!(stale, expected);
+    assert_eq!(
+        call(&app, "/cas", change(stale, Value::Null), "fixture")
+            .await
+            .0,
+        409
+    );
 }

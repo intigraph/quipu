@@ -85,6 +85,7 @@ impl PredicateGrant {
         Ok((entity, self.head(store, entity, store.lookup(predicate)?)?))
     }
 
+    /// Read the singleton literal and its assertion transaction in ROOT.
     pub fn current(
         &self,
         store: &Store,
@@ -100,6 +101,7 @@ impl PredicateGrant {
         }))
     }
 
+    /// Match an assertion transaction (or absence) and return the resulting head.
     pub fn compare_and_set(
         &self,
         store: &mut Store,

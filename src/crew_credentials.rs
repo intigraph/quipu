@@ -28,7 +28,7 @@ struct Credential {
     principal: String,
     audience: String,
     token_sha256: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_grant")]
     grant: Option<PredicateGrant>,
 }
 
@@ -48,6 +48,7 @@ impl CredentialRegistry {
         Self::parse_registry(bytes, audience, false)
     }
 
+    /// Parse the dedicated writer registry, allowing predicate-bound credentials.
     pub fn parse_scoped(bytes: &[u8], audience: &str) -> Result<Self, &'static str> {
         Self::parse_registry(bytes, audience, true)
     }
@@ -141,10 +142,12 @@ impl CredentialRegistry {
             .as_ref()
     }
 
-    /// Whether any entry names exactly this principal IRI.
+    /// Whether an ordinary credential names this principal for graph enrollment.
     #[must_use]
     pub fn lists_principal(&self, principal: &str) -> bool {
-        self.credentials.iter().any(|c| c.principal == principal)
+        self.credentials
+            .iter()
+            .any(|c| c.grant.is_none() && c.principal == principal)
     }
 
     #[must_use]
@@ -169,8 +172,12 @@ impl CredentialRegistry {
     }
 }
 
-#[cfg(test)]
-mod tests;
+// An explicitly null grant must never turn into an ordinary scoped credential.
+fn present_grant<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<PredicateGrant>, D::Error> {
+    PredicateGrant::deserialize(d).map(Some)
+}
 
 /// A credential-local grant, accepted only in the scoped writer registry.
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -205,3 +212,6 @@ impl PredicateGrant {
             && self.subject_classes.iter().all(iri)
     }
 }
+
+#[cfg(test)]
+mod tests;

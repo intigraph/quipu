@@ -502,6 +502,8 @@ impl BearerPolicy {
         Ok(self)
     }
 
+    /// Return the authenticated principal and its exclusive predicate grant.
+    #[must_use]
     pub fn predicate_cas(
         &self,
         header: Option<&str>,

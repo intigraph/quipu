@@ -6,6 +6,33 @@ only one graph needs the separate `scoped_writer_credentials_file` profile and
 an owner-enrolled write grant. Declared actors and provenance headers cannot
 grant authority. Read grants and human WebAuthn enrollment are separate.
 
+## Conditional writes to one ROOT predicate
+
+To let a machine maintain a single literal, add a dedicated credential to
+the version-1 `scoped_writer_credentials_file` described below. Include this
+`grant` object alongside its verifier and identity fields.
+
+```json
+{
+  "kind": "predicate-cas",
+  "predicate": "https://quipu.dev/ontology/expiresAt",
+  "subject_classes": ["https://example.org/Lease"],
+  "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
+}
+```
+
+Only this credential can use its grant. It can call
+[POST /current and POST /cas](rest-api.md#post-current-and-post-cas) and
+nothing else, including when general reads are open. No graph enrollment
+is needed. Remove the credential and reload the server to revoke access.
+Omitting the grant selects the ordinary scoped writer profile below.
+
+Use one absolute predicate IRI other than `rdf:type`, 1 to 64 absolute
+class IRIs, and the full datatype IRI for `xsd:dateTime` or `xsd:string`.
+The subject needs at least one current explicit ROOT type in that list.
+A named graph type cannot qualify it. For expiry, supply an RFC 3339 instant
+with an offset so the ROOT lapse sweep can process it.
+
 ## Enrollment
 
 The serving owner can read an existing committed local graph's enrollment pin
