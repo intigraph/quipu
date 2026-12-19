@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use crate::about::about;
-use crate::catalogue::{SPECS, is_group, option_help};
+use crate::catalogue::{SPECS, feature_gate, is_group, option_help};
 
 pub const CLI_PAGE: &str = "docs/book/src/reference/cli-commands.md";
 pub const MCP_PAGE: &str = "docs/book/src/reference/mcp-tool-index.md";
@@ -23,7 +23,9 @@ pub fn cli_page() -> String {
          one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` \
          (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` \
          and refuse `--db`. For explanations and examples see \
-         [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax.\n",
+         [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax. A path \
+         marked **Feature-gated** is compiled only with the named cargo feature; a \
+         build without it lists the path in help and refuses to run it.\n",
     );
     for spec in SPECS {
         let depth = spec.path.split_whitespace().count();
@@ -31,6 +33,9 @@ pub fn cli_page() -> String {
         out.push_str(&format!("\n{hashes} `qp {}`\n\n", spec.path));
         if let Some(text) = about(spec.path) {
             out.push_str(&format!("{text}.\n\n"));
+        }
+        if let Some(feature) = feature_gate(spec.path) {
+            out.push_str(&format!("{}\n\n", gate_note(feature)));
         }
         if is_group(spec) {
             let children: Vec<String> = SPECS
@@ -62,6 +67,11 @@ pub fn cli_page() -> String {
         }
     }
     out
+}
+
+/// The marker every gated path carries in the index and its man page.
+pub fn gate_note(feature: &str) -> String {
+    format!("**Feature-gated:** requires a Unix build with the `{feature}` cargo feature.")
 }
 
 /// The MCP tool index: every served tool, alphabetical, with its parameters.
@@ -183,6 +193,72 @@ mod tests {
         }
         assert!(page.contains("| `query` | string | yes |"));
         assert!(page.ends_with('\n') && !page.ends_with("\n\n"));
+    }
+
+    /// Quoted verbs in the arms of the `match` that opens with `start` and
+    /// ends at its wildcard arm, read from the dispatcher's own source.
+    fn dispatched(source: &str, start: &str, stop: &str) -> Vec<String> {
+        let body = source.split(start).nth(1).expect("dispatch match");
+        let body = body.split(stop).next().expect("wildcard arm");
+        body.lines()
+            .filter_map(|line| line.trim().split_once("=>").map(|(arms, _)| arms))
+            .flat_map(|arms| arms.split('|'))
+            .filter_map(|arm| arm.trim().strip_prefix('"')?.strip_suffix('"'))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Every verb the pilot and mini dispatchers accept is a catalogue path,
+    /// so help and this index cover it; a gated one carries its feature.
+    #[test]
+    fn every_mini_and_gated_pilot_verb_is_indexed() {
+        let page = cli_page();
+        let pilot = dispatched(
+            include_str!("../../cli_pilot.rs"),
+            "let result = match verb {",
+            "_ => {",
+        );
+        let mini = dispatched(
+            include_str!("../../cli_mini_args.rs"),
+            "let extra: &[&str] = match verb.as_str() {",
+            "_ => return",
+        );
+        assert!(pilot.len() >= 16 && mini.len() >= 14, "{pilot:?} {mini:?}");
+        let verbs = pilot
+            .iter()
+            .map(|v| ("pilot", v))
+            .chain(mini.iter().map(|v| ("mini", v)));
+        for (group, verb) in verbs {
+            let path = format!("{group} {verb}");
+            assert!(
+                SPECS.iter().any(|s| s.path == path),
+                "catalogue lacks {path}"
+            );
+            let section = page
+                .split(&format!("`qp {path}`\n"))
+                .nth(1)
+                .unwrap_or_else(|| panic!("index lacks {path}"));
+            let section = section.split("\n#").next().unwrap();
+            let gate = feature_gate(&path).map(gate_note);
+            assert_eq!(gate.is_some(), group == "pilot", "{path}");
+            if let Some(note) = gate {
+                assert!(section.contains(&note), "{path} is not marked gated");
+                assert!(note.contains("`ownership-witness-s3`"), "{note}");
+            }
+        }
+        for spec in SPECS
+            .iter()
+            .filter(|s| feature_gate(s.path).is_some() && !is_group(s))
+        {
+            let verb = spec
+                .path
+                .strip_prefix("pilot ")
+                .expect("only pilot is gated");
+            assert!(
+                pilot.iter().any(|v| v == verb),
+                "pilot does not dispatch {verb}"
+            );
+        }
     }
 
     #[test]

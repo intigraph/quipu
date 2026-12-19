@@ -6,8 +6,9 @@ Status: native implementation, disabled by default.
   behind `[quipu.server] deck_http`.
 - The operator CLI `quipu deck` configures, enrolls, enables, revokes and
   reports over the store file (see "Operator CLI" below).
-- There is no MCP enrollment, no browser enrollment ceremony and no
-  production caller.
+- There is no MCP deck tool (the transport functions under
+  `src/mcp/tools/deck.rs` back the HTTP routes only), no browser enrollment
+  ceremony and no production caller.
 - Temporary-store tests use software authenticators and establish no human
   identity.
 
@@ -92,6 +93,37 @@ install it with `Store::query_load`. It lists admitted receipt projections;
 query text and a returned row alone are not signature verification. Re-verify
 the protected receipt before trusting a result. Receipt lookup works while the
 application is disabled or the credential has been revoked.
+
+## Transport request and response shapes
+
+The three HTTP routes are thin wrappers over the transport functions in
+`src/mcp/tools/deck.rs` (`tool_deck_present`, `tool_deck_attest`,
+`tool_deck_receipt`). Despite the module path, these functions are not
+registered in the MCP tool catalogue: no MCP tool presents, attests or reads
+a deck receipt. They are reachable only through `/deck/*` behind
+`deck_http`, or by in-process library callers. None of them configures,
+enrolls, enables or revokes anything.
+
+Each request body is strict JSON: an unknown field is refused, and every
+byte field is unpadded base64url.
+
+| Route | Request | Response |
+|---|---|---|
+| `POST /deck/present` | `{request, revision, credential, choice}` | `{challenge, webauthn_challenge}` |
+| `POST /deck/attest` | `{nonce, client_data_json, authenticator_data, signature}` | `{decision, nonce, recorded_at}` |
+| `POST /deck/receipt` | `{nonce}` | `{found, verified, receipt, tx}` |
+
+- `present` takes one v1 `choice` from the request's `approve` / `reject` /
+  `changes` subset. It has no `action`, `comment` or label fields; those
+  belong to the unimplemented v2 design in
+  [decision-deck-seed-decisions.md](./decision-deck-seed-decisions.md).
+- `attest` is never retried by the server. After an indeterminate response,
+  the caller looks the receipt up by nonce rather than resubmitting.
+- `receipt` is a read. An absent nonce returns
+  `{"found": false, "verified": false, "receipt": null, "tx": null}`.
+  `verified` re-checks the stored receipt's historical signature with the
+  native verifier. It grants no execution authority and says nothing about
+  current enrollment.
 
 ## Operator CLI
 

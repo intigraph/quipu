@@ -267,8 +267,14 @@ impl GraphDigest {
         self.run_len
     }
 
-    pub(super) fn spill(&mut self) -> std::io::Result<u64> {
-        let bytes = (self.run_len + self.run.len()) as u64;
+    /// Sort the run and write it to disk. Its exact size (every line plus its
+    /// newline) is passed to `charge` FIRST: a refused charge writes nothing,
+    /// so a run never takes the spool past its allowance.
+    pub(super) fn spill<E: From<std::io::Error>>(
+        &mut self,
+        charge: impl FnOnce(u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        charge((self.run_len + self.run.len()) as u64)?;
         self.run.sort_unstable();
         let path = self.dir.path().join(format!("run-{}", self.runs.len()));
         let mut file = std::io::BufWriter::new(std::fs::File::create(&path)?);
@@ -279,11 +285,16 @@ impl GraphDigest {
         file.flush()?;
         self.runs.push(path);
         self.run_len = 0;
-        Ok(bytes)
+        Ok(())
     }
 
     /// Lowercase hex of the digest. The run directory is removed on drop.
-    pub(super) fn finish(mut self) -> std::io::Result<String> {
+    /// A residual run still in memory beside spilled runs is spilled before
+    /// the merge, and is charged through `charge` before it is written.
+    pub(super) fn finish<E: From<std::io::Error>>(
+        mut self,
+        charge: impl FnOnce(u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<String, E> {
         use std::cmp::Reverse;
         use std::collections::BinaryHeap;
         use std::io::BufRead;
@@ -303,7 +314,7 @@ impl GraphDigest {
             }
         } else {
             if !self.run.is_empty() {
-                self.spill()?;
+                self.spill(charge)?;
             }
             let mut readers = self
                 .runs

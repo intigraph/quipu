@@ -53,7 +53,7 @@ Month-level targets, in order. The stack-wide plan is the
 | | **Fluents:** frequently changing values kept as append-only observations with a derived current value, so they merge without conflict. Appending, reading the current value over HTTP and the CLI, and subscribing to value changes over the feed WebSocket are in source; a served valid-time read and retention are not built. [Contract](docs/design/fluents-v1-contract.md) |
 | **Next** (January and February 2027) | **Read standby:** a follower of the change stream that takes reads if the primary stops. |
 | | **Local sync:** a scoped copy that stays fresh from the stream, works offline and reports how stale it is. [Design](docs/design/local-sync-mode.md) |
-| | **Search v2:** keyword and semantic ranking with a configurable balance. |
+| | **Search v2:** further keyword and semantic ranking work. The configurable balance already ships as an option; see [Before you start](#before-you-start). |
 | | **Pendants that write files:** a pendant, the cut of the graph handed to one job, declares the files an agent needs, and the client writes them with a receipt. |
 | **Later** (March to May 2027) | **Merge-back:** a signed changeset from a local copy, merged three-way, with a conflict returned as a decision for a person. |
 | | **A data map:** Quipu as the catalog of where data lives, with a read-only tool that joins those locations and keeps provenance. |
@@ -140,6 +140,7 @@ Use [Tambo](https://github.com/intigraph/tambo) to configure and verify the tool
 
 - The CLI runs locally; `quipu-server` supplies the network API and explorer.
 - Fresh stores support keyword search without downloading a model. `quipu search "your terms"` uses keyword search until an embedding provider is configured; explicit `--mode semantic` still requires a model and vectors. Install the pinned default model with `quipu model install --db graph.db` in a full build. This also prepares up to 1,024 existing ROOT subjects in bounded batches; larger stores receive a resume cursor. Check readiness with `quipu doctor search --db graph.db`.
+- Hybrid ranking with a configurable keyword/semantic balance ships now. It needs the keyword index, an embedding provider and vectors (the model step above), and `search.hybrid` left on: `quipu search "backup failure" --mode hybrid --alpha 0.7 --fusion weighted --db graph.db`. `--alpha` (0–1, default 0.5) is the semantic share. `--fusion` is `rrf` (default) or `weighted`. Without `--mode`, `auto` picks hybrid only when a provider is loaded and the keyword index is complete.
 - [Configuration](https://intigraph.github.io/quipu/getting-started/configuration.html) covers storage and server settings.
 
 ## What's next
