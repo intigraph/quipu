@@ -54,6 +54,9 @@ pub mod lattice_fold;
 pub mod lattice_kind;
 pub mod lexical;
 mod literal_identity;
+/// One local endpoint over a shared relay and per-lead writable minis.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod local_endpoint;
 /// Bounded native input adapter for the shared logical-store applier.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod logical_io;

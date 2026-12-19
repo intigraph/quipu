@@ -1,6 +1,7 @@
 # One local HTTP endpoint for a relay and writable minis
 
-**Proposed design only.** One listener per host serves the
+**Status: the routing core is implemented; the listener is not.** See
+[Implementation status](#implementation-status). One listener per host serves the
 [Quipu HTTP API](../book/src/reference/rest-api.md). A client chooses a
 dataset and an operation. The server chooses the store. A successful local
 write means the mini committed it. Only a home receipt proves publication.
@@ -229,3 +230,53 @@ does not resend local-only operations to a default server.
    companion, mixed results and direct merge entry points. Assert refusal,
    zero outbound bytes and unchanged home state across restart. Qualify local
    semantic search separately when embeddings and coverage proof are available.
+
+## Implementation status
+
+`quipu::local_endpoint` implements the routing core as a library. It takes
+an already authenticated local principal and returns a status, a JSON body
+and headers. No HTTP listener or Unix socket serves it yet, so no client can
+reach it.
+
+- **Catalog.** `LocalManifest` validates the `relay`, `bound_mini` and
+  `standalone` kinds, references and action tables, and rejects an action
+  table on a standalone set. Grants are per principal and exact graph, and a
+  write grant on a relay member is refused. Every set is admitted through
+  `GraphSetCatalog`, which refuses duplicate membership, ROOT and two routes to
+  one file. `LocalEndpoint::open` refuses a missing file, a store identity or
+  epoch that differs from the manifest, an unregistered writable member, a
+  standalone member without its `no-export` pin, and two files that share a
+  term space.
+- **Writes.** `knot` checks identity, the exact target, authority and the
+  catalog route, then the set's kind, before any writer opens. A relay member
+  returns `read_only_graph`. A standalone set commits every validated class
+  and never returns `home_required`. On a bound mini, classes come from the
+  `rdf:type` of every subject. The reserved `untyped` key covers a subject with
+  no type. A `home_required` class returns 403 with `target: "main"`, and an
+  undeclared class or unreadable payload returns `action_not_allowed`. The
+  no-export pin is checked again inside the writer.
+- **Reads.** Each principal gets a private composition file that attaches,
+  read-only, only the sets it holds grants on. A probe for another tenant's
+  graph therefore gets the same answer as a probe for a graph that does not
+  exist. `admitted_scope` proves containment before evaluation and returns
+  `scope_not_contained` for an unbounded dataset, `GRAPH ?g` without
+  `FROM NAMED`, or `SERVICE`. IRIs that two attached files share are interned
+  in the composition so joins meet across files. When the relay takes part,
+  its coverage cursor is read on the evaluated snapshot and returned in the
+  replica headers. Staleness stays `unknown` because this process holds no
+  freshness proof. `X-Quipu-Min-Source-Tx` gets 400 when malformed or
+  repeated, and 409 `min_source_tx_not_covered` when not covered, including
+  every mini-only read.
+- **Search.** Keyword search runs over exactly one owner's members with a
+  complete scoped index, or returns 503 `index_unknown`. A draft is searched
+  on its writer's connection, so a write is visible as soon as it is
+  acknowledged. A search across owners returns 409 `multiple_owners`.
+  Hybrid, semantic and an omitted mode return 409 `main_fallback_required`
+  with the mode echoed. `retry_allowed` is true only for a selection inside
+  the relay slice.
+
+Not yet implemented: the socket or loopback listener with peer-UID and token
+authentication, `/episode` and `/shapes`, revocation fences inside a
+generation, provenance graphs on each row, relay lag measurement, and the
+continuous relay tail subscription. The tail waits for the feed cursor
+resume work rather than duplicating it.
