@@ -272,8 +272,8 @@ impl GraphDigest {
     /// so a run never takes the spool past its allowance.
     pub(super) fn spill<E: From<std::io::Error>>(
         &mut self,
-        charge: impl FnOnce(u64) -> Result<(), E>,
-    ) -> Result<(), E> {
+        charge: impl FnOnce(u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
         charge((self.run_len + self.run.len()) as u64)?;
         self.run.sort_unstable();
         let path = self.dir.path().join(format!("run-{}", self.runs.len()));
@@ -293,8 +293,8 @@ impl GraphDigest {
     /// the merge, and is charged through `charge` before it is written.
     pub(super) fn finish<E: From<std::io::Error>>(
         mut self,
-        charge: impl FnOnce(u64) -> Result<(), E>,
-    ) -> Result<String, E> {
+        charge: impl FnOnce(u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<String, E> {
         use std::cmp::Reverse;
         use std::collections::BinaryHeap;
         use std::io::BufRead;

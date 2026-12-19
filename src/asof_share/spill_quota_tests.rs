@@ -47,7 +47,7 @@ fn budget<'a>(
     spent: &'a Cell<u64>,
     dir: &'a Path,
     seen_on_disk: &'a Cell<u64>,
-) -> impl Fn(u64) -> Result<(), CutError> + 'a {
+) -> impl Fn(u64) -> std::result::Result<(), CutError> + 'a {
     move |bytes| {
         seen_on_disk.set(bytes_under(dir));
         spent.set(spent.get() + bytes);
@@ -65,7 +65,9 @@ fn in_memory_digest(all: &[String]) -> String {
         digest.push(line.clone());
     }
     digest
-        .finish(|_| -> Result<(), CutError> { panic!("an unspilled digest wrote a run") })
+        .finish(|_| -> std::result::Result<(), CutError> {
+            panic!("an unspilled digest wrote a run")
+        })
         .unwrap()
 }
 
