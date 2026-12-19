@@ -314,6 +314,14 @@ transport, network credential or private catalogue is embedded in a package.
 
 ## Python architecture
 
+> **Shipped versus proposed.** The PyO3 extension exists: `bindings/python`
+> builds the `quipu-kg` wheel with maturin (module `quipu._quipu`), and
+> `bindings/python/python/quipu/__init__.py` provides the `quipu.Store`
+> described in the first slice below. It is built in CI but not published to
+> PyPI. The browser persistent VFS and any component-model integration remain
+> proposals (see the persistent-store section above). The paragraphs that
+> follow are the original design and keep its proposal wording.
+
 Add a separate native extension crate (proposed `bindings/python`) using PyO3
 and maturin, linked to this Rust core by a path dependency in source builds.
 Keep `python/quipu_client` remote and separately installable. The extension's
