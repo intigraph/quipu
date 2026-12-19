@@ -874,8 +874,6 @@ qp share
 
 - `--pack-dir <VALUE>`: Existing pack directory to share.
 
-- `--actor <VALUE>`: Actor recorded in operation provenance.
-
 - `--attest-key <VALUE>`: Ed25519 attestation signing key file.
 
 - `--attest-issued-at <VALUE>`: Attestation issue time as Unix seconds.

@@ -47,6 +47,12 @@ when there are any), and JSON plus PROV-O/DCAT/SPDX Turtle manifests.
 | `--turtle` | additionally write a Turtle view for humans |
 | `--destination internal` | skip the outward scrub and stamp the manifest `destination: internal`. LAN-internal destinations only — see below |
 
+`share` refuses `--actor` with exit 2 before it opens the store or writes
+anything. A share manifest has no actor field, so the label would otherwise be
+dropped. Producer attribution travels only in a signed
+[attestation](#producer-attestation-and-the-three-trust-tiers). The receiving
+side's `import`, `import promote` and `merge` do record `--actor`.
+
 ### Competency contract carriage
 
 `--competency competency.toml` compiles the offline contract and carries its

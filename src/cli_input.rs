@@ -86,6 +86,13 @@ pub(crate) fn check(args: &[String]) -> Result<Action, String> {
                 {
                     i += 1;
                 }
+            } else if command == "share" && flag == "actor" {
+                // A share manifest has no actor field, so a supplied label
+                // could only be dropped; refuse it rather than ignore it.
+                return Err("share does not accept --actor: a share manifest records no \
+                     actor, so the label would be silently dropped. Signed attribution \
+                     travels only in an attestation (--attest)."
+                    .into());
             } else {
                 return Err(format!("unknown option for {command}: {arg}"));
             }

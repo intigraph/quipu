@@ -633,7 +633,6 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --since 'Starting share or transaction for incremental output'
             cand --destination 'Publication destination evaluated by policy'
             cand --pack-dir 'Existing pack directory to share'
-            cand --actor 'Actor recorded in operation provenance'
             cand --attest-key 'Ed25519 attestation signing key file'
             cand --attest-issued-at 'Attestation issue time as Unix seconds'
             cand --attest-ttl 'Attestation lifetime in seconds'

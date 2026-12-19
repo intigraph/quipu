@@ -192,3 +192,65 @@ fn outward_cli_distinguishes_cannot_verify_from_violation() {
     assert_eq!(run(&bad).status.code(), Some(1));
     assert!(!bad.exists());
 }
+
+/// A share manifest has no actor field, so `share --actor` used to be admitted
+/// and then dropped. It is now refused at admission: exit 2, before the store
+/// is opened or any output is written, whatever label is supplied. Omitting
+/// the flag still shares, and two runs still produce identical manifests.
+#[test]
+fn share_refuses_actor_before_touching_store_or_output() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("source.db");
+    let mut store = quipu::Store::open(db.to_str().unwrap()).unwrap();
+    seed_catalogue(&mut store);
+    drop(store);
+    let before = std::fs::read(&db).unwrap();
+    let share = |out: &std::path::Path, actor: Option<&str>| {
+        let mut args = vec![
+            "share".to_string(),
+            "--output".into(),
+            out.to_str().unwrap().into(),
+            "--no-shapes".into(),
+        ];
+        if let Some(actor) = actor {
+            args.extend(["--actor".into(), actor.into()]);
+        }
+        args.extend(["--db".into(), db.to_str().unwrap().into()]);
+        Command::new(env!("CARGO_BIN_EXE_quipu"))
+            .args(&args)
+            .output()
+            .unwrap()
+    };
+
+    for actor in ["alice", "urn:actor:bob"] {
+        let out = root.path().join(format!("refused-{}", actor.len()));
+        let result = share(&out, Some(actor));
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(2), "{actor}: {stderr}");
+        assert!(
+            stderr.contains("share does not accept --actor"),
+            "{actor}: {stderr}"
+        );
+        assert!(result.stdout.is_empty(), "{actor}");
+        assert!(!out.exists(), "{actor}: output written");
+        assert_eq!(std::fs::read(&db).unwrap(), before, "{actor}: store touched");
+    }
+
+    let first = root.path().join("first");
+    let second = root.path().join("second");
+    for out in [&first, &second] {
+        let result = share(out, None);
+        assert_eq!(
+            result.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    assert_eq!(
+        std::fs::read(first.join("manifest.json")).unwrap(),
+        std::fs::read(second.join("manifest.json")).unwrap()
+    );
+    let manifest = std::fs::read_to_string(first.join("manifest.json")).unwrap();
+    assert!(!manifest.contains("actor"), "{manifest}");
+}
