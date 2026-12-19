@@ -52,7 +52,7 @@ fn an_unparseable_timestamp_is_kept() {
 }
 
 #[test]
-fn a_batch_deletes_at_most_its_limit_lowest_offsets_first() {
+fn a_batch_deletes_at_most_its_limit_oldest_instants_first() {
     let mut store = Store::open_in_memory().unwrap();
     for day in 1..=5 {
         ingest(
@@ -127,11 +127,13 @@ fn a_literal_now_timestamp_still_inserts_and_is_kept() {
     // the insert itself; the index maps it to NULL instead.
     let store = Store::open_in_memory().unwrap();
     insert_raw(&store, "events", "now", 1);
-    insert_raw(&store, "events", "NOW", 1);
+    for ts in ["NOW", "subsec", "SUBSECOND", "now\0suffix"] {
+        insert_raw(&store, "events", ts, 1);
+    }
     insert_raw(&store, "graph_events", "now", 1);
     insert_raw(&store, "events", "2026-01-01T00:00:00Z", 1);
     store.prune_events(CUTOFF).unwrap();
-    assert_eq!(count(&store, "events"), 2);
+    assert_eq!(count(&store, "events"), 5);
     assert_eq!(count(&store, "graph_events"), 1);
 }
 
@@ -158,12 +160,21 @@ fn both_prune_statements_walk_the_instant_index_without_a_sort() {
     );
     let graph = plan(&store, &super::graph_prune_sql());
     assert!(
-        graph.contains(&format!("USING INDEX {}", super::GRAPH_EVENTS_INSTANT_INDEX)),
+        graph.contains(&format!(
+            "USING INDEX {}",
+            super::GRAPH_EVENTS_INSTANT_INDEX
+        )),
         "{graph}"
     );
     for p in [&root, &graph] {
-        assert!(!p.contains("TEMP B-TREE"), "prune sorts its candidates: {p}");
-        assert!(!p.contains("SCAN events") && !p.contains("SCAN graph_events"), "{p}");
+        assert!(
+            !p.contains("TEMP B-TREE"),
+            "prune sorts its candidates: {p}"
+        );
+        assert!(
+            !p.contains("SCAN events") && !p.contains("SCAN graph_events"),
+            "{p}"
+        );
     }
 }
 
@@ -225,7 +236,7 @@ fn a_graph_consumer_still_holds_its_uncommitted_rows() {
 /// the previous rowid-scan statement and of the indexed one, with and
 /// without a per-row AFTER DELETE trigger of the event-floor shape.
 #[test]
-#[ignore = "bench: prints timings, asserts only the final-batch budget"]
+#[ignore = "bench: checks the worst indexed batch with and without a trigger"]
 fn prune_hold_bench() {
     const LEGACY: &str = "DELETE FROM events WHERE \"offset\" IN (\
          SELECT \"offset\" FROM events \
@@ -240,6 +251,12 @@ fn prune_hold_bench() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bench.db");
         let store = Store::open(path.to_str().unwrap()).unwrap();
+        if sql == LEGACY {
+            store
+                .conn
+                .execute_batch("DROP INDEX idx_events_instant")
+                .unwrap();
+        }
         let tx = store.conn.unchecked_transaction().unwrap();
         {
             let mut ins = tx
@@ -249,7 +266,11 @@ fn prune_hold_bench() {
             for i in 0..rows {
                 let off = i * 31 * 86_400 / rows;
                 let (day, sec) = (off / 86_400, off % 86_400);
-                let (month, dom) = if day < 30 { (11, day + 1) } else { (12, day - 29) };
+                let (month, dom) = if day < 30 {
+                    (11, day + 1)
+                } else {
+                    (12, day - 29)
+                };
                 let ts = format!(
                     "2026-{month:02}-{dom:02}T{:02}:{:02}:{:02}Z",
                     sec / 3600,
@@ -268,18 +289,38 @@ fn prune_hold_bench() {
                    ON CONFLICT(type) DO UPDATE SET through_offset = MAX(through_offset, excluded.through_offset); END;",
             ).unwrap();
         }
+        println!("{label} plan: {}", plan(&store, sql));
+        let writer = parking_lot::FairMutex::new(store);
         let mut holds = Vec::new();
+        let mut deleted = 0;
+        let cutoff = "2026-11-02T00:00:00Z";
         loop {
+            let guard = writer.lock();
             let t = std::time::Instant::now();
-            let n = store
-                .conn
-                .execute(sql, rusqlite::params!["2026-11-02T00:00:00Z", i64::MAX, batch as i64])
-                .unwrap();
+            let n = if sql == LEGACY {
+                let safe: i64 = guard
+                    .conn
+                    .query_row(
+                        "SELECT COALESCE(MIN(committed_offset), ?1) FROM consumers",
+                        [i64::MAX],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                guard
+                    .conn
+                    .execute(sql, rusqlite::params![cutoff, safe, batch])
+                    .unwrap()
+            } else {
+                guard.prune_events_batch(cutoff, batch).unwrap()
+            };
+            drop(guard);
             holds.push(t.elapsed().as_secs_f64() * 1000.0);
+            deleted += n;
             if n < batch {
                 break;
             }
         }
+        assert_eq!(deleted, rows.div_ceil(31));
         let last = *holds.last().unwrap();
         let full = &holds[..holds.len() - 1];
         let max_full = full.iter().copied().fold(0.0, f64::max);
@@ -295,6 +336,7 @@ fn prune_hold_bench() {
     report("indexed", &indexed, false, 2_000);
     let worst = report("indexed", &indexed, false, 500);
     report("legacy + per-row trigger", LEGACY, true, 2_000);
-    report("indexed + per-row trigger", &indexed, true, 500);
+    let triggered = report("indexed + per-row trigger", &indexed, true, 500);
+    assert!(triggered < 250.0, "triggered batch held {triggered:.1} ms");
     assert!(worst < 250.0, "one indexed batch held {worst:.1} ms");
 }

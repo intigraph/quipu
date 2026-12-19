@@ -25,7 +25,7 @@
 //! Each log carries an expression index on that same instant, so a batch
 //! walks only the rows older than the cutoff. Without it, the last batch of
 //! every pass (the one that finds fewer than `limit` rows) scanned the whole
-//! retained log under the writer lock. The index maps a literal `now` to NULL:
+//! retained log under the writer lock. The index maps SQLite clock keywords to NULL:
 //! SQLite refuses `julianday('now')` inside an index, which would refuse the
 //! insert, and `now` was never older than a cutoff, so it stays kept.
 
@@ -33,9 +33,11 @@ use rusqlite::{Connection, params};
 
 use crate::{Result, Store};
 
+/// SQLite date parsing stops at NUL. Inspect up to one character more
+/// than the longest clock keyword so the guard matches that behavior.
 /// The instant of `ts` exactly as the retention indexes store it. The prune
 /// predicates must spell this same expression for SQLite to use the index.
-const INSTANT: &str = "julianday(CASE WHEN lower(ts) = 'now' THEN NULL ELSE ts END)";
+const INSTANT: &str = "julianday(CASE WHEN lower(substr(ts, 1, 10)) IN ('now','subsec','subsecond') THEN NULL ELSE ts END)";
 
 /// `events` index name, exposed to tests that check the plan.
 pub(crate) const EVENTS_INSTANT_INDEX: &str = "idx_events_instant";

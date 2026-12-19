@@ -128,7 +128,9 @@ pub(crate) fn event_prune_pass(store: &SharedStore, cutoff: &str) -> (usize, std
                     }
                 }
                 Err(e) => {
-                    eprintln!("events: retention prune failed (client {EVENT_RETENTION_CLIENT}): {e}");
+                    eprintln!(
+                        "events: retention prune failed (client {EVENT_RETENTION_CLIENT}): {e}"
+                    );
                     break;
                 }
             }
@@ -259,3 +261,45 @@ mod nonce_retention;
 
 #[path = "lapse_sweep.rs"]
 mod lapse_sweep;
+
+#[cfg(test)]
+mod event_retention_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn first_pass_waits_for_warmup_with_bounded_jitter() {
+        assert_eq!(event_prune_first_delay(0), Duration::from_secs(600));
+        assert_eq!(
+            event_prune_first_delay(299_999),
+            Duration::from_millis(899_999)
+        );
+        assert_eq!(event_prune_first_delay(300_000), Duration::from_secs(600));
+    }
+
+    #[test]
+    fn retention_pass_deletes_old_events_and_attributes_writer_holds() {
+        let mut store = quipu::Store::open_in_memory().unwrap();
+        let episode = serde_json::from_value(serde_json::json!({
+            "name": "event-retention-test",
+            "nodes": [{"name": "old-entity", "type": "T"}]
+        }))
+        .unwrap();
+        quipu::episode::ingest_episode(
+            &mut store,
+            &episode,
+            "2000-01-01T00:00:00Z",
+            quipu::namespace::DEFAULT_BASE_NS,
+        )
+        .unwrap();
+        let shared = std::sync::Arc::new(crate::StoreHandle::writer_only(store));
+        assert!(event_prune_pass(&shared, "2026-01-01T00:00:00Z").0 > 0);
+        assert_eq!(shared.lock().oldest_retained_event_ts().unwrap(), None);
+        let mut metrics = String::new();
+        crate::handle::writer_timing::render(&mut metrics);
+        assert!(metrics.contains(
+            r#"quipu_writer_lock_acquisitions_total{endpoint="internal",client="event-retention"}"#
+        ));
+        assert!(quipu::write_provenance::current().is_none());
+    }
+}
