@@ -11,6 +11,12 @@ to knowledge entities and lets you search across both.
 
 Code entities (modules, functions, types) become nodes in the graph:
 
+The server mints these node, type and relation IRIs under its `[quipu] base_ns`,
+which has no default: configure an absolute IRI ending in `/` or `#` (see
+[Configuration](../getting-started/configuration.md)) or the episode is
+refused. With a vocabulary loaded, the types and relations must be governed
+terms.
+
 ```bash
 curl -s localhost:3030/episode -X POST \
   -H "Content-Type: application/json" \

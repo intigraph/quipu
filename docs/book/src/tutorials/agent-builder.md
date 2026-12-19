@@ -21,6 +21,12 @@ Quipu gives agents three things:
 An agent observes a deployment and records it as an episode — a batch of
 nodes and edges with provenance:
 
+The server mints these node, type and relation IRIs under its `[quipu] base_ns`,
+which has no default: configure an absolute IRI ending in `/` or `#` (see
+[Configuration](../getting-started/configuration.md)) or the episode is
+refused. With a vocabulary loaded, the types and relations must be governed
+terms.
+
 ```bash
 curl -s localhost:3030/episode -X POST \
   -H "Content-Type: application/json" \
@@ -329,8 +335,20 @@ WHERE {
 }
 ```
 
-The provenance is in the fact metadata — agents that need to distinguish
-can filter on the `source` field.
+A plain ROOT query sees only asserted facts; the derived ones are returned
+because the query names the companion `#inferred` graph as well. The `source`
+tag (`reasoner:<rule>`) is fact metadata, not an RDF triple, so a SPARQL
+`WHERE` clause cannot filter on it. To tell the two kinds apart in a query,
+ask which graph each row came from:
+
+```sparql
+PREFIX ont: <http://aegis.gastown.local/ontology/>
+
+SELECT ?a ?b ?g
+FROM NAMED <urn:quipu:graph:root>
+FROM NAMED <urn:quipu:graph:root#inferred>
+WHERE { GRAPH ?g { ?a ont:dependsOn ?b } }
+```
 
 ## What's Next
 

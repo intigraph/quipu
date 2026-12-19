@@ -36,6 +36,12 @@ curl -s localhost:3030/knot -X POST \
 
 ## Episodes (Agent Observations)
 
+Episode node names, types and relations are minted into IRIs under the
+server's `[quipu] base_ns`, which has no default: set it to an absolute IRI
+ending in `/` or `#` (see [Configuration](../getting-started/configuration.md)),
+or the episode is refused. When a vocabulary is loaded, the types and
+relations must also be governed terms.
+
 Episodes are the structured write path for agents. Each episode is a
 transaction with nodes, edges, and provenance:
 
