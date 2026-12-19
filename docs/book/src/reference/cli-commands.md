@@ -892,6 +892,10 @@ qp share
 
 - `--pointers <VALUE>`: TOML file declaring external graph pointers.
 
+- `--require-profile <VALUE>`: Exact recipient shapes registry reference to require.
+
+- `--require-profile-sha256 <VALUE>`: sha256:<hex> of the required profile Turtle bytes.
+
 - `--no-shapes`: Omit shapes from the share.
 
 - `--no-queries`: Omit stored queries from the share.

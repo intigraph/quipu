@@ -642,6 +642,8 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --attest-introducer 'Attestation introducer identifier'
             cand --attest-nonce 'Unique attestation nonce'
             cand --pointers 'TOML file declaring external graph pointers'
+            cand --require-profile 'Exact recipient shapes registry reference to require'
+            cand --require-profile-sha256 'sha256:<hex> of the required profile Turtle bytes'
             cand --no-shapes 'Omit shapes from the share'
             cand --no-queries 'Omit stored queries from the share'
             cand --turtle 'Include a human-readable Turtle export'

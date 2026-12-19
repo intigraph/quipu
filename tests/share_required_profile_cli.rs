@@ -30,7 +30,7 @@ fn producer(root: &Path) -> String {
     store.load_shapes(REF, PROFILE, TS).unwrap();
     quipu::ingest_rdf(
         &mut store,
-        &b"<urn:one> a <urn:Thing> .\n"[..],
+        &b"<urn:one> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:Thing> .\n"[..],
         oxrdfio::RdfFormat::NTriples,
         None,
         TS,

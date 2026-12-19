@@ -441,6 +441,8 @@ complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_s
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l attest-introducer -d 'Attestation introducer identifier' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l attest-nonce -d 'Unique attestation nonce' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l pointers -d 'TOML file declaring external graph pointers' -r
+complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l require-profile -d 'Exact recipient shapes registry reference to require' -r
+complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l require-profile-sha256 -d 'sha256:<hex> of the required profile Turtle bytes' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l no-shapes -d 'Omit shapes from the share'
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l no-queries -d 'Omit stored queries from the share'
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l turtle -d 'Include a human-readable Turtle export'
