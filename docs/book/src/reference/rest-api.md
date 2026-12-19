@@ -344,8 +344,7 @@ authentication check. No credentials are issued by configuring this file.
 
 #### Graph-scoped replication
 
-For a filtered follower, configure this profile on the signing source. Leave
-`replication_credentials_file` unset. Configuring both profiles prevents startup.
+For a filtered follower, configure this profile on the signing source.
 
 ```toml
 [quipu.server.scoped_replication]
@@ -372,6 +371,26 @@ Revocation, expiry, unreadable policy or a changed verifier registry stops
 delivery. Discard incomplete cuts and transactions. Grant changes take effect
 without restarting. Restart after replacing the verifier registry to activate
 the new credentials. Bytes already delivered cannot be recalled.
+
+##### Beside full-store replication identities
+
+This profile may be configured together with
+`replication_credentials_file`, for example to keep a full-store standby while
+adding a filtered relay. The two registries must be disjoint: no principal IRI,
+credential identifier or verifier may appear in both. A principal listed in
+both refuses startup, and the error names the principal and both registry
+files. Either registry being absent, empty or invalid also refuses startup.
+With only one of the two configured, behaviour is unchanged.
+
+Each replication bearer authenticates against exactly one registry:
+
+- A bearer from `replication_credentials_file` keeps full-store (unscoped)
+  replication. Owner read grants are not consulted for it, and it cannot
+  challenge a session opened by a scoped credential.
+- A bearer from the scoped registry receives only its current `replicate`
+  grants. It cannot challenge a full-store session.
+- Neither bearer can write, read outside the three replication operations, or
+  fall back to the shared or named writer credentials.
 
 For a coherent, pinned source receipt, use `POST /acquire` for a single file,
 or `POST /acquire/composed` for qualified MAIN scope with fenced immutable
