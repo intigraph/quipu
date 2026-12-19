@@ -3,6 +3,8 @@
 //! library's combination refusals reach the operator, a dry run writes
 //! nothing, and promotion without `--into` still lands in ROOT.
 
+#![cfg(feature = "shacl")]
+
 use std::path::Path;
 use std::process::{Command, Output};
 
