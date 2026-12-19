@@ -40,7 +40,7 @@ impl BearerPolicy {
             || registry.is_empty()
             || registry.overlaps(&self.named)
             || registry.overlaps(&self.scoped_writers)
-            || registry.overlaps(&self.replication_only)
+            || self.overlaps_replication(&registry)
             || shared
         {
             return Err("attest gateway credentials must be nonempty and distinct");

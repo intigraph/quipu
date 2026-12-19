@@ -128,21 +128,30 @@ pub(crate) fn settle_on(
     pending: &PendingAttestation,
     now: u64,
 ) -> crate::Result<()> {
+    recheck_binding(conn, pending, now)?;
+    spend_with(pending, |session, nonce| {
+        crate::store::attestation::consume_nonce_on(conn, session, nonce, now)
+    })
+}
+
+fn refusal(verdict: &str, message: &str) -> crate::Error {
+    crate::Error::InvalidValue(format!("attestation refused ({verdict}): {message}"))
+}
+
+/// The binding half of [`settle_on`]: re-read it on `conn` and record a
+/// refusal on `pending`. `Ok` leaves an unspent request unspent. A signed read
+/// runs this on an autocommit verification connection, which sees every
+/// revocation committed before this point, then spends elsewhere.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn recheck_binding(
+    conn: &Connection,
+    pending: &PendingAttestation,
+    now: u64,
+) -> crate::Result<()> {
     let mut state = pending.state.lock().expect("attestation state poisoned");
-    let refuse = |state: &mut AttestState, verdict: &'static str, message: String| {
-        *state = AttestState::Refused {
-            verdict,
-            message: message.clone(),
-        };
-        crate::Error::InvalidValue(format!("attestation refused ({verdict}): {message}"))
-    };
     match &*state {
         AttestState::Spent => return Ok(()),
-        AttestState::Refused { verdict, message } => {
-            return Err(crate::Error::InvalidValue(format!(
-                "attestation refused ({verdict}): {message}"
-            )));
-        }
+        AttestState::Refused { verdict, message } => return Err(refusal(verdict, message)),
         AttestState::Unspent => {}
     }
     let binding = crate::store::attestation::binding_on(conn, &pending.session)?;
@@ -160,20 +169,38 @@ pub(crate) fn settle_on(
         Some(_) => None,
     };
     if let Some((verdict, message)) = problem {
-        return Err(refuse(&mut state, verdict, message.to_owned()));
+        *state = AttestState::Refused {
+            verdict,
+            message: message.to_owned(),
+        };
+        return Err(refusal(verdict, message));
     }
-    match crate::store::attestation::consume_nonce_on(conn, &pending.session, &pending.nonce, now) {
-        Ok(true) => {
-            *state = AttestState::Spent;
-            Ok(())
-        }
-        Ok(false) => Err(refuse(
-            &mut state,
-            "replay",
-            "the nonce was already spent".to_owned(),
-        )),
-        Err(e) => Err(refuse(&mut state, "error", e.to_string())),
-    }
+    Ok(())
+}
+
+/// The nonce half of [`settle_on`]: `consume` returns whether the spend is
+/// new. Run only after [`recheck_binding`] accepted the same request.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn spend_with(
+    pending: &PendingAttestation,
+    consume: impl FnOnce(&str, &str) -> crate::Result<bool>,
+) -> crate::Result<()> {
+    let mut state = pending.state.lock().expect("attestation state poisoned");
+    let (verdict, message) = match &*state {
+        AttestState::Spent => return Ok(()),
+        AttestState::Refused { verdict, message } => return Err(refusal(verdict, message)),
+        AttestState::Unspent => match consume(&pending.session, &pending.nonce) {
+            Ok(true) => {
+                *state = AttestState::Spent;
+                return Ok(());
+            }
+            Ok(false) => ("replay", "the nonce was already spent".to_owned()),
+            Err(e) => ("error", e.to_string()),
+        },
+    };
+    let error = refusal(verdict, &message);
+    *state = AttestState::Refused { verdict, message };
+    Err(error)
 }
 
 thread_local! {

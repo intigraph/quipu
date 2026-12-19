@@ -56,6 +56,10 @@ fn paths() -> BTreeSet<String> {
         })
         .collect()
 }
+const PILOT_BUILT: bool = cfg!(all(unix, feature = "ownership-witness-s3"));
+fn is_pilot(path: &str) -> bool {
+    path == "pilot" || path.starts_with("pilot ")
+}
 #[test]
 fn every_command_and_nested_help_is_store_and_config_free() {
     let paths = paths();
@@ -94,6 +98,14 @@ fn every_command_and_nested_help_is_store_and_config_free() {
                         && !help.contains(".bobbin/quipu/quipu.db"),
                     "{args:?}: {help}"
                 );
+            } else if is_pilot(&path) {
+                // Feature-gated: help names the feature whether or not it is built.
+                assert!(
+                    help.contains("cargo feature")
+                        && help.contains("ownership-witness-s3")
+                        && !help.contains(".bobbin/quipu/quipu.db"),
+                    "{args:?}: {help}"
+                );
             } else {
                 assert!(help.contains(".bobbin/quipu/quipu.db"), "{args:?}: {help}");
             }
@@ -109,6 +121,9 @@ fn every_command_and_nested_help_is_store_and_config_free() {
                 .unwrap_or_else(|e| panic!("{invalid:?}: refusal is not JSON: {e}"));
             assert_eq!(value["error"]["code"], "invalid-argv", "{invalid:?}");
             assert_eq!(value["error"]["writes"], "NONE", "{invalid:?}");
+        } else if is_pilot(&path) && PILOT_BUILT && path != "pilot" {
+            // A built pilot verb refuses an unknown flag itself, before any file.
+            assert_eq!(output.status.code(), Some(1), "{invalid:?}: {output:?}");
         } else {
             assert_eq!(output.status.code(), Some(2), "{invalid:?}: {output:?}");
         }
@@ -147,6 +162,27 @@ fn every_command_and_nested_help_is_store_and_config_free() {
         assert!(output.status.success(), "{args:?}: {output:?}");
         assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
         assert_eq!(snapshot(root), before);
+    }
+    // Nested pilot help is the catalogue's, even where pilot verbs dispatch,
+    // and lists a verb's optional flags (set-status --graph-set).
+    for args in [
+        vec!["pilot", "set-status", "--help"],
+        vec!["pilot", "set-status", "--owner-file", "o.db", "-h"],
+        vec!["help", "pilot", "set-status"],
+    ] {
+        let output = run(root, &args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            help.contains("--graph-set <VALUE>: Optional"),
+            "{args:?}: {help}"
+        );
+        assert_eq!(snapshot(root), before, "{args:?} changed files");
+    }
+    if !PILOT_BUILT {
+        let output = run(root, &["pilot", "set-status", "--owner-file", "o.db"]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("ownership-witness-s3"));
     }
     let output = run(root, &["shapes", "load", "--help"]);
     let help = String::from_utf8(output.stdout).unwrap();

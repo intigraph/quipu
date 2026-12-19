@@ -90,7 +90,7 @@ quipu read "SELECT ?s WHERE { ?s a <http://ex.org/Person> }" --valid-at "2026-03
 | Flag | Description |
 |------|-------------|
 | `--valid-at <date>` | Time-travel: query as of this ISO-8601 timestamp |
-| `--tx <N>` | Time-travel: query as of this transaction ID |
+| `--tx <N>` | Time-travel: query as of this transaction ID. `N` must be a non-negative decimal integer; any other value (text, a sign, empty, out of range) exits 2 with usage and reads nothing |
 | `--fork <name>` | Scope the default graph to a named fork (see `quipu fork`); unknown or dropped forks are refused |
 
 Alias: `query`
@@ -118,7 +118,14 @@ quipu unravel --tx 5 --db my.db
 quipu unravel --valid-at "2026-03-15T00:00:00Z" --db my.db
 ```
 
-Requires at least one of `--tx` or `--valid-at`.
+Requires at least one of `--tx` or `--valid-at`. Given both, a fact must
+satisfy both to appear.
+
+`--tx` must be a plain non-negative decimal transaction number. An empty,
+signed, non-numeric or out-of-range value, or `--tx` with no value, is a
+usage error: the command exits 2, names the value on stderr, prints nothing
+on stdout and does not open the store. This holds with or without
+`--valid-at`; a malformed `--tx` is never silently ignored.
 
 ### `quipu episode <file.json>`
 
@@ -986,33 +993,37 @@ model and tokenizer. It never runs during an ordinary search or open. See
 [embeddings](../concepts/embeddings.md) for the cache, hashes, feature
 requirements and default discovery contract.
 
-What it does to a graph depends on the selected database path (`--db`, or the
-configured default):
+What else it does depends on the selected database, which is `--db` or, without
+it, the configured store path:
 
-- **The path does not exist:** asset-only. It installs the model, creates no
-  database and opens no graph.
-- **The path is an existing database:** after installing the model, it opens
-  that store and prepares missing vectors for its ROOT subjects, at most 32
-  passes of 32 subjects (1,024 in total). This writes embeddings into the
-  existing store. Existing vectors are kept. The preparation runs under the
-  same conditions as `quipu model backfill`; if they are not met, for example
-  an attached or non-SQLite vector store, the command reports an error after
-  the model is installed.
+- **The database file does not exist:** installation is asset-only. No graph is
+  opened or created, and `preparation` is `null`.
+- **The database file exists:** after installing the assets, the command opens
+  that store and prepares missing vectors for ROOT subjects: at most 32 passes
+  of 32 subjects, so up to 1,024 subjects. It writes embeddings into that
+  store. Existing vectors are kept. Named-graph-only subjects are not visited.
+  Preparation needs a loaded provider (a build with `onnx`) and an unattached
+  SQLite store. If either is missing the command exits non-zero after the
+  assets are installed. Rerunning is safe because verified assets are reused.
 
-The JSON output's `preparation` field reports `complete`, `embedded`,
-`stale_skipped` and `next_cursor`, and `next` says what to run. When
-`complete` is false, continue with `quipu model backfill --after <next_cursor>`.
-When it is complete but `stale_skipped` is above zero, concurrent changes were
-skipped; rerun `quipu model install`, which starts again from cursor zero, to
-revisit them.
+The JSON output reports `preparation` (`next_cursor`, `complete`, `embedded`,
+`stale_skipped`) and a `next` hint:
+
+- `complete: false`: the store has more ROOT subjects. Continue from
+  `next_cursor` with `quipu model backfill`.
+- `stale_skipped` above zero: those subjects changed concurrently between
+  inference and commit and were skipped. Restart from cursor `0` (or rerun
+  `quipu model install`) to revisit them. The `next` hint names this case only
+  once the pass is complete; an incomplete pass still has skips to revisit.
 
 ```bash
 quipu model install --db my.db
-quipu model backfill --batch-size 32 --after 0 --db my.db
+quipu model backfill --batch-size 32 --after <next_cursor> --db my.db
 ```
 
-Backfill handles one bounded batch of missing vectors for ROOT subjects. Use the
-returned cursor with `--after` to continue; it preserves existing vectors and
+Backfill handles one bounded batch (`--batch-size` 1–256, default 32) of missing
+vectors for ROOT subjects. Repeat with the returned `progress.next_cursor` as
+`--after` until `progress.complete` is true. It preserves existing vectors and
 requires an unattached SQLite store and a loaded provider.
 
 ### `quipu doctor search`
@@ -1156,15 +1167,44 @@ shares. Both print the same JSON fields as the REST endpoints.
 ### `quipu mini`
 
 The owner-bound mini lifecycle adapter provides `register`, `materialize`,
-`status`, `merge`, `receipt` and `retire`. Each command requires an opaque
-`--owner KEY` and `--name NAME` and prints one versioned JSON object. It accepts
-no database path, endpoint, bearer or actor override. `plan` and decision files
-refuse without opening a store. See the
+`status`, `refresh`, `merge`, `receipt`, `retire`, `list`, `recover` and
+`hold`. Each command requires an opaque `--owner KEY`, every command except
+`list` requires `--name NAME`, and each prints one versioned JSON object. It
+accepts no database path, endpoint, bearer or actor override. `plan` and
+decision files refuse without opening a store. `refresh` takes a required
+`--timestamp` and refreshes the mini from its home feed.
+
+`bind`, `promote` and `release` are reserved verbs. They parse, then always
+refuse with `unsupported-mini-operation` (exit 64) and write nothing; they are
+listed in help and the [command index](cli-commands.md#qp-mini) so the
+completeness claim stays true, not because they do anything yet. See the
 [CLI contract](https://github.com/intigraph/quipu/blob/main/docs/design/mini-quipu-cli.md) for argv, wire objects,
 owner configuration, refusal codes and reconciliation.
 
 For registration graph selection, configurable row bounds and the exact
 transaction-visible counting basis, see [mini bases](../sharing/mini.md#select-members-and-bound-the-base).
+
+### `quipu pilot`
+
+File-level operator verbs for the per-graph ingest pilot: `fence`,
+`export-slice`, `import-slice`, `cutover`, `catalog`, `set-prepare`,
+`set-reverse`, `set-status`, `set-recover`, `set-cutover`,
+`set-cutover-status`, `set-admit`, `read-policy`, `enroll`, `reverse` and
+`retire`. They are **feature-gated**: compiled only on Unix with the
+`ownership-witness-s3` cargo feature, which the default and `full` feature
+sets include. A build without it lists every `pilot` path in help, the man
+pages and the [command index](cli-commands.md#qp-pilot), marks it gated, and
+refuses to run it with a usage error (exit 2).
+
+Write verbs are a read-only dry run unless `--execute` is given, and each verb
+prints one JSON receipt with the target file's identity before and after. No
+verb contacts a server or reads an environment variable, and a secret flag on
+argv refuses before any file opens. `set-status` takes an optional
+`--graph-set PLAN` and refuses when the recorded set no longer matches it.
+`quipu pilot <verb> --help` prints the catalogue's help, as for every other
+command, without reading configuration or opening a file. See
+[graph-set preparation](../recipes/graph-set-preparation.md) for an operator
+walk-through.
 
 ### `quipu fork`
 

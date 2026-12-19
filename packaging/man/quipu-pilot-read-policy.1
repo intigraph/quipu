@@ -1,0 +1,30 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-READ-POLICY 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-read\-policy \- Build a local owner read policy from a protected grant file
+.SH SYNOPSIS
+\fBquipu pilot read\-policy\fR [\fB\-\-file\fR] [\fB\-\-owner\fR] [\fB\-\-grant\-file\fR] [\fB\-\-source\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Build a local owner read policy from a protected grant file
+.SH OPTIONS
+.TP
+\fB\-\-file\fR \fI<VALUE>\fR
+Absolute policy file in a private owner directory
+.TP
+\fB\-\-owner\fR \fI<VALUE>\fR
+Owner IRI the policy belongs to
+.TP
+\fB\-\-grant\-file\fR \fI<VALUE>\fR
+Protected absolute 0600 read\-grant JSON file
+.TP
+\fB\-\-source\fR \fI<VALUE>\fR
+Provenance source recorded with the grant
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.
