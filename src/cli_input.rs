@@ -312,3 +312,6 @@ mod trust_root_inventory_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod book_examples_tests;

@@ -1,9 +1,38 @@
 # Quipu UI: Knowledge Graph Visualization & Exploration
 
+> **What ships, rechecked against `main` on 2026-12-19.** This document is a
+> 2026-04 design draft and is kept as design history. Most of its examples
+> (Leptos code, WASM widgets, Monaco, Playwright and visual-regression suites,
+> the Bobbin `postMessage` contract, the TOML mapping file) were never built.
+> Read every example below as proposed unless the table says otherwise.
+>
+> | Design section | On `main` |
+> |---|---|
+> | Standalone UI | Ships. `GET /` and `GET /ui` serve `ui/index.html`, a hand-written single page with five views: Explorer, Datalinks, Workbench, Timeline and Shapes. Routes and embedded assets are in `src/server/assets.rs`. |
+> | Rust WASM, Leptos, Sigma.js, Trunk | Not built. The UI is vanilla JavaScript. The 2D graph is a canvas force layout (`ui/graph-canvas.js`); the 3D view is `ui/datalinks.js` with a vendored `ui/vendor/three.module.min.js`. |
+> | 1. Graph Explorer | Partly. The Explorer reads `POST /graph` and `POST /query`. It does not use Triple Pattern Fragments or the spotlight API, and has no radial menu, lasso or semantic zoom. |
+> | 2. SPARQL Workbench | Partly. The editor is CodeMirror 5.65.16 **loaded from cdnjs**, not Monaco. Without the CDN it falls back to a plain textarea. There is no schema-aware autocomplete, no in-browser `spargebra` parse and no saved query history. It sends `valid_at` and `tx` with a query. |
+> | 3. Temporal Navigator | Not built as a view. Time travel is the Workbench's `valid_at` and `tx` fields. |
+> | 4. Schema Browser | Partly, as the Shapes view: type distribution, shape browser and a validation run (`POST /shapes`, `POST /validate`). No VOWL schema graph. |
+> | 5. Episode Timeline | Ships as the Timeline view. |
+> | Embeddable widgets | Five of eight ship in `ui/quipu-components.js`, served at `GET /quipu-components.js`: `<quipu-graph>`, `<quipu-entity>`, `<quipu-sparql>`, `<quipu-timeline>`, `<quipu-schema>`. `<quipu-context>`, `<quipu-mapping>` and `<quipu-search>` do not exist. The widgets are plain JavaScript custom elements with shadow DOM, not WASM. `ui/index.html` does not load them; they are for embedding in other pages. |
+> | `<quipu-graph>` rendering | Uses Sigma.js only if the host page has already loaded `graphology` and `Sigma` on `window`. Quipu does not serve either library. Otherwise it renders a node list. |
+> | Bobbin embed contract (Level 2) | The shipped bridge differs from the example in that section. A widget listens for `window` messages whose `target` is its tag name: `<quipu-graph>` takes `query` and `focus`, `<quipu-entity>` takes `show` with an `iri`, `<quipu-sparql>` takes `query`, `<quipu-timeline>` takes `filter` with a `sourceType`, and `<quipu-schema>` takes `showShape`. A widget posts `nodeClick`, `entityLoaded`, `queryComplete`, `episodeClick` or `typeClick` to `window.parent`, tagged with `source`. |
+> | Semantic web patterns | The server APIs exist (`GET /entity/{iri}` with content negotiation, `POST /spotlight`, `GET /fragments`, `POST /reconcile`; see the [REST API reference](../book/src/reference/rest-api.md)). The UI does not call spotlight or fragments. The `bobbin-quipu-mapping.toml` example is not implemented. |
+> | Testing strategy | Not built as written. There are no `wasm_bindgen_test` UI tests, no Playwright UI suite and no `.github/workflows/ui-tests.yml`. The UI is guarded by server tests in `src/server/tests.rs`: `every_ui_module_import_is_a_served_public_route` checks that each local script `ui/index.html` imports is a public route, and `three_js_is_vendored_and_never_fetched` checks that three.js is vendored. No test covers the CodeMirror CDN load. (The Playwright harness under `wasm/harness/` tests the WebAssembly library, not this UI.) |
+>
+> The book's browser explorer (`docs/book/src/explore/`, engine in
+> `wasm/explorer/`) is a separate static page that runs the engine in a tab.
+> It is not the UI this document designs. Hosted Hub screens are proposals in
+> [quipu-hub.md](quipu-hub.md).
+
+The 2026-08-12 status note follows as written, with two dated corrections.
+
 > **Implementation status (2026-08-12):** 🟡 **Partial — built on a different
 > stack than this design specs.** The UI ships and is served at `/`
 > (`src/server.rs` `UI_HTML` / `COMPONENTS_JS` from `ui/index.html` +
-> `ui/quipu-components.js`), with **5 of the 8** specced web components built:
+> `ui/quipu-components.js`; *2026-12-19: these constants now live in
+> `src/server/assets.rs`*), with **5 of the 8** specced web components built:
 > `<quipu-entity>`, `<quipu-graph>`, `<quipu-schema>`, `<quipu-sparql>`,
 > `<quipu-timeline>`. **Gap:** `<quipu-context>`, `<quipu-mapping>`, and
 > `<quipu-search>` are specced but not implemented.
@@ -11,7 +40,8 @@
 > **The Leptos shell and Sigma.js/WebGL renderer this design specs were NOT
 > built.** What shipped instead is hand-rolled vanilla JS: canvas Barnes-Hut
 > force layout (`ui/graph-canvas.js`), no CDN, everything vendored in the
-> binary. A parallel Leptos 0.8 + Trunk scaffold (`quipu-ui/`, ~2.7k lines,
+> binary. *(2026-12-19 correction: the Workbench's CodeMirror editor is
+> loaded from cdnjs; the graph modules and three.js are vendored.)* A parallel Leptos 0.8 + Trunk scaffold (`quipu-ui/`, ~2.7k lines,
 > qp-m2g phases 1–4) existed but was excluded from the package, served by
 > nothing, and referenced by no recipe or doc — **removed 2026-08-12
 > (quipu-dzd)**; recover it from git history at `89612a9` if the Leptos route
@@ -427,6 +457,9 @@ or web component. Quipu renders itself — Bobbin just provides the viewport.
 └───────────────────────────────────────────────┘
 ```
 
+*Proposed, not shipped: the messages below are not the bridge that ships;
+see the status table at the top.*
+
 **Communication**: `postMessage` between Bobbin (host) and Quipu (iframe).
 Bobbin sends: `{ action: "show", query: "dns", context: "search" }`.
 Quipu renders the appropriate view and sends back: `{ entities: [...] }` if
@@ -444,6 +477,8 @@ Bobbin needs to annotate its own results.
 ```
 
 The web component loads Quipu's WASM module and Sigma.js, renders itself.
+*(Not as built: the shipped widgets are plain JavaScript, `<quipu-search>`
+does not exist, and `height` is read but not observed.)*
 Bobbin's only job is placing the element and passing attributes.
 
 ### Level 3: Shared Context Assembly (the deep integration)
@@ -500,6 +535,10 @@ Bobbin's knowledge integration is:
 ## Embeddable Widget Catalog
 
 Quipu exports these web components (each self-contained WASM + JS):
+
+*As built (2026-12-19): these five ship as plain JavaScript in
+`ui/quipu-components.js`. Each observes the attributes listed here except
+`height`, which is read on render only.*
 
 ### `<quipu-graph>`
 
@@ -747,6 +786,9 @@ job is to render those entities beautifully (standalone UI, web components).
 The bridge is hyperlinks and web standards, not Rust traits.
 
 ## Testing Strategy
+
+*Proposed, not shipped. For the tests that guard the shipped UI, see the
+status table at the top.*
 
 ### The Problem
 
@@ -1099,6 +1141,10 @@ The existing bobbin-fal bead and micro-ui.md design should be revised:
 - Keep the CSS design system sharing (Quipu adopts Bobbin's dark theme tokens)
 
 ## Phased Implementation
+
+*Historical plan. Phases 1 to 4 were scaffolded in Leptos and removed on
+2026-08-12 (see the status note at the top). Phase 5's Bobbin embedding has
+no counterpart in this repository.*
 
 ### Phase 1: Leptos Scaffold + Graph Explorer
 
