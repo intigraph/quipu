@@ -1754,7 +1754,10 @@ metadata. An admitted historical incident is not a verified cause or current sta
 
 The default raw-cosine floor is **0.52**, provisionally measured on a small set
 with only a 0.023 separation margin. `context_similarity_floor` may explicitly
-select a finite floor in `[0,1]`; it does not change ranking. Coverage and subject
+select a finite floor in `[0,1]` over REST; it does not change ranking. A floor
+below 0.52 is a REST diagnostic only: consumers report its context as UNKNOWN,
+so native MCP `quipu_search` refuses it as an invalid argument before dispatch
+and advertises `[0.52, 1]`. Coverage and subject
 checks are conservative heuristics, not a calibrated answerability probability.
 The first-subject rule is order-sensitive; an entity-first query is clearest.
 A high score alone is insufficient: a nonsense subject with domain vocabulary

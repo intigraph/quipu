@@ -7,6 +7,18 @@ use serde_json::{Value, json};
 use crate::{Error, Result};
 
 const DEFAULT_FLOOR: f64 = 0.52;
+
+/// Lowest declared floor any context consumer projects. REST may run a lower
+/// diagnostic floor, but MCP projection and outcome accounting report such a
+/// response as UNKNOWN, so MCP requests refuse it before dispatch.
+pub(crate) const MIN_PROJECTED_FLOOR: f64 = DEFAULT_FLOOR;
+
+/// The declared floor when a consumer may trust it, else `None` (UNKNOWN).
+pub(crate) fn projectable_floor(value: &Value) -> Option<f64> {
+    value
+        .as_f64()
+        .filter(|f| f.is_finite() && (MIN_PROJECTED_FLOOR..=1.0).contains(f))
+}
 const MIN_COVERAGE: f64 = 0.5;
 const HYBRID_RULE: &str = "hybrid-ranked-terms/v1";
 /// Keyword-only results carry BM25, not cosine. They are admitted by the same
@@ -302,10 +314,8 @@ pub(crate) fn valid_admitted_row(context: &Value, row: &Value) -> bool {
             .reason
                 == "sufficient_context";
     }
-    context["similarity_floor"].as_f64().is_some_and(|floor| {
-        floor.is_finite()
-            && (DEFAULT_FLOOR..=1.0).contains(&floor)
-            && row["similarity"]
+    projectable_floor(&context["similarity_floor"]).is_some_and(|floor| {
+        row["similarity"]
                 .as_f64()
                 .is_some_and(|s| s.is_finite() && (floor..=1.0).contains(&s))
     })
