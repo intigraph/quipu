@@ -1,6 +1,8 @@
 //! `import delta` is transient: it verifies in a fresh in-memory store, so the
 //! storage options it cannot honour are refused before any work, and the
 //! no-file default is kept.
+#![cfg(feature = "shacl")]
+
 use std::{
     fs,
     path::Path,
