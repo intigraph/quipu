@@ -1134,6 +1134,45 @@ does not require a regeneration recipe.
 Like `--full`, this refuses an outward destination: it carries the event log and
 every operational table, and publishing one is the operator's decision.
 
+### `quipu fluent append` and `quipu fluent current`
+
+HTTP-only client for the fluent routes
+([`POST /fluent/observations` and `GET /fluent/current`](rest-api.md#fluents)).
+There is no local database path: the commands never open a store.
+
+```bash
+quipu fluent append observation.json --server https://quipu.example.org
+quipu fluent current --server https://quipu.example.org \
+  --graph urn:example:graph --fluent urn:example:count
+```
+
+| Flag | Description |
+|------|-------------|
+| `--server <origin>` | Required. An `http` or `https` origin with no credentials, path, query or fragment |
+| `--graph <IRI>` | `current` only, required. The graph that holds the fluent |
+| `--fluent <IRI>` | `current` only, required. The fluent to read |
+
+- **Build feature.** The commands need the `remote` Cargo feature, which the
+  default build includes (through `server`). A build without it refuses with
+  `requires the remote feature; no local database write path exists`.
+- **No `--db`.** `--db` is refused. `--server`, `--graph` and `--fluent` may
+  each be given once.
+- **`append`** reads the JSON file (at most 64 KiB), checks it against the
+  closed append contract before sending, and always sends a bearer:
+  `QUIPU_AUTH_TOKEN`, else the file named by `QUIPU_AUTH_TOKEN_FILE` (at most
+  16 KiB). With neither, it refuses with `named bearer credential required`.
+  The server also requires that bearer to carry an authenticated writer IRI.
+- **`current`** sends a bearer only when `QUIPU_AUTH_TOKEN` or
+  `QUIPU_AUTH_TOKEN_FILE` is set, so it works against an open-read server
+  and against one with `read_auth = "bearer"` when a credential is supplied.
+  The scoped-reads profile refuses this route.
+- **Limits.** Redirects are not followed, the transport timeout is 30 seconds,
+  and a response larger than 1 MiB is refused. The response body is printed as
+  received. A server refusal prints only `server refused fluent request: HTTP
+  <status>`, not the server's reason; a transport failure reports the outcome as indeterminate, so
+  retry an append with the same event and bytes. Every failure exits with
+  status 1.
+
 ### `quipu graph`
 
 The graph-registry commands: offline import, and the deep-freeze lifecycle
