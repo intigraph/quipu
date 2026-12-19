@@ -710,9 +710,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand review 'Review staged shares awaiting promotion'
         }
         &'qp;import;delta'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --actor 'Actor recorded in operation provenance'
-            cand --destination 'Publication destination evaluated by policy'
             cand --query-namespace 'Namespace for imported stored queries'
             cand -h 'Print help'
             cand --help 'Print help'

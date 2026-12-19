@@ -2957,21 +2957,13 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__import__subcmd__delta)
-            opts="-h --db --actor --destination --query-namespace --help"
+            opts="-h --actor --query-namespace --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --actor)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --destination)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
