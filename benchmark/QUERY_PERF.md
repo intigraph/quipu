@@ -74,9 +74,10 @@ scope, that object-bound leaf must seek on value and graph through
 `idx_current_gea (g=?)` and walked the whole graph once per label. On a restored
 production copy, 139 labels took 1.2 s that way. The defeated form joins the
 labels to `{ SELECT ?seed ?label WHERE { ?seed s:keywords ?label } }`, so the
-leaf is scanned once, bottom-up, over every keyword in the graph. Without the
-hint, the pushed form loses to that scan, so the ratio fails as well as the
-ceiling.
+leaf is scanned once, bottom-up, over every keyword in the graph. On fixture v4, the unhinted query took 623 ms against 1880 ms for
+the scan. That 3× speedup fell short of the 30× minimum. The hinted query
+took 5.4 ms against 986 ms for the scan. The gate also checks all 160
+item-label pairs against the fixture, so matching omissions in both forms fail.
 
 ## Fixture
 

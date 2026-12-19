@@ -472,6 +472,13 @@ def gate(url: str, budget: dict, reps: int, timeout: float, only: list[str] | No
             failures.append(f"{name}: control: the query matched no rows, so it proves nothing")
         elif canon(a) != canon(b):
             failures.append(f"{name}: pushdown changed the answer ({len(a)} vs {len(b)} rows)")
+        elif name == "R1_census_class_labels":
+            expected = [
+                {"seed": f"{NS}item/{i:06d}", "label": f"class:{i:06d}"}
+                for i in range(0, BOARD_ITEMS, CLASS_LABEL_EVERY)
+            ]
+            if canon(a) != canon(expected):
+                failures.append(f"{name}: expected census of {len(expected)} item-label pairs, got {len(a)} rows")
         entry["differential_rows"] = len(a) if valid_rows(a) else None
 
         entry["defeated"] = measure(url, name, cls, max(3, reps // 2), timeout, True)

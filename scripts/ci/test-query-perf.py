@@ -73,3 +73,24 @@ for payload, expected in [
         _, status, _ = module.run_query('http://127.0.0.1:1', 'SELECT ?s WHERE { ?s ?p ?o }', 1)
     assert status == expected, (payload, status)
 print('HTTP decoder: 5 controls PASS')
+
+
+def census_control(bindings, healthy):
+    def query(url, sparql, timeout):
+        if 'VALUES ?label' not in sparql:
+            return (.001, 'ok', rows)
+        return (.100 if '{ SELECT' in sparql else .001, 'ok', bindings)
+
+    with patch.object(module, 'run_query', side_effect=query):
+        _, failures = module.gate('http://127.0.0.1:1', budget, 3, 30, ['R1_census_class_labels'])
+    if healthy:
+        assert not failures, failures
+    else:
+        assert any('expected census' in failure for failure in failures), failures
+
+
+census = [{'seed': f'{module.NS}item/{i:06d}', 'label': f'class:{i:06d}'} for i in range(0, 40000, 250)]
+census_control(census[::-1], True)
+census_control(census[:-1], False)
+census_control(census[:-1] + census[:1], False)
+print('Census bindings: 3 controls PASS')
