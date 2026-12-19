@@ -320,16 +320,25 @@ fn a_dataset_scoped_query_activates_its_dataset_and_the_caller_can_override() {
     let scoped_out = crate::tool_ask(&store, &serde_json::json!({"name": "packq"})).unwrap();
     assert_eq!(scoped_out["count"], 1, "the dataset was activated");
 
-    // Caller override wins: naming an unrelated graph reads that instead.
+    // Caller override wins: naming another registered graph reads that instead.
+    store.graph_create("urn:g:other").unwrap();
     let overridden = crate::tool_ask(
         &store,
-        &serde_json::json!({"name": "packq", "graph": "urn:g:nonexistent"}),
+        &serde_json::json!({"name": "packq", "graph": "urn:g:other"}),
     )
     .unwrap();
     assert_eq!(
         overridden["count"], 0,
         "the caller's graph wins; the scope is a default, not a lock"
     );
+
+    // A graph that does not exist is refused, not answered from another scope.
+    let err = crate::tool_ask(
+        &store,
+        &serde_json::json!({"name": "packq", "graph": "urn:g:nonexistent"}),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("unknown graph"), "{err}");
 }
 
 #[test]

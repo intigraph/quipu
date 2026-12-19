@@ -49,17 +49,23 @@ MAIN `tx` on the new contract requires a previously observed generation token.
 The new endpoint is an explicit opt-in; this demo does not claim that the old
 endpoint now accepts attachments.
 
-## Current composed-v1 limits
+## Limits on current main
 
-Checked against current `main` (`src/acquisition/composed.rs`), the
-`quipu-acquisition/composed-v1` contract refuses, without returning a receipt, a
-call that exceeds any of these fixed caps:
+The recording above does not exercise these limits. The current source
+enforces them as fixed constants in `src/acquisition/composed.rs` and
+`src/acquisition/census.rs`; none is configurable:
 
-- at most 16 providers in the composition census (`MAX_PROVIDERS`);
-- at most 512 graphs per provider (`MAX_PROVIDER_GRAPHS`);
-- at most 256 MiB of provider bytes hashed per call (`PROVIDER_BYTES`);
-- the response byte ceiling is the shared share-payload maximum, and a request
-  `max_bytes` may only lower it.
+| Limit | Value | Behaviour past it |
+| --- | --- | --- |
+| Selected MAIN graphs | 1 to 16, unique | Refused before any read |
+| Mounted providers (`MAX_PROVIDERS`) | 16 | Refused as an oversized census |
+| Named graphs per provider (`MAX_PROVIDER_GRAPHS`) | 512 | Refused as a truncated census |
+| Provider file bytes hashed per call (`PROVIDER_BYTES`) | 256 MiB in total | Refused before a complete receipt |
+| Response bytes | 8 MiB, lowered by `max_bytes` | Refused, with no partial receipt |
 
-These caps are source constants, not configuration. The recording above predates
-this summary; its source hashes identify the recorded revision only.
+`quipu-acquisition/v1` keeps its blanket refusal of attached stores. The
+v1 route refuses a store with any attachment, whatever its size. The
+composed-v1 limits above apply only to `/acquire/composed`. The book's
+[acquisition reference](../../book/src/reference/acquisition.md#composed-service-acquisition)
+lists the remaining limits: rows per graph, the operation ceiling and the
+platform requirements.

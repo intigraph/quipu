@@ -95,7 +95,7 @@ struct QueryCounts {
     interrupts: u64,
 }
 
-fn bounded<'a>(known: &BTreeSet<&str>, value: &'a str, cap: usize) -> &'a str {
+pub(super) fn bounded<'a>(known: &BTreeSet<&str>, value: &'a str, cap: usize) -> &'a str {
     if known.contains(value) || known.len() < cap - 1 {
         value
     } else {

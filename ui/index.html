@@ -1122,7 +1122,7 @@ LIMIT 25</textarea>
             <span class="label">Type distribution</span>
             Count entities per type
           </div>
-          <div class="example-query" data-query="SELECT ?ep ?body ?source WHERE { ?ep a &lt;http://www.w3.org/ns/prov#Activity&gt; . OPTIONAL { ?ep &lt;http://aegis.gastown.local/ontology/episodeBody&gt; ?body } . OPTIONAL { ?ep &lt;http://aegis.gastown.local/ontology/source&gt; ?source } } LIMIT 50">
+          <div class="example-query" data-query="SELECT ?ep ?body ?source WHERE { ?ep a &lt;http://www.w3.org/ns/prov#Activity&gt; . OPTIONAL { ?ep &lt;http://www.w3.org/2000/01/rdf-schema#comment&gt; ?body } . OPTIONAL { ?ep &lt;http://www.w3.org/ns/prov#wasAssociatedWith&gt; ?source } } LIMIT 50">
             <span class="label">Episodes</span>
             List provenance activities
           </div>

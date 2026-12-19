@@ -2,6 +2,34 @@
 
 Recipes for linking incidents to infrastructure, code, and time.
 
+The examples assume a server whose episodes mint IRIs under
+`base_ns = "http://aegis.gastown.local/ontology/"` (set under `[quipu]`; see
+[Configuration](../getting-started/configuration.md)). Quipu has no default
+namespace, and the `ont:` IRIs in the queries below are only correct if
+they match the configured one.
+
+## Record the Services
+
+An edge to a name that no node in the store has yet still writes the edge,
+to an IRI with no type and no label. Queries that print a service's label
+then skip it. Record the services first (or include them as nodes in the
+incident episode):
+
+```bash
+curl -s localhost:3030/episode -X POST \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "service-inventory",
+    "source": "inventory-agent",
+    "nodes": [
+      {"name": "pihole", "type": "Service", "description": "DNS resolver"},
+      {"name": "traefik", "type": "Service", "description": "Reverse proxy"},
+      {"name": "grafana", "type": "Service", "description": "Dashboards"}
+    ],
+    "edges": []
+  }'
+```
+
 ## Record an Incident
 
 Ingest an incident as an episode with edges to affected services:
@@ -33,6 +61,10 @@ curl -s localhost:3030/episode -X POST \
     ]
   }'
 ```
+
+`started` and `resolved` are stored as plain string properties on the
+incident. They say nothing to Quipu's clocks: every fact in the episode
+becomes valid at the moment the server accepts the write.
 
 ## Query: What Caused This Incident?
 
@@ -77,26 +109,36 @@ WHERE {
 }
 ```
 
+`?cause` stays unbound when the cause has no label, which is why the
+services were recorded first.
+
 ## Correlate Incidents with Deployments
 
 If you track deployments as episodes (see [Agent Builder](../tutorials/agent-builder.md)),
-you can correlate:
+you can join an incident to the deployments of the service that caused it.
+The join only finds something when both point at the **same** service
+node: the Agent Builder deploys `api-service`, so an incident whose
+`causedBy` edge targets `api-service` correlates, while the DNS incident
+above (caused by `pihole`) does not.
 
 ```sparql
 PREFIX ont: <http://aegis.gastown.local/ontology/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-PREFIX prov: <http://www.w3.org/ns/prov#>
 
-SELECT ?incident ?deploy
+SELECT ?incLabel ?deployLabel ?svc
 WHERE {
   ?incident a ont:Incident .
   ?incident ont:causedBy ?svc .
   ?deploy a ont:Deployment .
   ?deploy ont:deploys ?svc .
   ?incident rdfs:label ?incLabel .
-  ?deploy rdfs:label ?deploy .
+  ?deploy rdfs:label ?deployLabel .
 }
 ```
+
+Keep the label in its own variable (`?deployLabel`). Binding `?deploy` to
+both the deployment IRI and its label literal can never match, so the
+query would return no rows.
 
 ## Time-Travel: State Before the Incident
 
@@ -111,7 +153,17 @@ curl -s localhost:3030/query -X POST \
   }'
 ```
 
-Compare this with the state at incident time to see what changed.
+`valid_at` filters on **valid time**, and an episode's facts become valid
+when the server accepts the write. The query therefore returns the
+`runsOn` edges that had been recorded through episodes by 14:00 on
+April 2, not whatever the incident's `started` property says. Compare this
+with the current state to see what changed. To pin "before" to the
+incident report itself rather than a clock time, pass `tx` (the
+transaction just before the incident episode's `tx_id`) instead of
+`valid_at`.
+
+An episode's facts can be written with an earlier valid time only through
+the CLI, which accepts `quipu episode --timestamp <ISO-8601>` for backfills.
 
 ## Provenance: Which Agent Reported This?
 
@@ -119,14 +171,21 @@ Compare this with the state at incident time to see what changed.
 PREFIX prov: <http://www.w3.org/ns/prov#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT ?entity ?episode ?source
+SELECT ?entity ?episode ?source ?recorded
 WHERE {
   ?entity prov:wasGeneratedBy ?ep .
   ?ep rdfs:label ?episode .
-  ?ep <http://aegis.gastown.local/ontology/source> ?source .
+  ?ep prov:wasAssociatedWith ?source .
+  ?ep prov:generatedAtTime ?recorded .
 }
 ORDER BY ?source
 ```
+
+Each episode writes a `prov:Activity` node. The episode's `source` field
+becomes `prov:wasAssociatedWith` (a string literal), and the server's write
+time becomes `prov:generatedAtTime`. An episode sent without `source` has
+no `prov:wasAssociatedWith`, so this query skips its entities; wrap that
+line in `OPTIONAL` to keep them.
 
 ## Pattern: Incident Dashboard Query
 
@@ -145,4 +204,6 @@ GROUP BY ?svc ?label
 ORDER BY DESC(?incidentCount)
 ```
 
-Services with the most incidents are your reliability hotspots.
+Services with the most incidents are your reliability hotspots. A service
+with no `rdfs:label` drops out of this query, so give every incident target
+a node with a label.

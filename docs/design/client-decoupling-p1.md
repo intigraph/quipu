@@ -3,6 +3,37 @@
 Status: design, 2026-11-20. Author: malcolm. Items: aegis-kao.1, aegis-kao.2,
 aegis-kao.3 (parent aegis-kao). No code changes in this document.
 
+## Delivery status against current source
+
+> **This whole document describes intended behaviour.** None of its targets
+> or migration steps has shipped, and its implementation work is on hold
+> (not scheduled). The table records what current `main` does, so the
+> "Today" sections below stay accurate and the "Target" and "Migration"
+> sections are not read as delivered. "Proposed" means no code, test or
+> accepted deployment evidence in this repository delivers it.
+
+| Section | Shipped today (with source) | Still proposed, no evidence yet |
+|---|---|---|
+| kao.1 hooks | `quipu hooks bundle` prints `hooks/quipu.bundle.json`, still schema `st.hook-bundle/1`. `install`/`uninstall`/`status` first probe `st ops hooks list` and, when it succeeds (and neither `--no-st` nor `--project` is given), delegate to `st` (`src/cli_hooks.rs` `run` and `via_st`, `src/hooks_install.rs` `st_available`, `st_register`). Otherwise Quipu writes `settings.json` / `config.toml` itself. | the generic `quipu.hooks/1` manifest; installer rendering; the deprecation notice; removing the `st` branch and then the settings writer; the managed-host re-emit observation |
+| kao.2 trust verifier | Two hard-coded `tambo` invocations, found by `PATH` lookup. Pack pointers (`src/cli_pointer.rs` `trust_command`) treat any nonzero exit or spawn error as refused, with no policy deadline. Endpoint pointers (`src/config/endpoint_pointers.rs`) use stdin/stdout/stderr null, a 5 s policy deadline plus the request deadline, and 0 = trusted, 3 = refused, other = unavailable. Repository identity comes from the receiver's command line in both. | `[quipu.trust] verifier`; the absolute-path and ownership checks; one shared 0/3 contract and deadline for packs; the configured-verifier tests |
+| kao.3 work-item queries | `brief_ground`, `brief_related`, `entity_work` and `cochanged_with` are still built in, with both the deployment and Quechua vocabularies inlined (`src/mcp/named_query.rs`). Built-ins are dispatched before stored queries, so a stored query with a built-in's name never runs. `quipu_cooccurrence` is still a dedicated bitemporal tool (`src/mcp/governance.rs`). | `valid_at`/`tx` on `quipu_ask`; the stored copies shipped by their producer; deleting the built-ins; the `quipu_cooccurrence` forwarder and its removal |
+| Migration, rollback, order | none | every client-side step, deploy gate and before/after acceptance read-back |
+
+Two current behaviours of `quipu_ask` (`src/mcp/named_query.rs` `ask`)
+matter for kao.3:
+
+- **No historical reads.** `quipu_ask` reads no `valid_at` or `tx`, so neither
+  a built-in nor a stored query can be asked about the past through it. Only
+  `quipu_cooccurrence` is bitemporal today. Migration step 1 is the missing
+  piece, and nothing propagates a temporal context to named queries yet.
+- **`graph` is not applied as a scope.** A stored query's dataset is a
+  default, not a lock: when the caller passes `graph`, the dataset scope is
+  dropped. The `graph` value itself is then not used. The query runs over
+  the ordinary default (ROOT) dataset, for built-in and stored queries alike,
+  although the tool schema describes the field as a named-graph override.
+  Until that changes, a caller that needs a named graph should put an
+  explicit `FROM` in the query, or use `/query` with its `graph` field.
+
 ## Rule
 
 Quipu is a generic RDF/SPARQL knowledge-graph product. The other components of
