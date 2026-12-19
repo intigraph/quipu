@@ -651,7 +651,11 @@ fn freeze_refuses_identity_graphs_and_leaves_them_unchanged() {
     assert!(err.to_string().contains("identity"), "{err}");
 
     assert_eq!(store.current_facts_in_graph(keys).unwrap(), before);
-    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0, "no pack written");
+    assert_eq!(
+        std::fs::read_dir(&out).unwrap().count(),
+        0,
+        "no pack written"
+    );
     let lifecycle: Option<String> = store
         .conn
         .query_row(

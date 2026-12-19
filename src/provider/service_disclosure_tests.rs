@@ -86,8 +86,9 @@ fn service_sends_no_local_join_bindings_to_the_remote() {
              SERVICE <{url}/query> {{ ?x <http://example.org/name> ?n }} }}"
         )
     });
-    let _ = crate::mcp::query_result_with_federation(&store, &input, Some(std::sync::Arc::new(cfg)))
-        .unwrap();
+    let _ =
+        crate::mcp::query_result_with_federation(&store, &input, Some(std::sync::Arc::new(cfg)))
+            .unwrap();
     let request = server.join().unwrap();
     assert!(request.contains("SELECT * WHERE"), "{request}");
     assert!(

@@ -4,8 +4,8 @@
 //! These tests pin what the cleanup does today. They do not promise rollback
 //! of named-graph episode facts; they record the observed scope so a later
 //! contract change has to update them deliberately.
-use crate::store::*;
 use crate::store::ops::OrphanPolicy;
+use crate::store::*;
 use crate::types::{Op, Value};
 
 const TS: &str = "2026-01-01T00:00:00Z";
