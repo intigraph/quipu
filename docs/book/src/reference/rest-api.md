@@ -3718,7 +3718,7 @@ it is split into parts, so this is not a total heap bound. See the
 
 ### `GET /feed/ws`
 
-The same two feeds over one WebSocket (`docs/design/event-push.md` §3), so many
+The same two feeds, and one fluent's value changes, over one WebSocket (`docs/design/event-push.md` §3), so many
 filters share one connection. Authentication is the same as for reads and is
 checked at the upgrade. A connection takes one of the 64 stream slots that the
 SSE streams share, whatever number of subscriptions it carries. A connection
@@ -3730,6 +3730,7 @@ Every message is one JSON text frame. From the client:
 ```json
 {"op": "subscribe", "sub": "board", "feed": "changes", "since": 713600, "graph": "<iri>"}
 {"op": "subscribe", "sub": "items", "feed": "events", "since": 4100, "types": ["entity.updated"], "group": "<group>"}
+{"op": "subscribe", "sub": "count", "feed": "fluent", "fluent": "<iri>", "graph": "<iri>", "since": 713600}
 {"op": "unsubscribe", "sub": "board"}
 ```
 
@@ -3738,6 +3739,7 @@ From the server:
 ```json
 {"sub": "board", "event": "quipu.changes", "id": "713601", "data": "<the SSE data string>"}
 {"event": "quipu.heartbeat", "ts": 1792886133}
+{"sub": "count", "event": "quipu.fluent", "id": "713612", "data": "{\"fluent\":\"<iri>\",\"value\":[{\"Integer\":5}],\"tx\":713612}"}
 {"sub": "items", "event": "quipu.error", "data": "<reason>", "last": 4120}
 ```
 
@@ -3747,9 +3749,9 @@ From the server:
 - A subscription takes the same scope as its SSE stream: change subscriptions
   take `graph`, `predicate` and `subject` (lists of IRIs without commas) and
   `member` (one `"<predicate> <term>"` string); event subscriptions take
-  `types` (a list), `group` and `graph`.
-  `sub` is 1 to 128 bytes. An invalid scope, an unknown `feed` (including
-  `fluent`: there is no fluent-value feed), a duplicate `sub`, a subscription
+  `types` (a list), `group` and `graph`. A fluent subscription takes `fluent`
+  and its `graph`, both required, and no other filter.
+  `sub` is 1 to 128 bytes. An invalid scope, an unknown `feed`, a duplicate `sub`, a subscription
   over a limit and an unknown `op` are each answered with a `quipu.error` for
   that message, with no `last`. Such a refusal opens nothing and ends nothing:
   an existing subscription with the same `sub` keeps running, and the
@@ -3761,6 +3763,15 @@ From the server:
 - Per-graph authorization is the same as on the SSE streams. A refused
   subscription receives `quipu.error` with `subscription denied`, and the
   connection stays open.
+- A fluent subscription sends `quipu.fluent` with data `{fluent, value, tx}`
+  only at a transaction that changed the fluent's projected value; `value` is
+  the value set that `GET /fluent/current` reports as `current.values`, or
+  `null` before the projection has an input. Its `id` is that transaction.
+  Without `since` it replays every change; pass the `snapshot_tx` of
+  `GET /fluent/current` to start from now. A commit to another graph costs it
+  no store read. An unknown graph ends it with `quipu.error`; a fluent with
+  no observation yet sends nothing until its first value. Design:
+  `docs/design/stream-filters.md` §6.
 - The heartbeat comes every 15 s from a timer. It proves the connection, never
   freshness. Consumers must ignore an `event` they do not handle.
 
@@ -3999,9 +4010,9 @@ outstanding: an event stays in the log after its node is repaired.
 The fluent adapter (design: `docs/design/fluent-transport.md`, contract:
 `docs/design/fluents-v1-contract.md`). These routes are source capabilities:
 a fluent is usable only on a store that has loaded the fluent shapes and
-declares the fluent's property binding. There is no fluent-value stream or
-subscription; follow `GET /changes/stream` for the graph and re-read
-`GET /fluent/current`.
+declares the fluent's property binding. A fluent's value changes are served
+over [`GET /feed/ws`](#get-feedws) as `{"feed": "fluent"}`; no SSE route streams
+them.
 
 ### `POST /fluent/observations`
 

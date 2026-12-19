@@ -40,8 +40,10 @@ transport, are served from one shared reader per process once their first page
 is read from the store: the reader reads each new transaction once and every
 change subscriber filters it in memory, falling back to its own store pages
 only when it is behind that reader's bounded ring. Event streams are not
-shared: each reads its own pages. There is no fluent-value stream; a
-`{"feed":"fluent"}` subscription is refused. The limits (64 streams, 32
+shared: each reads its own pages. A `{"feed":"fluent"}` WebSocket
+subscription sends one fluent's projected value only when a transaction changes
+it, waking on the same shared reader; a commit to another graph costs it no
+store read. No SSE route streams fluent values. The limits (64 streams, 32
 subscriptions per WebSocket, 1,024 per process, 64 `member` conditions) are
 fixed in the server, not configuration. See the
 [REST reference](../reference/rest-api.md#get-feedws).

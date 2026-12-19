@@ -17,11 +17,11 @@ use crate::auth::replication_access::Scope;
 use crate::{SharedStore, StoreHandle};
 
 const T: &str = "2026-10-25T00:00:00Z";
-const GRANTED: &str = "urn:graph:granted";
-const WITHHELD: &str = "urn:graph:withheld";
+pub(crate) const GRANTED: &str = "urn:graph:granted";
+pub(crate) const WITHHELD: &str = "urn:graph:withheld";
 const OWNER: &str = "urn:owner";
 
-fn write(shared: &SharedStore, graph: &str, entity: &str) -> i64 {
+pub(crate) fn write(shared: &SharedStore, graph: &str, entity: &str) -> i64 {
     let mut store = shared.lock();
     let datum = Datum {
         entity: store.intern(entity).unwrap(),
@@ -40,7 +40,7 @@ fn write(shared: &SharedStore, graph: &str, entity: &str) -> i64 {
 
 /// An owner policy granting `urn:follower` replication of [`GRANTED`] only,
 /// and a registry holding its credential `first`.
-struct Fixture {
+pub(crate) struct Fixture {
     _dir: tempfile::TempDir,
     authority: OwnerReadPolicy,
     grant: ReadGrant,
@@ -48,7 +48,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let policy = dir.path().join("policy.db");
         let registry = dir.path().join("registry.json");
@@ -89,11 +89,11 @@ impl Fixture {
         }
     }
 
-    fn scope(&self) -> Scope {
+    pub(crate) fn scope(&self) -> Scope {
         Scope::for_caller(&self.profile, "Bearer first")
     }
 
-    fn set_revoked(&mut self, revoked: bool) {
+    pub(crate) fn set_revoked(&mut self, revoked: bool) {
         self.grant.revoked = revoked;
         self.grant.revision += 1;
         self.authority.apply(&self.grant, "fixture").unwrap();

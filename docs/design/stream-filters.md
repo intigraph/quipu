@@ -1,7 +1,7 @@
 # Change-stream filters by subject, predicate and membership
 
-**Status:** implemented for the change stream (sections 3 to 5); the
-fluent-value subscription in section 6 is deferred and not built.
+**Status:** implemented for the change stream (sections 3 to 5) and for the
+fluent-value subscription on `GET /feed/ws` (section 6).
 
 `predicate`, `subject` and `member` are served on `GET /changes/stream`,
 `GET /changes` and `{"feed":"changes"}` subscriptions on `GET /feed/ws`
@@ -153,38 +153,55 @@ read per transaction it walks; it never scans the graph.
   or more, at most one extra batched read per condition per commit.
 - The SSE and WebSocket frames stay byte-identical.
 
-## 6. Fluent-value subscriptions (deferred, not built)
+## 6. Fluent-value subscriptions
 
-This slice was blocked on a served current-value read. That read now exists:
-`GET /fluent/current` and `quipu fluent current` derive a fluent's current
-value at a store snapshot (`src/fluent/transport.rs`, `src/server/fluents.rs`;
-see [the fluent adapter](fluent-transport.md)). The subscription itself does
-not: `GET /feed/ws` refuses `{"feed":"fluent"}` with `quipu.error` ("feed must
-be changes or events"), and no SSE route streams fluent values. A consumer
-that needs fluent changes today follows the change stream for the fluent's
-graph and re-reads `GET /fluent/current`.
+`GET /feed/ws` serves one fluent's projected current value:
 
-Its three prerequisites now exist in source. None of them builds the feed:
+```json
+{"op": "subscribe", "sub": "count", "feed": "fluent", "fluent": "<IRI>", "graph": "<IRI>", "since": 713600}
+{"sub": "count", "event": "quipu.fluent", "id": "713612", "data": "{\"fluent\":\"<IRI>\",\"value\":[{\"Integer\":5}],\"tx\":713612}"}
+```
 
-- **Per-graph authorization.** The stream cursor authorizes a graph-scoped
-  caller per graph at subscribe time and rechecks before every frame
+A `quipu.fluent` frame `{fluent, value, tx}` is sent only at a transaction
+that changed the projected value. `value` is the projection's value set, as
+`GET /fluent/current` reports `current.values`, or `null` before the
+projection has an input. An append that leaves the projection unchanged (a
+`sum` increment of zero, a `latest` repeat, a `max` below the maximum) sends
+nothing. The value after a transaction is the projection of the observations
+committed through it (`Store::fluent_changes`, `src/fluent/transport.rs`):
+observations are append-only, so the value is the same however the walk is
+split across reads and reconnects. Without `since` the subscription replays
+every change from the beginning; to start from now, pass the `snapshot_tx` of
+`GET /fluent/current`.
+
+The feed is the change feed's cursor (`src/server/feed_fluent.rs`), so it
+keeps that cursor's contract:
+
+- **Per-graph authorization.** `graph` is required. A graph-scoped caller is
+  admitted per graph at subscribe time and rechecked before every frame
   (`src/server/feed_gate.rs`;
   [event push, section 0](event-push.md#0-what-shipped-and-what-is-historical)).
-- **Resume.** Every stream resumes from its last delivered cursor without
-  loss or repetition, tested over a real disconnect
-  (`src/server/feed_resume_tests.rs`). A fluent feed adopts the same contract:
-  an opaque cursor, at-least-once delivery, and deduplication by the consumer.
-- **Hub size.** The hub's reader is split into `src/server/feed_hub_read.rs`,
-  so a projection step has room under the file-size ratchet.
+  A revoked grant ends the subscription before its next frame, with the cursor
+  at the last delivered change.
+- **Resume.** The id is the transaction of the change. Subscribing again with
+  `since` set to the last applied id loses nothing and repeats nothing.
+- **Shared reader and bounded fan-out.** The subscription waits on the hub's
+  head. On each commit the hub's ring answers whether the commit wrote to the
+  subscription's graph; a commit to another graph costs no store read. A
+  commit to the fluent's graph costs one read of that graph's fluent registry
+  and log per subscription. A read examines at most 256 observation
+  transactions, and a longer history is walked over several reads. The
+  subscription counts against the WebSocket's limits of 32 per connection and
+  1,024 per process.
 
-The remaining design is deferred and unchanged.
-`{"feed":"fluent","fluent":"<IRI>"}` emits
-`quipu.fluent` frames `{fluent, value, tx}` only when the projected current
-value changes, computed in the hub from that fluent's observation records, so
-an append that leaves the projection unchanged sends nothing. It needs its own
-tests for sum increments, an unchanged projection, reconnect, scope
-authorization, bounded fan-out and unchanged existing feeds. Building it does
-not activate fluents on any deployment.
+A fluent subscription takes no change or event filter (`types`, `group`,
+`predicate`, `subject`, `member`) and is refused without `fluent` and
+`graph`. An unknown graph ends the subscription with a `quipu.error`. A
+fluent is declared by its first observation, so a subscription to a fluent
+with no observation yet sends nothing until its first value, where
+`GET /fluent/current` refuses it. No SSE route streams fluent values. Building this feed does not
+activate fluents on any deployment: a store serves it only once it has loaded
+the fluent shapes and declares the fluent's binding.
 
 ### Remaining deltas, ranked
 
@@ -199,7 +216,9 @@ first:
    scoped tenant-read profile refuses them as well. The ruling must choose the
    credential class, the grant operation (the cursor uses `replicate`) and
    whether ROOT can be named. A scoped push consumer needs this first.
-2. **The fluent-value feed** described above. Deferred, not built.
+2. **Shared fluent projections.** Each fluent subscription reads its graph's
+   registry and log on a commit to that graph. Subscriptions to the same
+   fluent could share one projection in the hub. No consumer needs this yet.
 3. **A shared reader for the event feed.** This is historical: event streams
    page the store per stream
    ([event push, section 0](event-push.md#0-what-shipped-and-what-is-historical)).

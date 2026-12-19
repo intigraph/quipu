@@ -50,7 +50,7 @@ Month-level targets, in order. The stack-wide plan is the
 |---|---|
 | **Now** (December 2026) | **Faster reads:** the slow tail of board-shaped queries, anti-joins and aggregates under one second. |
 | | **A store per graph:** each named graph gets its own store file and writer, composed into one read view. [Design](docs/design/per-graph-writable-stores.md) |
-| | **Fluents:** frequently changing values kept as append-only observations with a derived current value, so they merge without conflict. Appending and reading the current value over HTTP and the CLI are in source; subscribing to value changes, a served valid-time read and retention are not built. [Contract](docs/design/fluents-v1-contract.md) |
+| | **Fluents:** frequently changing values kept as append-only observations with a derived current value, so they merge without conflict. Appending, reading the current value over HTTP and the CLI, and subscribing to value changes over the feed WebSocket are in source; a served valid-time read and retention are not built. [Contract](docs/design/fluents-v1-contract.md) |
 | **Next** (January and February 2027) | **Read standby:** a follower of the change stream that takes reads if the primary stops. |
 | | **Local sync:** a scoped copy that stays fresh from the stream, works offline and reports how stale it is. [Design](docs/design/local-sync-mode.md) |
 | | **Search v2:** keyword and semantic ranking with a configurable balance. |

@@ -1,4 +1,5 @@
-//! `GET /feed/ws`: the change and event feeds over one WebSocket
+//! `GET /feed/ws`: the change and event feeds, and fluent-value
+//! subscriptions (`feed_fluent`), over one WebSocket
 //! (docs/design/event-push.md §3).
 //!
 //! A connection holds ONE of the 64 stream slots, however many subscriptions
@@ -12,6 +13,7 @@
 //! Client to server, one JSON text message each:
 //!   {"op": "subscribe", "sub": "board", "feed": "changes", "since": 713600, "graph": "<iri>"}
 //!   {"op": "subscribe", "sub": "items", "feed": "events", "since": 4100, "types": ["entity.updated"]}
+//!   {"op": "subscribe", "sub": "count", "feed": "fluent", "fluent": "<iri>", "graph": "<iri>"}
 //!   {"op": "unsubscribe", "sub": "board"}
 //! Server to client:
 //!   {"sub": "board", "event": "quipu.changes", "id": "713601", "data": "<the SSE data>"}
@@ -42,7 +44,7 @@ use axum::{
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
-use super::{Cursor, FeedFrame, Params, member_lease, scope_ok, stream_slot};
+use super::{Cursor, FeedFrame, FluentFeed, Params, member_lease, scope_ok, stream_slot};
 use crate::SharedStore;
 use crate::auth::replication_access::Scope;
 use crate::event_cursor::resume_offset;
@@ -209,10 +211,14 @@ fn subscribe(
     if subs.contains_key(sub) {
         return fail("a subscription with this sub is open");
     }
-    let changes = match message["feed"].as_str() {
-        Some("changes") => true,
-        Some("events") => false,
-        _ => return fail("feed must be changes or events"),
+    let (changes, fluent) = match message["feed"].as_str() {
+        Some("changes") => (true, None),
+        Some("events") => (false, None),
+        Some("fluent") => match fluent_scope(message) {
+            Ok(iri) => (false, Some(iri)),
+            Err(reason) => return fail(reason),
+        },
+        _ => return fail("feed must be changes, events or fluent"),
     };
     let types = match &message["types"] {
         Value::Null => None,
@@ -283,8 +289,10 @@ fn subscribe(
         Ok(member) => member,
         Err(reason) => return fail(&reason),
     };
+    let graph = params.graph.clone().unwrap_or_default();
     let mut cursor = Cursor::open(store.clone(), offset, params, changes, None);
     cursor.member = member;
+    cursor.fluent = fluent.map(|iri| FluentFeed::new(store, &graph, iri));
     let name = sub.to_string();
     let outbox = outbox.clone();
     let scope = scope.clone();
@@ -305,6 +313,24 @@ fn subscribe(
     });
     subs.insert(sub.to_string(), Subscription { task });
     Ok(())
+}
+
+/// A fluent subscription's fluent IRI. It names one `graph` (the fluent's
+/// own) and takes none of the change or event filters.
+fn fluent_scope(message: &Value) -> Result<&str, &'static str> {
+    let named = |key: &str| {
+        message[key]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 2048)
+    };
+    let (Some(iri), Some(_)) = (named("fluent"), named("graph")) else {
+        return Err("a fluent feed names one fluent and its graph");
+    };
+    let filters = ["types", "group", "predicate", "subject", "member"];
+    if filters.iter().any(|key| !message[*key].is_null()) {
+        return Err("a fluent feed takes no change or event filter");
+    }
+    Ok(iri)
 }
 
 /// One frame as a WebSocket message. An error names the last cursor the

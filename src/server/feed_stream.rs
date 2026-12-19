@@ -27,6 +27,8 @@ use super::{
     feed,
 };
 
+#[path = "feed_fluent.rs"]
+mod feed_fluent;
 #[path = "feed_frame.rs"]
 mod feed_frame;
 #[path = "feed_gate.rs"]
@@ -37,6 +39,7 @@ pub(crate) mod feed_hub;
 mod feed_progress;
 #[path = "feed_ws.rs"]
 pub(crate) mod feed_ws;
+pub(crate) use feed_fluent::FluentFeed;
 pub(crate) use feed_frame::{FeedFrame, chunk_transaction};
 pub(crate) use feed_progress::scope_ok;
 
@@ -123,6 +126,8 @@ pub(crate) struct Cursor {
     gate: Option<crate::auth::replication_access::Access>,
     /// The last id delivered, where a revoked subscription leaves its cursor.
     delivered: i64,
+    /// A fluent-value subscription (`feed_fluent`) instead of a page feed.
+    pub(crate) fluent: Option<FluentFeed>,
     _slot: Option<OwnedSemaphorePermit>,
 }
 
@@ -230,6 +235,7 @@ impl Cursor {
             progress_observed: 0.0,
             gate: None,
             delivered: offset,
+            fluent: None,
             _slot: slot,
         }
     }
@@ -246,6 +252,9 @@ impl Cursor {
         }
         if self.terminal {
             return None;
+        }
+        if self.fluent.is_some() {
+            return self.next_fluent().await;
         }
         loop {
             if self.wait
