@@ -162,6 +162,10 @@ async fn main() {
     }
 
     let config = base::load_config(&args);
+    let limits = relay::finite::parse_or_exit(
+        &args,
+        config.server.relay.is_some() && config.server.replica.is_none(),
+    );
     scoped_reads::validate(&config, &args);
     let memory_allocation = process_pool::startup_allocation(&config, &args);
 
@@ -393,6 +397,9 @@ async fn main() {
     #[cfg(feature = "reactive-reasoner")]
     let handle = handle.with_reasoner(reactive_reasoner);
     let state: SharedStore = handle.into_shared();
+    if let (Some(limits), Some(follower)) = (limits, relay.as_ref()) {
+        return relay::finite::run_and_report(&state, follower, limits).await;
+    }
     let push_store_outer = state.clone();
 
     // Access-control policy for write endpoints (hq-azs). Decision logic lives
