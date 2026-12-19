@@ -53,7 +53,8 @@ pub fn cmd_replay_verdict(args: &[String], store: &mut quipu::Store, verdict: &s
 }
 
 /// `quipu audit quarantine [list] [--verdict <iri>] [--json]` and
-/// `quipu audit quarantine purge (--graph <iri> | --before <ts> | --older-than <days> | --all)`.
+/// `quipu audit quarantine purge (--graph <iri> | --before <ts> | --older-than <days> | --all)
+/// [--json]`.
 pub fn cmd_quarantine(args: &[String], store: &quipu::Store) {
     let action = args
         .get(3)
@@ -136,7 +137,7 @@ fn purge(args: &[String], store: &quipu::Store) {
     if graph.is_none() && before.is_none() && !args.iter().any(|a| a == "--all") {
         eprintln!(
             "usage: quipu audit quarantine purge (--graph <iri> | --before <ts> | \
-             --older-than <days> | --all)"
+             --older-than <days> | --all) [--json]"
         );
         std::process::exit(1);
     }
@@ -145,6 +146,20 @@ fn purge(args: &[String], store: &quipu::Store) {
         eprintln!("error purging the quarantine: {e}");
         std::process::exit(1);
     });
+    if args.iter().any(|a| a == "--json") {
+        println!(
+            "{}",
+            serde_json::json!({
+                "purged": purged,
+                "purged_at": now,
+                "graph": graph,
+                "before": before,
+                "all": graph.is_none() && before.is_none(),
+                "kept": ["verdict", "digests", "seal"],
+            })
+        );
+        return;
+    }
     println!(
         "purged the sealed content of {purged} quarantine entr(y/ies); their verdicts and \
          digests are kept"
