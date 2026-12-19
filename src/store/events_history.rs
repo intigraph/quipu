@@ -31,10 +31,9 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use crate::{Result, Store};
 
 impl Store {
-    /// Create the ROOT prune watermarks and their trigger, and seed
-    /// `unknown_through` once. Idempotent; the seed is keyed on its own row,
-    /// so an open interrupted between creating the tables and seeding seeds
-    /// on the next open.
+    /// Create the ROOT prune watermarks and their trigger. Initialize
+    /// `unknown_through` only if its row is missing, so the next open can
+    /// finish an interrupted migration without overwriting an existing value.
     pub(super) fn migrate_event_prune_floor(conn: &Connection) -> Result<()> {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS event_prune_floor (
