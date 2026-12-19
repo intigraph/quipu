@@ -594,3 +594,75 @@ fn a_freeze_or_thaw_that_moves_no_rows_keeps_the_log_epoch() {
         .unwrap();
     assert_eq!(store.log_epoch().unwrap(), epoch, "empty thaw bumped");
 }
+
+// ── Kind admission (graph-kinds-and-deep-freeze.md section 1) ────────────────
+
+/// An `identity` graph is never frozen, at the store and at the MCP tool, and
+/// the refusal writes nothing: no pack, no lifecycle change, the graph's facts
+/// still current. An `operational` window in the same store still freezes.
+#[test]
+fn freeze_refuses_identity_graphs_and_leaves_them_unchanged() {
+    const KEYS: &str = "urn:test:identity/keys";
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = file_store(&dir);
+    seed_window(&mut store);
+    let keys = store.graph_create(KEYS).unwrap();
+    let principal = store.intern("urn:test:principal/a").unwrap();
+    let key = store.intern("urn:test:key").unwrap();
+    store
+        .transact_to_graph(
+            &[Datum {
+                entity: principal,
+                attribute: key,
+                value: Value::Str("ed25519:abc".into()),
+                valid_from: TS.into(),
+                valid_to: None,
+                op: Op::Assert,
+            }],
+            TS,
+            None,
+            Some("seed"),
+            keys,
+        )
+        .unwrap();
+    store
+        .set_graph_label(
+            KEYS,
+            &super::super::labels::GraphLabel {
+                kind: Some(crate::lattice_kind::DataKind::parse("identity").unwrap()),
+                ..Default::default()
+            },
+            TS,
+            None,
+        )
+        .unwrap();
+    let before = store.current_facts_in_graph(keys).unwrap();
+    let out = dir.path().join("packs");
+    std::fs::create_dir_all(&out).unwrap();
+    let out_str = out.to_str().unwrap().to_string();
+
+    let err = store.freeze_graph(KEYS, &out_str, TS2, None).unwrap_err();
+    assert!(err.to_string().contains("identity"), "{err}");
+    let err = crate::mcp::tools::tool_graph_freeze(
+        &mut store,
+        &serde_json::json!({"graph": KEYS, "out_dir": out_str, "timestamp": TS2}),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("identity"), "{err}");
+
+    assert_eq!(store.current_facts_in_graph(keys).unwrap(), before);
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0, "no pack written");
+    let lifecycle: Option<String> = store
+        .conn
+        .query_row(
+            "SELECT lifecycle FROM main.graphs WHERE g = ?1",
+            rusqlite::params![keys],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(lifecycle, None);
+
+    // The refusal is about the kind, not the store: the operational window
+    // beside it still freezes.
+    store.freeze_graph(WINDOW, &out_str, TS2, None).unwrap();
+}
