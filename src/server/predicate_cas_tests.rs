@@ -21,10 +21,10 @@ fn registry() -> Value {
 }
 
 fn app() -> (Router, SharedStore) {
-    configured_app(registry())
+    configured_app(&registry())
 }
 
-fn configured_app(config: Value) -> (Router, SharedStore) {
+fn configured_app(config: &Value) -> (Router, SharedStore) {
     let mut store = Store::open_in_memory().unwrap();
     let ty = store.intern(quipu::namespace::RDF_TYPE).unwrap();
     for (subject, class) in [("urn:a", "urn:Allowed"), ("urn:b", "urn:Other")] {
@@ -278,7 +278,7 @@ async fn returning_to_the_same_literal_does_not_revive_a_stale_tx() {
 async fn class_graph_only_controls_eligibility() {
     let mut config = registry();
     config["credentials"][0]["grant"]["class_graph"] = json!("urn:classes");
-    let (app, shared) = configured_app(config);
+    let (app, shared) = configured_app(&config);
     let create = change(json!("absent"), json!(FIRST));
     // The graph is unknown and the subject has an allowed ROOT type.
     assert_eq!(call(&app, "/current", slot(), "fixture").await.0, 403);

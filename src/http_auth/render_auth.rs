@@ -17,10 +17,10 @@ pub fn authorize_http_bearers(
     let cas_route = matches!(path, "/current" | "/cas");
     let cas_token = policy.predicate_cas(auth_header).is_some();
     if cas_route || cas_token {
-        let decision = if !cas_token || !cas_route || method != "POST" {
-            AccessDecision::Unauthorized
-        } else if read_only && path == "/cas" {
+        let decision = if read_only && path == "/cas" {
             AccessDecision::ReadOnly
+        } else if !cas_token || !cas_route || method != "POST" {
+            AccessDecision::Unauthorized
         } else {
             AccessDecision::Allow
         };
