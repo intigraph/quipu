@@ -309,7 +309,10 @@ fn prune_hold_bench() {
                     .unwrap();
                 guard
                     .conn
-                    .execute(sql, rusqlite::params![cutoff, safe, batch])
+                    .execute(
+                        sql,
+                        rusqlite::params![cutoff, safe, i64::try_from(batch).unwrap()],
+                    )
                     .unwrap()
             } else {
                 guard.prune_events_batch(cutoff, batch).unwrap()
