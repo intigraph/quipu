@@ -1,10 +1,76 @@
 # Event push: one feed read per transaction, WebSocket, named-graph events
 
-**Status:** proposed (2026-10-24). Builds on `docs/book/src/architecture/event-stream.md`
-(the SSE feed streams) and `local-sync-mode.md` §3, §5 and §6 (consumer contract,
-freshness, bounded transfer). Nothing here changes the feed's frames, cursors or
-authorization; it changes how many times the store is read to serve them, adds a
-second transport, and widens which graphs emit semantic events.
+**Status:** implemented in part. Proposed 2026-10-24. Builds on
+`docs/book/src/architecture/event-stream.md` (the SSE feed streams) and
+`local-sync-mode.md` §3, §5 and §6 (consumer contract, freshness, bounded
+transfer). Nothing here changes the feed's frames, cursors or authorization; it
+changes how many times the store is read to serve them, adds a second
+transport, and widens which graphs emit semantic events. The user-facing
+contract is the [REST reference](../book/src/reference/rest-api.md#events).
+
+## 0. What shipped, and what is historical
+
+Sections 1 to 7 are the proposal as written. Against the current source:
+
+- **Shipped: the change hub** (§2), `src/server/feed_hub.rs`. Change streams,
+  SSE and WebSocket, attach to one shared reader after their first store page.
+  It reads each new transaction once into a ring bounded at 64 MiB of records;
+  each subscriber filters the ring in memory, and one behind the ring floor
+  pages the store until it reaches the ring. The reader loop is in
+  `src/server/feed_hub_read.rs`. Tests:
+  `ten_subscribers_cost_one_store_read_per_commit`,
+  `twenty_change_subscriptions_cost_one_hub_read_per_commit`,
+  `a_ring_page_equals_the_filtered_store_page`.
+- **Historical: a shared reader for the event feed.** §2 proposed one hub per
+  feed kind. Only the change feed has one. Event streams (`/events/stream` and
+  WebSocket `events` subscriptions) still page the store per stream, so the
+  "one store read per transaction" claim in §2 and §6 holds for change
+  subscriptions only. No work on an events hub is scheduled.
+- **Shipped: the WebSocket** (§3), `src/server/feed_ws.rs`, with the frames,
+  multiplexing, per-subscription resume and 15 s heartbeat described there.
+  The limits are fixed constants, not configuration: 64 stream slots shared
+  with SSE, 32 subscriptions per connection, 1,024 per process, a 64-message
+  outbound queue per connection. `max_subscriptions_per_connection` and
+  `max_subscriptions` are not settings. A slow WebSocket client is
+  back-pressured through that queue rather than closed; its subscriptions fall
+  behind the ring and catch up from the store. Tests:
+  `ninety_filters_share_three_connections`,
+  `a_stalled_connection_never_delays_another`,
+  `a_drop_at_every_frame_boundary_still_converges`.
+- **Shipped: named-graph events** (§4), with their own `graph_events` log and
+  separately committed cursors in `graph_consumers`, read at
+  `GET /events/graph` and committed at `POST /events/graph/commit`
+  (`src/server/feed_graph_events_tests.rs`).
+- **Added since: member migration restarts.** A change subscriber whose cursor
+  crosses a member migration boundary gets one terminal `quipu.error` carrying
+  the same JSON refusal and `restart` coordinate as `GET /changes` (HTTP 409),
+  on SSE, on the WebSocket and from the ring; other subscriptions continue
+  (`src/server/feed_boundary_tests.rs`).
+- **Shipped: cursor resume over a disconnect.** Every stream resumes from
+  the last delivered cursor (`Last-Event-ID` or `since` on SSE, `since` on a
+  WebSocket subscription). It delivers what was committed meanwhile, once,
+  and repeats nothing. Tests on a real TCP disconnect cover ROOT's event log,
+  a named graph's log and WebSocket events:
+  `src/server/feed_resume_tests.rs`, alongside
+  `resuming_from_the_last_cursor_loses_nothing` for changes.
+- **Shipped: per-graph authorization in the stream cursor**
+  (`src/server/feed_gate.rs`). Central readers read every graph, as before.
+  A graph-scoped caller must name one `graph` and hold a live owner-policy
+  grant for it. This is the replication stream's `replicate` grant and check.
+  The grant is rechecked before every frame, which implements §2's per-frame
+  check. A revoked grant ends the subscription with `quipu.error` before the
+  withheld frame, with the cursor left at the last delivered id. A
+  subscription without `graph` is refused for such a caller, because it would
+  read every graph or ROOT. Tests use two graphs with the caller granted one,
+  on both feeds and both transports (`src/server/feed_gate_tests.rs`).
+- **Not admitted: graph-scoped credentials on the feed routes.** Route
+  admission is unchanged. Scoped replication credentials are refused on every
+  route except `/share/asof`, `/replicate/stream` and `/replicate/challenge`.
+  A server running the scoped tenant-read profile refuses the feed routes. The
+  cursor's enforcement is ready for that admission, which needs its own ruling.
+- **Not claimed.** These are source tests on test stores. No production
+  throughput, subscriber count or retention volume is measured or claimed
+  here; the production-copy measurement §4 asks for is not recorded.
 
 ## 1. Problem, measured
 

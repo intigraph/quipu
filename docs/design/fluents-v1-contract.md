@@ -9,9 +9,28 @@ it as `load`. Proposal 51 remains pending and unchanged as historical evidence.
 The v1 file keeps its original opening comment, now stale, because its exact
 bytes are the accepted set and the native writer's admission check.
 
-Accepting the shape is structural only. The writer, transport and retention
-gates below are still open, so accepting v1 does not make fluents safe to
-write through ordinary adapters.
+Accepting the shape is structural only. Three things are kept separate below:
+what exists in source, what any deployment has activated, and what is
+deferred.
+
+- **In source.** A native writer appends observations under the writer
+  reservation with ownership, SHACL and immutable-log checks
+  (`src/fluent/writer.rs`). One authenticated HTTP adapter and its CLI use it:
+  `POST /fluent/observations`, `GET /fluent/current`, `quipu fluent append` and
+  `quipu fluent current` ([fluent HTTP and CLI adapter](fluent-transport.md)).
+  A domain valid-time selector (`Log::current_as_of`, `src/fluent/valid_time.rs`)
+  exists as a library function only; no HTTP route or CLI command serves it,
+  and `GET /fluent/current` derives the current value in source order.
+- **Not activated by this document.** The source above does not certify any
+  deployment. Activation on a served store is a separate operational decision
+  under the gates in [Activation and implementation gates](#activation-and-implementation-gates).
+- **Deferred.** Retention and roll-up have no disposition, and this contract
+  authorizes no raw-history deletion. Fluent-value change subscriptions are
+  built in source over `GET /feed/ws`, with per-graph authorization and a
+  per-frame recheck, cursor resume and the shared reader. Building them
+  activates nothing
+  ([stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions),
+  which ranks the remaining deltas).
 
 `shapes/fluents-v2.ttl` is a proposed successor and is not accepted. It enforces
 three rules that this contract states and v1 does not check: timezone-qualified
@@ -168,9 +187,10 @@ fluents are written through any adapter, require:
   deployment classification and the schema-activation decision are satisfied
   for v1. The remaining gates stay open in the project tracker.
 
-Until then, the loaded profile and source-contract review unblock
-implementation work only. They do not certify the private algebra kernel or
-any installed fluent feature.
+Tests for the native writer and HTTP adapter provide source evidence for
+admission and transport. Each gate still requires acceptance on a served
+store. The loaded profile and source-contract review alone do not certify
+the private algebra kernel or any installed fluent feature.
 
 ### Gate status on `main` (checked 2026-12-19)
 

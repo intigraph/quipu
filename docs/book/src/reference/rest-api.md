@@ -3675,9 +3675,13 @@ by offset).
 Feed reads (`/events`, `/changes`, `/transactions`) use the WAL read pool when
 available, so a writer holding the store mutex does not block them. An empty
 read pool falls back to the writer. `POST /events/commit` remains a write.
-The `quipu_store_wait_seconds_total` and `quipu_store_held_seconds_total` metrics
-attribute each feed read to its normalized `X-Quipu-Client` and endpoint,
-including requests that return an error. An event page and its lag gauge are
+A `/transactions` request with `qualified=true` or a JSON `cursor` is answered
+by the composed history when one is configured, not by this pool. The
+`quipu_store_wait_seconds_total` and `quipu_store_held_seconds_total` metrics
+attribute each pooled feed read to its normalized `X-Quipu-Client` and
+endpoint once it has acquired a reader, including a read that then returns an
+error. A request refused before it reads (for example `graph` on `/events`) is
+not attributed. An event page and its lag gauge are
 separate reads: a concurrent commit may increase the reported lag without
 changing the page's `next_offset` cursor.
 
@@ -3718,10 +3722,12 @@ consumer gets a 404, never ROOT's events and never a ROOT cursor write.
 ### `GET /events/stream` and `GET /changes/stream`
 
 Read-only Server-Sent Events replay of the corresponding durable feed. Supply a
-nonnegative `since` or `Last-Event-ID`; if both appear they must agree. Event
+nonnegative `since` or `Last-Event-ID`; if both appear they must agree. With
+neither, the stream starts at cursor 0, the beginning of the feed. Event
 frames have event type `quipu.events`, a delivered event-offset ID, and the
 ordinary `/events` page as JSON data. Change frames use `quipu.changes`, a
-transaction-ID cursor and the ordinary `/changes` page as JSON data.
+transaction-ID cursor and the ordinary `/changes` page as JSON data, always
+read with `capture=old_and_new_values`.
 
 Event streams accept `types`, `group` and `graph` (one registered committed
 named graph, read from its own log as on `/events/graph`; a server that
@@ -3738,14 +3744,14 @@ parameters narrow `GET /changes`.
 A change stream also accepts one `member` condition, `<predicate> <term>`:
 the predicate an IRI in angle brackets and the term one RDF term in N-Triples
 syntax, an IRI (`<urn:Class>`) or a quoted literal (`"alice"`, `"x"@en`,
-`"5"^^<datatype>`). A record is kept when its subject has that predicate and
+`"5"^^<http://www.w3.org/2001/XMLSchema#integer>`). A record is kept when its subject has that predicate and
 term in the record's own graph (so with `graph=X`, in X only) in the state
 just before the record's transaction OR just after it. The transaction that
 moves a subject out of the condition therefore still arrives, carrying the
 retract and its `old_value`; later ones on that subject do not. The term is
-matched exactly: `"alice"` matches neither `"alice"^^<other>` nor
+matched exactly: `"alice"` matches neither `"alice"^^<urn:example:other>` nor
 `"alice"@en`, with no case folding or numeric equivalence (`"alice"` and
-`"alice"^^xsd:string` are the same term). Blank nodes, quoted triples and
+`"alice"^^<http://www.w3.org/2001/XMLSchema#string>` are the same term). Blank nodes, quoted triples and
 Turtle shorthand (`5`, `true`, prefixed names) are refused. `member`
 combines with the other filters by AND, and also narrows `GET /changes`.
 A predicate or IRI term the store has never seen matches nothing. The server
@@ -3755,8 +3761,19 @@ commit for all its subscribers; a stream with a 65th is refused with HTTP
 resume cursors return HTTP 400. Exhausted stream capacity returns HTTP 503.
 
 Delivery does not acknowledge a consumer. Commit applied data and its cursor
-atomically, then reconnect from that cursor after a disconnect. A transaction
+atomically, then reconnect from that cursor after a disconnect, as
+`Last-Event-ID` or `since`. The resumed stream starts after that cursor: it
+delivers every event or transaction committed meanwhile, in order, and does
+not repeat the one the cursor names. A transaction
 ID is not an event offset and must never be sent to `/events/commit`.
+
+These routes take the ordinary read authentication, which reads every graph.
+Graph-scoped credentials (scoped replication, scoped tenant reads) are refused
+on them. The stream also enforces per-graph authorization for a graph-scoped
+caller. Such a caller must name one `graph` and hold a live grant for it. The
+grant is rechecked before every frame, and a revoked grant ends the stream
+with `quipu.error` before the withheld frame. This path stays closed until a
+graph-scoped credential is admitted to these routes.
 Fifteen-second heartbeat comments do not read the store; commit hints are
 checked against the durable feed after crossing the writer barrier. An hourly
 backstop covers writes from other connections. A `quipu.error` event has no ID
@@ -3764,11 +3781,12 @@ and terminates a failed page; keep the prior applied cursor.
 
 A change transaction too large for one frame arrives as a sequence:
 
-1. `quipu.changes.begin`: `{source_tx, parts, records, bytes, digest}`.
+1. `quipu.changes.begin`: `{source_tx, parts, records, bytes, digest, since,
+   source}`.
 2. `parts` frames of type `quipu.changes.part`: `{source_tx, index,
    digest_before, records}`, in index order.
-3. `quipu.changes.commit`: `{source_tx, parts, records, digest, next_tx,
-   watermark_tx, watermark_timestamp, capture}`. This is the only frame of the
+3. `quipu.changes.commit`: `{source_tx, parts, records, digest, since,
+   next_tx, watermark_tx, watermark_timestamp, capture, source}`. This is the only frame of the
    sequence with an ID, the transaction ID.
 
 `digest` is SHA-256 (hex) over the concatenated `data` of every part, exactly
@@ -3787,7 +3805,7 @@ it is split into parts, so this is not a total heap bound. See the
 
 ### `GET /feed/ws`
 
-The same two feeds over one WebSocket (`docs/design/event-push.md` §3), so many
+The same two feeds, and one fluent's value changes, over one WebSocket (`docs/design/event-push.md` §3), so many
 filters share one connection. Authentication is the same as for reads and is
 checked at the upgrade. A connection takes one of the 64 stream slots that the
 SSE streams share, whatever number of subscriptions it carries. A connection
@@ -3799,6 +3817,7 @@ Every message is one JSON text frame. From the client:
 ```json
 {"op": "subscribe", "sub": "board", "feed": "changes", "since": 713600, "graph": "<iri>"}
 {"op": "subscribe", "sub": "items", "feed": "events", "since": 4100, "types": ["entity.updated"], "group": "<group>"}
+{"op": "subscribe", "sub": "count", "feed": "fluent", "fluent": "<iri>", "graph": "<iri>", "since": 713600}
 {"op": "unsubscribe", "sub": "board"}
 ```
 
@@ -3807,6 +3826,7 @@ From the server:
 ```json
 {"sub": "board", "event": "quipu.changes", "id": "713601", "data": "<the SSE data string>"}
 {"event": "quipu.heartbeat", "ts": 1792886133}
+{"sub": "count", "event": "quipu.fluent", "id": "713612", "data": "{\"fluent\":\"<iri>\",\"value\":[{\"Integer\":5}],\"tx\":713612}"}
 {"sub": "items", "event": "quipu.error", "data": "<reason>", "last": 4120}
 ```
 
@@ -3816,14 +3836,29 @@ From the server:
 - A subscription takes the same scope as its SSE stream: change subscriptions
   take `graph`, `predicate` and `subject` (lists of IRIs without commas) and
   `member` (one `"<predicate> <term>"` string); event subscriptions take
-  `types` (a list), `group` and `graph`.
-  An invalid scope, an unknown `feed`, a duplicate `sub`, a subscription over a
-  limit and an unknown `op` are each answered with `quipu.error` for that
-  message. The connection stays open.
-- A `quipu.error` frame ends its subscription. `last` is the last cursor the
-  subscription delivered.
+  `types` (a list), `group` and `graph`. A fluent subscription takes `fluent`
+  and its `graph`, both required, and no other filter.
+  `sub` is 1 to 128 bytes. An invalid scope, an unknown `feed`, a duplicate `sub`, a subscription
+  over a limit and an unknown `op` are each answered with a `quipu.error` for
+  that message, with no `last`. Such a refusal opens nothing and ends nothing:
+  an existing subscription with the same `sub` keeps running, and the
+  connection stays open.
+- A `quipu.error` frame that carries `last` ends its subscription. `last` is
+  the last cursor the subscription delivered.
 - Resume is per subscription: subscribe again with `since` set to the last
   applied cursor. The server keeps no session state.
+- Per-graph authorization is the same as on the SSE streams. A refused
+  subscription receives `quipu.error` with `subscription denied`, and the
+  connection stays open.
+- A fluent subscription sends `quipu.fluent` with data `{fluent, value, tx}`
+  only at a transaction that changed the fluent's projected value; `value` is
+  the value set that `GET /fluent/current` reports as `current.values`, or
+  `null` before the projection has an input. Its `id` is that transaction.
+  Without `since` it replays every change; pass the `snapshot_tx` of
+  `GET /fluent/current` to start from now. A commit to another graph costs it
+  no store read. An unknown graph ends it with `quipu.error`; a fluent with
+  no observation yet sends nothing until its first value. Design:
+  `docs/design/stream-filters.md` §6.
 - The heartbeat comes every 15 s from a timer. It proves the connection, never
   freshness. Consumers must ignore an `event` they do not handle.
 
@@ -3850,16 +3885,22 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
 - **Authorization:** read-only mode refuses this route. The source accepts
   [replication-only identities](#replication-only-identities) alongside its
   existing writer policy. Scoped credentials require a current replication
-  grant for every requested scope and context graph.
+  grant for every requested scope and context graph. Grants are checked before
+  the selection is validated, so a scoped credential naming an invalid graph
+  can receive 403 where an unscoped one receives 400.
 - **Response:** Server-Sent Events. A cut that fits one frame is a single
-  `quipu.asof` event, `{manifest, records}`. A larger cut has the layout of an
+  `quipu.asof` event, `{manifest, records, manifest_signature}`, whose SSE id
+  is the manifest's `watermark_tx`. A larger cut has the layout of an
   oversized change transaction:
   - `quipu.asof.begin`: `source_tx` (= `watermark_tx`), `parts`, `records`,
-    `bytes`, `digest`, `source`, the `manifest` and `manifest_sha256`;
+    `bytes`, `digest`, `source`, the `manifest`, `manifest_sha256` and
+    `manifest_signature`;
   - numbered `quipu.asof.part` frames, each `{source_tx, index, digest_before,
     records}`;
   - a `quipu.asof.commit` barrier repeating the totals, digest, source and
     manifest hash. Only the barrier carries an SSE id.
+- `manifest_signature` is the hex signature over the manifest by the server's
+  signing key, or `null` when the server has none.
 - `digest` is SHA-256 over every part's data in order; each part's
   `digest_before` is the same hash over the parts before it. Stage every part
   and apply nothing until the barrier's digest matches. A disconnect discards
@@ -3878,8 +3919,12 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   `scope_digest` is SHA-256 over `{"context_graphs": [...], "scope": [...]}`. A fact retracted after `T` reports `valid_to: null`, as its `/changes`
   assert record does; the retract arrives in the tail.
 - **Refusals** are ordinary responses, sent before any frame:
-  - `400`: an invalid selection, an overlay or dataset IRI, a graph served from
-    an attached or frozen pack (not yet supported), or a store identity mismatch;
+  - `400`: an invalid selection, an unregistered graph, an overlay, fork or
+    dataset IRI, the source-local graph-metadata graph, a graph contributed by
+    an attached pack, or a store identity mismatch. A graph frozen into a
+    verified local pack is not refused: the cut reads its records from the pack,
+    at the freeze transaction and without declarations. (The replication
+    stream below does refuse it.)
   - `503` with `Retry-After`: `cut_in_progress` (one read phase at a time),
     `stream_capacity_exhausted`, or
     `{"error":"cut_aborted","reason":"time_ceiling|wal_ceiling|spool_quota|disk_full"}`.
@@ -3900,7 +3945,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
  "since": 742611, "expected_store_id": "urn:uuid:..."}
 ```
 
-- **Request.** The scope is chosen as for `POST /share/asof`, by the same rules, and has the same `scope_digest`. `since` is the follower's cursor, usually the share's `watermark_tx`. Unknown fields are refused.
+- **Request.** The scope is chosen as for `POST /share/asof`, by the same rules, and has the same `scope_digest`, except that a graph frozen into a pack is refused here (400): the stream serves graphs from the main store only. `since` is the follower's cursor, usually the share's `watermark_tx`; it must lie between 0 and the source's head. Unknown fields are refused.
 - **Authorization.** The same admission rules as `POST /share/asof` apply. A scoped follower receives 403 if any graph lacks a current grant. The source rechecks grants on each poll and before delivering each frame.
 - **Response.** Server-Sent Events, one session. Every frame's data carries `session` and `frame_seq`, which starts at 0 and rises by exactly 1. The frames are:
   - `quipu.replicate.session` (signed): `source`, `scope`, `since`;
@@ -3910,14 +3955,15 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 - **Signatures.** They are hex ed25519 by the server's signing key (the verdict key, `QUIPU_SIGNING_KEY`), over `quipu::replicate_wire::message`. That is the domain tag `quipu-replicate/v1`, then length-prefixed fields. A follower pins the public key out of band.
 - **Refusals** are sent before any frame:
   - `400` for a scope the source does not serve, a store identity mismatch, or a `since` that is not a transaction of this source;
-  - `503` with `Retry-After` for `stream_capacity_exhausted` (the 64 shared stream slots), or `stream_signing_unavailable` (the server has no signing key, so it serves no unsigned stream).
+  - `503` with `Retry-After` for `stream_capacity_exhausted` (the 64 shared stream slots), or `stream_signing_unavailable` (the server has no signing key, so it serves no unsigned stream). `stream_session_unavailable`, `stream_aborted: <reason>` and `stream_closed` are also 503.
+- **Limits.** The source polls at most 64 transactions at a time and buffers at most 64 frames per session; a slow follower holds the producer back rather than growing the buffer.
 
 ### `POST /replicate/challenge`
 
 `{"session": "<id>", "nonce": "<32 hex>"}` delivers a freshness challenge to an open stream session.
 
 - The session answers with a signed `quipu.replicate.coverage` frame that echoes the nonce. Its W is read after the challenge arrived. The follower's staleness is then at most `now - t_send` on its own clock.
-- Answers: `202` when the challenge is delivered; `404` for an unknown or ended session; `400` for a nonce that is not 16 bytes; `429` when 8 challenges are already unanswered.
+- Answers: `202` when the challenge is accepted into the session's queue; `404` for an unknown or ended session; `400` for a nonce that is not 16 bytes; `429` when that queue (8 challenges) is full. A `202` is not proof of delivery: only the signed coverage frame that echoes the nonce is. On a relay, an accepted challenge is answered only after a fresh upstream proof arrives within 5 seconds; if none does, no echo is sent, so a follower must time out and treat the stream as unproven.
 - A scoped stream requires the same credential that opened it. A different credential or a revoked grant receives 403 while the session is open.
 
 File-backed sources use one additional read-only WAL connection reserved for
@@ -3937,8 +3983,8 @@ acceptance requires a timestamped challenge/answer measurement at the follower.
 
 ### `POST /events/commit`
 
-`{"consumer_id", "offset"}` — durably record a ROOT consumer's cursor. Any
-offset ≥ 0 is accepted, including a **lower** one: that is the explicit replay
+`{"consumer_id", "offset"}` — durably record a ROOT consumer's cursor, answered
+with `{"consumer_id", "committed_offset"}`. Any offset ≥ 0 is accepted, including a **lower** one: that is the explicit replay
 knob. A `graph` field is refused (HTTP 400): a server that predates
 named-graph events would ignore it and upsert this consumer's ROOT cursor
 before answering.
@@ -3958,12 +4004,16 @@ attempted and refused, by which gate). Every write-gate refusal — SHACL on the
 episode and `/knot` paths, and the policy, authority, OWL and placement gates
 in `transact` — appends a `write.refused` event *after* the refused write's
 savepoint has rolled back, so the event survives the rollback that the refusal
-caused. A failure to record never masks the refusal error itself.
+caused. Recording is best effort: a failure to record never masks the refusal
+error itself, so a refusal can go unrecorded.
 
 Payload: `{gate, graph, actor, source, reason, reason_code, shape, client, refused_datums}` where `gate`
 is one of `shacl | policy | authority | owl | placement`, `graph` is the
 destination graph IRI, `reason` is the gate's own terse text (shape/policy id,
-constraint name; truncated), and `refused_datums` counts what was refused.
+constraint name; truncated at 500 characters), and `refused_datums` counts what
+was refused (0 for a refusal recorded without a datum count). The event's `tx`
+is the last committed transaction, since the refused write's own was rolled
+back.
 
 Deliberately **not** recorded: the refused datum bodies. Refused payloads can
 be junk or sensitive — the event stores identifying metadata only.
@@ -4001,10 +4051,13 @@ Each fact fires at most once. The `lapse_marks` table records which facts
 fired, in the same savepoint as the event, so restarts, repeated checks and
 event retention do not repeat an alert. Each check appends at most 500 events,
 and the next check continues with the rest. The value must be an RFC 3339
-instant with an offset, either a plain string or an `xsd:dateTime`. A value
-that does not parse never fires; the server logs the count of such values when
-it changes. Only ROOT facts are checked. A check skips facts that already
-fired, so its cost does not grow with old deadlines nobody replaced. Configured
+instant with an offset. The check reads the lexical text of a plain string or
+of any typed literal, so declare it as an `xsd:dateTime`; the datatype itself
+is not checked. A value that does not parse never fires; the server logs the
+count of such values when it changes. Only ROOT facts are checked. A check
+excludes facts that already fired, but it still reads every current deadline
+that has not fired, including future and unparseable ones, so its cost grows
+with the number of those. Configured
 read-only primaries and replicas never check.
 
 Subscribe with `GET /events?types=entity.lapsed` or a push subscription on
@@ -4036,7 +4089,64 @@ before. **Known gap:** a deletion that breaks a non-local constraint (`sh:or`,
 
 Each admitted issue appends a `shacl.debt_admitted` event riding the write:
 `{shape, message, component, path, graph}`, with the focus node as subject.
-To count the debt still in use, query `GET /events?types=shacl.debt_admitted`.
+`GET /events?types=shacl.debt_admitted` counts admissions, not the debt still
+outstanding: an event stays in the log after its node is repaired.
+
+## Fluents
+
+The fluent adapter (design: `docs/design/fluent-transport.md`, contract:
+`docs/design/fluents-v1-contract.md`). These routes are source capabilities:
+a fluent is usable only on a store that has loaded the fluent shapes and
+declares the fluent's property binding. A fluent's value changes are served
+over [`GET /feed/ws`](#get-feedws) as `{"feed": "fluent"}`; no SSE route streams
+them.
+
+### `POST /fluent/observations`
+
+Append one immutable observation through the native writer. The body is this
+closed JSON object, at most 64 KiB:
+
+```json
+{"graph": "urn:example:graph", "fluent": "urn:example:count",
+ "event": "urn:example:event:1", "subject": "urn:example:subject",
+ "predicate": "urn:example:count-predicate",
+ "property_shape": "urn:example:count-shape",
+ "as_of": "2026-11-12T01:00:00Z", "value": {"Integer": 3}}
+```
+
+- `value` is `{"Integer": n}` for `max` and `sum` (a `sum` value is an
+  increment) or `{"Term": "<urn:example:value>"}` for `latest` and `set`.
+- **Authentication:** a write route. The caller must present a registered
+  named bearer that resolves to an authenticated writer IRI; that IRI is the
+  observation's writer. An open-write server or a legacy shared token has no
+  such IRI and is refused with 401. A scoped machine writer is admitted only on
+  a granted graph with the fluent operation, never on ROOT. `writer`,
+  transaction and recording-time fields cannot be supplied.
+- **Response:** `{"tx": <id>}`. Repeating the same `event` with the same
+  content returns the original transaction and appends nothing; the same
+  `event` with different content is refused. The graph must exist and the
+  property shape must select the subject.
+- A transport timeout leaves the outcome unknown: retry with the same `event`
+  and bytes.
+
+### `GET /fluent/current`
+
+`graph=<IRI>&fluent=<IRI>`, both required; no other parameter is accepted.
+Returns the declared policy's current value, derived from the graph's
+observations in source order:
+
+```json
+{"graph": "urn:example:graph", "fluent": "urn:example:count", "policy": "sum",
+ "current": {"values": [{"Integer": 3}], "produced_by": ["urn:example:event:1"]},
+ "producing_txs": [123], "snapshot_tx": 130}
+```
+
+An unknown graph or an undeclared fluent is refused, not answered with zero.
+The read writes nothing. It is an ordinary read route: present whatever read
+credential the server requires. A server running the scoped tenant-read
+profile serves only that profile's routes (`/query`, `/export`, `/acquire`,
+`/graphs`) and refuses this one, as it refuses the feeds. Domain valid-time
+selection (`as_of`) is not served.
 
 ## Linked-Data Surface
 
@@ -4044,9 +4154,11 @@ Standards-flavoured read endpoints for semantic-web tooling.
 
 ### `GET /changes`
 
-Returns fact-level change records after the optional `since` transaction.
-`capture` selects `new_values`, `old_and_new_values`, or `new_row`; `graph`
-optionally scopes the feed to one graph IRI; `predicate`, `subject` and
+Returns fact-level change records after the optional `since` transaction
+(default 0, the beginning). `limit` counts whole transactions, default 100,
+clamped to `1..=10_000`. `capture` selects `new_values` (the default),
+`old_and_new_values`, or `new_row`; `graph` optionally scopes the feed to one
+graph IRI, and an IRI the store has never seen is refused (HTTP 400); `predicate`, `subject` and
 `member` narrow it as on `GET /changes/stream`. The response includes `next_tx`
 and a watermark so consumers can distinguish an idle feed from a stalled one.
 With `member`, one page walks at most 256 transactions: a page that reaches

@@ -37,7 +37,7 @@ The full case is in [Why Quipu](https://intigraph.github.io/quipu/why-quipu.html
 | **Reasoning** | An OWL layer and a rule engine that says when an answer is unknown instead of guessing. [The reasoner](https://intigraph.github.io/quipu/concepts/reasoning.html) |
 | **Search** | Keyword search with no model to download, semantic search once an embedding model is installed, and hybrid ranking over both. [Embeddings and search](https://intigraph.github.io/quipu/concepts/embeddings.html) |
 | **Verified sharing** | Export a signed share, verify it in quarantine, then promote what you admit. Conflicts come back as decisions, not silent merges. [Sharing and federation](https://intigraph.github.io/quipu/sharing/index.html) |
-| **A change stream** | Committed changes are published in order, so other tools react to the graph without polling. [Committed feed streams](https://intigraph.github.io/quipu/architecture/event-stream.html) |
+| **A change stream** | Committed changes are published in order, over SSE or one WebSocket, so other tools react to the graph without polling. A subscriber can narrow it by graph, predicate, subject or membership (for example, items assigned to one person). [Committed feed streams](https://intigraph.github.io/quipu/architecture/event-stream.html) |
 | **Files from the graph** | Render graph data into files such as agent instructions and configuration. [Render](https://intigraph.github.io/quipu/reference/render.html) |
 | **Runs where you are** | One store behind a CLI, an HTTP server with a graph explorer, an MCP server, a Rust library, a Python client and WebAssembly. It works offline. |
 
@@ -50,9 +50,8 @@ Month-level targets, in order. The stack-wide plan is the
 |---|---|
 | **Now** (December 2026) | **Faster reads:** the slow tail of board-shaped queries, anti-joins and aggregates under one second. |
 | | **A store per graph:** each named graph gets its own store file and writer, composed into one read view. [Design](docs/design/per-graph-writable-stores.md) |
-| | **Fluents:** frequently changing values kept as append-only observations with a derived current value, so they merge without conflict. [Contract](docs/design/fluents-v1-contract.md) |
+| | **Fluents:** frequently changing values kept as append-only observations with a derived current value, so they merge without conflict. Appending, reading the current value over HTTP and the CLI, and subscribing to value changes over the feed WebSocket are in source; a served valid-time read and retention are not built. [Contract](docs/design/fluents-v1-contract.md) |
 | **Next** (January and February 2027) | **Read standby:** a follower of the change stream that takes reads if the primary stops. |
-| | **Subscription filters:** by class, predicate and subject, so a consumer hears only what it asked for. |
 | | **Local sync:** a scoped copy that stays fresh from the stream, works offline and reports how stale it is. [Design](docs/design/local-sync-mode.md) |
 | | **Search v2:** further keyword and semantic ranking work. The configurable balance already ships as an option; see [Before you start](#before-you-start). |
 | | **Pendants that write files:** a pendant, the cut of the graph handed to one job, declares the files an agent needs, and the client writes them with a receipt. |
