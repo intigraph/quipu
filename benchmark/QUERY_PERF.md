@@ -60,13 +60,33 @@ declines a right side that is not a plain BGP, so it is evaluated bottom-up.
 LeftJoin expression, the right side stays a plain BGP, and the probe engages. The ratio is therefore the probe's speedup, measured in-run like the
 string classes.
 
+## Census class
+
+`R1_census_class_labels` is a class census anchor: one selective
+keyword label per tracked class, in a `VALUES` table joined to
+`?seed s:keywords ?label`, read through a one-graph default (`FROM <board>`).
+A request `graph` field gives the same default-graph scope. The fixture tags
+every 250th board item with its own `class:NNNNNN` keyword (160 labels).
+
+The `VALUES` bind join seeds each label into the leaf. In a one-graph default
+scope, that object-bound leaf must seek on value and graph through
+`idx_active_vge`. Without the hint, the leaf's `GROUP BY` led SQLite to
+`idx_current_gea (g=?)` and walked the whole graph once per label. On a restored
+production copy, 139 labels took 1.2 s that way. The defeated form joins the
+labels to `{ SELECT ?seed ?label WHERE { ?seed s:keywords ?label } }`, so the
+leaf is scanned once, bottom-up, over every keyword in the graph. On fixture v4, the unhinted query took 623 ms against 1880 ms for
+the scan. That 3× speedup fell short of the 30× minimum. The hinted query
+took 5.4 ms against 986 ms for the scan. The gate also checks all 160
+item-label pairs against the fixture, so matching omissions in both forms fail.
+
 ## Fixture
 
 `generate` writes a deterministic store shaped like production: 150,000
 entities, 2.1M triples, 120 types with a long tail, 200 predicates, labels and
 comments, IRI and literal objects, about 70% of entities in the default graph,
 and 26 named graphs, plus a 40,000-item work board (`urn:perf:graph:board`) with
-the production board's status, priority and keyword mix. Rare needles appear at fixed rates, so each class matches a
+the production board's status, priority and keyword mix, and one class label
+on every 250th item. Rare needles appear at fixed rates, so each class matches a
 small, stable number of rows, which is where narrowing pays. At toy scale a full
 scan is fast and the gate would prove nothing. All IRIs are under
 `http://example.org/perf/`, and the self-test asserts that no internal hostname
