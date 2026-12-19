@@ -472,3 +472,44 @@ fn request_complete_carries_the_worker_allocation() {
         "{worked}"
     );
 }
+
+#[test]
+fn write_agent_requests_count_write_routes_by_agent_class_once() {
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    for endpoint in ["/episode", "/knot", "/update", "/query", "/graphs"] {
+        for (agent, class) in [
+            (Some("worker-x7"), Some("Worker")),
+            (Some("Alpha"), None),
+            (None, None),
+        ] {
+            let mut request = completion(&metrics, &counters, Arc::default());
+            request.endpoint = endpoint.into();
+            request.client = "seeds".into();
+            request.declared_agent = agent.map(str::to_owned);
+            request.declared_agent_class = class.map(str::to_owned);
+            if agent.is_some() {
+                request.finish(
+                    200,
+                    quipu::request_usage::AuthOutcome::NotRequired,
+                    None,
+                    false,
+                );
+            } // Otherwise drop the request to cover terminal 499 accounting.
+        }
+    }
+    let text = metrics.render(0, 0, 0, None);
+    let lines: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("quipu_http_agent_write_requests_total{"))
+        .collect();
+    assert_eq!(lines.len(), 9, "{lines:?}");
+    for endpoint in ["/episode", "/knot", "/update"] {
+        for agent in ["worker", "alpha", "undeclared"] {
+            let expected = format!(
+                "quipu_http_agent_write_requests_total{{client=\"seeds\",agent=\"{agent}\",endpoint=\"{endpoint}\"}} 1"
+            );
+            assert!(lines.contains(&expected.as_str()), "{lines:?}");
+        }
+    }
+}

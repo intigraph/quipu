@@ -38,6 +38,7 @@ pub mod search_shards;
 use histogram::Hist;
 pub(crate) mod refusals;
 mod vector_retention;
+mod write_agents;
 pub(crate) mod write_provenance;
 pub mod writes;
 
@@ -157,6 +158,8 @@ pub struct Metrics {
     policy: Mutex<BTreeMap<String, u64>>,
     /// `/query` by declared agent (aegis-ufw); bounded, no task/endpoint dimension.
     agent_queries: agents::AgentQueryMetrics,
+    /// `/episode`, `/knot` and `/update` by declared agent or class; bounded like `agent_queries`.
+    write_agents: write_agents::WriteAgents,
     /// `/query` by declared operation (aegis-hg6); bounded allowlist, no task/endpoint dimension.
     operation_queries: operations::OperationQueryMetrics,
     /// (client, task, endpoint template) -> (six outcome counts, summed seconds).
@@ -421,6 +424,7 @@ impl Metrics {
         self.pilot_writer_grant.render(&mut out);
         self.write_provenance.render(&mut out);
         self.agent_queries.render(&mut out);
+        self.write_agents.render(&mut out);
         self.operation_queries.render(&mut out);
 
         out.push_str(
