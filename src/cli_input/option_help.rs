@@ -52,6 +52,15 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         }
         ("asof-rdf", "scratch") => Some("Empty canonical private directory matching SQLITE_TMPDIR"),
         ("db respace", "into") => Some("New integer namespace space number"),
+        ("import promote", "into") => {
+            Some("Named graph to move the staged subjects into instead of ROOT")
+        }
+        ("import promote", "retire-from") => {
+            Some("With --into: retract the moved subjects' facts from this graph")
+        }
+        ("import promote", "dry-run") => {
+            Some("With --into: report the move's counts and write nothing")
+        }
         ("db attach", "list") => Some("List mounted read-only databases"),
         ("render", "path") => Some("Relative output path template"),
         ("changes", "from") => Some("First transaction to include"),

@@ -2987,7 +2987,7 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__import__subcmd__promote)
-            opts="-h --db --actor --help"
+            opts="-h --db --actor --into --retire-from --dry-run --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2998,6 +2998,14 @@ _quipu() {
                     return 0
                     ;;
                 --actor)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --into)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --retire-from)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

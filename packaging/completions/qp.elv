@@ -720,6 +720,9 @@ set edit:completion:arg-completer[qp] = {|@words|
         &'qp;import;promote'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --actor 'Actor recorded in operation provenance'
+            cand --into 'Named graph to move the staged subjects into instead of ROOT'
+            cand --retire-from 'With --into: retract the moved subjects'' facts from this graph'
+            cand --dry-run 'With --into: report the move''s counts and write nothing'
             cand -h 'Print help'
             cand --help 'Print help'
         }
