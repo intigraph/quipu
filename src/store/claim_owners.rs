@@ -256,8 +256,8 @@ impl Store {
         Ok(())
     }
 
-    /// Does a live ROOT co-owner outside `source_tag` (and outside the code
-    /// producer family `code_producer`) claim a value on `entity`, as its
+    /// Does a live co-owner in `graph` outside `source_tag` (and outside the
+    /// code producer family `code_producer`) claim a value on `entity`, as its
     /// subject (`as_object == false`) or as its object?
     pub(crate) fn co_owned_reference_outside(
         &self,
@@ -265,6 +265,7 @@ impl Store {
         as_object: bool,
         source_tag: &str,
         code_producer: Option<&str>,
+        graph: i64,
     ) -> Result<bool> {
         if !self.has_claim_owners()? {
             return Ok(false);
@@ -276,41 +277,50 @@ impl Store {
         };
         let sql = format!(
             "SELECT 1 FROM claim_owners c JOIN transactions t ON t.id = c.tx \
-             WHERE c.g = 0 AND {column} = ?1 AND t.source <> ?2 \
+             WHERE c.g = ?4 AND {column} = ?1 AND t.source <> ?2 \
                AND (?3 IS NULL OR (t.source <> ?3 \
                  AND substr(t.source, 1, length(?3) + 1) <> ?3 || ':')) AND {} LIMIT 1",
             live("c")
         );
-        Ok(self
-            .conn
-            .prepare_cached(&sql)?
-            .exists(params![key, source_tag, code_producer])?)
+        Ok(self.conn.prepare_cached(&sql)?.exists(params![
+            key,
+            source_tag,
+            code_producer,
+            graph
+        ])?)
     }
 
-    /// Does a live ROOT co-owner outside `source_tag` claim `predicate` on
-    /// `entity` (any predicate when `None`)?
+    /// Does a live co-owner in `graph` outside `source_tag` claim `predicate`
+    /// on `entity` (any predicate when `None`)?
     pub(crate) fn co_owned_outside(
         &self,
         entity: i64,
         predicate: Option<i64>,
         source_tag: &str,
         code_producer: Option<&str>,
+        graph: i64,
     ) -> Result<bool> {
         let Some(predicate) = predicate else {
-            return self.co_owned_reference_outside(entity, false, source_tag, code_producer);
+            return self.co_owned_reference_outside(
+                entity,
+                false,
+                source_tag,
+                code_producer,
+                graph,
+            );
         };
         if !self.has_claim_owners()? {
             return Ok(false);
         }
         let sql = format!(
             "SELECT 1 FROM claim_owners c JOIN transactions t ON t.id = c.tx \
-             WHERE c.g = 0 AND c.e = ?1 AND c.a = ?2 AND t.source <> ?3 AND {} LIMIT 1",
+             WHERE c.g = ?4 AND c.e = ?1 AND c.a = ?2 AND t.source <> ?3 AND {} LIMIT 1",
             live("c")
         );
         Ok(self
             .conn
             .prepare_cached(&sql)?
-            .exists(params![entity, predicate, source_tag])?)
+            .exists(params![entity, predicate, source_tag, graph])?)
     }
 
     /// Does a live co-owner keep these exact bytes visible after a retraction
@@ -406,6 +416,23 @@ impl Store {
         let moved = result?;
         finished?;
         Ok(moved)
+    }
+
+    /// Graphs in which `source` holds a live co-owner claim.
+    pub(crate) fn co_owned_graphs(&self, source: &str) -> Result<Vec<i64>> {
+        if !self.has_claim_owners()? {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT DISTINCT c.g FROM claim_owners c JOIN transactions t ON c.tx = t.id \
+             WHERE t.source = ?1 AND {}",
+            live("c")
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let graphs = stmt
+            .query_map(params![source], |r| r.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(graphs)
     }
 
     /// Live co-owner claims of `source`, in `graph` or in every graph.

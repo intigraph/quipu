@@ -231,7 +231,7 @@ quipu share --output next-share --parent-share sha256:abc123 --db my.db
 
 | Flag | Description |
 |------|-------------|
-| `--output <dir>` | New destination directory (required; an existing path is refused) |
+| `--output <dir>` | New destination directory (required; an existing path is refused). A sibling `<dir>.building` is deleted and used for staging; see [staging](cli-sharing.md#where-a-share-is-staged-and-what-it-deletes) |
 | `--graph <iri>` | Share one named graph |
 | `--group-id <id>` | Share entities attributed to one episode group |
 | `--construct <query>` | Share a SPARQL CONSTRUCT or DESCRIBE result |
@@ -289,13 +289,14 @@ Run the Datalog reasoner to derive facts from rules.
 ```bash
 quipu reason --db my.db
 quipu reason --rules custom-rules.ttl --db my.db
+# --reactive is an explicit runtime opt-in; the feature is in the default build:
 quipu reason --reactive --db my.db
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--rules <file>` | `shapes/aegis-rules.ttl` | Turtle file containing rules |
-| `--reactive` | off | Register a reactive observer after evaluation. Needs the `reactive-reasoner` feature, which the default build (`full`) includes; a build without it refuses `--reactive` and exits `1` rather than silently doing nothing. |
+| `--reactive` | off | Register reactive observer after evaluation. Off unless you pass the flag. Requires the `reactive-reasoner` Cargo feature, which the default build includes through `full`. A build without it (for example `--no-default-features` without `--features reactive-reasoner`) refuses `quipu reason --reactive` with a non-zero exit rather than silently doing nothing. |
 
 The observer lives only in this `quipu reason` process and is dropped when the
 command returns, so `--reactive` establishes no ongoing maintenance for later

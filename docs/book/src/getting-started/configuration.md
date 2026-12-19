@@ -51,6 +51,11 @@ attest_gateway_max_lifetime_secs = 900
 # genesis. Event ages compare as instants, and an event whose timestamp
 # cannot be parsed is kept.
 # retention_days = 30
+# Sign push webhook deliveries (HMAC-SHA256 over delivery id, timestamp
+# and body). Unset sends them unsigned.
+# push_signing_key_file = "/etc/quipu/push-signing.key"
+# push_max_attempts = 8
+# push_timeout_s = 10
 
 # Read-only databases mounted alongside the store. Each block is one layer:
 # a knowledge pack, a shared reference database, a frozen archive someone
@@ -96,6 +101,9 @@ stops being read.
 | `server.reserve_point_reads` | `false` | Reserve one existing reader for bounded ground point-ASK requests. Opt-in; needs at least two usable readers and opens no extra connection |
 | `server.query_singleflight` | `false` | Share overlapping identical local `/query` reads. Off until separately admitted |
 | `events.retention_days` | `30` | Prune events older than N days, never past any registered consumer's committed offset; `0` keeps every event |
+| `events.push_signing_key_file` | unset | File holding the HMAC-SHA256 key (at least 32 bytes; a trailing newline is ignored) that signs push webhook deliveries. Unset sends unsigned requests. Set but unreadable or too short, the push worker does not start. The key is never logged. See [`POST /subscriptions`](../reference/rest-api.md#post-subscriptions). |
+| `events.push_max_attempts` | `8` | Attempts per push batch before it is recorded `undelivered` and the subscription moves past it |
+| `events.push_timeout_s` | `10` | Per-attempt timeout for one push POST, in seconds |
 | `labels.min_freshness` | unset | Graph-label floor: refuse results staler than this |
 | `labels.min_trust_rank` / `labels.min_trust_chain` | unset | Trust floors on the query path |
 | `labels.deny_policy_tokens` | `[]` | Policy-class tokens that exclude a graph from results |

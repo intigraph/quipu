@@ -340,9 +340,13 @@ invisible to label/type scans.
 | `actor` | No | Who is retracting |
 | `on_orphan` | No | `preserve` (default) \| `refuse` (reject if it would orphan identity) \| `allow` (retract everything). Alias: `orphan_policy` |
 
-Response: `tx_id`, `retracted`, `episode`, `statements`, plus identity accounting —
-`on_orphan`, `identity_preserved` (+`identity_preserved_statements`), and
-`identity_orphans` (+`identity_orphan_entities`).
+Each fact is retracted in the graph that owns it, ROOT or named, one
+transaction per graph, all-or-nothing. A refusal in any graph changes nothing.
+
+Response: `tx_id`, `retracted`, `episode`, `statements`, `graphs` (per owning
+graph: `graph`, `tx_id`, `retracted`), plus identity accounting — `on_orphan`,
+`identity_preserved` (+`identity_preserved_statements`), and `identity_orphans`
+(+`identity_orphan_entities`, each naming its `graph`).
 
 Retraction is a more sensitive write than assertion. The endpoint honours
 read-only mode and bearer auth today; when per-principal scopes (hq-azs) and

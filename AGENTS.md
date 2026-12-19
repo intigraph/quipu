@@ -84,6 +84,16 @@ protection, queue order or deployment holds.
 - All existing tests must pass before pushing
 - New functionality must include corresponding tests
 - Tests are part of the `just check` quality gate
+- **A test that spawns a binary must be gated on that binary's
+  `required-features`.** Any file under `tests/` that uses
+  `env!("CARGO_BIN_EXE_quipu")` must start with `#![cfg(feature = "shacl")]`
+  (`quipu-server` needs `#![cfg(all(feature = "shacl", feature = "onnx",
+  feature = "server"))]`), as `tests/pack_cli.rs` does. CI's `Test (default)`
+  job builds with `--no-default-features`, so the binary is absent there, and
+  `tests/cli_test_feature_gates.rs` fails the run. A leftover binary in your
+  local `target/` hides the failure, so check before pushing with
+  `cargo test --no-default-features --test cli_test_feature_gates`. It reads
+  files only and needs no feature build. See `CONTRIBUTING.md` § Testing.
 
 ### Documentation Requirements
 

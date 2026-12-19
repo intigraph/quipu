@@ -2,7 +2,7 @@
 
 Reference for the commands behind [Sharing & Federation](../sharing/index.md).
 `tests/cli_doc_drift.rs` checks that every flag the selected commands' `--help`
-lists appears somewhere on this page. It does not check the other direction (a
+lists appears in that command’s section. It does not check the reverse (a
 flag documented here but gone from the binary), or that each description matches
 what the command does.
 
@@ -25,7 +25,7 @@ exits 1; a checked, clean share exits 0. `--no-shapes` does not bypass this chec
 quipu share --output <dir> [--graph IRI|--group-id ID|--construct QUERY]
             [--shapes NAME]... [--no-shapes] [--queries NAME]... [--no-queries]
             [--competency competency.toml] [--parent-share ID] [--since <parent-reference>] [--turtle]
-            [--destination internal]
+            [--pointers <file.toml>] [--destination internal]
 ```
 
 Writes a deterministic, git-native share into `<dir>`: RDFC-1.0 canonical
@@ -47,26 +47,34 @@ when there are any), and JSON plus PROV-O/DCAT/SPDX Turtle manifests.
 | `--parent-share <ID>` | record lineage: the share this one descends from |
 | `--since <reference>` | emit a parent-bound SPARQL Update delta instead of a full share; the parent may be a directory, archive or URL, not a `share_id` |
 | `--turtle` | additionally write a Turtle view for humans |
+| `--pointers <FILE>` | name graphs this share does not carry: a TOML file of `[[pointer]]` entries, `kind = "endpoint"` (a live graph reached by federation) or `kind = "pack"` (a pinned pack fetched on first use) — see [Endpoint pointers](../sharing/index.md#endpoint-pointers-and-tambo-consent) |
 | `--destination internal` | skip the outward scrub and stamp the manifest `destination: internal`. LAN-internal destinations only — see below |
 
-### Output paths and staging side effects
+### Where a share is staged, and what it deletes
 
-`--output <dir>` must not exist: a full share and a `--since` delta both refuse
-an existing destination rather than overwrite it. Both build into a sibling
-`<dir>.building` directory and rename it into place only on success
-(`src/share.rs`: `share`; `src/share_delta.rs`: `write_delta`). For a full
-share, a leftover `<dir>.building` from an earlier run is **deleted without
-asking** before the new build starts. A `--since` delta does not clear it: it
-writes into the existing directory, so stale files there would be renamed into
-the output with the delta. A failed write removes the staging directory in both
-cases. Use a dedicated, empty parent path for each output so that no unrelated
-directory carries that sibling name.
+`--output <dir>` must name a path that does not exist yet. An existing `<dir>`,
+even an empty one, is refused with exit 1 (`destination already exists: <dir>`,
+or `delta destination exists: <dir>` for `--since`), and nothing on disk changes.
+There is no overwrite flag: to re-share, choose a new directory or remove the
+old one yourself. `--project` is the one exception, described
+[below](#the-project-graph-quipu-share---project-and-quipu-load).
 
-`--project` does its setup before it checks the other flags. It creates
-`.quipu/`, rewrites `.quipu/.gitignore`, may write `.quipu/project`, and deletes
-a stale `.quipu/graph.next` (`src/cli_pack.rs`: `cmd_share`). Only after that
-does it refuse `--output`, `--since` or `--graph` alongside `--project`. A
-rejected `share --project --output …` has therefore already touched `.quipu/`.
+The share is written into a sibling staging directory, `<dir>.building`, and
+renamed to `<dir>` only once every file is written. If that sibling already
+exists — left by an interrupted run, or simply a directory of yours that
+happens to have that name — **it is deleted recursively, whatever it holds,
+before the share is built**. That happens even when the share then fails, for
+example on a missing shape set or a scrub refusal. On failure the staging
+directory is removed again, so a failed share leaves neither `<dir>` nor
+`<dir>.building`.
+
+So give each share a dedicated path under a directory that holds nothing else
+you keep, such as `pendant/2026-12-19`, and never point `--output` at `x` when
+`x.building` is yours. A `--since` delta uses the same `<dir>.building` sibling,
+in a different order: it computes the delta first, then checks the destination,
+then clears the sibling and writes. A delta that fails while being computed
+therefore leaves the sibling alone, and a refused destination comes after that
+work.
 
 ### Competency contract carriage
 
@@ -301,6 +309,28 @@ re-shares the graph into `.quipu/graph/`. Re-running it replaces the bundle;
 it never re-points a repository at a different id. The outward scrub applies
 exactly as for any share, because the repository may be public; use
 `--destination internal` only for a private one.
+
+`.quipu/` is resolved against the current directory, so run the command from
+the repository root. **The project setup runs before the other flags are
+checked**, and its effects stay even when the command is then refused:
+
+1. it creates `.quipu/` and rewrites `.quipu/.gitignore` with the allow-list,
+   replacing whatever that file held;
+2. given an `<id>` and no `.quipu/project`, it writes `.quipu/project` (a
+   different `<id>` from the committed one is refused, leaving the file alone);
+3. it deletes a stale `.quipu/graph.next/` left by an interrupted run.
+
+Only after that does it refuse `--output` or `--since` ("share --project writes
+.quipu/graph itself") and `--graph` ("--project names the graph"), each with
+exit 1. A mistyped `quipu share --project demo --output x` has therefore already
+named the project `demo`.
+
+The bundle is staged like any other share: written to `.quipu/graph.next`
+(through `.quipu/graph.next.building`, which is cleared the same way), then
+swapped in. The old `.quipu/graph/` moves to `.quipu/graph.prev/` for the swap
+and is put back if the swap fails; on success it is deleted, as is any stale
+`.quipu/graph.prev/` found beforehand. A share that fails before the swap
+leaves `.quipu/graph/` untouched.
 
 `load <dir>`, on a directory holding a share manifest, is the one command a
 fresh clone needs:
@@ -545,7 +575,7 @@ same one.
 | `claimed` | A signature verifies against the key **the share itself supplied**. The bundle is unaltered since signing and its identity fields are bound together — but nobody here vouched for that key. Integrity without provenance. Replay is not defended at this tier. |
 | `attested` | The signature verifies against a session binding **registered out of band** on the importing store. |
 
-### Minting a share with an attestation
+### Minting a share with an attestation: `quipu share --attest`
 
 ```text
 quipu share --output <dir> ... --attest \
@@ -625,6 +655,13 @@ merely does not read as failure.
 when that test was written, `--help` documented `share`, `status`, `merge` and
 `unpack` but **not `import`**, so a page-versus-help check would have passed while
 the verb that receives a share stayed undiscoverable.
+
+Every long flag `--help` advertises for a sharing verb must appear on this page,
+in the section whose heading names that command (`quipu <verb>` or `qp <verb>`).
+A flag documented only under another command does not count. The test matches
+both command names, because `--help` spells commands `qp` and this page spells
+them `quipu`. It also fails when it compares too few flags, so the check cannot
+pass by comparing nothing.
 
 ## `quipu share diff` — what changed between two packs
 
