@@ -1,5 +1,18 @@
 # Claim-review pattern (future idea, from ClaimsKG)
 
+> **Historical research note — not shipped behaviour.** This is an explicit,
+> unscheduled idea. Nothing in Quipu implements the ClaimsKG
+> claim/review/rating model. In particular, there is no normalized rating
+> scale: governance verdicts (`src/governance/verdict_facts.rs`) record a
+> three-valued `satisfied` / `unsatisfied` / `unknown` outcome of a policy
+> check bound to an evidence hash, and alignment `verify`
+> (`src/align/verify.rs`) reports `Ok` / `NothingVerified` / `Failed` for a
+> mapping set. Neither keeps a reviewer's own label beside a shared scale,
+> and neither is a review of an arbitrary claim. Do not cite this note as a
+> description of current behaviour. The reconsideration condition stands:
+> revisit only if the mapping in "Next step" finds a gap that a real
+> requirement needs closed.
+>
 > Created: 2026-10-15
 > Status: IDEA, not scheduled. Revisit only if the comparison below finds a gap.
 > Source: BeyondFacts 2027 CFP on the W3C semantic-web list (GESIS / LIRMM group).
