@@ -19,7 +19,7 @@ You need a Quipu store with some infrastructure data. If you followed
 create a quick test store:
 
 ```bash
-quipu knot - --db lab.db <<'EOF'
+cat > lab.ttl <<'EOF'
 @prefix hw: <http://example.org/homelab/> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
@@ -53,6 +53,7 @@ hw:postgres a hw:Database ;
     rdfs:label "postgres" ;
     hw:runsOn hw:korimako .
 EOF
+quipu knot lab.ttl --db lab.db
 ```
 
 ## Step 1: Your First Rule — Transitive `runsOn`
@@ -144,7 +145,7 @@ Wait — that's the same rule as `runs_on_transitive`. Let's do something
 more interesting. Suppose you also track package dependencies:
 
 ```bash
-quipu knot - --db lab.db <<'EOF'
+cat > packages.ttl <<'EOF'
 @prefix hw: <http://example.org/homelab/> .
 
 hw:nginx_pkg a hw:Package ;
@@ -152,6 +153,7 @@ hw:nginx_pkg a hw:Package ;
 
 hw:traefik hw:usesPackage hw:nginx_pkg .
 EOF
+quipu knot packages.ttl --db lab.db
 ```
 
 Now add a rule that derives "service S is affected by package P":

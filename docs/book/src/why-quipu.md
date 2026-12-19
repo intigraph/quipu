@@ -82,6 +82,11 @@ and the Pages build needs no Rust.
   Run it yourself with <code>just demo</code> (<a href="https://github.com/intigraph/quipu/tree/main/examples/demo-graph">examples/demo-graph</a>).</em>
 </p>
 
+The transcript below is illustrative: it shows the flow, not the exact output.
+Real `knot`, `read`, `episode` and `stats` output differs in format (for example
+`read` prints tab-separated rows, and `stats` prints one value per line), and
+the episode needs a configured `base_ns` or `--base-ns`.
+
 ```text
 $ quipu knot infrastructure.ttl --shapes aegis-schema.ttl --db ops.db
 Ingested 847 triples in transaction 1 (SHACL: 0 violations)
@@ -163,7 +168,7 @@ Quipu's thesis: **start strict, use agents to bear the cost of strictness.**
 **🤖 AI-Native Features**
 
 - **Episode ingestion** — structured write path for agent-extracted knowledge. Typed nodes, edges, and provenance tracking (`prov:wasGeneratedBy`). A node name may appear only once per episode: repeated entries are rejected before any triples are written, since merging them would silently append a second description to the same entity.
-- **Hybrid search** — SPARQL filters candidates, vector similarity ranks them. Combine structured queries with semantic meaning in one call. Type constraints are pushed down into the vector index for O(log n) filtered search with LanceDB.
+- **Hybrid search** — SPARQL filters candidates, vector similarity ranks them. Combine structured queries with semantic meaning in one call. With LanceDB, type constraints are pushed into the vector query (`only_if()`); the built-in SQLite backend scores the SPARQL candidate set.
 - **Dual vector backends** — default SQLite (brute-force cosine similarity), plus a LanceDB backend (ANN with predicate pushdown, Arrow columnar storage) behind `--features lancedb`. `vector.backend` in config selects it in-binary: the CLI and server install the configured backend at open, so choosing LanceDB no longer requires an embedder to call `Store::set_local_vector_backend` by hand.
 - **Context pipeline** — unified knowledge context shaped for agent consumption. Text search + link expansion with configurable depth and budget.
 - **Agent-friendly feedback** — validation errors include what failed, where, why, and what the valid alternatives are.
@@ -171,7 +176,7 @@ Quipu's thesis: **start strict, use agents to bear the cost of strictness.**
 **🧠 Reasoning Engine**
 
 - **Datalog over EAVT** — forward-chaining rules in Turtle DSL, evaluated by `datafrog` with semi-naive fixpoint. Supports stratified negation-as-failure; variables in negated atoms must be bound by positive atoms, and negation cycles are rejected. Derived facts are first-class triples with provenance.
-- **Reactive evaluation** — `TransactObserver` re-runs affected rules on every write. Delta-aware: only changed predicates trigger re-evaluation. Behind the non-default `reactive-reasoner` feature; `reason --reactive` errors without it.
+- **Reactive evaluation** — `TransactObserver` re-runs affected rules on every write. Delta-aware: only changed predicates trigger re-evaluation. Behind the `reactive-reasoner` feature, which the default (`full`) build includes; a build without it refuses `reason --reactive`. The observer lives in the process that registers it.
 - **Counterfactual queries** — `Store::speculate()` forks a hypothetical view via SQLite SAVEPOINT. Answer "what if we remove X?" without mutation.
 - **Impact analysis** — BFS walk over entity edges with configurable depth and predicate filters. CLI (`quipu impact`), REST (`POST /impact`), and MCP tool.
 
@@ -183,7 +188,7 @@ Quipu's thesis: **start strict, use agents to bear the cost of strictness.**
 - **Federation** — a `GraphProvider` trait for multi-source queries, with a `RemoteProvider` (behind the `remote` feature) built from `federation.remotes` config. The server health-checks every configured remote at startup, and `POST /query` with `"federated": true` fans out through the federated provider, reporting which members answered. Remotes carry declared trust labels at the federation edge, so a federated answer composes the labels of every member that contributed rather than silently inheriting the caller's. Federation config is read-side only: adding a remote never turns it into an outbound replication target or bypasses the share scrub/import boundary.
 - **Graph explorer** — the web UI draws the whole node-link view from a single `POST /graph` payload (nodes plus index-addressed edges), laid out with a Barnes-Hut force simulation on canvas. No CDN, so it renders on an air-gapped deploy.
 - **Four interfaces** — Rust crate (embed), CLI (`quipu`), REST API (`quipu-server`), and built-in web UI with embeddable web components. Plus 85 MCP tools for agent integration (87 with the `owl` feature).
-- **"SQLite energy"** — single process, no server required, inspect with `sqlite3`, back up with `cp`.
+- **"SQLite energy"** — single process, no server required, inspect with `sqlite3`, back up with `sqlite3 my.db ".backup copy.db"` (a bare `cp` of a live store can miss the WAL file).
 - **Automated releases** — release-plz bumps versions from conventional commits, generates changelogs via git-cliff, and creates GitHub releases. Version discovery is `git_only = true`: the baseline comes from this repository's tags, never the unrelated `quipu` crate on crates.io. CI runs fmt, clippy, tests, and markdown lint on every push. `/version` also reports the deployed git SHA, which matters because a deployment can legitimately sit AHEAD of the newest tag — the SHA, not the version string, identifies what is actually running.
 
 ## Tour: the library, the CLI, the server and the reasoner
@@ -236,13 +241,13 @@ quipu audit replay trace.jsonl --db my.db   # advise → enforce readiness, per 
 ### REST API & Web UI
 
 ```bash
-# quipu-server needs `onnx` (the embedding runtime) AND `server` (axum/tokio —
-# the HTTP stack is feature-gated so the library does not carry a web server).
-# Neither is on by default, and an unmet required-feature SKIPS the binary
-# silently rather than erroring, so build the `full` bundle releases ship:
-cargo build --release --features full
+# quipu-server needs the `shacl`, `onnx` and `server` features. The default
+# feature set (`full` plus a bundled ONNX runtime) includes all three, so a
+# plain release build produces it. With --no-default-features, an unmet
+# required feature skips the binary silently rather than erroring.
+cargo build --release
 
-quipu-server --db my.db --bind 0.0.0.0:3030
+quipu-server --db my.db --bind 127.0.0.1:3030   # loopback; bind wider only behind auth
 
 # Open the interactive graph explorer in your browser
 open http://localhost:3030
@@ -290,7 +295,7 @@ quipu reason --rules rules.ttl --db ops.db
 The reasoner adds forward-chaining inference over the EAVT fact log:
 
 - **Datalog rule engine** — rules written in Turtle DSL, evaluated with semi-naive `datafrog`. Supports stratified negation-as-failure over materialized facts, including derived predicates from lower strata; unsafe negation and negation cycles are rejected. Derived facts written back via `Store::transact()` with full provenance.
-- **Reactive evaluation** — `TransactObserver` keeps derived facts fresh as base facts change. Delta-aware: only affected rules re-run. Optional `reactive-reasoner` feature.
+- **Reactive evaluation** — `TransactObserver` keeps derived facts fresh as base facts change. Delta-aware: only affected rules re-run. `reactive-reasoner` feature, included in the default build.
 - **Counterfactual queries** — `Store::speculate()` forks a view (SQLite SAVEPOINT) to answer "what if?" without mutation.
 - **Impact analysis** — BFS walk over entity edges with configurable hop depth and predicate filters. Available as CLI, REST endpoint (`POST /impact`), and MCP tool.
 
@@ -345,8 +350,9 @@ with its own code search to give agents both code and knowledge in one response.
   "tool": "quipu_context",
   "input": { "query": "gateway reverse proxy", "max_entities": 10 }
 }
-// Returns ranked entities with facts, types, and relevance scores
 ```
+
+It returns ranked entities with facts, types and relevance scores.
 
 **`quipu_episode`** — save agent-extracted structured knowledge with full
 provenance tracking.
@@ -363,6 +369,11 @@ provenance tracking.
   }
 }
 ```
+
+The server mints the IRIs under its configured `[quipu] base_ns` (an absolute
+IRI ending in `/` or `#`) and refuses the episode when none is configured. If
+the store has loaded a vocabulary, the node and edge types must also be
+governed terms.
 
 Embeddings are shared: Bobbin's ONNX pipeline (`all-MiniLM-L6-v2`) provides
 384-dimensional vectors to both its code search and Quipu's knowledge search,
@@ -411,8 +422,9 @@ primitive only, not reachable from the shipped binaries · 🔜 planned.
 | Temporal queries (valid_at, as_of_tx) | ✅ | |
 | RDFS subclass inference | ✅ | |
 | SPARQL UPDATE | ✅ | `POST /update`; W3C Update suite 93/93, see [conformance](benchmarks/conformance.md) |
-| Named graphs (`GRAPH`/`FROM`/`FROM NAMED`) | ✅ | Query side; writes go via overlays or `/episode`. See [named-graphs.md](https://github.com/intigraph/quipu/blob/main/docs/design/named-graphs.md) |
-| Full SPARQL federation (SERVICE) | 🔜 | Planned |
+| Named graphs (`GRAPH`/`FROM`/`FROM NAMED`) | ✅ | Query side; writes go via overlays, `/episode`, or `/knot` and `quipu_knot` with a `graph`. See [named-graphs.md](https://github.com/intigraph/quipu/blob/main/docs/design/named-graphs.md) |
+| SPARQL `SERVICE` to configured remotes | ✅ | Only endpoints declared in `federation.remotes`; variable or unconfigured endpoints are refused |
+| Open SPARQL federation (any `SERVICE` endpoint) | 🔜 | Not supported |
 | **Schema & Validation** | | |
 | SHACL write-time validation | ✅ | Optional `shacl` feature |
 | Persistent shape storage | ✅ | |
@@ -437,7 +449,7 @@ primitive only, not reachable from the shipped binaries · 🔜 planned.
 | **AI-Native** | | |
 | Episode ingestion (Graphiti-compatible) | ✅ | Typed nodes, edges, provenance |
 | SQLite vector search (cosine) | ✅ | Default backend |
-| LanceDB ANN + predicate pushdown | 🔩 | `lancedb` feature; embedder-only — not selectable via config in the CLI/server |
+| LanceDB ANN + predicate pushdown | 🔩 | `lancedb` feature, selected with `vector.backend`; release binaries are built without it and refuse that setting |
 | LanceDB full-text search (BM25) | 🔜 | Library path exists but is unreachable from the shipped CLI/server; `/context` uses the SPARQL `CONTAINS` fallback |
 | Hybrid SPARQL + vector search | ✅ | |
 | Auto-embed on write | ✅ | Knot/episode hooks |
@@ -446,7 +458,7 @@ primitive only, not reachable from the shipped binaries · 🔜 planned.
 | **Reasoner** | | |
 | Impact analysis (BFS) | ✅ | CLI, REST, MCP tool |
 | Datalog rule engine (datafrog) | ✅ | Turtle DSL; stratified negation-as-failure with safe variable binding; negation cycles rejected |
-| Reactive evaluation | ✅ | TransactObserver, delta-aware. Optional `reactive-reasoner` feature; `reason --reactive` errors without it |
+| Reactive evaluation | ✅ | TransactObserver, delta-aware. `reactive-reasoner` feature, in the default build; a build without it refuses `reason --reactive` |
 | Counterfactual queries | ✅ | `speculate()` via SQLite SAVEPOINT |
 | Incremental truth maintenance | 🔜 | Planned (Phase 5) |
 | **Interfaces** | | |
@@ -464,4 +476,5 @@ primitive only, not reachable from the shipped binaries · 🔜 planned.
 | GraphProvider federation trait | ✅ | `RemoteProvider`, startup health checks, `federated: true` on `/query` |
 | Bobbin integration | ✅ | Namespace, IRI patterns, search |
 | Automated releases (release-plz) | ✅ | |
-| Clustering / replication | 🔜 | Planned |
+| Read replicas (follower) | ✅ | `quipu follow` and replica server mode; see [Configuration](getting-started/configuration.md#read-only-follower-serving) |
+| Clustering (multi-writer) | 🔜 | Planned |

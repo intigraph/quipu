@@ -63,8 +63,8 @@ curl -s localhost:3030/episode -X POST \
 | Field | Required | Description |
 |-------|----------|-------------|
 | `name` | Yes | Episode identifier (becomes rdfs:label) |
-| `nodes` | Yes | Array of entities to create |
-| `edges` | Yes | Array of relationships |
+| `nodes` | No | Array of entities to create (default: empty) |
+| `edges` | No | Array of relationships (default: empty) |
 | `source` | No | Agent/system that produced this |
 | `group_id` | No | Logical grouping (e.g., "monitoring") |
 | `episode_body` | No | Human-readable description |
@@ -136,9 +136,19 @@ done
 
 ### Idempotent ingestion
 
-Episodes with the same entity names update existing entities rather than
-creating duplicates. The entity IRI is derived from the name, so repeated
-ingestion is safe.
+The entity IRI is derived from the node name and the base namespace, so the
+same name always addresses the same entity and repeated ingestion does not
+create duplicate entities. Reusing a name does not by itself overwrite an
+entity's earlier facts, though:
+
+- An ordinary (additive) episode adds its facts. A different value for a
+  multi-valued property is added alongside the old one, not substituted for
+  it.
+- Re-ingesting an episode with identical content is recognised by its content
+  hash (`aegis:contentHash`) and writes nothing new.
+- To replace what an earlier delivery of the same episode name asserted, send
+  `"replace_snapshot": true`; the retractions and new assertions commit in one
+  transaction.
 
 ## Validated Ingestion Pipeline
 
@@ -162,7 +172,9 @@ For production use, always validate:
     quipu knot new-data.ttl --db knowledge.db --shapes infra.shapes.ttl
     ```
 
-If validation fails, the write is rejected and no facts enter the log.
+If validation fails, the write is rejected and no facts enter the log. With an
+explicit `--shapes` file, the CLI refuses on any reported result, including
+Warnings and Info.
 
 ## MCP Tool Ingestion
 
@@ -175,10 +187,13 @@ For agents using MCP tools:
   "tool": "quipu_knot",
   "input": {
     "turtle": "@prefix hw: <http://example.org/homelab/> .\nhw:korimako a hw:Host .",
-    "shapes": "@prefix sh: ... optional validation ..."
+    "shapes": "@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix hw: <http://example.org/homelab/> .\nhw:HostShape a sh:NodeShape ; sh:targetClass hw:Host ."
   }
 }
 ```
+
+`shapes` is optional; when given it must be parseable Turtle (the one-line shape
+above is a minimal real example). Omit it rather than sending a placeholder.
 
 ### Ingest episode
 
@@ -232,16 +247,24 @@ typed literal objects and absolute HTTP(S)/URN predicate IRIs:
 
 ```json
 {
-  "name": "retained-decision",
-  "type": "Directive",
-  "properties": {
-    "https://w3id.org/intigraph/quechua/ns#traceabilityDueAt": {
-      "value": "2030-11-28T08:00:00Z",
-      "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
+  "name": "retain-directive",
+  "nodes": [
+    {
+      "name": "retained-decision",
+      "type": "Directive",
+      "properties": {
+        "https://w3id.org/intigraph/quechua/ns#traceabilityDueAt": {
+          "value": "2030-11-28T08:00:00Z",
+          "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
+        }
+      }
     }
-  }
+  ]
 }
 ```
+
+The node goes inside the episode's `nodes` array; the episode itself needs a
+`name`.
 
 A typed object has exactly two string fields, `value` and `datatype`. Datatype
 and predicate IRIs are validated before mutation; ordinary JSON scalar and
@@ -256,5 +279,7 @@ execute it. Camayoc's `camayoc_overdue_directive_traceability` query and install
 
 Episode admission blocks SHACL Violations. Warnings and Info are advisory,
 consistent with `ValidationFeedback::blocks()`; the SHACL `conforms` report
-remains false for any reported severity. Directive traceability is an explicit
+remains false for any reported severity. The CLI's explicit
+`quipu knot --shapes` check is stricter: it gates on `conforms`, so a Warning
+or Info result from the file you pass refuses that write too. Directive traceability is an explicit
 reject/Violation shape, so neither links nor a date still refuses the write.

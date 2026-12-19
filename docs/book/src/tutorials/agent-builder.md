@@ -181,9 +181,15 @@ curl -s localhost:3030/episode -X POST \
     "name": "bad-deploy",
     "nodes": [{"name": "oops", "type": "Deployment"}],
     "edges": [],
-    "shapes": "@prefix sh: <http://www.w3.org/ns/shacl#> ..."
+    "shapes": "@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix ont: <http://aegis.gastown.local/ontology/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\nont:DeploymentShape a sh:NodeShape ; sh:targetClass ont:Deployment ; sh:property [ sh:path <http://www.w3.org/2000/01/rdf-schema#label> ; sh:minCount 1 ; sh:datatype xsd:string ] ; sh:property [ sh:path <http://www.w3.org/2000/01/rdf-schema#comment> ; sh:minCount 1 ] ."
   }'
 ```
+
+The `shapes` string is the same shape as above, on one line with `\n`
+separating the prefixes. The node has no description, so it has no
+`rdfs:comment`, and the episode fails the shape rather than failing to parse.
+This example also assumes the server's `base_ns` is the `ont:` namespace, so
+that the minted `Deployment` type is the class the shape targets.
 
 If the episode data violates the shapes, the write is rejected with
 structured feedback the agent can parse and fix.
