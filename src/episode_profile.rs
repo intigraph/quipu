@@ -171,8 +171,18 @@ impl Request {
         client: &str,
         started: Instant,
     ) -> std::time::Duration {
+        self.finish_at(metrics, client, started, Instant::now())
+    }
+
+    /// [`Self::finish`] at a caller-chosen end, shared with other request clocks.
+    pub fn finish_at(
+        self,
+        metrics: &crate::metrics::Metrics,
+        client: &str,
+        started: Instant,
+        now: Instant,
+    ) -> std::time::Duration {
         let mut clock = self.clock();
-        let now = Instant::now();
         clock.switch(Phase::Response, now);
         let seconds = clock.seconds;
         drop(clock);

@@ -171,7 +171,7 @@ Quipu's thesis: **start strict, use agents to bear the cost of strictness.**
 **🧠 Reasoning Engine**
 
 - **Datalog over EAVT** — forward-chaining rules in Turtle DSL, evaluated by `datafrog` with semi-naive fixpoint. Supports stratified negation-as-failure; variables in negated atoms must be bound by positive atoms, and negation cycles are rejected. Derived facts are first-class triples with provenance.
-- **Reactive evaluation** — `TransactObserver` re-runs affected rules on every write. Delta-aware: only changed predicates trigger re-evaluation. Compiled in by default through the `reactive-reasoner` feature (part of `full`) and enabled at runtime only on request, for example with `reason --reactive`; a build without the feature, such as `--no-default-features`, refuses that flag.
+- **Reactive evaluation** — `TransactObserver` re-runs affected rules on every write. Delta-aware: only changed predicates trigger re-evaluation. The `reactive-reasoner` Cargo feature is compiled into the default build (via `full`); `quipu reason --reactive` opts in at runtime, and a build compiled without the feature refuses the flag.
 - **Counterfactual queries** — `Store::speculate()` forks a hypothetical view via SQLite SAVEPOINT. Answer "what if we remove X?" without mutation.
 - **Impact analysis** — BFS walk over entity edges with configurable depth and predicate filters. CLI (`quipu impact`), REST (`POST /impact`), and MCP tool.
 
@@ -290,7 +290,7 @@ quipu reason --rules rules.ttl --db ops.db
 The reasoner adds forward-chaining inference over the EAVT fact log:
 
 - **Datalog rule engine** — rules written in Turtle DSL, evaluated with semi-naive `datafrog`. Supports stratified negation-as-failure over materialized facts, including derived predicates from lower strata; unsafe negation and negation cycles are rejected. Derived facts written back via `Store::transact()` with full provenance.
-- **Reactive evaluation** — `TransactObserver` keeps derived facts fresh as base facts change. Delta-aware: only affected rules re-run. Optional `reactive-reasoner` feature.
+- **Reactive evaluation** — `TransactObserver` keeps derived facts fresh as base facts change. Delta-aware: only affected rules re-run. The `reactive-reasoner` feature is on in the default build and can be compiled out.
 - **Counterfactual queries** — `Store::speculate()` forks a view (SQLite SAVEPOINT) to answer "what if?" without mutation.
 - **Impact analysis** — BFS walk over entity edges with configurable hop depth and predicate filters. Available as CLI, REST endpoint (`POST /impact`), and MCP tool.
 
@@ -446,7 +446,7 @@ primitive only, not reachable from the shipped binaries · 🔜 planned.
 | **Reasoner** | | |
 | Impact analysis (BFS) | ✅ | CLI, REST, MCP tool |
 | Datalog rule engine (datafrog) | ✅ | Turtle DSL; stratified negation-as-failure with safe variable binding; negation cycles rejected |
-| Reactive evaluation | ✅ | TransactObserver, delta-aware. Optional `reactive-reasoner` feature; `reason --reactive` errors without it |
+| Reactive evaluation | ✅ | TransactObserver, delta-aware. `reactive-reasoner` is in the default build; `reason --reactive` errors on a build without it |
 | Counterfactual queries | ✅ | `speculate()` via SQLite SAVEPOINT |
 | Incremental truth maintenance | 🔜 | Planned (Phase 5) |
 | **Interfaces** | | |

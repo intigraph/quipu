@@ -22,6 +22,7 @@ fn grant(f: &Fx, graph: &str) {
                 revision: 1,
                 revoked: false,
                 mint_scope: None,
+                cas_scope: None,
                 append_scope: None,
             })
         })
@@ -92,4 +93,47 @@ fn unauthorized_updates_cannot_reserve_ids_from_another_writer() {
     report(durable(&f, "authorized", Some(&wid('a')), &text));
     assert_eq!(ledger_rows(&f.root), Some(1));
     assert!(holds(&f.root, "tracker.db", P, "urn:allowed", "urn:ok"));
+}
+
+#[test]
+fn scoped_cas_checks_revision_in_the_routed_owner_only() {
+    use quipu::writer_scope::cas::{CasScope, Request};
+
+    let f = fx();
+    report(run(Some(&f.router), &f.legacy, CREATE));
+    grant(&f, P);
+    let legacy = head(&f.root, "legacy.db");
+    let Ok(Route::Owner(owner, _)) =
+        super::super::route(Some(&f.router), &format!("{BASE}{CREATE}"))
+    else {
+        panic!("expected a routed graph");
+    };
+    let policy = CasScope {
+        subject_prefix: "urn:".into(),
+        predicates: BTreeSet::from(["urn:detail".into()]),
+        revision_predicate: "urn:rev".into(),
+        modified_predicate: "urn:modified".into(),
+    };
+    let attempt = |revision| {
+        let mut identity = who("dependency").unwrap();
+        identity.auth_class = "scoped_named_bearer".into();
+        let request: Request = serde_json::from_value(serde_json::json!({
+            "graph":P, "subject":"urn:i", "expected_revision":revision,
+            "absent_subject":"urn:i/1",
+            "additions":[{"subject":"urn:i/1","predicate":"urn:detail","value":{"iri":"urn:i"}}]
+        }))
+        .unwrap();
+        with_identity(Some(identity), || {
+            owner.compare_and_append(&request, Some(&policy))
+        })
+    };
+    let before = head(&f.root, "tracker.db");
+    assert!(matches!(
+        attempt(0),
+        Err(quipu::Error::ConditionalWriteConflict)
+    ));
+    assert_eq!(head(&f.root, "tracker.db"), before);
+    assert_eq!(attempt(1).unwrap().revision, 2);
+    assert!(holds(&f.root, "tracker.db", P, "urn:i/1", "urn:detail"));
+    assert_eq!(head(&f.root, "legacy.db"), legacy);
 }

@@ -723,6 +723,12 @@ formats, including term spelling and escaping. For `CONSTRUCT` and `DESCRIBE`, r
 `text/turtle` or `application/n-triples`. All transports share the configured
 query deadline and return HTTP 408 when evaluation exceeds it.
 
+### `POST /cas`
+
+Use [conditional additions](scoped-writers.md#conditional-additions) to fill an
+empty child subject and advance its parent's revision atomically. This JSON
+endpoint requires a scoped writer and an explicit owner policy.
+
 ### `POST /update`
 
 Execute SPARQL 1.1 Update using either `application/sparql-update` or an
@@ -1624,6 +1630,19 @@ episode actually wrote* — entities and facts contributed by other episodes (ev
 about the same shared IRIs) survive untouched. This is the safe way to undo a
 specific episode's contributions without SQL surgery on shared entities.
 
+**Named graphs.** An episode source can write into ROOT and into registered
+named graphs. Each fact is retracted in the graph that owns it, so a named-graph
+fact leaves that graph's current reads, and ROOT gains nothing. The retraction
+writes one transaction per owning graph, and `graphs` in the response lists them.
+Identity orphans are judged within each graph. Every graph's shapes are checked
+before anything is written, and the per-graph writes commit together. A refusal
+in any graph leaves every graph unchanged: a shape violation, a frozen graph or
+another graph-write check. An episode that re-asserted a value another source
+already owns is a co-owner. Its retraction counts the released claim, but the
+value stays current for the remaining owner, in ROOT and named graphs alike.
+Facts in a frozen graph live in its archive pack and are not selected; thaw the
+graph first to retract them.
+
 ```bash
 curl -s localhost:3030/episode/retract -X POST \
   -H "Content-Type: application/json" \
@@ -1635,11 +1654,13 @@ Aliases for `episode`: `episode_id`, `name`. Optional: `timestamp`, `actor`,
 above). **Idempotent** — retracting an already-retracted or unknown episode
 returns `{"retracted": 0}` and changes nothing.
 
-Response fields: `tx_id`, `retracted` (count), `episode`, `statements` (the
-retracted facts), and the identity accounting — `on_orphan` (the policy applied),
-`identity_preserved` (count) with `identity_preserved_statements`, and
-`identity_orphans` (count) with `identity_orphan_entities` (`entity`,
-`lost_label`, `lost_type`).
+Response fields: `tx_id` (the last retraction transaction), `retracted`
+(count), `episode`, `statements` (the retracted facts), `graphs` (one entry per
+owning graph: `graph` IRI, `tx_id`, `retracted` count), and the identity
+accounting — `on_orphan` (the policy applied), `identity_preserved` (count) with
+`identity_preserved_statements`, and `identity_orphans` (count) with
+`identity_orphan_entities` (`entity`, `graph`, `lost_label`, `lost_type`). ROOT
+is reported as `urn:quipu:graph:root`.
 
 > **Auth (hq-azs / hq-otm).** Retraction is a write — and a *more* sensitive one
 > than assertion, since it removes facts from current views. The endpoint is in
@@ -1787,8 +1808,15 @@ Planning resolves only the requested registry names on the same read snapshot,
 using the version valid at `valid_at` when supplied. Each source is parsed and
 hashed separately with SHA-256. Missing or malformed versions and expansions
 above 4096 distinct class and directed predicate states fail the request.
-The scoped ranker is unavailable in this release. Strict requests return an
-error without falling back or building indexes. Omit both keys for legacy search.
+Strict requests return walk diagnostics under `neighborhood`. The walk starts
+from distinct title matches in ROOT, follows asserted predicates in the selected
+directions and treats `owl:sameAs` as bidirectional identity even at the last hop.
+Type filters apply after traversal. Excluding seeds also excludes their aliases.
+The response reports `no_seeds`, `no_eligible_entities`, `ok` or `partial`.
+Check `reasons` and `first_incomplete_hop` for lexical guards, skipped non-seed
+hubs above 150 edges, the 5,000-node cap or the 50,000-edge scan budget.
+Scoped ranking remains unavailable. Results and context stay empty without
+global fallback or index creation. Omit both keys for legacy search.
 
 #### Usable context versus ranked candidates
 
@@ -1869,7 +1897,10 @@ metadata. An admitted historical incident is not a verified cause or current sta
 
 The default raw-cosine floor is **0.52**, provisionally measured on a small set
 with only a 0.023 separation margin. `context_similarity_floor` may explicitly
-select a finite floor in `[0,1]`; it does not change ranking. Coverage and subject
+select a finite floor in `[0,1]` over REST; it does not change ranking. A floor
+below 0.52 is a REST diagnostic only: consumers report its context as UNKNOWN,
+so native MCP `quipu_search` refuses it as an invalid argument before dispatch
+and advertises `[0.52, 1]`. Coverage and subject
 checks are conservative heuristics, not a calibrated answerability probability.
 The first-subject rule is order-sensitive; an entity-first query is clearest.
 A high score alone is insufficient: a nonsense subject with domain vocabulary
@@ -1952,9 +1983,10 @@ the resolved `default` and its `default_source`. An explicit configuration
 overrides the stored choice. Set `default_graph_scope = "root"`, or pass
 `graph: "urn:quipu:graph:root"` for one ROOT search. Selectors
 are mutually exclusive and unknown IRIs are refused. Explicit results carry
-`graph` and selected entity memberships in `graphs`. For keyword mode,
-`graph` identifies the matching assertion; for semantic mode it is the first
-selected membership. The graph
+`graph` and selected entity memberships in `graphs`. Keyword results always
+carry `graph`, the graph of the matching assertion, with `graphs` holding only
+that graph, even without an explicit selector. For semantic mode `graph` is the
+first selected membership. The graph
 metadata plane is excluded from all-graphs scope. Named-graph semantic text
 uses one vector per entity; entities with ROOT text keep it, otherwise text
 combines their named-graph facts. Scopes containing named graphs refuse ROOT
@@ -2025,8 +2057,10 @@ Within each shard, existing keyword, semantic and hybrid ranking applies.
 Automatic text search uses hybrid fusion when that shard has a ready keyword
 index and a query embedding. A graph without vectors can therefore contribute
 keyword hits. The query is embedded once and shared across shards.
-Across shards, reciprocal rank fusion deduplicates full entity IRIs. Normalized
-shard scores break rank ties; final ties sort by IRI. Hits carry a `provenance`
+Across shards, reciprocal rank fusion deduplicates graph plus full entity IRI.
+The same IRI in different graphs remains separate evidence; one graph cannot
+lend its admission or score to another graph's text. Normalized shard scores
+break rank ties; final ties sort by IRI then graph. Hits carry a `provenance`
 array with graph/store, original score, local rank and normalized score. The
 merged `score` is an RRF score; raw `similarity` remains cosine evidence.
 Context admission uses the underlying evidence after merging, and reports
@@ -2456,8 +2490,11 @@ Unified knowledge search (text + optional vector); results tagged
 
 Run a curated, parameterized named query by name (see `quipu_ask` in the
 [MCP tools reference](./mcp-tools.md)). Body: `name` (omit or `"list"` to list
-the catalog), optional `params` map. Parameters are validated and escaped by
-type. Response: `query`, resolved `sparql`, `columns`, `rows`, `count`, and
+the catalog), optional `params` map, and optional `graph`. Parameters are
+validated and escaped by type. `graph` names a registered named graph, a
+dataset or ROOT, and replaces a stored query's dataset default. An unknown
+`graph`, or a `graphs`, `fork` or `include_kinds` selector, is refused with
+`400` and no other scope is used in its place. Response: `query`, resolved `sparql`, `columns`, `rows`, `count`, and
 boolean `truncated`. Named queries return their complete evaluated result, so
 `truncated` is `false`, including empty results and catalog responses. A
 template's `LIMIT` defines its selection; `false` does not promise complete
@@ -3104,6 +3141,24 @@ read-pool holds only. `/knot`, `/import/promote` and `/episode` record no writer
 time yet. Each write also logs one `write_observation` or `update_observation`
 line with its wait, held, and SHACL write-gate phase timings.
 
+For write-side traffic, `quipu_http_agent_write_requests_total{client,agent,endpoint}`
+counts each completed or cancelled request to `/episode`, `/knot` or `/update`
+once, including failed requests. It counts requests, not committed mutations.
+To split the last hour of update requests by declared agent, use
+
+```promql
+sum by (agent) (increase(quipu_http_agent_write_requests_total{client="seeds",endpoint="/update"}[1h]))
+```
+
+The `agent` label follows the same rules as the `/query` agent metrics below:
+`X-Quipu-Agent-Class` when usable, otherwise `X-Quipu-Agent`, normalised like
+the client label. A missing or unusable value is `undeclared`. These
+declarations are unauthenticated. The counter keeps its own budget of 32
+clients and 32 agents, each folding into `other` past its cap. Every observed
+client and agent pair exports all three routes, including zeros, so the upper
+bound is 32 × 32 × 3 = 3,072 series per process. Neither task nor outcome
+multiplies this counter.
+
 `/query` load is also counted by the caller's DECLARED `X-Quipu-Agent`, so a
 read-heavy client such as `seeds` can be split by the crew member it acts for.
 The value is caller-declared and unauthenticated. It is normalised like the
@@ -3301,6 +3356,32 @@ use `completion_outcome: "response"`. This records abandonment of the HTTP
 future, including cancellation during shutdown; it does not prove that a blocking
 worker stopped or that a write did not commit. Response-body streaming after the
 handler returns is outside this measurement.
+
+For `POST /episode`, the terminal event includes `episode_spans_us`, a map of
+non-overlapping microsecond durations. Skipped stages are absent. A repeated
+stage accumulates time across visits, including deferred embedding.
+
+- `request` covers middleware, extraction and work before handler admission.
+- `read_gate` waits for the episode semaphore, then `read_permit` waits for
+  ordinary read admission. `read_dispatch` covers handoff to a blocking worker,
+  `pool_wait` obtains a reader and `prepare` covers reader sync and preparation.
+- `write_permit` waits for write admission and `write_dispatch` covers worker
+  handoff. `lock_wait` measures writer acquisition. `write` includes settlement
+  and work under the writer. `deferred` includes unlocked embedding work.
+- `response` covers handler return and middleware completion. A cancelled
+  request includes the partial final span and names it in `episode_cancelled_in`.
+  The clock stops at cancellation even if the blocking worker continues.
+
+To check one batch, select its client and time window on one server process.
+Pair starts and completions by `server_process_id` and `request_id`. Include
+cancellations once and check the count against the HTTP request counter.
+Reject incomplete pairs or a process restart. Compare the sum of all span
+values with summed `episode_wall_us`, the HTTP elapsed time before rounding
+to `duration_ms`. For a batch with positive wall time, the absolute difference
+should be at most 5% of that total. Cross-check the client HTTP duration
+counter over the same isolated batch. Inspect stage coverage separately.
+The existing phase histograms overlap these durations. Exclude them from the sum.
+
 Signed `GET /health` and `POST /identity` requests also add fixed-size numeric
 phase observations to that same terminal event. Header presence selects this
 observation; it does not authenticate the request. `auth_phase_us` contains eight
@@ -3361,8 +3442,10 @@ evidence for individual slow requests, not proof of a historical cause.
 
 `GET /` and `GET /ui` serve the built-in web UI; `GET /quipu-components.js`,
 `GET /graph-canvas.js`, `GET /datalinks.js` and
-`GET /vendor/three.module.min.js` serve its static assets, vendored so the UI
-renders on an air-gapped deploy. They are part of the UI, not the API surface.
+`GET /vendor/three.module.min.js` serve its static assets, vendored so the
+graph views render on an air-gapped deploy. The SPARQL Workbench's CodeMirror
+editor is the exception: it loads from cdnjs, and without it the Workbench falls
+back to a plain text box. These routes are part of the UI, not the API surface.
 
 ## Export
 
@@ -3623,6 +3706,37 @@ scheduling path.
 Event-push subscription registry: `{"action": "create"|"list"|"delete", ...}`
 — register an HTTP endpoint to receive graph-change events pushed by the
 server's delivery worker (mirrors `quipu_subscriptions`).
+
+Delivery is at least once and never blocks writes. The worker cuts a batch of
+up to 500 matching events into a durable outbox while it holds the store
+lock, releases the lock, and only then sends the `POST`. A `2xx` answer
+advances the subscription's cursor. The advance happens only if the
+subscription was not deleted or recreated and its cursor did not move while
+the request was in flight.
+
+Each request body is
+`{"subscription", "delivery_id", "events": [...]}` and carries these headers:
+
+| Header | Value |
+| --- | --- |
+| `X-Quipu-Delivery-Id` | Stable for the batch: every retry resends the identical body under the same id. Deduplicate on it, and on each event's `offset`. |
+| `X-Quipu-Timestamp` | Unix seconds of this attempt |
+| `X-Quipu-Signature` | `sha256=<hex>`, present when `events.push_signing_key_file` is set |
+
+The signature is HMAC-SHA256 under the shared key over
+`<delivery id>\n<timestamp>\n<body>`, using the exact body bytes. A receiver
+recomputes it, compares in constant time and rejects timestamps outside its
+replay window.
+
+A failed attempt (transport error, timeout or non-`2xx`) is retried with
+capped exponential backoff and jitter. The default timeout is 10 s per attempt
+(`events.push_timeout_s`). After `events.push_max_attempts` attempts (default
+8) the batch is recorded `undelivered` in the `push_deliveries` table. The
+cursor then moves past the batch,
+`quipu_push_undelivered_total` increments, and the server logs an `ALERT`
+line. Alert on any increase of that counter. To replay an undelivered batch,
+commit the subscription's cursor (`sub:<consumer_id>`) back to the batch's
+`from_offset`. The same delivery id is then retried from attempt one.
 
 ### `POST /datasets`
 
@@ -3909,6 +4023,14 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
     records}`;
   - a `quipu.asof.commit` barrier repeating the totals, digest, source and
     manifest hash. Only the barrier carries an SSE id.
+- `manifest_signature`, in the `quipu.asof` or `quipu.asof.begin` frame, is
+  the source's stream-key signature over the manifest (domain
+  `quipu-asof-manifest/v1`), or `null` when the source has no signing
+  identity. A follower with an admitted, signed bootstrap descriptor refuses
+  an unsigned or mismatched manifest. The manifest's `policy_digest` is
+  SHA-256 over the fixed identifier
+  `quipu-asof-policy/write-class-principal/v1`; it names the policy version,
+  not the caller.
 - `digest` is SHA-256 over every part's data in order; each part's
   `digest_before` is the same hash over the parts before it. Stage every part
   and apply nothing until the barrier's digest matches. A disconnect discards
@@ -3927,8 +4049,13 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   `scope_digest` is SHA-256 over `{"context_graphs": [...], "scope": [...]}`. A fact retracted after `T` reports `valid_to: null`, as its `/changes`
   assert record does; the retract arrives in the tail.
 - **Refusals** are ordinary responses, sent before any frame:
-  - `400`: an invalid selection, an overlay or dataset IRI, a graph served from
-    an attached or frozen pack (not yet supported), or a store identity mismatch;
+  - `400`: an invalid selection, an overlay or dataset IRI, the graph-metadata
+    graph, a graph contributed by an attached pack, a frozen graph whose pack
+    is not mounted or fails its hash check, or a store identity mismatch. A
+    frozen graph whose pack verifies is cut from the pack; its manifest entry
+    names `pack_content_hash` and `frozen_at`. `POST /replicate/stream` still
+    refuses frozen graphs;
+  - `403`: a scoped caller without a current grant for every graph;
   - `503` with `Retry-After`: `cut_in_progress` (one read phase at a time),
     `stream_capacity_exhausted`, or
     `{"error":"cut_aborted","reason":"time_ceiling|wal_ceiling|spool_quota|disk_full"}`.
@@ -3938,7 +4065,8 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   deleted once the stream ends. The read phase aborts after 300 s or 1 GiB of
   WAL growth, checked inside SQLite as well as between records. A cut may use
   at most the 8 GiB quota less what the spool directory already holds, and
-  never the last 1 GiB of free disk.
+  never the last 1 GiB of free disk. These ceilings are fixed; no
+  configuration key changes them.
 
 ### `POST /replicate/stream`
 
@@ -4086,6 +4214,83 @@ before. **Known gap:** a deletion that breaks a non-local constraint (`sh:or`,
 Each admitted issue appends a `shacl.debt_admitted` event riding the write:
 `{shape, message, component, path, graph}`, with the focus node as subject.
 To count the debt still in use, query `GET /events?types=shacl.debt_admitted`.
+
+## Fluents
+
+The HTTP adapter over the native fluent writer
+([fluent contract](https://github.com/intigraph/quipu/blob/main/docs/design/fluents-v1-contract.md),
+[adapter design](https://github.com/intigraph/quipu/blob/main/docs/design/fluent-transport.md)).
+These routes are in the source; they do not activate fluents. Valid-time reads
+and retention are separate, still-open gates of the contract: neither route
+takes a domain time, and no observation is ever rolled up or deleted.
+
+### `POST /fluent/observations`
+
+Append one observation. The body is a closed JSON object of at most 64 KiB
+(a larger body is refused with HTTP 413):
+
+```json
+{
+  "graph": "urn:example:graph",
+  "fluent": "urn:example:count",
+  "event": "urn:example:event:1",
+  "subject": "urn:example:subject",
+  "predicate": "urn:example:count-predicate",
+  "property_shape": "urn:example:count-shape",
+  "as_of": "2026-11-12T01:00:00Z",
+  "value": {"Integer": 3}
+}
+```
+
+`value` is `{"Integer": n}` for max and sum fluents (sum values are increments)
+or `{"Term": "<iri>"}` for latest and set. A missing field or an unknown one,
+including a caller-supplied writer, transaction or recording time, is rejected
+with HTTP 422 before the identity check.
+
+The request needs an authenticated writer IRI: a registered named bearer whose
+principal is an IRI. An open-write server, an anonymous request and a legacy
+shared token supply no such identity and get HTTP 401
+`authenticated writer IRI required`; the identity is never taken from a
+header or the body. A scoped writer needs the `fluent_append` operation on a
+grant for `graph`, and ROOT is never grantable
+([scoped writers](scoped-writers.md)). The graph must already exist.
+
+Success returns `{"tx": 123}`. Repeating the same event with the same content
+returns the original transaction and appends nothing; changing an existing
+event's content is refused. Validation refusals (an unknown graph, a property
+shape that does not select the subject, an invalid IRI) return HTTP 400. A
+transport timeout is indeterminate: keep the event ID and bytes and retry them
+unchanged.
+
+### `GET /fluent/current`
+
+```bash
+curl -s 'http://localhost:3030/fluent/current?graph=urn:example:graph&fluent=urn:example:count'
+```
+
+Both `graph` and `fluent` are required, and no other parameter is accepted
+(HTTP 400 otherwise; there is no `as_of` or other domain-time parameter).
+Returns the fluent's current value under its declared policy, at the store's
+latest transaction:
+
+```json
+{
+  "graph": "urn:example:graph",
+  "fluent": "urn:example:count",
+  "policy": "sum",
+  "current": {"values": [{"Integer": 3}], "produced_by": ["urn:example:event:1"]},
+  "producing_txs": [123],
+  "snapshot_tx": 130
+}
+```
+
+An unknown graph, an undeclared fluent or an invalid IRI returns HTTP 400; an
+absent declaration is an error, never a zero. The read creates nothing.
+
+It is an ordinary read. It is open unless the server sets
+`read_auth = "bearer"` ([Require credentials for reads](#require-credentials-for-reads)),
+in which case it needs a store credential. The default-off
+[scoped-reads profile](scoped-reads.md) does not offer it and refuses it.
 
 ## Linked-Data Surface
 

@@ -151,8 +151,7 @@ fn search(value: &Value) -> Summary {
     // the raw admitted similarity, and negative envelopes still need a floor.
     let Some(_floor) = context
         .get("similarity_floor")
-        .and_then(Value::as_f64)
-        .filter(|f| f.is_finite() && (0.52..=1.0).contains(f))
+        .and_then(crate::mcp::tools::search_confidence::projectable_floor)
     else {
         return out;
     };

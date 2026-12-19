@@ -487,157 +487,6 @@ impl Store {
         Ok((outcome.tx_id, outcome.retracted))
     }
 
-    /// [`retract_episode`](Store::retract_episode) with an explicit ghost-node
-    /// policy and a full report of what the retraction did to node identity
-    /// (aegis-arup).
-    ///
-    /// Episode scope alone is *not* attribute-aware: `rdfs:label` and `rdf:type`
-    /// are ordinary facts, so retracting the episode that declared a node's
-    /// identity strips its name and type while edges asserted by OTHER episodes
-    /// survive — leaving a node that answers predicate queries but is invisible
-    /// to every label scan and type query the read path uses. See
-    /// [`OrphanPolicy`] for the three contracts and which one is the default.
-    ///
-    /// Whatever the policy, the outcome names the affected entities: the API can
-    /// no longer return an identical `{"retracted": N}` for a clean cleanup and
-    /// a mutilation.
-    pub fn retract_episode_with_policy(
-        &mut self,
-        episode_name: &str,
-        timestamp: &str,
-        actor: Option<&str>,
-        policy: OrphanPolicy,
-    ) -> Result<RetractEpisodeOutcome> {
-        let source_tag = format!("episode:{episode_name}");
-
-        // Currently-active asserted facts written by this episode's
-        // transaction(s). Join keeps it precise: a fact is in scope only if its
-        // own owning tx carried the episode source tag.
-        let facts = {
-            let mut stmt = self.conn.prepare(
-                "SELECT f.e, f.a, f.v, f.tx, f.valid_from, f.valid_to, f.op \
-                 FROM facts f JOIN transactions t ON f.tx = t.id \
-                 WHERE t.source = ?1 AND f.op = 1 AND f.valid_to IS NULL \
-                 ORDER BY f.e, f.a",
-            )?;
-            let mut facts = Self::collect_facts(&mut stmt, params![source_tag])?;
-            facts.extend(self.co_owned_facts(&source_tag, None)?);
-            facts
-        };
-
-        if facts.is_empty() {
-            return Ok(RetractEpisodeOutcome {
-                tx_id: crate::episode::NOOP_TX,
-                retracted: Vec::new(),
-                preserved_identity: Vec::new(),
-                orphans: Vec::new(),
-                policy,
-            });
-        }
-
-        let orphans = self.identity_orphans(&facts, &source_tag)?;
-
-        if policy == OrphanPolicy::Refuse && !orphans.is_empty() {
-            let mut names: Vec<String> = orphans
-                .iter()
-                .map(|o| {
-                    let iri = self
-                        .resolve(o.entity)
-                        .unwrap_or_else(|_| o.entity.to_string());
-                    let missing = match (o.lost_label, o.lost_type) {
-                        (true, true) => "rdfs:label + rdf:type",
-                        (true, false) => "rdfs:label",
-                        _ => "rdf:type",
-                    };
-                    format!("{iri} (loses {missing})")
-                })
-                .collect();
-            names.sort();
-            return Err(crate::error::Error::InvalidValue(format!(
-                "retracting episode '{episode_name}' would orphan the identity of {} node(s) that \
-                 keep surviving references — they would become unlabelled/untyped ghosts, \
-                 invisible to label scans and rdf:type queries: {}. Re-run with \
-                 on_orphan=preserve to keep their identity, or on_orphan=allow to accept the \
-                 ghosts (and re-post identity yourself).",
-                orphans.len(),
-                names.join(", ")
-            )));
-        }
-
-        // Under Preserve, identity facts for at-risk entities stay ACTIVE: a node
-        // that survives the retraction keeps its name and type. A node with no
-        // surviving references is not at risk and is removed whole.
-        let preserved_identity: Vec<Fact> = if policy == OrphanPolicy::Preserve {
-            let (label_id, type_id) = self.identity_predicate_ids()?;
-            facts
-                .iter()
-                .filter(|f| {
-                    orphans.iter().any(|o| {
-                        o.entity == f.entity
-                            && ((o.lost_label && Some(f.attribute) == label_id)
-                                || (o.lost_type && Some(f.attribute) == type_id))
-                    })
-                })
-                .cloned()
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-        let retracted: Vec<Fact> = facts
-            .into_iter()
-            .filter(|f| {
-                !preserved_identity.iter().any(|p| {
-                    p.entity == f.entity && p.attribute == f.attribute && p.value == f.value
-                })
-            })
-            .collect();
-
-        if retracted.is_empty() {
-            return Ok(RetractEpisodeOutcome {
-                tx_id: crate::episode::NOOP_TX,
-                retracted,
-                preserved_identity,
-                orphans,
-                policy,
-            });
-        }
-
-        let datums: Vec<Datum> = retracted
-            .iter()
-            .map(|f| Datum {
-                entity: f.entity,
-                attribute: f.attribute,
-                value: f.value.clone(),
-                valid_from: f.valid_from.clone(),
-                valid_to: None,
-                op: Op::Retract,
-            })
-            .collect();
-
-        // Stamp the retraction tx with a distinct source so it is traceable and
-        // never re-selected as one of the episode's own assertions.
-        let tag = format!("retract-episode:{episode_name}");
-        // aegis-gxfm: refuse, naming the nodes, if what is left of a node still
-        // typed by another writer misses a value a reject shape requires.
-        self.enforce_retraction_shapes(&datums, 0, Some(&source_tag), actor, Some(&tag))?;
-        let tx_id = self.transact_to_graph_scoped(
-            &datums,
-            timestamp,
-            actor,
-            Some(&tag),
-            0,
-            Some(&source_tag),
-        )?;
-        Ok(RetractEpisodeOutcome {
-            tx_id,
-            retracted,
-            preserved_identity,
-            orphans,
-            policy,
-        })
-    }
-
     /// Build the retractions needed to replace a producer-owned episode
     /// snapshot, without committing them. The caller combines these datums with
     /// the replacement assertions (`replacement`, which the plan reads to keep
@@ -697,7 +546,9 @@ impl Store {
         // reference. Types are deliberately not preserved: for snapshot
         // producers, a type assertion is often the inventory membership fact
         // readers count, and retaining it would make removal invisible.
-        let orphans = self.identity_orphans(&facts, source_tag)?;
+        // ROOT-relative, as before: snapshot replacement's identity contract
+        // is unchanged here; episode retraction plans per owning graph.
+        let orphans = self.identity_orphans(&facts, source_tag, crate::schema::ROOT_GRAPH)?;
         let (label_id, _) = self.identity_predicate_ids()?;
         let relabelled: std::collections::BTreeSet<i64> = replacement
             .iter()
@@ -725,27 +576,29 @@ impl Store {
             .collect())
     }
 
-    /// Does `entity` carry an active `predicate` fact from outside `source_tag`?
+    /// Does `entity` carry an active `predicate` fact in `graph` from outside
+    /// `source_tag`?
     pub(super) fn has_surviving_predicate(
         &self,
         entity: i64,
         predicate: Option<i64>,
         source_tag: &str,
+        graph: i64,
     ) -> Result<bool> {
         let Some(predicate) = predicate else {
             return Ok(false);
         };
         let mut stmt = self.conn.prepare(
             "SELECT 1 FROM facts f JOIN transactions t ON f.tx = t.id \
-             WHERE f.op = 1 AND f.valid_to IS NULL AND f.g = 0 \
+             WHERE f.op = 1 AND f.valid_to IS NULL AND f.g = ?4 \
                AND f.e = ?1 AND f.a = ?2 \
                AND (t.source IS NULL OR t.source <> ?3) \
              LIMIT 1",
         )?;
-        if stmt.exists(params![entity, predicate, source_tag])? {
+        if stmt.exists(params![entity, predicate, source_tag, graph])? {
             return Ok(true);
         }
-        self.co_owned_outside(entity, Some(predicate), source_tag, None)
+        self.co_owned_outside(entity, Some(predicate), source_tag, None, graph)
     }
 }
 

@@ -1,6 +1,55 @@
 //! Snapshot-bound admission results. Transactional post-state guards still run.
 use super::Episode;
 use crate::{Result, Store};
+use std::sync::Arc;
+
+/// The exact inputs to the vocabulary check, besides the immutable episode.
+/// Share the rows with SHACL evidence even when its freshness rules differ.
+pub(crate) struct CheckedVocabulary {
+    namespace: String,
+    shapes: Vec<(String, String, String)>,
+}
+
+impl std::fmt::Debug for CheckedVocabulary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CheckedVocabulary").finish_non_exhaustive()
+    }
+}
+
+impl CheckedVocabulary {
+    pub(crate) fn check(store: &Store, episode: &Episode) -> Result<Arc<Self>> {
+        let shapes = store.list_shapes()?;
+        Self::enforce(store, episode, &shapes)?;
+        Ok(Arc::new(Self {
+            namespace: store.base_ns().to_owned(),
+            shapes,
+        }))
+    }
+
+    fn enforce(
+        store: &Store,
+        episode: &Episode,
+        shapes: &[(String, String, String)],
+    ) -> Result<()> {
+        crate::vocabulary::enforce_episode_types_from_shapes(
+            shapes,
+            episode
+                .nodes
+                .iter()
+                .filter_map(|node| node.node_type.as_deref()),
+            store.base_ns(),
+        )
+    }
+
+    pub(crate) fn revalidate(&self, store: &Store, episode: &Episode) -> Result<()> {
+        // Shape replacement need not advance the fact transaction or timestamp.
+        let current = store.list_shapes()?;
+        if store.base_ns() != self.namespace || current != self.shapes {
+            Self::enforce(store, episode, &current)?;
+        }
+        Ok(())
+    }
+}
 
 impl std::fmt::Debug for PreparedAdmission {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -13,8 +62,7 @@ struct Evidence {
     store: String,
     epoch: String,
     tx: i64,
-    namespace: String,
-    shapes: Vec<(String, String, String)>,
+    vocabulary: Arc<CheckedVocabulary>,
     validate_on_write: bool,
     reference_graphs: Option<(i64, Vec<i64>)>,
     destination: i64,
@@ -22,13 +70,12 @@ struct Evidence {
 
 #[cfg(feature = "shacl")]
 impl Evidence {
-    fn of(store: &Store, episode: &Episode, shapes: Vec<(String, String, String)>) -> Result<Self> {
+    fn of(store: &Store, episode: &Episode, vocabulary: Arc<CheckedVocabulary>) -> Result<Self> {
         Ok(Self {
             store: store.store_id()?,
             epoch: store.log_epoch()?,
             tx: store.latest_tx_id()?,
-            namespace: store.base_ns().to_owned(),
-            shapes,
+            vocabulary,
             validate_on_write: store.shacl_config().validate_on_write,
             reference_graphs: store.write_reference_graphs.clone(),
             destination: destination(store, episode)?,
@@ -40,13 +87,13 @@ impl Evidence {
         // back to the original writer-side evaluation.
         Ok(!store.has_attachments()
             && self.tx == store.latest_tx_id()?
-            && self.namespace == store.base_ns()
+            && self.vocabulary.namespace == store.base_ns()
             && self.validate_on_write == store.shacl_config().validate_on_write
             && self.reference_graphs == store.write_reference_graphs
             && self.destination == destination(store, episode)?
             && self.store == store.store_id()?
             && self.epoch == store.log_epoch()?
-            && self.shapes == store.list_shapes()?)
+            && self.vocabulary.shapes == store.list_shapes()?)
     }
 }
 
@@ -82,7 +129,7 @@ pub(crate) fn prepare(
     episode: &Episode,
     timestamp: &str,
     base_ns: &str,
-    shapes: Vec<(String, String, String)>,
+    vocabulary: Arc<CheckedVocabulary>,
 ) -> Result<Option<PreparedAdmission>> {
     #[cfg(feature = "shacl")]
     {
@@ -90,13 +137,13 @@ pub(crate) fn prepare(
             return Ok(None);
         }
         crate::time::check_request_deadline()?;
-        let evidence = Evidence::of(store, episode, shapes)?;
+        let evidence = Evidence::of(store, episode, vocabulary)?;
         let hash = super::episode_content_hash(episode);
         let data = super::episode_to_turtle(episode, timestamp, base_ns, &hash);
         // Reuse the ordered rows pinned for writer revalidation. Combine only
         // if inline validation passes and stored validation is enabled.
         let evaluation = super::refusals::evaluate_with_shapes(store, episode, &data, || {
-            Store::combine_shapes(&evidence.shapes)
+            Store::combine_shapes(&evidence.vocabulary.shapes)
         });
         crate::time::check_request_deadline()?;
         // A failed reader operation is not an admission verdict. Retry through
@@ -114,7 +161,7 @@ pub(crate) fn prepare(
     }
     #[cfg(not(feature = "shacl"))]
     {
-        let _ = (store, episode, timestamp, base_ns, shapes);
+        let _ = (store, episode, timestamp, base_ns, vocabulary);
         Ok(None)
     }
 }
