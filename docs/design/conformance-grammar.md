@@ -142,11 +142,14 @@ far* state belong to the live follower (the guard), so those two bullets are
 
 ## Serialization
 
-### Projection shape (intended behaviour, not produced)
+### Proposed projection shape (not yet produced)
 
 The projection to yupana is not implemented in this repository. The shape
-below is the proposed wire form for a projected path. No code here emits or
-parses it, and `deadEnds` is not computed anywhere yet:
+below is the proposed wire form for a projected path; no code here emits or
+parses it. Dead ends are not computed: `quipu path draft --dead-end
+<step-IRI>` only records steps an operator names as `deadEnd` triples in its
+Turtle policy draft (`src/path/draft.rs`), and nothing serializes them as a
+`deadEnds` JSON array:
 
 ```json
 {
@@ -168,10 +171,13 @@ information); an unknown `grammar` value is the refuse case above.
 
 ### Backtest report (shipped)
 
-The backtest report has a different shape. It is the `serde` serialization of
-`BacktestReport` in `src/path/backtest.rs`: field names are snake_case, the
-pattern uses `action_kind` / `target_class`, and there is no `path` or
-`deadEnds` key. An abridged example:
+The backtest report is a different, shipped shape. It is the `serde`
+serialization of `BacktestReport` in `src/path/backtest.rs`. Field names are
+snake_case, the pattern uses `action_kind` / `target_class`, and there is no
+`path` or `deadEnds` key. The same object is returned by the MCP tool
+`quipu_path_backtest`, by `POST /path/backtest`, and by
+`quipu path backtest <trajectory-IRI> --omit <step-IRI>... --json`. An
+abridged example:
 
 ```json
 {
@@ -206,8 +212,11 @@ pattern uses `action_kind` / `target_class`, and there is no `path` or
 }
 ```
 
-`result` is `"Conforms"`, `{"DeviatesAt": {"pattern_index": n}}` or
-`"CannotEvaluate"`. `outcome` is the work item's close disposition, or `null`
-while it is open. Because nothing here parses this report, the
-unknown-key and unknown-`grammar` rules above are not exercised by any code
-or test in this repository.
+`result` is one of `"Conforms"`, `{"DeviatesAt": {"pattern_index": n}}` or
+`"CannotEvaluate"`; `outcome` is the work item's close disposition, or `null`
+while it is open.
+
+**Producer versus consumer.** The backtest is a *producer*: it stamps
+`grammar` on every report. Nothing in this repository *consumes* a report or
+a projected path, so the refuse-on-unknown-version rule above is not
+exercised by any code or test here. It binds the guard when that is built.

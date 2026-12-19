@@ -77,6 +77,11 @@ the CLI and inline for MCP.
 | resolve (new) | `quipu merge resolve f.json <row> --choose <c> --by <who>` | same | same, or `quipu git-merge resolve <pendant> <key>`; it rewrites the pendant (refs from `MERGE_HEAD`); `pendant-resolve` stays for scripts |
 | apply | `quipu merge <dir> --decisions f.json --reviewer <who> [--dry-run]` | `quipu fork promote <name> --decisions f.json --reviewer <who> [--dry-run]` | `git add <pendant>` and commit; CI `pendant-check` |
 
+`quipu merge show` and `quipu merge resolve` also read a DataBook Git merge
+file, recognized by its `schema`. `resolve` on that file hands the choice to
+the Git applier, which rewrites the document, as it does for a Git pendant
+(`src/cli_merge.rs`, `src/merge_reconcile.rs`).
+
 MCP: `quipu_merge_decisions` and `quipu_merge_apply` take `fork: <name>` as
 an alternative to the inline shares, and `quipu_merge_decisions` returns the
 standard markdown in `presentation`. The new `quipu_merge_resolve` takes a
@@ -85,8 +90,15 @@ returns the updated file plus `presentation`; it writes nothing to the store.
 
 Apply rules, unchanged from #435 and extended to forks:
 
-- all-or-nothing, in one transaction whose source names the reviewer and the
-  SHA-256 of the decisions file;
+- all-or-nothing: the apply runs inside one writer savepoint, so a refusal
+  at any point writes nothing. Inside it, the decided rows commit as up to
+  two separate transactions, receive first and then decide, and each one
+  passes the ordinary write gate. Both sources name the reviewer and the
+  SHA-256 of the decisions file
+  (`…;decisions=<sha>;reviewer=<who>`). A share apply then appends
+  `;merge_id=<id>` and `;step=receive` or `;step=decide`. A fork promote
+  appends `;step=decide` to the decide transaction only. The returned transaction is the decide one when there
+  is one (`src/share_merge_core.rs`, `src/store/forks.rs`);
 - refuses on an undecided or deferred row, a stale file (either side of a
   reviewed slot moved, or the conflict set changed), too many values, or a
   value that is not an RDF term;
