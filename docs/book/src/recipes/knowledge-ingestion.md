@@ -37,7 +37,15 @@ curl -s localhost:3030/knot -X POST \
 ## Episodes (Agent Observations)
 
 Episodes are the structured write path for agents. Each episode is a
-transaction with nodes, edges, and provenance:
+transaction with nodes, edges, and provenance.
+
+An episode names things instead of spelling out IRIs, so Quipu mints each
+node, type, bare relation and the episode's own activity node under a
+**base namespace**. Quipu has no default: set `base_ns` under `[quipu]` for
+the server (see [Configuration](../getting-started/configuration.md)), or
+pass `--base-ns` to `quipu episode`. It must be an absolute IRI ending in
+`/` or `#`; otherwise the write is refused. When a vocabulary is loaded, the
+types you name must be governed types in it.
 
 ```bash
 curl -s localhost:3030/episode -X POST \
@@ -62,23 +70,30 @@ curl -s localhost:3030/episode -X POST \
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `name` | Yes | Episode identifier (becomes rdfs:label) |
-| `nodes` | Yes | Array of entities to create |
-| `edges` | Yes | Array of relationships |
-| `source` | No | Agent/system that produced this |
-| `group_id` | No | Logical grouping (e.g., "monitoring") |
-| `episode_body` | No | Human-readable description |
-| `shapes` | No | Inline SHACL shapes for validation |
+| `name` | Yes | Episode identifier. Names the activity node `<base_ns>episode_<name>` and becomes its `rdfs:label` |
+| `nodes` | No (default `[]`) | Array of entities to create |
+| `edges` | No (default `[]`) | Array of relationships |
+| `source` | No | Agent/system that produced this; stored as `prov:wasAssociatedWith` on the activity |
+| `group_id` | No | Logical grouping (e.g., "monitoring"); a provenance label, not an isolation boundary |
+| `episode_body` | No | Human-readable description; the activity's `rdfs:comment` |
+| `graph` | No | Named graph IRI to write into instead of ROOT |
+| `shapes` | No | Inline SHACL shapes (Turtle). They add to the shapes loaded in the store and cannot relax them |
 | `replace_snapshot` | No | Atomically replace prior facts from this episode name; use for complete inventories |
+
+The server records the write time itself, as the facts' valid-from time and
+as `prov:generatedAtTime` on the activity. The CLI's `quipu episode
+--timestamp` is the way to backfill an earlier valid time.
 
 ### Node Fields
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `name` | Yes | Entity name (used to generate IRI) |
-| `type` | No | RDF type (e.g., "Service", "Host") |
+| `name` | Yes | Entity name, its `rdfs:label`; also generates the IRI unless `iri` is given. Must be unique within one episode |
+| `type` | Yes | RDF type (e.g., "Service", "Host"). An untyped node refuses the whole episode |
+| `iri` | No | Exact subject IRI to write instead of one minted from `name` |
 | `description` | No | Human-readable description (rdfs:comment) |
 | `properties` | No | Key-value map of additional properties |
+| `distinct_from` | No | IRIs this entity is deliberately not, stored as `quipu:distinctFrom` |
 
 ### Edge Fields
 
@@ -86,6 +101,7 @@ curl -s localhost:3030/episode -X POST \
 |-------|----------|-------------|
 | `source` | Yes | Source entity name |
 | `target` | Yes | Target entity name |
+| `confidence` | No | `"EXTRACTED"`, `"INFERRED"`, `"AMBIGUOUS"` or a 0–1 number; reifies the edge with `quipu:confidence` |
 | `relation` | Yes | Predicate: a bare name lands in `aegis:` (e.g. `"runsOn"`); a declared prefix (`owl:sameAs`, `rdfs:seeAlso`, `rdf:`, `skos:`, `prov:`, `quipu:`, `xsd:`, `sh:`) or a full `<http://…>` IRI is emitted verbatim; anything else is a **400**, never a silent rewrite. See [REST API → edge `relation`](../reference/rest-api.md#post-episode). |
 
 **Aliases / entity dedup.** `owl:sameAs` is the convention, and it is writable from
@@ -95,7 +111,10 @@ the reader's own query rather than trusting `count > 0`; the full recipe is in t
 
 ## Graphiti-Compatible Ingestion
 
-For systems already using the Graphiti API format:
+`/episodes/complete` accepts Graphiti's *flat* episode: a name, a text body,
+a group and a source description. It records only the episode's activity
+node. It does not extract entities or relationships from the body, and it
+does not read Graphiti `entity_nodes` or `episodic_edges`:
 
 ```bash
 curl -s localhost:3030/episodes/complete -X POST \
@@ -103,14 +122,16 @@ curl -s localhost:3030/episodes/complete -X POST \
   -d '{
     "name": "flat-episode",
     "episode_body": "Ingested via Graphiti compat endpoint",
-    "entity_nodes": [
-      {"name": "svc-1", "entity_type": "Service", "summary": "A service"}
-    ],
-    "episodic_edges": [
-      {"source_node_name": "svc-1", "target_node_name": "host-1", "relation_type": "runsOn"}
-    ]
+    "group_id": "imports",
+    "source_description": "graphiti-bridge"
   }'
 ```
+
+`source_description` becomes the activity's `prov:wasAssociatedWith`. The
+server sets the time; a Graphiti `timestamp` field cannot backdate it.
+Fields the endpoint does not use are listed under `ignored_fields` in the
+reply. To record entities and relationships, translate them to `nodes` and
+`edges` and post to `/episode` as shown above.
 
 ## Batch Patterns
 
@@ -136,9 +157,18 @@ done
 
 ### Idempotent ingestion
 
-Episodes with the same entity names update existing entities rather than
-creating duplicates. The entity IRI is derived from the name, so repeated
-ingestion is safe.
+The entity IRI is derived from the node name (under the base namespace), so
+the same name in another episode refers to the same entity rather than
+creating a duplicate. Re-sending an episode under the **same episode name**
+is keyed on a content hash:
+
+- identical content: `"outcome": "unchanged"`, nothing is written;
+- changed content: `"outcome": "updated"`. The new facts are asserted, but
+  facts the earlier version asserted and the new one leaves out (a dropped
+  edge, say) **stay current**;
+- changed content with `"replace_snapshot": true`: facts the new version
+  omits are retracted in the same transaction. Use this for complete
+  inventories.
 
 ## Validated Ingestion Pipeline
 
@@ -147,7 +177,7 @@ For production use, always validate:
 1. **Load shapes first**:
 
     ```bash
-    quipu shapes load --name infra --file infra.shapes.ttl --db knowledge.db
+    quipu shapes load infra infra.shapes.ttl --db knowledge.db
     ```
 
 2. **Dry-run validate**:
@@ -174,11 +204,13 @@ For agents using MCP tools:
 {
   "tool": "quipu_knot",
   "input": {
-    "turtle": "@prefix hw: <http://example.org/homelab/> .\nhw:korimako a hw:Host .",
-    "shapes": "@prefix sh: ... optional validation ..."
+    "turtle": "@prefix hw: <http://example.org/homelab/> .\nhw:korimako a hw:Host ; hw:hostname \"korimako.example\" ."
   }
 }
 ```
+
+To validate this write against extra shapes, add a `shapes` field holding a
+complete Turtle shapes document as a JSON string.
 
 ### Ingest episode
 
@@ -228,18 +260,24 @@ original facts remain in the log for audit and time-travel.
 
 A Directive needs `trackedBy` a typed WorkItem and `governedBy` a typed Policy,
 or one typed traceability evaluation date. Episode properties accept explicit
-typed literal objects and absolute HTTP(S)/URN predicate IRIs:
+typed literal objects and absolute HTTP(S)/URN predicate IRIs. The node goes
+in the episode's `nodes` array like any other:
 
 ```json
 {
-  "name": "retained-decision",
-  "type": "Directive",
-  "properties": {
-    "https://w3id.org/intigraph/quechua/ns#traceabilityDueAt": {
-      "value": "2030-11-28T08:00:00Z",
-      "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
+  "name": "retain-decision-2030-11",
+  "nodes": [
+    {
+      "name": "retained-decision",
+      "type": "Directive",
+      "properties": {
+        "https://w3id.org/intigraph/quechua/ns#traceabilityDueAt": {
+          "value": "2030-11-28T08:00:00Z",
+          "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
+        }
+      }
     }
-  }
+  ]
 }
 ```
 

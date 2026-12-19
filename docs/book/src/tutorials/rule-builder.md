@@ -16,10 +16,11 @@ enabling reactive evaluation, and asking counterfactual "what if?" questions.
 
 You need a Quipu store with some infrastructure data. If you followed
 [The Homelab Operator](homelab-operator.md), you already have one. If not,
-create a quick test store:
+create a quick test store. `quipu knot` reads a Turtle file (it does not
+read standard input), so write the file first:
 
 ```bash
-quipu knot - --db lab.db <<'EOF'
+cat > lab.ttl <<'EOF'
 @prefix hw: <http://example.org/homelab/> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
@@ -53,6 +54,7 @@ hw:postgres a hw:Database ;
     rdfs:label "postgres" ;
     hw:runsOn hw:korimako .
 EOF
+quipu knot lab.ttl --db lab.db
 ```
 
 ## Step 1: Your First Rule — Transitive `runsOn`
@@ -98,30 +100,38 @@ quipu reason --rules my-rules.ttl --db lab.db
 Output:
 
 ```text
-reasoner: 1 rules across 1 strata — asserted 3, retracted 0
+reasoner: 1 rules across 1 strata — asserted 2, retracted 0
 
 per-rule contributions:
-  runs_on_transitive    3
+  runs_on_transitive    2
 ```
 
-Three new facts were derived. The reasoner found that traefik, grafana,
-and prometheus all transitively run on korimako (via webproxy or directly).
+Two new facts were derived: traefik and grafana run on korimako via
+webproxy. Prometheus, pihole and postgres already run on korimako directly,
+so nothing new is derived for them.
 
-Query the derived facts:
+Derived facts are not written beside the base facts. They go to the ROOT
+graph's **companion inferred graph**, `<urn:quipu:graph:root#inferred>`, so a
+plain query over the default graph does not see them. Compose the base graph
+and its companion explicitly:
 
 ```bash
 quipu read "PREFIX hw: <http://example.org/homelab/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?svc ?host WHERE {
+SELECT ?svc ?host
+FROM <urn:quipu:graph:root>
+FROM <urn:quipu:graph:root#inferred>
+WHERE {
   ?svc hw:runsOn ?host .
   ?host a hw:Host .
   ?svc rdfs:label ?label .
 }" --db lab.db
 ```
 
-The transitive `runsOn` edges are now first-class facts — no property paths
-needed. Every SPARQL query, every API call, and every agent context lookup
-benefits.
+This returns six services. Drop the two `FROM` lines and you get four: the
+direct edges only. With the companion composed, the transitive `runsOn`
+edges are ordinary facts to query, with no property paths. The labels and
+types come from the base graph; the derived edges come from the companion.
 
 ## Step 3: Add a Join Rule — Cross-Predicate Derivation
 
@@ -140,7 +150,7 @@ Wait — that's the same rule as `runs_on_transitive`. Let's do something
 more interesting. Suppose you also track package dependencies:
 
 ```bash
-quipu knot - --db lab.db <<'EOF'
+cat > packages.ttl <<'EOF'
 @prefix hw: <http://example.org/homelab/> .
 
 hw:nginx_pkg a hw:Package ;
@@ -148,6 +158,7 @@ hw:nginx_pkg a hw:Package ;
 
 hw:traefik hw:usesPackage hw:nginx_pkg .
 EOF
+quipu knot packages.ttl --db lab.db
 ```
 
 Now add a rule that derives "service S is affected by package P":
@@ -191,14 +202,18 @@ of any service with a simple flat query:
 ```bash
 quipu read "PREFIX hw: <http://example.org/homelab/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?affected ?label WHERE {
+SELECT ?affected ?label
+FROM <urn:quipu:graph:root>
+FROM <urn:quipu:graph:root#inferred>
+WHERE {
   ?affected hw:dependsOn <http://example.org/homelab/postgres> .
   ?affected rdfs:label ?label .
 }" --db lab.db
 ```
 
-No property paths, no `dependsOn+` — the transitive closure is already
-in the store.
+This returns prometheus (a direct dependency) and grafana (derived through
+prometheus). No property paths, no `dependsOn+`: the transitive closure is
+already in the store's companion graph.
 
 ## Step 5: Understanding Stratification
 
@@ -210,34 +225,53 @@ other. Your complete ruleset now has:
 3. `affected_by_package` — reads `usesPackage` and `installedIn`, writes
    `affectedByPackage`
 
-The reasoner stratifies these automatically:
+The reasoner stratifies these automatically. It builds a dependency graph
+from body predicates to head predicates and evaluates each strongly
+connected group in dependency order. Predicates that no rule produces
+(`usesPackage`, `installedIn`) are base facts. The run reports:
 
-- **Stratum 0**: Base facts (`usesPackage`, `installedIn`) — no rules
-  produce these, so they're treated as ground truth.
-- **Stratum 1**: All three rules. Rules 1 and 2 are self-recursive (they
-  read their own output), but there are no cross-rule dependencies, so
-  the stratifier groups them together.
-
-The important principle: **positive recursion is fine within a stratum**.
-The evaluator runs all rules in a stratum to fixpoint together. What
-*isn't* allowed is negation within a cycle — but since none of these
-rules use negation, stratification is straightforward.
-
-If you had a rule like:
-
-```turtle
-# NOT YET SUPPORTED at eval time, but parsed and stratified
-ex:orphan a rule:Rule ;
-    rule:id "orphan" ;
-    rule:head "orphan(?svc)" ;
-    rule:body "service(?svc), not dependsOn(?other, ?svc)" .
+```text
+reasoner: 3 rules across 3 strata — asserted 1, retracted 0
 ```
 
-The stratifier would place `orphan` in a higher stratum than
-`depends_on_transitive`, because it needs the complete `dependsOn`
-relation (including derived transitive edges) before it can evaluate the
-negation. This is stratification at work — it ensures negation only
-reads "finished" relations.
+Each head predicate is its own group here, because no rule reads another
+rule's head. Rules 1 and 2 are self-recursive (they read their own output).
+
+The important principle: **positive recursion is fine within a stratum**.
+The evaluator runs the rules in a stratum to fixpoint. What *isn't*
+allowed is negation within a cycle. None of these rules use negation, so
+stratification is straightforward.
+
+Negation (`not`) is evaluated, with two restrictions the evaluator
+enforces. Every atom is binary, `predicate(?a, ?b)`, and every variable in
+a negated atom must also appear in a positive atom of the same body. For
+example, "services nobody depends on, and the hosts they run on" needs a
+positive helper so the negated atom is fully bound:
+
+```turtle
+# Helper: ?svc has at least one dependent (written as a self-pair).
+ex:has_dependent a rule:Rule ;
+    rule:id "has_dependent" ;
+    rule:head "hasDependent(?svc, ?svc)" ;
+    rule:body "dependsOn(?other, ?svc)" .
+
+# Both variables of the negated atom are bound by runsOn(?svc, ?host).
+ex:unused_service a rule:Rule ;
+    rule:id "unused_service" ;
+    rule:head "unusedOn(?svc, ?host)" ;
+    rule:body "runsOn(?svc, ?host), not hasDependent(?svc, ?svc)" .
+```
+
+Writing the negation directly as `not dependsOn(?other, ?svc)` is refused
+with `unsafe negation: variable not bound by a positive atom`, because
+`?other` appears nowhere else. A one-argument head such as `orphan(?svc)` is
+refused as `non-binary head atom`.
+
+The stratifier places `unused_service` above `has_dependent`, and
+`has_dependent` above `depends_on_transitive`, so the negation reads the
+complete `dependsOn` relation, derived transitive edges included. This is
+stratification at work: it ensures negation only reads "finished"
+relations.
 
 ## Step 6: Go Reactive
 
@@ -245,27 +279,44 @@ Running `quipu reason` manually is fine for batch processing, but in a
 live system you want derived facts to update automatically when base facts
 change.
 
-Enable reactive evaluation:
+Reactive evaluation is an **observer registered on an open store**. It
+re-derives inside the process that registered it, on every later
+`transact()` made through that same store handle. That makes where you
+register it matter.
+
+### The CLI flag is process-local
 
 ```bash
 quipu reason --reactive --rules my-rules.ttl --db lab.db
 ```
 
-Now the reasoner registers as an observer on the store. Any subsequent
-`transact()` call — whether from the CLI, the REST API, an episode
-ingestion, or an MCP tool — triggers automatic re-derivation of affected
-rules.
+This evaluates the rules, registers an observer on the store it opened,
+prints `reactive observer registered`, and then exits, taking the observer
+with it. A later `quipu knot` is a separate process with no observer, so
+its writes do **not** re-derive anything. Builds without the
+`reactive-reasoner` feature refuse the flag; the default `full` build
+includes it.
 
-Add a new dependency:
+### A long-lived server keeps derivations fresh
+
+`quipu-server` registers a reactive reasoner at startup from the rules stored
+in the shapes table, and loading rules through `/shapes` swaps them in
+live. Store the rule file under a name, then write through the server:
 
 ```bash
-quipu knot - --db lab.db <<'EOF'
-@prefix hw: <http://example.org/homelab/> .
-hw:grafana hw:dependsOn hw:traefik .
-EOF
+quipu shapes load homelab-rules my-rules.ttl --db lab.db
+quipu-server --db lab.db --bind 127.0.0.1:3030
 ```
 
-The reactive reasoner:
+Add a new dependency through the server, for example with `POST /knot`:
+
+```bash
+curl -s localhost:3030/knot -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"turtle": "@prefix hw: <http://example.org/homelab/> . hw:grafana hw:dependsOn hw:traefik ."}'
+```
+
+The server's reactive reasoner:
 
 1. Sees that `dependsOn` changed
 2. Finds `depends_on_transitive` uses `dependsOn` in its body
@@ -273,8 +324,22 @@ The reactive reasoner:
 4. Derives new transitive edges (grafana now transitively depends on
    pihole, via traefik)
 
-All of this happens in the same transaction boundary — by the time the
-`knot` command returns, the derived facts are already updated.
+The derived facts are written as part of the same request, so when the
+response returns a composed `FROM … FROM …#inferred` query already sees
+them.
+
+Without a server, rerun the reasoner after each batch of CLI writes:
+
+```bash
+cat > grafana-dep.ttl <<'EOF'
+@prefix hw: <http://example.org/homelab/> .
+hw:grafana hw:dependsOn hw:traefik .
+EOF
+quipu knot grafana-dep.ttl --db lab.db
+quipu reason --rules my-rules.ttl --db lab.db
+```
+
+The rerun reports `depends_on_transitive  1`: the new grafana → pihole edge.
 
 ### How the Reactive Reasoner Avoids Loops
 
@@ -290,45 +355,64 @@ The most powerful feature of the reasoner is counterfactual reasoning.
 Instead of actually removing a host from your graph, you can ask "what
 would happen if I removed it?" and get a precise answer.
 
+`Store::speculate` applies hypothetical datums inside a SQLite savepoint,
+calls your closure with a **read-only** `&Store`, and always rolls back.
+The closure cannot run `evaluate` (that needs `&mut Store`), so you get
+derived facts into the hypothetical state by registering a reactive observer
+first: the hypothetical write is an ordinary `transact()`, which fires it.
 From the Rust API:
 
 ```rust
+use std::sync::Arc;
+
 use quipu::reasoner::{evaluate, parse_rules};
-use quipu::store::Store;
-use quipu::types::{Datum, Op, Value};
+use quipu::{Datum, Op, ReactiveReasoner, Store, Value};
 
 let mut store = Store::open("lab.db")?;
 let ruleset = parse_rules(&std::fs::read_to_string("my-rules.ttl")?, None)?;
+let now = "2026-04-04T00:00:00Z";
 
-// Hypothetical: retract all runsOn edges to korimako
-let koror_id = store.lookup("http://example.org/homelab/korimako")?.unwrap();
-let runs_on_id = store.lookup("http://example.org/homelab/runsOn")?.unwrap();
+// Bring the companion graph up to date, then keep it current in this process.
+evaluate(&mut store, &ruleset, now)?;
+store.add_observer(Arc::new(ReactiveReasoner::new(ruleset)));
 
+// Hypothetical: retract every asserted runsOn edge into korimako.
+let korimako = store.lookup("http://example.org/homelab/korimako")?.unwrap();
+let runs_on = store.lookup("http://example.org/homelab/runsOn")?.unwrap();
 let retractions: Vec<Datum> = store
     .current_facts()?
     .iter()
-    .filter(|f| f.attribute == runs_on_id && f.value == Value::Ref(koror_id))
+    .filter(|f| f.attribute == runs_on && f.value == Value::Ref(korimako))
     .map(|f| Datum {
         entity: f.entity,
         attribute: f.attribute,
         value: f.value.clone(),
-        valid_from: "2026-04-04T00:00:00Z".into(),
+        valid_from: now.into(),
         valid_to: None,
         op: Op::Retract,
     })
     .collect();
 
-// Ask "what if?"
-let report = store.speculate(&retractions, "2026-04-04T00:00:00Z", |s| {
-    evaluate(s, &ruleset, "2026-04-04T00:00:00Z")
+// Base facts plus the companion graph that holds derivations.
+let on_korimako = "PREFIX hw: <http://example.org/homelab/>
+    SELECT DISTINCT ?svc
+    FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred>
+    WHERE { ?svc hw:runsOn hw:korimako }";
+
+let before = quipu::sparql_query(&store, on_korimako)?.rows().len();
+// Ask "what if?": the closure reads the hypothetical state.
+let during = store.speculate(&retractions, now, |s| {
+    Ok(quipu::sparql_query(s, on_korimako)?.rows().len())
 })?;
 
-println!("If korimako went down: {} facts retracted", report.retracted);
+println!("services on korimako: {before} now, {during} if korimako went down");
 ```
 
 The store is **unchanged** after `speculate()` returns. The hypothetical
-facts were applied inside a SQLite savepoint and rolled back. You get the
-evaluation report without any side effects.
+facts were applied inside a SQLite savepoint and rolled back, together with
+anything the observer derived from them. The repository test
+`tests/book_tutorial_examples.rs` runs this example; on the sample data it
+reports four services now and none in the hypothetical.
 
 This is ideal for:
 
@@ -340,20 +424,26 @@ This is ideal for:
 
 ### Common Errors and Fixes
 
-**"head variable ?z is not bound in the body"**
+**"rule "r" head variable ?host is not bound in the body"**
 
 Every variable in the head must appear in at least one positive body atom.
-If your head mentions `?z`, make sure `?z` appears in a body atom (not
-just under negation).
+If your head mentions `?host`, make sure `?host` appears in a positive body
+atom, not just under negation.
+
+**"uses unsupported feature: unsafe negation: variable not bound by a
+positive atom"** and **"non-binary head atom"**
+
+See Step 5: atoms take exactly two arguments, and a negated atom's
+variables must all be bound by positive atoms.
 
 ```turtle
 # Bad: ?host not in body
 rule:head "runsOn(?svc, ?host)" ;
-rule:body "service(?svc)" .
+rule:body "dependsOn(?svc, ?x)" .
 
-# Good: ?host bound by second body atom
+# Good: ?host bound by the second body atom
 rule:head "runsOn(?svc, ?host)" ;
-rule:body "service(?svc), assignedTo(?svc, ?host)" .
+rule:body "dependsOn(?svc, ?x), assignedTo(?svc, ?host)" .
 ```
 
 **Historical errors you will no longer see** (lifted 2026-08-27,
@@ -361,7 +451,7 @@ quipu-923): `"two-atom body must share exactly one variable"` and `"body
 with more than 2 atoms"`. Bodies of any length now compile to a join
 pipeline — `p(?a, ?b), q(?b, ?c), r(?c, ?d)` works directly, atoms may
 share zero, one, or both variables, and `not q(?x, ?y)` applies stratified
-negation. Decomposing a long body into intermediate predicates (the old
+negation when `?x` and `?y` are bound by positive atoms. Decomposing a long body into intermediate predicates (the old
 workaround) still works and remains useful when an intermediate relation is
 worth naming or reusing.
 
