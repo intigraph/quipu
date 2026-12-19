@@ -3462,6 +3462,13 @@ counts and `materialization` carries `complete`, `snapshot_tx`, `elapsed_ms` and
 `applied_proposals`. Like `materialize`, a deferred load derives over the
 **combined** ontology, not only the document just loaded.
 
+A client loading an ontology into a store that is taking writes should send
+`"materialize": "deferred"` and treat `materialization.complete == false` as
+unfinished work. The trade-off is measured in the repository probe
+`docs/probes/ontology-write-latency`. On a 120,000-fact scratch store, an inline load
+held one write for 48.5 s. A deferred load kept the maximum write latency to
+about 4 s, but took about eight times longer to finish.
+
 ```bash
 curl -s localhost:3030/ontology -X POST \
   -H "Content-Type: application/json" \
