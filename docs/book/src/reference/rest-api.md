@@ -1557,6 +1557,15 @@ episode actually wrote* — entities and facts contributed by other episodes (ev
 about the same shared IRIs) survive untouched. This is the safe way to undo a
 specific episode's contributions without SQL surgery on shared entities.
 
+**Named graphs are not rolled back.** Facts are selected by the episode's source
+tag across every graph, but the retraction is written to ROOT, and the shape
+check runs against ROOT. For an episode that wrote into a named graph (the
+`/episode` `graph` field), its named-graph facts are listed in `statements`
+and counted in `retracted`, yet they stay current in that graph. Facts the
+episode wrote into ROOT are retracted as described above, and other graphs are
+unchanged. Do not use this endpoint as cleanup for named-graph episodes; check
+the named graph afterwards.
+
 ```bash
 curl -s localhost:3030/episode/retract -X POST \
   -H "Content-Type: application/json" \

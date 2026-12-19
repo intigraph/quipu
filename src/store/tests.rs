@@ -3385,3 +3385,6 @@ fn current_triple_counts_match_the_materialised_query() {
         "duplicates discriminate the two populations"
     );
 }
+
+#[path = "episode_graph_scope_tests.rs"]
+mod episode_graph_scope;
