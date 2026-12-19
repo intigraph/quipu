@@ -462,10 +462,10 @@ complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcomm
 complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l actor -d 'Actor recorded in operation provenance' -r
 complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l emit-decisions -d 'Write merge decisions to this file' -r
 complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l decisions -d 'Conflict decisions file' -r
-complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l reviewer -d 'Identity reviewing the merge' -r
-complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l slot-scoped -d 'Restrict the merge to selected slots'
-complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l propose -d 'Produce a merge proposal without applying it'
-complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l dry-run -d 'Preview the operation without applying it'
+complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l reviewer -d 'With --decisions only: identity reviewing the decided rows' -r
+complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l slot-scoped -d 'With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone'
+complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l propose -d 'With --emit-decisions only: also fill a proposal per row; refused alone'
+complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l dry-run -d 'With --decisions only: preview applying the decisions; refused alone'
 complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -a "show" -d 'Show a merge\'s conflicts in the standard layout'
 complete -c qp -n "__fish_qp_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -a "resolve" -d 'Record one choice on one merge conflict'
@@ -1016,10 +1016,10 @@ complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_f
 complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l timestamp -d 'Valid-time timestamp for the operation' -r
 complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l emit-decisions -d 'Write merge decisions to this file' -r
 complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l decisions -d 'Conflict decisions file' -r
-complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l reviewer -d 'Identity reviewing the merge' -r
-complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l actor -d 'Actor recorded in operation provenance' -r
-complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l propose -d 'Produce a merge proposal without applying it'
-complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l dry-run -d 'Preview the operation without applying it'
+complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l reviewer -d 'With --decisions only: identity reviewing the decided rows' -r
+complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l actor -d 'With --decisions only: actor recorded in the promotion\'s provenance' -r
+complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l propose -d 'With --emit-decisions only: also fill a proposal per row; refused alone'
+complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -l dry-run -d 'With --decisions only: preview applying the decisions; refused alone'
 complete -c qp -n "__fish_qp_using_subcommand fork; and __fish_seen_subcommand_from promote" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -l repo -d 'Repository identity or source root for this operation' -r

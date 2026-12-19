@@ -98,6 +98,21 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         ("propose accept", "reason") => {
             Some("Why an over-threshold plan is accepted; recorded with the decision")
         }
+        ("merge" | "fork promote", "propose") => {
+            Some("With --emit-decisions only: also fill a proposal per row; refused alone")
+        }
+        ("merge" | "fork promote", "dry-run") => {
+            Some("With --decisions only: preview applying the decisions; refused alone")
+        }
+        ("merge" | "fork promote", "reviewer") => {
+            Some("With --decisions only: identity reviewing the decided rows")
+        }
+        ("merge", "slot-scoped") => {
+            Some("With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone")
+        }
+        ("fork promote", "actor") => {
+            Some("With --decisions only: actor recorded in the promotion's provenance")
+        }
         _ => common(name),
     }
 }
