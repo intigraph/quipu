@@ -150,16 +150,19 @@ impl Completion<'_> {
             status,
             elapsed.as_secs_f64(),
         );
+        let agent = quipu::metrics::agents::metrics_agent(
+            self.declared_agent.as_deref(),
+            self.declared_agent_class.as_deref(),
+        );
         self.metrics.observe_agent_query(
             &self.client,
             &self.endpoint,
-            quipu::metrics::agents::metrics_agent(
-                self.declared_agent.as_deref(),
-                self.declared_agent_class.as_deref(),
-            ),
+            agent,
             status,
             elapsed.as_secs_f64(),
         );
+        self.metrics
+            .observe_agent_write(&self.client, &self.endpoint, agent);
         self.metrics.observe_operation_query(
             &self.client,
             &self.endpoint,
