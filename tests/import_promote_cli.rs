@@ -94,7 +94,11 @@ fn snapshot(db: &str) -> [bool; 5] {
         ask(db, &format!("GRAPH <{INBOX}> {{ ?s ?p ?o }}")),
         ask(db, &format!("GRAPH <{BOARD}> {{ <urn:item> ?p ?o }}")),
         ask(db, &format!("GRAPH <{BOARD}> {{ <urn:other> ?p ?o }}")),
-        quipu::Store::open(db).unwrap().lookup(INBOX).unwrap().is_some(),
+        quipu::Store::open(db)
+            .unwrap()
+            .lookup(INBOX)
+            .unwrap()
+            .is_some(),
     ]
 }
 
@@ -107,8 +111,16 @@ fn move_options_pass_the_parser_and_a_dry_run_writes_nothing() {
     let preview = ok(&run(
         root.path(),
         &[
-            "import", "promote", &share, "--into", INBOX, "--retire-from", BOARD, "--dry-run",
-            "--db", &db,
+            "import",
+            "promote",
+            &share,
+            "--into",
+            INBOX,
+            "--retire-from",
+            BOARD,
+            "--dry-run",
+            "--db",
+            &db,
         ],
     ));
     assert_eq!(preview["outcome"], "dry_run", "{preview}");
@@ -121,7 +133,15 @@ fn move_options_pass_the_parser_and_a_dry_run_writes_nothing() {
     let moved = ok(&run(
         root.path(),
         &[
-            "import", "promote", &share, "--into", INBOX, "--retire-from", BOARD, "--db", &db,
+            "import",
+            "promote",
+            &share,
+            "--into",
+            INBOX,
+            "--retire-from",
+            BOARD,
+            "--db",
+            &db,
         ],
     ));
     assert_eq!(moved["target_graph"], INBOX, "{moved}");
