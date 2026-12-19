@@ -2,6 +2,7 @@
 //! accepted the flag and printed text. Each runs the real binary against a
 //! disposable store, parses stdout, and checks the text output is unchanged
 //! and that errors still exit non-zero with nothing on stdout.
+#![cfg(feature = "shacl")]
 
 use std::path::Path;
 use std::process::{Command, Output};
