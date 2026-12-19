@@ -148,8 +148,8 @@ that must pass before the slice merges. Every behavior slice also keeps the
    behavior of `seeds-gate`'s `sh:equals` is unchanged; split-order parity
    holds; no cross-graph read.
 8. **List-valued `class`/`datatype`/`nodeKind` and `closed sh:ByTypes`** (rank 10).
-   First add them to the admission matrix, since today they are neither
-   evaluated nor refused.
+   They are now refused at admission (`src/shacl_feature_matrix.rs`); this
+   slice lifts that refusal once they are evaluated.
    Acceptance: each list member and a malformed list; inherited-property cases
    for `ByTypes`; every loaded set still loads.
 9. **`values`, `defaultValue`, `condition`, whole-graph only** (rank 11).
@@ -181,6 +181,24 @@ that must pass before the slice merges. Every behavior slice also keeps the
 - **Rules (`Infer`, 42 tests).** An upstream rudof rules processor,
   then Quipu adoption, as designed in `shacl12-inference-rules.md`
   (`aegis-uig.3`). Rules never run inside ordinary validation.
+
+## Gate status (checked 2026-12-19)
+
+Shape acceptance and engine support are separate gates. A shape that loads
+(structural acceptance) proves only that the admission matrix does not refuse
+its terms; it does not prove the engine evaluates them, or evaluates them
+incrementally on independent writes. No gate below is activated or changed by
+this table, and none is closed without the fixture evidence named in its row.
+
+| Gate | Structural acceptance | Engine support | Fixture evidence today | Status |
+| --- | --- | --- | --- | --- |
+| Node expressions (`sh:expression`, `sh:nodeByExpression`, `sh:targetWhere`) | Admitted when native grammar is used; SPARQL expressions refused | Whole-graph evaluation through rudof 0.3.42 | 276 `EvalNodeExpr` cases execute in the adapter; strict results in `benchmark/public/shacl12-results/shacl12-rudof-0.3.42.json` | Partial; report identity comparison open (slice 1) |
+| Incremental expression and dynamic-target checks | Same as above | None: writes using these features on a graph with prior history return `CannotVerify` and roll back | `shacl12-write-parity.md` ledger (58 unjudged refusals) and `tests/shacl12_engine.rs` | Open (slice 12); atomic fresh-graph submission only |
+| Inference rules (`sh:rule`, `sh:SPARQLRule`, `Infer`) | Refused at admission | None in the pinned engine | 42 `Infer` cases recorded `unsupported`; no passing fixture | Open; upstream design in `shacl12-inference-rules.md` |
+| Shape version on validation feedback (`shape_tx`) | Not applicable | Not implemented; as-of shape reads exist separately | None | Open; see `shape-versioning.md` |
+
+Fluent valid-time and retention gates are tracked separately in
+[fluents-v1-contract.md](fluents-v1-contract.md#activation-and-implementation-gates).
 
 ## Open questions
 

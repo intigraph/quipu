@@ -171,3 +171,13 @@ fluents are written through any adapter, require:
 Until then, the loaded profile and source-contract review unblock
 implementation work only. They do not certify the private algebra kernel or
 any installed fluent feature.
+
+### Gate status (checked 2026-12-19)
+
+These gates remain open. Nothing here activates fluents or changes a default.
+
+| Gate | What exists | What is not proven | Fixture evidence needed to close |
+| --- | --- | --- | --- |
+| Domain valid-time selection | A store-level reader, `current_as_of` in `src/fluent/valid_time.rs`, tested including reopen | No HTTP or CLI exposure: `/fluent/current` and `quipu fluent current` take no `valid_at`; adapters other than the store reader are untested | An HTTP-level `valid_at` read returning the policy value as of that domain time, with clock-skew and naive-timestamp refusal controls showing a skewed `asOf` never changes the plain current winner |
+| Retention and roll-up | Raw immutable events are kept; no retention or roll-up path exists | Growth bound per producer, and how a graph that reaches the per-graph registry cap (128 base fluents, `Registry::BASE_LIMIT` in `src/fluent/observable.rs`) recovers | A recorded disposition (keep-forever with a growth bound and alert, or an overlap-safe roll-up with a deduplication proof); any raw-history deletion needs a separate decision |
+| Immutability through every adapter | Native fork and ordinary pendant transfer refuse raw event copies (`src/fluent/source_boundary_tests.rs`) | That every ordinary write adapter refuses replacement, retraction and mutation of events | One refusal control per write adapter |
