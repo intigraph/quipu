@@ -76,7 +76,7 @@ They are drafts, not Recommendations, so this table is revisited when they move.
 | SHACL 1.0 Core constraints, ordinary paths | Supported (not full conformance) | `src/shacl.rs` delegates to rudof |
 | Node expressions, generalized `targetNode`, dynamic `deactivated` | Partial: evaluated; atomic-only on the write gate; incremental target completeness unproved | rudof `node_expr`; `shacl_write_paths.rs`; `shacl_focus_reach.rs` |
 | `targetWhere` | Partial: atomic-only | rudof `targets/where_shape.rs` |
-| `subsetOf`; pair constraints with path operands | Partial: `subsetOf` takes a path; `equals`/`disjoint`/`lessThan*` still take an IRI | rudof `ast/component.rs` |
+| `subsetOf`; pair constraints with path operands | Partial: `subsetOf` takes a path; `equals`/`disjoint`/`lessThan*` take an IRI, and a non-IRI operand is refused | rudof `ast/component.rs`; `src/shacl_feature_matrix.rs` |
 | `reifierShape`, `reificationRequired` | Partial: atomic-only | rudof `shape_based/reifier_shape.rs` |
 | Integer `sh:order` | Supported | rudof `non_shape/order.rs` |
 | `Trace`/`Debug` severities | Partial: parsed; `conforms` counts Violation/Warning; admission blocks on Violation only | `src/shacl.rs` |
@@ -85,16 +85,32 @@ They are drafts, not Recommendations, so this table is revisited when they move.
 | `singleLine`, `someValue` | Missing, refused | |
 | `ShapeClass`, explicit `sh:shape` targets | Missing, refused; vocabulary discovery doesn't see them | `src/vocabulary.rs` |
 | `memberShape`, `min/maxListLength`, `uniqueMembers` | Missing, refused | |
-| `closed sh:ByTypes`; list-valued `class`/`datatype`/`nodeKind` | Missing (not refused by the matrix: needs a check) | rudof `closed.rs`, `class.rs` |
-| `TripleTerm` node kind | Missing | rudof `node_kind.rs` |
+| `closed sh:ByTypes`; list-valued `class`/`datatype`/`nodeKind` | Missing, refused (the matrix now detects both forms, including empty and cyclic list heads) | `src/shacl_feature_matrix.rs`; rudof `closed.rs`, `class.rs` |
+| `TripleTerm` node kind | Missing, refused | `src/shacl_feature_matrix.rs`; rudof `node_kind.rs` |
 | `rootClass`, `uniqueValuesFor` | Missing, refused | |
-| `values`, `defaultValue`, `condition` | Missing, refused | |
+| `values`, `defaultValue`, `condition` | Missing, refused. A constant `defaultValue` is kept as metadata; only a computed (blank-node expression) `defaultValue` is refused | `src/shacl_feature_matrix.rs` |
 | Reified per-constraint severity/message/deactivated | Missing, refused | |
 | `conformanceDisallows`, `used*` report fields, incomplete-data reports | Missing | rudof report; `ValidationFeedback` |
 | `dataGraph`/`shapesGraph` selection, imports | Missing, refused | `resolve_validation_shapes` |
 | SHACL-SPARQL constraints and components | Missing, refused | `shacl_unsupported.rs` |
 | SPARQL node expressions and functions | Missing, refused | |
-| Rules (`Infer`, 42 tests) | Missing; upstream rudof design exists | `shacl12-inference-rules.md` |
+| Rules (`Infer`, 42 tests) | Missing, refused (`sh:rule`, `sh:SPARQLRule`, `sh:construct`); upstream rudof design exists, no inference pass | `src/shacl_feature_matrix.rs`; `shacl12-inference-rules.md` |
+
+### Structural acceptance is not engine support
+
+A term that passes admission is not thereby evaluated, and a refused term is not
+thereby unsupported by rudof. Three states are kept apart, each with its own
+evidence:
+
+| Gate | Status on `main` | Fixture evidence |
+| --- | --- | --- |
+| Admission refusal of an unevaluated term | Implemented. Each matrix term has a named refusal; metadata and lookalike literals pass | `src/shacl_feature_matrix_tests.rs` (`feature_matrix_each_term_has_a_named_refusal`, `feature_matrix_identity_and_metadata_controls`) |
+| Node expressions on the write gate | Partial. Evaluated on atomic (whole-graph) checks only; incremental target completeness is not proved | `src/shacl_write_paths.rs`; `tests/shacl12_engine.rs` |
+| Complete incremental coverage per feature family | Intended, not implemented. Acceptance is the split-order slice below | None yet |
+| Expression and report identity (`used*` fields, incomplete-data reports) | Intended, not implemented | None yet |
+| Inference rules | Intended, not implemented. Rule terms are refused at admission and no `Infer` case runs | Refusal only: the matrix fixtures above |
+
+No row changes a default or activates a feature.
 
 ## Slices
 

@@ -11,6 +11,8 @@ use std::{
 pub(super) struct Winner<T = ()> {
     pub evidence: T,
     pub entity_id: i64,
+    // Results from different graphs stay distinct even for one entity IRI.
+    pub graph_id: i64,
     pub score: f64,
     // Negative FTS rowids identify canonical documents. Only tie-breaking
     // uses the unsigned fact identity.

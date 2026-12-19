@@ -91,6 +91,7 @@ const LOCAL: &[&str] = &[
     "mini_quipu_proposal_graphs",
     "consumers",
     "subscriptions",
+    "push_deliveries",
     "graph_consumers",
     "snapshot_uploads",
     "snapshot_upload_parts",

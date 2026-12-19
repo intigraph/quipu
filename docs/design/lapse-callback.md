@@ -12,10 +12,10 @@ activates no delivery.
 | Atomic event and mark | Exists | `src/store/lapse.rs` appends a ROOT event and mark in the same savepoint. The due scan precedes it. |
 | Direct stream read | Exists | `GET /events/stream` replays durable ROOT events by offset. |
 | Lost-history detection | Exists | `src/store/events_history.rs` records, per event type, the highest ROOT offset ever deleted. `GET /events` reports `history_lost`; `GET /events/stream?require_history=true` ends with an error frame instead of skipping. |
-| Unlocked legacy push | Missing | `src/server/lapse_sweep.rs` sweeps independently every 60 seconds. The separate two-second push loop in `src/server/background.rs` holds the writer across the entire delivery tick. |
-| Bounded push retries and terminal alert | Missing | The poster sets a ten-second timeout. Failure holds the cursor for another tick indefinitely. |
-| Stable identity | Partial | `EventRow::to_json` in `src/store/events.rs` carries the log offset. The lapse payload includes `fact_tx`. Neither identifies a delivery across stores. |
-| Push sender authentication | Missing | The poster sets only JSON content type. `src/http_auth.rs` protects incoming registration. |
+| Unlocked legacy push | Exists | `src/server/push_worker.rs` prepares a batch into the `push_deliveries` outbox under the writer and posts with it released. `src/store/push_outbox.rs` advances the cursor only if the subscription generation, cursor and row are unchanged. |
+| Bounded push retries and terminal alert | Exists | Per-attempt timeout, capped exponential backoff with jitter. Exhausted batches become `undelivered` and increment `quipu_push_undelivered_total`. |
+| Stable identity | Exists | The lapse payload carries a UUIDv4 `event_id` minted in the event's savepoint, beside `fact_tx`. A push batch keeps one `delivery_id` across retries. |
+| Push sender authentication | Exists | With `events.push_signing_key_file` set, `X-Quipu-Signature` is HMAC-SHA256 over delivery id, timestamp and body (`src/push_signing.rs`). |
 | Push destination | Partial | HTTP URL exists via `POST /subscriptions` or `quipu_subscriptions`, action `create`, field `webhook_url`. A configured Unix socket and signed target are missing. |
 
 In `src/store/push.rs`, see `registry_crud_roundtrip`,
@@ -24,11 +24,12 @@ They inject a poster and do not test transport authentication. In
 `src/store/lapse_tests.rs`, `one_transaction_with_several_deadlines_fires_each_fact_once`
 shows why deduplicating solely by transaction loses events.
 
-The legacy push worker needs a separate fix. Prepare under the writer,
-release it before POST and conditionally advance the cursor only if the
-subscription generation and previous offset still match. A regression test
-should stall the poster and complete a concurrent write before releasing it.
-Do not register a push subscription for this lapse flow.
+The legacy push worker now prepares under the writer, releases it before
+POST and conditionally advances the cursor only if the subscription generation
+and previous offset still match. The regression test
+`a_hanging_receiver_does_not_hold_the_writer` stalls the poster and completes
+a concurrent write before releasing it. Do not register a push subscription
+for this lapse flow.
 
 ## Delivery sequence
 

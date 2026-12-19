@@ -5,6 +5,18 @@ mod order;
 
 pub(super) const ENTITY_MATCHES: &str = "SELECT f.e AS entity_id,f.g AS graph_id FROM lexical_fts JOIN facts f ON f.rowid=-lexical_fts.rowid WHERE lexical_fts MATCH ?1 AND lexical_fts.rowid<0 AND f.g IN (SELECT value FROM json_each(?3))";
 
+const TITLE_PREDICATES: &[&str] = &[
+    "http://www.w3.org/2000/01/rdf-schema#label",
+    "http://www.w3.org/2004/02/skos/core#prefLabel",
+    "http://schema.org/name",
+    "https://schema.org/name",
+    "http://purl.org/dc/terms/title",
+    "http://purl.org/dc/elements/1.1/title",
+];
+
+#[cfg(feature = "owl")]
+mod seeds;
+
 const RANK: &str = "f.e, -bm25(lexical_fts,16.0,1.0,1.0,8.0,8.0,1.0), f.g, lexical_fts.rowid";
 const EVIDENCE: &str = "CASE WHEN lexical_fts.rowid<0 THEN description ELSE coalesce(nullif(label,''),nullif(alt_label,''),nullif(description,''),nullif(attributes,''),nullif(type_names,''),iri_tokens) END, f.valid_from, f.valid_to, language, datatype, type_iri,
     CASE WHEN highlight(lexical_fts,0,char(30),char(31)) != label THEN 'label,' ELSE '' END ||
@@ -173,14 +185,7 @@ impl Store {
                 match field.as_str() {
                     "title" => {
                         columns.push("label");
-                        predicates.extend([
-                            "http://www.w3.org/2000/01/rdf-schema#label",
-                            "http://www.w3.org/2004/02/skos/core#prefLabel",
-                            "http://schema.org/name",
-                            "https://schema.org/name",
-                            "http://purl.org/dc/terms/title",
-                            "http://purl.org/dc/elements/1.1/title",
-                        ]);
+                        predicates.extend(TITLE_PREDICATES.iter().copied());
                     }
                     "description" => {
                         columns.push("description");
@@ -333,7 +338,8 @@ impl Store {
         shared::counts::record(self.conn.path().unwrap_or_default(), split);
 
         while let Some(r) = rows.next()? {
-            let graph = if split { r.get(2)? } else { 0 };
+            let graph_id: i64 = r.get(2)?;
+            let graph = if split { graph_id } else { 0 };
             let out = buckets.entry(graph).or_default();
             let entity_id: i64 = r.get(0)?;
             let score: f64 = r.get(1)?;
@@ -354,7 +360,10 @@ impl Store {
                 continue;
             }
             let rowid: i64 = r.get(3)?;
-            if let Some(position) = out.iter().position(|hit| hit.entity_id == entity_id) {
+            if let Some(position) = out
+                .iter()
+                .position(|hit| hit.entity_id == entity_id && hit.graph_id == graph_id)
+            {
                 let previous = &out[position];
                 if score < previous.score || rowid.abs() >= previous.rowid.abs() {
                     continue;
@@ -363,12 +372,14 @@ impl Store {
             }
             if out.len() >= limit.max(1)
                 && score == out.last().unwrap().score
-                && entity_id > out.last().unwrap().entity_id
+                && (entity_id, graph_id)
+                    > (out.last().unwrap().entity_id, out.last().unwrap().graph_id)
             {
                 continue;
             }
             out.push(shared::Winner {
                 entity_id,
+                graph_id,
                 score,
                 rowid,
                 evidence: read(r)?,

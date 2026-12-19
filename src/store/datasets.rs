@@ -285,7 +285,7 @@ impl Store {
     /// does in `sparql::apply_dataset`; without this a dataset could never
     /// include the default graph (aegis-ddhsvc). Any other IRI resolves to its
     /// registered graph ids (several when deep-frozen; see above).
-    fn member_graph_ids(&self, iri: &str) -> Result<Vec<i64>> {
+    pub(crate) fn member_graph_ids(&self, iri: &str) -> Result<Vec<i64>> {
         if iri == crate::schema::ROOT_GRAPH_IRI {
             return Ok(vec![crate::schema::ROOT_GRAPH]);
         }

@@ -41,5 +41,20 @@ the end or use a slower replay speed to read the short acquisition sequence.
 
 This small recording and transcript are retained in Git alongside the caption.
 Source execution was guarded: 156 watched paths and five UID resources were
-untouched, and the demonstration exited zero. Attached-store acquisition remains
-refused; deployment and consumer activation require their separate acceptance.
+untouched, and the demonstration exited zero. Deployment and consumer
+activation require their separate acceptance.
+
+## Current status of attached stores
+
+This recording covers `POST /acquire` (`quipu-acquisition/v1`). That route
+still refuses any store with attachments, with `acquisition/v1 does not
+support attached stores`. Attached stores are now served by a separate,
+opt-in contract, `POST /acquire/composed` (`quipu-acquisition/composed-v1`).
+It selects only qualified MAIN graphs and reports every mounted provider as
+an excluded census entry. It has its own fixed limits: 1 to 16 unique
+selected graphs, at most 16 mounted providers, at most 512 named graphs in
+any provider's census, and 256 MiB of provider file bytes hashed per call.
+Its response stays within the shared 8 MiB cap, which `max_bytes` can only
+lower. Its recording is in [COMPOSED.md](COMPOSED.md), and the full contract
+is in the book's
+[acquisition reference](../../book/src/reference/acquisition.md#composed-service-acquisition).

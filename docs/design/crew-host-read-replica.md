@@ -8,6 +8,12 @@
 > reviewable slice. A second replica on a developer laptop (local sync) is out
 > of scope; it stays behind its own signed-changeset gates
 > (`local-sync-mode.md`).
+>
+> **Source status on current main.** Slices S1, S2 and S3 of §8 have landed as
+> source, and the relay now also serves scoped keyword search. §11 describes
+> the current behaviour, and where it differs from the design text, §11
+> governs. The design text and the §2 table below are kept as reviewed. The
+> rollout in §7 still needs its own admission; landed source installs nothing.
 
 ## 1. Goal
 
@@ -38,7 +44,7 @@ other than the crew host.
 | Full follower | `quipu follow` (`src/cli_follow.rs`, `src/follow.rs`) | Pages `GET /changes`, tails `GET /changes/stream`, through the shared applier. Never splices; another source or a digest mismatch exits 3. | Unfiltered: it holds every graph the feed carries, and `/changes` is not graph-authorized per follower. |
 | Staleness headers | `src/server/replica.rs` | `X-Quipu-Replica-Source-Tx`, `-Source-Time`, `-Confirmed-Age-S`, `-Lag-Tx`, each `unknown` when not known. | Emitted only in replica mode. |
 | Readiness | `GET /replica/ready` (`src/follow_ready.rs`) | 200 only after the bootstrap reached the primary's watermark on the expected lineage, and while the applier has not stopped. Never asks the primary. | Answers "not a replica" in relay mode. |
-| Scoped signed stream | `POST /replicate/stream`, relay role `[quipu.server.relay]` (`shared-applier-api.md` §6) | Graph-scoped bootstrap and tail, coverage trusted only under a pinned source key, multipart transactions with a barrier, rebootstrap on an epoch change. | Upstream credential is the source's write-class bearer (configuration guide, "Relay serving"). |
+| Scoped signed stream | `POST /replicate/stream`, relay role `[quipu.server.relay]` (`shared-applier-api.md` §6) | Graph-scoped bootstrap and tail, coverage trusted only under a pinned source key, multipart transactions with a barrier, rebootstrap on an epoch change. | At review time, the upstream credential was the source's write-class bearer. Closed by S3; see §11.1. |
 | Proven freshness | Relay freshness challenge | A bound answered only from an upstream proof requested after the challenge; UNKNOWN while the upstream is down. Every response carries `x-quipu-relay-staleness-ms`. | No source-transaction header beside it. |
 | Change-stream filters | `predicate`, `subject`, `member` (`stream-filters.md`) | Per-subscriber push filtering for change consumers. | Record-level; see §3.2 for why a replica does not use it. |
 | HA read profile | `ha-read-profile` feature (`sqlite-ha-read-profile.md`) | Same-snapshot `min_tx`, exact-scope policy check, zero-lag and explicit age bound, Query plus Replicate authority. | Library only; no server path constructs it. |
@@ -168,8 +174,9 @@ configuration value set at admission; this document does not invent one.
 Three checks stay conjunctive; none substitutes for another.
 
 1. **Source to replica.** The stream credential authorizes exactly the slice.
-   Today the replication routes require the source's write-class bearer. That
-   credential must not be placed on the crew host. S3 adds a stream-only
+   When this was reviewed, the replication routes required the source's
+   write-class bearer. That credential must not be placed on the crew host.
+   S3 adds a stream-only
    credential bound to a principal whose graph-read grants cover the slice;
    the source re-checks it on every bootstrap, tail and challenge, as it does
    for relays.
@@ -189,7 +196,8 @@ Three checks stay conjunctive; none substitutes for another.
      slice graphs only;
    - `SERVICE`, or any other federated or remote source;
    - full-text or vector search, unless the index is shown to cover exactly
-     the slice (§10.3).
+     the slice (§10.3). Keyword search on an explicit in-slice dataset now
+     meets this condition; see §11.3.
 
    Containment is decided from the parsed query and its dataset before
    evaluation. A query whose scope cannot be decided is refused. Answering it
@@ -300,9 +308,93 @@ write-class bearer must not be placed on the crew host.
    this document; until it is measured, a search the replica cannot answer
    completely must refuse rather than return partial hits. Full-text and
    vector search are listed in the §6 composition-check row for that reason.
+   *Answered in source:* the relay now serves keyword search over an explicit
+   in-slice dataset, and still sends semantic and hybrid search to the
+   primary (§11.3).
 4. Which query features depend on writer-side jobs? The relay role runs no
    reasoner, OWL materialization or projection installs (§3.1), and a stored
    query may read graphs outside the slice. For each such feature, either its
    materialized output is carried in slice graphs and arrives through the
    stream like any other write, or a read that needs it refuses. Which of the
    two applies is decided per feature in the admission packet.
+
+## 11. Current behaviour on main
+
+This section describes what the source does now. It does not authorize any
+installation, route or credential; §7 still applies. The book is the
+user-facing contract:
+[scoped relay reads](../book/src/reference/rest-api.md#scoped-relay-reads),
+[graph-scoped replication](../book/src/reference/rest-api.md#graph-scoped-replication)
+and
+[relay serving](../book/src/getting-started/configuration.md#relay-serving).
+
+### 11.1 Transport credential (S3)
+
+The relay no longer needs the source's write-class bearer. The source can
+admit a follower in one of two ways:
+
+- **Graph-scoped replication** (`[quipu.server.scoped_replication]`). A
+  dedicated verifier registry and an owner read-policy database grant
+  `replicate` per graph. Every scope and context graph must hold a current
+  grant, or the whole request is answered `403`. The source rechecks grants
+  on every poll and before each buffered frame is released, so revoking a
+  grant stops delivery on an open stream.
+- **Replication-only identities** (`replication_credentials_file`). These are
+  for a full-store standby, not for a crew-host slice. The credential
+  authorizes only `POST /share/asof`, `POST /replicate/stream` and
+  `POST /replicate/challenge`.
+
+The relay reads its bearer from `upstream_credential_file` before each stream
+connection and each freshness challenge. It never falls back to an anonymous
+request or a previously loaded token.
+
+### 11.2 Status codes: reads compared with readiness
+
+Reads and readiness answer different questions. A read is served from the
+covered snapshot whenever it can be. Readiness says whether a router should
+send reads to this relay. So a relay that has lost its upstream, or is past
+`max_staleness_ms`, still answers covered reads with `unknown` or numeric
+staleness headers, while `GET /replica/ready` answers `503`.
+
+`/query` and `/search` on a relay:
+
+| Status | `reason` | When |
+| --- | --- | --- |
+| `200` | none | Served from the snapshot that also produced the evidence headers. |
+| `400` | `invalid_min_source_tx` | `X-Quipu-Min-Source-Tx` is repeated or is not a decimal integer. |
+| `400` | `unsupported_relay_field` | A `/query` field outside `query`, `graph`, `limit`, `verbose` and `row_labels`. |
+| `403` | `outside_replica_scope` | The dataset is not provably inside the slice, or the route is not served by a relay. The error names the primary. |
+| `409` | `min_source_tx_not_covered` | The coverage cursor is below the requested minimum. The body carries the held `source_tx`. |
+| `503` | `bootstrap_incomplete` | No signed coverage has been applied yet (`/query`). |
+| `503` | `rebuild` | The applier stopped, the covered lineage is another source or has ended, or the stored coverage disagrees with the applier. |
+| `503` | `index_unknown` | Keyword search before bootstrap, or without a complete scoped keyword index. |
+| `503` | `requires_primary` | Semantic, hybrid or automatic search. The body carries `"fallback": "main"`. |
+| `503` | `relay` | Any write route except `/replicate/*`. |
+
+`GET /replica/ready` on a relay returns `200` with `ready`, `source_tx`,
+`source_time` and `staleness_ms` only when all of these hold: signed coverage
+exists, the staleness bound is known, `max_staleness_ms` is configured, and the
+bound is within it. Otherwise it returns `503` with `ready: false` and one of
+these reasons: `bootstrap_incomplete`, `staleness_unknown`,
+`max_staleness_unconfigured`, `max_staleness_exceeded`, `rebuild` or
+`snapshot_unavailable`. Every read and readiness response carries
+`x-quipu-replica-source-tx`, `x-quipu-replica-source-time` and
+`x-quipu-relay-staleness-ms`, each `unknown` when not known.
+
+A client therefore falls back to the primary on `403`, `409` or `503`. It
+treats a `400` as its own request error, and it routes by readiness rather
+than by the result of a single read.
+
+### 11.3 Keyword search
+
+`POST /search` with `"mode": "keyword"` is served locally when the request
+names its dataset with `graph` or a nonempty `graphs` list, and every graph is
+in the relay's data subscription. Subscribed ROOT is named
+`urn:quipu:graph:root`. An omitted dataset, `all`, or an out-of-slice graph is
+refused with `403 outside_replica_scope`. The search checks
+`X-Quipu-Min-Source-Tx` and returns the same evidence headers as `/query`. It
+answers `503 index_unknown` when the bootstrap is incomplete, when parallel
+search is configured, when the relay store has attachments, or when the
+graph-aware keyword index is not verified complete. Other modes return
+`503 requires_primary`. The relay never forwards a search and never computes
+embeddings, so vector search stays on the primary.

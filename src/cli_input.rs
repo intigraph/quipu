@@ -1,7 +1,12 @@
 //! Pure argument admission, before any configuration, credentials or store.
 mod about;
 mod catalogue;
-use catalogue::{SPECS, Spec, is_group};
+use catalogue::{SPECS, Spec, feature_gate, is_group};
+
+/// Whether this binary was built with `feature`. Only the pilot gate exists.
+fn built(feature: &str) -> bool {
+    feature == catalogue::PILOT_FEATURE && cfg!(all(unix, feature = "ownership-witness-s3"))
+}
 
 pub(crate) enum Action {
     Run,
@@ -103,11 +108,15 @@ pub(crate) fn check(args: &[String]) -> Result<Action, String> {
         }
         i += 1;
     }
-    let spec = SPECS
+    // A family may be catalogued by its leaves only; an unmatched path is a
+    // refusal, never a panic.
+    let Some(spec) = SPECS
         .iter()
         .filter(|s| matches_path(s, &positionals))
         .max_by_key(|s| s.path.split_whitespace().count())
-        .expect("known root");
+    else {
+        return Err(format!("{command} requires a supported subcommand"));
+    };
     let path_len = spec.path.split_whitespace().count();
     let operands = &positionals[path_len..];
     for flag in options {
@@ -128,6 +137,12 @@ pub(crate) fn check(args: &[String]) -> Result<Action, String> {
             return Err(format!("unknown help topic: {}", positionals.join(" ")));
         }
         return Ok(Action::Help(spec.path.to_string()));
+    }
+    if let Some(feature) = feature_gate(spec.path).filter(|f| !built(f)) {
+        return Err(format!(
+            "{} requires a Unix build with the {feature} cargo feature",
+            spec.path
+        ));
     }
     if is_group(spec) {
         return Err(format!("{} requires a supported subcommand", spec.path));
@@ -180,9 +195,24 @@ pub(crate) fn print_help(path: &str) {
         println!(
             "Owner map: QUIPU_MINI_OWNERS, selected by --owner; no --db, URL or credential override."
         );
+    } else if let Some(feature) = feature_gate(path) {
+        print_gate(feature);
     } else {
         print_scope();
     }
+}
+
+fn print_gate(feature: &str) {
+    let state = if built(feature) {
+        "this binary has it"
+    } else {
+        "this binary lacks it and refuses these verbs"
+    };
+    println!("\nFeature-gated: requires a Unix build with the {feature} cargo feature; {state}.");
+    println!(
+        "Each verb opens only the files its flags name: no server, environment variable or argv secret."
+    );
+    println!("Help (-h/--help or help <command>) never reads configuration or opens a file.");
 }
 
 pub(crate) fn print_scope() {
@@ -202,9 +232,58 @@ pub(crate) fn print_scope() {
     println!(
         "share --project [ID] takes an optional project ID. ontology/explain require the owl feature; reason --reactive requires reactive-reasoner."
     );
+    if built(catalogue::PILOT_FEATURE) {
+        println!(
+            "pilot (Unix, ownership-witness-s3 feature) runs file-level operator verbs; see help pilot."
+        );
+    }
     println!(
         "-h, --help  Print help and exit. Value options consume the following argument literally."
     );
+}
+
+#[cfg(test)]
+mod root_tests {
+    use super::{Action, catalogue::SPECS, check};
+
+    fn argv(words: &[&str]) -> Vec<String> {
+        std::iter::once("qp")
+            .chain(words.iter().copied())
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn every_family_has_a_root_spec() {
+        let missing: Vec<_> = SPECS
+            .iter()
+            .filter_map(|s| s.path.split_whitespace().next())
+            .filter(|root| !SPECS.iter().any(|s| s.path == *root))
+            .collect();
+        assert!(missing.is_empty(), "add a root spec for: {missing:?}");
+    }
+
+    #[test]
+    fn entity_ref_group_help_and_refusals_do_not_panic() {
+        for words in [&["entity-ref", "--help"][..], &["help", "entity-ref"]] {
+            assert!(matches!(check(&argv(words)), Ok(Action::Help(p)) if p == "entity-ref"));
+        }
+        assert!(matches!(
+            check(&argv(&["entity-ref", "mint", "--help"])),
+            Ok(Action::Help(p)) if p == "entity-ref mint"
+        ));
+        assert!(matches!(
+            check(&argv(&["entity-ref", "mint", "r.json"])),
+            Ok(Action::Run)
+        ));
+        for words in [
+            &["entity-ref"][..],
+            &["entity-ref", "bogus"],
+            &["help", "entity-ref", "bogus"],
+        ] {
+            assert!(check(&argv(words)).is_err(), "{words:?}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -236,3 +315,6 @@ mod about_tests {
         assert!(stale.is_empty(), "ABOUT names unknown commands: {stale:?}");
     }
 }
+
+#[cfg(test)]
+mod book_examples_tests;

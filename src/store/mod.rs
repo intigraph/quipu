@@ -119,6 +119,7 @@ pub use poststate_profile::PoststateProfile;
 pub mod demotions;
 #[cfg(test)]
 mod demotions_tests;
+mod episode_retract;
 pub mod events;
 mod events_history;
 mod events_retention;
@@ -157,6 +158,7 @@ pub mod ops;
 pub mod overlays;
 mod projections;
 pub mod push;
+pub mod push_outbox;
 pub mod queries;
 pub mod read_model;
 mod reads;
