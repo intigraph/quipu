@@ -1,6 +1,20 @@
 # Per-graph read authorization for scoped replicas
 
 Status: proposed model for the P1 ruling in [local sync mode](local-sync-mode.md).
+
+> **Current source (since this proposal):** part of it now ships as an
+> opt-in, default-off profile, `[quipu.server.scoped_reads]` (absent by
+> default). It serves POST `/query`, `/export`, `/acquire` and GET `/graphs`
+> under exact owner read grants (1–300 second grant ceiling, 1–64 graphs),
+> plus fixed public GET/HEAD `/health` and `/version`; see
+> [scoped reads](../book/src/reference/scoped-reads.md). The central and
+> policy credentials are distinct. Being in the route census does **not**
+> grant the broader search, UI, feeds, durable cursor, bootstrap, relay or
+> MCP matrix below. The grant ceiling is not a signed offline lease: lease
+> delivery, offline serving and the publication/revocation race acceptance
+> remain pending separate evidence. The rest of this document is the
+> proposal as written.
+
 This document changes no route, credential, grant or deployed policy. Existing
 `/share/asof`, `/replicate/stream` and `/replicate/challenge` remain write-class
 until the implementation and its paired controls are admitted. A design merge

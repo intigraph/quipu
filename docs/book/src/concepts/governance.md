@@ -285,9 +285,12 @@ writable shuttle identity graph, or an unendorsed ROOT registration, cannot
 authorize a transition even when its signature is mathematically valid.
 
 Existing identity-graph registrations need explicit migration of their exact
-registration facts to ROOT and endorsement by a human trust-root holder through
-`quipu trust-root endorse-challenge` / `endorse` (see the signing-plane runbook).
-Copying facts to ROOT alone grants no trust. No unsigned grace period or fallback
+registration facts to ROOT and endorsement by a human trust-root holder: a
+signed `aegis:RegistryAmendment` (see the signing-plane runbook). The runbook's
+`quipu trust-root endorse-challenge` / `endorse` subcommands are not admitted by
+the current CLI, which accepts only `trust-root challenge`, `bootstrap` and
+`status`; the transition refusal message still names them. Copying facts to
+ROOT alone grants no trust. No unsigned grace period or fallback
 is provided. Revocation applies to new writes at the current store witness;
 backdating the transition's claimed time cannot restore a revoked key. Existing
 stored events are not retroactively revalidated. This rule also applies when

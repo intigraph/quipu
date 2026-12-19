@@ -109,6 +109,26 @@ copies is not enabled by these tests. OCI mount/host authority and browser
 physical-host ownership remain unavailable, rather than substitutes for the
 original host-and-path contract.
 
+## Not the same as owner enrollment or retirement
+
+Stage A adoption (`quipu store adopt` / `store restore`) is a local
+lineage marker. It is **not** the witness-backed owner enrollment and
+retirement path, which is a separate, newer scope:
+
+- Owner enrollment (`src/store/ownership_enroll.rs`) binds an existing
+  database to a create-only external witness, a journal and an owner-only
+  inventory, then proves it through enrolled startup. Its only CLI caller is
+  `quipu pilot enroll`, which is compiled only into a build with the
+  `ownership-witness-s3` feature on Unix; dry run is its default.
+- Owner retirement (`src/store/ownership_retire.rs`, `ownership_retire_set.rs`)
+  retires a reversed pilot owner back to legacy ROOT through the witness. It
+  has no general CLI.
+- `src/store/ownership_startup.rs` keeps the handoff-enrollment startup
+  boundary fail-closed: Stage A adoption never grants it.
+
+Adopting a store under Stage A does not enroll it, and enrolling it does not
+come from `store adopt`. Neither is activated by installing source.
+
 ## Explicit operations
 
 ```text

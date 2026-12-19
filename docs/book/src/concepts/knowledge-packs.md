@@ -173,7 +173,10 @@ attach it as-is without an id collision (`.pendant.db` packs only; a Turtle
 bundle carries IRIs, not term ids, so `--space` does not apply there).
 Designed but not yet built: the retrieval-policy block (default-dataset and
 recommended-floor facts a consumer could SPARQL), and delta/diff packs —
-v1 packs are whole-layer, read-only artifacts.
+v1 packs are whole-layer, read-only artifacts. Nothing carries binary policy
+or deltas between stores. Label floors are local: a pack carries the source
+graph's labels, but the receiving store's own `[quipu.labels]` floors decide
+what it refuses, and no pack can lower or raise them.
 
 ## Related
 

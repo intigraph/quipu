@@ -12,7 +12,14 @@
 > and shipped through the `respace` machinery, so it attaches to a consumer
 > as-is.
 
-**Status:** The layering designs make knowledge *attachable*; nothing yet makes
+**Status (original, historical):** at the time of writing, the layering
+designs made knowledge *attachable* and nothing yet made it *distributable*;
+§1–§2 have since been built (banner above). Two parts remain unbuilt and are
+**not** guarantees of the shipped pack: the retrieval-policy block (§3), and
+any binary policy or delta/diff carriage. Shipped packs carry the graph's
+labels and whole-layer content only.
+
+The layering designs make knowledge *attachable*; nothing yet makes
 it *distributable*. A knowledge layer should be a single artifact you can pack,
 version, hand to another agent or environment, verify, and activate — carrying
 not just its triples but its SHACL shapes, its lattice labels, and its
@@ -57,7 +64,7 @@ One row in `pack_manifest`:
 
 | Field | Contents |
 |---|---|
-| `pack_format` | Integer format version, starting at 1 |
+| `pack_format` | Format version, starting at 1. Shipped as the string `"1"` (`src/pack.rs`), not an integer |
 | `name`, `version` | Pack identity; `version` is producer-declared semver |
 | `term_space` | The space this pack's ids are allocated from |
 | `content_hash` | §1.3 |
@@ -72,8 +79,15 @@ needing a side-channel reader.
 
 ### 1.3 The content hash
 
-sha256 over the **lexically sorted N-Triples serialization** of
-(graph ∪ shapes ∪ queries ∪ labels). Sorting the serialized lines is what
+*As designed:* sha256 over the **lexically sorted N-Triples serialization** of
+(graph ∪ shapes ∪ queries ∪ labels). *As shipped* (`content_hash` in
+`src/pack.rs`), the canonical input is not one sorted N-Triples list of
+everything: it is the sorted graph lines, then each named shape's text, then
+the stored-query fields, then the label records (including `kind`), each
+section introduced by a marker line, in that
+fixed order. An independent verifier must reproduce that construction, not
+the sentence above; identical triples alone are not sufficient when the
+shapes, queries or labels differ. Sorting the serialized lines is what
 makes the hash deterministic: the store's own export ordering is by term id
 (`ORDER BY e, a` — insertion-order dependent, and not even a total order),
 so hashing emission order would tie the hash to id assignment. Sorted
@@ -180,9 +194,10 @@ claim is queryable and hash-anchored.
 ## 4. Unpack, verification, and promotion
 
 - **Attach path (the normal one):** `verify_attached_schema` (#75) also reads
-  `pack_manifest` when present — term-space collision check, optional
-  `--verify-hash` recompute, and the manifest's labels/policy surfaced to the
-  consumer. Beyond that, attaching a pack is just attaching a layer.
+  `pack_manifest` when present — term-space collision check and the
+  manifest's labels surfaced to the consumer. There is no `--verify-hash`
+  option; hash recomputation is the separate, explicit
+  `quipu pack --verify <file>`, and the policy block it mentions is unbuilt. Beyond that, attaching a pack is just attaching a layer.
 - **Import path:** `quipu unpack <file> [--into <graph-iri>]` materializes
   the pack into a local graph (the #74 import-with-remap machinery) for when
   attaching is overkill, and installs the pack's shapes and queries into the

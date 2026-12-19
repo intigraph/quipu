@@ -27,10 +27,19 @@
 
 **Status:** **Decided — deferred (YAGNI)** by keeper gate (hq-2u3, ian,
 2026-06-27). Do **not** build true group isolation now; this doc is the
-retained blueprint for if/when the gate flips. Quipu is today a single shared
-crew ontology (one `aegis-ontology` group) with no second tenant requiring
-mutual invisibility, no compliance boundary, and no access-control layer needing
-a data-scoping primitive.
+retained blueprint for if/when the gate flips. *As of that 2026-06-27
+decision*, Quipu was a single shared crew ontology (one shared group) with
+no second tenant requiring mutual invisibility, no compliance
+boundary, and no access-control layer needing a data-scoping primitive. That
+assumption is dated, not re-verified: the number of installed tenants today is
+not established by this repository.
+
+**Optional profiles that exist since then are not group isolation.** The
+opt-in graph-scoped read profile ([scoped reads](../book/src/reference/scoped-reads.md))
+and scoped writer grants ([scoped writers](../book/src/reference/scoped-writers.md))
+authorize per *graph*, off by default, for one serving instance. They do not
+use `group_id`, add no per-fact group carrier, and do not make `group_ids` a
+boundary. None of them is a tenant guarantee.
 
 **Related:** hq-ct3 (analysis: `group_id` is a flat label, not a partition),
 hq-fhc (episode idempotency), the `group_ids` parameter on `quipu_search_nodes`
@@ -46,9 +55,13 @@ Today `group_id` looks like a tenancy boundary but is not one. Concretely:
   itself.
 - Facts asserted via `/knot` (and any non-episode write path) carry **no group
   at all**.
-- The `group_ids` filter on the search tools is **best-effort, post-hoc**: it
-  narrows results to those that trace back to a matching activity (a required
-  `prov:wasGeneratedBy → episode → groupId` join). It does not and cannot
+- The `group_ids` filter on the search tools is **best-effort provenance
+  scoping**: it narrows results to those that trace back to a matching
+  activity (a required `prov:wasGeneratedBy → episode → groupId` join). The
+  scope is applied while walking the full ranking, before the top-N cut, so
+  a small group is not starved by the limit; it is not a post-filter over an
+  already truncated list. Omitting `group_ids` never bypasses the request's
+  separate graph scope. It does not and cannot
   guarantee isolation, and — because the join is required — it silently **drops**
   ungrouped facts rather than returning them: a `/knot` fact has no episode to
   trace, so a group scope excludes it. The hazard here is a **blind spot**
@@ -78,7 +91,15 @@ Signals that would flip this decision:
 If the only need is "tag where this came from" or "narrow my own results," the
 existing label + best-effort filter already covers it. Say so and close.
 
-## If isolation is wanted: design sketch
+## If isolation is wanted: design sketch (Historical, unscheduled)
+
+> **Historical blueprint — not implemented and not scheduled.** Everything in
+> this section and the build gate below is the retained design for a
+> *universal* group carrier with mandatory propagation, ambient enforcement and
+> a migration. None of (a)–(d) exists. It is distinct from the optional,
+> per-graph read and write profiles above, and from any unified local endpoint
+> or offline lease issuance, which are separate proposals. Nothing here is a
+> tenant guarantee or a rollout plan.
 
 Four problems must be solved together; solving any subset yields a leaky
 boundary that is worse than none (because it *looks* enforced).

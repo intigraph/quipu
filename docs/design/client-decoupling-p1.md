@@ -3,6 +3,27 @@
 Status: design, 2026-11-20. Author: malcolm. Items: aegis-kao.1, aegis-kao.2,
 aegis-kao.3 (parent aegis-kao). No code changes in this document.
 
+## Delivery status against current source
+
+This is a design; the table records what current main does, so the target
+sections below are not read as shipped. "Proposed" means no code or accepted
+evidence in this repository delivers it yet.
+
+| Section | Shipped today | Still proposed |
+|---|---|---|
+| Hooks (first section) | `quipu hooks` detects and delegates to the stack CLI, and the harness writer installs its hook entries (`src/cli_hooks.rs`, `src/hooks_install.rs`) | the generic `quipu.hooks/1` contract, and removing the stack-specific path |
+| Trust verifier (second section) | a fixed set of endpoint-pointer programs (`src/cli_pointer.rs`, `src/config/endpoint_pointers.rs`) | a protected, configurable verifier argv, and the 0/3 exit-code migration |
+| Work-item queries (third section) | compiled-in named queries win over stored ones, so a stored query can never shadow a builtin, and the co-occurrence tool is retained (`src/mcp/named_query.rs`, `src/mcp/governance.rs`) | the five-query replacement as data, and historical-read forwarding through `quipu_ask` |
+| Migration, sizing, rollback | none | installer readiness, external registration and rollback are unverified |
+
+Two current behaviours of `quipu_ask` matter for the third section. It
+forwards no `valid_at` or `tx`, so a stored query cannot be asked about the
+past through it. And a stored query's dataset is a default, not a lock: when
+the caller passes `graph`, the dataset scope is dropped. The `graph` value is
+not itself applied as a scope in that path; the query then runs over the
+ordinary default (ROOT) dataset. Callers needing a named graph should use an
+explicit `FROM` in the query, or `/query` with its `graph` field.
+
 ## Rule
 
 Quipu is a generic RDF/SPARQL knowledge-graph product. The other components of

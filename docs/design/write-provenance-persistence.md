@@ -1,5 +1,14 @@
 # Design: Structured write provenance, persisted per transaction
 
+> **Current status:** the slices in §7 have shipped: P1 (128-character
+> printable-ASCII write cap; readers still accept older 1024-byte rows), P2
+> (`transaction_auth.attested_session`), P3 (read-side `provenance` object),
+> P4 (`host` / `session` redaction), P5 (outward scrub) and P6 (merge
+> carriage, `src/merge_carriage.rs`). The present-tense statements in §0 and
+> §2 below ("keeps values up to 1024 bytes", "the session is lost at commit")
+> describe the code *before* those slices and are kept as the design's
+> measured premise, not as current behaviour. The original status follows.
+>
 > **Status (2026-11-26):** design only (aegis-931w). No runtime change in this
 > note. It answers slice M4's generic question from
 > the mini-Quipu design (`docs/design/mini-quipu.md`, quipu#1312) §4 rule 4: are the `X-Quipu-*` structured
@@ -144,16 +153,23 @@ the metric:
 Read shape per transaction (additive to today's `authenticated` and
 `declared`):
 
+A fragment of one transaction entry (the `provenance` member only):
+
 ```json
-"provenance": {
-  "effective": {"agent": {"value": "…", "basis": "attested"},
-                "session": {"value": "…", "basis": "attested"},
-                "harness": {"value": "claude", "basis": "declared"}},
-  "superseded": {"agent": "…"},
-  "completeness": "complete",
-  "state": "observed"
+{
+  "provenance": {
+    "effective": {"agent": {"value": "…", "basis": "attested"},
+                  "session": {"value": "…", "basis": "attested"},
+                  "harness": {"value": "claude", "basis": "declared"}},
+    "superseded": {"agent": {"value": "…", "basis": "declared"}},
+    "completeness": "complete",
+    "state": "observed"
+  }
 }
 ```
+
+A superseded field keeps its full entry, value and `declared` basis, not a
+bare string.
 
 `state` is `observed`, `unknown-no-row` or `unknown-no-table` (§2.2).
 

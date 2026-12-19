@@ -56,6 +56,16 @@ must not require a quipu release. The conventioned set:
 | `identity` | principals, verifier registrations, keys | **never frozen** — freezing a window must not strand the keys that verify its signatures |
 | `archive` | frozen read-only history | set by freeze, not by hand |
 
+**The postures are conventions, not checks.** `freeze_graph`
+(`src/store/freeze.rs`) refuses ROOT and the meta graph, and checks the graph's
+class, source, lifecycle and write authority, but it reads no `dataKind`
+predicate. Nothing at that entry point refuses to freeze a graph labelled
+`identity`, and nothing requires `operational` first; the CLI and MCP freeze
+surfaces delegate to it unchanged. Freeze relabels to `archive` and thaw back
+to `operational` whatever the prior kind was. Until a refusal control exists,
+treat "never frozen" for `identity` as an operator rule; other policy gates
+may still intervene.
+
 `deny_data_kinds` in `[quipu.labels]` is a **blocklist**, unlike the minimum
 floors: an undeclared kind passes. Failing every unlabelled graph the moment
 the key is set would break every existing store; the freshness/trust floors
@@ -142,6 +152,19 @@ Three honest edges:
   meantime, and a store that genuinely needs the archive's embeddings gets them
   by `thaw` or `quipu graph import`, which put them in `main` where the one
   index lives.
+
+**Followers and epochs.** A freeze that removes at least one row mints a
+new log epoch, because the change feed no longer serves those rows and a
+replay from an older cursor would silently return fewer records. A thaw that
+imports at least one fact mints one too. A follower whose cursor predates
+either must re-bootstrap; a freeze or thaw that moved no rows changes no
+served history and mints nothing.
+
+**Thaw refuses a store that cannot serve the archived vectors.** If the pack
+carries embeddings and the vector backend changed between freeze and thaw,
+thaw refuses rather than restoring vectors the current backend cannot serve
+(the refusal names `migrate-vectors` as the remedy). The refusal rolls the
+whole thaw back: the graph stays frozen and composed.
 
 **Windows.** Freeze operates on whole graphs, so producers write operational
 data into time-windowed graphs (`{base}graph/shuttle/runs/2026-08`, monthly)

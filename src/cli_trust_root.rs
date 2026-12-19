@@ -44,28 +44,31 @@ fn fail(what: &str, e: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
+/// Usage for the trust-root subcommands the CLI admits. It names only the
+/// subcommands in the argument catalogue: `endorse-challenge` and `endorse`
+/// are refused at admission, so advertising them would describe commands an
+/// operator cannot run. Admitting them is a separate, reviewed change.
+pub(crate) const USAGE: &str = "\
+quipu trust-root challenge --verifier NAME --public-key HEX [--db PATH]
+quipu trust-root bootstrap --verifier NAME --public-key HEX --pop-signature HEX \\
+    [--attests POLICY]... [--db PATH]
+quipu trust-root status [--db PATH]
+
+Enrols the FIRST human trust-root key, once per store, ever. Later keys are
+amendments signed by an enrolled key. Compare the printed fingerprint with
+the device before trusting the result (docs/runbooks/trust-root-ceremony.md).";
+
 pub fn cmd_trust_root(args: &[String], db_path: &str) {
     match args.get(2).map(String::as_str) {
         Some("challenge") => challenge(args, db_path),
         Some("bootstrap") => bootstrap(args, db_path),
         Some("status") => status(db_path),
+        // Not reachable from the command line: argument admission refuses
+        // these subcommands before dispatch, and USAGE does not list them.
         Some("endorse-challenge") => endorse_challenge(args, db_path),
         Some("endorse") => endorse(args, db_path),
         _ => {
-            eprintln!(
-                "quipu trust-root challenge --verifier NAME --public-key HEX [--db PATH]\n\
-                 quipu trust-root bootstrap --verifier NAME --public-key HEX --pop-signature HEX \\\n\
-                 \x20   [--attests POLICY]... [--db PATH]\n\
-                 quipu trust-root status [--db PATH]\n\
-                 quipu trust-root endorse-challenge --registration IRI [--tier agent] [--db PATH]\n\
-                 quipu trust-root endorse --registration IRI [--tier agent] --signer NAME \\\n\
-                 \x20   --nonce HEX --signature HEX [--db PATH]\n\n\
-                 Enrols the FIRST human trust-root key, once per store, ever. Later keys are\n\
-                 amendments signed by an enrolled key. Compare the printed fingerprint with\n\
-                 the device before trusting the result (docs/runbooks/trust-root-ceremony.md).\n\
-                 endorse makes a verifier registration chain to the trust root, so its\n\
-                 verdicts can verify as trusted (aegis-c97o)."
-            );
+            eprintln!("{USAGE}");
             std::process::exit(2);
         }
     }

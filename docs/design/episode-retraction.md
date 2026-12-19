@@ -171,6 +171,14 @@ principal* — a distinct, higher-trust scope — not merely the same bearer tok
 that permits assertion. The current single-token model cannot express that
 distinction; the gate must be tightened when the identity layer exists.
 
+> **Status (checked against source, 2026-12-19): proposed, not built.**
+> `/episode/retract` is still an ordinary entry in
+> `http_auth::WRITE_ENDPOINTS` (`src/http_auth.rs`), beside `/retract`,
+> `/retract/source` and `/set`. No retraction-specific scope or higher-trust
+> principal check exists. Whatever credential may write may retract. The
+> paragraph above is a requirement for a future identity layer, not a
+> description of current authority.
+
 ## First Use: Prune the Goldblum Deploy-Verification Episodes
 
 The first production use of this endpoint is to clean up the bounded,

@@ -26,6 +26,18 @@ atoms by hand.
 
 ## The flow
 
+> **Shipped versus proposed in this section.** What ships is the CLI pair
+> `quipu policy draft` (from an explicit exemplar and intent, always
+> `effect "warn"`) and `quipu policy backtest <candidate.ttl>` over a
+> transaction window, for example
+> `quipu policy backtest candidate.ttl --from-tx 1200 --to-tx 1450` or
+> `--last-txs 500`. The window is a transaction range, not "the last 90
+> days". The gestures below that do not exist are proposed UX:
+> `quipu policy from-edit`, a one-click "make this a standing policy" at the
+> router's rejection seam, automatic extraction of yupana selectors, and
+> similarity-tier suggestions. None of them grants or changes policy
+> authority; acceptance and promotion keep their existing gates.
+
 One gesture, four mechanical steps, no hand-authored Turtle:
 
 1. **Point at the exemplar.** The human names a concrete instance — a
