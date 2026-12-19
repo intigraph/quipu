@@ -74,7 +74,20 @@ impl ReadNonceLedger {
         })
     }
 
-    pub(crate) fn with_conn<T>(&self, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    /// Spend a signed read's nonce after
+    /// [`crate::Store::recheck_read_binding`] accepted it, recording `Spent`
+    /// or the refusal on `pending`.
+    ///
+    /// # Errors
+    /// A replay, an earlier refusal, or a ledger failure.
+    pub fn settle(&self, pending: &crate::transaction_auth::PendingAttestation) -> Result<()> {
+        let now = crate::time::epoch_secs();
+        crate::transaction_auth::spend_with(pending, |session, nonce| {
+            self.consume(session, nonce, now)
+        })
+    }
+
+    fn with_conn<T>(&self, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         work(&self.conn.lock())
     }
 

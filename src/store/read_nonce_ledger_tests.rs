@@ -69,18 +69,33 @@ fn a_read_settles_while_the_graph_writer_holds_a_write_transaction() {
     };
     let first = pending("n1");
     let started = std::time::Instant::now();
-    reader.settle_read_attestation_in(&ledger, &first).unwrap();
+    reader.recheck_read_binding(&first).unwrap();
+    ledger.settle(&first).unwrap();
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
     assert_eq!(first.state(), AttestState::Spent);
     let replay = pending("n1");
-    assert!(reader.settle_read_attestation_in(&ledger, &replay).is_err());
-    assert!(matches!(replay.state(), AttestState::Refused { verdict: "replay", .. }));
+    reader.recheck_read_binding(&replay).unwrap();
+    assert!(ledger.settle(&replay).is_err());
+    assert!(matches!(
+        replay.state(),
+        AttestState::Refused {
+            verdict: "replay",
+            ..
+        }
+    ));
     writer.conn.execute_batch("COMMIT").unwrap();
 
     // A revocation committed by the writer is honoured by the next read.
     writer.attestation_revoke(&binding.session).unwrap();
     let revoked = pending("n2");
-    assert!(reader.settle_read_attestation_in(&ledger, &revoked).is_err());
-    assert!(matches!(revoked.state(), AttestState::Refused { verdict: "revoked", .. }));
+    assert!(reader.recheck_read_binding(&revoked).is_err());
+    assert!(ledger.settle(&revoked).is_err());
+    assert!(matches!(
+        revoked.state(),
+        AttestState::Refused {
+            verdict: "revoked",
+            ..
+        }
+    ));
     assert!(!ledger.spent(&binding.session, "n2").unwrap());
 }

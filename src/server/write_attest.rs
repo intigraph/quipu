@@ -253,7 +253,10 @@ async fn verify(
                 (Some(verifier), Some(ledger)) => {
                     let reader = verifier.lock();
                     held();
-                    reader.settle_read_attestation_in(ledger, &pending)
+                    let checked = reader.recheck_read_binding(&pending);
+                    // Release the shared verifier before the ledger's commit sync.
+                    drop(reader);
+                    checked.and_then(|()| ledger.settle(&pending))
                 }
                 _ => store.lock_observed(held).settle_read_attestation(&pending),
             };

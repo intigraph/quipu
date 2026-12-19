@@ -810,7 +810,10 @@ async fn signed_read_is_admitted_while_a_graph_write_transaction_is_open() {
         path,
         Default::default(),
     ));
-    assert!(store.read_nonces.is_some(), "a file store has a read ledger");
+    assert!(
+        store.read_nonces.is_some(),
+        "a file store has a read ledger"
+    );
     let nonce = "00000000000000000000000000000074";
     let (held, ready) = tokio::sync::oneshot::channel();
     let (release, wait) = std::sync::mpsc::channel();
@@ -833,7 +836,10 @@ async fn signed_read_is_admitted_while_a_graph_write_transaction_is_open() {
     thread.join().unwrap();
     let (pending, _, _) = result.expect("queued behind the graph writer").unwrap();
     assert_eq!(pending.state(), AttestState::Spent);
-    assert!(admitted_in < std::time::Duration::from_secs(2), "{admitted_in:?}");
+    assert!(
+        admitted_in < std::time::Duration::from_secs(2),
+        "{admitted_in:?}"
+    );
     assert!(matches!(
         replay.expect("replay queued behind the graph writer"),
         Err(refusal) if refusal.verdict == "replay"

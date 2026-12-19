@@ -278,12 +278,11 @@ impl Store {
         self.settle_attestation(pending)
     }
 
-    /// [`Self::settle_read_attestation`] with the nonce spent in `ledger`
-    /// instead of this store. The binding is re-read here, on this
-    /// (autocommit) connection, so the store's writer is never needed.
-    pub fn settle_read_attestation_in(
+    /// The binding half of a signed read's settlement, on this (autocommit)
+    /// connection. The nonce is then spent in a
+    /// [`super::read_nonce_ledger::ReadNonceLedger`], never under the writer.
+    pub fn recheck_read_binding(
         &self,
-        ledger: &super::read_nonce_ledger::ReadNonceLedger,
         pending: &crate::transaction_auth::PendingAttestation,
     ) -> Result<()> {
         if !self.conn.is_autocommit() {
@@ -291,14 +290,7 @@ impl Store {
                 "signed read admission requires autocommit".into(),
             ));
         }
-        ledger.with_conn(|nonces| {
-            crate::transaction_auth::settle_split(
-                &self.conn,
-                nonces,
-                pending,
-                crate::time::epoch_secs(),
-            )
-        })
+        crate::transaction_auth::recheck_binding(&self.conn, pending, crate::time::epoch_secs())
     }
 
     /// Whether `nonce` is already spent for `session`. A READ: the cheap
