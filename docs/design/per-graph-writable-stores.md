@@ -409,7 +409,21 @@ build with `[quipu.graph_sets]` enabled (see the
 
 Not built: participant commit and cross-file atomic batches, vector-cut and
 multi-file historical reads, cross-file SHACL validation, the Seeds pilot, and
-any migration or cutover tooling. The phase table below still governs them.
+any online migration or cutover. The phase table below still governs them.
+
+#### Open multi-file scenarios and their delivery evidence
+
+Each scenario below is either refused today or covered only by offline
+tooling. None is superseded, so none is marked historical; the design above
+still governs the missing parts. The single-owner refusal stays in force.
+
+| Scenario | State at `b54b2b4` | Evidence |
+|---|---|---|
+| Coordinated batch across owner files | Refused. A routed `/update` that reaches two owners, or an owner and the legacy file, returns 409 before evaluation; `GraphSetCatalog::plan_batch` rejects a mixed-file batch before a writer is chosen | `src/server/update_route.rs` and its tests; `src/graph_catalog/graph_sets.rs` |
+| Interrupted multi-file publication | Cannot arise online: there is no participant commit, and each owner commits inside its own file's outer savepoint. Offline set cutover publishes only a complete, sealed, admitted and fenced set | `src/store/graph_owner_set_tests.rs`; `src/store/set_cutover.rs`, `src/store/set_cutover_tests.rs` |
+| Catalog recovery | Offline only. Preparation commits a sealed intent before import while legacy stays authoritative; lifecycle evidence is journalled and sealed; fenced reverse reconciliation routes one graph back to legacy under catalog `R+1` | `src/store/set_prepare.rs`, `src/store/set_lifecycle.rs` and tests; `src/store/routed_reverse.rs`, `src/store/routed_reverse_tests.rs` |
+| Complete host handoff | Not delivered. Enrolled startup admits one host's owner against its witness; the two-host handoff is exercised only by the retained native fixture, and physical two-host fencing remains open | [ownership handoff](ownership-handoff.md); `src/store/graph_router_enrolled.rs` |
+| Blob sidecar lifecycle | Not built; design-accepted and consumer-gated | [multi-DB composition §7](multi-db-composition.md) |
 
 The first implementation slice is the single-graph ingest pilot. It must pass
 the local-owner and composed-reader gates below, but does not implement or
