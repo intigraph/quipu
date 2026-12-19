@@ -13,7 +13,7 @@ creates no store, route or service. Source claims cite Quipu `main` at
 `78eeb472` (2026-11-29) and Camayoc `main` of the same day. Dates beyond the
 [public roadmap](https://github.com/intigraph/.github/blob/main/ROADMAP.md) are
 proposals and will move.
-
+>
 > **What ships, rechecked against `main` on 2026-12-19.** Sections 1 to 8
 > describe a hosted service that does not exist. The text below is kept as
 > written in 2026-11 as design history; read every example in it as proposed.
