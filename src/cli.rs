@@ -143,10 +143,7 @@ pub fn cmd_cord(args: &[String], db_path: &str) {
 }
 
 pub fn cmd_unravel(args: &[String], db_path: &str) {
-    let tx: Option<i64> = args
-        .windows(2)
-        .find(|w| w[0] == "--tx")
-        .and_then(|w| w[1].parse().ok());
+    let tx = crate::cli_tx::tx_option_or_exit(args, "--tx");
 
     let valid_at = args
         .windows(2)
