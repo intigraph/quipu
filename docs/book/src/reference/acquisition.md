@@ -139,6 +139,9 @@ transition, even if the same file returns or a transition fails. An old MAIN
 pin cannot retroactively use a newly attached pack. A previously observed pin
 can be reused under its unchanged generation after ordinary MAIN data writes.
 An expected-generation mismatch refuses rather than silently resealing data.
+Each open store remembers the floors of at most 16 distinct observed scopes; a
+seventeenth new scope refuses with `acquisition history scope budget exceeded`
+rather than evicting an earlier floor.
 
 Limits are 16 selected graphs, 16 mounted providers, 512 named graphs per
 provider, 256 MiB of aggregate provider identity reads, 100,000 selected rows
