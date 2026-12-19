@@ -93,15 +93,21 @@ claim.
 
 ## Daily release proposals
 
-> **Updated cadence (checked against `main`, 2026-12-19).** The paragraph
-> below records the original once-daily design. `release-pr-daily.yml` now runs
-> on `cron: "0 */6 * * *"` (every six hours, UTC) and also accepts a manual
-> `workflow_dispatch`. Dispatch was added as a deliberate, named act after
-> scheduled runs were measured not to fire following the repository move. A
-> push never triggers it. The proposal job runs only for `schedule` or
-> `workflow_dispatch` events, and only after the exact-SHA correctness wait
-> (`scripts/wait_release_correctness.py`) reports ready. The file name keeps
-> its historical "daily".
+**Status update.** The schedule described in this section was the original
+design. `release-pr-daily.yml` (workflow name "Scheduled release proposal")
+now runs on cron `0 */6 * * *`, every six hours, and also has a
+`workflow_dispatch` trigger: a deliberate, named manual run for when a
+scheduled run does not happen, never triggered by a push. Each run first
+decides with `scripts/release_pr_refresh.py` whether to rewrite the proposal at
+all: an open proposal armed for auto-merge whose required checks pass, are
+pending or are skipped is left alone unless it is more than 20 commits behind, older than 24
+hours, or its "Release PR freshness" verdict failed. A run that does refresh
+waits for exact-SHA CI correctness, requires that `main` still points at the
+measured snapshot, and re-reads the proposal before generating. When checks
+stay pending beyond the wait budget, no proposal is written and the next
+six-hourly run (or a manual dispatch) is the next attempt. The original text
+follows unchanged as historical evidence; where it says 07:00 UTC, once per
+day, or that no new dispatch path is added, the paragraph above governs.
 
 `release-pr-daily.yml` generates a candidate at 07:00 UTC once per day. The
 candidate is based on the scheduled main snapshot, waits for exact-SHA CI

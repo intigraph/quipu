@@ -1,21 +1,77 @@
 # CI job budget candidate
 
-> **Historical (checked against `main`, 2026-12-19).** The 19 → 17 job counts
-> below describe the pinned workflow when this candidate was written. They are
-> no longer the current topology. `.github/workflows/ci.yml` now starts with a
-> `classify` job that reads the change-class map in `ci/change-classes.yml`.
-> A pull request or merge-group run executes only the jobs its class requires;
-> push to `main`, the nightly schedule and manual dispatch classify `full` and
-> run every mapped job. Required status names that a class bypasses report
-> through `*-bypass` twin jobs. `Release correctness` gates every mapped job
-> with `scripts/ci/change-class.py gate`, so a failed classifier or a failed
-> required job refuses. `Extended correctness` runs only on schedule or
-> dispatch. Conformance is no longer a standalone path-filtered PR workflow:
-> `ci.yml` calls `conformance.yml` as a reusable workflow when the class sets
-> `ci_conformance`, and expensive re-derivation runs only on schedule or
-> dispatch. Because the job set now depends on the change class, there is no
-> single per-PR job count; read the class map for the current fan-out. The text
-> below is kept unchanged as the evidence for the original candidate.
+**Status: historical.** The 19-to-17 job count below was a modeled budget for
+the workflow as it stood before change-class selection. It no longer describes
+`.github/workflows/ci.yml`; the current shape follows, and the original
+candidate text is preserved unchanged after it as evidence.
+
+## Current shape (read from the workflows)
+
+Required CI no longer has one fixed pull-request fanout, so a single job count
+is not meaningful. The `Classify change` job reads the one declared change-class
+map, `ci/change-classes.yml`, through `scripts/ci/change-class.py` and emits a
+`ci_<job>` flag per gated job. Each gated job runs only when that flag is true
+(and, on a pull request, only when the PR is not a draft). Push to `main`,
+`schedule` and `workflow_dispatch` have no diff to classify and run as `full`.
+
+| Class | Paths (first matching rule wins) | Required CI jobs |
+| --- | --- | --- |
+| `full` | `src/**`, `crates/**`, `bindings/**`, manifests, `shapes/**`, `ontologies/**`, `queries/**`, `.github/**`, `scripts/ci/**`, `ci/**`, Nix files, `justfile`, pre-commit config, anything unmatched | all mapped jobs |
+| `test` | `tests/**`, `test-fixtures/**`, `proptest-regressions/**` | fmt, writer ownership, clippy, test, build, pre-commit, source size, SHACL write path, conformance |
+| `docs` | `docs/**`, `*.md` | pre-commit, markdown lint, generated docs, source size |
+| `changelog` | `CHANGELOG.md` | pre-commit, markdown lint |
+| `wasm` | `wasm/**` | pre-commit, source size, wasm, wasm explorer |
+| `release` | release-plz head branch that only bumps versions and the changelog | build, test, pre-commit |
+
+A required status context whose job the class bypasses is reported by a twin
+job of the same name (`Format`, `Clippy (default|shacl)`, `Test
+(default|shacl)`, `Build`) that runs only when the real job is bypassed; twins
+never run for `full`. `Release correctness` needs every mapped job and runs
+`change-class.py gate`, so a failed or cancelled required job, or a classifier
+that did not succeed, refuses. Some jobs are deferred by event: `Wasm (browser
+harness)` and `Wasm (browser bundle)` run in the merge queue, on schedule and on
+dispatch, not on a pull request; `Markdown lint` runs on a pull request but not
+on push or in the merge queue.
+
+Conditional matrices in the current workflow:
+
+- `Writer ownership` — `ubuntu-latest`, `macos-latest`, `windows-latest`, when
+  `ci_writer_ownership` is true.
+- `Clippy` and `Test` — `default` (`--no-default-features`) and `shacl`
+  (`--no-default-features --features shacl`), when `ci_clippy` / `ci_test` is
+  true. The `shacl` test runner still also runs `cargo test --features
+  shacl,owl`, as in the historical candidate.
+- `Bundled ONNX runtime` — the same three operating systems, on schedule and
+  dispatch only.
+
+`Source and shape invariants` still runs the file-size checks together with the
+shape-invariant self-test and check in one job. `Extended features`, `Build
+(full bundle)`, `Mixed load performance ratchet` and `String filter query
+performance gate` run on schedule and dispatch only, under `Extended
+correctness` and the nightly gate (cron `17 5 * * *`). The query-performance
+job that the historical text counted on pull requests is therefore no longer a
+pull-request job.
+
+### Conformance eligibility
+
+`.github/workflows/conformance.yml` no longer has a `pull_request` trigger or a
+path filter of its own. It runs as a reusable workflow called by the `conformance`
+job in CI, which is gated on `ci_conformance`: classes `full` and `test` require
+it; `docs`, `changelog`, `wasm` and `release` bypass it (a release-only bump is
+rerun on the main push). It is skipped on draft pull requests. Within it:
+
+- `Conformance expectation controls` and `SHACL 1.2 passing-ID ratchet` run
+  whenever the workflow is called.
+- `Re-derive conformance from the pinned W3C suite` runs only when CI passes
+  `rederive: true` (schedule or dispatch) or when the workflow is dispatched
+  directly with a `release_tag` to measure and publish.
+
+The Docs workflow keeps its own `pull_request` path filter.
+
+The branch-protection required-context list is repository configuration, not
+workflow source, and was not re-read for this status update.
+
+## Historical candidate (preserved as written)
 
 The pinned CI workflow expands to 19 jobs on a pull request. This candidate
 expands to 17: the shacl runner also executes the unchanged shacl+owl test

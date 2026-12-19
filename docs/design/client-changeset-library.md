@@ -13,9 +13,14 @@ scope, base transaction and journal digest, shapes, delta and exact body digests
 registration, signer, operation UUID, issued time and nonce. Native and Wasm use
 the same serializer. Private keys never enter serialized overlay state.
 
-Master-side base reconstruction, current registration/capabilities, three-way
-admission and atomic idempotent receipts are separate work. This source slice
-exposes no admission method or endpoint. A signed proposal is not permission.
+When this slice landed, master-side base reconstruction, current
+registration/capabilities, three-way admission and atomic idempotent receipts
+were separate work, and the slice exposed no admission method or endpoint.
+That master-side work has since landed as the source-only
+`client_changeset::master` library, described in
+[client-master-admission.md](client-master-admission.md). It adds no HTTP or
+MCP endpoint and issues no production grant. A signed proposal is not
+permission.
 
 This slice supports one explicit complete graph with open valid intervals and
 canonical skolemized terms. Bounded or proposed intervals, multi-graph/context

@@ -67,9 +67,14 @@ A trajectory step's signature under v1 is the pair:
   word `literal`; when the step has no target, the reserved word `none`.
 
 A step with no `aegis:actionKind` has **no v1 signature** and is
-**unevaluable**: it appears in the `unevaluated` list of any verdict or
-backtest that encounters it. It never counts as a match and never counts as
-a deviation — an unrecorded action kind is missing data, not misconduct.
+**unevaluable**. It never counts as a match and never counts as a
+deviation — an unrecorded action kind is missing data, not misconduct. In the
+shipped backtest each row reports these as a **count**, `unevaluated_steps`,
+not a list of step IRIs; a row whose steps are all unevaluable is
+`CannotEvaluate`. A kept step of the *exemplar* with no action kind is
+different: the backtest refuses to compile the pattern at all
+(`src/path/backtest.rs`). The guard's per-verdict `unevaluated` list is
+part of the consumer design and is not implemented in this repository.
 
 ### Path pattern
 
@@ -96,6 +101,16 @@ evaluable steps such that `sig(T[ij]) = P.pattern[j]` for all `j`.
   trajectory still open) is *conforming so far*, distinct from both
   conformance and deviation; the guard reports it as such.
 
+**What the matcher in this repository computes.** `match_pattern`
+(`src/path/grammar.rs`) returns only `Conforms` or
+`DeviatesAt { pattern_index, matched }`, where `pattern_index` is the first
+unmet pattern element. It carries no trajectory-step anchor and has no
+open-prefix state: the backtest replays recorded history, so a partial
+match is reported as a deviation at the first unmet element. The trajectory
+anchor and the *conforming so far* state belong to the live follower (the
+guard), which is still design-only. Treat those two bullets as the guard's
+contract, not as behaviour of the backtest.
+
 ### What v1 deliberately does not do
 
 - No similarity, no embeddings, no model judgment — signatures match exactly
@@ -109,8 +124,14 @@ evaluable steps such that `sig(T[ij]) = P.pattern[j]` for all `j`.
 
 ## Serialization
 
-Wherever a pattern travels (projection to yupana, a backtest report), it is
-this JSON, so the two consumers parse one shape:
+### Proposed projection shape (not yet produced)
+
+The projection to yupana is not implemented in this repository. The shape
+below is the proposed wire form for a projected path; no code here emits or
+parses it. Dead ends are not computed: `quipu path draft --dead-end
+<step-IRI>` only records steps an operator names as `deadEnd` triples in its
+Turtle policy draft (`src/path/draft.rs`), and nothing serializes them as a
+`deadEnds` JSON array:
 
 ```json
 {
@@ -129,3 +150,55 @@ this JSON, so the two consumers parse one shape:
 
 Unknown top-level keys are ignored (a minor addition is allowed to *add*
 information); an unknown `grammar` value is the refuse case above.
+
+### Backtest report (shipped)
+
+The backtest report is a different, shipped shape. It is the `serde`
+serialization of `BacktestReport` in `src/path/backtest.rs`. Field names are
+snake_case, the pattern uses `action_kind` / `target_class`, and there is no
+`path` or `deadEnds` key. The same object is returned by the MCP tool
+`quipu_path_backtest`, by `POST /path/backtest`, and by
+`quipu path backtest <trajectory-IRI> --omit <step-IRI>... --json`. An
+abridged example:
+
+```json
+{
+  "grammar": "gp-grammar/1",
+  "exemplar": "<exemplar trajectory IRI>",
+  "pattern": [
+    {"action_kind": "edit", "target_class": "literal"},
+    {"action_kind": "verify", "target_class": "literal"}
+  ],
+  "topics": ["<about topic>"],
+  "rows": [
+    {
+      "trajectory": "<trajectory IRI>",
+      "workitem": "<work item IRI>",
+      "outcome": "done",
+      "result": "Conforms",
+      "unevaluated_steps": 0
+    },
+    {
+      "trajectory": "<trajectory IRI>",
+      "workitem": "<work item IRI>",
+      "outcome": null,
+      "result": {"DeviatesAt": {"pattern_index": 1}},
+      "unevaluated_steps": 2
+    }
+  ],
+  "conformers_done": 1,
+  "conformers_total": 1,
+  "deviators_done": 0,
+  "deviators_total": 1,
+  "cannot_evaluate": 0
+}
+```
+
+`result` is one of `"Conforms"`, `{"DeviatesAt": {"pattern_index": n}}` or
+`"CannotEvaluate"`; `outcome` is the work item's close disposition, or `null`
+while it is open.
+
+**Producer versus consumer.** The backtest is a *producer*: it stamps
+`grammar` on every report. Nothing in this repository *consumes* a report or
+a projected path, so the refuse-on-unknown-version rule above is not
+exercised by any code or test here. It binds the guard when that is built.
