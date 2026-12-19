@@ -77,9 +77,8 @@ impl PredicateGrant {
             return Err(Error::ConditionalWriteConflict);
         }
         if let Some(f) = &head {
-            let lexical = match &f.value {
-                Value::Str(s) | Value::Typed { lexical: s, .. } => s,
-                _ => return Err(denied()),
+            let (Value::Str(lexical) | Value::Typed { lexical, .. }) = &f.value else {
+                return Err(denied());
             };
             if self.literal(lexical).map_err(|_| denied())? != f.value {
                 return Err(denied());
