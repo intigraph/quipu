@@ -116,13 +116,11 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --help 'Print help'
         }
         &'quipu;competency'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
             cand lint 'Validate competency.toml schema and query/command syntax offline; execute nothing'
         }
         &'quipu;competency;lint'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -158,12 +156,10 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --help 'Print help'
         }
         &'quipu;version'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;install-alias'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --bin-dir 'Directory containing the CLI alias'
             cand --check 'Check the alias without installing it'
             cand -h 'Print help'
@@ -413,7 +409,6 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --help 'Print help'
         }
         &'quipu;validate'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --shapes 'Shapes used for validation or packaging'
             cand --data 'RDF data file to validate'
             cand --format 'Output or input format for this operation'
@@ -652,7 +647,6 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand diff 'Diff two packs by entity, or write a PR-review report'
         }
         &'quipu;share;diff'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --format 'Output or input format for this operation'
             cand --old-shapes 'Shapes used to validate the old share'
             cand --new-shapes 'Shapes used to validate the new share'
@@ -806,7 +800,6 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --help 'Print help'
         }
         &'quipu;asof-rdf'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --binding 'Private JSON cut/profile binding and finite resource limits'
             cand --frames 'Private retained event/data JSONL file, with exact transport data strings'
             cand --scratch 'Empty canonical private directory matching SQLITE_TMPDIR'
@@ -838,59 +831,49 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --help 'Print help'
         }
         &'quipu;git-mergetool'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --by 'Identity recording a resolution'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;git-merge'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
             cand show 'Show a pendant''s pending merge decisions in the standard layout'
             cand resolve 'Record one choice in the Git merge in progress and rewrite the pendant'
         }
         &'quipu;git-merge;show'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --format 'Output or input format for this operation'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;git-merge;resolve'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --choose 'Conflict side to choose'
             cand --by 'Identity recording a resolution'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;merge-driver'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;databook-merge-driver'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;databook-check'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;pendant-resolve'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;pendant-check'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --history 'Check the pendant merge history'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;diff-textconv'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -905,18 +888,15 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --help 'Print help'
         }
         &'quipu;hook'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
             cand session-capture 'Stop hook: solicit one knowledge episode per session from stdin JSON'
         }
         &'quipu;hook;session-capture'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;hooks'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
             cand bundle 'Print quipu''s hook bundle (st.hook-bundle/1)'
@@ -925,12 +905,10 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand status 'Report whether quipu''s hooks are installed'
         }
         &'quipu;hooks;bundle'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'quipu;hooks;install'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --harness 'Agent harness: claude or codex'
             cand --project 'Use this repository''s project graph or project-local hooks'
             cand --no-st 'Do not integrate hooks with the crew orchestrator'
@@ -938,7 +916,6 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --help 'Print help'
         }
         &'quipu;hooks;uninstall'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --harness 'Agent harness: claude or codex'
             cand --project 'Use this repository''s project graph or project-local hooks'
             cand --no-st 'Do not integrate hooks with the crew orchestrator'
@@ -946,7 +923,6 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --help 'Print help'
         }
         &'quipu;hooks;status'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --harness 'Agent harness: claude or codex'
             cand --project 'Use this repository''s project graph or project-local hooks'
             cand --no-st 'Do not integrate hooks with the crew orchestrator'
