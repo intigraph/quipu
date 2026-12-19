@@ -440,6 +440,12 @@ Conditionally apply an exact configured owner-local namespace declaration.
 qp namespaces apply-if <request.json>
 ```
 
+## `qp entity-ref`
+
+Mint or resolve stable entity references.
+
+Subcommands: `entity-ref mint`, `entity-ref resolve`, `entity-ref verify`.
+
 ### `qp entity-ref mint`
 
 Mint a typed stable entity reference from a JSON request.
@@ -874,8 +880,6 @@ qp share
 
 - `--pack-dir <VALUE>`: Existing pack directory to share.
 
-- `--actor <VALUE>`: Actor recorded in operation provenance.
-
 - `--attest-key <VALUE>`: Ed25519 attestation signing key file.
 
 - `--attest-issued-at <VALUE>`: Attestation issue time as Unix seconds.
@@ -944,13 +948,13 @@ qp merge <share-dir>
 
 - `--decisions <VALUE>`: Conflict decisions file.
 
-- `--reviewer <VALUE>`: Identity reviewing the merge.
+- `--reviewer <VALUE>`: With --decisions only: identity reviewing the decided rows.
 
-- `--slot-scoped`: Restrict the merge to selected slots.
+- `--slot-scoped`: With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone.
 
-- `--propose`: Produce a merge proposal without applying it.
+- `--propose`: With --emit-decisions only: also fill a proposal per row; refused alone.
 
-- `--dry-run`: Preview the operation without applying it.
+- `--dry-run`: With --decisions only: preview applying the decisions; refused alone.
 
 ### `qp merge show`
 
@@ -1017,6 +1021,12 @@ qp import promote <share-id>
 ```
 
 - `--actor <VALUE>`: Actor recorded in operation provenance.
+
+- `--into <VALUE>`: Named graph to move the staged subjects into instead of ROOT.
+
+- `--retire-from <VALUE>`: With --into: retract the moved subjects' facts from this graph.
+
+- `--dry-run`: With --into: report the move's counts and write nothing.
 
 ### `qp import review`
 
@@ -1514,7 +1524,7 @@ qp path draft <trajectory-IRI>
 
 - `--dead-end <VALUE>`: Step to mark as a dead end in the drafted path grammar.
 
-- `--json`: Accepted but ignored: draft always prints Turtle.
+- `--json`: Print machine-readable JSON.
 
 ## `qp align`
 
@@ -2396,13 +2406,13 @@ qp fork promote <name>
 
 - `--decisions <VALUE>`: Conflict decisions file.
 
-- `--reviewer <VALUE>`: Identity reviewing the merge.
+- `--reviewer <VALUE>`: With --decisions only: identity reviewing the decided rows.
 
-- `--actor <VALUE>`: Actor recorded in operation provenance.
+- `--actor <VALUE>`: With --decisions only: actor recorded in the promotion's provenance.
 
-- `--propose`: Produce a merge proposal without applying it.
+- `--propose`: With --emit-decisions only: also fill a proposal per row; refused alone.
 
-- `--dry-run`: Preview the operation without applying it.
+- `--dry-run`: With --decisions only: preview applying the decisions; refused alone.
 
 ## `qp audit`
 
@@ -2516,7 +2526,7 @@ qp audit quarantine purge
 
 - `--all`: Select all retained quarantine entries.
 
-- `--json`: Accepted but ignored: purge prints one prose summary line.
+- `--json`: Print machine-readable JSON.
 
 ## `qp pilot`
 

@@ -13,6 +13,9 @@ use std::sync::Arc;
 mod admission;
 #[path = "server/align.rs"]
 mod align;
+#[cfg(test)]
+#[path = "server/ask_scope_tests.rs"]
+mod ask_scope_tests;
 #[path = "server/assets.rs"]
 mod assets;
 #[path = "server/attest.rs"]
@@ -452,7 +455,8 @@ async fn main() {
 
     let attest_store = state.clone();
     let graph_set_reads = graph_sets_startup::start(&config, &state, set_catalog);
-    let app = knot_durable::mount_pilot(api_routes(), &config, &state);
+    let routes = update::cas::configure(api_routes(), &config.server);
+    let app = knot_durable::mount_pilot(routes, &config, &state);
     let app = graph_sets_startup::mount_reads(app, graph_set_reads);
     let app = protected_app(
         app,

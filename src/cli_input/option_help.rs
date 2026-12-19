@@ -52,6 +52,15 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         }
         ("asof-rdf", "scratch") => Some("Empty canonical private directory matching SQLITE_TMPDIR"),
         ("db respace", "into") => Some("New integer namespace space number"),
+        ("import promote", "into") => {
+            Some("Named graph to move the staged subjects into instead of ROOT")
+        }
+        ("import promote", "retire-from") => {
+            Some("With --into: retract the moved subjects' facts from this graph")
+        }
+        ("import promote", "dry-run") => {
+            Some("With --into: report the move's counts and write nothing")
+        }
         ("db attach", "list") => Some("List mounted read-only databases"),
         ("render", "path") => Some("Relative output path template"),
         ("changes", "from") => {
@@ -59,10 +68,6 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         }
         ("changes", "limit") => {
             Some("Maximum transactions per page, clamped to 1..=10000 (default 100)")
-        }
-        ("path draft", "json") => Some("Accepted but ignored: draft always prints Turtle"),
-        ("audit quarantine purge", "json") => {
-            Some("Accepted but ignored: purge prints one prose summary line")
         }
         ("audit", "from") => Some("Base Git revision for the audit"),
         ("audit", "to") => Some("Tip Git revision for the audit"),
@@ -97,6 +102,21 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         }
         ("propose accept", "reason") => {
             Some("Why an over-threshold plan is accepted; recorded with the decision")
+        }
+        ("merge" | "fork promote", "propose") => {
+            Some("With --emit-decisions only: also fill a proposal per row; refused alone")
+        }
+        ("merge" | "fork promote", "dry-run") => {
+            Some("With --decisions only: preview applying the decisions; refused alone")
+        }
+        ("merge" | "fork promote", "reviewer") => {
+            Some("With --decisions only: identity reviewing the decided rows")
+        }
+        ("merge", "slot-scoped") => {
+            Some("With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone")
+        }
+        ("fork promote", "actor") => {
+            Some("With --decisions only: actor recorded in the promotion's provenance")
         }
         _ => common(name),
     }

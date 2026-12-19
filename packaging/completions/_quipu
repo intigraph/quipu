@@ -831,7 +831,6 @@ _arguments "${_arguments_options[@]}" : \
 '*--since=[Starting share or transaction for incremental output]:VALUE:_default' \
 '*--destination=[Publication destination evaluated by policy]:VALUE:_default' \
 '*--pack-dir=[Existing pack directory to share]:VALUE:_default' \
-'*--actor=[Actor recorded in operation provenance]:VALUE:_default' \
 '*--attest-key=[Ed25519 attestation signing key file]:VALUE:_default' \
 '*--attest-issued-at=[Attestation issue time as Unix seconds]:VALUE:_default' \
 '*--attest-ttl=[Attestation lifetime in seconds]:VALUE:_default' \
@@ -889,10 +888,10 @@ _arguments "${_arguments_options[@]}" : \
 '*--actor=[Actor recorded in operation provenance]:VALUE:_default' \
 '*--emit-decisions=[Write merge decisions to this file]:VALUE:_default' \
 '*--decisions=[Conflict decisions file]:VALUE:_default' \
-'*--reviewer=[Identity reviewing the merge]:VALUE:_default' \
-'--slot-scoped[Restrict the merge to selected slots]' \
-'--propose[Produce a merge proposal without applying it]' \
-'--dry-run[Preview the operation without applying it]' \
+'*--reviewer=[With --decisions only\: identity reviewing the decided rows]:VALUE:_default' \
+'--slot-scoped[With --emit-decisions only\: emit slot-scoped (v2) decision rows; refused alone]' \
+'--propose[With --emit-decisions only\: also fill a proposal per row; refused alone]' \
+'--dry-run[With --decisions only\: preview applying the decisions; refused alone]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-share-dir:_default' \
@@ -968,6 +967,9 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--actor=[Actor recorded in operation provenance]:VALUE:_default' \
+'*--into=[Named graph to move the staged subjects into instead of ROOT]:VALUE:_default' \
+'*--retire-from=[With --into\: retract the moved subjects'\'' facts from this graph]:VALUE:_default' \
+'--dry-run[With --into\: report the move'\''s counts and write nothing]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-share-id:_default' \
@@ -1458,7 +1460,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--omit=[Trajectory step to omit in a counterfactual]:VALUE:_default' \
 '*--by=[Identity recording a resolution]:VALUE:_default' \
 '*--dead-end=[Step to mark as a dead end in the drafted path grammar]:VALUE:_default' \
-'--json[Accepted but ignored\: draft always prints Turtle]' \
+'--json[Print machine-readable JSON]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-trajectory-IRI:_default' \
@@ -2289,10 +2291,10 @@ _arguments "${_arguments_options[@]}" : \
 '*--timestamp=[Valid-time timestamp for the operation]:VALUE:_default' \
 '*--emit-decisions=[Write merge decisions to this file]:VALUE:_default' \
 '*--decisions=[Conflict decisions file]:VALUE:_default' \
-'*--reviewer=[Identity reviewing the merge]:VALUE:_default' \
-'*--actor=[Actor recorded in operation provenance]:VALUE:_default' \
-'--propose[Produce a merge proposal without applying it]' \
-'--dry-run[Preview the operation without applying it]' \
+'*--reviewer=[With --decisions only\: identity reviewing the decided rows]:VALUE:_default' \
+'*--actor=[With --decisions only\: actor recorded in the promotion'\''s provenance]:VALUE:_default' \
+'--propose[With --emit-decisions only\: also fill a proposal per row; refused alone]' \
+'--dry-run[With --decisions only\: preview applying the decisions; refused alone]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-name:_default' \
@@ -2401,7 +2403,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--before=[Purge entries older than this timestamp]:VALUE:_default' \
 '*--older-than=[Minimum age for quarantine purging]:VALUE:_default' \
 '--all[Select all retained quarantine entries]' \
-'--json[Accepted but ignored\: purge prints one prose summary line]' \
+'--json[Print machine-readable JSON]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0

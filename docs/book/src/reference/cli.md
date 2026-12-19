@@ -774,14 +774,17 @@ quipu audit quarantine --db my.db                          # list entries
 quipu audit quarantine list --verdict <iri> --json --db my.db
 quipu audit quarantine purge --graph urn:quipu:graph:root --db my.db
 quipu audit quarantine purge --older-than 90 --db my.db
+quipu audit quarantine purge --all --json --db my.db
 ```
 
 `purge` erases the sealed attempts matching `--graph`, `--before <ts>` or
 `--older-than <days>` (or `--all`, which must be named) and keeps each
-entry's digests and seal, and the verdict facts untouched. When both
-`--before` and `--older-than` are given, `--before` wins and `--older-than` is
-ignored. `purge` prints one prose line with the number of entries purged; it
-does not emit JSON even when `--json` is passed.
+entry's digests and seal, and the verdict facts untouched. If both
+`--before` and `--older-than` are given, `--before` wins. With `--json` it
+prints `{"purged": <n>, "purged_at": <ts>, "graph": …, "before": …, "all":
+<bool>, "kept": ["verdict", "digests", "seal"]}`, where `before` is the
+resolved cutoff (an `--older-than` age becomes a timestamp). The unscoped
+refusal and every other error stay on stderr with exit `1` in either format.
 
 ### `quipu audit tree <trace.jsonl>`
 
@@ -793,7 +796,10 @@ quipu audit tree trace.jsonl --json
 ```
 
 Needs no store — the tree is a property of the trace alone — and exits `0`
-always. A shape is not a verdict; the findings that *are* verdicts (a laundered
+always once the trace is read. It never opens `--db` and does not require a
+base namespace, so an absent or unopenable store does not affect it. An
+unreadable trace file exits `1`; a missing trace argument or an unknown option
+(including the Git flags) is a usage error and exits `2`. A shape is not a verdict; the findings that *are* verdicts (a laundered
 chain, a partial attribution tuple) belong to `quipu audit <trace>`.
 
 SARC §9.5's **attribution dilution** is what this addresses: an orchestrator
@@ -1009,13 +1015,20 @@ The trajectory IRI is the first positional argument to every subcommand.
 | `--dead-end <step-IRI>` | `draft` | Mark a step a dead end in the drafted grammar. Repeatable |
 | `--name <local-name>` | `draft` | Local name for the drafted grammar (required) |
 | `--label <text>` | `draft` | Human label for the drafted grammar (required) |
-| `--json` | `cone`, `backtest` | Emit the report as JSON instead of the text table. The parser also admits `--json` on `draft`, but `draft` always prints Turtle |
+| `--json` | `cone`, `backtest`, `draft` | Emit the report as JSON instead of the text table (or, for `draft`, the bare Turtle) |
 
 `cone` verdicts are `IN-CONE` (load-bearing; pruning needs a human Decision),
 `OUT-OF-CONE` (mechanically prunable) or `CANNOT-EVALUATE` (no derivation edges
 recorded — never silently prunable). `draft` refuses when the count of `--omit`
 flags does not match the count of `--by` flags: a human cut without its Decision
 is a silent edit of history.
+
+`draft --json` prints one object: `trajectory`, `golden_path` (the drafted
+IRI), `name`, `label`, `omissions` (each with `index`, `step`, `authority` —
+`cone-analysis` or `human-decision` — and the `ruling` Decision of a human
+cut), `dead_ends`, `written: false` (a draft never writes the store) and
+`turtle`, the exact Turtle the text form prints. Errors stay on stderr with
+exit `1` in either format.
 
 ### `quipu ontology`
 
@@ -1177,6 +1190,45 @@ does not require a regeneration recipe.
 
 Like `--full`, this refuses an outward destination: it carries the event log and
 every operational table, and publishing one is the operator's decision.
+
+### `quipu fluent append` and `quipu fluent current`
+
+HTTP-only client for the fluent routes
+([`POST /fluent/observations` and `GET /fluent/current`](rest-api.md#fluents)).
+There is no local database path: the commands never open a store.
+
+```bash
+quipu fluent append observation.json --server https://quipu.example.org
+quipu fluent current --server https://quipu.example.org \
+  --graph urn:example:graph --fluent urn:example:count
+```
+
+| Flag | Description |
+|------|-------------|
+| `--server <origin>` | Required. An `http` or `https` origin with no credentials, path, query or fragment |
+| `--graph <IRI>` | `current` only, required. The graph that holds the fluent |
+| `--fluent <IRI>` | `current` only, required. The fluent to read |
+
+- **Build feature.** The commands need the `remote` Cargo feature, which the
+  default build includes (through `server`). A build without it refuses with
+  `requires the remote feature; no local database write path exists`.
+- **No `--db`.** `--db` is refused. `--server`, `--graph` and `--fluent` may
+  each be given once.
+- **`append`** reads the JSON file (at most 64 KiB), checks it against the
+  closed append contract before sending, and always sends a bearer:
+  `QUIPU_AUTH_TOKEN`, else the file named by `QUIPU_AUTH_TOKEN_FILE` (at most
+  16 KiB). With neither, it refuses with `named bearer credential required`.
+  The server also requires that bearer to carry an authenticated writer IRI.
+- **`current`** sends a bearer only when `QUIPU_AUTH_TOKEN` or
+  `QUIPU_AUTH_TOKEN_FILE` is set, so it works against an open-read server
+  and against one with `read_auth = "bearer"` when a credential is supplied.
+  The scoped-reads profile refuses this route.
+- **Limits.** Redirects are not followed, the transport timeout is 30 seconds,
+  and a response larger than 1 MiB is refused. The response body is printed as
+  received. A server refusal prints only `server refused fluent request: HTTP
+  <status>`, not the server's reason; a transport failure reports the outcome as indeterminate, so
+  retry an append with the same event and bytes. Every failure exits with
+  status 1.
 
 ### `quipu graph`
 

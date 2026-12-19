@@ -429,7 +429,6 @@ complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_s
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l since -d 'Starting share or transaction for incremental output' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l destination -d 'Publication destination evaluated by policy' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l pack-dir -d 'Existing pack directory to share' -r
-complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l actor -d 'Actor recorded in operation provenance' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l attest-key -d 'Ed25519 attestation signing key file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l attest-issued-at -d 'Attestation issue time as Unix seconds' -r
 complete -c quipu -n "__fish_quipu_using_subcommand share; and not __fish_seen_subcommand_from diff" -l attest-ttl -d 'Attestation lifetime in seconds' -r
@@ -458,10 +457,10 @@ complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_s
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l actor -d 'Actor recorded in operation provenance' -r
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l emit-decisions -d 'Write merge decisions to this file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l decisions -d 'Conflict decisions file' -r
-complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l reviewer -d 'Identity reviewing the merge' -r
-complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l slot-scoped -d 'Restrict the merge to selected slots'
-complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l propose -d 'Produce a merge proposal without applying it'
-complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l dry-run -d 'Preview the operation without applying it'
+complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l reviewer -d 'With --decisions only: identity reviewing the decided rows' -r
+complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l slot-scoped -d 'With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone'
+complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l propose -d 'With --emit-decisions only: also fill a proposal per row; refused alone'
+complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -l dry-run -d 'With --decisions only: preview applying the decisions; refused alone'
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -a "show" -d 'Show a merge\'s conflicts in the standard layout'
 complete -c quipu -n "__fish_quipu_using_subcommand merge; and not __fish_seen_subcommand_from show resolve" -a "resolve" -d 'Record one choice on one merge conflict'
@@ -490,6 +489,9 @@ complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subc
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from delta" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l actor -d 'Actor recorded in operation provenance' -r
+complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l into -d 'Named graph to move the staged subjects into instead of ROOT' -r
+complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l retire-from -d 'With --into: retract the moved subjects\' facts from this graph' -r
+complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -l dry-run -d 'With --into: report the move\'s counts and write nothing'
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from promote" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from review" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand import; and __fish_seen_subcommand_from review" -s h -l help -d 'Print help'
@@ -644,7 +646,7 @@ complete -c quipu -n "__fish_quipu_using_subcommand path; and __fish_seen_subcom
 complete -c quipu -n "__fish_quipu_using_subcommand path; and __fish_seen_subcommand_from draft" -l omit -d 'Trajectory step to omit in a counterfactual' -r
 complete -c quipu -n "__fish_quipu_using_subcommand path; and __fish_seen_subcommand_from draft" -l by -d 'Identity recording a resolution' -r
 complete -c quipu -n "__fish_quipu_using_subcommand path; and __fish_seen_subcommand_from draft" -l dead-end -d 'Step to mark as a dead end in the drafted path grammar' -r
-complete -c quipu -n "__fish_quipu_using_subcommand path; and __fish_seen_subcommand_from draft" -l json -d 'Accepted but ignored: draft always prints Turtle'
+complete -c quipu -n "__fish_quipu_using_subcommand path; and __fish_seen_subcommand_from draft" -l json -d 'Print machine-readable JSON'
 complete -c quipu -n "__fish_quipu_using_subcommand path; and __fish_seen_subcommand_from draft" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand align; and not __fish_seen_subcommand_from propose decide apply export" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand align; and not __fish_seen_subcommand_from propose decide apply export" -s h -l help -d 'Print help'
@@ -991,10 +993,10 @@ complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcom
 complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l timestamp -d 'Valid-time timestamp for the operation' -r
 complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l emit-decisions -d 'Write merge decisions to this file' -r
 complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l decisions -d 'Conflict decisions file' -r
-complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l reviewer -d 'Identity reviewing the merge' -r
-complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l actor -d 'Actor recorded in operation provenance' -r
-complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l propose -d 'Produce a merge proposal without applying it'
-complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l dry-run -d 'Preview the operation without applying it'
+complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l reviewer -d 'With --decisions only: identity reviewing the decided rows' -r
+complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l actor -d 'With --decisions only: actor recorded in the promotion\'s provenance' -r
+complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l propose -d 'With --emit-decisions only: also fill a proposal per row; refused alone'
+complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -l dry-run -d 'With --decisions only: preview applying the decisions; refused alone'
 complete -c quipu -n "__fish_quipu_using_subcommand fork; and __fish_seen_subcommand_from promote" -s h -l help -d 'Print help'
 complete -c quipu -n "__fish_quipu_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c quipu -n "__fish_quipu_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -l repo -d 'Repository identity or source root for this operation' -r

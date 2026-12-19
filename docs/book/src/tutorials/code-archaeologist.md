@@ -9,13 +9,11 @@ to knowledge entities and lets you search across both.
 
 ## Step 1: Model Code as Knowledge
 
-Code entities (modules, functions, types) become nodes in the graph:
-
-The server mints these node, type and relation IRIs under its `[quipu] base_ns`,
-which has no default: configure an absolute IRI ending in `/` or `#` (see
-[Configuration](../getting-started/configuration.md)) or the episode is
-refused. With a vocabulary loaded, the types and relations must be governed
-terms.
+Code entities (modules, functions, types) become nodes in the graph.
+Episodes mint IRIs under the server's configured base namespace, and Quipu
+has no default, so a server without one refuses these writes. The queries on
+this page assume `base_ns = "http://aegis.gastown.local/ontology/"` under
+`[quipu]` (see [Configuration](../getting-started/configuration.md)):
 
 ```bash
 curl -s localhost:3030/episode -X POST \
@@ -94,8 +92,13 @@ curl -s localhost:3030/search/nodes -X POST \
   }'
 ```
 
-This returns both the `store-transact` code symbol and the `adr-001-eavt`
-decision that influenced it — answering "what" and "why" in one search.
+With an embedding provider configured and the nodes embedded, this ranks
+the `store-transact` code symbol and the `adr-001-eavt` decision that
+influenced it by meaning, answering "what" and "why" in one search. The
+exact hits depend on the model and on what has been indexed. Without
+embeddings this endpoint falls back to matching the query text against
+entity names, so a question phrased like this one finds nothing; search for
+a name fragment such as `"transact"` instead.
 
 ### SPARQL for precise queries
 
@@ -162,48 +165,62 @@ WHERE {
 
 Combine temporal queries with code knowledge:
 
-"What did we know about the SPARQL engine before the incident?"
+"What did we know about the SPARQL engine before the incident?" is a
+question about what the store had **recorded**, so ask by transaction:
+`tx` limits the query to transactions up to and including that id. Each
+episode write returns its `tx_id`; on a fresh store the three episodes
+above are transactions 1, 2 and 3, so `tx: 2` reads the state just before
+the incident was recorded:
 
 ```bash
 curl -s localhost:3030/query -X POST \
   -H "Content-Type: application/json" \
   -d '{
     "query": "PREFIX ont: <http://aegis.gastown.local/ontology/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> SELECT ?entity ?desc WHERE { ?entity ont:partOf <http://aegis.gastown.local/ontology/sparql-engine> . ?entity rdfs:comment ?desc }",
-    "valid_at": "2026-04-01"
+    "tx": 2
   }'
 ```
+
+`valid_at` answers a different question: which facts were *valid* at a
+point in time. An episode's facts become valid when the server accepts the
+write, so `valid_at` reflects when things were recorded through episodes,
+not the incident's `started` property, which is just a string literal.
 
 ## Step 6: Graph Projection — Dependency Analysis
 
-Visualize module dependencies using graph projection:
+Project the graph onto a node type or a predicate and run an algorithm over
+the projection. `type` restricts nodes to one `rdf:type` IRI, `predicate`
+restricts edges to one predicate IRI, and `algorithm` picks what to compute.
+The default algorithm, `stats`, returns only node and edge counts:
 
 ```bash
 curl -s localhost:3030/project -X POST \
   -H "Content-Type: application/json" \
   -d '{
+    "type": "http://aegis.gastown.local/ontology/CodeSymbol",
+    "algorithm": "components"
+  }'
+```
+
+Use the algorithms for:
+
+- **Centrality**: `in_degree` (or `pagerank`): which modules are most depended upon?
+- **Components**: `components` (or `louvain`): which modules form independent clusters?
+- **Shortest path**: `shortest_path` with `from` and `to`: how are two modules connected?
+
+```bash
+curl -s localhost:3030/project -X POST \
+  -H "Content-Type: application/json" \
+  -d '{
+    "predicate": "http://aegis.gastown.local/ontology/usedBy",
     "algorithm": "in_degree",
-    "type": "http://aegis.gastown.local/ontology/CodeModule"
+    "limit": 10
   }'
 ```
 
-The request keys are `type` and `predicate` (not `type_filter` /
-`predicate_filter`, which are reported in `ignored_fields` and leave the
-projection unfiltered). `algorithm` is one of `stats` (the default),
-`in_degree`, `pagerank`, `ppr`, `components`, `louvain` or `shortest_path`.
-Use the projection for:
-
-- **Centrality**: Which modules are most depended upon?
-- **Components**: Which modules form independent clusters?
-- **Shortest path**: How are two modules connected?
-
-```bash
-curl -s localhost:3030/project -X POST \
-  -H "Content-Type: application/json" \
-  -d '{
-    "algorithm": "components",
-    "predicate": "http://aegis.gastown.local/ontology/usedBy"
-  }'
-```
+Unknown keys are not errors: a request with `type_filter` or
+`predicate_filter` projects the whole graph and lists the key under
+`ignored_fields` in the response.
 
 ## Patterns for Code Archaeology
 
@@ -260,8 +277,9 @@ quipu reason --rules archaeology-rules.ttl --db knowledge.db
 ```
 
 Now you can answer "which decisions influenced this module?" across any
-depth of the dependency graph, with a flat query. Derived facts live in the companion inferred graph, so the query composes it
-with ROOT explicitly; without the two `FROM` clauses it sees asserted facts only.
+depth of the dependency graph, with a flat query. Derived facts live in the
+ROOT graph's companion inferred graph, so compose it with the base graph
+that holds the types and descriptions:
 
 ```sparql
 PREFIX ont: <http://aegis.gastown.local/ontology/>
@@ -282,23 +300,19 @@ WHERE {
 Before refactoring a module, use `speculate()` to see what derived
 relationships would break:
 
-The `speculate()` callback receives a read-only `&Store`, so it cannot run
-`evaluate` (which needs `&mut Store`). Register the reactive reasoner on the
-store first (`reactive-reasoner` feature): it re-derives inside the speculative
-savepoint, and the callback reads the derived facts with a query that
-composes the companion inferred graph (`FROM <urn:quipu:graph:root> FROM
-<urn:quipu:graph:root#inferred>`), where derived facts live.
-
 ```rust
-store.add_observer(std::sync::Arc::new(quipu::ReactiveReasoner::new(ruleset)));
+// Hypothetical: remove the usedBy edge from store-transact to sparql-engine.
+// With a ReactiveReasoner observer registered on `store`, the derived
+// influence chains are recomputed inside the savepoint; the closure gets a
+// read-only &Store and counts what is left.
 let remaining = store.speculate(&retractions, timestamp, |s| {
-    match quipu::sparql::query(s, "SELECT ?a ?b FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred> WHERE { ?a <http://aegis.gastown.local/ontology/influences> ?b }")? {
-        quipu::sparql::QueryResult::Select { rows, .. } => Ok(rows.len()),
-        _ => unreachable!("SELECT returns rows"),
-    }
+    Ok(quipu::sparql_query(s, influenced_query)?.rows().len())
 })?;
-println!("Influence chains left after decoupling: {remaining}");
+println!("{remaining} influence chains would remain after decoupling");
 ```
+
+The [Rule Builder](rule-builder.md#step-7-ask-what-if-with-speculate) has
+the complete, tested version.
 
 This tells you which architectural decisions and incident correlations
 would lose their path to downstream code — before you make the change.

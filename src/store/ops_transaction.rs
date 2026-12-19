@@ -312,8 +312,9 @@ impl Store {
             })
             .and_then(|staged| {
                 // Fail closed if staging changed more than the checked assertions.
-                if crate::writer_scope::restricted(graph)
-                    && (staged.effective.is_none() || staged.counts.retracted != 0)
+                if (crate::writer_scope::restricted(graph)
+                    && (staged.effective.is_none() || staged.counts.retracted != 0))
+                    || (crate::writer_scope::cas::restricted() && staged.effective.is_none())
                 {
                     return Err(crate::writer_scope::denied());
                 }

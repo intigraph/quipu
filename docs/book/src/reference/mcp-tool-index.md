@@ -83,7 +83,7 @@ Run a curated, parameterized named query by name instead of hand-writing SPARQL.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `graph` | string | no | Named graph override for the stored query. |
+| `graph` | string | no | Graph scope override: a registered named graph IRI, a dataset name, or the ROOT IRI. Replaces a stored query's dataset default; omit to keep it. An unknown graph is refused, never widened. |
 | `name` | string | no | Named query to run; omit (or 'list') to list the catalog. |
 | `params` | object | no | Parameter map for the named query (see catalog for names/types). |
 
@@ -844,7 +844,7 @@ Text search defaults to hybrid when embeddings are available and the enabled key
 | `alpha` | number | no | Semantic weight. Hybrid alpha=1 preserves semantic results exactly, alpha=0 returns keyword results. |
 | `anchor` | string | no | Root the search on ONE entity (IRI, CURIE or exact label; ambiguity is refused, never guessed) and rank by hop distance from it. Requires [quipu.search] anchored = true on the server. |
 | `anchor_mode` | string: `decay`, `sort`, `filter` | no | decay (default): score x decay^hops; sort: hops first; filter: only reachable results. |
-| `context_similarity_floor` | number | no | Raw cosine floor for context admission only; ranking is unchanged. Exact subject/identifier and term coverage are also required. |
+| `context_similarity_floor` | number | no | Raw cosine floor for context admission only; ranking is unchanged. Exact subject/identifier and term coverage are also required. MCP refuses floors below 0.52, which REST serves only as diagnostics. |
 | `decay` | number | no | Per-hop multiplier in (0, 1] for decay mode (default 0.5). |
 | `direction` | string: `both`, `out`, `in` | no | Edge direction to traverse (default both). |
 | `embedding` | array | no | Pre-computed query embedding vector (f32 array). Takes precedence over query. |

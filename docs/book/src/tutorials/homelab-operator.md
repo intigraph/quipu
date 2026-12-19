@@ -200,33 +200,57 @@ Now any new service without a `runsOn` edge is rejected.
 
 ## Step 5: Ingest from Monitoring Agents
 
-When an agent discovers new infrastructure, it can push episodes:
+When an agent discovers new infrastructure, it can push episodes. An
+episode names things rather than spelling out IRIs, so Quipu mints every
+node, type and bare relation IRI under the store's **base namespace**. Quipu
+has no default namespace: a write without one is refused. To land in the
+`hw:` vocabulary used above, mint under `http://example.org/homelab/`.
 
-The server mints these node, type and relation IRIs under its `[quipu] base_ns`,
-which has no default: configure an absolute IRI ending in `/` or `#` (see
-[Configuration](../getting-started/configuration.md)) or the episode is
-refused. With a vocabulary loaded, the types and relations must be governed
-terms.
+Save the episode as `discovery.json`:
+
+```json
+{
+  "name": "prometheus-discovery-2026-04-04",
+  "source": "prometheus-sd",
+  "nodes": [
+    {"name": "redis", "type": "Service", "description": "Cache layer"},
+    {"name": "yap", "type": "Host",
+     "properties": {"hostname": "yap.example", "cpuCores": 4}}
+  ],
+  "edges": [
+    {"source": "redis", "target": "yap", "relation": "runsOn"},
+    {"source": "nginx", "target": "redis", "relation": "dependsOn"}
+  ]
+}
+```
+
+```bash
+quipu episode discovery.json --base-ns http://example.org/homelab/ --db homelab.db
+```
+
+`yap` carries `cpuCores` because the `HostShape` loaded in Step 4 requires
+it; without it the whole episode is refused with a SHACL violation and
+nothing is written. A JSON integer becomes an `xsd:integer` literal, which
+is what the shape asks for.
+
+A monitoring agent usually posts the same JSON to a running server instead:
 
 ```bash
 curl -s localhost:3030/episode -X POST \
   -H "Content-Type: application/json" \
-  -d '{
-    "name": "prometheus-discovery-2026-04-04",
-    "source": "prometheus-sd",
-    "nodes": [
-      {"name": "redis", "type": "Service", "description": "Cache layer"},
-      {"name": "yap", "type": "Host", "properties": {"hostname": "yap.example"}}
-    ],
-    "edges": [
-      {"source": "redis", "target": "yap", "relation": "runsOn"},
-      {"source": "nginx", "target": "redis", "relation": "dependsOn"}
-    ]
-  }'
+  -d @discovery.json
 ```
 
+Over HTTP the namespace comes from the server's configuration, so set
+`base_ns = "http://example.org/homelab/"` under `[quipu]` (see
+[Configuration](../getting-started/configuration.md)) before starting
+`quipu-server` on `homelab.db`.
+
 The episode creates entities and relationships in a single transaction,
-with provenance tracking back to the discovery agent.
+with provenance tracking back to the discovery agent: an activity node
+`hw:episode_prometheus-discovery-2026-04-04` with
+`prov:wasAssociatedWith "prometheus-sd"`, linked from each node by
+`prov:wasGeneratedBy`.
 
 ## Step 6: Time-Travel After Changes
 
@@ -237,8 +261,9 @@ quipu read "PREFIX hw: <http://example.org/homelab/>
 SELECT ?svc WHERE { ?svc a hw:Service }" --db homelab.db --tx 1
 ```
 
-Transaction 1 only had the original six services. The current state includes
-redis.
+Transaction 1 (the `knot` in Step 1) only had the original six services;
+subclass expansion counts the `WebApp` and `Database` instances as
+services. The current state includes redis.
 
 ## Useful Queries for Operators
 
@@ -317,8 +342,10 @@ Run it:
 quipu reason --rules infra-rules.ttl --db homelab.db
 ```
 
-Now the "what breaks if korimako goes down?" query simplifies — no property
-paths needed:
+Derived facts are written to the ROOT graph's companion inferred graph,
+`<urn:quipu:graph:root#inferred>`, not beside the base facts. Compose the
+two explicitly, and the "what breaks if korimako goes down?" query needs no
+property paths:
 
 ```sparql
 PREFIX hw: <http://example.org/homelab/>
@@ -333,49 +360,53 @@ WHERE {
 }
 ```
 
-This returns both directly-hosted services AND services that transitively
-run on korimako via containers, because the reasoner already computed the
-transitive closure into the companion inferred graph, which the two `FROM`
-clauses compose with ROOT.
+This returns directly-hosted services and, once you model containers (a
+service `runsOn` a container that `runsOn` a host), the services that run on
+korimako through them. On the sample data from Steps 1 and 5 the reasoner
+reports `asserted 0`: every `runsOn` edge is direct and no `dependsOn` chain
+is longer than one hop, so there is nothing to derive yet. Without the
+`FROM` lines the query reads the base graph only and misses every derived
+edge.
 
 ### Stay Fresh with Reactive Evaluation
 
-To have derived facts update whenever you add or remove infrastructure, run
-the reasoner in a long-lived server. `quipu reason --reactive` only registers an observer for the lifetime of that
-one CLI command, and needs a `reactive-reasoner` build. For derived facts that
-stay fresh, store the rules with your shapes and run `quipu-server` from a
-build with that feature (the `full` feature set includes it). The server
-registers the reactive reasoner at startup, and `POST /shapes` swaps the rules
-in without a restart. See
-[The Rule Builder](rule-builder.md#step-6-go-reactive).
+Reactive evaluation requires the `reactive-reasoner` feature, included in
+the `full` build.
 
-Then when a monitoring agent reports a new container on korimako through the
-server, the transitive `runsOn` edges update right after that write commits.
+Reactive evaluation is an observer on an open store, so it only helps a
+long-lived process. `quipu reason --reactive` registers the observer and
+then exits, so later CLI writes in another process do not re-derive
+anything. For a live homelab, load the rules into the store and write
+through `quipu-server`, which registers a reactive reasoner over the stored
+rules at startup:
+
+```bash
+quipu shapes load infra-rules infra-rules.ttl --db homelab.db
+quipu-server --db homelab.db --bind 127.0.0.1:3030
+```
+
+Now when a monitoring agent posts a new container on korimako to the
+server, the transitive `runsOn` edges are re-derived as part of that write.
+If you write with the CLI instead, rerun `quipu reason --rules
+infra-rules.ttl --db homelab.db` after each batch.
 
 ### "What If?" Before You Change
 
 Before decommissioning a host, ask the reasoner what would break:
 
-The `speculate()` callback receives a read-only `&Store`, so it cannot run
-`evaluate` (which needs `&mut Store`). Register the reactive reasoner on the
-store first (`reactive-reasoner` feature): it re-derives inside the speculative
-savepoint, and the callback reads the derived facts with a query that
-composes the companion inferred graph (`FROM <urn:quipu:graph:root> FROM
-<urn:quipu:graph:root#inferred>`), where derived facts live.
-
 ```rust
-store.add_observer(std::sync::Arc::new(quipu::ReactiveReasoner::new(ruleset)));
-let remaining = store.speculate(&koror_retractions, timestamp, |s| {
-    match quipu::sparql::query(s, "SELECT ?svc FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred> WHERE { ?svc <http://example.org/homelab/runsOn> <http://example.org/homelab/korimako> }")? {
-        quipu::sparql::QueryResult::Select { rows, .. } => Ok(rows.len()),
-        _ => unreachable!("SELECT returns rows"),
-    }
+// With a ReactiveReasoner observer registered on `store` (see the Rule
+// Builder), the hypothetical retraction re-derives inside the savepoint.
+// The closure gets a read-only &Store, so it queries rather than evaluates.
+let remaining = store.speculate(&korimako_retractions, timestamp, |s| {
+    Ok(quipu::sparql_query(s, on_korimako)?.rows().len())
 })?;
-println!("Services still on korimako: {remaining}");
+println!("Decommissioning korimako would leave {remaining} services on it");
 ```
 
 The store remains unchanged — you see the impact without making the change.
-See [The Rule Builder](rule-builder.md) for a complete walkthrough.
+See [The Rule Builder](rule-builder.md#step-7-ask-what-if-with-speculate)
+for the complete, tested example.
 
 ## What's Next
 

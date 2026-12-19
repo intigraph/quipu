@@ -93,21 +93,10 @@ pub fn draft(cone_report: &ConeReport, opts: &DraftOptions) -> Result<String> {
         cone_report.trajectory
     );
 
-    let mut omissions: Vec<(String, String, Option<String>)> = Vec::new();
-    for step in &cone_report.steps {
-        if step.verdict == ConeVerdict::OutOfCone
-            && !opts.human_omissions.iter().any(|(s, _)| *s == step.iri)
-        {
-            omissions.push((step.iri.clone(), "cone-analysis".to_string(), None));
-        }
-    }
-    for (step, decision) in &opts.human_omissions {
-        omissions.push((
-            step.clone(),
-            "human-decision".to_string(),
-            Some(decision.clone()),
-        ));
-    }
+    let omissions: Vec<(String, String, Option<String>)> = omissions(cone_report, opts)
+        .into_iter()
+        .map(|o| (o.step, o.authority.to_string(), o.ruling))
+        .collect();
 
     for (i, _) in omissions.iter().enumerate() {
         let _ = writeln!(ttl, "    {} <{path_iri}/omission-{i}> ;", t(&v.omits_step));
@@ -143,6 +132,43 @@ pub fn draft(cone_report: &ConeReport, opts: &DraftOptions) -> Result<String> {
         }
     }
     Ok(ttl)
+}
+
+/// One omission a draft declares, in the order the Turtle numbers them
+/// (`<path>/omission-<index>`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct DraftOmission {
+    pub index: usize,
+    pub step: String,
+    /// `cone-analysis` (mechanical) or `human-decision`.
+    pub authority: &'static str,
+    /// The Decision IRI authorising a human cut; `None` for a mechanical one.
+    pub ruling: Option<String>,
+}
+
+/// The omissions [`draft`] writes: every `OutOfCone` step a human did not
+/// also cut, then each human cut with its Decision.
+#[must_use]
+pub fn omissions(cone_report: &ConeReport, opts: &DraftOptions) -> Vec<DraftOmission> {
+    let mechanical = cone_report.steps.iter().filter(|step| {
+        step.verdict == ConeVerdict::OutOfCone
+            && !opts.human_omissions.iter().any(|(s, _)| *s == step.iri)
+    });
+    let mechanical = mechanical.map(|step| ("cone-analysis", step.iri.clone(), None));
+    let human = opts
+        .human_omissions
+        .iter()
+        .map(|(step, decision)| ("human-decision", step.clone(), Some(decision.clone())));
+    mechanical
+        .chain(human)
+        .enumerate()
+        .map(|(index, (authority, step, ruling))| DraftOmission {
+            index,
+            step,
+            authority,
+            ruling,
+        })
+        .collect()
 }
 
 fn turtle_str(s: &str) -> String {

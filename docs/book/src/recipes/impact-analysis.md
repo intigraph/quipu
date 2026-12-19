@@ -94,24 +94,32 @@ ORDER BY DESC(?blastRadius)
 
 ## Graph Projection for Visual Analysis
 
-For more complex analysis, project the dependency graph and run algorithms:
+For more complex analysis, project the dependency graph and run an
+algorithm over it. `predicate` restricts the projection to one edge
+predicate (`type` restricts it to nodes of one `rdf:type`), and
+`algorithm` selects the computation. Without `algorithm` you get `stats`,
+which is only the node and edge counts:
 
 ```bash
 curl -s localhost:3030/project -X POST \
   -H "Content-Type: application/json" \
   -d '{
-    "algorithm": "components",
     "predicate": "http://aegis.gastown.local/ontology/dependsOn"
   }'
 ```
 
-`predicate` (and `type` for node types) restrict the projection; `algorithm`
-selects `stats` (the default), `in_degree`, `pagerank`, `ppr`, `components`,
-`louvain` or `shortest_path` (with `from` and `to`). Useful algorithms here:
+The reply has the shape `{"nodes": <n>, "edges": <n>}` and nothing more.
 
-- **In-degree centrality**: Most-depended-upon services
-- **Connected components**: Independent failure domains
-- **Shortest path**: How are two services connected?
+Pick an algorithm for the question you are asking:
+
+- **In-degree centrality** (`in_degree`): most-depended-upon services
+- **Connected components** (`components`): independent failure domains
+- **Shortest path** (`shortest_path` with `from` and `to`): how are two
+  services connected?
+
+Unknown keys are ignored rather than refused: `predicate_filter` or
+`type_filter` projects the whole graph and is listed under
+`ignored_fields` in the response.
 
 ### In-Degree: Most Critical Services
 
@@ -119,21 +127,24 @@ selects `stats` (the default), `in_degree`, `pagerank`, `ppr`, `components`,
 {
   "tool": "quipu_project",
   "input": {
+    "predicate": "http://aegis.gastown.local/ontology/dependsOn",
     "algorithm": "in_degree",
-    "predicate": "http://aegis.gastown.local/ontology/dependsOn"
+    "limit": 10
   }
 }
 ```
 
+The result lists `{"entity": <IRI>, "in_degree": <n>}` pairs, highest first.
 Services with the highest in-degree are your most critical dependencies.
 
 ## Materialised Impact via the Reasoner
 
 The SPARQL property path approach above re-derives transitive chains at
 query time. For graphs that change infrequently but are queried often,
-you can **materialise** the transitive closure using the reasoner — derived
-facts sit in the store alongside raw facts and are queryable without
-property paths.
+you can **materialise** the transitive closure using the reasoner. Derived
+facts are written to the ROOT graph's companion inferred graph,
+`<urn:quipu:graph:root#inferred>`, and are queryable without property paths
+once you compose that graph with the base.
 
 ### Set Up Rules
 
@@ -163,8 +174,8 @@ ex:runs_on_transitive a rule:Rule ;
 quipu reason --rules impact-rules.ttl --db homelab.db
 ```
 
-Now transitive edges are first-class facts in the companion inferred graph.
-The blast radius query simplifies to a flat lookup over ROOT plus that graph:
+Now transitive edges are first-class facts. The blast radius query
+simplifies to a flat lookup over the base graph plus its companion:
 
 ```sparql
 PREFIX ont: <http://aegis.gastown.local/ontology/>
@@ -180,19 +191,31 @@ WHERE {
 ```
 
 No `+` operator, no property paths — the reasoner has already closed the
-chain. This is faster for repeated queries and simpler for agents to
+chain. Leave out the two `FROM` lines and the query sees only the base
+graph, so it returns direct dependents only. This is faster for repeated queries and simpler for agents to
 consume (they don't need to understand property path syntax).
 
 ### Keep It Fresh
 
-To keep derived facts updated automatically when base facts change, use a
-long-running server. `quipu reason --reactive` only registers an observer for the lifetime of that
-one CLI command, and needs a `reactive-reasoner` build. For derived facts that
-stay fresh, store the rules with your shapes and run `quipu-server` from a
-build with that feature (the `full` feature set includes it). The server
-registers the reactive reasoner at startup, and `POST /shapes` swaps the rules
-in without a restart. See
-[The Rule Builder](../tutorials/rule-builder.md#step-6-go-reactive).
+Reactive evaluation requires the `reactive-reasoner` feature, included in
+the `full` build.
+
+Reactive evaluation keeps derived facts current, but only inside a
+long-lived process that holds the store open. `quipu-server` registers a
+reactive reasoner at startup over the rules stored in the shapes table, so
+load the rules into the store and write through the server:
+
+```bash
+quipu shapes load impact-rules impact-rules.ttl --db homelab.db
+quipu-server --db homelab.db --bind 127.0.0.1:3030
+```
+
+Now every write through the server that touches `dependsOn` or `runsOn`
+re-derives the affected transitive edges. `quipu reason --reactive` is not
+a substitute: it registers the observer in its own CLI process, which then
+exits, so other processes' writes are not re-derived. With CLI-only writes,
+rerun `quipu reason --rules impact-rules.ttl --db homelab.db` after each
+batch.
 
 ### Property Paths vs Reasoner: When to Use Which
 
@@ -210,22 +233,14 @@ on every subsequent query.
 The reasoner's `speculate()` API lets you test hypothetical changes
 without committing them:
 
-The `speculate()` callback receives a read-only `&Store`, so it cannot run
-`evaluate` (which needs `&mut Store`). Register the reactive reasoner on the
-store first (`reactive-reasoner` feature): it re-derives inside the speculative
-savepoint, and the callback reads the derived facts with a query that
-composes the companion inferred graph (`FROM <urn:quipu:graph:root> FROM
-<urn:quipu:graph:root#inferred>`), where derived facts live.
-
 ```rust
-store.add_observer(std::sync::Arc::new(quipu::ReactiveReasoner::new(ruleset)));
-let remaining = store.speculate(&retractions, timestamp, |s| {
-    match quipu::sparql::query(s, "SELECT ?svc FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred> WHERE { ?svc <http://aegis.gastown.local/ontology/dependsOn> ?dep }")? {
-        quipu::sparql::QueryResult::Select { rows, .. } => Ok(rows.len()),
-        _ => unreachable!("SELECT returns rows"),
-    }
+// "What if postgres goes down?" With a ReactiveReasoner observer registered
+// on `store`, the hypothetical retraction re-derives inside the savepoint.
+// The closure gets a read-only &Store, so it queries the hypothetical state.
+let still_depending = store.speculate(&retractions, timestamp, |s| {
+    Ok(quipu::sparql_query(s, dependents_of_postgres)?.rows().len())
 })?;
-println!("dependsOn edges left if postgres goes down: {remaining}");
+println!("{still_depending} services would still depend on postgres");
 ```
 
 See [The Rule Builder tutorial](../tutorials/rule-builder.md) for a
