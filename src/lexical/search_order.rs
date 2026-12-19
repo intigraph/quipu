@@ -13,6 +13,7 @@ pub(super) fn sort<T>(hits: &mut [Winner<T>]) {
         b.score
             .total_cmp(&a.score)
             .then_with(|| a.entity_id.cmp(&b.entity_id))
+            .then_with(|| a.graph_id.cmp(&b.graph_id))
             .then_with(|| a.rowid.abs().cmp(&b.rowid.abs()))
     });
 }

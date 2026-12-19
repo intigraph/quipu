@@ -1904,9 +1904,10 @@ the resolved `default` and its `default_source`. An explicit configuration
 overrides the stored choice. Set `default_graph_scope = "root"`, or pass
 `graph: "urn:quipu:graph:root"` for one ROOT search. Selectors
 are mutually exclusive and unknown IRIs are refused. Explicit results carry
-`graph` and selected entity memberships in `graphs`. For keyword mode,
-`graph` identifies the matching assertion; for semantic mode it is the first
-selected membership. The graph
+`graph` and selected entity memberships in `graphs`. Keyword results always
+carry `graph`, the graph of the matching assertion, with `graphs` holding only
+that graph, even without an explicit selector. For semantic mode `graph` is the
+first selected membership. The graph
 metadata plane is excluded from all-graphs scope. Named-graph semantic text
 uses one vector per entity; entities with ROOT text keep it, otherwise text
 combines their named-graph facts. Scopes containing named graphs refuse ROOT
@@ -1977,8 +1978,10 @@ Within each shard, existing keyword, semantic and hybrid ranking applies.
 Automatic text search uses hybrid fusion when that shard has a ready keyword
 index and a query embedding. A graph without vectors can therefore contribute
 keyword hits. The query is embedded once and shared across shards.
-Across shards, reciprocal rank fusion deduplicates full entity IRIs. Normalized
-shard scores break rank ties; final ties sort by IRI. Hits carry a `provenance`
+Across shards, reciprocal rank fusion deduplicates graph plus full entity IRI.
+The same IRI in different graphs remains separate evidence; one graph cannot
+lend its admission or score to another graph's text. Normalized shard scores
+break rank ties; final ties sort by IRI then graph. Hits carry a `provenance`
 array with graph/store, original score, local rank and normalized score. The
 merged `score` is an RRF score; raw `similarity` remains cosine evidence.
 Context admission uses the underlying evidence after merging, and reports
