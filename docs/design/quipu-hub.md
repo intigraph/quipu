@@ -7,6 +7,39 @@ creates no store, route or service. Source claims cite Quipu `main` at
 [public roadmap](https://github.com/intigraph/.github/blob/main/ROADMAP.md) are
 proposals and will move.
 
+> **What ships, rechecked against `main` on 2026-12-19.** Sections 1 to 8
+> describe a hosted service that does not exist. The text below is kept as
+> written in 2026-11 as design history; read every example in it as proposed.
+>
+> - **Not built:** the Hub service and `hub.intigraph.ai`; an OAuth
+>   authorization server and GitHub sign-in; the mapping from a login to a
+>   resolved person; the connector tools `list_stores`, `list_commands`, `ask`,
+>   `run_command` and `list_proposals` (none of these names appear in the
+>   source); `stores/<name>/pendant/` and `.quipu/hub.toml`; proposals as pull
+>   requests merged by an Action; Data Integrity (`eddsa-rdfc-2022`) proofs;
+>   per-store visibility; the nine screens of section 6, which are mock-ups.
+> - **Section 4.1 is an outside measurement, not a Quipu feature.** The runner
+>   script that was attached to the chat is not in this repository, and Quipu
+>   ships no skill or sandbox runner for this route.
+> - **Moved since the `78eeb472` snapshot in section 0:**
+>   - `commands.ttl` now exists as a share member. `share --competency
+>     competency.toml` compiles and seals it beside `queries.ttl`
+>     (`src/competency/carriage.rs`, `src/share_transport.rs`; tests in
+>     `src/share_competency_tests.rs`; see
+>     [cli-sharing.md](../book/src/reference/cli-sharing.md)). Import never
+>     runs its commands, and nothing exposes them as tools.
+>   - The mini fork now has adapters: the `qp mini` CLI (`src/cli_mini.rs`) and
+>     the HTTP routes `/mini/list`, `/mini/recover` and `/mini/hold`
+>     (`src/http_auth.rs`). The section 0 row that says "no CLI, HTTP or MCP
+>     adapter" is out of date. See [mini.md](../book/src/sharing/mini.md).
+>   - Passkeys exist only as a verdict-signing scheme (`qp deck enroll`,
+>     `src/verdict_schemes/`). They do not provide Hub identity.
+> - **The browser surfaces that do ship** are the server's built-in UI
+>   (`ui/`, served by `src/server/assets.rs`; status in
+>   [quipu-ui.md](quipu-ui.md)) and the static browser explorer published with
+>   the book (`docs/book/src/explore/`, engine in `wasm/explorer/`). Neither
+>   is the "store home" of section 6.
+
 Quipu Hub (`hub.intigraph.ai`) is a place to publish a knowledge store, propose
 changes to it, and tie other people's stores onto your own. It works the way
 GitHub works for code, and it is reachable from the Claude, ChatGPT and Gemini
@@ -22,7 +55,7 @@ Named by file and symbol, before anything new is proposed.
 | A change as an artifact | Parent-bound delta, ground `DELETE DATA` / `INSERT DATA`. `src/share_delta.rs`; [changeset-format.md](changeset-format.md) | `share --since`, `import delta`; `GET /diff`, `POST /patch` |
 | Review and merge | One merge core. `src/merge_core.rs`, `src/share_merge.rs`, `src/store/forks_merge.rs` | `status`, `merge`; `/merge/decisions`, `/merge/resolve`, `/merge/apply` |
 | Merge in Git | `src/git_merge_core.rs`; `.gitattributes` maps `**/pendant/export.nt` and `**/pendant/shapes.ttl` to `merge=quipu` | `git-merge`, `merge-driver`, `git-mergetool` |
-| A fork in its own file | `src/store/mini_fork.rs`, `mini_quipu_local.rs`, `mini_quipu_merge.rs`, `mini_quipu_retire.rs`; [mini-quipu.md](mini-quipu.md) | Native only. CLI contract in [mini-quipu-cli.md](mini-quipu-cli.md); no CLI, HTTP or MCP adapter |
+| A fork in its own file | `src/store/mini_fork.rs`, `mini_quipu_local.rs`, `mini_quipu_merge.rs`, `mini_quipu_retire.rs`; [mini-quipu.md](mini-quipu.md) | Native only at `78eeb472`. CLI contract in [mini-quipu-cli.md](mini-quipu-cli.md). Now has a `qp mini` CLI and `/mini/*` HTTP routes (see the status note above) |
 | Signed remote changes | `ClientOverlay`, `client_changeset::master`; [client-changeset-library.md](client-changeset-library.md), [client-master-admission.md](client-master-admission.md) | Source only. Conflict-free ROOT proposals, 10,000-row bound, no route |
 | Pointing at other stores | Pointers in the share manifest, `kind = "pack"` or `"endpoint"`, pinned by `sha256` | `share --pointers`, `compose` (reports pointers, never follows them) |
 | Reading several stores as one | `FederatedProvider`, `RemoteProvider`, SPARQL `SERVICE`, ATTACH with term spaces, overlays with governed precedence | `/overlay/*`, `/acquire/composed`, federated `POST /query` |
@@ -162,7 +195,8 @@ my-repo/
 ```
 
 - `commands.ttl` is new: the `Command` nodes Camayoc already generates, sealed
-  by the manifest in the way `queries.ttl` is.
+  by the manifest in the way `queries.ttl` is. (Since built as a share member;
+  see the status note at the top.)
 - Public entity names follow the released-pendant rule,
   `https://w3id.org/intigraph/<repository>/id/…`. A namespace for user stores
   that survives a rename is open (section 8).

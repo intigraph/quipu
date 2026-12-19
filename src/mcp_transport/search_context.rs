@@ -1,6 +1,21 @@
 //! MCP emits admitted context only; REST retains diagnostic ranked candidates.
 use serde_json::{Value, json};
 
+use crate::mcp::tools::search_confidence::{MIN_PROJECTED_FLOOR, projectable_floor};
+
+/// Refuse a requested floor this projection could never admit. The server's
+/// [0,1] range stays for REST diagnostics; over MCP a lower floor would only
+/// ever return UNKNOWN, so it is an invalid argument instead.
+pub(super) fn check_request(input: &Value) -> Result<(), String> {
+    match input.get("context_similarity_floor") {
+        Some(floor) if projectable_floor(floor).is_none() => Err(format!(
+            "context_similarity_floor must be finite and in [{MIN_PROJECTED_FLOOR},1] over MCP; \
+             lower floors are REST diagnostics only"
+        )),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 fn render(text: &str) -> Result<String, &'static str> {
     render_for(text, false)
@@ -25,10 +40,8 @@ pub(super) fn render_for(text: &str, strict: bool) -> Result<String, &'static st
     if context["contract"].as_str() != Some("quipu-context/v1") || response.get("error").is_some() {
         return Err("UNKNOWN: search context contract unavailable");
     }
-    let _floor = context["similarity_floor"]
-        .as_f64()
-        .filter(|f| f.is_finite() && (0.52..=1.0).contains(f))
-        .ok_or("UNKNOWN: invalid context floor")?;
+    let _floor =
+        projectable_floor(&context["similarity_floor"]).ok_or("UNKNOWN: invalid context floor")?;
     let rows = match (
         response["insufficient_context"].as_bool(),
         context["outcome"].as_str(),
@@ -101,9 +114,7 @@ fn render_lexical(response: &Value) -> Result<String, &'static str> {
                 return Err("UNKNOWN: invalid lexical evidence");
             }
         } else {
-            let _floor = response["semantic_context"]["similarity_floor"]
-                .as_f64()
-                .filter(|f| f.is_finite() && (0.52..=1.0).contains(f))
+            let _floor = projectable_floor(&response["semantic_context"]["similarity_floor"])
                 .ok_or("UNKNOWN: mixed result lacks semantic admission")?;
             if response["semantic_context"]["contract"] != "quipu-context/v1"
                 || response["semantic_context"]["outcome"] != "CONTEXT"
@@ -224,6 +235,75 @@ mod tests {
             let body = json!({"insufficient_context":true,"context_results":[],
                 "context":{"contract":"quipu-context/v1","outcome":"NO CONTEXT","similarity_floor":floor}});
             assert_eq!(render(&body.to_string()).is_ok(), floor == json!(0.52));
+        }
+    }
+
+    const BELOW: f64 = MIN_PROJECTED_FLOOR - 1e-4;
+
+    #[test]
+    fn request_floor_matches_projection_at_both_boundaries() {
+        for (floor, ok) in [
+            (json!(MIN_PROJECTED_FLOOR), true),
+            (json!(1.0), true),
+            (json!(BELOW), false),
+            (json!(0.0), false),
+            (json!(1.0001), false),
+            (json!("0.52"), false),
+            (Value::Null, false),
+        ] {
+            let input = json!({"query":"q","context_similarity_floor":floor});
+            assert_eq!(check_request(&input).is_ok(), ok, "{floor}");
+            let body = json!({"insufficient_context":true,"context_results":[],
+                "context":{"contract":"quipu-context/v1","outcome":"NO CONTEXT","similarity_floor":floor}});
+            assert_eq!(render(&body.to_string()).is_ok(), ok, "{floor}");
+        }
+        assert!(check_request(&json!({"query":"q"})).is_ok());
+    }
+
+    #[test]
+    fn advertised_schema_floor_is_the_projected_floor() {
+        let search = crate::tool_definitions()
+            .into_iter()
+            .find(|d| d["name"] == "quipu_search")
+            .unwrap();
+        let floor = &search["inputSchema"]["properties"]["context_similarity_floor"];
+        assert_eq!(floor["minimum"], json!(MIN_PROJECTED_FLOOR));
+        assert_eq!(floor["maximum"], json!(1));
+        assert_eq!(floor["default"], json!(MIN_PROJECTED_FLOOR));
+    }
+
+    #[test]
+    fn keyword_context_keeps_the_floor_boundary_without_comparing_bm25() {
+        let row = json!({"entity":"urn:holon","text":"holon definition","similarity":null,
+            "ranking_reason":"keyword","keyword_rank":1,"score":7.5});
+        for (floor, ok) in [(MIN_PROJECTED_FLOOR, true), (1.0, true), (BELOW, false)] {
+            let body = json!({"ranking":"keyword","insufficient_context":false,"context_results":[row],
+                "context":{"contract":"quipu-context/v1","outcome":"CONTEXT","similarity_floor":floor,
+                    "admission":"keyword-ranked-terms/v1","fusion_rank_limit":20,
+                    "query_terms":["holon","definition"],"required_identifiers":[]}});
+            assert_eq!(render(&body.to_string()).is_ok(), ok, "{floor}");
+        }
+    }
+
+    #[test]
+    fn lexical_and_mixed_rows_keep_explicit_unknown_at_the_boundaries() {
+        let lexical = json!({"count":1,"results":[{"entity":"urn:fixture","text":"OrchidLedger","evidence_mode":"lexical"}],
+            "retrieval":{"contract":"quipu-lexical-results/v1","mode":"lexical","status":"degraded"}});
+        assert!(render(&lexical.to_string()).is_ok());
+        for (floor, similarity, ok) in [
+            (MIN_PROJECTED_FLOOR, MIN_PROJECTED_FLOOR, true),
+            (1.0, 1.0, true),
+            (BELOW, 0.9, false),
+            (MIN_PROJECTED_FLOOR, BELOW, false),
+        ] {
+            let body = json!({"count":1,"results":[{"entity":"urn:fixture","text":"OrchidLedger","similarity":similarity}],
+                "semantic_context":{"contract":"quipu-context/v1","outcome":"CONTEXT","similarity_floor":floor},
+                "retrieval":{"contract":"quipu-lexical-results/v1","mode":"mixed","status":"degraded"}});
+            assert_eq!(
+                render(&body.to_string()).is_ok(),
+                ok,
+                "{floor} {similarity}"
+            );
         }
     }
 }

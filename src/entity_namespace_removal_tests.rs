@@ -291,6 +291,7 @@ fn active_mint_grant_refuses_without_changing_enrollment() {
         valid_until: i64::MAX as u64,
         revision: 1,
         revoked: false,
+        cas_scope: None,
         append_scope: None,
         mint_scope: Some(MintScope {
             namespace: "fixture".into(),

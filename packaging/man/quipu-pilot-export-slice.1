@@ -1,0 +1,30 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-EXPORT-SLICE 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-export\-slice \- Export one tagged graph slice from the legacy store to a new file
+.SH SYNOPSIS
+\fBquipu pilot export\-slice\fR [\fB\-\-db\fR] [\fB\-\-tag\fR] [\fB\-\-graph\fR] [\fB\-\-out\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Export one tagged graph slice from the legacy store to a new file
+.SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-tag\fR \fI<VALUE>\fR
+Snapshot tag, written snapshot:KEY
+.TP
+\fB\-\-graph\fR \fI<VALUE>\fR
+Exact routed graph IRI
+.TP
+\fB\-\-out\fR \fI<VALUE>\fR
+New slice file; an existing file is never overwritten
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.

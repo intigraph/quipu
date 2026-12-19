@@ -29,9 +29,11 @@ def render():
                       '**Target platforms:** ' + ('; '.join(t['tool'] + ' ' + t['version'] + ': ' + ', '.join(t['platforms']) for t in record['targets']) or 'unknown (draft)'), '',
                       text(record['symptom']), '',
                       '**Source:** `' + text(record['source_ref']) + '`', '', '### Detect', '',
-                      text(record['detection']['description']), '',
-                      '**Canonical predicates:** ' + ', '.join('`' + text(t) + '`' for t in record['detection']['canonical_terms']), '',
-                      '**Historical predicates:** ' + ', '.join('`' + text(t) + '`' for t in record['detection']['legacy_terms']), '', '### Correct', '',
+                      text(record['detection']['description']), ''])
+        lines.extend(['**' + label + ' predicates:** ' + ', '.join('`' + text(t) + '`' for t in record['detection'][key]) + '\n'
+                      for label, key in [('Canonical', 'canonical_terms'), ('Historical', 'legacy_terms')]
+                      if key in record['detection']])
+        lines.extend(['### Correct', '',
                       'Operation: ' + record['correction']['operation'] + '. Separate admission required.', '',
                       '**Correction packet:** `' + text(record['correction']['packet_ref'] or 'not supplied (draft)') + '`'
                       + ' — SHA256: ' + (record['correction']['packet_sha256'] or 'unknown') + '.', ''])

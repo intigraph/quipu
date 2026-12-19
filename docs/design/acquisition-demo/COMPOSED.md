@@ -48,3 +48,24 @@ The historical and topology controls are separate library tests. Any explicit
 MAIN `tx` on the new contract requires a previously observed generation token.
 The new endpoint is an explicit opt-in; this demo does not claim that the old
 endpoint now accepts attachments.
+
+## Limits on current main
+
+The recording above does not exercise these limits. The current source
+enforces them as fixed constants in `src/acquisition/composed.rs` and
+`src/acquisition/census.rs`; none is configurable:
+
+| Limit | Value | Behaviour past it |
+| --- | --- | --- |
+| Selected MAIN graphs | 1 to 16, unique | Refused before any read |
+| Mounted providers (`MAX_PROVIDERS`) | 16 | Refused as an oversized census |
+| Named graphs per provider (`MAX_PROVIDER_GRAPHS`) | 512 | Refused as a truncated census |
+| Provider file bytes hashed per call (`PROVIDER_BYTES`) | 256 MiB in total | Refused before a complete receipt |
+| Response bytes | 8 MiB, lowered by `max_bytes` | Refused, with no partial receipt |
+
+`quipu-acquisition/v1` keeps its blanket refusal of attached stores. The
+v1 route refuses a store with any attachment, whatever its size. The
+composed-v1 limits above apply only to `/acquire/composed`. The book's
+[acquisition reference](../../book/src/reference/acquisition.md#composed-service-acquisition)
+lists the remaining limits: rows per graph, the operation ceiling and the
+platform requirements.

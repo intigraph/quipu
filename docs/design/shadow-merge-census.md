@@ -151,6 +151,12 @@ bridge tests are unrun pending a separate Cargo START.
 
 ## Writer capture and commit evidence (design, not wired)
 
+> **Chronology.** "Not wired" was true when this section was written. Later
+> source added the native observation queue and a separate durable ledger
+> (see [Zero-SQL native boundary](#zero-sql-native-boundary-source-qualification-pending)
+> and [Later source tiers](#later-source-tiers)). None of that arms a
+> production writer. The requirements below still apply to any live producer.
+
 The source adapter observes hypothetical merge decisions; its accepted-batch
 counter is not a committed-write counter. Live integration must retain that
 meaning. The current server source gives three concrete boundaries:
@@ -299,3 +305,26 @@ offline demonstration is the SQL-trace control: observed and unarmed native
 writes have identical statements and bindings, while the deliberately added
 SELECT is detected despite preserving the resulting data. Run the controls with
 `just test --locked --offline --lib census_observer -- --nocapture`.
+
+## Later source tiers
+
+Checked against current `main`. The census evidence now exists in distinct
+tiers, which must not be counted as one another:
+
+1. **Retrospective snapshot analysis.** `scripts/merge-shadow-census.py`, as
+   described at the top of this document. It produces candidates, not
+   classifications.
+2. **Native merge-core adapter.** `merge_core::census` caps a batch at 256
+   slots and 4096 values, with a non-waiting bounded aggregate sink and
+   explicit disabled and staged outcomes. It is not installed.
+3. **Zero-SQL native observation.** A fixed 64-row, value-free queue, armed
+   only by disposable controls, as described above.
+4. **Native capture and durable ledger.** Records carry the evidence tier
+   `capture-observed` and the preimage gap `preimage-not-materialized`. The
+   separate private ledger is bounded at 64 rows, 4096-byte records and 64 MiB,
+   and has its own replay, missing-capture, quarantine, capacity and crash
+   controls. It has no producer enrollment and no worker, and its cursor is a
+   scan position, not a complete denominator.
+
+No tier establishes live coverage, a production corpus, overhead within a
+threshold, or authority to arm the observer. Live coverage remains unknown.

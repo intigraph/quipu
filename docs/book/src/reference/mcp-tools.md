@@ -338,9 +338,13 @@ invisible to label/type scans.
 | `actor` | No | Who is retracting |
 | `on_orphan` | No | `preserve` (default) \| `refuse` (reject if it would orphan identity) \| `allow` (retract everything). Alias: `orphan_policy` |
 
-Response: `tx_id`, `retracted`, `episode`, `statements`, plus identity accounting —
-`on_orphan`, `identity_preserved` (+`identity_preserved_statements`), and
-`identity_orphans` (+`identity_orphan_entities`).
+Each fact is retracted in the graph that owns it, ROOT or named, one
+transaction per graph, all-or-nothing. A refusal in any graph changes nothing.
+
+Response: `tx_id`, `retracted`, `episode`, `statements`, `graphs` (per owning
+graph: `graph`, `tx_id`, `retracted`), plus identity accounting — `on_orphan`,
+`identity_preserved` (+`identity_preserved_statements`), and `identity_orphans`
+(+`identity_orphan_entities`, each naming its `graph`).
 
 Retraction is a more sensitive write than assertion. The endpoint honours
 read-only mode and bearer auth today; when per-principal scopes (hq-azs) and
@@ -882,6 +886,24 @@ to list every query, its parameters, and their types.
 |-----------|----------|-------------|
 | `name` | No | Named query to run; omit (or `"list"`) to list the catalog |
 | `params` | No | Parameter map for the named query (names/types from the catalog) |
+| `graph` | No | Graph scope: a registered named graph IRI, a dataset name, or the ROOT IRI |
+
+**Graph scope.** With `graph` omitted, a stored query with a dataset answers
+from that dataset, and every other query answers from ROOT. A `graph` value
+replaces that default with the graph you name. A `graph` that is a dataset name
+answers from the dataset's members. A `graph` that is the ROOT IRI
+(`urn:quipu:graph:root`) answers from ROOT. A `FROM` clause in the query text
+still takes precedence. These requests are refused with an error, and no other
+scope is used in their place:
+
+- a `graph` value that is not a registered graph, a dataset or ROOT;
+- a `graph` value that is not a single IRI string;
+- the `graphs`, `fork` and `include_kinds` selectors, which `quipu_ask` does
+  not support.
+
+```json
+{ "name": "my_stored_query", "graph": "https://example.org/graph/project-b" }
+```
 
 **Catalog:**
 

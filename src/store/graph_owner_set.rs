@@ -242,6 +242,9 @@ impl GraphSetOwner {
     ) -> (Result<T>, OwnerHold) {
         let started = std::time::Instant::now();
         let mut hold = OwnerHold::default();
+        let work = |store: &mut Store| {
+            store.with_writer_scope(crate::writer_scope::WriteOperation::Update, members, work)
+        };
         let result = match ticket {
             Some(ticket) => {
                 crate::store::knot_completion::update::with_update_ticket(ticket, || {
@@ -255,6 +258,20 @@ impl GraphSetOwner {
             hold.wait = started.elapsed();
         }
         (result, hold)
+    }
+
+    /// Run CAS on the selected owner under the same fences as a routed update.
+    pub fn compare_and_append(
+        &self,
+        request: &crate::writer_scope::cas::Request,
+        policy: Option<&crate::writer_scope::cas::CasScope>,
+    ) -> Result<crate::writer_scope::cas::Receipt> {
+        self.update_timed(
+            &BTreeSet::from([request.graph.clone()]),
+            |store| store.compare_and_append(request, policy),
+            std::time::Instant::now(),
+            &mut OwnerHold::default(),
+        )
     }
 
     fn update_timed<T>(
@@ -291,9 +308,7 @@ impl GraphSetOwner {
                     "a routed update into a file with dependency pins is not qualified",
                 ));
             }
-            store.ownership_operation(|store| {
-                store.with_writer_scope(crate::writer_scope::WriteOperation::Update, members, work)
-            })
+            store.ownership_operation(work)
         })();
         hold.held = Some(acquired.elapsed());
         result
