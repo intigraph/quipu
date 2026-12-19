@@ -1760,8 +1760,15 @@ Planning resolves only the requested registry names on the same read snapshot,
 using the version valid at `valid_at` when supplied. Each source is parsed and
 hashed separately with SHA-256. Missing or malformed versions and expansions
 above 4096 distinct class and directed predicate states fail the request.
-The scoped ranker is unavailable in this release. Strict requests return an
-error without falling back or building indexes. Omit both keys for legacy search.
+Strict requests return walk diagnostics under `neighborhood`. The walk starts
+from distinct title matches in ROOT, follows asserted predicates in the selected
+directions and treats `owl:sameAs` as bidirectional identity even at the last hop.
+Type filters apply after traversal. Excluding seeds also excludes their aliases.
+The response reports `no_seeds`, `no_eligible_entities`, `ok` or `partial`.
+Check `reasons` and `first_incomplete_hop` for lexical guards, skipped non-seed
+hubs above 150 edges, the 5,000-node cap or the 50,000-edge scan budget.
+Scoped ranking remains unavailable. Results and context stay empty without
+global fallback or index creation. Omit both keys for legacy search.
 
 #### Usable context versus ranked candidates
 
