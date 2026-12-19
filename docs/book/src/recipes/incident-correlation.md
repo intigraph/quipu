@@ -36,9 +36,10 @@ curl -s localhost:3030/episode -X POST \
 
 ### What the episode writes
 
-Node and edge names are minted under the store's base namespace (by default
-`http://aegis.gastown.local/ontology/`, so `pihole` becomes
-`<http://aegis.gastown.local/ontology/pihole>`). Each node gets its `type`
+Node and edge names are minted under the configured `[quipu] base_ns`. Quipu
+has no default namespace, and an episode is refused until one is set. The
+queries below assume `base_ns = "http://aegis.gastown.local/ontology/"`, so
+`pihole` becomes `<http://aegis.gastown.local/ontology/pihole>`. Each node gets its `type`
 under that namespace, its `name` as `rdfs:label`, its `description` as
 `rdfs:comment`, each property as a literal on `ont:<key>`, and
 `prov:wasGeneratedBy` pointing at the episode activity. The activity is

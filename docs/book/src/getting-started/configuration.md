@@ -14,15 +14,16 @@ or `~/.config/bobbin/config.toml` for global defaults.
 # Path to the SQLite triple store
 store_path = ".bobbin/quipu/quipu.db"
 
-# Base namespace new IRIs are minted under (optional; default is the aegis
-# ontology namespace). A non-aegis deployment MUST set this before its first
-# write — an IRI namespace is data identity and cannot be changed afterwards
-# without re-ingesting every episode.
+# Base namespace new IRIs are minted under. There is no default: a write
+# that mints names (an episode) is refused until this is set. Set it before
+# the first write; an IRI namespace is data identity and cannot be changed
+# afterwards without re-ingesting every episode.
 base_ns = "http://example.org/kb/"
 
 [quipu.server]
-# Enable the REST API server
-enabled = false
+# Parsed for compatibility but not read: `quipu-server` serves whenever it is
+# started, and the `quipu` CLI never starts a server. Leave it unset.
+# enabled = false
 # Bind address
 bind = "127.0.0.1:3030"
 # Require this bearer on write endpoints.
@@ -72,7 +73,7 @@ stops being read.
 | `base_ns` | unset | Base namespace for the names a store mints: an absolute IRI ending in `/` or `#`. **Required** for any write that mints a name (episodes); there is no default, and such writes are refused until it is set. Set it before the first write and never change it on an existing store. `--base-ns` overrides per CLI call. |
 | `code_base` | unset | Base of code-entity IRIs (`{code_base}{repo}/{path}`), which the import reconciler (`quipu::reconcile`) reads; the code vocabulary (`imports`, `name`, `language`, `definedIn`) is read under `base_ns`. No default: reconciliation is refused until it is set. Set it to the scheme your code producer actually mints, and never change it on an existing store. |
 | `vocabulary_map` | unset | Path to a Turtle file of `owl:equivalentProperty` / `owl:equivalentClass` statements. For each term Quipu would mint under `base_ns` (the subject), the object IRI is written instead. Vocabulary packs ship their own map; Quipu names none. Individuals keep `base_ns`. Configure a map only once readers see the mapped IRIs. A map that cannot be read stops startup. |
-| `server.enabled` | `false` | Enable REST API server |
+| `server.enabled` | `false` | Accepted but has no effect: no code reads it. `quipu-server` serves whenever it is started, and the `quipu` CLI never starts a server. |
 | `server.bind` | `127.0.0.1:3030` | Server bind address |
 | `server.auth_token` | unset | Bearer token required on write endpoints when set |
 | `server.previous_auth_token` | unset | Previous write bearer accepted temporarily during rotation; requires `server.auth_token` and a positive grace duration |
