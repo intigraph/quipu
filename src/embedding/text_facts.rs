@@ -34,21 +34,63 @@ pub(super) fn load(store: &Store, entity: i64, graph: Option<i64>) -> Result<Vec
         } else {
             &[(&[1], &[5]), (&[6], &[8])]
         };
-        let sql = format!(
+        // A node re-sent by every delivery keeps one current row per claim
+        // transaction for each unchanged value, so a hub repository holds
+        // ~100k identical label/type/comment rows. Seek each distinct value
+        // instead of reading every claim row, then take its earliest visible
+        // transaction: exactly the row the former ORDER BY v,tx dedup kept.
+        // One lower bound per statement, so SQLite ranges on it: the first
+        // seek is inclusive of the range start, later seeks skip past `after`.
+        let values = |lower: &str| {
+            format!(
+                "SELECT v FROM facts WHERE e=?1 AND a=?2 AND v{lower}?4 AND v<?5 \
+                AND {scope} AND op=1 AND valid_to IS NULL ORDER BY v LIMIT 1"
+            )
+        };
+        // `+g` keeps the (e, a, v, tx) key: idx_geav would sort every claim
+        // of the value by tx before returning the first.
+        let first = format!(
             "SELECT e,a,v,tx,valid_from,valid_to,op FROM facts \
-            WHERE e=?1 AND a=?2 AND v>=?4 AND v<?5 AND {scope} \
-            AND op=1 AND valid_to IS NULL ORDER BY v,tx"
+            WHERE e=?1 AND a=?2 AND v=?4 AND +{scope} AND op=1 AND valid_to IS NULL \
+            ORDER BY tx LIMIT 1"
         );
-        let mut stmt = store.conn.prepare_cached(&sql)?;
+        let mut start = store.conn.prepare_cached(&values(">="))?;
+        let mut skip = store.conn.prepare_cached(&values(">"))?;
+        let mut first = store.conn.prepare_cached(&first)?;
+        let g = graph.unwrap_or(0);
         for (low, high) in ranges {
-            facts.extend(Store::collect_visible_facts(
-                &mut stmt,
-                params![entity, a, graph.unwrap_or(0), low, high],
-            )?);
+            let mut rows = Vec::new();
+            let mut after: Option<Vec<u8>> = None;
+            loop {
+                let next = match &after {
+                    None => &mut start,
+                    Some(_) => &mut skip,
+                };
+                let lower: &[u8] = after.as_deref().unwrap_or(low);
+                let Some(v) = next
+                    .query_row(params![entity, a, g, lower, high], |r| {
+                        r.get::<_, Vec<u8>>(0)
+                    })
+                    .optional()?
+                else {
+                    break;
+                };
+                rows.extend(Store::collect_facts(&mut first, params![entity, a, g, v])?);
+                after = Some(v);
+            }
+            // Literal aliases (distinct bytes, one term) within a range still
+            // collapse to the first value in byte order, as before.
+            let mut seen = std::collections::HashSet::new();
+            rows.retain(|f| seen.insert((f.entity, f.attribute, f.value.term_key())));
+            facts.extend(rows);
         }
     }
     Ok(facts)
 }
+
+#[cfg(test)]
+#[path = "text_facts_tests.rs"]
+mod differential_tests;
 
 #[cfg(test)]
 mod tests {

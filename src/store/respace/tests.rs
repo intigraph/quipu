@@ -277,6 +277,43 @@ fn respace_round_trips_every_query_identically() {
     );
 }
 
+/// Respace drops the explicit indexes of rewritten tables for the rewrite
+/// and recreates them before commit; the copy must come out with exactly the
+/// source's index schema, and every index must agree with its table.
+#[test]
+fn respace_keeps_the_index_schema_and_consistent_indexes() {
+    let scratch = Scratch::new("indexes");
+    let src = scratch.path("src.db");
+    let dst = scratch.path("dst.db");
+    seed_store(&src);
+    let indexes = |path: &Path| -> Vec<(String, String, Option<String>)> {
+        Connection::open(path)
+            .unwrap()
+            .prepare(
+                "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let before = indexes(&src);
+    assert!(
+        before
+            .iter()
+            .any(|(_, t, sql)| t == "facts" && sql.is_some()),
+        "the fixture must carry explicit facts indexes, or this asserts nothing"
+    );
+    respace_file(&src, &dst, 7).unwrap();
+    assert_eq!(indexes(&dst), before);
+    let check: String = Connection::open(&dst)
+        .unwrap()
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+}
+
 #[test]
 fn every_id_lands_inside_the_destination_space() {
     let scratch = Scratch::new("inspace");

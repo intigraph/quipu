@@ -383,3 +383,139 @@ fn http_witness_endpoint_refuses_before_any_write() {
         assert!(!lab.path(file).exists(), "{file} not written");
     }
 }
+
+const OWNER_IRI: &str = "https://example.org/principal/pilot-owner";
+const OPERATOR_IRI: &str = "https://example.org/principal/operator";
+
+/// A verifier-only scoped-writer registry listing exactly `principals`.
+fn registry(lab: &Lab, principals: &[&str]) -> PathBuf {
+    let credentials: Vec<Value> = principals
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            serde_json::json!({
+                "credential_id": format!("c{i}"),
+                "principal": p,
+                "audience": "quipu",
+                "token_sha256": hex::encode(Sha256::digest(format!("t{i}"))),
+            })
+        })
+        .collect();
+    let path = lab.path("registry.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&serde_json::json!({"version": 1, "credentials": credentials})).unwrap(),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+    path
+}
+
+/// Enable the registry the way the server does: `[quipu.server]
+/// scoped_writer_credentials_file` in the same configuration file.
+fn enable_in_config(lab: &Lab, registry: &Path) {
+    let path = lab.path("witness.toml");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(&format!(
+        "\n[quipu.server]\nscoped_writer_credentials_file = \"{}\"\n",
+        registry.display()
+    ));
+    std::fs::write(&path, text).unwrap();
+}
+
+#[test]
+fn disabled_registry_accepts_the_cli_principal_and_records_it_unverified() {
+    let lab = Lab::new(None);
+    let plan = lab.ok(&[]);
+    let v = &plan["principal_verification"];
+    assert_eq!(v["state"], "unverified");
+    assert_eq!(v["principals"]["--principal"], "pilot-owner");
+    assert!(
+        v["note"]
+            .as_str()
+            .unwrap()
+            .starts_with("principal unverified: no infrastructure-identity scoped registry")
+    );
+}
+
+#[test]
+fn enabled_registry_refuses_an_unlisted_enroll_principal() {
+    let lab = Lab::new(None);
+    let reg = registry(&lab, &[OPERATOR_IRI]);
+    enable_in_config(&lab, &reg);
+    lab.refuses(
+        &[],
+        "--principal is not listed in the infrastructure-identity scoped registry",
+    );
+    lab.refuses(
+        &["--execute"],
+        "--principal is not listed in the infrastructure-identity scoped registry",
+    );
+    assert!(!lab.path("owner.journal").exists());
+    // A listed principal passes the check and is recorded verified.
+    let out = Command::new(env!("CARGO_BIN_EXE_quipu"))
+        .args(["pilot", "enroll", "--db", "owner.db", "--journal"])
+        .args(["owner.journal", "--unit", "full-store", "--principal"])
+        .args([OPERATOR_IRI, "--witness-config", "witness.toml"])
+        .current_dir(lab.path("."))
+        .env_remove("QUIPU_SERVER")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plan: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(plan["principal_verification"]["state"], "verified");
+    // A disagreeing explicit flag is refused rather than silently preferred.
+    let other = lab.path("other.json");
+    std::fs::copy(&reg, &other).unwrap();
+    lab.refuses(
+        &["--identity-registry", other.to_str().unwrap()],
+        "--identity-registry differs",
+    );
+}
+
+fn retire(lab: &Lab, root: &str, operator: &str, extra: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_quipu"))
+        .args(["pilot", "retire", "--journal", "owner.journal"])
+        .args(["--legacy-db", "legacy.db", "--owner-file", "owner.db"])
+        .args(["--root-principal", root, "--operator", operator])
+        .args(["--catalog", "cat-r.json", "--next-catalog", "cat-r1.json"])
+        .args(["--witness-config", "witness.toml"])
+        .args(extra)
+        .current_dir(lab.path("."))
+        .env_remove("QUIPU_SERVER")
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn enabled_registry_refuses_an_unlisted_retire_operator_or_root_principal() {
+    let lab = Lab::new(None);
+    let reg = registry(&lab, &[OWNER_IRI]);
+    let flag = ["--identity-registry", reg.to_str().unwrap()];
+    let db = hash(&lab.path("owner.db"));
+    for (root, operator, why) in [
+        (OWNER_IRI, OPERATOR_IRI, "--operator is not listed"),
+        (OPERATOR_IRI, OWNER_IRI, "--root-principal is not listed"),
+    ] {
+        for extra in [&flag[..], &[flag[0], flag[1], "--execute"][..]] {
+            let out = retire(&lab, root, operator, extra);
+            assert!(!out.status.success(), "retire {extra:?} should refuse");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.contains(why), "refusal names `{why}`: {stderr}");
+        }
+    }
+    assert_eq!(hash(&lab.path("owner.db")), db, "database untouched");
+    assert!(lab.keys().is_empty(), "witness untouched");
+    assert!(!lab.path("owner.journal").exists());
+    // Listed principals pass the registry and reach the catalog load.
+    let out = retire(&lab, OWNER_IRI, OWNER_IRI, &flag);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("--catalog"),
+        "{stderr}"
+    );
+}

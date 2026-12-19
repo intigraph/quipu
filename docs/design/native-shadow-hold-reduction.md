@@ -1,10 +1,13 @@
 # Native shadow hold reduction after failed qualification
 
-Status: source/design only. Dearing dispositioned qualification **FAILED** after
-the expanded run's +2.266821 ms maximum-capture p99 delta and disk stop. Measuring
-is stopped: no rerun or wider ceiling is authorized. PR #1505 remains a draft
-with the failed packet. This design proposes the next source change; it does not
-implement it or authorize its future benchmark. Activation remains **NO GO**.
+**Qualification failed. Activation remains NO GO.** The expanded run exceeded
+the p99 ceiling and stopped at the disk limit. PR #1505 (`09b9efcfa`) preserved
+the failed receipt. PR #1506 (`d4fb772f6`) subsequently implemented shared
+native input through the prepared holder in
+`src/store/attested_write/census_observer/native/input.rs`. The failed run
+predates that change. No new timing, rerun or wider ceiling is approved.
+See the [activation packet](shadow-activation-packet.md#resource-review-before-another-attempt)
+for the outstanding fixture changes and admission decision.
 
 ## Evidence and limits of attribution
 
@@ -53,7 +56,7 @@ sizes, not measurements from the allocation profiler. The expanded allocation
 phase was not reached. The known 37-byte profiler control proves that control,
 not the 83-request estimate or an allocator duration.
 
-## What is actually inside the hold
+## What was inside the measured hold
 
 The native admission body materializes the real owned Vec of datums and then
 calls [native capture](../../src/store/attested_write/census_observer/native.rs).
@@ -181,9 +184,17 @@ work approximately unchanged and leaves the copy inside the HTTP Store guard.
 It preserves the current Capture Vec representation but is not the preferred
 reduction where the broader writer hold matters.
 
-Prepared immutable scope sharing could later avoid two header String clones;
-a dedicated provenance snapshot could avoid cloning then dropping a live
-attestation Arc. Both are lower-priority, unmeasured changes. This fixture's
+The current adapter also shares one immutable store, epoch and generation
+scope prepared before the reservation. After the audience equality check,
+each accepted capture retains that scope by Arc reference. This removes two
+more String clones per handoff, leaving nonce, content hash and graph.
+For armed calls the prepared holder now reserves the 64-byte nonce and
+71-byte prefixed hash buffers plus 64 bytes for the graph IRI before the savepoint. Capture fills them only
+after admission and the existing budget checks. For the fixture this moves three allocations
+outside the reservation and the isolated allocation window. Capture still
+copies the bytes. Longer graph IRIs can grow the buffer inside the reservation
+under the unchanged 4 KiB metadata limit. Unarmed calls reserve no buffers. The digest still serializes the same lineage values in the same order.
+No timing is attributed to this change. This fixture's
 principal is absent, so it provides no evidence of principal-copy savings.
 
 ## Source proof before any new admitted measurement
@@ -207,10 +218,22 @@ misreported as removing total serial work.
 ## Resource-fitting proposal for the later single bench
 
 The failed fixture retained OFF, ON and a third completed snapshot at about
-650 MB each. Reuse the closed ON store as the read/sink source and release the
-successful OFF copy after its parity and raw receipts are preserved. Drain each
-heavy fixture's reader/allocation phases, then release it before constructing
-the next one. Keep failed artifacts under existing custody; do not delete them
+650 MB each. The revised test fixture checks parity including warm-ups,
+reopens ON and verifies all 1,064 captures before syncing raw rows and
+releasing OFF. Allocation and read/sink phases use ON before index changes.
+ON then receives the index case challenges. Closing it and copying it once
+creates the index pair with 1,064 starting receipts on each side. Each
+later case releases its own directory after syncing its rows. A failed
+verification leaves the private case directory intact.
+
+Before each copy the fixture counts the logical lengths of files under
+the private run root plus the proposed copy. It refuses a projection at or
+above 2 GiB. This includes existing sidecars and raw output. The supervisor
+must still account for filesystem allocation, subsequent growth and drift.
+
+At 650 MB per database the two arms leave 847,483,648 bytes under 2 GiB
+for growth, journals, sink, raw output and shared disk drift. This estimate
+does not establish peak disk or time fit. Keep failed artifacts under existing custody; do not delete them
 to create a new run credit.
 
 The completed maximum case alone contains about 107 seconds of timed writes.

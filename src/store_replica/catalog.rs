@@ -12,12 +12,16 @@ const DATA: &[&str] = &[
     // Caller-declared provenance is historical content, never local authority.
     "transaction_declarations",
     "facts",
+    // Co-owners of current facts: ownership history, like `facts`.
+    "claim_owners",
     "graphs",
     // Caller-declared creation history survives retention; never local authority.
     "graph_creators",
     "shapes",
     "ontologies",
     "schema_terms",
+    // Which expiry facts already fired, so a promoted replica never re-alerts.
+    "lapse_marks",
     // Version-pinned mapping definitions/history are replicated content;
     // local enrollment and write authority remain in LOCAL.
     "shape_mapping_pins",
@@ -48,6 +52,11 @@ const DATA: &[&str] = &[
     "search_default_policy",
 ];
 const LOCAL: &[&str] = &[
+    // Current graph membership is rebuilt from facts on each receiver.
+    "search_graph_members",
+    // Derived cache invalidation belongs to the receiver's physical database;
+    // source epochs and rowid high-water marks are not replicated content.
+    "vector_cache_state",
     // OWL publication acknowledgements belong to the local scratch generation;
     // forwarding them could let a different store skip its own publication.
     "owl_batch_receipts",
@@ -72,6 +81,10 @@ const LOCAL: &[&str] = &[
     "client_changeset_receipts",
     "store_identity",
     "log_epoch",
+    // Standalone proposal identity and write membership belong to this copy.
+    // Reconstruction carries proposal content, never local mini authority.
+    "mini_quipu_unbound",
+    "mini_quipu_proposal_graphs",
     "consumers",
     "subscriptions",
     "graph_consumers",
@@ -87,6 +100,8 @@ const LOCAL: &[&str] = &[
     "replica_applied_tx",
     "replica_stop",
     "replica_coverage",
+    "replica_coverage_time",
+    "replica_subscription",
     "replica_tx_map",
     "replica_source_end",
     "replica_bootstrap_admission",

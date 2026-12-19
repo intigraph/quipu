@@ -38,6 +38,8 @@ pub enum FenceClass {
 /// The reviewed classification of every graph-bearing column in the schema.
 const CLASSES: &[(&str, &str, FenceClass)] = &[
     ("facts", "g", FenceClass::All),
+    // Co-owners of current facts are ownership state, fenced like `facts`.
+    ("claim_owners", "g", FenceClass::All),
     ("fluent_config_receipts", "g", FenceClass::All),
     ("fluent_origin_receipts", "g", FenceClass::All),
     // Native append removes these transaction-local permits on completion.
@@ -60,7 +62,10 @@ const CLASSES: &[(&str, &str, FenceClass)] = &[
         "graph_iri",
         FenceClass::Reference,
     ),
+    // Validity counters track fenced facts and projection rebuilds.
+    ("projection_versions", "g", FenceClass::Derived),
     ("substring_facts", "g", FenceClass::Derived),
+    ("search_graph_members", "g", FenceClass::Derived),
     ("lexical_fts", "graph_id", FenceClass::Derived),
     ("entity_lexical_documents", "graph_id", FenceClass::Derived),
 ];
@@ -75,7 +80,8 @@ const SOURCE_TRIGGERS: [&str; 2] = [
     "quipu_routed_fence_transactions_source_update",
 ];
 const TRIGGER_PREFIX: &str = "quipu_routed_fence_";
-const MESSAGE: &str = "graph owner: this graph is routed to its own owner; legacy write refused";
+pub(super) const MESSAGE: &str =
+    "graph owner: this graph is routed to its own owner; legacy write refused";
 
 /// One discovered graph-bearing column and its class.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,6 +137,15 @@ fn names_fenced(column: &str, value: &str) -> String {
     } else {
         format!("{value} IN (SELECT iri FROM {FENCE_TABLE})")
     }
+}
+
+/// A fence trigger's text as `sqlite_master` stores it (no `IF NOT EXISTS`,
+/// no trailing `;`), for callers that must recognise one exactly.
+pub(super) fn stored_trigger_sql(table: &str, column: &str, op: &str) -> String {
+    trigger_sql(table, column, op)
+        .replacen("CREATE TRIGGER IF NOT EXISTS ", "CREATE TRIGGER ", 1)
+        .trim_end_matches(';')
+        .to_string()
 }
 
 fn trigger_sql(table: &str, column: &str, op: &str) -> String {
@@ -308,22 +323,10 @@ impl Store {
         if self.routed_graphs_fenced()?.is_empty() {
             return Ok(inventory);
         }
-        for column in &inventory {
-            for op in operations(column.class) {
-                let name = trigger_name(&column.table, &column.column, op);
-                let present: bool = self.conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM main.sqlite_master \
-                     WHERE type = 'trigger' AND name = ?1 AND tbl_name = ?2)",
-                    rusqlite::params![name, column.table],
-                    |r| r.get(0),
-                )?;
-                if !present {
-                    return Err(refused(format!(
-                        "fence trigger missing on {}.{} ({op}); re-install before routing",
-                        column.table, column.column
-                    )));
-                }
-            }
+        if let Some((table, column, op)) = self.missing_fence_triggers(&inventory)?.first() {
+            return Err(refused(format!(
+                "fence trigger missing on {table}.{column} ({op}); re-install before routing"
+            )));
         }
         if !self.routed_source_fence_rows()?.is_empty() {
             for name in SOURCE_TRIGGERS {
@@ -341,6 +344,62 @@ impl Store {
             }
         }
         Ok(inventory)
+    }
+
+    /// Graph-column triggers the live inventory requires but this file lacks,
+    /// as `table.column (op)`. Empty while no graph is fenced. Read-only and
+    /// cheap: a store fenced before a later migration added a graph-bearing
+    /// table (`claim_owners`, say) reports that table here.
+    pub fn routed_fence_triggers_missing(&self) -> Result<Vec<String>> {
+        if self.routed_graphs_fenced()?.is_empty() {
+            return Ok(Vec::new());
+        }
+        let inventory = self.routed_fence_inventory()?;
+        Ok(self
+            .missing_fence_triggers(&inventory)?
+            .into_iter()
+            .map(|(table, column, op)| format!("{table}.{column} ({op})"))
+            .collect())
+    }
+
+    /// Install every missing graph-column trigger of an existing fence, in one
+    /// transaction, and return what was installed. Idempotent: an intact
+    /// fence, or a file with no fenced graph, installs nothing. Fence rows are
+    /// never added or changed here; that stays [`Self::fence_routed_graph`].
+    pub fn reinstall_routed_fence_triggers(&self) -> Result<Vec<String>> {
+        let missing = self.routed_fence_triggers_missing()?;
+        if missing.is_empty() {
+            return Ok(missing);
+        }
+        let inventory = self.routed_fence_inventory()?;
+        let tx = self.conn.unchecked_transaction()?;
+        for (table, column, op) in self.missing_fence_triggers(&inventory)? {
+            tx.execute_batch(&trigger_sql(identifier(&table)?, identifier(&column)?, op))?;
+        }
+        tx.commit()?;
+        Ok(missing)
+    }
+
+    fn missing_fence_triggers(
+        &self,
+        inventory: &[FencedColumn],
+    ) -> Result<Vec<(String, String, &'static str)>> {
+        let mut missing = Vec::new();
+        for column in inventory {
+            for op in operations(column.class) {
+                let name = trigger_name(&column.table, &column.column, op);
+                let present: bool = self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM main.sqlite_master \
+                     WHERE type = 'trigger' AND name = ?1 AND tbl_name = ?2)",
+                    rusqlite::params![name, column.table],
+                    |r| r.get(0),
+                )?;
+                if !present {
+                    missing.push((column.table.clone(), column.column.clone(), *op));
+                }
+            }
+        }
+        Ok(missing)
     }
 
     /// Move one producer's ROOT facts behind the fence, atomically (cutover).

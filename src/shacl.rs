@@ -14,12 +14,17 @@ use rudof_rdf::rdf_core::term::Object;
 use shacl_engine::ir::IRSchema;
 use shacl_engine::validator::store::ShaclDataManager;
 
+#[path = "shacl_policy_cache.rs"]
+mod policy_cache;
+
 #[path = "shacl_targets.rs"]
 mod targets;
 
 #[path = "shacl_report_rdf.rs"]
 mod report_rdf;
 
+#[path = "shacl_focus_reach.rs"]
+pub(crate) mod focus_reach;
 #[path = "shacl_write_paths.rs"]
 pub(crate) mod write_paths;
 pub use write_paths::refuse_unverifiable_write_paths;
@@ -115,6 +120,7 @@ pub struct Validator {
     shapes_turtle: String,
     /// Compiled shapes schema, reused across validation calls.
     schema: Mutex<IRSchema>,
+    write_plan: OnceLock<Arc<write_paths::CardinalityPlan>>,
 }
 
 impl Validator {
@@ -138,6 +144,7 @@ impl Validator {
         Ok(Self {
             shapes_turtle: shapes.to_string(),
             schema: Mutex::new(schema),
+            write_plan: OnceLock::new(),
         })
     }
 
@@ -308,6 +315,10 @@ pub fn validate_shapes(shapes_turtle: &str, data_turtle: &str) -> Result<Validat
 #[path = "shacl_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "shacl_artifact_tests.rs"]
+mod artifact_tests;
+
 /// The result of routing a combined shapes document by `quipu:onViolation`.
 ///
 /// Event-based P3 (design §5/§7): a shape annotated `quipu:onViolation
@@ -344,9 +355,14 @@ pub struct ShapesSplit {
 /// a conflicting or non-string policy, and unterminated trailing content.
 /// Prefix lines are replicated into both documents so each stands alone.
 pub fn split_shapes_by_policy(shapes_turtle: &str) -> ShapesSplit {
+    policy_cache::split(shapes_turtle)
+}
+
+fn split_shapes_uncached(shapes_turtle: &str) -> ShapesSplit {
     let mut prefixes = String::new();
-    // (block text, the prefixes declared before it)
-    let mut blocks: Vec<(String, String)> = Vec::new();
+    let mut reject = String::new();
+    let mut emit = String::new();
+    let mut has_emit = false;
     let mut current = String::new();
     let mut lexer = TurtleLexer::default();
 
@@ -355,8 +371,12 @@ pub fn split_shapes_by_policy(shapes_turtle: &str) -> ShapesSplit {
         if !lexer.in_literal()
             && (trimmed.starts_with("@prefix") || trimmed.to_lowercase().starts_with("prefix "))
         {
-            prefixes.push_str(line);
-            prefixes.push('\n');
+            // Keep rebindings in source order. Hoisting a later set's prefix
+            // changes the target classes and paths of earlier shapes.
+            for doc in [&mut prefixes, &mut reject, &mut emit] {
+                doc.push_str(line);
+                doc.push('\n');
+            }
             continue;
         }
         // Comments and blank lines between blocks belong to no block.
@@ -370,21 +390,15 @@ pub fn split_shapes_by_policy(shapes_turtle: &str) -> ShapesSplit {
         current.push('\n');
         let code = lexer.scan_line(line);
         if lexer.depth == 0 && !lexer.in_literal() && code.trim_end().ends_with('.') {
-            blocks.push((std::mem::take(&mut current), prefixes.clone()));
-        }
-    }
-
-    let mut reject = prefixes.clone();
-    let mut emit = prefixes;
-    let mut has_emit = false;
-    for (block, declared) in blocks {
-        if block_is_emit(&declared, &block) {
-            emit.push_str(&block);
-            emit.push('\n');
-            has_emit = true;
-        } else {
-            reject.push_str(&block);
-            reject.push('\n');
+            let destination = if block_is_emit(&prefixes, &current) {
+                has_emit = true;
+                &mut emit
+            } else {
+                &mut reject
+            };
+            destination.push_str(&current);
+            destination.push('\n');
+            current.clear();
         }
     }
     // Unterminated trailing content (unbalanced brackets, an open literal, a

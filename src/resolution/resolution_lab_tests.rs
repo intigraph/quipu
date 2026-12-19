@@ -2,6 +2,67 @@
 use super::*;
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
+#[test]
+fn length_pruning_preserves_candidate_scores_and_order() {
+    let mut labels = vec![
+        String::new(),
+        "github.WFR_shared".into(),
+        "github.activity.0123456789abcdef0123456789abcdef".into(),
+    ];
+    for n in [1, 2, 4, 8, 16, 32, 64, 128, 260] {
+        for text in ["a", "ab", "éλ", "🦀a"] {
+            labels.push(text.repeat(n));
+        }
+    }
+    let index = LabelIndex {
+        entity_ceiling: i64::MAX,
+        entries: labels
+            .iter()
+            .enumerate()
+            .map(|(id, label)| {
+                let lower = label.to_lowercase();
+                Arc::new(LabelEntry {
+                    entity_id: i64::try_from(id).unwrap(),
+                    lower: lower.clone(),
+                    profile: LabelProfile::of(&lower),
+                })
+            })
+            .collect(),
+    };
+    for name in &labels {
+        let name_lower = name.to_lowercase();
+        for threshold in [0.0, 0.5, 0.85, 0.88, 1.0] {
+            let expected: Vec<_> = labels
+                .iter()
+                .enumerate()
+                .filter_map(|(id, label)| {
+                    let label_lower = label.to_lowercase();
+                    let score = strsim::jaro_winkler(&name_lower, &label_lower);
+                    (score >= threshold).then_some((
+                        i64::try_from(id).unwrap(),
+                        score.to_bits(),
+                        name_lower == label_lower,
+                    ))
+                })
+                .collect();
+            let actual: Vec<_> = index
+                .candidates(name, threshold)
+                .unwrap()
+                .into_iter()
+                .map(|candidate| match candidate {
+                    Candidate::Name {
+                        entity_id,
+                        score,
+                        exact,
+                    } => (entity_id, score.to_bits(), exact),
+                    Candidate::Known(_) => unreachable!(),
+                })
+                .collect();
+            assert_eq!(actual, expected, "name={name:?}, threshold={threshold}");
+        }
+    }
+}
+
 fn old_candidates(index: &LabelIndex, name: &str) -> Vec<(i64, u64, bool)> {
     let lower = name.to_lowercase();
     let profile = LabelProfile::of(&lower);
@@ -55,7 +116,10 @@ fn offline_existing_labels_score_bits_and_order() {
             lower,
         }));
     }
-    let index = LabelIndex { entries };
+    let index = LabelIndex {
+        entries,
+        entity_ceiling: i64::MAX,
+    };
     assert!(index.entries.len() >= 600_000, "wrong fixture coverage");
     let fixture: serde_json::Value =
         serde_json::from_slice(&std::fs::read(payload).unwrap()).unwrap();

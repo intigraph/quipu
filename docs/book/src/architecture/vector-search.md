@@ -37,12 +37,47 @@ datasets, the [LanceDB backend](lancedb.md) provides ANN search with
 predicate pushdown.
 
 Explicit graph scopes prepare membership before selecting vector results.
-Current searches use the existing live-fact partial index for membership;
-closed assertion history does not need to be scanned. Searches with `valid_at`
+Current searches read `search_graph_members`, a distinct `(graph, entity)`
+projection of live assertions. SQLite triggers maintain it atomically with
+fact inserts, updates and deletes, including replacements and rollback. Its
+size follows the number of subjects rather than the number or width of their
+assertions, avoiding cold reads through the much larger fact indexes.
+The writer installs and backfills it once on open. Missing maintenance
+triggers cause read-only stores to fall back to fact-index subject seeks;
+the next writer open rebuilds the projection. Full-store reconstruction packs
+omit its table and triggers;
+the next writer rebuilds from facts instead of trusting a transported copy.
+The legacy graph-owner fence classifies membership as derived state, allowing
+rebuilds from retained facts while authoritative writes remain fenced.
+Each assertion write pays
+the extra membership lookups; there is no asynchronous invalidation window.
+Indexed semantic candidates are checked against facts before admission.
+Closed assertion history does not need to be scanned. Searches with `valid_at`
 use a separate historical predicate, retaining the exclusive `valid_to`
 boundary. This applies to ROOT, named graphs and explicit unions without an
-index rebuild or backfill. Vector scoring still scans the SQLite vectors;
-this optimization only removes historical fact reads from graph membership.
+index rebuild or backfill.
+
+A current search then scores only the members' vectors when the scope holds
+at most a quarter of the current vectors, reading each member's rows through
+the current-row index. The cost of a small plane follows the plane's size,
+not the store's. A larger scope, or a `valid_at` search, keeps the single
+sequential scan. Subjects without embeddings do not inflate this threshold:
+when necessary, an identity-only vector index scan intersects the member set
+before choosing the vector path. SQLite reads owner IDs directly from
+`idx_vectors_current` when available. The validity index alone would require
+a table lookup for each ID. The intersection stops once enough distinct
+owners qualify for a sequential scan. Both paths preserve ranking and tie
+order.
+
+The ignored `large_records_phase_probe` runs six unconditioned four-graph
+hybrid requests, using a supplied embedding and a three-second shard budget.
+It requires complete coverage in every run and nearest-rank p95 below two
+seconds. Invoke it with `just test --release --no-default-features --lib
+large_records_phase_probe -- --ignored --nocapture`. Its default fixture has
+48,004 vectors at 384 dimensions. `QUIPU_SEARCH_PROBE_SCALE=10` creates
+480,004 vectors, 200,000 record subjects and 10.2 million record assertions.
+This offline control excludes embedding-provider latency and does not replace
+served-endpoint acceptance after deployment.
 
 ## Storing Embeddings
 
@@ -106,6 +141,132 @@ semantic meaning (vector) -- combining structured and unstructured search.
 With LanceDB, the type filter is pushed down into the vector index for
 O(log n) filtered search. See [LanceDB Vector Backend](lancedb.md) for
 details.
+
+## Compact current-vector mirror
+
+`search.compact_vectors = true` (default `false`) makes current-only semantic
+search scan `vectors_current`, a mirror holding only
+`(entity_id, valid_from, embedding)` for rows whose `valid_to IS NULL`. In
+`vectors` those rows sit between superseded versions and carry the `text`
+column, so the default scan walks `idx_vectors_valid` and reads pages of a
+table much larger than the rows it scores.
+
+- **Additive.** Startup with the flag on creates the table, three triggers on
+  `vectors` and the backfill in one transaction. `vectors` is still written
+  exactly as before and stays authoritative. Temporal (`valid_at`) search,
+  batched entity resolution and scoped scoring keep reading `vectors`.
+- **Trusted only when complete.** Search reads the mirror only if the table
+  and all three triggers exist; otherwise it reads `vectors`. The next startup
+  with the flag on rebuilds a partial mirror.
+- **Keys.** Rows are keyed by `(entity_id, valid_from)`, the natural key of
+  `vectors`. No rowid is stored, so `VACUUM` renumbering rowids cannot detach
+  the mirror. An entity can hold more than one current row, so `entity_id`
+  alone would drop rows.
+- **Tie order.** The default scan breaks equal scores by `vectors` rowid order,
+  an artefact of insertion history. The mirror breaks ties by `entity_id`
+  ascending. Scores are bit-identical at every position, and the ranking equals
+  the default ranking with equal-score runs ordered by `entity_id`.
+- **Cost.** Each current embedding is stored twice while the mirror exists, and
+  each write of a current embedding writes its blob twice.
+
+### Measured cost and saving
+
+Measured on a read-only restore of a production store (4,415,452 vector rows,
+477,003 current, 384 dimensions, 4 KiB pages), with the ignored benchmark
+`vector::compact::benchmark::snapshot_scan_before_after_control`. Each arm
+scans and scores every current row with the production byte scorer; arm order
+rotates every round, 15 rounds, warm cache:
+
+| Arm | Scan | Median | Min | Max |
+| --- | --- | --- | --- | --- |
+| before | `vectors` through `idx_vectors_valid` | 0.549 s | 0.492 s | 0.914 s |
+| after | `vectors_current` | 0.341 s | 0.320 s | 0.579 s |
+| control | `vectors` again | 0.561 s | 0.493 s | 0.915 s |
+
+The scan phase drops by about 0.21 s at the median (38%); the control arm
+differs from `before` by 0.012 s. The mirror takes 243,499 pages (951 MiB) and
+its backfill took 20.6 s. On all six probe queries the full 477,003-row
+rankings had bit-identical scores at every position and matched the
+tie-canonical oracle exactly. The top 10 and top 100 were unchanged, and 1,597
+positions inside equal-score runs (entities sharing one vector) were reordered
+by `entity_id`. A 20,000-row in-memory write benchmark
+(`embedding_write_cost_with_and_without_mirror`) is noisy: 0.10 s to 0.20 s
+without the mirror against 0.22 s to 0.26 s with it.
+
+### Rollback
+
+1. Set `search.compact_vectors = false` and restart. Search reads `vectors` at
+   once; nothing else changes.
+2. To reclaim the space and stop the second write, call
+   `Store::drop_compact_vectors()`, or run this on the store with the server
+   stopped:
+
+   ```sql
+   DROP TRIGGER IF EXISTS vectors_current_ai;
+   DROP TRIGGER IF EXISTS vectors_current_au;
+   DROP TRIGGER IF EXISTS vectors_current_ad;
+   DROP TABLE IF EXISTS vectors_current;
+   ```
+
+   While the triggers exist they keep the mirror correct for every writer,
+   older binaries included, so step 2 can wait.
+
+## Shared current-vector copy
+
+`search.shared_vector_copy = true` (the default) keeps current vectors in
+process memory for full-store scoring. It sits on top of the compact mirror:
+when that mirror is enabled, initial loading reads its blobs joined to the
+authoritative `vectors` identities. Every search verifies
+`(rowid, entity_id, valid_from)` through `idx_vectors_current`; closed and
+appended rows refresh in place. SQLite maintenance triggers track a persistent
+invalidation epoch for deletions, key/vector updates and reused rowids, including
+`INSERT OR REPLACE`. The copy checks that epoch in the same read transaction as
+the identities and rebuilds when it changes. Thus closing, pruning and reinserting
+the same entity with the same timestamp cannot reuse stale bytes, even when
+SQLite also reuses its rowid. Transaction rollback restores the epoch too.
+The `vector_cache_state` epoch and rowid high-water mark belong to the local
+database's derived cache. Reconstruction shares exclude them, and logical
+snapshots and mutation journals never transmit them. A receiving store uses
+its own cache state; a source without this table can still be reconstructed.
+Older read-only stores without the complete epoch schema use SQLite scoring
+until opened by a writer to install it. Mirror triggers
+remain installed and maintain the SQLite fallback. Both paths retain their
+respective tie ordering. Temporal searches continue reading SQLite.
+
+A search may build or refresh the copy from its own read snapshot, as each
+HTTP `/search` shard does, provided that transaction has no pending write. A
+connection with uncommitted writes uses the copy only when it matches exactly,
+and otherwise scans SQLite, so the copy never holds uncommitted rows.
+
+After each commit, the next reader refreshes the copy while holding it
+exclusively, then scores with a shared lock. A search or episode resolution
+that finds the copy busy waits up to two seconds for it rather than scanning
+SQLite. A fallback scan reads every vector blob through that connection's page
+cache. When concurrent readers all fell back after every write, they filled
+each pooled connection's cache with vector pages at the same time. On a lab
+copy with eight readers and a 12 GiB memory budget, one batch of 32 small
+episodes under search load added 2 GB of anonymous memory before this change
+and about 0.4 GB after it. Only a full build, after a cold start or a deletion,
+lasts long enough to send waiting searches back to SQLite.
+
+The copy holds about 730 MB of vector data for 477k rows at 384 dimensions,
+plus identities, norms and bookkeeping, per database per process. Scoring also
+needs transient space. Account for this in each read worker's memory budget.
+
+To roll back, set `[quipu.search] shared_vector_copy = false` and restart to
+release the copy. Current searches then scan SQLite, using the compact mirror
+when enabled. A normal revert of the shared-copy change also leaves the mirror
+and its triggers intact.
+
+`just vector-scan shared` runs an explicit offline baseline/candidate/control
+comparison with bit-exact score and top-10 parity, scan and total vector-search
+p50/p95, cold-copy time and process RSS. By default it creates 20,000 synthetic
+384-dimensional vectors; set `QUIPU_VECTOR_BENCH_ROWS=477000` for a larger fixture
+and `QUIPU_VECTOR_BENCH_COMPACT=true` to exercise the mirror. To use a private
+restored copy instead, set `QUIPU_VECTOR_BENCH_DB` to its path; it is opened
+read-only and must already have the complete epoch schema installed. Never
+point this probe at a live database. It measures concurrency-one vector work,
+not embedding, lexical retrieval, graph hydration or endpoint acceptance.
 
 ## Temporal Vector Search
 

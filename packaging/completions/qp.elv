@@ -1453,6 +1453,9 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand register 'Materialize a fresh mini and emit its descriptor'
             cand materialize 'Materialize a fresh mini and emit its descriptor'
             cand status 'Read a mini head, registry and retirement without modifying it'
+            cand list 'List owner-bound registrations with lifecycle and coverage evidence'
+            cand recover 'Acquire an exclusive expiring recovery lease on a registration'
+            cand hold 'Record a recovery hold receipt and release the lease'
             cand plan 'Refuse unsupported preview without opening a store'
             cand merge 'Merge through native owner authority; decision files remain unsupported'
             cand receipt 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
@@ -1465,6 +1468,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --writable 'Exact writable graph IRI; repeatable'
             cand --reference 'Exact same-owner reference graph IRI; repeatable'
             cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand --base-row-budget 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1475,6 +1479,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --writable 'Exact writable graph IRI; repeatable'
             cand --reference 'Exact same-owner reference graph IRI; repeatable'
             cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
+            cand --base-row-budget 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1482,6 +1487,25 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --owner 'Required opaque key in the protected local owner map'
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;list'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;recover'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --lease-seconds 'Recovery lease lifetime in server-clock seconds (1..3600; default 300)'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;mini;hold'= {
+            cand --owner 'Required opaque key in the protected local owner map'
+            cand --name 'Required confined fork name'
+            cand --lease-token 'Opaque token returned by recover; required for a hold receipt'
             cand -h 'Print help'
             cand --help 'Print help'
         }

@@ -51,6 +51,7 @@ where
     let kind = request_middleware::request_write_kind();
     let provenance = request_middleware::request_write_provenance();
     let search = crate::search_observation::current();
+    let alloc = crate::query_usage::request_alloc::current();
     // On a deep stack: request work parses and walks caller-supplied SPARQL,
     // whose recursion follows its structure, and the pool's default stack
     // aborted the process on a few kilobytes of nesting (aegis-xcvb5z). The
@@ -59,6 +60,9 @@ where
     // provenance are thread-scoped, so they are re-established on the new thread.
     match tokio::task::spawn_blocking(move || {
         quipu::sparql_structure::on_deep_stack(move || {
+            // Opened on the thread that runs the work, which is where the
+            // allocator counters it reads are kept.
+            let _alloc = crate::query_usage::request_alloc::Span::begin(alloc);
             quipu::transaction_auth::with_identity(identity, || {
                 quipu::write_provenance::scoped(provenance, || {
                     quipu::write_kind::scoped(kind, || match search {

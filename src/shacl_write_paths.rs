@@ -41,10 +41,28 @@ pub(crate) struct CardinalityPlan {
     /// shape reached again through `sh:node` (recursion or reuse). In that case
     /// the post-state check loads a focus's full current facts, as before.
     pub(crate) subject_context_bounded: bool,
+    /// What each target's shapes read, so a focus loads only the reach of
+    /// the shapes that select it (see `shacl_focus_reach`).
+    pub(crate) focus_reach: super::focus_reach::FocusReachPlan,
 }
 
 impl Validator {
-    pub(crate) fn cardinality_plan(&self) -> Result<CardinalityPlan> {
+    pub(crate) fn cardinality_plan(&self) -> Result<std::sync::Arc<CardinalityPlan>> {
+        // Only shape-derived obligations are immutable. Current fact context
+        // and verdicts are still rebuilt inside each transaction.
+        if !self.schema.is_poisoned()
+            && let Some(plan) = self.write_plan.get()
+        {
+            return Ok(std::sync::Arc::clone(plan));
+        }
+        let plan = std::sync::Arc::new(self.build_cardinality_plan()?);
+        // Concurrent cold readers may build the same plan; publish one and
+        // return that same immutable value without holding a cache mutex.
+        let _ = self.write_plan.set(plan);
+        Ok(std::sync::Arc::clone(self.write_plan.get().unwrap()))
+    }
+
+    fn build_cardinality_plan(&self) -> Result<CardinalityPlan> {
         let schema = self
             .schema
             .lock()
@@ -67,6 +85,7 @@ impl Validator {
             node_reference_predicates: BTreeSet::new(),
             subject_predicates: BTreeSet::new(),
             subject_context_bounded: true,
+            focus_reach: super::focus_reach::focus_reach_plan(&schema),
         };
         while let Some(index) = pending.pop() {
             if !seen.insert(index) {

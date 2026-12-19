@@ -4,7 +4,7 @@ use std::time::Instant;
 
 // Exact served 5d2fe613 scan, renamed only. Keep independent of the candidate.
 impl Store {
-    fn legacy_scan_vectors(
+    pub(in crate::vector) fn legacy_scan_vectors(
         &self,
         query_embedding: &[f32],
         limit: usize,

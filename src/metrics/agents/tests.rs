@@ -11,6 +11,75 @@ fn missing_and_unusable_agents_are_undeclared() {
 }
 
 #[test]
+fn declared_class_replaces_the_agent_only_when_usable() {
+    assert_eq!(
+        metrics_agent(Some("worker-review-x7"), Some("worker-review")),
+        Some("worker-review")
+    );
+    assert_eq!(metrics_agent(Some("tim"), None), Some("tim"));
+    // A class that cleans to nothing must not hide the declared agent.
+    assert_eq!(metrics_agent(Some("tim"), Some("")), Some("tim"));
+    assert_eq!(metrics_agent(Some("tim"), Some("/// ")), Some("tim"));
+    assert_eq!(
+        metrics_agent(None, Some("worker-task")),
+        Some("worker-task")
+    );
+    assert_eq!(metrics_agent(None, None), None);
+    // No naming scheme is built in: a per-run name keeps its own label.
+    assert_eq!(
+        normalize_agent(Some("worker-review-x7")),
+        "worker-review-x7"
+    );
+    // The class is bounded exactly like the agent.
+    assert_eq!(
+        normalize_agent(metrics_agent(Some("tim"), Some(&"X".repeat(80)))),
+        "x".repeat(32)
+    );
+}
+
+#[test]
+fn declared_classes_keep_per_run_agents_within_the_budget() {
+    let m = AgentQueryMetrics::default();
+    for i in 0..MAX_AGENTS * 4 {
+        let agent = format!("worker-review-r{i}");
+        m.observe(
+            "seeds",
+            "/query",
+            metrics_agent(Some(&agent), Some("worker-review")),
+            200,
+            0.5,
+        );
+    }
+    m.observe(
+        "seeds",
+        "/query",
+        metrics_agent(Some("worker-task-t1"), Some("worker-task")),
+        200,
+        0.5,
+    );
+    m.observe(
+        "seeds",
+        "/query",
+        metrics_agent(Some("tim"), None),
+        200,
+        0.5,
+    );
+    let mut out = String::new();
+    m.render(&mut out);
+    assert!(out.contains(&format!(
+        "quipu_http_agent_query_requests_total{{client=\"seeds\",agent=\"worker-review\"}} {}\n",
+        MAX_AGENTS * 4
+    )));
+    assert!(out.contains(
+        "quipu_http_agent_query_requests_total{client=\"seeds\",agent=\"worker-task\"} 1\n"
+    ));
+    assert!(
+        out.contains("quipu_http_agent_query_requests_total{client=\"seeds\",agent=\"tim\"} 1\n")
+    );
+    assert!(!out.contains("agent=\"other\""));
+}
+
+#[test]
 fn agents_fold_into_other_at_the_cap_and_existing_ones_keep_counting() {
     let m = AgentQueryMetrics::default();
     for i in 0..MAX_AGENTS + 10 {
@@ -118,4 +187,26 @@ fn worker_only_identity_has_zero_response_baselines_and_shared_caps() {
     assert!(map.len() <= super::super::MAX_CLIENTS * MAX_AGENTS);
     assert_eq!(map.values().map(|v| v.interrupts).sum::<u64>(), 1601);
     assert_eq!(map.values().flat_map(|v| v.outcomes).sum::<u64>(), 1600);
+}
+
+#[cfg(feature = "server")]
+#[test]
+fn header_helpers_read_the_class_and_fall_back_to_the_agent() {
+    use axum::http::{HeaderMap, HeaderValue};
+    let mut headers = HeaderMap::new();
+    assert_eq!(declared_class(&headers), None);
+    assert_eq!(metrics_agent_for(&headers), None);
+    headers.insert("x-quipu-agent", HeaderValue::from_static("worker-task-x7"));
+    assert_eq!(
+        metrics_agent_for(&headers).as_deref(),
+        Some("worker-task-x7")
+    );
+    headers.insert(AGENT_CLASS_HEADER, HeaderValue::from_static("  "));
+    assert_eq!(
+        metrics_agent_for(&headers).as_deref(),
+        Some("worker-task-x7")
+    );
+    headers.insert(AGENT_CLASS_HEADER, HeaderValue::from_static("worker-task"));
+    assert_eq!(declared_class(&headers).as_deref(), Some("worker-task"));
+    assert_eq!(metrics_agent_for(&headers).as_deref(), Some("worker-task"));
 }

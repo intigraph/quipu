@@ -171,30 +171,23 @@ pub(super) fn reconcile_node_descriptions(
             })
             .collect();
 
-        let attributions = if superseded.is_empty() {
-            Vec::new()
-        } else {
-            store.attribute_history_in_graph(entity, generated_by, graph)?
-        };
+        // Each co-owner of a superseded text is an owner like the row's own
+        // transaction, so its episode keeps the text too (`claim_owners`).
+        let mut owned = Vec::new();
         for old in superseded {
-            let episode_entity = attributions
-                .iter()
-                .find_map(|fact| {
-                    if fact.tx == old.tx && fact.op == Op::Assert {
-                        match fact.value {
-                            Value::Ref(id) => Some(id),
-                            _ => None,
-                        }
-                    } else {
-                        None
-                    }
-                })
+            owned.push((old.tx, old.valid_from.clone(), old));
+            for (tx, from) in store.live_co_owners(entity, comment, &old.value, graph)? {
+                owned.push((tx, from, old));
+            }
+        }
+        for (tx, valid_from, old) in owned {
+            let episode_entity = same_tx_attribution(store, entity, generated_by, graph, tx)?
                 .ok_or_else(|| {
                     Error::InvalidValue(format!(
                         "cannot revise description for '{}': the current comment from tx {} has \
                          no same-transaction prov:wasGeneratedBy attribution; refusing to discard \
                          provenance",
-                        node.name, old.tx
+                        node.name, tx
                     ))
                 })?;
 
@@ -202,7 +195,7 @@ pub(super) fn reconcile_node_descriptions(
                 entity,
                 attribute: comment,
                 value: old.value.clone(),
-                valid_from: old.valid_from.clone(),
+                valid_from: valid_from.clone(),
                 valid_to: None,
                 op: Op::Retract,
             });
@@ -210,7 +203,7 @@ pub(super) fn reconcile_node_descriptions(
                 entity: episode_entity,
                 attribute: comment,
                 value: old.value.clone(),
-                valid_from: old.valid_from.clone(),
+                valid_from,
                 valid_to: None,
                 op: Op::Assert,
             });
@@ -218,3 +211,49 @@ pub(super) fn reconcile_node_descriptions(
     }
     Ok(())
 }
+
+/// The first `prov:wasGeneratedBy` reference asserted on `entity` in `graph` in
+/// transaction `tx`, in the value order the full-history scan used.
+///
+/// For a bulk transaction, filter `tx` inside the `(e, a, v, tx)` primary
+/// key instead of fetching every historical row through `idx_geav` or walking
+/// millions of transaction rows through `idx_tx`. Small transactions use the
+/// transaction index below, avoiding even the primary key's attribution scan.
+pub(super) const SAME_TX_ATTRIBUTION_SQL: &str =
+    "SELECT v FROM facts WHERE e = ?1 AND a = ?2 AND +tx = ?3 AND +g = ?4 AND op = 1 ORDER BY v";
+
+fn same_tx_attribution(
+    store: &Store,
+    entity: i64,
+    generated_by: i64,
+    graph: i64,
+    tx: i64,
+) -> Result<Option<i64>> {
+    // Count at most 257 covering-index entries. Ordinary episode transactions
+    // have only a few dozen rows, even when the subject has years of history.
+    // Do not infer transaction size from source metadata or planner statistics.
+    let size: i64 = store.conn.query_row(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM facts INDEXED BY idx_tx WHERE tx=?1 LIMIT 257)",
+        [tx],
+        |row| row.get(0),
+    )?;
+    let sql = if size <= 256 {
+        "SELECT v FROM facts INDEXED BY idx_tx \
+         WHERE e=?1 AND a=?2 AND tx=?3 AND g=?4 AND op=1 ORDER BY v"
+    } else {
+        SAME_TX_ATTRIBUTION_SQL
+    };
+    let mut stmt = store.conn.prepare_cached(sql)?;
+    let mut rows = stmt.query(rusqlite::params![entity, generated_by, tx, graph])?;
+    while let Some(row) = rows.next()? {
+        let bytes: Vec<u8> = row.get(0)?;
+        if let Value::Ref(id) = Value::from_bytes(&bytes)? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+#[path = "attribution_tests.rs"]
+mod attribution_tests;

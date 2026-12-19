@@ -61,60 +61,84 @@ pub(crate) fn frozen_attachments(conn: &Connection) -> Result<Vec<Attachment>> {
 /// ids — which is what lets the pre-delete main store and the respaced pack
 /// hash identically.
 pub(crate) fn history_canonical(conn: &Connection, g: i64) -> Result<String> {
+    Ok(history_scan(conn, g)?.canonical)
+}
+
+/// One pass over a graph's full history: its canonical text, plus what the
+/// archive copy needs to copy exactly those rows without searching again.
+pub(crate) struct HistoryScan {
+    /// The graph scanned.
+    pub g: i64,
+    /// [`history_canonical`]'s text.
+    pub canonical: String,
+    /// Every fact rowid of the graph, ascending.
+    pub rowids: Vec<i64>,
+    /// Every transaction those rows were written or retracted in, ascending.
+    pub txs: Vec<i64>,
+}
+
+/// Read graph `g`'s rows in rowid order: the rowids come from the covering
+/// `(g, …)` index, and the rows are then fetched by rowid, so the table is
+/// read front to back instead of in entity order.
+pub(crate) fn history_scan(conn: &Connection, g: i64) -> Result<HistoryScan> {
+    let mut rowids: Vec<i64> = conn
+        .prepare("SELECT rowid FROM facts WHERE g = ?1")?
+        .query_map(params![g], |r| r.get(0))?
+        .collect::<std::result::Result<_, _>>()?;
+    rowids.sort_unstable();
+
+    // Memoized: a graph's history names few distinct terms many times over.
     let mut resolve_stmt = conn.prepare("SELECT iri FROM terms WHERE id = ?1")?;
-    let mut resolve = |id: i64| -> Result<String> {
-        resolve_stmt
+    let mut seen: HashMap<i64, std::rc::Rc<str>> = HashMap::new();
+    let mut resolve = |id: i64| -> Result<std::rc::Rc<str>> {
+        if let Some(iri) = seen.get(&id) {
+            return Ok(iri.clone());
+        }
+        let iri: String = resolve_stmt
             .query_row(params![id], |r| r.get(0))
-            .map_err(|_| Error::UnknownTerm(id))
+            .map_err(|_| Error::UnknownTerm(id))?;
+        let iri: std::rc::Rc<str> = iri.into();
+        seen.insert(id, iri.clone());
+        Ok(iri)
     };
 
     let mut stmt = conn.prepare(
         "SELECT f.e, f.a, f.v, tx.timestamp, tx.actor, tx.source, \
-                f.valid_from, f.valid_to, f.op, rtx.timestamp \
+                f.valid_from, f.valid_to, f.op, rtx.timestamp, f.tx, f.retracted_tx \
          FROM facts f \
          JOIN transactions tx ON tx.id = f.tx \
          LEFT JOIN transactions rtx ON rtx.id = f.retracted_tx \
-         WHERE f.g = ?1",
+         WHERE f.rowid = ?1 AND f.g = ?2",
     )?;
-    type Row = (
-        i64,
-        i64,
-        Vec<u8>,
-        String,
-        Option<String>,
-        Option<String>,
-        String,
-        Option<String>,
-        i64,
-        Option<String>,
-    );
-    let rows: Vec<Row> = stmt
-        .query_map(params![g], |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-                r.get(6)?,
-                r.get(7)?,
-                r.get(8)?,
-                r.get(9)?,
-            ))
-        })?
-        .collect::<std::result::Result<_, _>>()?;
-
-    let mut lines = Vec::with_capacity(rows.len());
-    for (e, a, v, tx_ts, actor, source, from, to, op, retracted_ts) in rows {
+    let mut txs = std::collections::BTreeSet::new();
+    let mut lines = Vec::with_capacity(rowids.len());
+    for &rowid in &rowids {
+        let mut rows = stmt.query(params![rowid, g])?;
+        let Some(r) = rows.next()? else {
+            return Err(Error::Store(format!(
+                "graph history changed while it was being read: fact row {rowid} left the graph"
+            )));
+        };
+        let v: Vec<u8> = r.get(2)?;
         let value = match Value::from_bytes(&v)? {
             Value::Ref(id) => format!("ref:{}", resolve(id)?),
             other => format!("val:{}", hex::encode(other.to_bytes())),
         };
+        let tx_ts: String = r.get(3)?;
+        let actor: Option<String> = r.get(4)?;
+        let source: Option<String> = r.get(5)?;
+        let from: String = r.get(6)?;
+        let to: Option<String> = r.get(7)?;
+        let op: i64 = r.get(8)?;
+        let retracted_ts: Option<String> = r.get(9)?;
+        txs.insert(r.get::<_, i64>(10)?);
+        if let Some(rtx) = r.get::<_, Option<i64>>(11)? {
+            txs.insert(rtx);
+        }
         lines.push(format!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-            resolve(e)?,
-            resolve(a)?,
+            resolve(r.get(0)?)?,
+            resolve(r.get(1)?)?,
             value,
             tx_ts,
             actor.as_deref().unwrap_or("-"),
@@ -126,7 +150,24 @@ pub(crate) fn history_canonical(conn: &Connection, g: i64) -> Result<String> {
         ));
     }
     lines.sort_unstable();
-    Ok(format!("## history v2\n{}\n", lines.join("\n")))
+    // `## history v2\n` + lines joined by `\n` + a trailing `\n`, built once.
+    const HEADER: &str = "## history v2\n";
+    let len = HEADER.len() + lines.iter().map(|l| l.len() + 1).sum::<usize>() + 1;
+    let mut out = String::with_capacity(len);
+    out.push_str(HEADER);
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        out.push_str(line);
+    }
+    out.push('\n');
+    Ok(HistoryScan {
+        g,
+        canonical: out,
+        rowids,
+        txs: txs.into_iter().collect(),
+    })
 }
 
 /// Export one graph's full history — every row, retracted included, with its
@@ -144,87 +185,22 @@ pub(crate) fn history_canonical(conn: &Connection, g: i64) -> Result<String> {
 pub(crate) fn export_graph_history(
     store: &Store,
     graph_iri: &str,
-    g: i64,
+    scan: &HistoryScan,
     build_path: &str,
+    space: i64,
     content_hash: &str,
     timestamp: &str,
 ) -> Result<(usize, usize, VectorCarry)> {
-    let out = Store::open(build_path)?;
+    // Built in its final term space, so sealing it into the pack moves no ids.
+    let out = create_build(build_path, space)?;
     let out_g = out.graph_create(graph_iri)?;
 
     // Transactions referenced by this graph's rows, writing AND retracting,
-    // copied with their identity fields so the pack replays honestly.
-    let mut stmt = store.conn.prepare(
-        "SELECT id, timestamp, actor, source FROM transactions WHERE id IN \
-           (SELECT tx FROM facts WHERE g = ?1 \
-            UNION SELECT retracted_tx FROM facts WHERE g = ?1 AND retracted_tx IS NOT NULL) \
-         ORDER BY id",
-    )?;
-    let txs: Vec<(i64, String, Option<String>, Option<String>)> = stmt
-        .query_map(params![g], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })?
-        .collect::<std::result::Result<_, _>>()?;
-    let mut tx_map = HashMap::with_capacity(txs.len());
-    for (old, ts, actor, source) in &txs {
-        out.conn.execute(
-            "INSERT INTO transactions (timestamp, actor, source) VALUES (?1, ?2, ?3)",
-            params![ts, actor, source],
-        )?;
-        tx_map.insert(*old, out.conn.last_insert_rowid());
-    }
-
-    let mut stmt = store.conn.prepare(
-        "SELECT e, a, v, tx, valid_from, valid_to, op, retracted_tx \
-         FROM facts WHERE g = ?1 ORDER BY rowid",
-    )?;
-    type FactRow = (
-        i64,
-        i64,
-        Vec<u8>,
-        i64,
-        String,
-        Option<String>,
-        i64,
-        Option<i64>,
-    );
-    let rows: Vec<FactRow> = stmt
-        .query_map(params![g], |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-                r.get(6)?,
-                r.get(7)?,
-            ))
-        })?
-        .collect::<std::result::Result<_, _>>()?;
-    let fact_count = rows.len();
-    for (e, a, v, tx, from, to, op, retracted) in rows {
-        let e = out.intern(&store.resolve(e)?)?;
-        let a = out.intern(&store.resolve(a)?)?;
-        let v = match Value::from_bytes(&v)? {
-            Value::Ref(id) => Value::Ref(out.intern(&store.resolve(id)?)?).to_bytes(),
-            other => other.to_bytes(),
-        };
-        let tx = *tx_map
-            .get(&tx)
-            .ok_or_else(|| Error::Store(format!("freeze: unmapped transaction {tx}")))?;
-        let retracted = match retracted {
-            Some(old) => Some(*tx_map.get(&old).ok_or_else(|| {
-                Error::Store(format!("freeze: unmapped retracting transaction {old}"))
-            })?),
-            None => None,
-        };
-        out.conn.execute(
-            "INSERT INTO facts (e,a,v,g,tx,valid_from,valid_to,op,retracted_tx) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![e, a, v, out_g, tx, from, to, op, retracted],
-        )?;
-    }
+    // copied with their identity fields so the pack replays honestly, then
+    // every fact row — batched, see `freeze_copy`.
+    drop(out);
+    let (fact_count, tx_count) = super::freeze_copy::copy_history(store, build_path, scan, out_g)?;
+    let out = Store::open(build_path)?;
 
     let carry = export_vectors(store, &out, out_g)?;
 
@@ -233,7 +209,7 @@ pub(crate) fn export_graph_history(
     // travel from the source graph. Trust is deliberately dropped — a trust
     // rank is anchored to a chain in the ORIGIN store's meta-graph and does
     // not survive relocation; the consumer's own floors decide.
-    let l = store.label_of_id(g)?;
+    let l = store.label_of_id(scan.g)?;
     let mut out = out;
     let label = super::labels::GraphLabel {
         freshness: l.freshness.value,
@@ -251,7 +227,7 @@ pub(crate) fn export_graph_history(
         "INSERT OR REPLACE INTO pack_manifest \
          (id, pack_format, name, version, term_space, content_hash, created_at, \
           source_graph, producer, counts) \
-         VALUES (1, '2', ?1, '0.1.0', 0, ?2, ?3, ?4, ?5, ?6)",
+         VALUES (1, '2', ?1, '0.1.0', ?7, ?2, ?3, ?4, ?5, ?6)",
         params![
             crate::pack::local_name(graph_iri),
             content_hash,
@@ -264,7 +240,7 @@ pub(crate) fn export_graph_history(
             .to_string(),
             serde_json::json!({
                 "facts": fact_count,
-                "transactions": txs.len(),
+                "transactions": tx_count,
                 "history": true,
                 "vectors": carry.carried,
                 // Present ONLY when embeddings could not be carried, and it
@@ -275,9 +251,70 @@ pub(crate) fn export_graph_history(
                 "vectors_omitted": carry.omitted,
             })
             .to_string(),
+            space,
         ],
     )?;
-    Ok((fact_count, txs.len(), carry))
+    Ok((fact_count, tx_count, carry))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn create_build(build_path: &str, space: i64) -> Result<Store> {
+    Store::create_in_space(build_path, space)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn create_build(_build_path: &str, _space: i64) -> Result<Store> {
+    unreachable!("ensure_deep_freeze_supported refuses wasm32 before archive construction")
+}
+
+/// Seal the scratch build file in place (see `respace::seal_in_place`) and
+/// move it to `final_path`. The build file is this freeze's own scratch, so
+/// it is sealed where it lies rather than copied: a `VACUUM INTO` of a
+/// multi-gigabyte pack would write every page again. Before the rename the
+/// file is made self-contained — its WAL checkpointed to empty — and the pack
+/// is then adopted at its final path, as the copying seal adopted it there.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn seal_build(build_path: &str, final_path: &str, space: i64) -> Result<()> {
+    super::respace::seal_in_place(Path::new(build_path), space)?;
+    let conn = Connection::open(build_path)?;
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    drop(conn);
+    let pending = ["-wal", "-journal"].iter().any(|suffix| {
+        std::fs::metadata(format!("{build_path}{suffix}")).is_ok_and(|m| m.len() > 0)
+    });
+    if busy != 0 || pending {
+        return Err(Error::Store(format!(
+            "freeze: the archive build file {build_path:?} still has journal frames \
+             after its seal checkpoint; refusing to move it"
+        )));
+    }
+    std::fs::rename(build_path, final_path)
+        .map_err(|e| Error::Store(format!("freeze: moving {build_path:?} into place: {e}")))?;
+    Store::adopt(final_path)?;
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn seal_build(_build_path: &str, _final_path: &str, _space: i64) -> Result<()> {
+    unreachable!("ensure_deep_freeze_supported refuses wasm32 before archive construction")
+}
+
+/// Remove the scratch build file and every sidecar opening it left, whether
+/// or not the export and seal succeeded.
+pub(crate) fn remove_build(build_path: &str) {
+    for suffix in [
+        "",
+        "-wal",
+        "-shm",
+        "-journal",
+        ".writer-lease",
+        ".ownership.json",
+    ] {
+        let p = format!("{build_path}{suffix}");
+        if Path::new(&p).exists() {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
 }
 
 /// What a freeze did about entity embeddings.

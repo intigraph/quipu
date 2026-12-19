@@ -79,6 +79,27 @@ CREATE TABLE IF NOT EXISTS facts (
     PRIMARY KEY (e, a, v, tx)
 );
 
+-- Additional owners of a value that is already current in `facts`. When an
+-- episode re-asserts an unchanged (e, a, v) in the same graph under a new
+-- `episode:<name>` source, its ownership is recorded here instead of as
+-- another current `facts` row, so readers that scan an entity's current
+-- claims stop paying once per delivery. An owner is live while
+-- `retracted_tx IS NULL` and a current `facts` row with a smaller tx exists
+-- for the same (e, a, v, g): closing every current row by any path therefore
+-- ends the co-ownership too. See `store/claim_owners.rs`.
+CREATE TABLE IF NOT EXISTS claim_owners (
+    e            INTEGER NOT NULL,
+    a            INTEGER NOT NULL,
+    v            BLOB    NOT NULL,
+    g            INTEGER NOT NULL,
+    tx           INTEGER NOT NULL REFERENCES transactions(id),
+    valid_from   TEXT    NOT NULL,
+    valid_to     TEXT,
+    retracted_tx INTEGER,
+    PRIMARY KEY (e, a, v, g, tx)
+);
+CREATE INDEX IF NOT EXISTS idx_claim_owners_tx ON claim_owners(tx);
+
 -- Index permutations for the standard Datomic-style access patterns.
 -- NOTE: idx_eavt ON facts(e, a, v, valid_from) used to sit here too. It has
 -- been REMOVED (quipu-fcg): since idx_geav landed (quipu #36) every hot read
@@ -233,6 +254,21 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     batch_size    INTEGER NOT NULL DEFAULT 50,
     batch_window_s INTEGER NOT NULL DEFAULT 30,
     created_at    TEXT    NOT NULL
+);
+
+-- Time-expiry marks (`src/store/lapse.rs`): one row per `quipu:expiresAt`
+-- fact whose instant passed and fired `entity.lapsed`, written in the same
+-- savepoint as that event. Keyed by the asserting fact (its tx, entity and
+-- encoded value), so a re-sweep or event retention never repeats an alert, a
+-- refreshed deadline can fire again, and the sweep's SELECT anti-joins fired
+-- facts instead of re-reading them every pass.
+CREATE TABLE IF NOT EXISTS lapse_marks (
+    entity       TEXT    NOT NULL,
+    expires_at   TEXT    NOT NULL,
+    fact_tx      INTEGER NOT NULL,
+    fact_v       BLOB    NOT NULL,
+    event_offset INTEGER NOT NULL,
+    PRIMARY KEY (fact_tx, entity, fact_v)
 );
 
 -- Schema-term first-sight registry (a hard requirement of the event-log P1

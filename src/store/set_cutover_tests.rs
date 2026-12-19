@@ -35,6 +35,10 @@ fn write(s: &mut Store, graph: &str, value: Value) {
 
 impl Lab {
     fn new() -> Self {
+        Self::with_empty(false, false)
+    }
+
+    fn with_empty(empty: bool, arrive: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let lp = dir.path().join("legacy.db");
         let op = dir.path().join("owner.db");
@@ -44,6 +48,9 @@ impl Lab {
                 .into_iter()
                 .chain([OTHER, crate::schema::ROOT_GRAPH_IRI])
             {
+                if empty && g == GRAPHS[2] {
+                    continue;
+                }
                 write(
                     &mut l,
                     g,
@@ -92,6 +99,10 @@ impl Lab {
             .transact_to_graph(&[retract], LATER, None, Some("snapshot:source"), g)
             .unwrap();
         for graph in GRAPHS {
+            if empty && !arrive && graph == GRAPHS[2] {
+                legacy.fence_routed_graph(graph, 3, 7).unwrap();
+                continue;
+            }
             write(
                 &mut legacy,
                 graph,
@@ -360,5 +371,29 @@ fn binding(owner: &Store) -> journal::Binding {
         set_id: owner.store_id().unwrap(),
         catalog_sha256: seal.catalog_sha256.clone(),
         preparation_sha256: io::digest(&serde_json::to_vec(seal).unwrap()),
+    }
+}
+
+#[test]
+fn empty_members_publish_and_late_facts_are_caught_up() {
+    for arrive in [false, true] {
+        let mut l = Lab::with_empty(true, arrive);
+        let prepared = l.owner.read_prepare().unwrap().unwrap();
+        assert_eq!(
+            prepared.status().members[2].state,
+            super::super::set_prepare::MemberState::Empty
+        );
+        assert_eq!(prepared.status().members[2].count, 0);
+        let receipt = l.run(true, |_| Ok(())).unwrap();
+        assert!(receipt.published);
+        assert_eq!(receipt.members.len(), 3);
+        let facts = l.owner.export_routed_graph(GRAPHS[2]).unwrap();
+        assert_eq!(facts.len(), usize::from(arrive));
+        assert_eq!(
+            current_digest(&l.owner, GRAPHS[2]).unwrap(),
+            current_digest(&l.legacy, GRAPHS[2]).unwrap()
+        );
+        let mut l = l.reopen();
+        assert!(l.run(true, |_| Ok(())).unwrap().published);
     }
 }

@@ -26,6 +26,7 @@ mod order;
 mod order_pushdown;
 #[cfg(test)]
 mod order_pushdown_tests;
+mod path_budget;
 pub mod pattern;
 pub mod pattern_util;
 #[cfg(test)]
@@ -38,6 +39,7 @@ pub mod rdfs_closure;
 #[cfg(test)]
 mod rdfs_closure_tests;
 pub(crate) mod root_scope;
+pub use root_scope::check_relay_scope;
 mod sparse_bgp;
 mod sql_star;
 pub mod status_pushdown;
@@ -49,6 +51,11 @@ mod string_pushdown_tests;
 mod substring_project;
 #[cfg(test)]
 mod tests;
+mod text_match;
+#[cfg(test)]
+mod text_match_tests;
+mod text_syntax;
+mod text_validate;
 mod triple_alias;
 pub mod update_graphs;
 
@@ -265,6 +272,8 @@ pub struct TemporalContext {
     /// via a `SQLite` progress handler, inside long-running `sqlite3_step`
     /// calls.
     pub deadline: Option<crate::time::Deadline>,
+    /// Shared work counter for paths in the current GRAPH-variable candidate.
+    pub path_steps: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     /// Abort evaluation when an intermediate binding set exceeds this many
     /// rows (None = derive from the store's `max_join_rows`; 0 there
     /// disables). A join explosion is stopped the moment it is recognizable

@@ -83,6 +83,13 @@ pub fn eval_pattern_seeded(
     seed: &Bindings,
 ) -> Result<(Vec<Bindings>, Vec<String>)> {
     let timer = profile::begin();
+    let lowered;
+    let pattern = if crate::sparql::text_match::contains(pattern) {
+        lowered = crate::sparql::text_match::lower(store, pattern, ctx)?;
+        &lowered
+    } else {
+        pattern
+    };
     let result = super::eval_pattern_seeded_inner(store, pattern, ctx, seed);
     profile::finish(
         pattern,

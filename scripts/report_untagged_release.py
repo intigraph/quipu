@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 
-from release_commit_guard import git, release_commit, tag_exists, version_at
+from release_commit_guard import cut_point, git, tag_exists, version_at
 
 
 def api(path: str) -> dict:
@@ -39,7 +39,7 @@ def main() -> int:
     version = version_at(head)
     if not version or tag_exists(version):
         return 0
-    sha = release_commit(head, version)
+    sha = cut_point(head, version)
     if not sha:
         print("No merged package version transition found; missing-tag status is unknown.")
         return 0

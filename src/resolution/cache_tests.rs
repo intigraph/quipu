@@ -329,31 +329,58 @@ proptest! {
     /// stale snapshot must catch up from the database delta (resident
     /// generation advances without a rescan) and still equal the SQL oracle.
     #[test]
-    fn separate_process_reader_catches_up_from_the_delta(ops in prop::collection::vec((0u8..5,0u8..8,"[a-zA-ZÀ-ÿΩΣ]{0,20}"),1..24)) {
+    fn separate_process_reader_catches_up_from_the_delta(
+        ops in prop::collection::vec((0u8..5, 0u8..8, "[a-zA-ZÀ-ÿΩΣ]{0,20}"), 1..24)
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("store.db");
         let mut writer = Store::open(path.to_str().unwrap()).unwrap();
-        for n in 0..8 { write(&mut writer,n,"Seed",Op::Assert); }
+        for n in 0..8 {
+            write(&mut writer, n, "Seed", Op::Assert);
+        }
         let reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
         prop_assert!(reader.prepare_resolution_index().unwrap());
-        for (kind,entity,label) in ops {
+        for (kind, entity, label) in ops {
             let identity_change = kind == 4;
             match kind {
-                0|1=>write(&mut writer,entity,&label,Op::Assert),
-                2=>write(&mut writer,entity,&label,Op::Retract),
-                3=>{crate::tool_set(&mut writer,&serde_json::json!({"entity":format!("urn:test:{entity}"),"predicate":format!("{}label",namespace::RDFS),"value":{"str":label}})).unwrap();},
-                _=>{
-                    let plan=crate::tool_retract_source(&mut writer,&serde_json::json!({"source":"cache-test","repair":"private-cache-test"})).unwrap();
-                    crate::tool_retract_source(&mut writer,&serde_json::json!({"source":"cache-test","repair":"private-cache-test","apply":true,"expect":plan["planned"]})).unwrap();
-                },
+                0 | 1 => write(&mut writer, entity, &label, Op::Assert),
+                2 => write(&mut writer, entity, &label, Op::Retract),
+                3 => {
+                    crate::tool_set(
+                        &mut writer,
+                        &serde_json::json!({
+                            "entity": format!("urn:test:{entity}"),
+                            "predicate": format!("{}label", namespace::RDFS),
+                            "value": {"str": label}
+                        }),
+                    ).unwrap();
+                }
+                _ => {
+                    let plan = crate::tool_retract_source(
+                        &mut writer,
+                        &serde_json::json!({
+                            "source": "cache-test",
+                            "repair": "private-cache-test"
+                        }),
+                    ).unwrap();
+                    crate::tool_retract_source(
+                        &mut writer,
+                        &serde_json::json!({
+                            "source": "cache-test",
+                            "repair": "private-cache-test",
+                            "apply": true,
+                            "expect": plan["planned"]
+                        }),
+                    ).unwrap();
+                }
             }
-            prop_assert_eq!(entries(&reader),oracle(&reader));
+            prop_assert_eq!(entries(&reader), oracle(&reader));
             let latest = reader.latest_tx_id().unwrap();
             if !identity_change {
                 prop_assert_eq!(cache::resident_generation(&reader), Some(latest));
             }
             reader.prepare_resolution_index().unwrap();
-            prop_assert_eq!(entries(&reader),oracle(&reader));
+            prop_assert_eq!(entries(&reader), oracle(&reader));
         }
     }
 }
@@ -421,12 +448,16 @@ fn label_lookups_are_counted_by_where_they_were_answered() {
     assert!(moved(lookup_counts, "scan_cold", || drop(entries(&store))) >= 1);
     *store.resolution_cache.lock() = resident;
     store.conn.execute_batch("SAVEPOINT open_tx").unwrap();
+    write(&mut store, 2, "Pending", Op::Assert);
     assert!(
         moved(lookup_counts, "scan_in_transaction", || drop(entries(
             &store
         ))) >= 1
     );
-    store.conn.execute_batch("RELEASE open_tx").unwrap();
+    store
+        .conn
+        .execute_batch("ROLLBACK TO open_tx; RELEASE open_tx")
+        .unwrap();
     store.resolution_config_mut().cache_labels = false;
     assert!(moved(lookup_counts, "scan_disabled", || drop(entries(&store))) >= 1);
 }
@@ -509,4 +540,141 @@ fn a_disabled_cache_counts_the_commit_that_discards_its_snapshot() {
     );
     assert!(store.resolution_cache.lock().is_none());
     assert_eq!(entries(&store), oracle(&store));
+}
+
+/// Two-phase episode preparation resolves inside a pinned read snapshot. The
+/// resident generation must answer there, or every delivery rescans every label.
+#[test]
+fn a_read_snapshot_reuses_the_resident_generation_but_a_pending_write_scans() {
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, 1, "Alice", Op::Assert);
+    assert!(store.prepare_resolution_index().unwrap());
+    let resident = store
+        .resolution_cache
+        .lock()
+        .as_ref()
+        .map(|c| c.index.clone())
+        .unwrap();
+    let served = store
+        .query_snapshot(|_| LabelIndex::build(&store).unwrap())
+        .unwrap();
+    assert!(std::sync::Arc::ptr_eq(&resident, &served));
+
+    store.conn.execute_batch("SAVEPOINT open_tx").unwrap();
+    write(&mut store, 2, "Uncommitted", Op::Assert);
+    let pending = LabelIndex::build(&store).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&resident, &pending));
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 2);
+    store
+        .conn
+        .execute_batch("ROLLBACK TO open_tx; RELEASE open_tx")
+        .unwrap();
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 1);
+}
+
+/// A reader's pinned snapshot sees only its own generation, even while another
+/// writer commits labels, and catches up once the snapshot is released.
+#[test]
+fn a_pinned_reader_snapshot_never_sees_a_concurrent_commit_through_the_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let mut writer = Store::open(path.to_str().unwrap()).unwrap();
+    write(&mut writer, 1, "Alice", Op::Assert);
+    let reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
+    assert!(reader.prepare_resolution_index().unwrap());
+    let (inside, inside_oracle) = reader
+        .query_snapshot(|_| {
+            write(&mut writer, 2, "Bob", Op::Assert);
+            (entries(&reader), oracle(&reader))
+        })
+        .unwrap();
+    assert_eq!(inside, inside_oracle);
+    assert_eq!(inside.len(), 1);
+    assert_eq!(entries(&reader), oracle(&reader));
+    assert_eq!(entries(&reader).len(), 2);
+}
+
+/// A write committed inside a still-open outer transaction used to drop the
+/// shared snapshot, so the next `/resolve` paid a full label scan. It must stay
+/// resident, never serve the uncommitted label, and catch up after the commit.
+#[test]
+fn a_write_inside_an_outer_transaction_keeps_the_snapshot_for_catch_up() {
+    use super::cache_counters::lookup_counts;
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, 1, "Alice", Op::Assert);
+    assert!(store.prepare_resolution_index().unwrap());
+    let before = cache::resident_generation(&store).unwrap();
+    store.conn.execute_batch("SAVEPOINT outer").unwrap();
+    write(&mut store, 2, "Bob", Op::Assert);
+    assert_eq!(cache::resident_generation(&store), Some(before));
+    // Inside the open transaction the pending label is read by an exact scan.
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 2);
+    store.conn.execute_batch("RELEASE outer").unwrap();
+    assert!(moved(lookup_counts, "catch_up", || drop(entries(&store))) >= 1);
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 2);
+    assert!(cache::resident_generation(&store).unwrap() > before);
+
+    // Rolled back instead: the resident generation is still exact.
+    store.conn.execute_batch("SAVEPOINT outer").unwrap();
+    write(&mut store, 3, "Uncommitted", Op::Assert);
+    store
+        .conn
+        .execute_batch("ROLLBACK TO outer; RELEASE outer")
+        .unwrap();
+    assert!(moved(lookup_counts, "hit", || drop(entries(&store))) >= 1);
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(entries(&store).len(), 2);
+}
+
+#[test]
+fn new_labels_raise_the_ceiling_before_later_retractions() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.resolution_config_mut().cache_labels = true;
+    write(&mut store, 1, "original", Op::Assert);
+    store.prepare_resolution_index().unwrap();
+    for n in 2..=4 {
+        let ceiling = LabelIndex::build(&store).unwrap().entity_ceiling;
+        write(&mut store, n, "new", Op::Assert);
+        let id = store.lookup(&format!("urn:test:{n}")).unwrap().unwrap();
+        assert!(id > ceiling);
+        assert_eq!(LabelIndex::build(&store).unwrap().entity_ceiling, id);
+        assert_eq!(entries(&store), oracle(&store));
+        write(&mut store, n, "new", Op::Retract);
+        assert_eq!(entries(&store), oracle(&store));
+    }
+    write(&mut store, 1, "original", Op::Retract);
+    assert!(entries(&store).is_empty());
+}
+
+#[test]
+fn cold_read_only_scan_seeds_the_next_lookup_and_tracks_external_changes() {
+    use super::cache_counters::Lookup;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let mut writer = Store::open(path.to_str().unwrap()).unwrap();
+    write(&mut writer, 1, "Alice", Op::Assert);
+    let reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
+    let observed = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let events = observed.clone();
+    super::observation::scoped(
+        move |e| {
+            if let super::observation::Event::Lookup(outcome) = e {
+                events.borrow_mut().push(outcome);
+            }
+        },
+        || {
+            assert_eq!(entries(&reader), oracle(&reader));
+            assert_eq!(entries(&reader), oracle(&reader));
+            write(&mut writer, 2, "Bob", Op::Assert);
+            assert_eq!(entries(&reader), oracle(&reader));
+        },
+    );
+    assert_eq!(
+        *observed.borrow(),
+        [Lookup::ScanCold, Lookup::Hit, Lookup::CatchUp]
+    );
 }

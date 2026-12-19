@@ -61,6 +61,28 @@ class CompetencyQueries(unittest.TestCase):
             with self.subTest(query=definition["name"]):
                 self.assertGreater(len(list(published_corpus.query(definition["template"]))), 0)
 
+    def test_start_here_answers_in_its_declared_reading_order(self):
+        import json
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location(
+            "start_here_order", root / "scripts/build-repository-knowledge.py")
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        corpus = Graph().parse(data=generator.render(root, "a" * 40, lambda _: "indexed"), format="turtle")
+        published_corpus = corpus.query(QUERY).graph
+        records = json.loads((root / "docs/knowledge/repository-knowledge.json").read_text())
+        declared = sorted(int(r["properties"]["startHereOrder"]) for r in records["records"]
+                          if "startHereOrder" in r.get("properties", {}))
+        self.assertEqual(len(declared), len(set(declared)), "start-here ranks must be distinct")
+        template = next(q["template"] for q in json.loads(
+            (root / "docs/knowledge/stored-queries.json").read_text())
+            if q["name"] == "repository_start_here")
+        # The reading order is the rank, not the subject IRI; the IRI only breaks ties.
+        self.assertIn("ORDER BY ?order ?s", template)
+        first = [(int(row.order), str(row.s)) for row in published_corpus.query(template)]
+        self.assertEqual([order for order, _ in first], declared)
+        self.assertEqual(first, [(int(row.order), str(row.s)) for row in published_corpus.query(template)])
+
 
     @unittest.skipUnless(os.environ.get("QUIPU_TEST_BIN"), "requires an existing native artifact")
     def test_native_registry_answers_and_each_empty_question_stops_release(self):

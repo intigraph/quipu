@@ -6,6 +6,9 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
             "owner" => Some("Required opaque key in the protected local owner map"),
             "name" => Some("Required confined fork name"),
             "mini" => Some("One relative filename under the configured private mini directory"),
+            "base-row-budget" => Some(
+                "Maximum transaction-visible rows per member; overrides owner configuration (default 10000)",
+            ),
             "writable" => Some("Exact writable graph IRI; repeatable"),
             "reference" => Some("Exact same-owner reference graph IRI; repeatable"),
             "timestamp" => Some("Required RFC 3339 timestamp; keep identical for plan and merge"),
@@ -16,6 +19,10 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
             "merge-id" => Some("Exact native merge ID; exclusive with incoming"),
             "incoming" => Some("Frozen STORE@EPOCH#TX cursor; exclusive with merge-id"),
             "reason" => Some("Required final-merge or abandoned retirement reason"),
+            "lease-seconds" => {
+                Some("Recovery lease lifetime in server-clock seconds (1..3600; default 300)")
+            }
+            "lease-token" => Some("Opaque token returned by recover; required for a hold receipt"),
             _ => None,
         };
     }

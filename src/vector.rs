@@ -13,10 +13,13 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::error::Result;
 use crate::store::Store;
-use probe_sql::{AS_OF_TEXT_SQL, CURRENT_TEXT_SQL};
 
+mod compact;
+mod current_cache;
 mod history;
+mod members;
 mod probe_sql;
+mod pruned;
 mod refresh_cursor;
 mod retention;
 mod schema;
@@ -137,6 +140,21 @@ pub trait KnowledgeVectorStore {
         Ok(kept)
     }
 
+    /// [`vector_search_where`](Self::vector_search_where) restricted to
+    /// `members`, a scope the caller already holds. The SQLite backend reads
+    /// only those entities' vectors, so the cost follows the scope's size.
+    fn vector_search_among(
+        &self,
+        query: &[f32],
+        limit: usize,
+        valid_at: Option<&str>,
+        members: &std::collections::HashSet<i64>,
+        keep: &mut dyn FnMut(i64) -> Result<bool>,
+    ) -> Result<Vec<VectorMatch>> {
+        let mut both = |id| Ok(members.contains(&id) && keep(id)?);
+        self.vector_search_where(query, limit, valid_at, &mut both)
+    }
+
     /// Return the number of current embeddings.
     fn vector_count(&self) -> Result<usize>;
 
@@ -236,6 +254,17 @@ impl KnowledgeVectorStore for Store {
         self.scan_vectors(query, limit, valid_at, Some(keep))
     }
 
+    fn vector_search_among(
+        &self,
+        query: &[f32],
+        limit: usize,
+        valid_at: Option<&str>,
+        members: &std::collections::HashSet<i64>,
+        keep: &mut dyn FnMut(i64) -> Result<bool>,
+    ) -> Result<Vec<VectorMatch>> {
+        self.scan_members(query, limit, valid_at, members, keep)
+    }
+
     fn vector_search_batch(
         &self,
         queries: &[&[f32]],
@@ -274,14 +303,70 @@ impl Store {
         // glibc-retained balloon). Keep only (entity_id, score) while scanning
         // (~16B/row); the embedding blob is transient per row; text + validity
         // are fetched below for just the `limit` survivors.
+        // Opt-in compact mirror of the current rows (see `compact`); a temporal
+        // search, or a store without a complete mirror, reads `vectors`.
+        let compact = valid_at.is_none() && self.compact_vectors_active()?;
         let sql = if valid_at.is_some() {
             "SELECT entity_id, embedding FROM vectors \
              WHERE valid_from <= ?1 AND (valid_to IS NULL OR valid_to > ?1)"
+        } else if compact {
+            compact::SCAN_SQL
         } else {
             "SELECT entity_id, embedding FROM vectors WHERE valid_to IS NULL"
         };
 
         let scan_trace = crate::search_trace::phase(crate::search_trace::Phase::Scan);
+        let cached = match valid_at {
+            None => self.cached_current_scores(query_embedding)?,
+            Some(_) => None,
+        };
+        let mut scored = match cached {
+            Some(scored) => scored,
+            None => self.score_vector_rows(sql, query_embedding, valid_at)?,
+        };
+
+        drop(scan_trace);
+        let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
+        // Sort by score descending, take top N.
+        if compact {
+            compact::rank(&mut scored);
+        } else {
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        }
+        // With a `keep` predicate, walk the WHOLE ranked list and keep the first
+        // `limit` entities it admits. Filtering after a truncation starves a
+        // small scope: a graph of a few thousand entities
+        // never survives a top-N cut taken over the whole store.
+        let scored = match keep {
+            None => {
+                scored.truncate(limit);
+                scored
+            }
+            Some(keep) => {
+                let mut kept = Vec::with_capacity(limit);
+                for (entity_id, score) in scored {
+                    if kept.len() >= limit {
+                        break;
+                    }
+                    if keep(entity_id)? {
+                        kept.push((entity_id, score));
+                    }
+                }
+                kept
+            }
+        };
+        drop(sort_trace);
+        let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
+        self.fetch_vector_matches(scored, valid_at)
+    }
+
+    /// Score every row `sql` selects, in its scan order, reading `SQLite`.
+    fn score_vector_rows(
+        &self,
+        sql: &str,
+        query_embedding: &[f32],
+        valid_at: Option<&str>,
+    ) -> Result<Vec<(i64, f64)>> {
         let mut stmt = self.conn.prepare(sql)?;
         let mut rows = if let Some(vt) = valid_at {
             stmt.query(params![vt])?
@@ -312,90 +397,13 @@ impl Store {
                     dimensions
                 )));
             }
+            members::count_scored();
             scored.push((
                 entity_id,
                 scoring::cosine_bytes(query_embedding, blob, query_norm),
             ));
         }
-
-        drop(scan_trace);
-        let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
-        // Sort by score descending, take top N.
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        // With a `keep` predicate, walk the WHOLE ranked list and keep the first
-        // `limit` entities it admits. Filtering after a truncation starves a
-        // small scope (aegis-rcz5ib.10): a graph of a few thousand entities
-        // never survives a top-N cut taken over the whole store.
-        let scored = match keep {
-            None => {
-                scored.truncate(limit);
-                scored
-            }
-            Some(keep) => {
-                let mut kept = Vec::with_capacity(limit);
-                for (entity_id, score) in scored {
-                    if kept.len() >= limit {
-                        break;
-                    }
-                    if keep(entity_id)? {
-                        kept.push((entity_id, score));
-                    }
-                }
-                kept
-            }
-        };
-        drop(sort_trace);
-        let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
-        self.fetch_vector_matches(scored, valid_at)
-    }
-
-    /// Text and validity for scored survivors, in the order given (same
-    /// validity filter as the scan, so the row scored is the row read back).
-    fn fetch_vector_matches(
-        &self,
-        scored: Vec<(i64, f64)>,
-        valid_at: Option<&str>,
-    ) -> Result<Vec<VectorMatch>> {
-        // Fetch text + validity for the survivors only (same validity filter, so
-        // the row scored is the row read back).
-        let text_sql = if valid_at.is_some() {
-            AS_OF_TEXT_SQL
-        } else {
-            CURRENT_TEXT_SQL
-        };
-        let mut text_stmt = self.conn.prepare(text_sql)?;
-        let mut matches = Vec::with_capacity(scored.len());
-        for (entity_id, score) in scored {
-            let row = if let Some(vt) = valid_at {
-                text_stmt.query_row(params![entity_id, vt], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                    ))
-                })
-            } else {
-                text_stmt.query_row(params![entity_id], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                    ))
-                })
-            };
-            // A vector removed between the two queries is simply skipped.
-            if let Ok((text, valid_from, valid_to)) = row {
-                matches.push(VectorMatch {
-                    entity_id,
-                    text,
-                    score,
-                    valid_from,
-                    valid_to,
-                });
-            }
-        }
-        self.ensure_vector_history_at(valid_at)?;
-        Ok(matches)
+        Ok(scored)
     }
 
     /// One brute-force scan scoring every query; result `i` equals
@@ -415,6 +423,11 @@ impl Store {
         if queries.is_empty() {
             return Ok(Vec::new());
         }
+        if valid_at.is_none()
+            && let Some(matches) = self.cached_batch_matches(queries, limit)?
+        {
+            return Ok(matches);
+        }
         let sql = if valid_at.is_some() {
             "SELECT entity_id, embedding FROM vectors \
              WHERE valid_from <= ?1 AND (valid_to IS NULL OR valid_to > ?1)"
@@ -429,7 +442,10 @@ impl Store {
             stmt.query([])?
         };
 
-        let mut tops: Vec<TopK> = queries.iter().map(|_| TopK::new(limit)).collect();
+        let mut tops: Vec<pruned::Query<'_>> = queries
+            .iter()
+            .map(|query| pruned::Query::new(query, limit))
+            .collect();
         // Each query's squared norm once, not once per stored row.
         let query_norms: Vec<f64> = queries.iter().map(|q| squared_norm(q)).collect();
         let mut seq = 0usize;
@@ -444,7 +460,8 @@ impl Store {
             let stored = bytes_to_f32_slice(&blob);
             // The stored vector's squared norm once per row, not once per query.
             let stored_norm = squared_norm(&stored);
-            for (query_index, ((query, top), query_norm)) in queries
+            let row_norm = stored_norm.sqrt();
+            for (query_index, ((query, ranked), query_norm)) in queries
                 .iter()
                 .zip(tops.iter_mut())
                 .zip(query_norms.iter())
@@ -463,11 +480,14 @@ impl Store {
                         stored.len()
                     )));
                 }
-                top.offer(
-                    cosine_with_norms(query, &stored, *query_norm, stored_norm),
-                    seq,
-                    entity_id,
-                );
+                // Exact scoring only for rows that can still rank.
+                if ranked.may_rank(&stored, row_norm) {
+                    ranked.top.offer(
+                        cosine_with_norms(query, &stored, *query_norm, stored_norm),
+                        seq,
+                        entity_id,
+                    );
+                }
             }
             seq += 1;
         }
@@ -477,7 +497,7 @@ impl Store {
         tops.into_iter()
             .map(|top| {
                 crate::time::check_request_deadline()?;
-                let matches = self.fetch_vector_matches(top.into_sorted(), valid_at)?;
+                let matches = self.fetch_vector_matches(top.top.into_sorted(), valid_at)?;
                 crate::time::check_request_deadline()?;
                 Ok(matches)
             })
@@ -557,80 +577,6 @@ pub(crate) fn bytes_to_f32_slice(data: &[u8]) -> Vec<f32> {
         .iter()
         .map(|chunk| f32::from_le_bytes(*chunk))
         .collect()
-}
-
-/// Bounded top-`k` by score, ties broken by scan order (earlier wins).
-///
-/// Equivalent to collecting every `(score, seq)`, stable-sorting by score
-/// descending and truncating to `k`, without holding a score per stored row.
-struct TopK {
-    k: usize,
-    items: Vec<(f64, usize, i64)>,
-    worst: usize,
-}
-
-impl TopK {
-    fn new(k: usize) -> Self {
-        Self {
-            k,
-            items: Vec::with_capacity(k),
-            worst: 0,
-        }
-    }
-
-    /// Whether `a` ranks ahead of `b`: higher score, or equal score seen first.
-    fn ahead(a: (f64, usize), b: (f64, usize)) -> bool {
-        match a.0.partial_cmp(&b.0) {
-            Some(std::cmp::Ordering::Greater) => true,
-            Some(std::cmp::Ordering::Less) => false,
-            _ => a.1 < b.1,
-        }
-    }
-
-    fn offer(&mut self, score: f64, seq: usize, entity_id: i64) {
-        if self.k == 0 {
-            return;
-        }
-        if self.items.len() < self.k {
-            self.items.push((score, seq, entity_id));
-            if self.items.len() == self.k {
-                self.recompute_worst();
-            }
-            return;
-        }
-        let w = self.items[self.worst];
-        if Self::ahead((score, seq), (w.0, w.1)) {
-            self.items[self.worst] = (score, seq, entity_id);
-            self.recompute_worst();
-        }
-    }
-
-    fn recompute_worst(&mut self) {
-        let mut worst = 0;
-        for i in 1..self.items.len() {
-            let (a, b) = (self.items[i], self.items[worst]);
-            if Self::ahead((b.0, b.1), (a.0, a.1)) {
-                worst = i;
-            }
-        }
-        self.worst = worst;
-    }
-
-    fn into_sorted(mut self) -> Vec<(i64, f64)> {
-        self.items.sort_by(|a, b| {
-            if Self::ahead((a.0, a.1), (b.0, b.1)) {
-                std::cmp::Ordering::Less
-            } else if Self::ahead((b.0, b.1), (a.0, a.1)) {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        });
-        self.items
-            .into_iter()
-            .map(|(score, _, id)| (id, score))
-            .collect()
-    }
 }
 
 #[cfg(test)]

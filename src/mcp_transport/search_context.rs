@@ -1,9 +1,23 @@
 //! MCP emits admitted context only; REST retains diagnostic ranked candidates.
 use serde_json::{Value, json};
 
-pub(super) fn render(text: &str) -> Result<String, &'static str> {
+#[cfg(test)]
+fn render(text: &str) -> Result<String, &'static str> {
+    render_for(text, false)
+}
+
+pub(super) fn render_for(text: &str, strict: bool) -> Result<String, &'static str> {
     let response: Value =
         serde_json::from_str(text).map_err(|_| "UNKNOWN: invalid search context response")?;
+    if strict
+        && (response["neighborhood"]["contract"] != "quipu-neighborhood/v1"
+            || response
+                .get("ignored_fields")
+                .is_some_and(|v| !v.as_array().is_some_and(Vec::is_empty))
+            || response["retrieval"]["contract"] == "quipu-lexical-results/v1")
+    {
+        return Err("UNKNOWN: strict neighborhood contract unavailable");
+    }
     if response["retrieval"]["contract"].as_str() == Some("quipu-lexical-results/v1") {
         return render_lexical(&response);
     }
@@ -43,9 +57,22 @@ pub(super) fn render(text: &str) -> Result<String, &'static str> {
     };
     let mut view = json!({"context":context,"insufficient_context":response["insufficient_context"],
         "results":rows,"count":rows.len(),"context_results":rows});
+    if strict {
+        view["neighborhood"] = response["neighborhood"].clone();
+    }
     for key in ["scoped", "ranking", "search_scope", "retrieval"] {
         if let Some(value) = response.get(key) {
             view[key] = value.clone();
+        }
+    }
+    if response.get("complete").is_some() {
+        let all_rows_admitted = response["results"].as_array().is_some_and(|v| v == &rows);
+        view["complete"] = json!(response["complete"] == true && all_rows_admitted);
+        view["truncated"] = response["truncated"].clone();
+        if response["require_complete"] == true && view["complete"] != true {
+            return Err(
+                "incomplete keyword context: admission omitted matches; use REST for complete diagnostic results",
+            );
         }
     }
     Ok(view.to_string())
@@ -135,6 +162,21 @@ mod tests {
         let view: Value = serde_json::from_str(&render(&body.to_string()).unwrap()).unwrap();
         assert_eq!(view["search_scope"], body["search_scope"]);
         assert_eq!(view["results"], json!([]));
+    }
+
+    #[test]
+    fn keyword_completeness_accounts_for_context_projection() {
+        let mut body = json!({"ranking":"keyword","complete":true,"truncated":false,
+            "insufficient_context":true,"context_results":[],
+            "results":[{"entity":"urn:diagnostic-only"}],
+            "context":{"contract":"quipu-context/v1","outcome":"NO CONTEXT","similarity_floor":0.52}});
+        let view: Value = serde_json::from_str(&render(&body.to_string()).unwrap()).unwrap();
+        assert_eq!(view["complete"], false);
+        body["require_complete"] = json!(true);
+        assert!(render(&body.to_string()).is_err());
+        body["results"] = json!([]);
+        let view: Value = serde_json::from_str(&render(&body.to_string()).unwrap()).unwrap();
+        assert_eq!(view["complete"], true);
     }
 
     #[test]

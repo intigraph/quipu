@@ -4,6 +4,8 @@
 //! designed as a foundation for agent-enforced knowledge graphs.
 
 pub mod acquisition;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod agent_search_tests;
 pub mod align;
 pub mod applier;
 pub mod asof_rdf;
@@ -98,6 +100,7 @@ pub mod model_assets;
 pub mod model_backfill;
 pub mod namespace;
 mod namespace_publication;
+pub mod neighborhood;
 mod numeric_value;
 #[cfg(feature = "onnx")]
 pub mod onnx_embedder;
@@ -352,11 +355,12 @@ pub use mcp::tools::{tool_attest_challenge, tool_attest_commit, tool_attest_rece
 #[cfg(not(target_arch = "wasm32"))]
 pub use mcp::tools::{tool_deck_attest, tool_deck_present, tool_deck_receipt};
 pub use mcp::{
-    inference_header, labels_json, query_inference, query_result, query_result_with_federation,
-    tool_cooccurrence, tool_definitions, tool_export, tool_graph_create, tool_graph_label,
-    tool_knot, tool_overlay_compose, tool_overlay_create, tool_overlay_write, tool_policy_check,
-    tool_query, tool_query_with_federation, tool_retract_source, tool_verdict_verify,
-    tool_verifier_authorized, value_to_json, value_to_json_compact, value_to_json_with_prefixes,
+    inference_header, labels_json, observed_query_result, query_inference, query_result,
+    query_result_with_federation, tool_cooccurrence, tool_definitions, tool_export,
+    tool_graph_create, tool_graph_label, tool_knot, tool_overlay_compose, tool_overlay_create,
+    tool_overlay_write, tool_policy_check, tool_query, tool_query_with_federation,
+    tool_retract_source, tool_verdict_verify, tool_verifier_authorized, value_to_json,
+    value_to_json_compact, value_to_json_with_prefixes,
 };
 #[cfg(feature = "lancedb")]
 pub use migration::{MigrateResult, migrate_sqlite_to_lancedb};
@@ -395,7 +399,8 @@ pub use sparql::{
 pub use store::forks::{ForkDiff, ForkInfo, ForkPromotion};
 pub use store::{
     Datum, GroupBy, PROJECTION_ROWS_MAX, ProjectionAggregate, ProjectionCertificate,
-    ProjectionRows, ProjectionStatus, RowsAfter, Store,
+    ProjectionRows, ProjectionStatus, ProjectionSummary, RowsAfter, SUMMARY_MAX_COUNTS,
+    SUMMARY_MAX_DIMENSIONS, Store, SummaryCount,
 };
 #[cfg(feature = "reactive-reasoner")]
 pub use store::{Delta, TransactObserver};

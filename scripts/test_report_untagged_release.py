@@ -55,7 +55,7 @@ class MissingTag(unittest.TestCase):
         with patch.object(report, "git", return_value="later"), \
                 patch.object(report, "version_at", return_value="1.2.3"), \
                 patch.object(report, "tag_exists", return_value=False), \
-                patch.object(report, "release_commit", return_value="release-sha"), \
+                patch.object(report, "cut_point", return_value="release-sha"), \
                 patch.object(report, "reason", return_value="Build / Compile (failure)"), \
                 patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/project", "GITHUB_STEP_SUMMARY": ""}), \
                 contextlib.redirect_stdout(output):

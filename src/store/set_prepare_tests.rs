@@ -26,12 +26,19 @@ fn write(store: &mut Store, graph: &str, tag: Option<&str>, name: &str, value: V
 }
 
 fn lab() -> Lab {
+    lab_with_empty(false)
+}
+
+fn lab_with_empty(empty: bool) -> Lab {
     let dir = tempfile::tempdir().unwrap();
     let legacy = dir.path().join("legacy.db");
     let owner = dir.path().join("owner.db");
     {
         let mut s = Store::open(legacy.to_str().unwrap()).unwrap();
         for graph in GRAPHS {
+            if empty && graph == GRAPHS[2] {
+                continue;
+            }
             write(
                 &mut s,
                 graph,
@@ -405,4 +412,289 @@ fn pins_and_completed_equality_are_reverified() {
             .recover_graph_set_prepare(&l.catalog, false)
             .is_err()
     );
+}
+
+#[test]
+fn declared_absent_member_is_sealed_empty_and_verified() {
+    let mut l = lab_with_empty(true);
+    let p = plan(&l);
+    let empty = &p.status.members[2];
+    assert_eq!(empty.state, MemberState::Empty);
+    assert_eq!(empty.count, 0);
+    assert_eq!(
+        p.status.source_transaction,
+        l.source.latest_tx_id().unwrap()
+    );
+    l.owner.begin_graph_set_prepare(&p).unwrap();
+    let status = l
+        .owner
+        .recover_graph_set_prepare(&l.catalog, false)
+        .unwrap();
+    assert_eq!(status.members[2], *empty);
+    assert_eq!(l.owner.graph_set_prepare_status().unwrap(), Some(status));
+    assert!(l.owner.committed_graph_id(GRAPHS[2]).unwrap().is_some());
+    assert!(
+        l.owner
+            .plan_graph_set_prepare(&l.source, &l.catalog, "urn:undeclared")
+            .is_err()
+    );
+}
+
+#[test]
+fn unreadable_source_is_never_sealed_empty() {
+    let l = lab_with_empty(true);
+    l.source
+        .conn
+        .execute_batch("ALTER TABLE facts RENAME TO unreadable_facts")
+        .unwrap();
+    assert!(
+        l.owner
+            .plan_graph_set_prepare(&l.source, &l.catalog, GRAPHS[2])
+            .is_err()
+    );
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+}
+
+#[test]
+fn registered_zero_fact_member_is_empty_and_staging_member_refuses() {
+    let l = lab_with_empty(true);
+    let g = l.source.graph_create(GRAPHS[2]).unwrap();
+    let p = plan(&l);
+    assert_eq!(p.status.members[2].state, MemberState::Empty);
+    l.source
+        .conn
+        .execute("UPDATE graphs SET class='overlay' WHERE g=?1", [g])
+        .unwrap();
+    assert!(
+        l.owner
+            .plan_graph_set_prepare(&l.source, &l.catalog, GRAPHS[0])
+            .is_err()
+    );
+}
+
+#[test]
+fn copied_state_preserves_existing_journal_serialization() {
+    let l = lab();
+    let p = plan(&l);
+    let value = serde_json::to_value(p.status()).unwrap();
+    assert!(value["members"][0].get("state").is_none());
+    let decoded: Status = serde_json::from_value(value).unwrap();
+    assert_eq!(decoded, *p.status());
+}
+
+#[test]
+fn paged_journal_roundtrip_rollback_and_corruption() {
+    let l = lab();
+    let p = plan(&l);
+    let original = serde_json::to_vec(&p).unwrap();
+    // Rollback an interrupted page write: neither manifest nor pages survive.
+    l.owner
+        .conn
+        .execute_batch("SAVEPOINT interrupted_pages")
+        .unwrap();
+    assert!(l.owner.write_prepare_chunks_bounded(&p, 128, 256).is_err());
+    l.owner
+        .conn
+        .execute_batch("ROLLBACK TO interrupted_pages; RELEASE interrupted_pages")
+        .unwrap();
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+    l.owner.conn.execute_batch("SAVEPOINT pages").unwrap();
+    l.owner
+        .write_prepare_chunks_bounded(&p, 128, 1_000_000)
+        .unwrap();
+    l.owner.conn.execute_batch("RELEASE pages").unwrap();
+    assert_eq!(
+        serde_json::to_vec(&l.owner.read_prepare().unwrap().unwrap()).unwrap(),
+        original
+    );
+    for damage in [
+        "DELETE FROM graph_set_prepare_chunks WHERE id=1",
+        "INSERT INTO graph_set_prepare_chunks VALUES(999999, x'00')",
+        "UPDATE graph_set_prepare_chunks SET payload=zeroblob(129) WHERE id=0",
+        "UPDATE graph_set_prepare_chunks SET id=-1 WHERE id=0",
+        "UPDATE graph_set_prepare SET document=json_set(document, '$.sha256', 'wrong')",
+    ] {
+        l.owner.conn.execute_batch("SAVEPOINT damage").unwrap();
+        l.owner.conn.execute_batch(damage).unwrap();
+        assert!(l.owner.graph_set_prepare_status().is_err(), "{damage}");
+        l.owner
+            .conn
+            .execute_batch("ROLLBACK TO damage; RELEASE damage")
+            .unwrap();
+    }
+    // Reopen after durable intent without contacting the source.
+    let Lab {
+        dir,
+        source,
+        owner,
+        catalog,
+    } = l;
+    drop(source);
+    drop(owner);
+    let mut owner = Store::open(dir.path().join("owner.db").to_str().unwrap()).unwrap();
+    let status = owner.recover_graph_set_prepare(&catalog, false).unwrap();
+    assert_eq!(status.phase, Phase::AwaitingAdmission);
+    owner
+        .conn
+        .execute(
+            "UPDATE graph_set_prepare_chunks SET payload=zeroblob(length(payload)) WHERE id=0",
+            [],
+        )
+        .unwrap();
+    assert!(owner.graph_set_prepare_status().is_err());
+    assert!(owner.recover_graph_set_prepare(&catalog, false).is_err());
+}
+
+#[test]
+fn legacy_single_row_journal_still_resumes() {
+    let mut l = lab();
+    let p = plan(&l);
+    l.owner
+        .conn
+        .execute_batch(
+            "CREATE TABLE graph_set_prepare(id INTEGER PRIMARY KEY, document TEXT NOT NULL)",
+        )
+        .unwrap();
+    l.owner
+        .conn
+        .execute(
+            "INSERT INTO graph_set_prepare VALUES(1,?1)",
+            [serde_json::to_string(&p).unwrap()],
+        )
+        .unwrap();
+    assert_eq!(l.owner.read_prepare().unwrap().unwrap().status, p.status);
+    assert_eq!(
+        l.owner
+            .recover_graph_set_prepare(&l.catalog, false)
+            .unwrap()
+            .phase,
+        Phase::AwaitingAdmission
+    );
+}
+
+#[test]
+fn scaled_journal_size_and_time() {
+    let l = lab();
+    let mut p = plan(&l);
+    let n = 48_784; // Approximately one percent of the reference claim count.
+    p.facts[0] = (0..n)
+        .map(|i| Fact {
+            source: Some("fixture".into()),
+            subject: format!("urn:fixture:{i}"),
+            predicate: "urn:fixture:predicate".into(),
+            object: Ok(format!("urn:fixture:{}:{i}", "x".repeat(256))),
+            valid_from: AT.into(),
+        })
+        .collect();
+    p.status.members[0].count = n;
+    p.status.members[0].multiset_sha256 = graph_multiset_sha256(
+        GRAPHS[0],
+        &p.facts[0]
+            .iter()
+            .map(Fact::unseal)
+            .collect::<Result<Vec<_>>>()
+            .unwrap(),
+    );
+    p.verify().unwrap();
+    let sizing_start = std::time::Instant::now();
+    let measured = p.journal_size(4 * 1024 * 1024 * 1024).unwrap();
+    let sizing_elapsed = sizing_start.elapsed();
+    let start = std::time::Instant::now();
+    l.owner
+        .conn
+        .execute_batch("SAVEPOINT scaled_pages")
+        .unwrap();
+    l.owner
+        .write_prepare_chunks_bounded(&p, 1024 * 1024, 4 * 1024 * 1024 * 1024)
+        .unwrap();
+    l.owner.conn.execute_batch("RELEASE scaled_pages").unwrap();
+    let elapsed = start.elapsed();
+    let (pages, bytes): (i64, i64) = l
+        .owner
+        .conn
+        .query_row(
+            "SELECT count(*), sum(length(payload)) FROM graph_set_prepare_chunks",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(measured, u64::try_from(bytes).unwrap());
+    eprintln!("exact sizing: {measured} bytes in {sizing_elapsed:?}");
+    let read_start = std::time::Instant::now();
+    let roundtrip = l.owner.read_prepare().unwrap().unwrap();
+    assert_eq!(roundtrip.status, p.status);
+    assert_eq!(
+        serde_json::to_vec(&roundtrip).unwrap(),
+        serde_json::to_vec(&p).unwrap()
+    );
+    eprintln!(
+        "scaled journal: {} claims, {bytes} bytes, {pages} pages, write {elapsed:?}, read {:?}",
+        n + 6,
+        read_start.elapsed()
+    );
+}
+
+#[test]
+fn journal_sizing_matches_json_and_refuses_before_writing() {
+    let l = lab();
+    let mut p = plan(&l);
+    p.facts[0][0].subject = "escaped\n\t\r\u{0001}\"\\ and Unicode λ".into();
+    p.facts[0][1].source = Some(String::new());
+    p.facts[0][2].object = Err(vec![0, 9, 10, 99, 100, 255]);
+    let actual = serde_json::to_vec(&p).unwrap().len() as u64;
+    assert_eq!(p.journal_size(u64::MAX).unwrap(), actual);
+    let start = std::time::Instant::now();
+    assert!(
+        p.journal_size(256)
+            .unwrap_err()
+            .to_string()
+            .contains("measured at least")
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+}
+
+#[test]
+fn source_size_floor_precedes_export_and_never_exceeds_exact_json() {
+    let l = lab();
+    let actual = serde_json::to_vec(&plan(&l)).unwrap().len() as u64;
+    let floor = l
+        .source
+        .prepare_source_size_floor(&GRAPHS, u64::MAX)
+        .unwrap();
+    assert!(floor > 0 && floor < actual);
+    let start = std::time::Instant::now();
+    assert!(
+        l.source
+            .prepare_source_size_floor(&GRAPHS, 1)
+            .unwrap_err()
+            .to_string()
+            .contains("measured at least")
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
+}
+
+#[test]
+fn source_preflight_counts_literal_expansion_before_export() {
+    let mut l = lab();
+    write(
+        &mut l.source,
+        GRAPHS[0],
+        None,
+        "urn:large",
+        Value::Str("z".repeat(3000)),
+    );
+    let actual = plan(&l);
+    let payload = serde_json::to_vec(&actual.facts).unwrap().len() as u64;
+    assert_eq!(
+        l.source
+            .prepare_source_size_floor(&GRAPHS, u64::MAX)
+            .unwrap(),
+        payload
+    );
+    let start = std::time::Instant::now();
+    assert!(l.source.prepare_source_size_floor(&GRAPHS, 7000).is_err());
+    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    assert!(l.owner.graph_set_prepare_status().unwrap().is_none());
 }

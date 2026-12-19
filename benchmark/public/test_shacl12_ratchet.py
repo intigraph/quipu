@@ -77,6 +77,18 @@ class RatchetTests(unittest.TestCase):
             candidate["results"][0]["batch"] = verdict
             self.assertIn("no longer passing", r.check(candidate, expected)[0])
 
+    def test_only_vacuous_unique_values_pass_may_be_removed(self):
+        candidate = report()
+        candidate["results"][3]["id"] = r.VACUOUS_UNIQUE_VALUES
+        candidate["results"][3]["batch"] = {"status": "passed", "comparison": "report"}
+        previous = baseline(candidate)
+        candidate["results"][3]["batch"] = {"status": "error"}
+        self.assertEqual(r.check(candidate, baseline(candidate), previous), [])
+        self.assertIn("no longer passing", "\n".join(r.check(candidate, previous)))
+        candidate["results"][0]["batch"]["status"] = "failed"
+        candidate["results"][1]["batch"] = {"status": "passed", "comparison": "nodes"}
+        self.assertIn("entries removed", "\n".join(r.check(candidate, baseline(candidate), previous)))
+
     def test_inventory_changes_and_duplicates_fail(self):
         candidate = report()
         expected = baseline(candidate)

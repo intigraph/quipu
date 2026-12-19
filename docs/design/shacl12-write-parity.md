@@ -88,3 +88,29 @@ exact modes and both verdicts; all other capability refusals are listed there to
 | `core/validation-reports/conformance-disallows-001` | Whole-graph mismatch plus report/admission severity semantics. |
 | `core/validation-reports/conformance-disallows-002` | Report conformance and nonblocking severity admission differ. |
 | `core/validation-reports/shared` | Shared blank-node shape/report dependencies span independent commits. |
+
+## Unsupported-feature admission update
+
+The feature admission matrix changes eight formerly matching whole-graph
+booleans into explicit `unsupported SHACL feature` refusals. The parity ledger
+now retains 128 whole-graph passes and records each removed case under
+`admission_changes`, with its exact feature and case-specific reason. These
+refusals are not conformance passes. The gate logic and its exact inventories
+of 37 split disagreements and 58 incremental refusals are unchanged.
+
+| Case | Refused feature |
+| --- | --- |
+| `core/misc/message-002` | Constraint-triple `sh:message` annotation |
+| `core/misc/message-003` | Constraint-triple `sh:message` annotations |
+| `core/misc/severity-003` | Constraint-triple `sh:severity` annotation |
+| `core/misc/severity-006` | Constraint-triple `sh:severity` override |
+| `core/node/uniqueValuesFor-004` | `sh:uniqueValuesFor` |
+| `core/property/class-002` | List-valued `sh:class` |
+| `core/property/values-001` | Computed `sh:values` |
+| `sparql/property/property-sparqlExpr-001` | `sh:sparqlExpr` |
+
+Ordinary shape messages and severities and scalar class parameters remain
+admitted. Earlier matching booleans for these eight cases did not establish
+support for the refused features. Reproduction uses the pinned suite and the
+300-second default timeout shown above; the separate 30-second measurement
+snapshot is not the parity gate's ledger.

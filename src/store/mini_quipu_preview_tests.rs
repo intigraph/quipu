@@ -298,6 +298,7 @@ fn routed_snapshot_never_takes_writer_and_decisions_stay_in_their_graph() {
         .owner
         .materialize_mini_quipu(
             &MaterializeSpec {
+                base_row_budget: 10_000,
                 name: "agent-a".into(),
                 created_at: FROM.into(),
                 members: [DATA, PROV]

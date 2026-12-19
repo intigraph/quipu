@@ -361,6 +361,7 @@ fn multi_pair(dir: &Path) -> (Pair, i64, i64) {
     // Re-materialize with both members of the legacy set writable.
     let path = dir.join("multi.db");
     let spec = MaterializeSpec {
+        base_row_budget: 10_000,
         name: "agent-m".into(),
         members: vec![
             MiniForkMember {

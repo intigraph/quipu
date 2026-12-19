@@ -22,6 +22,7 @@ fn col(name: &str, predicate: &str, time: bool, equals: Option<&str>) -> Project
 
 fn def() -> ProjectionConfig {
     ProjectionConfig {
+        validity: false,
         name: "items".into(),
         key: format!("{EX}status"),
         columns: vec![

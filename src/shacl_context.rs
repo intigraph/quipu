@@ -60,9 +60,13 @@ use crate::store::Store;
 use crate::types::Value;
 
 #[cfg(feature = "shacl")]
+mod evaluate;
+#[cfg(feature = "shacl")]
 use crate::shacl_debt::admit_preexisting_debt;
 #[cfg(feature = "shacl")]
 pub use crate::shacl_debt::{DEBT_MESSAGE_PREFIX, retraction_violations_in_graph};
+#[cfg(feature = "shacl")]
+pub(crate) use evaluate::evaluate_in_graph;
 
 /// `rdf:type`, spelled in full because that is how it is interned.
 pub(crate) const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -183,10 +187,11 @@ pub fn store_type_context_in_graph(
             continue;
         };
         for &scope in &graphs {
-            for fact in store.entity_facts_in_graph(entity, scope)? {
-                if fact.attribute != type_attr {
-                    continue;
-                }
+            for fact in store.current_facts_for_attributes_and_entities_in_graphs(
+                &[type_attr],
+                &[entity],
+                &[scope],
+            )? {
                 if let Value::Ref(type_id) = fact.value {
                     let (node, class) = (node_term(store, entity)?, node_term(store, type_id)?);
                     lines.insert(format!("{node} <{RDF_TYPE}> {class} .\n"));
@@ -325,6 +330,7 @@ pub fn store_property_context_in_graph(
     if wanted.is_empty() {
         return Ok(String::new());
     }
+    let wanted: Vec<_> = wanted.into_iter().collect();
 
     let graphs = store.write_property_graphs(g);
 
@@ -334,10 +340,11 @@ pub fn store_property_context_in_graph(
             continue;
         };
         for &scope in &graphs {
-            for fact in store.entity_facts_in_graph(entity, scope)? {
-                if !wanted.contains(&fact.attribute) {
-                    continue;
-                }
+            for fact in store.current_facts_for_attributes_and_entities_in_graphs(
+                &wanted,
+                &[entity],
+                &[scope],
+            )? {
                 let attr = store.resolve(fact.attribute)?;
                 // A value this store holds but cannot render as an RDF term
                 // (raw bytes) is skipped, never fatal: this is a repair pass
@@ -385,58 +392,12 @@ pub fn validate_with_store_context_in_graph(
     data_turtle: &str,
     g: i64,
 ) -> Result<crate::shacl::ValidationFeedback> {
-    // Pass 1: the payload alone. This is the OLD behaviour and the ceiling on
-    // what may be reported.
-    let baseline = crate::shacl::validate_shapes(shapes_turtle, data_turtle)?;
-    if baseline.conforms {
-        // Fast path: nothing to repair, and no second validation is paid for.
-        return Ok(baseline);
+    let mut events = Vec::new();
+    let feedback = evaluate_in_graph(store, shapes_turtle, data_turtle, g, &mut events);
+    for event in events {
+        store.queue_write_event(event);
     }
-
-    let scope = scope_of(data_turtle)?;
-    // Two repairs, deliberately additive and deliberately different in kind:
-    //   - TYPES for nodes the payload merely REFERENCES  (aegis-fp17f/sd5fj):
-    //     fixes `sh:class` on a value whose type lives in the store.
-    //   - REQUIRED PROPERTIES on the payload's own SUBJECTS (aegis-dixug):
-    //     fixes an incremental write being refused for a floor the store
-    //     already satisfies. Objects of a `sh:targetObjectsOf` predicate are
-    //     focus nodes too (aegis-g51c C1): an edge-only write to a stored,
-    //     valid node must see that node's required properties.
-    // Both are bounded, and neither can add a violation — `repaired` subtracts.
-    let mut context = store_type_context_in_graph(store, &scope.untyped_references, g)?;
-    let mut focuses = scope.subjects.clone();
-    for predicate in object_target_predicates(shapes_turtle)? {
-        focuses.extend(scope.objects.get(&predicate).into_iter().flatten().cloned());
-    }
-    context.push_str(&store_property_context_in_graph(
-        store,
-        &focuses,
-        &required_paths(shapes_turtle)?,
-        g,
-    )?);
-    if context.is_empty() {
-        // Nothing to repair with; a node in pre-existing debt lands here, since
-        // it lacks the very values the repair would add.
-        return admit_preexisting_debt(store, shapes_turtle, baseline, data_turtle, None, g);
-    }
-
-    // Pass 2: the same payload with the store's type triples. Turtle and
-    // N-Triples concatenate cleanly, and the context is written in full-IRI
-    // form precisely so it cannot depend on the payload's prefixes.
-    let augmented_doc = format!("{data_turtle}\n{context}");
-    let augmented = crate::shacl::validate_shapes(shapes_turtle, &augmented_doc)?;
-    let feedback = repaired(baseline, &augmented);
-    if feedback.conforms {
-        return Ok(feedback);
-    }
-    admit_preexisting_debt(
-        store,
-        shapes_turtle,
-        feedback,
-        data_turtle,
-        Some(&augmented_doc),
-        g,
-    )
+    feedback
 }
 
 /// The baseline's violations MINUS the ones the store context resolved.
@@ -497,6 +458,10 @@ pub(crate) fn issue_key(issue: &crate::shacl::ValidationIssue) -> String {
 #[cfg(test)]
 #[path = "shacl_context_tests.rs"]
 mod shacl_context_tests;
+
+#[cfg(all(test, feature = "shacl"))]
+#[path = "shacl_context_lookup_tests.rs"]
+mod lookup_tests;
 
 #[cfg(all(test, feature = "shacl"))]
 #[path = "shacl_objects_of_tests.rs"]

@@ -24,6 +24,10 @@ on:
       - "scripts/python-wheel-platforms.py"
       - "scripts/test_python_wheel_platforms.py"
   workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        default: ""
   workflow_dispatch:
 
 concurrency:
@@ -42,8 +46,12 @@ env:
 # retain macOS. Scheduled/manual runs always exercise every platform. Select
 # producers and consumers together so a skipped wheel is never downloaded.
 jobs:
+  release-surfaces:
+    uses: ./.github/workflows/release-surfaces.yml
+
   platforms:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: release-surfaces
+    if: ${{ needs.release-surfaces.outputs.heavy == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     name: Select wheel platforms
     runs-on: ubuntu-latest
     concurrency:
@@ -56,6 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.release_tag || github.sha }}
           fetch-depth: 0
       - name: Exercise platform selection controls
         run: python3 scripts/test_python_wheel_platforms.py
@@ -69,8 +78,8 @@ jobs:
             --base "$PR_BASE" --head "$PR_HEAD" >> "$GITHUB_OUTPUT"
 
   wheels:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    needs: platforms
+    if: ${{ needs.release-surfaces.outputs.heavy == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: [release-surfaces, platforms]
     name: Wheels (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
     concurrency:
@@ -83,6 +92,8 @@ jobs:
       matrix: ${{ fromJSON(needs.platforms.outputs.wheels) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.sha }}
       - uses: actions/setup-python@v5
         if: runner.os == 'macOS'
         with:
@@ -112,7 +123,8 @@ jobs:
           if-no-files-found: error
 
   sdist:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: release-surfaces
+    if: ${{ needs.release-surfaces.outputs.heavy == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     name: Sdist
     runs-on: ubuntu-24.04
     concurrency:
@@ -121,6 +133,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.sha }}
       # release-plz bumps only the root crate. Sync the binding's version and
       # its Cargo.lock path entry to the core first (registry pins untouched),
       # so --locked holds and the wheel carries the core's version.
@@ -151,6 +165,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.release_tag || github.sha }}
           sparse-checkout: |
             bindings/python/tests
             tests/fixtures/bindings-conformance
@@ -185,6 +200,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.release_tag || github.sha }}
           sparse-checkout: |
             bindings/python/tests
             tests/fixtures/bindings-conformance
@@ -207,7 +223,8 @@ jobs:
           python -m pytest -q "$GITHUB_WORKSPACE/bindings/python/tests"
 
   lint:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: release-surfaces
+    if: ${{ needs.release-surfaces.outputs.heavy == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     name: Binding crate fmt + clippy
     runs-on: ubuntu-24.04
     concurrency:
@@ -216,6 +233,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.sha }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -235,3 +254,32 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets --message-format=short 2>&1 | tee clippy.txt
           ! grep -E '^src/.*(warning|error)' clippy.txt
+
+  attach-packages:
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-attach-packages-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    if: inputs.release_tag != ''
+    needs: [wheels, sdist, test-wheels, test-sdist, lint]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: dist
+      - name: Attach tested packages to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" dist/* --clobber

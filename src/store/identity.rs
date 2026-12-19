@@ -106,7 +106,14 @@ impl Store {
                  AND (?3 IS NULL OR (t.source <> ?3 \
                    AND substr(t.source, 1, length(?3) + 1) <> ?3 || ':')))) LIMIT 1",
         )?;
-        if subject.exists(params![entity, source_tag, code_producer])? {
+        if subject.exists(params![entity, source_tag, code_producer])?
+            || self.co_owned_reference_outside(
+                entity,
+                false,
+                source_tag,
+                code_producer.as_deref(),
+            )?
+        {
             return Ok(true);
         }
         let mut object = self.conn.prepare(
@@ -116,6 +123,14 @@ impl Store {
                  AND (?3 IS NULL OR (t.source <> ?3 \
                    AND substr(t.source, 1, length(?3) + 1) <> ?3 || ':')))) LIMIT 1",
         )?;
-        Ok(object.exists(params![as_object, source_tag, code_producer])?)
+        Ok(
+            object.exists(params![as_object, source_tag, code_producer])?
+                || self.co_owned_reference_outside(
+                    entity,
+                    true,
+                    source_tag,
+                    code_producer.as_deref(),
+                )?,
+        )
     }
 }

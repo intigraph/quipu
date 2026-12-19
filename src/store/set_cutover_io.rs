@@ -19,6 +19,7 @@ pub struct CutoverFile<'a> {
 }
 
 struct Source {
+    expected: Option<crate::graph_catalog::Route>,
     profile: String,
     witness: ObjectWitness<S3Objects>,
 }
@@ -34,18 +35,69 @@ impl WitnessSource for Source {
         if profile != self.profile {
             return Reply::Unknown;
         }
-        self.witness.head_evidence(store_id, anchor)
+        let evidence = self.witness.head_evidence(store_id, anchor);
+        if let Some(route) = &self.expected {
+            match &evidence {
+                Reply::Ok((WitnessHead::Active { authority }, _))
+                    if authority.store_id == route.store_id
+                        && authority.epoch == route.log_epoch
+                        && authority.policy == route.policy => {}
+                _ => return Reply::Unknown,
+            }
+        }
+        evidence
     }
 }
 
 fn source(file: &CutoverFile<'_>) -> Result<Source> {
     let store = Store::open_read_only(path(file.db)?)?;
-    let id = store.store_id()?;
+    witness_source(file, store.store_id()?, None)
+}
+
+fn witness_source(
+    file: &CutoverFile<'_>,
+    id: String,
+    expected: Option<crate::graph_catalog::Route>,
+) -> Result<Source> {
     let backend = super::super::ownership_enroll_pilot::pilot_backend(file.witness)?;
     Ok(Source {
+        expected,
         profile: file.witness.profile.clone(),
         witness: ObjectWitness::attach(id, backend),
     })
+}
+
+/// Bind the server writer to the same authority checked at cutover.
+pub(crate) fn open_legacy(
+    file: &CutoverFile<'_>,
+    catalog: &crate::graph_catalog::GraphSetCatalog,
+) -> Result<Store> {
+    let route = catalog
+        .physical()
+        .legacy_participant()
+        .ok_or_else(|| refused("missing legacy participant"))?;
+    if route.policy != file.witness.installed_policy {
+        return Err(refused("legacy policy differs from catalog"));
+    }
+    let db = path(file.db)?;
+    let verify = |store: &Store| -> Result<()> {
+        if store.store_id()? != route.store_id || store.log_epoch()? != route.log_epoch {
+            return Err(refused("legacy identity or epoch differs from catalog"));
+        }
+        super::super::graph_owner::GraphSetRouter::verify_fence(catalog, store)
+    };
+    verify(&Store::open_read_only(db)?)?;
+    let witness = witness_source(file, route.store_id.clone(), Some(route.clone()))?;
+    let store = Store::open_enrolled(
+        db,
+        &EnrolledStartup {
+            inventory: file.inventory,
+            witness: &witness,
+        },
+    )?;
+    store.require_ownership()?;
+    verify(&store)?;
+    Ok(store)
 }
 
 fn path(p: &Path) -> Result<&str> {
@@ -230,6 +282,11 @@ pub(super) fn source_boundary(
         return Ok(tx);
     }
     store.ownership_transaction(|s| {
+        if s.committed_graph_id(graph)?.is_none() {
+            return Ok(s
+                .record_empty_set_boundary(graph, generation, at)?
+                .restart_tx);
+        }
         Ok(
             s.with_member_migration(graph, generation, "set_forward", at, |_| Ok(()))?
                 .1

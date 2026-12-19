@@ -6,6 +6,27 @@ fn argv(s: &str) -> Vec<String> {
 }
 
 #[test]
+fn recovery_arguments_require_exact_owner_scope_and_finite_lease() {
+    for command in [
+        "list --owner local",
+        "recover --owner local --name seat --lease-seconds 1",
+        "hold --owner local --name seat --lease-token opaque",
+    ] {
+        assert!(args::Args::parse(&argv(command)).is_ok(), "{command}");
+    }
+    for command in [
+        "list",
+        "list --owner local --name seat",
+        "hold --owner local --name seat",
+        "recover --owner local --name seat --lease-seconds 0",
+        "recover --owner local --name seat --lease-seconds 3601",
+        "recover --owner local --name seat --lease-seconds +30",
+    ] {
+        assert!(args::Args::parse(&argv(command)).is_err(), "{command}");
+    }
+}
+
+#[test]
 fn name_boundaries_preserve_default_filenames_and_receipts() {
     for length in [125, 126, 128, 129] {
         let name = "n".repeat(length);
@@ -130,6 +151,7 @@ fn typed_reasons_do_not_parse_arbitrary_diagnostics() {
         (Refusal::Retire(R::Unmerged), 41),
         (Refusal::DestinationExists, 42),
         (Refusal::ConfinedPath, 64),
+        (Refusal::ReadThroughAtHome, 64),
         (Refusal::CleanupUnknown, 75),
     ];
     for (reason, exit) in cases {
@@ -196,4 +218,54 @@ fn invalid_input_details_are_typed_bounded_and_ignore_diagnostics() {
         assert!(cause.detail().len() <= 128);
         assert!(!failure.error().to_string().contains("private"));
     }
+}
+
+#[test]
+fn cleanup_unknown_reports_the_wrapped_cause_with_paths_redacted() {
+    use quipu::mini_quipu_refusal::Refusal;
+    let error = quipu::Error::MiniQuipuRollbackUnknown {
+        stage: "fill",
+        cause: Box::new(quipu::Error::MiniQuipuRefused {
+            reason: Refusal::DigestDrift,
+            message: "copied members drifted at /private/owner/mini.db".into(),
+        }),
+        message: "rollback unproved".into(),
+    };
+    let failure = Failure::native(error);
+    assert_eq!(failure.exit, 75);
+    assert_eq!(failure.code, "cleanup-unknown");
+    let reported = failure.error();
+    assert_eq!(reported["writes"], "UNKNOWN");
+    assert_eq!(reported["cause"]["stage"], "fill");
+    assert_eq!(reported["cause"]["kind"], "mini-quipu-refusal:digest-drift");
+    assert_eq!(
+        reported["cause"]["message"],
+        "copied members drifted at <path>"
+    );
+    assert!(!reported.to_string().contains("private"));
+    // Plain cleanup-unknown without a wrapped cause carries no cause field.
+    let plain = Failure::native(quipu::Error::MiniQuipuRefused {
+        reason: Refusal::CleanupUnknown,
+        message: "x".into(),
+    });
+    assert!(plain.error().get("cause").is_none());
+    assert_eq!(wire::redact(&"a".repeat(600)).chars().count(), 513);
+}
+
+#[test]
+fn refresh_requires_a_timestamp_and_preserves_typed_refusals() {
+    assert!(
+        args::Args::parse(&argv(
+            "refresh --owner local --name seat --timestamp 2026-01-01T00:00:00Z"
+        ))
+        .is_ok()
+    );
+    assert!(args::Args::parse(&argv("refresh --owner local --name seat")).is_err());
+    let e = quipu::Error::MiniQuipuRefused {
+        reason: quipu::mini_quipu_refusal::Refusal::ReforkRequired,
+        message: "gap".into(),
+    };
+    let f = Failure::native(e);
+    assert_eq!(f.exit, 45);
+    assert_eq!(f.code, "refork-required");
 }

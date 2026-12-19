@@ -17,7 +17,10 @@ use crate::store::Store;
 use crate::types::{Op, Value};
 
 use super::store::Datum;
+mod deferred_apply;
+mod identity;
 mod text_facts;
+pub(crate) use deferred_apply::apply_deferred_embed;
 
 /// Trait for pluggable embedding backends.
 ///
@@ -240,7 +243,11 @@ fn document_from_facts(
     }
     types.sort();
     types.dedup();
-    let types = types.join(", ");
+    let types = types
+        .into_iter()
+        .map(identity::searchable_type)
+        .collect::<Vec<_>>()
+        .join(", ");
     if !types.is_empty() {
         parts.push(format!("type: {types}"));
     }
@@ -254,7 +261,7 @@ fn document_from_facts(
         details.extend(values);
     }
     details.extend(literals);
-    let details: String = details.join(". ").chars().take(512).collect();
+    let details = identity::description(&label, &locations, &types, &details.join(". "));
     let text = if details.is_empty() {
         prefix
     } else if prefix.is_empty() {
@@ -342,6 +349,19 @@ pub(crate) fn collect_embed_work(
     datums: &[Datum],
 ) -> Result<DeferredEmbed> {
     let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Embedding);
+    // Post-commit hooks run after the fact savepoint is released, so each
+    // retirement below was otherwise a separate durable SQLite commit.
+    deferred_apply::in_savepoint(store, "quipu_embed_collect", || {
+        collect_embed_items(store, entity_ids, timestamp, datums)
+    })
+}
+
+fn collect_embed_items(
+    store: &Store,
+    entity_ids: &[i64],
+    timestamp: &str,
+    datums: &[Datum],
+) -> Result<DeferredEmbed> {
     // Route vector writes through the configured backend (LanceDB, delegate,
     // or built-in SQLite) so auto-embed works with any vector backend.
     let vs = store.vector_store();
@@ -353,33 +373,42 @@ pub(crate) fn collect_embed_work(
         .map(|d| d.entity)
         .collect();
 
-    // Build texts for all touched entities. A producer snapshot replace hands
-    // this EVERY entity in the snapshot, unchanged ones included, so skip an
-    // entity whose current vector was built from byte-identical text: the
-    // vector is already right, and re-embedding it cost a full-repository ONNX
-    // drain on every republication (aegis-tvlxr4). An entity with no current
-    // vector is still embedded, which heals one left bare by a restart.
+    // Snapshot replacement includes unchanged entities. Reuse their vectors
+    // when the text matches; a missing vector is still healed on republication.
     let mut items: Vec<(i64, String, Option<i64>)> = Vec::new();
     let mut seen = BTreeSet::new();
     for &eid in entity_ids {
         seen.insert(eid);
-        let text = build_entity_text(store, eid)?;
+        let (text, unchanged) = {
+            let _text = crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingText);
+            let text = build_entity_text(store, eid)?;
+            let unchanged = !text.is_empty()
+                && vs.current_embedding_text(eid)?.as_deref() == Some(text.as_str());
+            (text, unchanged)
+        };
         if text.is_empty() {
             if retracted.contains(&eid) {
+                let _apply =
+                    crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
                 vs.close_embedding(eid, timestamp)?;
             }
             continue;
         }
-        if vs.current_embedding_text(eid)?.as_deref() == Some(text.as_str()) {
+        if unchanged {
             continue;
         }
         // Close the old embedding before creating a new one.
-        vs.close_embedding(eid, timestamp)?;
+        {
+            let _apply =
+                crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
+            vs.close_embedding(eid, timestamp)?;
+        }
         items.push((eid, text, None));
     }
 
     // Close embeddings for retracted entities the caller did not list.
     for &eid in retracted.difference(&seen) {
+        let _apply = crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
         vs.close_embedding(eid, timestamp)?;
     }
 
@@ -389,66 +418,8 @@ pub(crate) fn collect_embed_work(
     })
 }
 
-/// Phase 3 of the deferred path, run under a fresh store lock: write the
-/// vectors computed outside it. STALENESS CHECK per entity: the current
-/// entity text is rebuilt and compared against the text the vector was
-/// computed from; on mismatch the vector is skipped — a later transaction
-/// touched the entity and its own embed pass (inline or deferred) owns the
-/// current state. Writing the stale vector anyway would silently regress the
-/// embedding to pre-update text.
-///
-/// Returns the number of embeddings written.
-pub(crate) fn apply_deferred_embed(
-    store: &Store,
-    work: &DeferredEmbed,
-    embeddings: &[Vec<f32>],
-) -> Result<usize> {
-    let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Embedding);
-    let vs = store.vector_store();
-    let mut written = 0;
-    let dimension = store.embedding_provider().map(|p| p.dimension());
-    if embeddings.len() != work.items.len()
-        || embeddings
-            .iter()
-            .any(|v| v.iter().any(|f| !f.is_finite()) || dimension.is_some_and(|d| v.len() != d))
-    {
-        return Err(crate::Error::InvalidValue(
-            "embedding provider returned incomplete, non-finite or wrong-dimensional vectors"
-                .into(),
-        ));
-    }
-    for ((eid, text, graph), emb) in work.items.iter().zip(embeddings.iter()) {
-        if let Some(graph) = graph {
-            let elsewhere: bool = store.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g!=?2 AND op=1 AND valid_to IS NULL)",
-                rusqlite::params![eid, graph], |r| r.get(0),
-            )?;
-            if elsewhere {
-                continue; // an adopted or other graph now owns this entity
-            }
-        }
-        let current = match graph {
-            Some(g) => build_entity_text_in_graph(store, *eid, *g)?,
-            None => build_entity_text(store, *eid)?,
-        };
-        if current != *text {
-            continue; // stale — a newer writer owns this entity's embedding
-        }
-        store.mark_named_search_embedding(*eid)?;
-        vs.embed_entity(*eid, text, emb, &work.timestamp)?;
-        written += 1;
-    }
-    Ok(written)
-}
-
 /// Auto-embed entities after a transaction (the INLINE path — collect, embed
 /// and write all under the caller's lock; the CLI and library default).
-///
-/// For each entity:
-/// 1. Close any existing embedding (temporal retirement)
-/// 2. Build entity text from current facts
-/// 3. If text is non-empty, generate and store new embedding
-///
 /// Entities are processed in batches of `batch_size` for efficiency.
 /// Returns the number of entities embedded.
 pub(crate) fn auto_embed_entities(
@@ -471,6 +442,8 @@ pub(crate) fn auto_embed_entities(
         let embeddings = provider.embed_batch(&texts)?;
 
         for ((eid, text, _), emb) in chunk.iter().zip(embeddings.iter()) {
+            let _apply =
+                crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
             store.mark_named_search_embedding(*eid)?;
             vs.embed_entity(*eid, text, emb, timestamp)?;
             embedded += 1;

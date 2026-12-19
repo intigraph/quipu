@@ -4,7 +4,7 @@
 .SH NAME
 quipu\-mini\-register \- Materialize a fresh mini and emit its descriptor
 .SH SYNOPSIS
-\fBquipu mini register\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-mini\fR] [\fB\-\-writable\fR] [\fB\-\-reference\fR] [\fB\-\-timestamp\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBquipu mini register\fR [\fB\-\-owner\fR] [\fB\-\-name\fR] [\fB\-\-mini\fR] [\fB\-\-writable\fR] [\fB\-\-reference\fR] [\fB\-\-timestamp\fR] [\fB\-\-base\-row\-budget\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Materialize a fresh mini and emit its descriptor
 .SH OPTIONS
@@ -26,6 +26,9 @@ Exact same\-owner reference graph IRI; repeatable
 .TP
 \fB\-\-timestamp\fR \fI<VALUE>\fR
 Required RFC 3339 timestamp; keep identical for plan and merge
+.TP
+\fB\-\-base\-row\-budget\fR \fI<VALUE>\fR
+Maximum transaction\-visible rows per member; overrides owner configuration (default 10000)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

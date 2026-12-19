@@ -81,7 +81,8 @@ The report preserves violation counts and counts by source shape. Its `results`
 preview contains at most 40 diagnostics; when truncated, `complete_results`
 contains every diagnostic and `results_total` records their count. Types outside
 the authoritative vocabulary are reported separately as `off_vocabulary` and
-also quarantine the union. Neither an admitted union nor an emit policy promotes
+also quarantine the union; the W3C SHACL classes such as `sh:NodeShape` are
+admitted for pack content and are never reported there. Neither an admitted union nor an emit policy promotes
 data to ROOT or grants foreign content trust.
 
 The snapshot vector remains visible. Different source stores' transaction anchors

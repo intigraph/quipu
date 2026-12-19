@@ -12,7 +12,7 @@ use rudof_rdf::rdf_core::{NeighsRDF, Rdf, SHACLPath};
 use rudof_rdf::rdf_impl::OxigraphInMemory;
 use shacl_engine::error::ValidationError;
 use shacl_engine::ir::{IRComponent, IRSchema, IRShape, ShapeLabelIdx};
-use shacl_engine::validator::engine::{Engine, NativeEngine, NodeExprState};
+use shacl_engine::validator::engine::{Engine, NativeEngine, NodeExprState, Retention};
 use shacl_engine::validator::nodes::{FocusNodes, ValueNodes};
 use shacl_engine::validator::processor::ShaclProcessor;
 use shacl_engine::validator::report::ValidationOutcome;
@@ -120,6 +120,10 @@ impl Engine<OxigraphInMemory> for SubclassEngine {
         get_cached_outcome(node: &Object, shape_idx: ShapeLabelIdx) -> Option<ValidationOutcome>;
         recursion_semantics() -> RecursionSemantics;
         is_in_chain(node: &Object, shape_idx: ShapeLabelIdx) -> bool;
+        // Without these two the trait defaults keep every evidence and ignore
+        // the processor's setting. Quipu reads no evidences, and keeping them
+        // for a whole-pack import holds several GiB, past the wasm32 heap.
+        retention() -> Retention;
     }
     forward_mut! {
         evaluate(store: &OxigraphInMemory, shape: &IRShape, component: &IRComponent,
@@ -128,5 +132,29 @@ impl Engine<OxigraphInMemory> for SubclassEngine {
         record_validation(node: Object, shape_idx: ShapeLabelIdx, outcome: ValidationOutcome) -> ();
         chain_enter(node: Object, shape_idx: ShapeLabelIdx) -> ();
         chain_exit(node: &Object, shape_idx: ShapeLabelIdx) -> ();
+        set_retention(retention: Retention) -> ();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_and_forks_honor_the_processor_retention() {
+        let config = ShaclConfig::default();
+        let mut engine = SubclassValidation::runner(&ShaclValidationMode::Native, &config);
+        assert!(
+            !config.store_evidences(),
+            "rudof's default keeps no evidences"
+        );
+        engine.set_retention(Retention {
+            max_results: Some(7),
+            store_evidences: false,
+        });
+        for engine in [engine.retention(), engine.fork().retention()] {
+            assert!(!engine.store_evidences);
+            assert_eq!(engine.max_results, Some(7));
+        }
     }
 }

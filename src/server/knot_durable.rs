@@ -98,7 +98,7 @@ pub(crate) async fn knot(
                 let mut writer = store.write_lock()?;
                 let targets = super::update::writer_targets::json(&input);
                 let result = writer.with_writer_scope(
-                    quipu::writer_scope::WriteOperation::Knot,
+                    super::publication::knot_operation(&input),
                     &targets,
                     |writer| quipu::mcp::knot::tool_knot_with_completion(writer, &input, &ticket),
                 );

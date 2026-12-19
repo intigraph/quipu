@@ -355,6 +355,16 @@ the same source is idempotent. The reported `retracted` count is the number of
 source-owned statements processed, not the number that disappeared from the
 logical graph. Historical assertions remain in the audit log.
 
+An episode that re-asserts a value already current in the same graph (same
+entity, predicate, value and graph, with open validity starting no earlier)
+does not add another current row. Its ownership is recorded as a co-owner of
+the existing claim. Retraction treats a co-owner like any other owner: retracting
+it leaves the value alone, and when the owner of the current row retracts, the
+earliest co-owner takes over the claim under its own transaction and
+`valid_from`. Producers that re-send an unchanged node in every delivery
+therefore no longer grow that node's current claims with each delivery. See
+`docs/development/claim-owners.md`.
+
 **The ownership fix is forward-only for newly recorded claims.** Older versions
 skipped identical assertions from later producers, so those historical claims
 cannot be reconstructed. Reassert all relevant producer snapshots before
@@ -897,7 +907,14 @@ groups, unrelated predicates with the same local name, and nodes without an
 episode remain outside a requested group scope.
 
 Parameters are validated and escaped by type before substitution, so values are
-safe against SPARQL injection. The response includes the resolved `sparql`, the
+safe against SPARQL injection. An `iri` parameter that a query uses as a whole
+IRI (`<{entity}>`) must be an **absolute** IRI with a scheme, such as
+`https://example.org/item-42` or `urn:example:item-42`. A bare value such as
+`item-42` is refused with a named error, rather than bound as a relative IRI
+that matches nothing. Prefixes are not expanded in parameter values. A value
+whose scheme is one of the query's own `PREFIX` names (`ex:item-42` when the
+query declares `PREFIX ex:`) is refused as a prefixed name: pass the full IRI.
+Any other `scheme:rest` value is used verbatim as an IRI. The response includes the resolved `sparql`, the
 result `columns`, and `rows`.
 
 **Example** — service dependencies of an entity:
@@ -1015,6 +1032,12 @@ migration leaves the proposal pending and nothing written. The blast-radius
 [plan](../concepts/schema-evolution.md#blast-radius-plan-and-risk-gate) is
 computed first and returned as `plan`; a `fail` or `undetermined` plan is
 refused unless `accept_risk` is `true` with a `risk_reason`.
+
+If another loaded shape set has byte-identical Turtle, acceptance and dry
+run return its name in `reused_set`. Acceptance records the name in the
+decision note and skips the shape load. Any migration still runs. If the
+target already holds different Turtle, reuse is refused and the proposal
+stays pending.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|

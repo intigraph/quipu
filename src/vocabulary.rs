@@ -30,6 +30,50 @@ const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const TARGET_CLASS: &str = "http://www.w3.org/ns/shacl#targetClass";
 const SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 
+/// The W3C SHACL Recommendation's own classes, as they appear in `rdf:type`
+/// position. A share pack carries its shapes as data, so a shape set travels
+/// with `?s a sh:NodeShape` triples; those classes are the vocabulary of the
+/// validator itself, which no loaded shape targets (nor should one).
+const SHACL_META_CLASSES: &[&str] = &[
+    "AbstractResult",
+    "ConstraintComponent",
+    "NodeKind",
+    "NodeShape",
+    "Parameter",
+    "Parameterizable",
+    "PrefixDeclaration",
+    "PropertyShape",
+    "SPARQLAskExecutable",
+    "SPARQLAskValidator",
+    "SPARQLConstraint",
+    "SPARQLConstructExecutable",
+    "SPARQLExecutable",
+    "SPARQLSelectExecutable",
+    "SPARQLSelectValidator",
+    "SPARQLUpdateExecutable",
+    "Severity",
+    "Shape",
+    "ValidationReport",
+    "ValidationResult",
+    "Validator",
+];
+
+/// `vocabulary` plus the standard SHACL meta-classes, for judging share-pack
+/// content only.
+///
+/// Deliberately not applied to ordinary writes (`enforce_turtle`): there an
+/// `sh:NodeShape` instance belongs in `POST /shapes`, not in the fact graph.
+/// Only the exact W3C class IRIs are admitted; any other unknown class — even
+/// one minted in the `sh:` namespace — stays off-vocabulary.
+pub fn with_shacl_meta_classes(mut vocabulary: BTreeSet<String>) -> BTreeSet<String> {
+    vocabulary.extend(
+        SHACL_META_CLASSES
+            .iter()
+            .map(|local| format!("http://www.w3.org/ns/shacl#{local}")),
+    );
+    vocabulary
+}
+
 /// The class IRIs sanctioned by the shape sets currently loaded in the store.
 ///
 /// `sh:targetClass` plus declared `rdfs:subClassOf` OBJECTS. The second half is
@@ -39,10 +83,14 @@ const SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 /// correct `Service` write as ungoverned — the advisory would then be loudest
 /// about the cases that are right.
 pub fn sanctioned(store: &Store) -> Result<BTreeSet<String>> {
+    sanctioned_from_shapes(&store.list_shapes()?)
+}
+
+fn sanctioned_from_shapes(shapes: &[(String, String, String)]) -> Result<BTreeSet<String>> {
     use oxttl::TurtleParser;
 
     let mut classes = BTreeSet::new();
-    for (name, turtle, _) in store.list_shapes()? {
+    for (name, turtle, _) in shapes {
         let parser = TurtleParser::new()
             .with_base_iri("http://example.org/")
             .map_err(|e| Error::InvalidValue(format!("shape set '{name}' base IRI: {e}")))?;
@@ -144,7 +192,15 @@ pub fn enforce_episode_types<'a>(
     node_types: impl Iterator<Item = &'a str>,
     base_ns: &str,
 ) -> Result<()> {
-    let vocabulary = sanctioned(store)?;
+    enforce_episode_types_from_shapes(&store.list_shapes()?, node_types, base_ns)
+}
+
+pub(crate) fn enforce_episode_types_from_shapes<'a>(
+    shapes: &[(String, String, String)],
+    node_types: impl Iterator<Item = &'a str>,
+    base_ns: &str,
+) -> Result<()> {
+    let vocabulary = sanctioned_from_shapes(shapes)?;
     if vocabulary.is_empty() {
         return Ok(());
     }

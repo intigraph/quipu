@@ -356,7 +356,8 @@ fn serialize(triples: &[Triple]) -> Result<String> {
 }
 
 fn validate_local(store: &Store, data: &str) -> Result<ImportValidation> {
-    let sanctioned = crate::vocabulary::sanctioned(store)?;
+    let sanctioned =
+        crate::vocabulary::with_shacl_meta_classes(crate::vocabulary::sanctioned(store)?);
     let off_vocabulary = crate::vocabulary::ungoverned_types_in_turtle(data, &sanctioned);
     #[cfg(feature = "shacl")]
     let (conforms, blocking, report) = match store.get_combined_shapes()? {

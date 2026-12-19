@@ -153,7 +153,9 @@ def evaluate(base, head, head_ref, paths=None):
         found, manifest_diff = diff_evidence(cmap, base, head)
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         return cmap, full_result(cmap)
-    return cmap, classify(cmap, found, head_ref, manifest_diff)
+    return cmap, classify(cmap, found,
+                              'release-plz-queue' if os.environ.get('GITHUB_EVENT_NAME') == 'merge_group' else head_ref,
+                              manifest_diff)
 
 
 def output_key(job):

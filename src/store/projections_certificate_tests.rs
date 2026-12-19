@@ -12,6 +12,7 @@ const EX: &str = "http://ex.test/";
 
 fn def() -> ProjectionConfig {
     ProjectionConfig {
+        validity: false,
         name: "items".into(),
         key: format!("{EX}status"),
         columns: vec![ProjectionColumnConfig {

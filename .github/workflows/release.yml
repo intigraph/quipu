@@ -113,7 +113,8 @@ jobs:
       # 9f5bc69a with #901, #903 and #906 shipped but not listed, and only then
       # reported. A refusal here leaves the version untagged and the section
       # unshipped, so it can still be corrected on main (scripts/fix-changelog.sh
-      # --version <v>, merged as an ordinary PR); the next push then cuts it.
+      # --version <v>, merged as a repair release PR titled "chore: release v<v>").
+      # The guard makes that repair commit the new cut point (aegis-v54).
       - name: Refuse to cut a version whose section misses packaged commits
         if: steps.guard.outputs.state == 'release'
         env:
@@ -176,6 +177,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
+  # Runs on every push for the self-tests and the untagged-release report; the
+  # staleness steps run only for the release commit (tag time).
   # Keep the push-side guard as well as the PR guard. A credential change is
   # accepted only after checks report on the final release PR head; an old
   # approval or an earlier head's green checks are not that proof.
@@ -203,6 +206,7 @@ jobs:
       - name: Self-test the guard (both directions)
         run: |
           python3 scripts/test_report_untagged_release.py
+          python3 scripts/test_release_commit_guard.py
           ./scripts/test-verify-changelog.sh
           python3 scripts/test_release_window.py
           python3 scripts/test_changelog_history.py
@@ -214,13 +218,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/report_untagged_release.py
 
+      # Changelog staleness is checked at tag time only. An ordinary merge
+      # leaves the pending section stale BY DESIGN (git-cliff regenerates it in
+      # the release PR), so checking it on every main push could only paint main
+      # red and hold CD on a defect no ordinary merge can repair (9 red mains).
+      # The guards that can still act stay strict: changelog-check.yml on the
+      # release-plz/* and repair PRs, and the cut step above, which refuses to tag.
       - name: Verify package version on main
+        if: needs.release-plz.outputs.version_state == 'release'
         run: ./scripts/verify-changelog.sh --main
 
       # The pending release PR is the artifact that actually gets merged, and it is
       # generated daily. Check its own release boundary without rewriting it
       # when unrelated code merges.
       - name: Verify the pending release PR, if there is one
+        if: needs.release-plz.outputs.version_state == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -242,9 +254,8 @@ jobs:
   # (aegis-0zr: #901 and #903 landed after #905 was refreshed). On every push,
   # check the open release PR AS IT WOULD MERGE NOW, without waiting on CI, and
   # put the verdict on the PR head as the "Release PR freshness" status, so a
-  # stale PR shows red before anyone merges it. A stale PR also asks for one
-  # regeneration through the daily proposal workflow; that workflow still waits
-  # for CI on main and refuses a moving main, so this cannot loop.
+  # stale PR shows red before anyone merges it. The scheduled proposal workflow
+  # owns bounded refreshes; this diagnostic never requests a rewrite on a push.
   # The open release PR's freshness check lives in release-pr-freshness.yml: it
   # must also run when a release PR head is regenerated, which never pushes main.
 
@@ -555,8 +566,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Every OS, not only Windows: the release SBOM step needs Python 3.11+
+      # (tomllib), and the ubuntu-22.04 images ship 3.10.
       - uses: actions/setup-python@v5
-        if: runner.os == 'Windows'
         with:
           python-version: '3.12'
 
@@ -755,6 +767,20 @@ jobs:
           # so this proves the exec path resolves without serving anything.
           "${BIN}/quipu" mcp --help >/dev/null
 
+      # The archive's CycloneDX SBOM: every crate the build above resolved
+      # (same lockfile, features and target), each with its Cargo.lock SHA-256,
+      # and the archive's own SHA-256 on the application component.
+      # Build-provenance consumers map it to "artifact built from dependency
+      # at checksum". A reachable crate without a pinned checksum fails here.
+      - name: Write the release SBOM
+        env:
+          NAME: ${{ steps.package.outputs.name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          python scripts/release-sbom.py --target "$TARGET" \
+            --archive-file "dist/${NAME}.tar.gz" --out "dist/${NAME}.cdx.json"
+
       - name: Upload native binaries to the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -764,7 +790,8 @@ jobs:
           set -euo pipefail
           gh release view "$TAG" >/dev/null
           gh release upload "$TAG" \
-            "dist/${NAME}.tar.gz" "dist/${NAME}.tar.gz.sha256" --clobber
+            "dist/${NAME}.tar.gz" "dist/${NAME}.tar.gz.sha256" \
+            "dist/${NAME}.cdx.json" --clobber
 
       - name: Read back published Windows binaries and checksum
         if: runner.os == 'Windows'
@@ -941,12 +968,25 @@ jobs:
   #
   # Running it as a job in this run removes the cross-workflow event entirely —
   # there is nothing left to be swallowed.
+  python-packages:
+    name: Python release packages
+    needs: [release-plz, artifacts]
+    if: >-
+      always() && needs.artifacts.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+       needs.release-plz.outputs.releases_created == 'true')
+    uses: ./.github/workflows/python-bindings.yml
+    with:
+      release_tag: ${{ needs.artifacts.outputs.tag }}
+    permissions:
+      contents: write
+
   crates:
     name: Publish to crates.io
     # AFTER the assets. A release whose binaries failed to build should not be
     # announced to the registry, and crates.io publication is the one step here
     # that cannot be undone: a version, once published, is permanent.
-    needs: [release-plz, wasm, artifacts]
+    needs: [release-plz, wasm, artifacts, python-packages]
     # `always()` so a skipped/failed sibling does not silently swallow this job
     # the way the missing event did — but the explicit success checks below mean
     # it still refuses to publish on top of a broken release.
@@ -955,7 +995,8 @@ jobs:
       github.event_name == 'push' &&
       needs.release-plz.outputs.releases_created == 'true' &&
       needs.wasm.result == 'success' &&
-      needs.artifacts.result == 'success'
+      needs.artifacts.result == 'success' &&
+      needs.python-packages.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1059,7 +1100,7 @@ jobs:
   # recovery, instead of leaving a silent skip.
   crates-not-published:
     name: crates.io NOT published
-    needs: [release-plz, wasm, artifacts, crates]
+    needs: [release-plz, wasm, artifacts, python-packages, crates]
     if: >-
       always() &&
       github.event_name == 'push' &&
@@ -1072,6 +1113,7 @@ jobs:
         env:
           WASM: ${{ needs.wasm.result }}
           ARTIFACTS: ${{ needs.artifacts.result }}
+          PYTHON: ${{ needs.python-packages.result }}
           CRATES: ${{ needs.crates.result }}
         run: |
           {
@@ -1081,9 +1123,10 @@ jobs:
             echo "|---|---|"
             echo "| Wasm (release asset) | ${WASM} |"
             echo "| Binaries (all targets) | ${ARTIFACTS} |"
+            echo "| Python packages | ${PYTHON} |"
             echo "| Publish to crates.io | ${CRATES} |"
             echo
-            echo "The crates job publishes only after the wasm and binary assets succeed."
+            echo "The crates job publishes only after the wasm, binary and Python assets succeed."
             echo "Fix the failed asset job, then publish the released tag through the manual lane"
             echo "(docs/RELEASING.md, 'Publishing a cut release to crates.io')."
           } >> "$GITHUB_STEP_SUMMARY"

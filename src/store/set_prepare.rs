@@ -11,8 +11,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::os::unix::fs::MetadataExt;
 
+#[path = "set_prepare_chunks.rs"]
+mod chunks;
 #[path = "set_prepare_io.rs"]
 mod io;
+#[path = "set_prepare_size.rs"]
+mod size;
 #[cfg(test)]
 #[path = "set_prepare_tests.rs"]
 mod tests;
@@ -66,9 +70,26 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Member {
+    #[serde(default, skip_serializing_if = "MemberState::is_copied")]
+    pub state: MemberState,
     pub graph: String,
     pub count: usize,
     pub multiset_sha256: String,
+}
+
+/// State at the sealed source transaction; later catch-up may add facts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MemberState {
+    #[default]
+    Copied,
+    Empty,
+}
+
+impl MemberState {
+    fn is_copied(&self) -> bool {
+        *self == Self::Copied
+    }
 }
 
 /// Durable set-level evidence; route generation is deliberately separate
@@ -191,7 +212,8 @@ impl Plan {
             }
             previous = Some(&member.graph);
             let facts = rows.iter().map(Fact::unseal).collect::<Result<Vec<_>>>()?;
-            if rows.len() != member.count
+            if (member.state == MemberState::Empty && member.count != 0)
+                || rows.len() != member.count
                 || graph_multiset_sha256(&member.graph, &facts) != member.multiset_sha256
             {
                 return Err(refused("sealed member digest mismatch"));
@@ -241,11 +263,40 @@ impl Store {
                     "planning catalog does not match distinct live file identities/epochs",
                 ));
             }
+            let graphs = catalog.owner_graphs(graph)?;
+            // Conservative JSON headroom covers catalog byte-array expansion,
+            // escaped pins/member names, counts, seals and fixed status fields.
+            // Refuse before export even when facts fit but the complete plan cannot.
+            let pin_bytes = [
+                &source_pin.store_id,
+                &source_pin.log_epoch,
+                &destination.store_id,
+                &destination.log_epoch,
+            ]
+            .iter()
+            .map(|s| s.len() as u64)
+            .sum::<u64>();
+            let reserve = 4096u64
+                .saturating_add((catalog_bytes.len() as u64).saturating_mul(4))
+                .saturating_add(pin_bytes.saturating_mul(6))
+                .saturating_add(
+                    graphs
+                        .iter()
+                        .map(|g| 256u64.saturating_add((g.len() as u64).saturating_mul(6)))
+                        .sum::<u64>(),
+                );
+            source
+                .prepare_source_size_floor(&graphs, chunks::TOTAL_BYTES.saturating_sub(reserve))?;
             let mut members = Vec::new();
             let mut payload = Vec::new();
-            for graph in catalog.owner_graphs(graph)? {
-                let facts = source.export_routed_graph(graph)?;
+            for graph in graphs {
+                let facts = source.export_declared_set_member(graph)?;
                 members.push(Member {
+                    state: if facts.is_empty() {
+                        MemberState::Empty
+                    } else {
+                        MemberState::Copied
+                    },
                     graph: graph.into(),
                     count: facts.len(),
                     multiset_sha256: graph_multiset_sha256(graph, &facts),
@@ -268,6 +319,7 @@ impl Store {
                 },
                 facts: payload,
             };
+            plan.journal_size(chunks::TOTAL_BYTES)?;
             plan.verify()?;
             Ok(plan)
         })();

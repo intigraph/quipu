@@ -1,0 +1,136 @@
+name: Server artifact
+
+# Builds the Linux x86_64 server and CLI for every push to main, uploads them
+# with a digest manifest, and attests both with Sigstore build provenance.
+#
+# Why: a deployment can install the exact bytes CI built for a commit instead
+# of compiling on the serving side. The consumer verifies, all required:
+#   - the run identity (this workflow, event push, branch main, head_sha);
+#   - sha256 of each binary against manifest.json;
+#   - the attestation, pinned to this repository, this workflow file at
+#     refs/heads/main and the exact commit (cosign --certificate-identity and
+#     --certificate-github-workflow-sha). A signature from any other workflow
+#     or repository must not verify.
+#
+# The cargo invocation must match the deployment's source build exactly:
+# default features plus the list below. `owl` and `reactive-reasoner` are
+# load-bearing (without them POST /ontology cannot materialize and the
+# reasoner is absent, while /health still answers 200), so this list is not
+# the server's required-features minimum. Change it only together with the
+# consumer's expected feature set, which compares manifest.json.features.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One build per commit; a newer push never cancels an older commit's artifact.
+  group: server-artifact-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  QUIPU_ARTIFACT_FEATURES: shacl,onnx,owl,reactive-reasoner,server
+
+jobs:
+  linux-x86_64:
+    name: Server artifact (linux x86_64)
+    # Same image as the release binaries: the oldest supported glibc, so the
+    # artifact executes on older serving hosts too.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write      # Sigstore certificate for this workflow's identity
+      attestations: write  # record the provenance with the repository
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # A cache written only by main-branch runs of this job. Pull requests
+      # cannot write into this scope, and the build is --locked.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-server-artifact-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-server-artifact-
+
+      - name: Prepare checksum-pinned ONNX runtime
+        uses: ./.github/actions/pinned-ci-onnx
+        with:
+          mirror-base: ${{ vars.CI_ARTIFACT_MIRROR_URL }}
+
+      - name: Build (deployment feature set)
+        run: |
+          rustc --version --verbose
+          cargo --version
+          cargo build --locked --release --features "$QUIPU_ARTIFACT_FEATURES" \
+            --bin quipu-server --bin quipu
+
+      - name: Package with manifest and refuse a mismatched self-report
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp target/release/quipu-server target/release/quipu dist/
+          # The binary bakes its commit in at build time; refuse to publish
+          # bytes that do not report exactly this commit from a clean tree.
+          for bin in quipu-server quipu; do
+            dist/$bin --version | tee "dist/$bin.version"
+            grep -Fxq "git_sha: $GITHUB_SHA" "dist/$bin.version" \
+              || { echo "::error::$bin does not report git_sha $GITHUB_SHA"; exit 1; }
+            grep -Fxq "git_dirty: false" "dist/$bin.version" \
+              || { echo "::error::$bin does not report a clean tree"; exit 1; }
+          done
+          cat dist/quipu-server.version dist/quipu.version > dist/version.txt
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess
+          def digest(path):
+              with open(path, "rb") as f:
+                  return hashlib.sha256(f.read()).hexdigest()
+          manifest = {
+              "schema": "quipu-server-artifact/1",
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "sha": os.environ["GITHUB_SHA"],
+              "workflow_ref": os.environ["GITHUB_WORKFLOW_REF"],
+              "run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "target": "x86_64-unknown-linux-gnu",
+              "features": os.environ["QUIPU_ARTIFACT_FEATURES"].split(","),
+              "default_features": True,
+              "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
+              "binaries": {name: digest(f"dist/{name}") for name in ("quipu-server", "quipu")},
+          }
+          with open("dist/manifest.json", "w") as f:
+              json.dump(manifest, f, indent=2, sort_keys=True)
+              f.write("\n")
+          PY
+          ( cd dist && sha256sum quipu-server quipu > SHA256SUMS && sha256sum -c SHA256SUMS )
+          cat dist/manifest.json
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/quipu-server
+            dist/quipu
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quipu-server-linux-x86_64-${{ github.sha }}
+          path: |
+            dist/quipu-server
+            dist/quipu
+            dist/manifest.json
+            dist/SHA256SUMS
+            dist/version.txt
+          if-no-files-found: error
+          retention-days: 30

@@ -26,7 +26,9 @@ deploy-skip cmd="check":
     @if [ "{{cmd}}" = "check" ]; then python3 scripts/check-deploy-skip-prefixes.py; \
     elif [ "{{cmd}}" = "test" ]; then python3 scripts/test-deploy-skip-prefixes.py; \
     elif [ "{{cmd}}" = "demo" ]; then python3 docs/demos/deploy-skip-prefixes/demo.py; \
-    else echo 'Use: just deploy-skip check|test|demo' >&2; exit 2; fi
+    elif [ "{{cmd}}" = "census" ]; then python3 scripts/deploy-skip-census.py; \
+    elif [ "{{cmd}}" = "census-test" ]; then python3 scripts/test-deploy-skip-census.py; \
+    else echo 'Use: just deploy-skip check|test|demo|census|census-test' >&2; exit 2; fi
 
 # Query performance gate controls (offline; no fixture or server required).
 test-query-perf:
@@ -95,7 +97,8 @@ vector-scan command:
     set -euo pipefail
     case {{quote(command)}} in
         benchmark) cargo test --release --lib vector::scoring::benchmark::paired_sqlite_vector_scan -- --ignored --nocapture ;;
-        *) echo 'Use: just vector-scan benchmark' >&2; exit 2 ;;
+        shared) cargo test --release --no-default-features --lib vector::current_cache::benchmark::baseline_candidate_control -- --ignored --nocapture ;;
+        *) echo 'Use: just vector-scan benchmark|shared' >&2; exit 2 ;;
     esac
 
 # Offline replay controls: restart, deduplication, corruption and private files.
@@ -217,6 +220,7 @@ demo name="explorer":
     set -euo pipefail
     case {{quote(name)}} in
         writer-lock) cargo run --quiet --locked --no-default-features --example writer_lock_demo ;;
+        mini-refresh-cost) cargo test --release --no-default-features --lib refresh_production_copy_cost -- --ignored --nocapture ;;
         comment-cohort) cargo run --quiet --locked --example comment_cohort ;;
         scoped-reads) cargo run --quiet --no-default-features --example scoped_reads ;;
         strict-new) cargo run --quiet --locked --no-default-features --example episode_strict_new ;;
@@ -401,6 +405,7 @@ changelog-verify *args:
 changelog-verify-test:
     python3 scripts/test_report_untagged_release.py
     python3 scripts/release_commit_guard.py --self-test
+    python3 scripts/test_release_commit_guard.py
     ./scripts/test-verify-changelog.sh
     python3 scripts/test_release_window.py
     python3 scripts/test_changelog_history.py
@@ -414,6 +419,7 @@ contributor cmd="generate" output="/tmp/contributor-knowledge.ttl":
     case "{{cmd}}" in
         test) scripts/check-contributor-knowledge.sh ;;
         receiver-test) python3 scripts/test-receiver-decision.py; python3 scripts/test-repository-share-publication.py ;;
+        names-test) python3 scripts/test_repository_share_receiver.py ;;
         generate) node scripts/build-contributor-knowledge.mjs . "{{output}}" ;;
         verify) node scripts/verify-contributor-knowledge.mjs "${QUIPU_BIN:?}" "{{output}}" ;;
         pack) scripts/build-repository-share.sh "${QUIPU_BIN:?}" "$(command -v bobbin)" "$PWD" "{{output}}" "$(git rev-parse HEAD)" ;;
@@ -435,6 +441,9 @@ mcp action="test":
 search-eval cmd="test" *args="":
     @if [ "{{cmd}}" = "test" ]; then python3 scripts/test_search_eval.py; \
     elif [ "{{cmd}}" = "run" ]; then python3 scripts/search-eval.py {{args}}; \
+    elif [ "{{cmd}}" = "agents" ]; then cargo test --lib agent_search_tests -- --include-ignored --nocapture; \
+    elif [ "{{cmd}}" = "admission" ]; then \
+        QUIPU_ADMISSION_REPLAY="{{args}}" cargo test --lib -q judged_admission_replay -- --ignored --nocapture; \
     else echo "unknown search-eval command: {{cmd}}" >&2; exit 1; fi
 
 # Scratch follower: actual start, 100 reads, write refusals, lag and no DB writes.
@@ -500,6 +509,10 @@ ci-pr-budget command:
         *) echo 'usage: just ci-pr-budget check|test' >&2; exit 2 ;;
     esac
 
+# Synthetic directional relationship projection and read bounds.
+one-hop:
+    python3 scripts/ci/test-one-hop.py
+
 # Offline pendant neighborhood display controls (no build or service access).
 pendant-graph:
     python3 scripts/ci/test-pendant-graph.py
@@ -510,15 +523,28 @@ ci command="test":
     set -euo pipefail
     case {{quote(command)}} in
         test)
+            python3 scripts/test_release_pr_refresh.py
+            python3 scripts/test_arm_release_pr.py
             python3 scripts/test-windows-release.py
             python3 scripts/test_ci_fanout.py
             python3 scripts/test_release_ci_gate.py
             python3 scripts/test_release_ci_gate_controls.py
             python3 scripts/test_python_wheel_platforms.py
             python3 scripts/check-wasm-workflow-shared.py
-            actionlint -shellcheck= .github/workflows/*.yml
+            # The budget control validates queue:max; actionlint does not yet parse it.
+            python3 scripts/check-pr-runner-budget.py
+            actionlint -shellcheck= -ignore '^unexpected key "queue" for "concurrency" section' .github/workflows/*.yml
             ;;
         demo) python3 docs/demos/ci-fanout/compare.py ;;
+        binding-sync) python3 scripts/test_sync_python_binding.py ;;
+        release-refresh)
+            python3 scripts/test_sync_python_binding.py
+            python3 scripts/test_release_pr_refresh.py
+            python3 scripts/test_arm_release_pr.py
+            python3 scripts/test_release_schedule.py
+            python3 scripts/test_release_ci_gate.py
+            actionlint -shellcheck= .github/workflows/release-pr-daily.yml .github/workflows/release.yml
+            ;;
         *) echo 'usage: just ci test|demo' >&2; exit 2 ;;
     esac
 

@@ -2,7 +2,9 @@
 //! names every logical graph of every physical owner by its EXACT IRI. Nothing
 //! is expanded from a prefix, pattern, directory listing or request, so an
 //! open-ended family (for example weekly message windows) cannot enter a set by
-//! accident; it stays on the legacy path until a membership rule is designed.
+//! accident. Open-ended families use a predeclared finite horizon of exact
+//! members; undeclared windows refuse graph-set planning. See the graph-set
+//! preparation recipe for horizon renewal and migration requirements.
 //! Every field is required and unknown fields refuse. The whole document is
 //! validated through [`GraphSetCatalog::new`] and
 //! [`GraphSetCatalog::with_legacy_graphs`]; live identity is still re-verified

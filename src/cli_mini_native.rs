@@ -139,6 +139,32 @@ fn observe(
 }
 
 pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i32, Failure> {
+    // Catalog configuration alone cannot convert an existing standalone proposal.
+    if a.verb != "list"
+        && let Ok(mini) =
+            quipu::store::graph_owner::mini_fork::local::unbound::UnboundMini::open_read_only(
+                &c.mini_directory.join(&a.file),
+                &a.owner,
+                &a.name,
+            )
+    {
+        return super::unbound::execute(
+            a,
+            &super::config::UnboundConfiguration {
+                graph: mini
+                    .entry()
+                    .writable
+                    .first()
+                    .cloned()
+                    .ok_or_else(Failure::configuration)?,
+                mini_directory: c.mini_directory.clone(),
+            },
+            out,
+        );
+    }
+    if ["bind", "promote", "release"].contains(&a.verb.as_str()) {
+        return Err(Failure::new(64, "unsupported-mini-operation"));
+    }
     let decisions = decision_file(a)?;
     c.validate()?;
     let catalog = c.catalog()?;
@@ -147,6 +173,77 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
         return create(a, c, &catalog, out);
     }
     let read = Home::open(c, catalog.clone(), false)?;
+    if a.verb == "list" {
+        let pin = route(&catalog, &c.graph)?;
+        out["listing"] = serde_json::to_value(read.read(c, |home| {
+            mini_fork::recovery::list(home, &pin.store_id, &pin.log_epoch)
+        })?)
+        .map_err(|_| Failure::new(75, "listing-serialization-unknown"))?;
+        out["owner"] = json!(a.owner);
+        out["outcome"] = json!("OK");
+        return Ok(0);
+    }
+    if ["recover", "hold"].contains(&a.verb.as_str()) {
+        drop(read);
+        let pin = route(&catalog, &c.graph)?;
+        let mut home = Home::open(c, catalog.clone(), true)?;
+        let operation = |store: &mut Store| -> quipu::Result<Value> {
+            if a.verb == "hold" {
+                mini_fork::recovery::hold(
+                    store,
+                    &pin.store_id,
+                    &pin.log_epoch,
+                    &a.name,
+                    a.get("--lease-token").unwrap_or(""),
+                )?;
+                Ok(json!({"schema":"quipu-mini-recovery-hold/v1", "name":a.name}))
+            } else {
+                let seconds = a
+                    .get("--lease-seconds")
+                    .unwrap_or("300")
+                    .parse::<u32>()
+                    .map_err(|_| quipu::Error::InvalidValue("invalid lease duration".into()))?;
+                serde_json::to_value(mini_fork::recovery::acquire(
+                    store,
+                    &pin.store_id,
+                    &pin.log_epoch,
+                    &a.name,
+                    c.actor.as_deref().unwrap_or(&a.owner),
+                    seconds,
+                )?)
+                .map_err(|e| quipu::Error::Serialization(e.to_string()))
+            }
+        };
+        out["recovery"] = match &mut home {
+            Home::Legacy(store) => operation(store),
+            Home::Routed(owner) => {
+                if a.verb == "hold" {
+                    owner
+                        .hold_mini_recovery(&a.name, a.get("--lease-token").unwrap_or(""))
+                        .map(|()| json!({"schema":"quipu-mini-recovery-hold/v1", "name":a.name}))
+                } else {
+                    let seconds = a
+                        .get("--lease-seconds")
+                        .unwrap_or("300")
+                        .parse()
+                        .map_err(|_| Failure::argv())?;
+                    owner
+                        .acquire_mini_recovery(
+                            &a.name,
+                            c.actor.as_deref().unwrap_or(&a.owner),
+                            seconds,
+                        )
+                        .and_then(|lease| {
+                            serde_json::to_value(lease)
+                                .map_err(|e| quipu::Error::Serialization(e.to_string()))
+                        })
+                }
+            }
+        }
+        .map_err(Failure::native)?;
+        out["outcome"] = json!("OK");
+        return Ok(0);
+    }
     if a.verb == "receipt" {
         let entry = observe(&read, c, a, None, out)?;
         let receipt = if let Some(incoming) = a.get("--incoming") {
@@ -185,6 +282,23 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
         }
         out["merge_id"] = json!(receipt.merge_id);
         out["receipt"] = json!(receipt);
+        out["outcome"] = json!("OK");
+        return Ok(0);
+    }
+    if a.verb == "refresh" {
+        drop(read);
+        let mut home = Home::open(c, catalog.clone(), true)?;
+        let at = a.get("--timestamp").ok_or_else(Failure::argv)?;
+        let receipt = match &mut home {
+            Home::Legacy(store) => {
+                mini_fork::refresh::refresh_on_legacy(&catalog, store, &path, &a.name, at)
+            }
+            Home::Routed(owner) => owner.refresh_mini_quipu(&path, &a.name, at),
+        }
+        .map_err(Failure::native)?;
+        out["refresh"] = json!(receipt);
+        observe(&home, c, a, Some(&path), out)
+            .map_err(|_| Failure::new(75, "refresh-readback-unknown"))?;
         out["outcome"] = json!("OK");
         return Ok(0);
     }
@@ -310,6 +424,11 @@ fn create(
         }
     }
     let spec = MaterializeSpec {
+        base_row_budget: a
+            .get("--base-row-budget")
+            .map(|v| v.parse().map_err(|_| Failure::argv()))
+            .transpose()?
+            .unwrap_or(c.base_row_budget),
         name: a.name.clone(),
         members,
         created_at: a.get("--timestamp").ok_or_else(Failure::argv)?.to_owned(),

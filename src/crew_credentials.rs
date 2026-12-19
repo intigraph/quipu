@@ -21,7 +21,7 @@ struct RegistryFile {
     credentials: Vec<Credential>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Credential {
     credential_id: String,
@@ -32,7 +32,7 @@ struct Credential {
 
 /// A validated immutable snapshot. A caller can replace its active registry only
 /// after construction succeeds, retaining the previous snapshot on any failure.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct CredentialRegistry {
     credentials: Vec<Credential>,
 }
@@ -116,6 +116,12 @@ impl CredentialRegistry {
             }
         }
         matched
+    }
+
+    /// Whether any entry names exactly this principal IRI.
+    #[must_use]
+    pub fn lists_principal(&self, principal: &str) -> bool {
+        self.credentials.iter().any(|c| c.principal == principal)
     }
 
     #[must_use]

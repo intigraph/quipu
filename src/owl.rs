@@ -10,6 +10,9 @@
 #[path = "owl_parse.rs"]
 mod owl_parse;
 
+#[path = "owl_schema_closure.rs"]
+pub(crate) mod schema_closure;
+
 #[path = "owl_materialize.rs"]
 mod owl_materialize;
 

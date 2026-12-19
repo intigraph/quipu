@@ -190,6 +190,7 @@ fn scoped_grant(name: &str, graph: &str, store: &Store) -> crate::writer_scope::
         revision: 1,
         revoked: false,
         mint_scope: None,
+        append_scope: None,
     }
 }
 

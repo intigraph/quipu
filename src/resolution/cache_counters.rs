@@ -43,7 +43,8 @@ pub enum Warm {
 pub enum Cleared {
     /// The commit's effective datums were unknown.
     UnknownEffects,
-    /// Caching off or a transaction still open.
+    /// Caching off. A commit inside a still-open outer transaction keeps the
+    /// resident snapshot for a later catch-up instead.
     NotCacheable,
     /// The resident snapshot was not this commit's direct predecessor
     /// (interleaved commits, another store, epoch or attachment change).
@@ -87,6 +88,7 @@ fn bump<T: PartialEq>(table: &[(T, &str)], counts: &[AtomicU64], which: &T) {
 }
 
 pub(crate) fn lookup(which: Lookup) {
+    super::observation::record(super::observation::Event::Lookup(which));
     bump(&LOOKUPS, &LOOKUP_COUNTS, &which);
 }
 
@@ -128,4 +130,18 @@ pub(crate) fn count(counts: &[(&'static str, u64)], label: &str) -> u64 {
         .iter()
         .find(|(l, _)| *l == label)
         .map_or(0, |(_, n)| *n)
+}
+
+/// Private worker transport, in the same fixed order as the three counter tables.
+pub fn snapshot() -> [u64; 15] {
+    let mut values = [0; 15];
+    for (value, counter) in values.iter_mut().zip(
+        LOOKUP_COUNTS
+            .iter()
+            .chain(&WARM_COUNTS)
+            .chain(&CLEAR_COUNTS),
+    ) {
+        *value = counter.load(Ordering::Relaxed);
+    }
+    values
 }

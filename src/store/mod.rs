@@ -104,6 +104,8 @@ mod validator_observation;
 pub use validator_observation::ValidatorObservation;
 #[cfg(feature = "shacl")]
 mod shacl_focus;
+#[cfg(feature = "shacl")]
+pub(crate) mod shacl_focus_context;
 mod shacl_new_graph;
 mod shacl_poststate;
 mod shacl_reference_context;
@@ -123,6 +125,8 @@ mod fluent_persistence_tests;
 pub mod forks;
 mod forks_merge;
 mod freeze;
+mod freeze_copy;
+mod freeze_delete;
 mod freeze_io;
 mod gate;
 mod graph_events;
@@ -131,6 +135,7 @@ pub mod import;
 pub mod inferred;
 pub mod labels;
 pub mod labels_advisory;
+pub mod lapse;
 mod literal_identity;
 mod literal_overlay;
 mod mapping_atomic;
@@ -151,11 +156,14 @@ pub mod push;
 pub mod queries;
 pub mod read_model;
 mod reads;
+mod transaction_reads;
 mod writer_scope;
 // Source-stage writer reader; no production caller is admitted yet.
 #[allow(dead_code)]
 mod slot_reads;
 mod value_reads;
+// Library read only: no server route, MCP tool or stored query exposes it.
+pub mod receipt_evidence;
 // Source-stage prepared-cut bridge; no production caller or admission authority.
 #[allow(dead_code)]
 pub(crate) mod slot_read_batch;
@@ -164,8 +172,11 @@ pub(crate) mod slot_read_batch;
 mod reserved_admission_fixture;
 pub use projections::{
     GroupBy, PROJECTION_ROWS_MAX, ProjectionAggregate, ProjectionCertificate, ProjectionRows,
-    ProjectionStatus, RowsAfter,
+    ProjectionStatus, ProjectionSummary, RowsAfter, SUMMARY_MAX_COUNTS, SUMMARY_MAX_DIMENSIONS,
+    SummaryCount,
 };
+mod claim_batch;
+pub(crate) mod claim_owners;
 #[cfg(feature = "owl")]
 mod ontology_window;
 mod query_snapshot;
@@ -238,6 +249,8 @@ pub struct Store {
     /// these from `[quipu.search]` at startup so callers can't request
     /// unbounded result sets (hq-gkd).
     pub(crate) search_config: SearchConfig,
+    pub(crate) rank_batch:
+        std::cell::RefCell<Option<std::sync::Arc<crate::lexical::shared::Batch>>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) attest_gateway_max_lifetime_secs: u64,
     #[cfg(not(target_arch = "wasm32"))]
@@ -425,6 +438,10 @@ pub struct Store {
     /// [`read_model::AFFORDABILITY_COUNT_TTL`].
     pub(crate) affordability_counts:
         std::cell::RefCell<std::collections::HashMap<i64, (crate::time::Stopwatch, usize)>>,
+    /// Graph fact counts taken within the current query's read snapshot,
+    /// present only while a [`read_model::QueryCountSnapshot`] is installed.
+    /// See [`Store::read_model_affordable`].
+    pub(crate) query_fact_counts: std::cell::RefCell<Option<std::collections::HashMap<i64, usize>>>,
     /// Explicit graph-store owners for write refusal and default search.
     pub(crate) graph_stores: Vec<crate::config::GraphStoreConfig>,
     /// Graph ids the attachments contribute, as registered in `main.graphs`

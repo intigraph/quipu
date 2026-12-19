@@ -847,6 +847,85 @@ fn ordinary_episode_updates_remain_additive_for_generated_entities() {
     );
 }
 
+/// A reused subject accrues one attribution per delivery; a revision must still
+/// move each old text to the episode from that text's own transaction.
+#[test]
+fn a_revision_after_many_attributions_moves_text_to_the_original_episode() {
+    let mut store = Store::open_in_memory().unwrap();
+    for (n, day) in ["01", "02", "03", "04"].iter().enumerate() {
+        let observation = parse_episode(&format!(
+            r#"{{"name":"observation-{n}","graph":"https://example.org/g",
+              "nodes":[{{"name":"shared-run","type":"Service","description":"old wording"}}]}}"#
+        ));
+        ingest_episode(
+            &mut store,
+            &observation,
+            &format!("2026-01-{day}T00:00:00Z"),
+            TEST_BASE_NS,
+        )
+        .unwrap();
+    }
+    let revision = parse_episode(
+        r#"{"name":"revision","graph":"https://example.org/g",
+          "nodes":[{"name":"shared-run","type":"Service","description":"new wording"}]}"#,
+    );
+    ingest_episode(&mut store, &revision, "2026-01-05T00:00:00Z", TEST_BASE_NS).unwrap();
+    let comment = format!("{}comment", namespace::RDFS);
+    let graph = store.lookup("https://example.org/g").unwrap().unwrap();
+    let in_graph = |iri: &str| -> Vec<String> {
+        let e = store.lookup(iri).unwrap().unwrap();
+        let a = store.lookup(&comment).unwrap().unwrap();
+        store
+            .attribute_history_in_graph(e, a, graph)
+            .unwrap()
+            .into_iter()
+            .filter(|f| f.op == crate::types::Op::Assert && f.valid_to.is_none())
+            .filter_map(|f| match f.value {
+                crate::types::Value::Str(s) => Some(s),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        in_graph(&format!("{TEST_BASE_NS}shared-run")),
+        vec!["new wording"]
+    );
+    // Each identical re-statement re-asserts the comment in its own
+    // transaction; every one moves to the episode of that same transaction.
+    for n in 0..4 {
+        assert_eq!(
+            in_graph(&format!("{TEST_BASE_NS}episode_observation-{n}")),
+            vec!["old wording"],
+            "observation {n}"
+        );
+    }
+    assert!(in_graph(&format!("{TEST_BASE_NS}episode_revision")).is_empty());
+}
+
+/// The attribution lookup must filter `tx` inside the `(e, a, v, tx)` key, not
+/// fetch the subject's whole attribution history through `idx_geav` or scan one
+/// bulk transaction through `idx_tx`.
+#[test]
+fn same_tx_attribution_lookup_stays_on_the_primary_key() {
+    let store = Store::open_in_memory().unwrap();
+    let plan: Vec<String> = store
+        .conn
+        .prepare(&format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::descriptions::SAME_TX_ATTRIBUTION_SQL
+        ))
+        .unwrap()
+        .query_map(rusqlite::params![1, 2, 3, 4], |r| r.get::<_, String>(3))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    let plan = plan.join(" | ");
+    assert!(
+        plan.contains("sqlite_autoindex_facts_1 (e=? AND a=?)"),
+        "{plan}"
+    );
+}
+
 #[test]
 fn a_reworded_node_description_supersedes_without_losing_provenance() {
     let mut store = Store::open_in_memory().unwrap();

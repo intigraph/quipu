@@ -23,6 +23,47 @@ does **not** demonstrate migrating existing legacy data or reversing a cutover.
 
 ## Prepare an operator packet
 
+### Open-ended graph families
+
+Graph-set membership uses a **predeclared finite horizon of exact IRIs**.
+For a weekly family such as `https://example.org/project/messages/YYYY-Www`,
+list each intended ISO week explicitly in `sets[].graphs`, alongside the
+physical owner's graph. A horizon crossing the ISO year boundary may contain
+`https://example.org/project/messages/2026-W53` and
+`https://example.org/project/messages/2027-W01`. Use the producer's exact ISO
+week-year spelling, including valid week 53; calendar-year arithmetic can name
+the wrong graph. Empty future windows are valid declared members.
+
+Choose a finite end week covering the planned operating interval and time
+needed to prepare the next catalog. Count retained and future members, the
+owner graph, and explicit legacy members against `max_graphs`. Record the
+end week and renewal deadline in the operator packet. The catalog does not
+interpret dates, expire members or automatically extend the horizon.
+
+This retains bounded admission, complete migration manifests and one
+unambiguous owner per graph. Prefixes or templates would admit new members
+without the complete preparation, fencing and equality evidence required by
+the lifecycle below, so they are not membership rules in format version 1.
+Wildcard-looking strings, if declared as IRIs, are literal members only.
+
+A graph outside the exact manifest has no graph-set owner. `plan_batch`
+refuses with `unregistered graph-set target`; `plan_read` refuses with
+`unregistered graph-set read`. A batch or read mixing declared and undeclared
+windows refuses as a whole before execution. There is no prefix match,
+partial result or automatic fallback to ROOT or another owner. Ordinary
+legacy routing remains a separate contract, not a graph-set retry strategy.
+
+Before the first write to a new window, prepare and validate a successor
+catalog with every intended member and a new revision. Retain previous windows
+while they must remain accessible. Membership alone does not grant read access,
+transfer ownership or fence a legacy writer: qualify and complete the applicable
+preparation, admission and cutover steps for the full manifest before selecting
+that catalog in the service. Never edit a sealed planning packet to add a
+window; its journals bind the original bytes. Until that transition is complete,
+keep the family on its existing legacy writer. If a routed family reaches its
+horizon first, stop/retry new-window operations after renewal rather than
+silently splitting the family between writers.
+
 Use a build with `ownership-witness-s3`. Allocate a new, empty candidate file
 and explicitly adopt it with the existing `quipu store adopt --db OWNER`
 command. Allocation may register empty graphs, but the file must contain no
@@ -45,7 +86,18 @@ The default is read-only dry run. Selecting any member selects **all** members
 of that physical owner. There is no subset flag. A successful dry run prints
 the source cut, source/destination identities, both actual log epochs, catalog
 digest/revision, route generation, and each member's count and digest. It grants
-no writable admission. Add `--execute` to prepare:
+no writable admission. A declared member with zero current facts, including an
+unregistered member, is sealed with `state: "empty"`, count zero and its empty
+multiset digest. The set-level `source_transaction` is the snapshot that proved
+emptiness. An omitted state means `copied`, preserving existing preparation
+journals. Failed or unreadable source
+reads, non-committed graphs and undeclared selections refuse; they never become
+empty members. Import registers empty members in the candidate without adding
+placeholder facts. Admission, fencing, verification and catalog publication
+retain every declared member. Facts arriving after an empty preparation are
+caught up normally at cutover.
+
+Add `--execute` to prepare:
 
 ```sh
 quipu pilot set-prepare --db legacy.db --owner-file candidate.db \
@@ -146,6 +198,17 @@ their installed policies, and fence legacy members. Witness credentials come
 from the protected files named by each configuration, never argv or environment.
 The command contacts the configured witness, never a Quipu server.
 
+A legacy file may already carry a routed-graph fence from an earlier pilot,
+installed before a later migration added a graph-bearing table such as
+`claim_owners`. That fence lacks the new table's triggers. The plan lists them
+under `fence_triggers_to_install`. `--execute` installs exactly those triggers
+in one transaction after the identity checks and before the per-member digests,
+then verifies the complete fence. Its receipt lists them under
+`fence_triggers_installed`. The installation never adds or changes a fence
+row; a repeated run installs nothing. The read-only `quipu pilot fence
+--verify --db legacy.db` refuses on the same gap, naming the first missing
+trigger.
+
 The owner-only, append-only JSON Lines journal begins with a binding to the
 exact catalog and sealed preparation. Each member then has `Admitted` followed
 by `Fenced`. The latter seals its current legacy digest, owner file epoch and
@@ -239,6 +302,32 @@ exact native literal identity, valid-from and source annotations. Dictionary
 and transaction IDs do not cross files. Keep the journal directory protected;
 this protocol provides crash durability, not protection against whole-host rollback.
 
+## Restart with an enrolled legacy writer
+
+On Unix with `ownership-witness-s3`, set `catalog_file` to the published
+generation and add this key to the enabled `[quipu.graph_sets]` table,
+before its `prefixes` subtable.
+
+```toml
+legacy_witness_config = "/srv/quipu/legacy.toml"
+```
+
+Use the protected legacy witness TOML from cutover (a standalone pilot table
+or a file containing `[quipu.ingest_pilot]`). Its `inventory` must point to
+the legacy enrollment inventory. Its profile, HTTPS endpoint, prefix, CA and
+owner-only credentials describe the legacy lineage independently of the
+routed owners. The server uses this file only for admission. It does not
+enable a separate ingest pilot.
+
+The primary database must match the catalog legacy participant under
+`root` as `<file_id>.db`, with the installed policy, store ID, epoch and
+complete member fence. This mode requires a primary without attachments
+or graph stores. Every restart checks the marker, inventory, protected
+journal and live witness before serving writes. Missing configuration
+leaves the ordinary open in place, which refuses enrolled files. Keep the
+service stopped on refusal and restore the matching evidence. Fences and
+old receipts cannot authorize startup.
+
 ## Set-aware retirement library preflight
 
 With `ownership-witness-s3`, `retire_pilot_set_owner` accepts a `PilotRetire`
@@ -320,3 +409,50 @@ Only after all members equal the owner does reverse atomically replace and fsync
 the live catalog with revision R+1. ROOT, unrelated routes, facts and graph-local
 cursors remain unchanged. Member cursors crossing the reverse boundary require
 member rebootstrap; witness retirement remains a separate subsequent step.
+
+## Preparation journal sizing
+
+New intents use a version 2 checksum manifest in `graph_set_prepare` and sealed
+BLOB pages in `graph_set_prepare_chunks`. Each page is at most 64 MiB, below the
+existing 256 MiB single-document ceiling. The aggregate JSON payload is limited
+to 4 GiB. A streaming source preflight counts the exact facts JSON bytes, including
+literal expansion and escaping, before ordered export and hashing. It retains
+one row and a reference cache bounded to 16,384 entries and 4 MiB of term bytes.
+The source check reserves conservative headroom for catalog/status JSON, so a
+plan close to the aggregate ceiling may refuse before its exact full size is
+known. Its error reports the measured facts prefix and available preflight
+budget. This prevents an oversize metadata envelope from deferring refusal
+until after capture. A full-plan size
+preflight then refuses oversized plans before digest
+verification and journal writes. Serialization also checks its running byte
+count before accepting each write; exceeding the limit reports the measured lower bound and rolls back the
+entire intent transaction. It does not allocate an aggregate JSON string or
+attempt a multi-gigabyte SQLite value. Neither limit is silently configurable.
+
+The manifest records ordered page sizes and SHA-256 checksums plus the exact
+aggregate size and checksum. Missing, extra, reordered, oversized or changed
+pages refuse recovery. Pages and manifest commit together before import; all
+imports and completion still commit together afterward. Old single-row journals
+remain readable and upgrade to pages on their next successful recovery.
+
+This bounds serialization buffers, not total process memory: capture and recovery
+still retain the decoded plan, member export and equality-proof working data.
+Provision memory for those structures in addition to one 64 MiB page and SQLite
+transaction/WAL resources. A production reference of 4,878,388 current claims
+measured 2,370,772,510 bytes for the facts field alone; that exceeds both the old
+256 MiB document bound and SQLite's single-value limit. The aggregate cap is a
+separate safety limit, not a guarantee that every dataset of that claim count
+fits. Longer terms and metadata change the actual serialized size.
+
+Rollback of the source change is a revert. Preserve candidate databases and
+sidecars; an older binary cannot resume the new manifest format. Finish or
+abandon preparation with a compatible binary before downgrading.
+
+The synthetic `scaled_journal_size_and_time` test uses 48,790 claims (about 1%
+of that reference count) with fixed-length IRI objects. Its measured journal is
+approximately 20.28 MB (file pins and timestamps affect the exact size), about 0.86% of the reference facts bytes. With 1 MiB test pages
+it exercised 20 pages; an unoptimized test run wrote them in 1.26 seconds and
+read, verified and compared the plan in 3.36 seconds. These are fixture timings,
+not a production throughput claim. Run the focused preparation tests with
+`just test --no-default-features --lib set_prepare -- --nocapture` to reproduce
+the sizing, bounds, crash rollback and resume checks.

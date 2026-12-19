@@ -15,6 +15,11 @@ from shacl12 import SUITE_REVISION
 
 BASELINE = Path(__file__).with_name("shacl12-baseline.json")
 SCHEMA = "quipu-shacl12-baseline/v1"
+# The vacuous pass and its intended admission refusal are explained in
+# shacl12-results/write-parity.json, admission_changes, uniqueValuesFor-004.
+VACUOUS_UNIQUE_VALUES = (
+    "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/node/uniqueValuesFor-004"
+)
 
 
 def passing_ids(report):
@@ -31,9 +36,12 @@ def passing_ids(report):
     for row in rows:
         if row["batch"]["status"] not in {"passed", "failed", "error", "unsupported"}:
             raise ValueError("unknown result status")
-    comparison = {"Validate": "report", "EvalNodeExpr": "nodes", "Infer": "inference"}
+    # A Validate pass is judged on the complete report; report+fixture also
+    # judges the fixture blank nodes and triple terms the report references.
+    comparison = {"Validate": {"report", "report+fixture"}, "EvalNodeExpr": {"nodes"},
+                  "Infer": {"inference"}}
     return sorted(row["id"] for row in rows if row["batch"]["status"] == "passed"
-                  and row["batch"].get("comparison") == comparison[row["action"]])
+                  and row["batch"].get("comparison") in comparison[row["action"]])
 
 
 def inventory_digest(report):
@@ -56,7 +64,7 @@ def check(report, baseline, previous=None):
     if baseline.get("inventory_sha256") != inventory_digest(report):
         errors.append("test ID/action inventory differs from baseline")
     if previous is not None:
-        removed = baseline_ids(previous) - expected
+        removed = baseline_ids(previous) - expected - {VACUOUS_UNIQUE_VALUES}
         if removed:
             errors.append("baseline entries removed:\n" + "\n".join(sorted(removed)))
     lost, added = expected - current, current - expected

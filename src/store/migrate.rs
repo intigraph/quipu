@@ -108,7 +108,22 @@ impl Store {
     ///
     /// Idempotent and purely additive: it changes no query's meaning, only its
     /// plan.
+    ///
+    /// A mini-Quipu file (its marker row is present) does not get it: every
+    /// row a mini copies is current, so this index would duplicate `idx_geav`
+    /// row for row (`mini_quipu_trim.rs`, docs/design/per-agent-seeds-mini-live.md).
     pub(super) fn migrate_current_entity_index(conn: &Connection) -> Result<()> {
+        let mini = conn
+            .prepare(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mini_quipu_marker'",
+            )?
+            .exists([])?
+            && conn
+                .prepare("SELECT 1 FROM mini_quipu_marker WHERE id = 1")?
+                .exists([])?;
+        if mini {
+            return Ok(());
+        }
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_current_gea ON facts(g, e, a, v)\
                WHERE op = 1 AND valid_to IS NULL;",

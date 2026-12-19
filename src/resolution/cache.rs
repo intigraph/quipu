@@ -45,19 +45,19 @@ impl Key {
 }
 pub(crate) struct CachedLabels {
     key: Key,
-    index: Arc<LabelIndex>,
+    pub(super) index: Arc<LabelIndex>,
 }
 
 /// Never trust a process-local invalidation signal instead of the database.
 /// Read-only attachments do not certify immutable provider lifetimes, so composed
 /// stores always use exact scans instead of caching an uncertified generation.
-/// Cold/stale requests use the original exact scan until the off-request warmer
-/// publishes a current snapshot. They never wait for or serve a stale snapshot.
+/// Cold/stale requests use the original exact scan. A cold read-only worker
+/// can retain its scan if the generation stayed stable throughout.
 pub(super) fn get(store: &Store) -> Result<Arc<LabelIndex>> {
     let why = if !store.resolution_config.cache_labels || !store.attachments.is_empty() {
         *store.resolution_cache.lock() = None;
         Lookup::ScanDisabled
-    } else if store.conn.is_autocommit() {
+    } else if committed_view(store) {
         let Ok(key) = Key::of(store) else {
             count::lookup(Lookup::ScanKeyError);
             return Ok(Arc::new(LabelIndex::scan(store)?));
@@ -78,13 +78,40 @@ pub(super) fn get(store: &Store) -> Result<Arc<LabelIndex>> {
             }
             Lookup::ScanUncertified
         } else {
-            Lookup::ScanCold
+            count::lookup(Lookup::ScanCold);
+            let index = Arc::new(LabelIndex::scan(store)?);
+            if store.conn.is_autocommit()
+                && store.conn.is_readonly(rusqlite::MAIN_DB).unwrap_or(false)
+                && Key::of(store).is_ok_and(|after| after == key)
+            {
+                // A warmer or another reader may have published during the scan.
+                store
+                    .resolution_cache
+                    .lock()
+                    .get_or_insert_with(|| CachedLabels {
+                        key,
+                        index: index.clone(),
+                    });
+            }
+            return Ok(index);
         }
     } else {
         Lookup::ScanInTransaction
     };
     count::lookup(why);
     Ok(Arc::new(LabelIndex::scan(store)?))
+}
+
+/// True when every main-file read sees committed state only: autocommit, or a
+/// caller-pinned read snapshot that has not started writing. Two-phase episode
+/// preparation reads inside such a snapshot; refusing the cache there turned
+/// every delivery into a full label scan. A pending write still scans.
+fn committed_view(store: &Store) -> bool {
+    store.conn.is_autocommit()
+        || matches!(
+            store.conn.transaction_state(Some(rusqlite::MAIN_DB)),
+            Ok(rusqlite::TransactionState::None | rusqlite::TransactionState::Read)
+        )
 }
 
 /// Bring a stale snapshot of the same generation current from the delta and
@@ -167,6 +194,16 @@ pub(crate) fn maintain(store: &Store, effective: Option<&[Datum]>, tx: i64) {
     }
 }
 fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Result<()> {
+    if store.resolution_config.cache_labels && !store.conn.is_autocommit() {
+        // An outer transaction is still open, so this commit is visible to no
+        // other connection yet. The resident snapshot still describes exactly
+        // the committed generation it is keyed to, and every reader checks that
+        // key against the database before using it. Leave it in place: once the
+        // outer transaction commits, the next reader or the warmer catches it up
+        // from the delta in milliseconds. Dropping it here sent the next
+        // `/resolve` to a full label scan after every such write.
+        return Ok(());
+    }
     let key = Key::of(store)?;
     let cached = {
         let mut cache = store.resolution_cache.lock();
@@ -215,7 +252,7 @@ fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Resu
         .filter(|d| labels.contains(&d.attribute))
         .map(|d| store.canonical_id(d.entity))
         .collect::<Result<_>>()?;
-    let index = super::cache_delta::rebuild(store, &cached.index, &affected, &labels)?;
+    let index = super::cache_delta::rebuild(store, cached.index, &affected, &labels)?;
     // Another warmer may have published meanwhile. Never replace a newer
     // generation with an older one; all readers also verify the database stamp.
     let mut cache = store.resolution_cache.lock();
@@ -229,6 +266,18 @@ fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Resu
 }
 
 #[cfg(test)]
-pub(super) fn resident_generation(store: &Store) -> Option<i64> {
+pub(crate) fn resident_generation(store: &Store) -> Option<i64> {
     store.resolution_cache.lock().as_ref().map(|c| c.key.tx)
+}
+
+/// The resident snapshot's `(entity, lowercased label)` entries, in order.
+#[cfg(all(test, feature = "shacl"))]
+pub(crate) fn resident_labels(store: &Store) -> Option<Vec<(i64, String)>> {
+    store.resolution_cache.lock().as_ref().map(|c| {
+        c.index
+            .entries
+            .iter()
+            .map(|e| (e.entity_id, e.lower.clone()))
+            .collect()
+    })
 }

@@ -9,6 +9,8 @@ mod config;
 mod json;
 #[path = "cli_mini_native.rs"]
 mod native;
+#[path = "cli_mini_unbound.rs"]
+mod unbound;
 #[path = "cli_mini_wire.rs"]
 mod wire;
 
@@ -18,6 +20,9 @@ struct Failure {
     code: &'static str,
     detail: &'static str,
     unknown: bool,
+    /// Wrapped native cause of a cleanup-unknown outcome, path-redacted.
+    cause: Option<Value>,
+    owner: Option<String>,
 }
 
 impl Failure {
@@ -27,6 +32,8 @@ impl Failure {
             code,
             detail: code,
             unknown: exit == 75,
+            cause: None,
+            owner: None,
         }
     }
     fn argv() -> Self {
@@ -39,8 +46,16 @@ impl Failure {
         Self::from(error)
     }
     fn error(&self) -> Value {
-        json!({"code": self.code, "detail": self.detail, "message": "mini command did not complete",
-               "writes": if self.unknown { "UNKNOWN" } else { "NONE" }})
+        let mut error = json!({"code": self.code, "detail": self.detail,
+            "message": "mini command did not complete",
+            "writes": if self.unknown { "UNKNOWN" } else { "NONE" }});
+        if let Some(cause) = &self.cause {
+            error["cause"] = cause.clone();
+        }
+        if let Some(owner) = &self.owner {
+            error["owner"] = json!(owner);
+        }
+        error
     }
 }
 
@@ -54,8 +69,14 @@ fn execute(argv: &[String]) -> (Value, i32) {
     let parsed = args::Args::parse(argv);
     let mut output = json::empty(argv);
     let result = parsed.and_then(|a| {
-        let configuration = config::Configuration::load(&a.owner)?;
-        native::execute(&a, &configuration, &mut output)
+        let configuration = config::OwnerConfiguration::load(&a.owner).map_err(|mut failure| {
+            failure.owner = Some(a.owner.clone());
+            failure
+        })?;
+        match configuration {
+            config::OwnerConfiguration::Bound(c) => native::execute(&a, &c, &mut output),
+            config::OwnerConfiguration::Unbound(c) => unbound::execute(&a, &c, &mut output),
+        }
     });
     match result {
         Ok(exit) => (output, exit),

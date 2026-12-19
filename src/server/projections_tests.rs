@@ -10,8 +10,13 @@ use super::projections;
 const EX: &str = "http://ex.test/";
 
 fn handle() -> (tempfile::TempDir, super::SharedStore) {
+    handle_with(false)
+}
+
+fn handle_with(validity: bool) -> (tempfile::TempDir, super::SharedStore) {
     let (dir, h) = super::super::tests::pooled_handle(0);
     let def = quipu::config::ProjectionConfig {
+        validity,
         name: "items".into(),
         key: format!("{EX}status"),
         columns: vec![
@@ -177,7 +182,10 @@ async fn list_advertises_rows_and_rows_answers_through_the_handler() {
         .await
         .unwrap()
         .0;
-    assert_eq!(l["actions"], json!(["aggregate", "list", "rows"]));
+    assert_eq!(
+        l["actions"],
+        json!(["aggregate", "list", "rows", "summary", "validity"])
+    );
     let r = projections(
         State(s.clone()),
         axum::Json(json!({"action": "rows", "name": "items",
@@ -270,7 +278,7 @@ async fn list_advertises_rows_and_rows_answers_through_the_handler() {
         ),
         (
             json!({"action": "nope", "name": "items"}),
-            "expected list, aggregate or rows",
+            "expected list, aggregate, rows, summary or validity",
         ),
     ] {
         let err = projections(State(s.clone()), axum::Json(body))
@@ -339,4 +347,66 @@ async fn aggregate_carries_a_certificate_and_refuses_a_malformed_one() {
         .unwrap_err();
         assert!(format!("{err:?}").contains(needle), "{needle}: {err:?}");
     }
+}
+
+#[tokio::test]
+async fn validity_proves_held_pages_and_is_absent_when_off() {
+    let rows = json!({"action": "rows", "name": "items", "limit": 1});
+    let check = json!({"action": "validity", "name": "items"});
+    let (_dir, off) = handle();
+    let r = projections(State(off.clone()), axum::Json(rows.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert!(r.get("validity").is_none(), "{r}");
+    let v = projections(State(off.clone()), axum::Json(check.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(v["validity"], serde_json::Value::Null, "{v}");
+
+    let (_dir, s) = handle_with(true);
+    let l = projections(State(s.clone()), axum::Json(json!({"action": "list"})))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(l["declared"][0]["validity"], true, "{l}");
+    let page = projections(State(s.clone()), axum::Json(rows.clone()))
+        .await
+        .unwrap()
+        .0;
+    let held = page["validity"].clone();
+    assert!(held.is_string(), "{page}");
+    let aggregate = json!({"action": "aggregate", "name": "items", "group_by": "priority"});
+    let counts = projections(State(s.clone()), axum::Json(aggregate.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(counts["validity"], held);
+    let write = |ttl: &str| {
+        let mut store = s.lock();
+        quipu::tool_knot(
+            &mut store,
+            &json!({"turtle": format!("@prefix ex: <{EX}> . {ttl}")}),
+        )
+        .unwrap();
+    };
+    write("ex:a ex:note \"unprojected\" .");
+    let v = projections(State(s.clone()), axum::Json(check.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(v["validity"], held, "an unprojected write keeps the proof");
+    assert!(v["tx"].as_i64().unwrap() > page["tx"].as_i64().unwrap());
+    write("ex:a ex:priority 7 .");
+    let v = projections(State(s.clone()), axum::Json(check))
+        .await
+        .unwrap()
+        .0;
+    assert_ne!(v["validity"], held, "a projected write ends the proof");
+    let counts = projections(State(s), axum::Json(aggregate))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(counts["validity"], v["validity"]);
 }

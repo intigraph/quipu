@@ -1,5 +1,17 @@
 # Rudof 0.3.40 dependency qualification
 
+> **Superseded by 0.3.42.** The git pin below had no version requirement, so
+> crates.io refused to publish quipu-ai 0.19.14 and 0.19.15. The three crates
+> now use crates.io `=0.3.42`, the first release all of them share. Upstream
+> changes from 0.3.40 to 0.3.42 are an opt-in valid/invalid subgraph sink
+> (`ShaclConfig::with_valid_sink`, unused by quipu) and an `is_isomorphic` fix
+> in `rudof_rdf` for RDF 1.2 graphs (not called by quipu). Validation code paths
+> quipu uses are unchanged. After the move, `shacl12_engine` (4 tests), the
+> SHACL-filtered library tests (257 passed, 1 ignored) and the
+> `quipu-shacl-conformance` unit tests (12) pass, and
+> `cargo package --locked --no-verify` succeeds. CI now runs that packaging
+> check on every pull request.
+
 The SHACL engine and both direct RDF dependencies use upstream tag `0.3.40`,
 revision `c39aceb8d84c1c459d15f1865370dfea96fcebfb`. A matching `shacl` package
 is not published on crates.io. The exact git revision keeps the three packages

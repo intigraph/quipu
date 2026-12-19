@@ -10,7 +10,6 @@
     "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/node/closed-002",
     "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/node/closed-005",
     "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/node/equals-001",
-    "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/node/uniqueValuesFor-004",
     "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/equals-001",
     "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/minCount-002",
     "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/uniqueLang-002",

@@ -92,14 +92,21 @@ struct Lookup {
     nonce: String,
 }
 
-/// Read-only exact receipt lookup: `{nonce}` -> `{found, receipt, tx}`.
+/// Read-only exact receipt lookup: `{nonce}` -> `{found, verified, receipt, tx}`.
+/// `verified` rechecks the protected receipt's historical signature using the
+/// native verifier. It grants no execution authority or current enrollment.
 ///
 /// # Errors
 /// Malformed input or store failure. An absent receipt is `found: false`.
 pub fn tool_deck_receipt(store: &Store, value: &JsonValue) -> Result<JsonValue> {
     let l: Lookup = input(value)?;
     Ok(match store.deck_receipt(&l.nonce)? {
-        Some((receipt, tx)) => json!({"found": true, "receipt": receipt, "tx": tx}),
-        None => json!({"found": false, "receipt": null, "tx": null}),
+        Some((receipt, tx)) => json!({
+            "found": true,
+            "verified": store.deck_verify_receipt(&l.nonce)?,
+            "receipt": receipt,
+            "tx": tx,
+        }),
+        None => json!({"found": false, "verified": false, "receipt": null, "tx": null}),
     })
 }

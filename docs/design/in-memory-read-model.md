@@ -356,8 +356,28 @@ per evaluated BGP, so a `FILTER NOT EXISTS` evaluated per outer row recounted
 per row: on a 1.71M-fact board graph past the budget, each count took 713 ms
 and a 250-item unblocked-items query took 20 s, against 0.5 s with the model
 off. With the reuse it takes 0.41 s, the same rows either way
-(`examples/absence_join_cost.rs`). A "fits" answer is never reused, so a graph
-that grows past the budget is never built from a stale count.
+(`examples/absence_join_cost.rs`). A "fits" answer is never reused across
+queries, so a graph that grows past the budget is never built from a stale
+count.
+
+Within one query, every count is shared. A graph that fits but is not resident
+used to be counted at every check, so a multi-pattern inner FILTER evaluated per
+outer row counted the whole graph per row. One such query took 7.0 s against a
+72.7 ms BGP, with the store held the whole time. `QueryCountSnapshot` is
+installed for the life of the query's read transaction, and the count cannot
+change inside it: the transaction pins the snapshot, and a write in progress
+disables the model before any count is consulted. So each graph is counted at
+most once per query. Only the raw count is cached. The budget is recomputed
+against the resident models at every check, so a model built mid-query still
+counts toward it. A nested query starts an empty map and restores the outer one
+when it finishes. Driver order and every applicability condition are unchanged:
+the change removes repeated counts and adds none.
+
+The filtered-BGP driver selects a viable pattern and checks its bounded first
+pattern before asking whether a cold read model is affordable. A correlated
+inner FILTER with a small seeded first pattern declines without counting the
+graph for every outer row. Resident models retain their early shortcut. This
+changes plan-selection cost, not the read-model budget or query rows.
 
 Binding is shared with the SQL path through one extracted `bind_row`, so the two
 cannot drift on the subtle part: a subject resolving to a blank node binds as

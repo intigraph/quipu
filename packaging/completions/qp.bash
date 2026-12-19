@@ -460,6 +460,12 @@ _qp() {
             qp__subcmd__merge,show)
                 cmd="qp__subcmd__merge__subcmd__show"
                 ;;
+            qp__subcmd__mini,hold)
+                cmd="qp__subcmd__mini__subcmd__hold"
+                ;;
+            qp__subcmd__mini,list)
+                cmd="qp__subcmd__mini__subcmd__list"
+                ;;
             qp__subcmd__mini,materialize)
                 cmd="qp__subcmd__mini__subcmd__materialize"
                 ;;
@@ -471,6 +477,9 @@ _qp() {
                 ;;
             qp__subcmd__mini,receipt)
                 cmd="qp__subcmd__mini__subcmd__receipt"
+                ;;
+            qp__subcmd__mini,recover)
+                cmd="qp__subcmd__mini__subcmd__recover"
                 ;;
             qp__subcmd__mini,register)
                 cmd="qp__subcmd__mini__subcmd__register"
@@ -3409,7 +3418,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__mini)
-            opts="-h --help register materialize status plan merge receipt retire"
+            opts="-h --help register materialize status list recover hold plan merge receipt retire"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3422,8 +3431,52 @@ _qp() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        qp__subcmd__mini__subcmd__hold)
+            opts="-h --owner --name --lease-token --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --owner)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --name)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --lease-token)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        qp__subcmd__mini__subcmd__list)
+            opts="-h --owner --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --owner)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         qp__subcmd__mini__subcmd__materialize)
-            opts="-h --owner --name --mini --writable --reference --timestamp --help"
+            opts="-h --owner --name --mini --writable --reference --timestamp --base-row-budget --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3450,6 +3503,10 @@ _qp() {
                     return 0
                     ;;
                 --timestamp)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --base-row-budget)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -3570,8 +3627,34 @@ _qp() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        qp__subcmd__mini__subcmd__recover)
+            opts="-h --owner --name --lease-seconds --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --owner)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --name)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --lease-seconds)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         qp__subcmd__mini__subcmd__register)
-            opts="-h --owner --name --mini --writable --reference --timestamp --help"
+            opts="-h --owner --name --mini --writable --reference --timestamp --base-row-budget --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3598,6 +3681,10 @@ _qp() {
                     return 0
                     ;;
                 --timestamp)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --base-row-budget)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

@@ -88,6 +88,7 @@ stops being read.
 | `server.memory_budget_mib` | unset | One aggregate memory budget (MiB) for the primary and every read worker; sizes SQLite caches. Required for `read_processes`. |
 | `server.read_processes` | `0` | Separate read-only worker processes. Off by default: with workers on, every read endpoint is forwarded to them, each worker takes one request at a time, and overflow is an immediate 503 (429 + `Retry-After` when `read_admission_wait_ms` is set). See [Read concurrency](../reference/read-concurrency.md). |
 | `server.read_process_base_port` | `3031` | First loopback port for read workers |
+| `server.inflight_snapshot_rss_bytes` | `6442450944` (6 GiB) | Resident-memory threshold for in-flight request snapshots. At or over it, the server logs one `request_inflight_snapshot` record per in-flight request (request id, client, task, endpoint, elapsed time, allocation so far), at most once every 10 s. `0` disables the watcher. See [Request memory attribution](../reference/rest-api.md#request-memory-attribution). |
 | `server.update_full_copy_max_facts` | `250000` | Facts an unsliceable `/update` (open subject AND open predicate) may copy before it is refused with advice; 0 = unbounded |
 | `events.retention_days` | `30` | Prune events older than N days, never past any registered consumer's committed offset; `0` keeps every event |
 | `labels.min_freshness` | unset | Graph-label floor: refuse results staler than this |
@@ -96,6 +97,7 @@ stops being read.
 | `labels.deny_data_kinds` | `[]` | Refuse queries composing graphs of these `dataKind` tokens (a blocklist — undeclared kinds pass) |
 | `search.default_limit` | `10` | Result limit when the caller passes none |
 | `search.keyword` | new stores on; existing unindexed stores off | SQLite FTS5 keyword search. Explicit `true` activates an existing store and bounded backfill prepares its facts. Explicit `false` opts out on any store. Omission preserves an already initialized index without a schema upgrade. |
+| `search.keyword_rank_max_documents` | `100000` | Ceiling on indexed documents one keyword request ranks; `0` disables. Above it, ranking uses labels and type names only, or ranks nothing if that tier is also over. The response reports `truncated`, `complete: false` and `keyword_bound`. |
 | `search.hybrid` | `true` | Lexical/vector fusion. `auto` mode selects it only for content ranking with a complete lexical index; set `false` to refuse hybrid requests. No startup backfill. |
 | `search.mode` | `"auto"` | Omitted-mode requests use semantic search with a provider or supplied embedding, otherwise keyword search. Explicit semantic, keyword and hybrid modes remain authoritative. |
 | `search.alpha` | `0.5` | Semantic contribution in hybrid mode; 0 and 1 use exact pure endpoints. |
@@ -108,6 +110,8 @@ stops being read.
 | `search.parallel` | `true` | Independent graph searches on read-only SQLite connections; disabled for in-memory stores, external vector backends, anchored and structured requests. |
 | `search.shard_timeout_ms` | `0` | Multi-shard deadline: 0 uses 80% of remaining request time (30 seconds without a request deadline); positive values set milliseconds. Single-shard searches use only the request budget. |
 | `search.max_search_shards` | `16` | Maximum graph readers per search handle, in 1..64. Excess graphs are named `capacity` in partial coverage. |
+| `search.compact_vectors` | `false` | Scan a compact `vectors_current` mirror of the current embeddings for current-only semantic search. SQLite only. When on, startup installs the mirror and its triggers in one backfill transaction; about 2 KiB more per current vector and a second blob write per embedding. Turn it off to read `vectors` again at once. See [Vector Search](../architecture/vector-search.md#compact-current-vector-mirror). |
+| `search.shared_vector_copy` | `true` | Share current vector data in process memory; `false` restores SQLite scans, including the compact mirror when enabled. About 730 MB of vector data at 477k rows × 384 dimensions, plus identities and norms, per database per process. |
 | `search.max_limit` | `1000` | Hard cap on requested result limits |
 | `search.max_sparql_rows` | `10000` | Cap on SPARQL result rows |
 | `search.query_timeout_ms` | `30000` | SPARQL evaluation deadline |
@@ -136,6 +140,26 @@ stops being read.
 | `graph_stores` | `[]` | Separate named-graph owners mounted read-only; each requires `graph`, `alias`, and `path`; see [Per-graph stores](../recipes/per-graph-stores.md) |
 | `ingest_pilot` | unset | One enrolled per-graph owner served at `/owner/knot` (`[quipu.ingest_pilot]`); unset is ordinary startup. Requires an `ownership-witness-s3` build; see below |
 | `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup currently validates and then refuses; see below |
+
+## HTTP request metrics
+
+Reserve client labels in the server configuration before startup.
+
+```toml
+[quipu.metrics]
+declared_clients = ["example-worker", "example-reader"]
+```
+
+Use unique, normalized client labels (1–32 lowercase ASCII letters, digits,
+dots, underscores or hyphens). The server rejects invalid labels, duplicates,
+`other` and lists longer than 31. The 32-label limit includes `other`.
+
+Each declared client reserves a slot for HTTP request counts, elapsed seconds
+and duration histograms, even before its first request. Its slot never expires.
+Undeclared callers share the remaining slots. When full, the server reclaims
+the least recently used undeclared slot idle for at least 30 minutes or counts
+the new caller under `other`. Omitting the key or setting `[]` leaves all 31
+named slots available to undeclared callers.
 
 ## Zero-downtime bearer rotation
 
@@ -362,7 +386,8 @@ only) is the library entry point, and `quipu pilot enroll` wraps it:
 
 ```bash
 quipu pilot enroll --db owner.db --journal owner.journal --unit full-store \
-    --principal pilot-owner --witness-config pilot.toml [--execute]
+    --principal pilot-owner --witness-config pilot.toml \
+    [--identity-registry registry.json] [--execute]
 ```
 
 `--witness-config` is a TOML file holding the same `[quipu.ingest_pilot]`
@@ -389,6 +414,36 @@ intent is retired only after that startup admits the file. A run interrupted
 at any step resumes to the identical receipt when re-run with the same
 arguments. Existing genesis bytes are accepted only when they are identical,
 and nothing is ever deleted or overwritten.
+
+#### Checking CLI principals
+
+`pilot enroll --principal`, and `pilot retire --root-principal` and
+`--operator`, are free command-line strings. They are checked against the
+infrastructure-identity scoped registry once it is enabled. The registry is
+the server's verifier-only `scoped_writer_credentials_file` (see
+[Scoped writers](../reference/scoped-writers.md)). It is enabled for these
+verbs when the `--witness-config` file is a full server configuration whose
+`[quipu.server]` table names `scoped_writer_credentials_file`, or when
+`--identity-registry FILE` names it explicitly. If both are given they must
+name the same path, or the verb refuses.
+
+With a registry enabled, each principal must equal a `principal` IRI that the
+registry lists. Otherwise the verb refuses, dry run or `--execute`, naming the
+flag but not the value. The refusal happens before any witness call or local
+write, and for `retire` before the catalogs are read. The registry must be a
+regular file that no group or other user can write, and it must parse under
+the same rules the server uses. A registry that is unreadable or invalid is
+also refused.
+
+With no registry enabled, the strings are still accepted as given. The
+receipt's `principal_verification` then reads `"state": "unverified"` with this
+note, verbatim: `principal unverified: no infrastructure-identity scoped
+registry is enabled, so the CLI principal strings were accepted as given and
+were not checked against any registry`. A checked run records
+`"state": "verified"` and the registry path. This lives in the CLI receipt, not
+in the witness object: the witness record is a byte-exact versioned encoding
+that its readers re-encode and compare, so an added field would make them
+refuse it.
 
 Enrollment refuses, and leaves the database, inventory and witness unchanged,
 when: the database already has a marker; an inventory already exists; the
@@ -542,8 +597,9 @@ The two principals are command-line input, the same as `pilot enroll
 identifier: nonempty, at most 512 bytes, with no leading or trailing
 whitespace and no control characters. Each is recorded verbatim in the witness
 record and the journal, so it can be audited. A root principal equal to the
-pilot owner's own principal is refused. Quipu does not yet check either
-principal against a principal registry.
+pilot owner's own principal is refused. Both are checked against the
+infrastructure-identity scoped registry when one is enabled; see
+[Checking CLI principals](#checking-cli-principals).
 `quipu pilot retire` wraps it, with the same `--witness-config` file as
 `pilot enroll`:
 
@@ -551,7 +607,7 @@ principal against a principal registry.
 quipu pilot retire --journal owner.journal --legacy-db legacy.db \
     --root-principal legacy-root-writer --operator pilot-operator \
     --owner-file owner.db --catalog cat-R.json --next-catalog cat-R1.json \
-    --witness-config pilot.toml [--execute]
+    --witness-config pilot.toml [--identity-registry registry.json] [--execute]
 ```
 
 It retires only a reversed, unrouted owner. Before any witness call it
@@ -803,15 +859,25 @@ context_graphs = []
   user information, query or fragment; credentials belong only in the file.
   Stream responses must be HTTP 200 with `text/event-stream`; challenges must
   return HTTP 202. Errors omit credential contents and response bodies.
-- This authenticates transport only. Current replication routes require the
-  source's write-class bearer; this option does not implement a scoped read
-  grant, stream-only credential or serving lease. Provisioning a real bearer
-  on another host and activating a protected relay require separate operator
-  authorization. The graph-read authorization model remains a separate gate.
+- For a filtered relay, configure [graph-scoped replication](../reference/rest-api.md#graph-scoped-replication)
+  on the source. Put only the dedicated follower bearer in
+  `upstream_credential_file`. Keep writer credentials off the relay host.
+  Revoke grants on the source to stop delivery on an open stream. Provisioning
+  and activation still require operator approval.
 
 - It accepts writes only from its upstream stream. Every write endpoint except
   `/replicate/*` answers 503 with `reason: relay`. Like a replica, it runs no
   writer jobs, reasoner, OWL materialization or projection installs.
+- For local FTS5 search, send `POST /search` with an explicit dataset, for
+  example `{"mode":"keyword","query":"clockwork","graph":"urn:graph:board"}`.
+  Use `graphs` for a nonempty list. Every graph must belong to the relay's
+  data subscription. Select subscribed `ROOT` as `urn:quipu:graph:root`.
+  Omitted, unrestricted and outside scopes are refused. The relay checks
+  `X-Quipu-Min-Source-Tx` and returns the same evidence headers as `/query`.
+  A missing bootstrap or disabled, absent or incomplete index returns HTTP
+  503 with `reason` set to `index_unknown`. For semantic, hybrid or automatic
+  mode, HTTP 503 with `fallback` set to `main` tells the client to retry on
+  the primary. The relay never forwards the request or computes embeddings.
 - A child may ask only for graphs inside `graphs` and `context_graphs`.
 - A child's freshness challenge is answered only from an upstream proof the
   relay requests after the challenge arrives. With the upstream unreachable,
@@ -883,7 +949,9 @@ signer, enable the store's attested-write switch, or authorize a deployment.
 Writable primary servers prune spent attestation nonces once per minute,
 starting immediately. Set `[quipu.server] attestation_nonce_prune_batch_size`
 to control the rows deleted per pass (default `2000`, hard cap `2000`); `0`
-disables the worker. Read-only primaries, replicas and relays do not run it.
+disables the worker. Each pass uses one cutoff and releases the writer after
+at most 32 deletions per transaction so waiting requests can proceed between
+transactions. Read-only primaries, replicas and relays do not run it.
 Only rows strictly older than the verifier's nonce horizon are eligible:
 twice the 300-second attestation clock-skew window, including its safety
 margin. Recent spent nonces remain recorded, so pruning preserves replay

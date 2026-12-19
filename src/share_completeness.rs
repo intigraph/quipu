@@ -67,6 +67,7 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Offline set preparation pins this physical candidate file and epoch.
     // A reconstruction cannot inherit its recovery or admission evidence.
     ("graph_set_prepare", Disposition::Excluded),
+    ("graph_set_prepare_chunks", Disposition::Excluded),
     ("dependency_pins", Disposition::Excluded),
     // Slice B: subclass-axiom pins are dependency pins for sh:class; the audit
     // rows are this participant's own post-commit judgement records.
@@ -77,6 +78,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // not the (e,a,v) projection a current-facts export emits. That projection
     // is the entire gap 9f899e exists to close.
     ("facts", Disposition::Content),
+    // Co-owners of current facts carry ownership and its audit, like `facts`.
+    ("claim_owners", Disposition::Content),
     ("transactions", Disposition::Content),
     // Untrusted caller declarations are historical content, like actor/source.
     // Retaining them does not authenticate a transaction: the receiver's local
@@ -121,6 +124,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("proposal_migrations", Disposition::Content),
     ("term_spaces", Disposition::Content),
     ("schema_terms", Disposition::Content),
+    // Fired-expiry marks travel with the events they suppress repeats of.
+    ("lapse_marks", Disposition::Content),
     ("store_identity", Disposition::Content),
     // Whole-store reconstruction retains its explicit search-default intent.
     // RDF share imports carry facts, not this local policy, and preserve the
@@ -138,6 +143,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // embedding model and config are part of the declared set precisely because
     // regeneration is only reconstruction if the recipe travels.
     ("vectors", Disposition::Regenerated),
+    // Optional current-vector mirror, rebuilt from authoritative vectors when
+    // installed; its rows and maintenance triggers are never portable content.
+    ("vectors_current", Disposition::Regenerated),
     ("named_search_entities", Disposition::Regenerated),
     // Derived ROOT fact text. Rebuild with the pinned FTS5 projection and
     // bounded search-index backfill, never carry SQLite physical rowids.
@@ -158,6 +166,15 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Named-graph events (event-push design §4), the same kind of log.
     ("graph_events", Disposition::Log),
     // -- excluded -----------------------------------------------------------
+    // Mutation epochs and physical rowid high-water marks invalidate this
+    // database's derived vector cache, never portable content or authority.
+    ("vector_cache_state", Disposition::Excluded),
+    // Projection validity counters are evidence about THIS store's writes.
+    // Carrying them would let a reconstruction reissue a source store's tokens;
+    // the projection install reseeds them under a fresh epoch instead.
+    ("projection_versions", Disposition::Excluded),
+    // Local graph membership is rebuilt from facts on the next writer open.
+    ("search_graph_members", Disposition::Excluded),
     // Coverage of THIS store's pruned embedding history. Reconstruction
     // regenerates vectors, so it must not inherit a foreign pruning boundary.
     ("vector_retention_state", Disposition::Excluded),
@@ -228,6 +245,11 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // the reference set is meaningless without the identity it belongs to.
     ("mini_quipu_identity", Disposition::Excluded),
     ("mini_quipu_references", Disposition::Excluded),
+    // Unbound proposal identity and writable graph boundaries belong to this
+    // mini's fresh store identity. A reconstructed share is a different copy
+    // and must not inherit proposal lifecycle authority or local write scope.
+    ("mini_quipu_unbound", Disposition::Excluded),
+    ("mini_quipu_proposal_graphs", Disposition::Excluded),
     // The home's merge-back receipts (R7 retry: merge id -> original tx ids),
     // keyed to registry entries that are themselves Excluded. A reconstruction
     // has new tx ids and no registry; importing a receipt must never answer a
@@ -239,6 +261,19 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // or claim a retirement against foreign registry/transaction identities.
     ("mini_quipu_fence", Disposition::Excluded),
     ("mini_quipu_retirements", Disposition::Excluded),
+    // Refresh intents and writer fences bind the home registry and mini cut;
+    // clean-head receipts identify local transactions in that same lineage.
+    // A reconstruction must re-fork, not inherit recovery authority or heads
+    // from a different home/mini identity and transaction history.
+    ("mini_refresh_intents", Disposition::Excluded),
+    ("mini_refresh_fence", Disposition::Excluded),
+    ("mini_refresh_heads", Disposition::Excluded),
+    // Owner-local lifecycle evidence and leases bind this registry lineage.
+    // Reconstructed shares have a new identity and must not inherit them.
+    ("mini_materializations", Disposition::Excluded),
+    ("mini_recovery_holds", Disposition::Excluded),
+    ("mini_recovery_leases", Disposition::Excluded),
+    ("mini_registration_receipts", Disposition::Excluded),
     // A replica's cursor into ONE source's history (the shared applier,
     // aegis-s24.2). A share of the replica is a different copy with no cursor
     // of its own: carrying it would let the copy splice a feed it never
@@ -267,6 +302,14 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // The source-signed coverage watermark that cursor verified on the
     // replication stream. A claim about the same cursor: excluded with it.
     ("replica_coverage", Disposition::Excluded),
+    // When the source committed the transaction at that watermark, the
+    // proof behind the replica's staleness bound. The same cursor's claim:
+    // excluded with it.
+    ("replica_coverage_time", Disposition::Excluded),
+    // The source, key and scope this replica's cursor was started against, so
+    // a changed binding forces a rebuild. The same cursor's state: excluded
+    // with it.
+    ("replica_subscription", Disposition::Excluded),
     // Which source transaction each local transaction of the replica holds:
     // the same cursor's numbering, excluded with it.
     ("replica_tx_map", Disposition::Excluded),

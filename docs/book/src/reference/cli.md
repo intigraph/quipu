@@ -1143,6 +1143,9 @@ refuse without opening a store. See the
 [CLI contract](https://github.com/intigraph/quipu/blob/main/docs/design/mini-quipu-cli.md) for argv, wire objects,
 owner configuration, refusal codes and reconciliation.
 
+For registration graph selection, configurable row bounds and the exact
+transaction-visible counting basis, see [mini bases](../sharing/mini.md#select-members-and-bound-the-base).
+
 ### `quipu fork`
 
 Persistent named forks (quipu-gp5): fork ROOT as of any transaction into an

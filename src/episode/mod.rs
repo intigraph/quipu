@@ -28,9 +28,18 @@ pub(crate) mod node_type;
 use node_type::validate_node_type;
 pub(crate) use node_type::{QUECHUA_TYPE_PREFIX, node_type_iri};
 #[cfg(all(test, feature = "shacl"))]
+mod github_batch_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod github_embedding_text_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod github_hot_repo_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod github_reassertion_bench_tests;
+#[cfg(all(test, feature = "shacl"))]
 mod github_scaling_tests;
 #[cfg(test)]
 mod near_duplicate_tests;
+pub(crate) mod preparation;
 mod properties;
 #[cfg(feature = "shacl")]
 mod refusals;
@@ -38,7 +47,8 @@ mod refusals;
 mod scaling_tests;
 mod validation;
 mod write;
-pub use commit::ingest_episode_resolved;
+pub(crate) use commit::ingest_episode_resolved_prepared;
+pub use commit::{ingest_episode, ingest_episode_outcome, ingest_episode_resolved};
 
 /// Wire capability required before a client sends explicit node/class addresses.
 pub const EXPLICIT_ADDRESS_CONTRACT: &str = "quipu.episode-addresses/v1";
@@ -150,7 +160,13 @@ pub fn ingest_episode_with_resolution(
     if let Some(opts) = resolution_opts
         && opts.enabled
     {
-        let resolved = resolution::resolve_episode_nodes(store, &episode.nodes, base_ns, opts)?;
+        let resolved = resolution::resolve_episode_nodes(
+            store,
+            &episode.nodes,
+            episode.graph.as_deref(),
+            base_ns,
+            opts,
+        )?;
         return ingest_episode_resolved(store, episode, timestamp, base_ns, resolved);
     }
 
@@ -236,34 +252,16 @@ pub struct Edge {
     pub confidence: Option<serde_json::Value>,
 }
 
-/// Ingest an episode into the store.
-///
-/// Converts nodes and edges to Turtle and writes via `ingest_rdf`.
-/// Returns `(tx_id, triple_count)`.
-///
-/// Prefer [`ingest_episode_outcome`] on any path that reports back to a caller:
-/// this signature cannot distinguish "wrote nothing because it was already
-/// there" from "wrote nothing", and that ambiguity is the whole point of the outcome field.
-pub fn ingest_episode(
+#[cfg_attr(not(feature = "shacl"), allow(clippy::needless_pass_by_value))]
+fn ingest_episode_outcome_prepared(
     store: &mut Store,
     episode: &Episode,
     timestamp: &str,
     base_ns: &str,
-) -> Result<(i64, usize)> {
-    let (tx, count, _) = ingest_episode_outcome(store, episode, timestamp, base_ns)?;
-    Ok((tx, count))
-}
-
-/// Ingest an episode, reporting WHAT IT DID as well as how much it wrote.
-///
-/// Returns `(tx_id, triple_count, outcome)`. See [`IngestOutcome`] for why the
-/// third element is not optional information.
-pub fn ingest_episode_outcome(
-    store: &mut Store,
-    episode: &Episode,
-    timestamp: &str,
-    base_ns: &str,
+    prepared: Option<preparation::PreparedAdmission>,
 ) -> Result<(i64, usize, IngestOutcome)> {
+    #[cfg(not(feature = "shacl"))]
+    let _ = prepared;
     let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::ProvenanceAndGraph);
     crate::namespace::require_base_ns(base_ns)?;
     // One payload may mention a node name exactly once. Repeating it used to
@@ -327,7 +325,10 @@ pub fn ingest_episode_outcome(
     // short-circuit, so a no-op re-ingest is still validated (e.g. if
     // validate_on_write was toggled on since the last ingest).
     #[cfg(feature = "shacl")]
-    refusals::validate_episode(store, episode, &turtle, timestamp)?;
+    match prepared {
+        Some(prepared) => prepared.apply(store, episode, &turtle, timestamp)?,
+        None => refusals::validate_episode(store, episode, &turtle, timestamp)?,
+    }
 
     // The episode's own graph, as an IRI: its activity facts live there, so the
     // hash, the presence check and the stale-fact retraction must all read it
@@ -711,6 +712,8 @@ fn escape_turtle(s: &str) -> String {
 mod explicit_address_tests;
 #[cfg(test)]
 mod graph_idempotency_tests;
+#[cfg(all(test, feature = "shacl"))]
+mod index_maintenance_tests;
 #[cfg(all(test, feature = "shacl"))]
 mod reference_context_tests;
 #[cfg(test)]

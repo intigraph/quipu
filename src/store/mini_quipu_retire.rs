@@ -137,7 +137,7 @@ pub fn fenced(store: &Store) -> Result<Option<(String, String, i64)>> {
 
 /// Step 1: record the retirement in the file and install the write fence.
 /// Rerunning it for the same retirement is a no-op.
-fn fence_writer(mini: &Store, r: &Retirement) -> Result<()> {
+pub(super) fn fence_writer(mini: &Store, r: &Retirement) -> Result<()> {
     // Reserve SQLite's writer before observing the head or installing triggers.
     // A second MiniQuipu connection may have committed since retire's initial
     // check; a deferred transaction leaves that check/fence race open.
@@ -217,6 +217,7 @@ pub(super) fn retire_with_open(
     fence: impl FnOnce(&Store, &Retirement) -> Result<()>,
     open: impl FnOnce(&Path, &MiniForkEntry) -> Result<super::local::MiniQuipu>,
 ) -> Result<Retirement> {
+    super::refresh::check(home, req.name)?;
     let entry = super::mini_fork_entry(home, req.name)?
         .ok_or_else(|| refused(RetireRefusal::NotRegistered, "no such registry entry"))?;
     let status: String = home.conn.query_row(
@@ -285,6 +286,7 @@ pub(super) fn retire_with_open(
             "UPDATE mini_quipu_forks SET status = 'retired' WHERE name = ?1 AND status = 'open'",
             [req.name],
         )?;
+        super::recovery::release_on_retire(home, req.name)?;
         tx.commit()?;
         Ok(())
     })?;

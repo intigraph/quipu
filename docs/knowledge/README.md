@@ -48,6 +48,14 @@ Source-only edits require no registry refresh. The build warns that curated
 summaries may need review; it never renews `reviewed_at`, `source_revision` or the
 freshness interval. Byte identity does not attest that a summary was re-reviewed.
 Summary edits remain human-curated and conflicting edits require normal resolution.
+
+Each record's `reviewAfter` is its review time plus `max_age_seconds`. A record
+re-reviewed on its own may carry its own `reviewed_at` (UTC, ending in `Z`, not
+in the future); the others inherit the registry-wide `reviewed_at`. When you
+re-review summaries against current source, re-date the records you checked,
+or the top-level `reviewed_at` and `source_revision` when you checked them all.
+The build warns with the source paths of records already past `reviewAfter`.
+It still publishes them as overdue rather than renewing them.
 Unknown modes and a mode combined with `source_sha256` are refused. Missing files,
 escaping paths, absent indexed pointers and invalid metadata still fail closed.
 

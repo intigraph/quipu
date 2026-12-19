@@ -4,10 +4,11 @@ Status: preparation only. **NO GO.** No production enrollment setter or consumer
 launcher exists in the qualified source. This document does not enable either.
 The disposable paired measurement is separate from operator activation.
 
-Current lead disposition: **FAILED qualification**. Measuring is stopped, no
-rerun or wider ceiling is authorized, and PR #1505 remains a draft with this
-failed packet. The next source-only proposal is
-[native hold reduction](native-shadow-hold-reduction.md).
+**Qualification failed.** PR #1505 (`09b9efcfa`) preserved the failed run.
+The [native hold reduction](native-shadow-hold-reduction.md) landed in
+PR #1506 (`d4fb772f6`). It changed the input handoff after the measured
+revision. Its effect on reservation time remains unknown. The original
+attempt is spent. No rerun, wider ceiling or live activation is authorized.
 
 ## Source and qualification
 
@@ -51,13 +52,14 @@ observations; they do not attribute separate read/sink I/O or allocation costs.
 The new source receipt index is present in BOTH arms: this comparison does not
 qualify index migration or pre-index versus indexed writer cost.
 
-## Admitted disposable envelope
+## Historical disposable envelope
 
-Dearing's item ruling admits one full attempt: at most two build jobs/two bench
-threads, 2 GiB RSS, 2 GiB additional disk, 12 GiB disk and 8 GiB available-memory
-floors at launch, build at most 20 minutes, measurement at most five minutes.
-No gaming/media hold; the local Plex player must be idle at launch. A second
-attempt requires a new admission and the first receipt. Stop on mismatched
+The previous ruling allowed one full attempt with at most two build jobs,
+two bench threads, 2 GiB RSS and 2 GiB additional disk. Launch required
+12 GiB free disk, 8 GiB available memory, no gaming or media hold and an
+idle local Plex player. Build time was capped at 20 minutes and measurement
+at five minutes. Any further attempt requires new admission and the prior
+receipt. Stop on mismatched
 SQL/return bytes, unexpected loss, identity drift or a resource bound. Numerical
 qualification fails if ON minus OFF p99 reservation exceeds 2 ms, or throughput
 falls more than 10 percent. These limits do not grant live activation.
@@ -216,8 +218,8 @@ The same run also measures:
 All phases remain disposable under the original finite resource ceilings. No
 source/sink I/O, allocation or migration receipt certifies production corpus
 scale, durable enrollment, complete coverage or a live journal peak. A timed-out
-or partial run remains unqualified. The draft PR stays a draft until its parent
-lands; no live activation is authorized by any benchmark result.
+or partial run remains unqualified. No benchmark result authorizes live
+activation.
 
 ## Expanded one-run receipt: resource stop, qualification incomplete
 
@@ -266,3 +268,66 @@ case also consumed about 110 seconds of timed writes alone; the remaining full
 matrix's time fit must be demonstrated within the original ceiling, or the lead
 must admit separate bounded slices. No ceiling is widened by this proposal, and
 no new measurement or source optimization is authorized by this failed receipt.
+
+## Resource review before another attempt
+
+**Recommendation for the lead**
+
+Keep measurement stopped until a reviewed
+fixture revision demonstrates a bounded storage layout and a time budget.
+If the full matrix cannot fit, review each proposed slice separately before
+any execution. A partial slice cannot qualify the full matrix.
+
+### Where the space goes
+
+At `7fa6c64f7`, `expanded_qualification_run` in
+`src/store/attested_write/census_observer/native/paired/expanded.rs` keeps the
+first case's `Material` alive across the remaining cases. Its directory owns
+`off.db`, `on.db` and `completed.db`. In `expanded/writer.rs`, dropping the
+seed connection leaves the index case's `seed.db` on disk. The index case
+also clones both arms and writes another completed snapshot. Counting only
+the active connections misses these files.
+
+Using 650 MB per completed maximum fixture as a planning estimate, three
+copies consume 1,950,000,000 bytes and leave 197,483,648 bytes below 2 GiB.
+Two copies leave 847,483,648 bytes. Neither remainder is a measured peak.
+The failed run exceeded the shared allocation limit by 43,679,744 bytes.
+
+### Proposed fixture sequence
+
+1. Keep all prior failed evidence under its existing custody. In a fresh
+   private namespace, reserve space for the paired arms, journals, transient
+   copies, raw receipts, sink and shared allocation drift before each phase.
+   Stop if any bound is unknown or the projected total exceeds 2 GiB.
+2. For maximum capture, preserve both arms' ordered SQL and binding digests,
+   returned bytes, queue counters and timing samples. After parity succeeds,
+   close both stores and retain the ON database as the downstream source.
+   Verify its receipt count and content before releasing the disposable OFF
+   copy. Skip the third snapshot. Keep failed artifacts on any discrepancy.
+3. Complete isolated allocation windows and separate source-read and sink
+   measurements before any index changes. Preserve the source transaction
+   boundary and retain the phase I/O receipts. For the index comparison,
+   prepare one identical pair from the closed source with the same signed
+   inputs. Reuse one prepared database as an arm so the seed and two clones
+   never coexist. Verify the 1,064 starting receipts and keep capture OFF
+   in both arms. Account for index build space and subsequent database growth.
+4. Release each successful fixture only after its raw receipts are secured.
+   Run maximum-admitted, contention and each independent variance pair in
+   separate disposable directories, one pair at a time. Preserve explicit
+   whole-capture drops and confirmed contention counts.
+
+### Time and evidence gates
+
+The historical maximum case used about 107 seconds of timed writes. The
+three success pairs add an estimated 80 seconds. That leaves about
+113 seconds of the 300-second budget for all setup, warm-ups, remaining
+cases, read and sink work, allocation windows, reporting and cleanup.
+There is no evidence that these phases fit. Do not start the current runner.
+
+For a new decision, supply the exact fixture commit, proposed phase budgets
+and supervisor stop conditions against the historical envelope. Preserve
+64 discarded warm-ups and 1,000 measured writes per arm per repetition,
+the worst-repetition +2 ms p99 ceiling and the 10% throughput loss limit.
+Report each repetition separately, including p50, p95, p99, maximum, throughput,
+parity and losses. Missing phases stay unqualified. Any later activation
+requires its own decision and all unresolved route and custody fields above.

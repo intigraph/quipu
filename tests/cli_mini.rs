@@ -17,6 +17,15 @@ const TIME: &str = "2026-01-01T00:00:00Z";
 #[path = "support/mini_main_server.rs"]
 mod mini_main_server;
 
+#[path = "support/mini_cli_refresh.rs"]
+mod refresh;
+
+#[path = "support/mini_cli_budget.rs"]
+mod budget;
+
+#[path = "support/mini_cli_recovery.rs"]
+mod recovery;
+
 #[path = "support/mini_cli_shape_drift.rs"]
 mod shape_drift;
 
@@ -52,6 +61,9 @@ impl Fixture {
         Self::with_shapes(graph, None)
     }
     fn with_shapes(graph: &str, shapes: Option<&str>) -> Self {
+        Self::with_count(graph, shapes, 1)
+    }
+    fn with_count(graph: &str, shapes: Option<&str>, count: usize) -> Self {
         let root = tempfile::Builder::new()
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
@@ -77,9 +89,15 @@ impl Fixture {
         } else {
             store.committed_graph_id(graph).unwrap().unwrap()
         };
-        store
-            .transact_to_graph(&[seed], TIME, None, None, g)
-            .unwrap();
+        let mut rows = Vec::new();
+        for i in 0..count {
+            let mut row = seed.clone();
+            if i > 0 {
+                row.entity = store.intern(&format!("urn:seed:{i}")).unwrap();
+            }
+            rows.push(row);
+        }
+        store.transact_to_graph(&rows, TIME, None, None, g).unwrap();
         drop(store);
         Store::adopt(home.to_str().unwrap()).unwrap();
         // Adoption rotates the epoch. Publish the catalog only afterward.
@@ -273,6 +291,7 @@ fn native_legacy_fixture_matches_the_adapter_oracle() {
         &catalog,
         &mut home,
         &MaterializeSpec {
+            base_row_budget: 10_000,
             name: "seat".into(),
             created_at: TIME.into(),
             members: vec![MiniForkMember {
@@ -453,56 +472,7 @@ fn dotted_creation_components_refuse_before_any_write() {
 
 #[path = "support/mini_cli_decisions.rs"]
 mod decisions;
-#[test]
-fn register_adopted_store_and_name_invalid_input_branches() {
-    let f = Fixture::new("urn:fixture:project");
-    let (exit, descriptor) = f.call_named(
-        &["register", "--writable", &f.graph, "--timestamp", TIME],
-        "agent-a",
-    );
-    assert_eq!(exit, 0, "{descriptor}");
-    assert_eq!(descriptor["outcome"], "OK");
-    assert_ne!(
-        descriptor["home"]["store_id"],
-        descriptor["mini"]["store_id"]
-    );
-    assert_ne!(
-        descriptor["home"]["log_epoch"],
-        descriptor["mini"]["log_epoch"]
-    );
-
-    let duplicate = Fixture::new("urn:fixture:project");
-    let value = duplicate.refuses(
-        &[
-            "register",
-            "--writable",
-            &duplicate.graph,
-            "--reference",
-            &duplicate.graph,
-            "--timestamp",
-            TIME,
-        ],
-        64,
-    );
-    assert_eq!(value["error"]["code"], "invalid-mini-input");
-    assert_eq!(value["error"]["detail"], "duplicate graph-set member");
-
-    // A catalog declaration alone does not create the member in the home.
-    let absent = Fixture::new("urn:fixture:project");
-    let conn = Connection::open(absent.root.path().join("home.db")).unwrap();
-    conn.execute(
-        "UPDATE terms SET iri='urn:other' WHERE iri=?1",
-        [&absent.graph],
-    )
-    .unwrap();
-    drop(conn);
-    let value = absent.refuses(
-        &["register", "--writable", &absent.graph, "--timestamp", TIME],
-        64,
-    );
-    assert_eq!(value["error"]["code"], "invalid-mini-input");
-    assert_eq!(
-        value["error"]["detail"],
-        "member graph is absent from the home owner"
-    );
-}
+#[path = "support/mini_cli_registration.rs"]
+mod registration;
+#[path = "support/mini_cli_unbound.rs"]
+mod unbound;

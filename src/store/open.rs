@@ -150,9 +150,9 @@ impl Store {
     /// caller could see — the same class of defect as a fact that is present and
     /// unretrievable.
     ///
-    /// Write-path policy (`resolution`, `shacl`, `governance`, `signing`) is
-    /// deliberately NOT copied: a read-only connection never reaches those
-    /// gates, and copying them would imply a reader could write.
+    /// Governance and signing authority are not copied. Resolution and SHACL
+    /// settings describe read-side episode preparation; they grant no writer
+    /// capability, and the committing writer rechecks their freshness.
     ///
     /// Not copied either, and the reason is a real constraint rather than a
     /// preference: the vector backends (`vector_delegate`,
@@ -172,6 +172,7 @@ impl Store {
         // them (aegis-xi0), and serves `/resolve`; both must use the served
         // `[quipu.resolution]` policy, not the defaults.
         self.resolution_config.clone_from(&other.resolution_config);
+        self.shacl_config.clone_from(&other.shacl_config);
         // Readers answer projection aggregates (aegis-tg5 F2) and must know the
         // same declarations the writer installed.
         self.projection_defs.clone_from(&other.projection_defs);
@@ -347,9 +348,9 @@ impl Store {
         // Attribute-scoped current-fact index (aegis-svtdyn). Additive; no
         // ordering constraint beyond the `facts` table existing.
         Self::migrate_current_fact_index(&conn)?;
-        // Entity-scoped current-fact index (aegis-wlf0). AFTER
-        // migrate_named_graphs, which adds the `g` column it keys on.
+        // Current graph/entity indexes require the migrated `g` column.
         Self::migrate_current_entity_index(&conn)?;
+        crate::search_graph_scope::initialize_members(&conn)?;
         // Source-scoped retraction index (aegis-m6agjy); INIT_SQL owns the table.
         Self::migrate_transaction_source_index(&conn)?;
         // BEFORE `migrate_graph_labels`, which interns the meta-graph IRI: that
@@ -584,6 +585,7 @@ impl Store {
             resolution_config: ResolutionConfig::default(),
             resolution_cache: Default::default(),
             search_config: SearchConfig::default(),
+            rank_batch: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             attest_gateway_max_lifetime_secs: crate::attest_gateway::DEFAULT_MAX_LIFETIME_SECS,
             #[cfg(not(target_arch = "wasm32"))]
@@ -640,6 +642,7 @@ impl Store {
                 read_model::DEFAULT_READ_MODEL_MAX_TRIPLES,
             ),
             affordability_counts: std::cell::RefCell::new(std::collections::HashMap::new()),
+            query_fact_counts: std::cell::RefCell::new(None),
             attached_graphs: Vec::new(),
             graph_stores: Vec::new(),
             composition_suspended: std::cell::Cell::new(false),

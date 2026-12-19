@@ -1,5 +1,37 @@
 //! Coalesced off-request label rebuilds after unknown committed changes.
 use super::SharedStore;
+use parking_lot::Mutex;
+use std::collections::BTreeMap;
+
+pub(crate) const HEADER: &str = "x-quipu-read-worker-label-counters";
+type Counts = [u64; 15];
+type Workers = BTreeMap<u32, Counts>;
+static WORKERS: Mutex<Workers> = Mutex::new(BTreeMap::new());
+
+fn merge(workers: &mut Workers, pid: u32, counts: Counts) {
+    // Responses can arrive out of order. Workers live for the primary's
+    // lifetime, and only the selected, verified PID supplies a snapshot.
+    for (last, current) in workers.entry(pid).or_default().iter_mut().zip(counts) {
+        *last = (*last).max(current);
+    }
+}
+
+pub(crate) fn receive(pid: u32, header: &str) {
+    if let Ok(counts) = serde_json::from_str::<Counts>(header) {
+        merge(&mut WORKERS.lock(), pid, counts);
+    }
+}
+
+fn totals(workers: &Workers) -> Counts {
+    let mut sums = [0u64; 15];
+    for counts in workers.values() {
+        for (sum, count) in sums.iter_mut().zip(counts) {
+            *sum = sum.saturating_add(*count);
+        }
+    }
+    sums
+}
+
 pub(crate) fn start(state: &SharedStore) {
     let mut wake = state.commit_wake.subscribe();
     let weak = std::sync::Arc::downgrade(state);
@@ -31,6 +63,7 @@ pub(crate) fn start(state: &SharedStore) {
 pub(crate) fn render(out: &mut String) {
     use quipu::resolution::cache_counters as c;
     use std::fmt::Write as _;
+    let mut workers = totals(&WORKERS.lock()).into_iter();
     for (name, help, label, counts) in [
         (
             "quipu_resolution_label_index_total",
@@ -53,10 +86,21 @@ pub(crate) fn render(out: &mut String) {
     ] {
         let _ = writeln!(out, "# HELP {name} {help}");
         let _ = writeln!(out, "# TYPE {name} counter");
-        for (value, n) in counts {
+        for (value, local) in counts {
+            let n = local.saturating_add(workers.next().expect("fixed counter table"));
             let _ = writeln!(out, "{name}{{{label}=\"{value}\"}} {n}");
         }
     }
+}
+
+#[test]
+fn worker_snapshots_do_not_double_count_or_regress() {
+    let mut workers = Workers::new();
+    merge(&mut workers, 11, [3; 15]);
+    merge(&mut workers, 11, [3; 15]);
+    merge(&mut workers, 11, [1; 15]);
+    merge(&mut workers, 12, [2; 15]);
+    assert_eq!(totals(&workers), [5; 15]);
 }
 
 #[cfg(test)]

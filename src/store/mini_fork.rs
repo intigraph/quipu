@@ -115,6 +115,8 @@ pub struct MiniForkRequest {
     pub members: Vec<MiniForkMember>,
     /// Ordinary registry timestamp.
     pub created_at: String,
+    /// Maximum transaction-visible rows per member; equality is admitted.
+    pub base_row_budget: usize,
 }
 
 /// The home cut the fork's base is taken at: one transaction coordinate.
@@ -176,6 +178,9 @@ pub struct MiniForkEntry {
     /// remainder of a partial merge (oracle §6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_merge: Option<LastMerge>,
+    /// Maximum transaction-visible rows per member, pinned at registration.
+    #[serde(default = "base::default_base_row_budget")]
+    pub base_row_budget: usize,
 }
 
 /// What a later merge needs from the last merge that wrote at home.
@@ -378,81 +383,23 @@ pub fn mini_fork_count(store: &Store) -> Result<i64> {
         .query_row("SELECT count(*) FROM mini_quipu_forks", [], |r| r.get(0))?)
 }
 
-fn prepare_entry(
-    store: &Store,
+#[path = "mini_fork_entry.rs"]
+mod entry;
+use entry::prepare_entry;
+
+fn record(
+    store: &mut Store,
     plan: &Plan<'_>,
     request: &MiniForkRequest,
+    cache: &JournalCache,
 ) -> Result<MiniForkEntry> {
-    let home = store.store_id()?;
-    if is_mini_quipu(store)?
-        || (has_table(store, "mini_quipu_forks")?
-            && store
-                .conn
-                .prepare("SELECT 1 FROM mini_quipu_forks WHERE store_id = ?1")?
-                .exists([&home])?)
-    {
-        return Err(refused(
-            MiniForkRefusal::X5NestedFork,
-            "the home owner is itself a mini-Quipu; a base is always a home cut",
-        ));
-    }
-    if home != plan.owner.store_id || store.log_epoch()? != plan.owner.log_epoch {
-        return Err(classified(
-            crate::mini_quipu_refusal::Refusal::WrongOwner,
-            "home owner identity or epoch differs from the catalog",
-        ));
-    }
-    if request.store_id == home {
-        return Err(refused(
-            MiniForkRefusal::X1RoutedWriter,
-            "the mini-Quipu identity is the home owner itself",
-        ));
-    }
-    if has_table(store, "mini_quipu_forks")?
-        && store
-            .conn
-            .prepare("SELECT 1 FROM mini_quipu_forks WHERE name = ?1 OR store_id = ?2")?
-            .exists([&request.name, &request.store_id])?
-    {
-        return Err(classified(
-            crate::mini_quipu_refusal::Refusal::DestinationExists,
-            "fork name or mini-Quipu identity is already registered",
-        ));
-    }
-    let cut = store.latest_tx_id()?;
-    let journals = plan
-        .writable
-        .iter()
-        .map(|graph| member_journal(store, cut, graph))
-        .collect::<Result<Vec<_>>>()?;
-    let entry = MiniForkEntry {
-        name: request.name.clone(),
-        store_id: request.store_id.clone(),
-        log_epoch: request.log_epoch.clone(),
-        base: BaseCut {
-            store_id: home,
-            log_epoch: plan.owner.log_epoch.clone(),
-            local_tx: cut,
-            catalog_revision: plan.revision,
-            owner_generation: plan.owner.generation,
-            policy_revision: plan.owner.policy.clone(),
-        },
-        writable: plan.writable.clone(),
-        references: plan.references.clone(),
-        shapes_hash: shapes_hash(store, cut)?,
-        base_digest: base_digest(&journals)?,
-        created_at: request.created_at.clone(),
-        merged_head: None,
-        last_merge: None,
-    };
-    Ok(entry)
-}
-
-fn record(store: &mut Store, plan: &Plan<'_>, request: &MiniForkRequest) -> Result<MiniForkEntry> {
     store.ownership_operation(|store| {
         let tx = store.conn.unchecked_transaction()?;
-        let entry = prepare_entry(store, plan, request)?;
+        let entry = prepare_entry(store, plan, request, cache)?;
         store.conn.execute_batch(TABLE)?;
+        store.conn.execute_batch("CREATE TABLE IF NOT EXISTS mini_materializations (name TEXT PRIMARY KEY)")?;
+        store.conn.execute_batch("CREATE TABLE IF NOT EXISTS mini_registration_receipts (name TEXT PRIMARY KEY)")?;
+        store.conn.execute("INSERT OR REPLACE INTO mini_registration_receipts VALUES (?1)", [&entry.name])?;
         store.conn.execute(
             "INSERT INTO mini_quipu_forks (name, store_id, status, entry) VALUES (?1, ?2, 'open', ?3)",
             rusqlite::params![
@@ -500,17 +447,34 @@ pub fn record_on_legacy(
     legacy: &mut Store,
     request: &MiniForkRequest,
 ) -> Result<MiniForkEntry> {
+    record_on_legacy_cached(catalog, legacy, request, &JournalCache::default())
+}
+
+pub(crate) fn record_on_legacy_cached(
+    catalog: &GraphSetCatalog,
+    legacy: &mut Store,
+    request: &MiniForkRequest,
+    cache: &JournalCache,
+) -> Result<MiniForkEntry> {
     let plan = plan(catalog, request)?;
     if plan.owner.graph != ROOT_GRAPH_IRI {
         return Err(invalid(crate::mini_quipu_refusal::InputCause::RoutedOwner));
     }
-    record(legacy, &plan, request)
+    record(legacy, &plan, request, cache)
 }
 
 impl GraphSetOwner {
     /// Record a fork whose writable members are this owner's whole set,
     /// as a control write through this owner's one writer.
     pub fn record_mini_fork(&self, request: &MiniForkRequest) -> Result<MiniForkEntry> {
+        self.record_mini_fork_cached(request, &JournalCache::default())
+    }
+
+    pub(crate) fn record_mini_fork_cached(
+        &self,
+        request: &MiniForkRequest,
+        cache: &JournalCache,
+    ) -> Result<MiniForkEntry> {
         let plan = plan(&self.catalog, request)?;
         if plan.owner != self.owner.catalog_route() {
             return Err(classified(
@@ -523,7 +487,7 @@ impl GraphSetOwner {
         self.owner.placement.verify()?;
         Owner::check_identity(self.owner.catalog_route(), &store)?;
         super::participant::check_write_fence(&store)?;
-        record(&mut store, &plan, request)
+        record(&mut store, &plan, request, cache)
     }
 
     /// Remove an uncompleted fork's entry through this owner's one writer
@@ -544,8 +508,15 @@ impl GraphSetOwner {
 
 #[path = "mini_fork_base.rs"]
 mod base;
+pub(crate) use base::JournalCache;
 use base::shapes_hash;
-pub use base::{base_digest, live_digest, member_journal};
+pub use base::{
+    DEFAULT_BASE_ROW_BUDGET, base_digest, live_digest, live_digest_with_budget, member_journal,
+    member_journal_with_budget,
+};
+
+#[path = "mini_quipu_refresh.rs"]
+pub mod refresh;
 
 #[path = "mini_quipu_local.rs"]
 pub mod local;
@@ -555,6 +526,9 @@ pub mod merge;
 
 #[path = "mini_quipu_retire.rs"]
 pub mod retire;
+
+#[path = "mini_recovery.rs"]
+pub mod recovery;
 
 #[cfg(test)]
 #[path = "mini_fork_tests.rs"]

@@ -179,6 +179,7 @@ mod tests {
         );
         cfg.scoped_reads = None;
         cfg.relay = Some(crate::config::RelayConfig {
+            max_staleness_ms: None,
             upstream_url: "https://example.org".into(),
             upstream_credential_file: None,
             upstream_store_id: "fixture".into(),

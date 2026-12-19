@@ -102,6 +102,7 @@ fn present_sign_attest_and_receipt_round_trip() {
 
         let found = tool_deck_receipt(&store, &json!({"nonce": body["nonce"]})).unwrap();
         assert_eq!(found["found"], true);
+        assert_eq!(found["verified"], true);
         assert_eq!(found["receipt"]["decision"], settled["decision"]);
         assert!(found["tx"].as_i64().unwrap() > 0);
 
@@ -154,6 +155,58 @@ fn transport_refuses_what_the_native_layer_refuses() {
     tool_deck_attest(&mut store, &body).unwrap();
     let absent = tool_deck_receipt(&store, &json!({"nonce": "1".repeat(64)})).unwrap();
     assert_eq!(absent["found"], false);
+    assert_eq!(absent["verified"], false);
+}
+
+#[test]
+fn receipt_verification_is_read_only_and_does_not_grant_current_authority() {
+    let auth = Authenticator::es256();
+    let mut store = store(&auth, true);
+    let presented = present(&mut store);
+    let body = attest_body(&auth, &presented);
+    tool_deck_attest(&mut store, &body).unwrap();
+    let lookup = json!({"nonce": body["nonce"]});
+    let before = tool_deck_receipt(&store, &lookup).unwrap();
+
+    // Preserve native historical verification semantics: disabling/revoking
+    // prevents new signatures, but does not erase an admitted receipt.
+    store.deck_set_enabled(false).unwrap();
+    store.deck_revoke(CREDENTIAL).unwrap();
+    let tx = store.latest_tx_id().unwrap();
+    let after = tool_deck_receipt(&store, &lookup).unwrap();
+    assert_eq!(after, before);
+    assert_eq!(after["verified"], true);
+    assert_eq!(store.latest_tx_id().unwrap(), tx);
+}
+
+#[test]
+fn receipt_lookup_reports_native_signature_failure_without_hiding_the_receipt() {
+    for auth in [Authenticator::es256(), Authenticator::ed25519()] {
+        let mut store = store(&auth, true);
+        let presented = present(&mut store);
+        let body = attest_body(&auth, &presented);
+        tool_deck_attest(&mut store, &body).unwrap();
+        let nonce = body["nonce"].as_str().unwrap();
+        let (receipt, tx) = store.deck_receipt(nonce).unwrap().unwrap();
+        let mut tampered = receipt.clone();
+        tampered.challenge.choice = "reject".into();
+        // Protected-table corruption is injected only in this in-memory
+        // fixture. Generic graph writes cannot modify native receipts.
+        store
+            .conn
+            .execute(
+                "UPDATE deck_receipts SET data=?1 WHERE nonce=?2",
+                rusqlite::params![serde_json::to_vec(&tampered).unwrap(), nonce],
+            )
+            .unwrap();
+        let before_tx = store.latest_tx_id().unwrap();
+        let found = tool_deck_receipt(&store, &json!({"nonce": nonce})).unwrap();
+        assert_eq!(found["found"], true);
+        assert_eq!(found["verified"], false);
+        assert_eq!(found["tx"], tx);
+        assert_eq!(found["receipt"], serde_json::to_value(tampered).unwrap());
+        assert_eq!(store.latest_tx_id().unwrap(), before_tx);
+    }
 }
 
 #[test]

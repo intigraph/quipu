@@ -9,12 +9,19 @@ pub(crate) struct GraphScope {
     pub all: bool,
 }
 
+mod breadth;
+mod current;
+pub(crate) use current::{initialize_members, suspend_members};
 #[cfg(test)]
 mod default_tests;
+#[cfg(test)]
+mod lazy_membership_tests;
 #[cfg(test)]
 mod membership_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod migration_tests;
+#[cfg(test)]
+mod seek_tests;
 #[cfg(test)]
 mod tests;
 
@@ -250,12 +257,25 @@ impl GraphScope {
         at: Option<&str>,
     ) -> Result<std::collections::HashSet<i64>> {
         let _trace = crate::search_trace::phase(crate::search_trace::Phase::GraphMembership);
+        if at.is_none()
+            && let Some(entities) = self.indexed_entities(store)?
+        {
+            return Ok(entities);
+        }
         let mut out = std::collections::HashSet::new();
         for id in &self.ids {
             let sql = if at.is_some() {
                 "SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2)"
             } else {
-                "SELECT DISTINCT e FROM facts WHERE g=?1 AND op=1 AND valid_to IS NULL"
+                // Seek past all assertions of the previous subject. DISTINCT
+                // otherwise walks every live fact, even through a covering
+                // index, so assertion-heavy planes pay per fact per request.
+                "WITH RECURSIVE members(e) AS (
+                   SELECT (SELECT e FROM facts WHERE g=?1 AND op=1 AND valid_to IS NULL ORDER BY e LIMIT 1)
+                   UNION ALL
+                   SELECT (SELECT e FROM facts WHERE g=?1 AND op=1 AND valid_to IS NULL AND e>members.e ORDER BY e LIMIT 1)
+                   FROM members WHERE e IS NOT NULL
+                 ) SELECT e FROM members WHERE e IS NOT NULL"
             };
             let mut stmt = store.conn.prepare(sql)?;
             let read = |r: &rusqlite::Row<'_>| r.get::<_, i64>(0);
@@ -294,5 +314,69 @@ impl GraphScope {
             })
             .collect::<Result<Vec<_>>>()
             .map(|parts| parts.join(" UNION "))
+    }
+}
+
+/// Exact graph membership for one ranked candidate walk.
+///
+/// Probes are index lookups, so a walk that fills its quota early never pays
+/// for the whole graph. A walk that keeps missing (a small graph inside a large
+/// store) switches to the materialized subject set after a bounded number of
+/// probes. Both answer the same predicate, so results do not depend on which
+/// one ran.
+pub(crate) struct Membership<'s> {
+    scope: &'s GraphScope,
+    at: Option<&'s str>,
+    probes: usize,
+    probe_time: std::time::Duration,
+    entities: Option<std::collections::HashSet<i64>>,
+}
+
+/// Candidates probed individually before membership is materialized.
+pub(crate) const MEMBERSHIP_PROBES: usize = 4096;
+
+impl GraphScope {
+    pub fn membership<'s>(&'s self, at: Option<&'s str>) -> Membership<'s> {
+        Membership {
+            scope: self,
+            at,
+            probes: 0,
+            probe_time: std::time::Duration::ZERO,
+            entities: None,
+        }
+    }
+}
+
+impl Membership<'_> {
+    pub fn contains(&mut self, store: &Store, entity: i64) -> Result<bool> {
+        if self.entities.is_none() && self.probes >= MEMBERSHIP_PROBES {
+            self.entities = Some(self.scope.entities(store, self.at)?);
+        }
+        if let Some(entities) = &self.entities {
+            return Ok(entities.contains(&entity) && self.scope.contains(store, entity, self.at)?);
+        }
+        self.probes += 1;
+        let started = crate::time::Stopwatch::start();
+        let found = self.scope.contains(store, entity, self.at);
+        self.probe_time += started.elapsed();
+        found
+    }
+
+    /// Whether the walk fell back to the materialized subject set.
+    #[cfg(test)]
+    pub fn materialized(&self) -> bool {
+        self.entities.is_some()
+    }
+}
+
+impl Drop for Membership<'_> {
+    fn drop(&mut self) {
+        // Materialization records its own trace; this adds the probes.
+        if self.probes > 0 {
+            crate::search_trace::add_work(
+                crate::search_trace::Phase::GraphMembership,
+                self.probe_time,
+            );
+        }
     }
 }

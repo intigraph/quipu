@@ -20,9 +20,18 @@
 //!   whole `graph`: `rows`, current class `members`, `members_without_key`,
 //!   `rows_without_class`, `key_not_plain`, per-unique-column `missing`,
 //!   `not_plain` and `duplicated`, and `tx`. It reports counts, not a verdict.
+//! - `{"action": "summary", "name": "...", "graph": "<IRI>", "where": {...},
+//!   "dimensions": ["<column|key>", ...], "counts": {"<name>": {"<column>":
+//!   [values...]}}, "max_groups": N, "certificate": {...}}` → one snapshot's
+//!   `{total, dimensions: {<dim>: {groups, truncated}}, counts, certificate?,
+//!   multi_valued_rows, tx, freshness}`. The `summary` module states the contract.
 //! - `{"action": "rows", ..., "after": {"entity": IRI, "graph": IRI}}` resumes
 //!   strictly after a truncated page's `next_after`. A page whose `tx`
-//!   differs from the first page's is another snapshot: restart, never splice.
+//!   differs from the first page's is another snapshot: restart, never splice,
+//!   unless both pages carry the same `validity` token (projections declared
+//!   with `validity = true`).
+//! - `{"action": "validity", "name": "...", "graph"|"graphs": ...}` →
+//!   `{validity, tx}` from one snapshot: compare with a held page's token.
 
 use axum::extract::State;
 use serde_json::{Value as JsonValue, json};
@@ -67,10 +76,10 @@ pub(crate) async fn projections(
                 let declared: Vec<JsonValue> = store
                     .projection_defs_declared()
                     .iter()
-                    .map(|d| json!({"name": d.name, "key": d.key, "columns": d.columns.iter().map(|c| json!({"name": c.name, "predicate": c.predicate, "time": c.time, "equals": c.equals})).collect::<Vec<_>>()}))
+                    .map(|d| json!({"name": d.name, "key": d.key, "validity": d.validity, "columns": d.columns.iter().map(|c| json!({"name": c.name, "predicate": c.predicate, "time": c.time, "equals": c.equals})).collect::<Vec<_>>()}))
                     .collect();
                 Ok(axum::Json(json!({
-                    "actions": ["aggregate", "list", "rows"],
+                    "actions": ["aggregate", "list", "rows", "summary", "validity"],
                     "declared": declared,
                     "installed": store.installed_projections()?,
                 })))
@@ -139,8 +148,20 @@ pub(crate) async fn projections(
                 };
                 Ok(axum::Json(store.projection_rows(&def, &q)?))
             }
+            "summary" => {
+                let def = declared_def(&store, &i)?;
+                Ok(axum::Json(summary::answer(&store, &def, &i)?))
+            }
+            "validity" => {
+                let def = declared_def(&store, &i)?;
+                let p = Scoped::parse(&i)?;
+                let graphs = p.graphs();
+                Ok(axum::Json(
+                    store.projection_validity(&def, p.graph, &graphs)?,
+                ))
+            }
             other => Err(quipu::Error::InvalidValue(format!(
-                "unknown action {other:?}; expected list, aggregate or rows"
+                "unknown action {other:?}; expected list, aggregate, rows, summary or validity"
             ))
             .into()),
         }
@@ -371,6 +392,9 @@ impl<'a> Scoped<'a> {
         self.graphs.clone()
     }
 }
+
+#[path = "projections_summary.rs"]
+mod summary;
 
 #[cfg(test)]
 #[path = "projections_tests.rs"]

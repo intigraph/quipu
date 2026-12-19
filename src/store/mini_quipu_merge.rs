@@ -18,8 +18,8 @@ use std::path::Path;
 use rusqlite::{OptionalExtension, params};
 
 use super::{
-    GraphSetOwner, LastMerge, MergeBase, MiniForkEntry, Owner, base_digest, live_digest,
-    member_journal,
+    GraphSetOwner, LastMerge, MergeBase, MiniForkEntry, Owner, base_digest,
+    live_digest_with_budget, member_journal_with_budget,
 };
 use crate::{
     Error, Result, Store, graph_catalog::GraphSetCatalog, merge_core::selection::Mode,
@@ -247,6 +247,7 @@ fn x4(catalog: &GraphSetCatalog, entry: &MiniForkEntry) -> Result<()> {
 
 /// Steps 1 and 2, reading only. Returns the mini file.
 fn admit(home: &Store, path: &Path, entry: &MiniForkEntry, cold: bool) -> Result<Store> {
+    super::refresh::check(home, &entry.name)?;
     let open: Option<String> = home
         .conn
         .query_row(
@@ -278,7 +279,7 @@ fn admit(home: &Store, path: &Path, entry: &MiniForkEntry, cold: bool) -> Result
     let journals = entry
         .writable
         .iter()
-        .map(|g| member_journal(home, cut, g))
+        .map(|g| member_journal_with_budget(home, cut, g, entry.base_row_budget))
         .collect::<Result<Vec<_>>>()
         .map_err(|_| {
             refused(
@@ -305,6 +306,8 @@ fn merge(
 ) -> Result<MergeBack> {
     let entry = super::mini_fork_entry(home, req.name)?
         .ok_or_else(|| refused(MergeRefusal::RegistryClosed, "no such registry entry"))?;
+    super::recovery::check(home, req.name)?;
+    super::refresh::check(home, req.name)?;
     let mini = admit(home, path, &entry, cold)?;
     let cursor = super::local::StoreCursor {
         store_id: entry.store_id.clone(),
@@ -366,7 +369,10 @@ fn merge(
                 Ok(MergeBack::Merged(r))
             }
             other => {
-                let _ = crate::store::release::rollback_release(&home.conn, SAVEPOINT);
+                // ownership_operation excludes a caller-owned transaction.
+                // RELEASE after ROLLBACK TO can still commit header changes
+                // from the registry writer reservation; refusals must not commit.
+                home.conn.execute_batch("ROLLBACK")?;
                 other
             }
         }
@@ -386,6 +392,26 @@ fn write(
     [incoming, decisions, mode, resolved]: [&str; 4],
     portable: Option<&decisions::DecisionFile>,
 ) -> Result<MergeBack> {
+    // Reserve the registry writer before checking the recovery fence. The
+    // enclosing savepoint rolls this no-op back on every refused merge.
+    let open = home.conn.execute(
+        "UPDATE mini_quipu_forks SET name=name WHERE name=?1 AND status='open'",
+        [req.name],
+    )?;
+    if open != 1 {
+        return Err(refused(
+            MergeRefusal::RegistryClosed,
+            "registration closed before merge",
+        ));
+    }
+    super::recovery::check(home, req.name)?;
+    super::refresh::check(home, req.name)?;
+    if super::mini_fork_entry(home, req.name)?.as_ref() != Some(entry) {
+        return Err(refused(
+            MergeRefusal::RegistryClosed,
+            "registration changed before merge",
+        ));
+    }
     if let Some(file) = portable {
         file.validate_plan(&preview::build(home, mini, entry, req)?)?;
     }

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use super::super::live_digest;
 use super::super::local::{MaterializeSpec, MiniQuipu, materialize_on_legacy};
 use super::super::tests::{FROM, Home, home};
 use super::super::{MemberRole, MiniForkMember, mini_fork_entry};
@@ -77,6 +78,7 @@ fn pair(dir: &Path, base: &[W], ours: &[W], theirs: &[W]) -> Pair {
         .unwrap();
     let path = dir.join("mini.db");
     let spec = MaterializeSpec {
+        base_row_budget: 10_000,
         name: "agent-a".into(),
         members: vec![MiniForkMember {
             iri: ROOT_GRAPH_IRI.into(),

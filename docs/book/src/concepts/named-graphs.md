@@ -4,9 +4,8 @@
 > column and `graphs` registry, overlay create/write/compose, `GRAPH` /
 > `FROM` / `FROM NAMED` evaluation, the `graph` query param, and named
 > datasets, and (since 2026-08-21) a strict `graph` param on `POST /knot`
-> that accepts only already-registered committed-class graphs. Deliberately
-> **not** built: property paths under `GRAPH ?g` (explicitly refused, never
-> a silent ROOT read).
+> that accepts only already-registered committed-class graphs. Property paths
+> under `GRAPH ?g` evaluate a bounded closure per candidate graph.
 > See `docs/design/named-graphs.md` for the full design.
 
 Every fact in quipu's EAVT store carries a graph coordinate on top of
@@ -37,8 +36,10 @@ overlay. A query widens its dataset only by saying so:
   is refused with an error naming the default-graph form. Read ROOT without a
   `GRAPH` clause, or explicitly use `FROM <urn:quipu:graph:root>`.
 - `GRAPH ?g { … }` ranges over the active named graphs, binding `?g` to each
-  match's graph IRI. Property paths under `GRAPH ?g` are refused with an
-  explicit error rather than silently reading ROOT.
+  match's graph IRI. Property paths evaluate within each graph separately.
+  Queries with paths allow at most 128 candidate graphs and 100,000 path
+  evaluation steps per graph, and obey the request timeout. Budget exhaustion
+  fails the query explicitly. Use `FROM NAMED` or a fixed `GRAPH <iri>` to narrow candidates.
 - `FROM <g…>` makes the default graph the RDF merge (union) of those graphs.
   An unknown graph contributes nothing; an all-unknown `FROM` set yields an
   **empty** default graph — never a fall-through to ROOT.

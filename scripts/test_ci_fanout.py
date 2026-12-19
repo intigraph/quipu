@@ -62,6 +62,29 @@ class WorkflowContract(unittest.TestCase):
             doc = workflow(file)
             self.assertIn('pull_request', doc.get('on', doc.get(True)))
 
+    def test_release_artifacts_are_off_pr_and_gate_crates(self):
+        for file, jobs in [('windows-native.yml', ['windows-native']),
+                           ('pendant-review.yml', ['review']),
+                           ('python-bindings.yml', ['platforms', 'wheels', 'sdist', 'lint'])]:
+            doc = workflow(file)
+            self.assertEqual(doc['jobs']['release-surfaces']['uses'],
+                             './.github/workflows/release-surfaces.yml')
+            for job in jobs:
+                spec = doc['jobs'][job]
+                self.assertIn('release-surfaces', spec['needs'])
+                self.assertIn("needs.release-surfaces.outputs.heavy == 'true'", spec['if'])
+        release = workflow('release.yml')['jobs']
+        self.assertIn('python-packages', release['crates']['needs'])
+        self.assertIn("needs.python-packages.result == 'success'", release['crates']['if'])
+        self.assertIn('python-packages', release['crates-not-published']['needs'])
+        packages = workflow('python-bindings.yml')['jobs']
+        for job in ['platforms', 'wheels', 'sdist', 'test-wheels', 'test-sdist', 'lint']:
+            checkout = next(s for s in packages[job]['steps']
+                            if s.get('uses') == 'actions/checkout@v4')
+            self.assertEqual(checkout['with']['ref'], '${{ inputs.release_tag || github.sha }}')
+        self.assertEqual(set(packages['attach-packages']['needs']),
+                         {'wheels', 'sdist', 'test-wheels', 'test-sdist', 'lint'})
+
     def test_heavy_nightly_only_and_single_schedule(self):
         ci = workflow('ci.yml')['jobs']
         condition = "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}"

@@ -69,6 +69,9 @@ fn invalidate(store: &Store) {
     store.invalidate_read_model();
     store.projected_graph.borrow_mut().take();
     store.affordability_counts.borrow_mut().clear();
+    if let Some(counts) = store.query_fact_counts.borrow_mut().as_mut() {
+        counts.clear();
+    }
 }
 
 fn persist(store: &Store, source: &Source, tx: i64, cursor: &Cursor) -> Result<()> {

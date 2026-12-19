@@ -25,7 +25,9 @@ fn pair(a: &str, b: &str) {
         && b.len() <= 64
     {
         assert_eq!(
-            ascii::score(&a.chars().collect::<Vec<_>>(), b.as_bytes()).to_bits(),
+            ascii::Pattern::new(a.as_bytes())
+                .score(&a.chars().collect::<Vec<_>>(), b.as_bytes())
+                .to_bits(),
             expected.to_bits(),
             "bitmap {a:?}/{b:?}"
         );
@@ -60,6 +62,12 @@ fn exact_boundaries_unicode_transpositions_and_buffer_reuse() {
         pair(a, b);
     }
     pair(&"a".repeat(300), &format!("{}b", "a".repeat(299)));
+    pair(&"a".repeat(64), &"a".repeat(64));
+    pair(&"a".repeat(64), &format!("{}b", "a".repeat(63)));
+    pair(
+        &format!("{}ab", "a".repeat(62)),
+        &format!("{}ba", "a".repeat(62)),
+    );
     for a in [1, 2, 31, 32, 63, 64, 65] {
         for b in [1, 2, 31, 32, 63, 64, 65] {
             pair(&"ab".repeat(a)[..a], &"ba".repeat(b)[..b]);
@@ -87,4 +95,27 @@ proptest! {
         a in "[a-zA-Z0-9 _/.-]{1,64}",
         b in "[a-zA-Z0-9 _/.-]{1,64}",
     ) { pair(&a, &b); }
+
+    #[test]
+    fn shared_ascii_prefix_preserves_greedy_matching(
+        prefix in "[a-z0-9./_-]{0,48}",
+        a in "[a-z0-9./_-]{0,16}",
+        b in "[a-z0-9./_-]{0,16}",
+    ) { pair(&format!("{prefix}{a}"), &format!("{prefix}{b}")); }
+}
+
+#[test]
+fn repeated_occurrences_across_changing_windows_match_strsim() {
+    for n in 1..=64 {
+        let name = &"abcaba".repeat(11)[..n];
+        let mut matcher = Matcher::new(name);
+        for len in (1..=64).chain((1..=64).rev()) {
+            let label = &"baaabc".repeat(11)[..len];
+            assert_eq!(
+                matcher.score(label, 0.).unwrap().to_bits(),
+                strsim::jaro_winkler(name, label).to_bits(),
+                "{name} / {label}"
+            );
+        }
+    }
 }

@@ -13,6 +13,53 @@ use tower::ServiceExt;
 struct InferenceBoundary {
     calls: std::sync::atomic::AtomicUsize,
 }
+#[test]
+fn episode_preparation_pool_never_takes_writer_on_sync_failure() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    for damaged_registry in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pool-boundary.db");
+        let path = path.to_str().unwrap();
+        let store = quipu::Store::open(path).unwrap();
+        let readers = crate::ReadPool::open(path, &store, 1);
+        let state = Arc::new(crate::StoreHandle::serving(
+            store,
+            readers,
+            path,
+            Default::default(),
+        ));
+        if damaged_registry {
+            // Controlled read failure after startup, confined to this fixture.
+            rusqlite::Connection::open(path)
+                .unwrap()
+                .execute_batch(
+                    "DROP TABLE frozen_packs; CREATE TABLE frozen_packs(unexpected INTEGER);",
+                )
+                .unwrap();
+        }
+        let writer = state.writer.lock();
+        let child_state = state.clone();
+        let (sender, receiver) = mpsc::channel();
+        let child = std::thread::spawn(move || {
+            let mut reader = super::pooled_episode_reader(&child_state).unwrap();
+            sender
+                .send(reader.sync_frozen_attachments().is_err())
+                .unwrap();
+        });
+        let result = receiver.recv_timeout(Duration::from_secs(5));
+        // Also release on failure so a regressed fallback cannot strand a thread.
+        drop(writer);
+        child.join().unwrap();
+        assert_eq!(result.unwrap(), damaged_registry);
+    }
+    let state = Arc::new(crate::StoreHandle::writer_only(
+        quipu::Store::open_in_memory().unwrap(),
+    ));
+    let _writer = state.writer.lock();
+    assert!(super::pooled_episode_reader(&state).is_none());
+}
+
 impl quipu::EmbeddingProvider for InferenceBoundary {
     fn embed_text(&self, _: &str) -> quipu::Result<Vec<f32>> {
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -66,6 +113,27 @@ async fn episode_phase_reader_preparation_and_deferred_inference_are_outside_win
     assert_eq!(metric("episode-phase-pool", "insert", "count"), 1.);
     assert_eq!(metric("episode-phase-pool", "near_duplicate", "sum"), 0.);
     assert!(metric("episode-phase-pool", "embedding", "sum") > 0.);
+    assert_partition("episode-phase-pool");
+    for phase in [
+        "embedding_text",
+        "embedding_recheck",
+        "embedding_apply",
+        "request_read",
+        "admission_wait",
+        "reader_preparation",
+        "reader_acquire",
+        "reader_sync",
+        "reader_label_index",
+        "reader_vector_match",
+        "reader_matching",
+        "reader_shacl",
+        "writer_lock_wait",
+        "deferred_embedding",
+        "response",
+    ] {
+        assert_eq!(metric("episode-phase-pool", phase, "count"), 1.);
+        assert!(metric("episode-phase-pool", phase, "sum") > 0.);
+    }
 }
 
 fn metric(client: &str, phase: &str, suffix: &str) -> f64 {
@@ -136,6 +204,16 @@ async fn episode_phase_http_success_noop_refusal_and_unrelated_write() {
         assert_eq!(metric(client, phase, "count"), 1., "{phase}");
         assert!(metric(client, phase, "sum") > 0., "{phase}");
     }
+    // Single-phase writer resolution never charges the pooled-reader split.
+    for phase in [
+        "reader_label_index",
+        "reader_vector_match",
+        "reader_matching",
+        "reader_shacl",
+    ] {
+        assert_eq!(metric(client, phase, "count"), 1., "{phase}");
+        assert_eq!(metric(client, phase, "sum"), 0., "{phase}");
+    }
     let inserted = metric(client, "insert", "sum");
     assert_eq!(call(&app, client, payload.clone()).await, StatusCode::OK);
     assert_eq!(metric(client, "insert", "count"), 2.);
@@ -145,6 +223,7 @@ async fn episode_phase_http_success_noop_refusal_and_unrelated_write() {
     invalid["nodes"][0]["properties"]["status"] = json!("bad");
     assert_eq!(call(&app, client, invalid).await, StatusCode::BAD_REQUEST);
     assert_eq!(metric(client, "shacl_validation", "count"), 3.);
+    assert_partition(client);
     let before = metric(client, "insert", "sum");
     quipu::tool_knot(
         &mut state.lock(),
@@ -153,4 +232,56 @@ async fn episode_phase_http_success_noop_refusal_and_unrelated_write() {
     .unwrap();
     assert_eq!(metric(client, "insert", "count"), 3.);
     assert_eq!(metric(client, "insert", "sum"), before);
+}
+
+fn assert_partition(client: &str) {
+    let rendered = quipu::metrics::metrics().render(0, 0, 0, None);
+    let sum = |prefix: String| -> f64 {
+        rendered
+            .lines()
+            .filter(|line| line.starts_with(&prefix))
+            .map(|line| {
+                line.split_whitespace()
+                    .nth(1)
+                    .unwrap()
+                    .parse::<f64>()
+                    .unwrap()
+            })
+            .sum()
+    };
+    let phases = sum(format!(
+        r#"quipu_episode_phase_seconds_sum{{client="{client}","#
+    ));
+    let http = sum(format!(
+        r#"quipu_http_client_request_duration_seconds_sum{{client="{client}",endpoint="/episode"}}"#
+    ));
+    assert!(
+        http > 0. && (phases - http).abs() < 1e-9,
+        "{phases} vs {http}"
+    );
+}
+
+#[tokio::test]
+async fn episode_phase_extraction_failure_is_counted_before_admission() {
+    let client = "episode-invalid-json";
+    let app = Router::new()
+        .route("/episode", post(super::episode))
+        .with_state(Arc::new(crate::StoreHandle::writer_only(
+            quipu::Store::open_in_memory().unwrap(),
+        )))
+        .layer(middleware::from_fn(crate::request_middleware::log_request));
+    let response = app
+        .oneshot(
+            Request::post("/episode")
+                .header("content-type", "application/json")
+                .header("x-quipu-client", client)
+                .body(Body::from("{"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_partition(client);
+    assert!(metric(client, "request_read", "sum") > 0.);
+    assert_eq!(metric(client, "writer_lock_wait", "sum"), 0.);
 }

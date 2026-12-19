@@ -6,6 +6,8 @@ mod identity;
 mod parity;
 #[path = "phase_tests.rs"]
 mod phases;
+#[path = "shard_count_tests.rs"]
+mod shard_count;
 
 const AT: &str = "2026-11-30T00:00:00Z";
 const ROOT: &str = crate::schema::ROOT_GRAPH_IRI;
@@ -421,6 +423,7 @@ fn storage_failure_still_returns_named_partial_coverage() {
     .unwrap();
     assert_eq!(out["search_scope"]["partial"], true);
     assert_eq!(out["retrieval"]["status"], "partial");
+    assert_eq!(out["complete"], false);
     assert!(out["count"].as_u64().unwrap() > 0);
     assert!(
         out["search_scope"]["shards"]
@@ -575,3 +578,6 @@ fn automatic_shard_budget_tracks_request_budget() {
     assert_eq!(shard_budget(750, Some(10_000)), 750);
     assert_eq!(shard_budget(750, Some(100)), 100);
 }
+
+#[path = "shared_tests.rs"]
+mod shared_tests;

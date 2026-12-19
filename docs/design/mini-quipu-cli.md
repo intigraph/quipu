@@ -61,7 +61,7 @@ an unqualified transaction number as a cursor.
 ### register
 
 ```text
-quipu mini register --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE]
+quipu mini register --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE] [--base-row-budget N]
 ```
 
 Proposed safe meaning: register **and materialize**, then emit the descriptor
@@ -81,7 +81,7 @@ caller-chosen store identities, or register the same file twice.
 ### materialize
 
 ```text
-quipu mini materialize --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE]
+quipu mini materialize --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE] [--base-row-budget N]
 ```
 
 Same native call, inputs, JSON descriptor and proposed behavior as `register`.
@@ -426,7 +426,43 @@ described above (Q3/Q4); cross-owner references still refuse before creation
 
 The local owner process sets `QUIPU_MINI_OWNERS` to an existing protected JSON
 file. Version 1 has `version: 1` and an `owners` object keyed by opaque owner
-handles. Each entry requires:
+handles.
+
+The file envelope (JSON syntax, version, and owners object) is checked as a
+whole. Entry fields and owner configuration are checked only for the selected
+`--owner` key. A malformed entry does not block another owner's registration,
+listing, or lifecycle operations. A configuration refusal includes the selected
+key in `error.owner`; it never exposes configured filesystem paths.
+
+An entry containing only `graph` and `mini_directory` selects **merge-held
+standalone proposal mode**. `register` and `materialize` create a fresh store
+identity and epoch with an empty base; no home store is needed. The descriptor
+and status report `base: "UNBOUND"` and state `unbound`. No home cut, catalog
+pin, shape revision, home path or policy is fabricated. The writable members
+are the graph and its derived provenance companion: exactly `--writable graph`,
+or `--writable graph --writable <companion>` in that order. The companion is
+derived from `graph` with the function Seeds uses for its provenance graph
+(`graph` + `-seeds-provenance` when it already has a fragment, otherwise
+`graph` + `#seeds-provenance`); it is never free text. Anything else (a third
+graph, a reordered pair, a lookalike companion) refuses with exit 64
+`invalid-unbound-members` and `writes: "NONE"`. One project write and its
+provenance therefore stay one logical graph, so a merge-held mini still cannot
+scatter writes. References require a bound home and refuse here.
+Local writes use the ordinary store pipeline and are restricted to the
+registered members. Listing inspects local proposal identities in the private directory;
+status reads the selected file without writes. `retire --reason abandoned`
+installs the native persistent writer fence and retains the readable file.
+
+`plan`, `merge`, `refresh`, receipt/recovery operations and final-merge retirement
+refuse with exit **47**, error code `catalog-unbound`, and `writes: "NONE"`.
+Binding, release and promotion are unavailable in this milestone. The future
+binding protocol must explicitly record a verified home base cut before any
+merge; merely adding catalog fields to the owner map does **not** bind an
+existing standalone proposal. Preserve its proposals until that protocol is
+available. Partial catalog configurations refuse; missing catalog fields never
+receive defaults.
+
+A catalog-bound entry requires:
 
 - `kind`: `legacy` or `enrolled`, explicitly; there is no fallback.
 - `catalog_file`: absolute path to the existing graph-set catalog.
@@ -438,6 +474,7 @@ handles. Each entry requires:
   a stale owner map refuses before opening a home writer. These are distinct
   from the historical base-cut revisions in an existing fork.
 - `policy`: the owner-controlled Quipu policy settings, applied before writes.
+- `base_row_budget`: optional inclusive per-member row limit (default 10,000).
 - `actor`: the local applier attribution, or null; this is not authentication.
 - `enrolled`: the existing `GraphSetsConfig` fields for S1, or null for legacy.
 
@@ -544,3 +581,19 @@ The CLI obtains a fresh mini identity and epoch from the new file; these are
 not argv options. The process regression `register_adopted_store_and_name_invalid_input_branches`
 proves this invocation succeeds and checks duplicate-member and absent-member
 refusals without changing the home on refusal.
+
+### Registration row budget
+
+`register` and `materialize` accept `--base-row-budget N`, overriding the
+selected owner's optional `base_row_budget` configuration key. The default
+remains 10,000 transaction-visible asserted rows per member. Zero permits only
+empty members; equality is accepted and excess refuses. The recorded entry
+pins the chosen bound for copying and later merge digests. Legacy entries
+without the field use 10,000.
+
+The count uses `op = 1 AND tx <= cut AND (retracted_tx IS NULL OR retracted_tx > cut)`
+for each selected graph. Retracted historical rows do not count; valid-time
+intervals are not filtered by the wall clock. Bounded base intervals retain
+their existing refusal. Explicit repeated `--writable` and `--reference` flags
+select the graph set; unselected graphs stay at home. See the
+[mini guide](../book/src/sharing/mini.md#select-members-and-bound-the-base).

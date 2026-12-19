@@ -56,6 +56,8 @@ pub(crate) fn start(push_store_outer: SharedStore, config: &quipu::QuipuConfig, 
         config.server.attestation_nonce_prune_batch_size,
     );
     spawn_vector_retention(&push_store_outer, &config.embedding);
+    // Time expiry: passed `quipu:expiresAt` deadlines become `entity.lapsed`.
+    lapse_sweep::spawn(&push_store_outer);
 
     // Event-log retention (quipu-9z9, aegis-jio5.5). `[quipu.events]
     // retention_days`, default 30; `0` keeps every event and spawns nothing.
@@ -202,3 +204,6 @@ pub(crate) fn start_registry_digests(store: Option<SharedStore>) {
 
 #[path = "nonce_retention.rs"]
 mod nonce_retention;
+
+#[path = "lapse_sweep.rs"]
+mod lapse_sweep;

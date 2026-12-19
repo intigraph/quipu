@@ -55,6 +55,7 @@ pub(crate) fn run(
         ));
     }
     let shards = shards(store, &scope)?;
+    crate::search_outcome::observation::record_planned_shards(shards.len());
     if shards.len() == 1 {
         return single::run(store, input, search, &scope, &shards[0]);
     }
@@ -75,6 +76,16 @@ pub(crate) fn run(
     let (tx, rx) = mpsc::channel();
     let mut pending = BTreeMap::new();
     let mut coverage = Vec::new();
+    let batch = if shards.len() > 1
+        && matches!(mode, "keyword" | "hybrid" | "auto")
+        && shards
+            .iter()
+            .all(|s| s.source == "main" && Some(s.path.as_str()) == store.conn.path())
+    {
+        crate::lexical::shared::Batch::start(&shards[0].path, &scope.ids)
+    } else {
+        None
+    };
     let traces: BTreeMap<_, _> = shards
         .iter()
         .map(|s| {
@@ -109,6 +120,7 @@ pub(crate) fn run(
             continue;
         }
         let reader = reader.clone();
+        let batch = batch.clone();
         let shard = shard.clone();
         let mut request = request.clone();
         let object = request.as_object_mut().expect("validated object");
@@ -150,6 +162,7 @@ pub(crate) fn run(
                     crate::time::check_request_deadline()?;
                     let snapshot = reader.conn.unchecked_transaction()?;
                     let as_of_tx = reader.latest_tx_id()?;
+                    let _rank = batch.as_ref().and_then(|b| b.attach(reader));
                     if automatic {
                         prepare_automatic(reader, &mut request)?;
                     }
@@ -245,6 +258,9 @@ pub(crate) fn run(
     response["search_scope"]["partial"] = json!(partial);
     response["search_scope"]["shard_timeout_ms"] = json!(ms);
     if partial {
+        if response["ranking"] == "keyword" {
+            response["complete"] = json!(false);
+        }
         if response.get("retrieval").is_none() {
             response["retrieval"] = json!({"mode":"parallel"});
         }

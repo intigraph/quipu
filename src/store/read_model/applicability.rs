@@ -33,6 +33,45 @@ pub const DEFAULT_READ_MODEL_MAX_TRIPLES: usize = 1_000_000;
 /// graph that fits is always counted afresh (see `read_model_affordable`).
 pub const AFFORDABILITY_COUNT_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// Graph fact counts shared for the life of one query's read snapshot.
+///
+/// A graph that FITS the budget is never reused across queries (see
+/// [`Store::read_model_affordable`]), so without this a graph that fits but is
+/// not resident was counted on every check. The guard runs once per evaluated
+/// BGP and per FILTER drive attempt, so an inner FILTER evaluated per outer
+/// row counted the whole graph per row: 7.0 s against a 72.7 ms BGP, all of it
+/// with the store held. Within one query snapshot the count cannot change —
+/// the query holds one read transaction, and a write in progress disables the
+/// read model before any count is consulted — so one count per graph per
+/// query decides exactly as a fresh one would. Only the raw count is kept:
+/// the budget is recomputed against the models resident at each check, so a
+/// model built mid-query is still accounted for.
+///
+/// Installing over an outer snapshot starts an empty map and restores the
+/// outer one on drop, so a nested query never sees or leaks counts across its
+/// boundary. Driver order and every applicability condition are unchanged.
+pub struct QueryCountSnapshot<'a> {
+    store: &'a Store,
+    outer: Option<std::collections::HashMap<i64, usize>>,
+}
+
+impl<'a> QueryCountSnapshot<'a> {
+    /// Start sharing graph counts on `store` until the returned guard drops.
+    #[must_use]
+    pub fn install(store: &'a Store) -> Self {
+        let outer = store
+            .query_fact_counts
+            .replace(Some(std::collections::HashMap::new()));
+        Self { store, outer }
+    }
+}
+
+impl Drop for QueryCountSnapshot<'_> {
+    fn drop(&mut self) {
+        *self.store.query_fact_counts.borrow_mut() = self.outer.take();
+    }
+}
+
 /// Whether a read answered from a [`ReadModel`] would be identical to one
 /// answered from SQL.
 ///
@@ -141,9 +180,22 @@ impl Store {
         {
             return false;
         }
+        // Within one query snapshot the count cannot have changed, so a count
+        // already taken decides against the CURRENT resident size and budget.
+        if let Some(n) = self
+            .query_fact_counts
+            .borrow()
+            .as_ref()
+            .and_then(|counts| counts.get(&graph).copied())
+        {
+            return fits(n);
+        }
         let Ok(n) = self.current_fact_count(graph) else {
             return false;
         };
+        if let Some(counts) = self.query_fact_counts.borrow_mut().as_mut() {
+            counts.insert(graph, n);
+        }
         self.affordability_counts
             .borrow_mut()
             .insert(graph, (crate::time::Stopwatch::start(), n));
@@ -168,3 +220,7 @@ impl Store {
         self.read_model_max_triples.set(max);
     }
 }
+
+#[cfg(test)]
+#[path = "count_snapshot_tests.rs"]
+mod count_snapshot_tests;

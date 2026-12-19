@@ -13,6 +13,7 @@ const EX: &str = "http://ex.test/";
 
 fn def() -> ProjectionConfig {
     ProjectionConfig {
+        validity: false,
         name: "items".into(),
         key: format!("{EX}status"),
         columns: vec![
@@ -284,7 +285,17 @@ fn an_aggregate_reads_one_snapshot_while_writes_land() {
     let path = path.to_str().unwrap().to_string();
     let mut reader = Store::open(&path).unwrap();
     knot(&mut reader, r#"ex:a ex:status "open" ; ex:priority 1 ."#);
-    reader.install_projections(&[def()]).unwrap();
+    let enabled = ProjectionConfig {
+        validity: true,
+        ..def()
+    };
+    reader
+        .install_projections(std::slice::from_ref(&enabled))
+        .unwrap();
+    let before = reader
+        .projection_rows(&enabled, &Default::default())
+        .unwrap();
+    assert!(before["validity"].is_string());
     let mut writer = Store::open(&path).unwrap();
     super::set_after_total(Some(Box::new(move || {
         knot(&mut writer, r#"ex:late ex:status "open" ; ex:priority 1 ."#);
@@ -299,7 +310,7 @@ fn an_aggregate_reads_one_snapshot_while_writes_land() {
         until: None,
         max_groups: 0,
     };
-    let a = reader.aggregate_projection(&def(), &q);
+    let a = reader.aggregate_projection(&enabled, &q);
     super::set_after_total(None);
     let a = a.unwrap();
     let sum: i64 = a["groups"]
@@ -313,9 +324,11 @@ fn an_aggregate_reads_one_snapshot_while_writes_land() {
         (1, 1),
         "one snapshot: {a}"
     );
+    assert_eq!(a["validity"], before["validity"]);
     // The write did land; a fresh aggregate sees it.
-    let after = reader.aggregate_projection(&def(), &q).unwrap();
+    let after = reader.aggregate_projection(&enabled, &q).unwrap();
     assert_eq!(after["total"], 2, "{after}");
+    assert_ne!(after["validity"], a["validity"]);
 }
 
 fn filtered(

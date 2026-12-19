@@ -18,8 +18,18 @@ impl Args {
     pub fn parse(argv: &[String]) -> Result<Self, Failure> {
         let verb = argv.first().ok_or_else(Failure::argv)?.clone();
         let extra: &[&str] = match verb.as_str() {
-            "register" | "materialize" => &["--writable", "--reference", "--timestamp"],
+            "register" | "materialize" => &[
+                "--writable",
+                "--reference",
+                "--timestamp",
+                "--base-row-budget",
+            ],
             "status" => &[],
+            "bind" | "promote" | "release" => &[],
+            "refresh" => &["--timestamp"],
+            "list" => &[],
+            "recover" => &["--lease-seconds"],
+            "hold" => &["--lease-token"],
             "plan" => &["--mode", "--timestamp"],
             "merge" => &["--mode", "--decisions", "--timestamp"],
             "receipt" => &["--merge-id", "--incoming", "--mode", "--decisions"],
@@ -50,7 +60,14 @@ impl Args {
                 .ok_or_else(Failure::argv)
         };
         let owner = required("--owner")?;
-        let name = required("--name")?;
+        let name = if verb == "list" {
+            if values.contains_key("--name") || values.contains_key("--mini") {
+                return Err(Failure::argv());
+            }
+            "listing".into()
+        } else {
+            required("--name")?
+        };
         let file = values
             .get("--mini")
             .map_or_else(|| format!("{name}.db"), |v| v[0].clone());
@@ -65,7 +82,16 @@ impl Args {
         {
             return Err(Failure::argv());
         }
-        if ["register", "materialize", "plan", "merge", "retire"].contains(&verb.as_str()) {
+        if [
+            "register",
+            "materialize",
+            "plan",
+            "merge",
+            "retire",
+            "refresh",
+        ]
+        .contains(&verb.as_str())
+        {
             let timestamp = required("--timestamp")?;
             if !valid_timestamp(&timestamp) {
                 return Err(Failure::argv());
@@ -92,6 +118,20 @@ impl Args {
             .get("--mode")
             .is_some_and(|v| !["atomic", "partial-entity", "partial-slot"].contains(&v[0].as_str()))
         {
+            return Err(Failure::argv());
+        }
+        if values.get("--base-row-budget").is_some_and(|v| {
+            !v[0].bytes().all(|b| b.is_ascii_digit()) || v[0].parse::<usize>().is_err()
+        }) {
+            return Err(Failure::argv());
+        }
+        if verb == "hold" && !values.contains_key("--lease-token") {
+            return Err(Failure::argv());
+        }
+        if values.get("--lease-seconds").is_some_and(|v| {
+            !v[0].bytes().all(|b| b.is_ascii_digit())
+                || !v[0].parse::<u32>().is_ok_and(|n| (1..=3600).contains(&n))
+        }) {
             return Err(Failure::argv());
         }
         Ok(Self {

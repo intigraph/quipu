@@ -131,10 +131,17 @@ before anything is written. See the REST reference for its body and response.
 
 Native entity text starts with a structured prefix:
 `label | type: type labels | located in: location labels`. Missing fields are
-omitted. Type and location labels are sorted and deduplicated. Comments follow
-the prefix, then other literal values; this description suffix is bounded to
-512 Unicode characters so lengthy prose cannot push the identifying prefix
-out of the model's input window.
+omitted. Type and location labels are sorted and deduplicated. Compound
+alphanumeric type names up to 128 characters keep their exact spelling and
+include their component words, for example `LXCContainer (LXC Container)`.
+This lets a search for `container` match the type.
+
+Comments precede other literal values. When this prose exceeds 128 Unicode
+characters, a nonblank label of at most 64 characters appears again at the
+start of the description to give the name more weight. Location and type
+fields follow that label when they fit within the same 64 characters.
+The entire description,
+including any repeated label, fits within 512 Unicode characters.
 
 The description includes distinct `rdfs:comment` values from
 its newest comment transaction, in stable lexical order, within that bound. Several comments
@@ -146,8 +153,8 @@ Graph scope, predicate exclusions and deferred stale-text checks still apply.
 Current entity keyword documents use this same text builder, in each graph's
 own scope. They supplement the full assertion index, which retains full literal
 bodies, language/datatype metadata, and historical search. This allows a keyword
-query to match a label, type, and one-hop location together. Label, type, and
-location fields receive higher keyword weight than prose. When the entity
+query to match a label, type, and one-hop location together. Keyword ranking gives
+labels a BM25 weight of 16, types and locations 8, and prose 1. When the entity
 document covers the query, current search uses it in preference to individual
 plain assertion rows; full-body and literal metadata matches remain available. Entity writes rebuild
 their current document; changes to referenced type/location labels require

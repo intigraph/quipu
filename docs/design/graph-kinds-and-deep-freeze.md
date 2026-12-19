@@ -71,8 +71,12 @@ stay the fail-safe minimums they were.
    transactions, and `retracted_tx` — lands in a pack
    (`freeze_io::export_graph_history`; the current-facts `pack()` is NOT
    sufficient and is not used);
-2. the pack is respaced into its own term space (`respace_file`) so it
-   attaches without id collisions;
+2. the pack lives in its own term space so it attaches without id
+   collisions: the build file is created in that space up front and then
+   sealed (`respace::seal_file`: the same copy, authority scrub and
+   post-conditions as `respace_file`, with no id rewrite). Respacing a
+   finished multi-gigabyte pack in place rewrote every key of its `facts`
+   primary-key index and dominated large freezes;
 3. the copy is **verified**: the canonical history form
    (`freeze_io::history_canonical` — IRI-resolved, sorted, term-id-free) is
    hashed on the main store before anything is written and recomputed from
@@ -81,7 +85,12 @@ stay the fail-safe minimums they were.
    relabel to `dataKind=archive` + `durability=backed` (durability genuinely
    IS backed now), meta-graph facts `quipu:lifecycleState` /
    `quipu:frozenInto` (the content hash) / `quipu:frozenAt`, and a
-   `frozen_packs` row — all in one savepoint with the row delete;
+   `frozen_packs` row — all in one savepoint with the row delete. The
+   delete keeps every derived index the `facts` DELETE triggers maintain
+   (FTS and substring documents, entity documents, projections, guards)
+   exact, but by one set-based statement per trigger rather than per row
+   (`freeze_delete`); a trigger it does not recognise falls back to the
+   plain per-row delete;
 5. the pack re-attaches read-only, in-process and on every subsequent open.
 
 This is camayoc's *durability-declared relocation*

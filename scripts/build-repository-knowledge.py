@@ -33,16 +33,27 @@ def source_hash(source, record):
     return digest
 
 
-def render(source, revision, lookup):
+def review_window(text, age, now):
+    """Return the reviewAfter instant for one explicit human review time."""
+    if not isinstance(text, str) or not text.endswith("Z"):
+        raise ValueError("freshness requires an explicit UTC review time and positive seconds")
+    reviewed = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    if type(age) is not int or age <= 0:
+        raise ValueError("freshness requires an explicit UTC review time and positive seconds")
+    if reviewed > now:
+        raise ValueError("freshness review time is in the future: " + text)
+    return reviewed + datetime.timedelta(seconds=age)
+
+
+def render(source, revision, lookup, now=None):
     source = Path(source)
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("release revision must be explicit")
+    now = now or datetime.datetime.now(datetime.timezone.utc)
     registry = json.loads((source / "docs/knowledge/repository-knowledge.json").read_text())
-    reviewed = datetime.datetime.fromisoformat(registry["reviewed_at"].replace("Z", "+00:00"))
     age = registry["max_age_seconds"]
-    if reviewed.tzinfo is None or type(age) is not int or age <= 0:
-        raise ValueError("freshness requires an explicit UTC review time and positive seconds")
-    after = (reviewed + datetime.timedelta(seconds=age)).isoformat().replace("+00:00", "Z")
+    review_window(registry["reviewed_at"], age, now)
+    expired = []
     warnings.warn(
         "Source witnesses regenerated from build bytes; review curated summaries "
         "for source changes. Summary review dates are unchanged.",
@@ -95,9 +106,16 @@ def render(source, revision, lookup):
         fact(subject, RDFS + "comment", summary)
         fact(subject, A + "knowledgeKind", record["kind"])
         fact(subject, A + "sourceHash", digest)
-        fact(subject, A + "reviewAfter", after, datatype=XSD + "dateTime")
+        # A record reviewed on its own carries its own date; the rest inherit
+        # the registry-wide review. The build never renews either.
+        reviewed_at = record.get("reviewed_at", registry["reviewed_at"])
+        after = review_window(reviewed_at, age, now)
+        if after <= now:
+            expired.append(path)
+        fact(subject, A + "reviewAfter", after.isoformat().replace("+00:00", "Z"),
+             datatype=XSD + "dateTime")
         fact(subject, A + "maxAge", age, datatype=XSD + "integer")
-        fact(subject, "http://purl.org/dc/terms/modified", registry["reviewed_at"], datatype=XSD + "dateTime")
+        fact(subject, "http://purl.org/dc/terms/modified", reviewed_at, datatype=XSD + "dateTime")
         fact(
             subject,
             PROV + "wasDerivedFrom",
@@ -127,4 +145,11 @@ def render(source, revision, lookup):
             fact(subject, A + "depends_on", dependency, iri=True)
         for term in record.get("see_also", []):
             fact(subject, RDFS + "seeAlso", term, iri=True)
+    if expired:
+        # Expired review stays visible in the pendant rather than being renewed.
+        warnings.warn(
+            "Curated summaries past reviewAfter; re-review and re-date them in "
+            "docs/knowledge/repository-knowledge.json: " + ", ".join(sorted(set(expired))),
+            UserWarning,
+        )
     return "\n".join(sorted(set(lines))) + "\n"

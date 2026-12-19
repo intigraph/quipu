@@ -141,6 +141,7 @@ pub(super) fn home() -> Home {
 
 fn request(members: &[(&str, MemberRole)]) -> MiniForkRequest {
     MiniForkRequest {
+        base_row_budget: 10_000,
         name: "agent-a".into(),
         store_id: "urn:uuid:00000000-0000-4000-8000-00000000a11c".into(),
         log_epoch: "urn:uuid:00000000-0000-4000-8000-0000000e90c4".into(),

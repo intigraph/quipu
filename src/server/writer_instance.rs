@@ -18,7 +18,10 @@ struct Input {
 }
 
 pub(super) fn routes() -> Router<SharedStore> {
-    Router::new().route("/graph/writer-instance", get(observe))
+    let router = Router::new().route("/graph/writer-instance", get(observe));
+    #[cfg(unix)]
+    let router = router.merge(super::mini_recovery::routes());
+    router
 }
 
 async fn observe(
