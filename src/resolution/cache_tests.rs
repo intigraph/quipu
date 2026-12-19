@@ -500,19 +500,6 @@ fn every_commit_that_leaves_the_cache_empty_is_counted_with_its_reason() {
         store.resolution_cache.lock().is_none(),
         "the cache is empty"
     );
-    // A resident snapshot two commits behind is not this commit's predecessor.
-    store.prepare_resolution_index().unwrap();
-    let stale = store.resolution_cache.lock().take();
-    write(&mut store, 3, "Carol", Op::Assert);
-    *store.resolution_cache.lock() = stale;
-    assert!(
-        moved(cleared_counts, "not_predecessor", || {
-            let behind = store.resolution_cache.lock().take();
-            write(&mut store, 4, "Dave", Op::Assert);
-            *store.resolution_cache.lock() = behind;
-            write(&mut store, 5, "Erin", Op::Assert);
-        }) >= 1
-    );
     store.prepare_resolution_index().unwrap();
     assert!(
         moved(cleared_counts, "same_as", || {
@@ -677,4 +664,57 @@ fn cold_read_only_scan_seeds_the_next_lookup_and_tracks_external_changes() {
         *observed.borrow(),
         [Lookup::ScanCold, Lookup::Hit, Lookup::CatchUp]
     );
+}
+
+/// A commit whose predecessor is not the resident generation (another commit
+/// landed in between without the hook) used to empty the cache, so the next
+/// `/episode` preparation paid a full label scan. The resident snapshot is now
+/// kept, still keyed to its own generation, and the next lookup brings it
+/// current from the certified delta instead of rescanning.
+#[test]
+fn a_commit_after_a_missed_one_keeps_the_snapshot_for_a_delta_catch_up() {
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, 1, "Alice", Op::Assert);
+    assert!(store.prepare_resolution_index().unwrap());
+    let resident = cache::resident_generation(&store).unwrap();
+    // A commit the hook never saw: the resident is now two commits behind.
+    let behind = store.resolution_cache.lock().take();
+    write(&mut store, 2, "Bob", Op::Assert);
+    *store.resolution_cache.lock() = behind;
+    write(&mut store, 3, "Carol", Op::Assert);
+    assert_eq!(
+        cache::resident_generation(&store),
+        Some(resident),
+        "the snapshot stays resident at its own generation"
+    );
+    // Only this test's store can publish to its own cache, so a newer
+    // resident generation proves the lookup caught up rather than scanned
+    // (a cold or uncertified scan in a writable store never publishes here).
+    assert_eq!(entries(&store), oracle(&store));
+    assert_eq!(
+        cache::resident_generation(&store),
+        Some(store.latest_tx_id().unwrap())
+    );
+    assert!(
+        entries(&store).contains(&(store.lookup("urn:test:2").unwrap().unwrap(), "bob".into()))
+    );
+}
+
+/// The kept snapshot is never served unverified: an identity change in the
+/// missed commit still sends the next lookup to an exact scan.
+#[test]
+fn a_kept_snapshot_behind_an_identity_change_is_rescanned() {
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, 1, "Alice", Op::Assert);
+    write(&mut store, 2, "Bob", Op::Assert);
+    assert!(store.prepare_resolution_index().unwrap());
+    let behind = store.resolution_cache.lock().take();
+    crate::tool_knot(
+        &mut store,
+        &serde_json::json!({"turtle":format!("<urn:test:1> <{}sameAs> <urn:test:2> .",namespace::OWL)}),
+    )
+    .unwrap();
+    *store.resolution_cache.lock() = behind;
+    write(&mut store, 3, "Carol", Op::Assert);
+    assert_eq!(entries(&store), oracle(&store));
 }
