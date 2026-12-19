@@ -1,0 +1,27 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-SET-RECOVER 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-set\-recover \- Recover or abort an interrupted graph\-set prepare
+.SH SYNOPSIS
+\fBquipu pilot set\-recover\fR [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-abort\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Recover or abort an interrupted graph\-set prepare
+.SH OPTIONS
+.TP
+\fB\-\-owner\-file\fR \fI<VALUE>\fR
+Owner store file
+.TP
+\fB\-\-graph\-set\fR \fI<VALUE>\fR
+Graph\-set planning catalog
+.TP
+\fB\-\-abort\fR
+Abort the interrupted prepare instead of completing it
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.
