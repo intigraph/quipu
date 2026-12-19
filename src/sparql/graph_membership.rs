@@ -112,6 +112,15 @@ fn current_g_index(store: &Store) -> Result<bool> {
 mod tests;
 
 /// Choose a covering source for a current, object-bound local leaf.
+///
+/// A request `graph` field reads one named graph as the default graph. That
+/// leaf carries a plain `g = ?` rather than the membership probe, and without
+/// a hint its `GROUP BY e,a,…` led SQLite to `idx_current_gea (g=?)`, walking
+/// the whole graph once per seeded literal: 139 VALUES labels over a 12k-fact
+/// board cost 1.2 s against 10 ms through `GRAPH <g>`. The current value and
+/// graph index seeks both columns, so it stays narrow for a dense IRI object
+/// (`?c a <Comment>`) where the value-leading `idx_vaet` would range over every
+/// graph's history. ROOT (`g = 0`) keeps its own planning.
 pub(super) fn object_source(
     store: &Store,
     ctx: &TemporalContext,
@@ -119,7 +128,8 @@ pub(super) fn object_source(
     seed: &Bindings,
 ) -> Result<Option<&'static str>> {
     let local_graph = matches!(&ctx.graph,
-        super::GraphScope::Named(graphs) if graphs.len() == 1 && graphs[0] > 0);
+        super::GraphScope::Named(graphs) | super::GraphScope::Default(graphs)
+            if graphs.len() == 1 && graphs[0] > 0);
     let unbound_subject = matches!(&pattern.subject,
         TermPattern::Variable(subject) if !seed.contains_key(subject.as_str()));
     // The wildcard also excludes the feature-dependent RDF-star Triple term.
@@ -140,23 +150,16 @@ pub(super) fn object_source(
     {
         return Ok(None);
     }
-    let definition: Option<String> = store
-        .conn
-        .query_row(
-            "SELECT sql FROM main.sqlite_master WHERE type='index' AND name='idx_vaet'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(definition) = definition else {
-        return Ok(None);
-    };
-    let normalized: String = definition
-        .chars()
-        .filter(|c| !c.is_ascii_whitespace())
-        .flat_map(char::to_lowercase)
-        .collect();
-    if normalized != "createindexidx_vaetonfacts(v,a,e,valid_from)" {
+    if matches!(&ctx.graph, super::GraphScope::Default(_)) {
+        // Partial (current-only) index: an as_of read keeps SQLite's choice.
+        let current = ctx.as_of_tx.is_none()
+            && index_sql(store, "idx_active_vge")?.as_deref()
+                == Some("createindexidx_active_vgeonfacts(v,g,e)whereop=1andvalid_toisnull");
+        return Ok(current.then_some("facts INDEXED BY idx_active_vge"));
+    }
+    if index_sql(store, "idx_vaet")?.as_deref()
+        != Some("createindexidx_vaetonfacts(v,a,e,valid_from)")
+    {
         return Ok(None);
     }
     // aegis-oav5: an as_of_tx read keeps the value seek. idx_vaet is a full
@@ -172,6 +175,24 @@ pub(super) fn object_source(
         return Ok(Some("facts INDEXED BY idx_current_aev"));
     }
     Ok(Some("facts INDEXED BY idx_vaet"))
+}
+
+/// An index's definition, lowercased without whitespace; `None` when absent.
+fn index_sql(store: &Store, name: &str) -> Result<Option<String>> {
+    let definition: Option<String> = store
+        .conn
+        .query_row(
+            "SELECT sql FROM main.sqlite_master WHERE type='index' AND name=?1",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(definition.map(|sql| {
+        sql.chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect()
+    }))
 }
 
 /// A value seek is cheap until a common literal carries a large history. Prove

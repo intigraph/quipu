@@ -33,8 +33,39 @@ pub fn build(bin: &str) -> Command {
     root
 }
 
-/// `--db`, which admission accepts on every command. Added to each command
-/// rather than marked global, so every man page lists it.
+/// Commands that never open a store. `main.rs` dispatches them without the
+/// resolved store path, so they either ignore `--db` or refuse it as an
+/// unexpected argument, and their generated help must not advertise it.
+/// `fluent` is HTTP-only and refuses a local store explicitly. A test reads
+/// `main.rs` and fails when a store-free handler is missing here.
+const STORE_FREE: &[&[&str]] = &[
+    &["fluent"],
+    &["mini"],
+    &["competency"],
+    &["install-alias"],
+    &["git-mergetool"],
+    &["git-merge"],
+    &["merge-driver"],
+    &["pendant-resolve"],
+    &["pendant-check"],
+    &["databook-merge-driver"],
+    &["databook-check"],
+    &["diff-textconv"],
+    &["asof-rdf"],
+    &["hook"],
+    &["hooks"],
+    &["version"],
+    &["validate"],
+    &["share", "diff"],
+];
+
+/// Transient commands also run without a store.
+fn store_free(words: &[&str]) -> bool {
+    is_transient(&words.join(" ")) || STORE_FREE.iter().any(|prefix| words.starts_with(prefix))
+}
+
+/// `--db`, which admission accepts on store commands. Added to each command
+/// rather than marked global, so every store command's man page lists it.
 fn db_arg() -> Arg {
     Arg::new("db")
         .long("db")
@@ -48,12 +79,8 @@ fn insert(mut cmd: Command, words: &[&str], depth: usize, spec: &Spec) -> Comman
     let head = words[depth - 1];
     if !cmd.get_subcommands().any(|c| c.get_name() == head) {
         let mut child = Command::new(head.to_string());
-        // Fluent commands are HTTP-only and explicitly refuse a local store;
-        // mini has no store override and pilot names its files per verb.
-        // Transient commands verify in memory and refuse --db as well.
-        if !matches!(words[0], "fluent" | "mini" | "pilot")
-            && !is_transient(&words[..depth].join(" "))
-        {
+        // Pilot verbs declare their own file options in the catalogue.
+        if words[0] != "pilot" && !store_free(&words[..depth]) {
             child = child.arg(db_arg());
         }
         let path = words[..depth].join(" ");
@@ -193,5 +220,127 @@ mod tests {
         assert!(import.get_arguments().any(|a| a.get_long() == Some("db")));
         let delta = import.find_subcommand("delta").unwrap();
         assert!(!delta.get_arguments().any(|a| a.get_long() == Some("db")));
+    }
+
+    /// Store-free commands must not offer `--db`, while store-backed parents
+    /// (such as `share` above `share diff`) keep it.
+    #[test]
+    fn store_free_commands_do_not_advertise_db() {
+        let cmd = build("quipu");
+        let has_db = |c: &Command| c.get_arguments().any(|a| a.get_long() == Some("db"));
+        for prefix in STORE_FREE {
+            let mut node = &cmd;
+            for word in *prefix {
+                node = node
+                    .find_subcommand(word)
+                    .unwrap_or_else(|| panic!("store-free path missing: {prefix:?}"));
+            }
+            let mut stack = vec![node];
+            while let Some(c) = stack.pop() {
+                assert!(!has_db(c), "{prefix:?}: {} advertises --db", c.get_name());
+                stack.extend(c.get_subcommands());
+            }
+        }
+        assert!(has_db(cmd.find_subcommand("share").unwrap()));
+        assert!(has_db(cmd.find_subcommand("query").unwrap()));
+        let pilot = cmd.find_subcommand("pilot").unwrap();
+        assert!(!has_db(pilot));
+        assert!(has_db(pilot.find_subcommand("fence").unwrap()));
+        assert!(!has_db(pilot.find_subcommand("catalog").unwrap()));
+    }
+
+    /// Handlers that parse `--db` from their own arguments instead of taking
+    /// the resolved store path.
+    const READS_DB_ITSELF: &[&str] = &["mcp", "gate"];
+
+    /// Store-free dispatch read from `main.rs`: every command routed before
+    /// the `--db` flag is parsed, plus every store-phase command none of whose
+    /// arms receive the store path or the configuration.
+    fn store_free_dispatch() -> Vec<Vec<String>> {
+        let main = include_str!("../../main.rs");
+        let early_start = main
+            .find("    match args[1].as_str() {")
+            .expect("early dispatch match");
+        let early_end = main.find("// Parse --db flag").expect("--db parse marker");
+        let late_start = main.find("    match cmd {").expect("store dispatch match");
+        let late_end = late_start + main[late_start..].find("\n        _ =>").unwrap();
+        let mut found: Vec<Vec<String>> = Vec::new();
+        // A command with any store-backed arm (`follow` refuses only in a
+        // build without `remote`) is a store command.
+        let mut backed: Vec<String> = Vec::new();
+        for (region, early) in [
+            (&main[early_start..early_end], true),
+            (&main[late_start..late_end], false),
+        ] {
+            for arm in arms(region) {
+                let (head, body) = arm.split_once("=>").expect("match arm");
+                let (names, guard) = head.split_once(" if ").unwrap_or((head, ""));
+                let names: Vec<String> = names
+                    .split('|')
+                    .map(|n| n.trim().trim_matches('"').to_string())
+                    .filter(|n| !n.starts_with('-') && n != "help")
+                    .collect();
+                if !early && (body.contains("db_path") || body.contains("config")) {
+                    backed.extend(names);
+                    continue;
+                }
+                for name in names {
+                    if READS_DB_ITSELF.contains(&name.as_str()) {
+                        continue;
+                    }
+                    if guard.is_empty() {
+                        found.push(vec![name]);
+                    } else if let Some(sub) = guard
+                        .split_once("args.get(2)")
+                        .and_then(|(_, rest)| rest.split_once("Some(\""))
+                        .and_then(|(_, rest)| rest.split_once('"'))
+                    {
+                        // A guard on the next word routes one subcommand.
+                        found.push(vec![name, sub.0.to_string()]);
+                    }
+                    // Other guards (`report --public`) depend on a flag, not
+                    // a command path, so the command stays store-backed.
+                }
+            }
+        }
+        found.retain(|path| path.len() > 1 || !backed.contains(&path[0]));
+        found
+    }
+
+    /// The match arms in `region`: each starts with a string pattern at arm
+    /// indentation and runs until the next one.
+    fn arms(region: &str) -> Vec<String> {
+        let mut arms: Vec<String> = Vec::new();
+        for line in region.lines() {
+            if line.starts_with("        \"") {
+                arms.push(String::new());
+            }
+            if let Some(last) = arms.last_mut() {
+                last.push_str(line.trim());
+                last.push(' ');
+            }
+        }
+        arms
+    }
+
+    /// Fails when `main.rs` gains a store-free handler that the generated
+    /// help would still advertise `--db` on.
+    #[test]
+    fn every_store_free_handler_in_main_is_listed() {
+        let found = store_free_dispatch();
+        for expected in [&["validate"][..], &["hooks"], &["share", "diff"]] {
+            assert!(
+                found.iter().any(|f| f == expected),
+                "scan missed {expected:?}"
+            );
+        }
+        assert!(!found.iter().any(|f| f == &["query"] || f == &["report"]));
+        for path in found {
+            let words: Vec<&str> = path.iter().map(String::as_str).collect();
+            assert!(
+                store_free(&words),
+                "{words:?} is dispatched without a store but tree.rs STORE_FREE omits it"
+            );
+        }
     }
 }

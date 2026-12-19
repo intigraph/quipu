@@ -226,6 +226,10 @@ use crate::vector_delegate::DelegatingVectorStore;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::sync::Arc;
 
+/// A memoized shape revision and the key it was computed under; see
+/// `crate::replicate_shapes::revision`.
+pub(crate) type ShapesRevisionMemo = ((i64, i64, i64, u64), String);
+
 /// The core fact log store backed by `SQLite`.
 pub struct Store {
     /// One admission pin and nonblocking check latch for this writer. Replacing
@@ -291,6 +295,8 @@ pub struct Store {
     /// Stable prefix bindings memoized against the append-only `shapes`
     /// history; see [`crate::compact::PrefixMap::from_store`].
     pub(crate) prefix_cache: std::cell::RefCell<Option<crate::compact::PrefixCache>>,
+    /// Replication shape revision memo; see `crate::replicate_shapes::revision`.
+    pub(crate) shapes_revision: std::cell::RefCell<Option<ShapesRevisionMemo>>,
     /// OWL write-time constraint policy (aegis-bmqup).
     pub(crate) owl_config: OwlConfig,
     /// Ontology built from the stored ontologies, cached because the write gate

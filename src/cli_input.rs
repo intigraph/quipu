@@ -204,11 +204,23 @@ pub(crate) fn print_help(path: &str) {
         println!(
             "Owner map: QUIPU_MINI_OWNERS, selected by --owner; no --db, URL or credential override."
         );
+    } else if path == "fluent" || path.starts_with("fluent ") {
+        print_fluent_scope();
     } else if let Some(feature) = feature_gate(path) {
         print_gate(feature);
     } else {
         print_scope();
     }
+}
+
+fn print_fluent_scope() {
+    println!(
+        "\nHTTP only: --server <URL> names the Quipu HTTP origin; --db is refused and no local store is opened."
+    );
+    println!(
+        "Requires the remote feature. append sends the bearer from QUIPU_AUTH_TOKEN or QUIPU_AUTH_TOKEN_FILE; current sends it when one is set."
+    );
+    println!("Help (-h/--help or help <command>) never reads configuration or contacts a server.");
 }
 
 fn print_gate(feature: &str) {
@@ -231,6 +243,9 @@ pub(crate) fn print_scope() {
     println!("Help (-h/--help or help <command>) never reads configuration or opens a store.");
     println!(
         "Store commands operate on a local database, not the HTTP service; there is no --remote flag."
+    );
+    println!(
+        "fluent is the exception: it uses --server over HTTP, refuses --db and requires the remote feature."
     );
     println!(
         "import can fetch a share URL; read --federation uses configured remotes; mcp starts the local stdio companion."

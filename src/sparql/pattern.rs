@@ -490,7 +490,10 @@ fn eval_pattern_seeded_inner(
             );
             let (result, provider, label) = match outcome {
                 Ok(v) => v,
-                Err(_) if *silent => {
+                // SILENT tolerates an unreachable endpoint, not a policy
+                // refusal: a label-floor denial must not become an answer
+                // that quietly omits the refused remote.
+                Err(e) if *silent && !matches!(e, Error::PolicyDenied(_)) => {
                     return Ok((vec![seed.clone()], seed.keys().cloned().collect()));
                 }
                 Err(e) => return Err(e),
