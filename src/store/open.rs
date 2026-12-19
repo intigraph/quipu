@@ -382,6 +382,8 @@ impl Store {
         Self::migrate_pending_share_queries(&conn)?;
         Self::migrate_retraction_tx(&conn)?;
         Self::migrate_graph_events(&conn)?;
+        // After INIT_SQL creates `events`: the trigger is on that table.
+        Self::migrate_event_prune_floor(&conn)?;
         // AFTER migrate_named_graphs: the fork registry references graphs(g).
         Self::migrate_forks(&conn)?;
         Self::migrate_frozen_packs(&conn)?;
