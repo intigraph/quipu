@@ -2703,30 +2703,40 @@ below remain unchanged even with central composed reads enabled: no parameters,
 `since`, `limit`, or `qualified=false` keep the legacy log and response bytes.
 Only an explicit `cursor` or `qualified=true` selects the owner-qualified API
 above on routed stores. A cursor selects qualified mode even with
-`qualified=false`; combining qualified mode with `since` is refused.
+`qualified=false`; combining qualified mode with `since` is refused. On a
+server without the central composed-read service, the qualified fields select
+nothing: the request falls through to the scalar listing below.
 
 | Param | Effect |
 |---|---|
 | *(none)* | the whole log |
-| `since=<tx>` | only transactions **newer** than `<tx>` — the poller's cursor, so a watermarked poll is O(new) rather than O(log) |
-| `limit=<n>` | clamped to `1..=10_000`; **applies from the start of the log**, not the end |
+| `since=<tx>` | only transactions **newer** than `<tx>` — the poller's cursor, so a watermarked poll is O(new) rather than O(log). Without `limit`, at most **1000** are returned |
+| `limit=<n>` | clamped to `1..=10_000` (default 1000 whenever `since` or `limit` is given); **applies from the start of the log**, not the end |
 
 There is no `offset`. Passing `limit` alone therefore returns the *oldest* N — on a
 38k-transaction store, `?limit=40000` hands back transactions 1–10000 and nothing
-recent. To look up a specific transaction, use `?since=<tx-1>&limit=1`.
+recent. To look up a specific transaction, use `?since=<tx-1>&limit=1`, and check
+the returned `id`: transaction IDs can have gaps. The response is
+`{"transactions": [...], "count": n}`.
 
-Each entry is `{id, timestamp, actor, source, authenticated, declared}`. `authenticated`
-is null when local credential evidence is absent; otherwise it contains
-`principal`, `credential_id` (null for a shared bearer), and `auth_class`
-(`named_bearer` or `legacy_shared_bearer`). It is separate from declared fields. `source` identifies the write path:
+Each entry is `{id, timestamp, actor, source, authenticated, declared, provenance}`.
+`authenticated` is null when local credential evidence is absent; otherwise it
+contains `principal`, `credential_id` (null for a shared bearer), and
+`auth_class`: `named_bearer`, `legacy_shared_bearer`, `scoped_named_bearer` (a
+scoped writer credential) or `attested_session` (a signed write). It is separate
+from declared fields. `source` identifies the write path:
 `episode:<name>` (`/episode`), `set` (`/set`), `retract` (`/retract`,
 `/episode/retract`), or caller-supplied free text (`/knot`). `actor` and `source` are
 both optional on `/knot`. Supply them for source provenance; authenticated
 credential evidence does not reconstruct a missing source or historical actor.
 
 `declared` is the committed request's caller-declared `agent`, `harness`, `host`,
-`session` and `model` headers, with at most 1024 UTF-8 bytes per value. Missing,
-blank or oversized values are omitted. It is null for a transaction without
+`session` and `model` headers. A newly written value is stored only when it is
+printable ASCII of at most 128 characters with a non-space character; missing,
+blank, non-ASCII or oversized values are omitted. (Rows written before that cap
+may hold values up to 1024 bytes and still read back.) `host` and `session` read
+as `"redacted"` for an anonymous or legacy shared-bearer reader; a named bearer
+or attested session sees them. It is null for a transaction without
 retained declarations, including older stores. An empty object means the
 request context existed but supplied no accepted values. These declarations
 commit or roll back with the fact transaction; they are never authenticated
@@ -2734,6 +2744,14 @@ host or session evidence. Verified agent/session credit does not invent missing
 header values. A scalar transaction ID remains local to its store. Named-graph
 entity history is a separate API; the composed cursor above qualifies each
 owner's local position without inventing a cross-owner historical snapshot.
+
+`provenance` is computed on read from the same rules as the write metric:
+`effective` and `superseded` maps of `{value, basis}` entries (`basis` is
+`attested` or `declared`), `completeness`, and `state` (`observed`,
+`unknown-no-row` or `unknown-no-table`). For an `attested_session` write, the
+verified principal and binding session are the effective `agent` and `session`;
+a declared `agent` or `session` on the same transaction appears only under
+`superseded`. The same `host` / `session` redaction applies.
 
 ### `POST /embed_backfill`
 
@@ -2986,8 +3004,12 @@ generic write tools such as `/set`, labelled by route template) it is the single
 writer mutex, so a write's `wait` is time spent behind other writers. Writes do
 not enter the per-client `quipu_store_held_seconds` histogram, which describes
 read-pool holds only. `/knot`, `/import/promote` and `/episode` record no writer
-time yet. Each write also logs one `write_observation` or `update_observation`
-line with its wait, held, and SHACL write-gate phase timings.
+time yet. Each instrumented write (the paths above, not every write route)
+also logs one `write_observation` or `update_observation` line with its wait,
+held, and SHACL write-gate phase timings. Separately, explicit writer-lock
+holds are counted by `quipu_writer_lock_held_seconds_total` and
+`quipu_writer_lock_acquisitions_total{endpoint,client}`, which exclude
+acquisition wait, pooled reads and post-unlock work.
 
 `/query` load is also counted by the caller's DECLARED `X-Quipu-Agent`, so a
 read-heavy client such as `seeds` can be split by the crew member it acts for.
@@ -3069,9 +3091,12 @@ binding, so a signed client that omits those two headers can still be
 `complete`. The transaction also records the binding's session as local
 credential evidence, which is never replicated or shared; bearer writes, and
 transactions committed before the server recorded it, have none. Harness, host and model still come from the headers, and a
-refused signature counts nothing. Coverage per client is
-`rate(...{provenance="complete"}[1h]) / rate(...[1h])`; the counters reset when
-the process restarts, so use rates rather than raw values.
+refused signature counts nothing. Coverage per client is, schematically,
+`rate(...{provenance="complete"}[1h]) / rate(...[1h])`. In PromQL, aggregate
+numerator and denominator to the same label set before dividing, for example
+`sum by (client) (rate(...{provenance="complete"}[1h])) / sum by (client) (rate(...[1h]))`,
+or the label sets will not match. The counters reset when the process
+restarts, so use rates rather than raw values.
 
 The server also writes one-line JSON request events to stderr for journald/Loki.
 `request_start` makes a request that never completes visible. `request_complete`
@@ -3163,16 +3188,15 @@ still records while the async runtime is saturated.
 
 Requests may declare a finite command source with `X-Quipu-Source` and an
 underlying SDK operation with `X-Quipu-Operation`. Start and terminal logs retain
-these separately as `declared_source` and `declared_operation`; missing,
-unsupported, or duplicate values are `null` (UNKNOWN). Supported command sources
-use `st-` or `sd-` plus `anchor`, `plate`, `inbox`, `stop_policy`, `stop_event`,
-`haul`, `tend`, `work`, `other`, `show`, `list`, `ready`, `where`, `search`,
-`count`, `info`, `stats`, `create`, `update`, `close`, or `comments`.
-The component sources `seeds` and `shantytown` remain distinguishable from
-command attribution. Operations are `query`, `health`, `graphs`, `show`, `list`, `ready`, `where`,
-`search`, `count`, `info`, `stats`, `tend`, `ready-count`, `create`, `update`,
-`close`, or `comments`. These declarations contain no arguments, paths, message
-text, or credentials. They do not authenticate a caller. A source never becomes
+these separately as `declared_source` and `declared_operation`. Quipu checks
+syntax only and gives no particular value a meaning: any single label matching
+`[a-z][a-z0-9._-]{0,63}` is accepted, and a missing, malformed or duplicated
+header is `null` (UNKNOWN). Each client owns its own vocabulary; source and
+operation names such as `sd-show` or `query` are examples, not an allowlist.
+Cardinality is bounded per field by `server.declared_label_limit` (default
+256 distinct labels per process): after that, a new label is logged as
+`_overflow` while labels already seen keep logging as themselves. These
+declarations contain no arguments, paths, message text, or credentials. They do not authenticate a caller. A source never becomes
 a metric label; an operation does so only through the allowlisted `/query`
 counter above.
 An attributed census additionally requires a reader that retains these fields
@@ -3207,7 +3231,7 @@ The three fields add fewer than 256 JSON bytes per selected terminal event,
 with no extra events or metric labels. No signature, nonce, key, session, body
 or header value is added by the phase observer.
 
-Completed `/search`, `/hybrid-search`, and `/search-query` pipelines exceeding 500 ms also emit
+Completed `/search`, `/hybrid_search`, and `/search_query` pipelines exceeding 500 ms also emit
 `search_phase_slow`. This anonymous record reports `pipeline_ms`, combined
 `admission_dispatch_ms`, and `phase_ms` for embedding, reader acquisition,
 tool execution, SQLite scan/decode/scoring, sorting, and survivor metadata.
@@ -3473,7 +3497,10 @@ curl -s localhost:3030/ontology -X POST \
 ```
 
 Input snapshots are limited to three million current facts, and derivation is
-limited to 200,000 new assertions and 64 passes. Exhausting a budget is an error,
+limited to 64 passes. The 200,000 figure is a per-page bound, not a total:
+each promotion page commits at most 200,000 new assertions with its cursor, and
+a pass with more novel keys is promoted over several pages (a test retains
+200,001 keys across the page boundary). Exhausting a budget is an error,
 not successful partial materialisation. These are work-size limits, not a hard
 wall-clock or memory guarantee: choose the cadence and service resource limits
 from a rehearsal of the actual ontology and workload. The retraction fence uses
@@ -3486,13 +3513,21 @@ scheduling path.
 
 Event-push subscription registry: `{"action": "create"|"list"|"delete", ...}`
 — register an HTTP endpoint to receive graph-change events pushed by the
-server's delivery worker (mirrors `quipu_subscriptions`).
+server's delivery worker (mirrors `quipu_subscriptions`). `action` defaults to
+`list`; an unknown action is an error, never a fall-through. `create` takes
+`consumer_id`, `webhook_url` and optional `types`, `sparql_ask`, `mode`
+(default `realtime`), `batch_size` (default 50) and `batch_window_s`
+(default 30); `delete` takes `consumer_id`. Whether a deployment runs the
+delivery worker is outside this reference.
 
 ### `POST /datasets`
 
-Named dataset registry: `{"action": ..., "name", "members", ...}` — declare a
-named set of graphs queryable as one unit via `FROM <dataset>` or the `graph`
-query param (mirrors `quipu_datasets`).
+Named dataset registry: `{"action": "create"|"show"|"list"|"remove", "name",
+"members", ...}` — declare a named set of graphs queryable as one unit via
+`FROM <dataset>` or the `graph` query param (mirrors `quipu_datasets`).
+`action` defaults to `list`; an unknown action is an error. A `create` member is
+a graph IRI string or a ranked object with `graph` and `ord`; `show` returns
+each member's `graph` and `ord`.
 
 ### `POST /queries`
 
@@ -3521,11 +3556,12 @@ curl -s localhost:3030/policy/check -X POST \
 | Field | Required | Description |
 |---|---|---|
 | `policy` | One of policy/claim | Policy IRI whose `aegis:claim` to evaluate |
-| `claim` | One of policy/claim | Inline SPARQL ASK |
+| `claim` | One of policy/claim | Inline SPARQL ASK. When both `claim` and `policy` are sent, the inline `claim` is used |
 | `target` | Yes | Target IRI bound to `$target` |
-| `predicate_id` | No | Recorded predicate id for inline claims |
+| `predicate_id` | No | Recorded predicate id for inline claims (default `inline`) |
 | `evidence_probe` | No | ASK for "does the evidence exist?" → `unknown` |
 | `valid_at` | No | ISO-8601 point-in-time |
+| `tx` | No | Evaluate as of this transaction |
 
 ### `POST /verifier/authorized`
 
@@ -3539,12 +3575,20 @@ Verify a signed Verdict against the trust root:
 `{"predicate_id", "target_ref", "outcome", "evidence_hash", "tier"?,
 "verifier", "signature", "verdict"?, "signed_at"?, "tx"?}` →
 `{"signature_valid", "verifier_registered", "verifier_authorized", "trusted",
-"trust", "untrusted_reason", "unchained_registration", "as_of"}` — `trusted`
-is the conjunction to gate on. Only a registration governed by the human trust
-root counts; `trust` names it and its chain, `untrusted_reason` says why not
-(see [`quipu_verdict_verify`](mcp-tools.md#quipu_verdict_verify)). The
-registry is read as of the signature: pass `verdict` (the stored verdict IRI)
-to use the instant the store recorded it.
+"trust", "untrusted_reason", "unchained_registration",
+"would_verify_as_of_supplied_instant", "as_of"}` — `trusted` is the field to
+gate on, and it is stricter than the three booleans before it. It is true only
+when the signature verifies under a key held by the **same** governed
+registration that authorizes the predicate, **and** the instant is one Quipu
+chose: `as_of.basis` is `recorded` (pass `verdict`, the stored verdict IRI) or
+`now` (the default). An instant you supply with `signed_at` or `tx` has basis
+`caller-supplied`: it is a what-if, so `trusted` is false,
+`untrusted_reason` is `caller-supplied-instant`, and
+`would_verify_as_of_supplied_instant` reports whether it would have verified
+then (it is `null` for a recorded or current instant). Only a registration
+governed by the human trust root counts; `trust` names it and its chain,
+`untrusted_reason` says why not
+(see [`quipu_verdict_verify`](mcp-tools.md#quipu_verdict_verify)).
 
 ## Overlays
 
@@ -3590,7 +3634,10 @@ available, so a writer holding the store mutex does not block them. An empty
 read pool falls back to the writer. `POST /events/commit` remains a write.
 The `quipu_store_wait_seconds_total` and `quipu_store_held_seconds_total` metrics
 attribute each feed read to its normalized `X-Quipu-Client` and endpoint,
-including requests that return an error. An event page and its lag gauge are
+including requests whose handler returns an error after the read connection was
+acquired. For `/transactions` this covers the scalar (legacy) listing only: the
+owner-qualified branch and requests refused during early parameter validation
+are not timed here. An event page and its lag gauge are
 separate reads: a concurrent commit may increase the reported lag without
 changing the page's `next_offset` cursor.
 
@@ -3850,7 +3897,8 @@ acceptance requires a timestamped challenge/answer measurement at the follower.
 
 ### `POST /events/commit`
 
-`{"consumer_id", "offset"}` — durably record a ROOT consumer's cursor. Any
+`{"consumer_id", "offset"}` → `{"consumer_id", "committed_offset"}` — durably
+record a ROOT consumer's cursor. Any
 offset ≥ 0 is accepted, including a **lower** one: that is the explicit replay
 knob. A `graph` field is refused (HTTP 400): a server that predates
 named-graph events would ignore it and upsert this consumer's ROOT cursor
