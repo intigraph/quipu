@@ -3186,6 +3186,32 @@ use `completion_outcome: "response"`. This records abandonment of the HTTP
 future, including cancellation during shutdown; it does not prove that a blocking
 worker stopped or that a write did not commit. Response-body streaming after the
 handler returns is outside this measurement.
+
+For `POST /episode`, the terminal event includes `episode_spans_us`, a map of
+non-overlapping microsecond durations. Skipped stages are absent. A repeated
+stage accumulates time across visits, including deferred embedding.
+
+- `request` covers middleware, extraction and work before handler admission.
+- `read_gate` waits for the episode semaphore, then `read_permit` waits for
+  ordinary read admission. `read_dispatch` covers handoff to a blocking worker,
+  `pool_wait` obtains a reader and `prepare` covers reader sync and preparation.
+- `write_permit` waits for write admission and `write_dispatch` covers worker
+  handoff. `lock_wait` measures writer acquisition. `write` includes settlement
+  and work under the writer. `deferred` includes unlocked embedding work.
+- `response` covers handler return and middleware completion. A cancelled
+  request includes the partial final span and names it in `episode_cancelled_in`.
+  The clock stops at cancellation even if the blocking worker continues.
+
+To check one batch, select its client and time window on one server process.
+Pair starts and completions by `server_process_id` and `request_id`. Include
+cancellations once and check the count against the HTTP request counter.
+Reject incomplete pairs or a process restart. Compare the sum of all span
+values with summed `episode_wall_us`, the HTTP elapsed time before rounding
+to `duration_ms`. For a batch with positive wall time, the absolute difference
+should be at most 5% of that total. Cross-check the client HTTP duration
+counter over the same isolated batch. Inspect stage coverage separately.
+The existing phase histograms overlap these durations. Exclude them from the sum.
+
 Signed `GET /health` and `POST /identity` requests also add fixed-size numeric
 phase observations to that same terminal event. Header presence selects this
 observation; it does not authenticate the request. `auth_phase_us` contains eight

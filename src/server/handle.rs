@@ -378,8 +378,17 @@ impl StoreHandle {
     pub(crate) fn write_lock(
         &self,
     ) -> Result<writer_timing::StoreGuard<'_>, super::base::AppError> {
+        self.write_lock_observed(|| {})
+    }
+
+    #[track_caller]
+    pub(crate) fn write_lock_observed(
+        &self,
+        acquired: impl FnOnce(),
+    ) -> Result<writer_timing::StoreGuard<'_>, super::base::AppError> {
         quipu::episode_profile::waiting_for_writer();
         let guard = writer_timing::StoreGuard::new(self.writer.lock());
+        acquired();
         super::admission::reject_expired_write()?;
         if let Some(pending) = quipu::transaction_auth::current_attestation() {
             let _refusal_is_recorded_on_the_request = guard.settle_attestation(&pending);
