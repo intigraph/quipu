@@ -2435,8 +2435,11 @@ Unified knowledge search (text + optional vector); results tagged
 
 Run a curated, parameterized named query by name (see `quipu_ask` in the
 [MCP tools reference](./mcp-tools.md)). Body: `name` (omit or `"list"` to list
-the catalog), optional `params` map. Parameters are validated and escaped by
-type. Response: `query`, resolved `sparql`, `columns`, `rows`, `count`, and
+the catalog), optional `params` map, and optional `graph`. Parameters are
+validated and escaped by type. `graph` names a registered named graph, a
+dataset or ROOT, and replaces a stored query's dataset default. An unknown
+`graph`, or a `graphs`, `fork` or `include_kinds` selector, is refused with
+`400` and no other scope is used in its place. Response: `query`, resolved `sparql`, `columns`, `rows`, `count`, and
 boolean `truncated`. Named queries return their complete evaluated result, so
 `truncated` is `false`, including empty results and catalog responses. A
 template's `LIMIT` defines its selection; `false` does not promise complete
