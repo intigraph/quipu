@@ -187,8 +187,8 @@ pub(crate) fn print_help(path: &str) {
     }
 }
 
-/// Fluent commands are HTTP-only (src/cli_fluent.rs): they refuse --db, so the
-/// local-store footer would be false for them.
+/// Fluent commands are HTTP-only (`src/cli_fluent.rs`): they refuse `--db`, so
+/// the local-store footer would be false for them.
 fn print_fluent_scope() {
     println!(
         "\nHTTP only: --server <http(s)-origin> is required; there is no local store and --db is refused."
