@@ -92,11 +92,10 @@ aegis:pred_no_ticket_in_comment_v2 a aegis:Predicate ;
     aegis:tier "tree-sitter+graph" .
 ```
 
-This is the shipped exemplar in `shapes/policies/treesitter.ttl`, which
-passes the predicate shape. It is a *definition* only: it is not yet bound
-into a policy, and the grounding-set projection and three-outcome evaluation
-are still yupana-side future work, so admitting this definition enforces
-nothing by itself.
+The exemplar in `shapes/policies/treesitter.ttl` passes the predicate shape.
+No policy binds this predicate yet. Downstream evaluators would need to
+project the grounding set and implement three-outcome evaluation. Accepting
+the definition alone enforces nothing.
 
 The id set itself defines what a ticket looks like: a token grounds if
 and only if the graph holds it. A hash-set membership test per token is

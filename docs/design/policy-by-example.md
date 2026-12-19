@@ -34,7 +34,7 @@ atoms by hand.
 > `--last-txs 500`. The window is a transaction range, not "the last 90
 > days". The gestures below that do not exist are proposed UX:
 > `quipu policy from-edit`, a one-click "make this a standing policy" at the
-> router's rejection seam, automatic extraction of yupana selectors, and
+> router's rejection seam, automatic selector extraction from an exemplar, and
 > similarity-tier suggestions. None of them grants or changes policy
 > authority; acceptance and promotion keep their existing gates.
 
