@@ -125,6 +125,7 @@ impl Scope {
         let principal = registry.authenticate(Some(header)).unwrap();
         let identity = ReadIdentity::authenticate_named(&registry, Some(header)).unwrap();
         Self(Some(Arc::new(Caller {
+            shapes: false,
             profile: profile.clone(),
             registry,
             principal,
