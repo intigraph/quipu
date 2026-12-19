@@ -41,6 +41,13 @@ node run.mjs --headed   # watch it
 
 Or from the repo root: `just wasm build` / `just wasm test`.
 
+Step 2 and the `just wasm build` recipe both read the wasm from the relative
+`target/` directory, so they assume Cargo's default target directory. With
+`CARGO_TARGET_DIR` or `build.target-dir` redirected, the build succeeds but the
+wasm lands elsewhere: unset the redirect for this crate, or point `wasm-bindgen`
+at the `target_directory` that `cargo metadata --no-deps --format-version 1`
+reports.
+
 OPFS state lives in `.profile/` (the Chromium user profile). Delete it for a
 clean slate; the relaunch checks depend on it persisting between runs of the
 same invocation only.
