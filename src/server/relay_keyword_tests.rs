@@ -167,4 +167,22 @@ async fn relay_keyword_refusals() {
         assert_eq!(out["reason"], "index_unknown");
         assert!(out.get("results").is_none());
     }
+    assert!(
+        tree.relay
+            .lock()
+            .backfill_lexical_batch(100)
+            .unwrap()
+            .complete
+    );
+    let input = json!({"mode":"keyword","graph":BOARD,"query":"one"});
+    let out = search(&tree, input.clone(), StatusCode::OK).await;
+    assert_eq!(out["count"], 1, "{out}");
+    let mut headers = axum::http::HeaderMap::new();
+    let future = tree.master.read().latest_tx_id().unwrap() + 1;
+    headers.insert("x-quipu-min-source-tx", future.into());
+    let response = crate::relay::search(State(tree.relay.clone()), headers, axum::Json(input))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(body(response).await["reason"], "min_source_tx_not_covered");
 }

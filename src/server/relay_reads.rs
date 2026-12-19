@@ -200,10 +200,9 @@ pub(crate) async fn search(
                 return Ok(response);
             }
             if e.cursor.is_none()
-                || !store.search_config().keyword
                 || store.search_config().parallel
                 || !store.attachments().is_empty()
-                || !matches!(store.lexical_progress(), Ok(Some(p)) if p.complete)
+                || !store.scoped_lexical_ready().unwrap_or(false)
             {
                 return Ok(unavailable("index_unknown"));
             }
