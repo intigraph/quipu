@@ -94,15 +94,15 @@ mod tests {
     fn write_agents_share_the_query_agent_normalisation() {
         let m = WriteAgents::default();
         for agent in [Some("Alpha"), Some("alpha/session"), None, Some("!!")] {
-            m.observe("seeds", "/update", agent);
+            m.observe("client", "/update", agent);
         }
-        m.observe("seeds", "/query", Some("alpha"));
-        m.observe("seeds", "/graphs", Some("alpha"));
+        m.observe("client", "/query", Some("alpha"));
+        m.observe("client", "/graphs", Some("alpha"));
         let lines = series(&m);
         assert_eq!(lines.len(), 6, "{lines:?}");
         for (agent, n) in [("alpha", 2), ("undeclared", 2)] {
             let line = format!(
-                "quipu_http_agent_write_requests_total{{client=\"seeds\",agent=\"{agent}\",endpoint=\"/update\"}} {n}"
+                "quipu_http_agent_write_requests_total{{client=\"client\",agent=\"{agent}\",endpoint=\"/update\"}} {n}"
             );
             assert!(lines.contains(&line), "{lines:?}");
         }
