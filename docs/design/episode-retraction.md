@@ -245,21 +245,31 @@ ROOT result says nothing about a named graph.
 > both identity predicates. The incident counts and installed defaults of the
 > original run are not re-verified here.
 
-```bash
-# 1. Confirm the test episode's activity node is currently live (expect rows),
-#    and list the transactions that carry its source tag.
-curl -sf http://quipu.example/query -X POST -H 'Content-Type: application/json' \
-  -d '{"query":"SELECT ?p ?o WHERE { <http://aegis.gastown.local/ontology/episode_goldblum-deploy-verify-032> ?p ?o } LIMIT 5"}'
-curl -sf 'http://quipu.example/transactions' \
-  | jq '[.transactions[] | select(.source == "episode:goldblum-deploy-verify-032")]'
+Save steps 1–2 as a Bash script and run it in a fresh directory. Only after
+verifying the original graph assignments, pass `--confirmed-root-only`.
+A live ROOT activity and a matching source tag do not rule out additional
+owners. Stop if the original assignments are unknown. The checks cover the
+legacy transaction log and assume no concurrent writes to these episodes.
 
-# 2. Retract each test episode (idempotent; safe to re-run).
-#    -f makes a refusal (HTTP 400) fail the step instead of printing an error body
-#    that looks like output. Keep each response: its "statements" list is the exact
-#    set of claims removed.
-# Use a fresh directory to preserve responses from earlier runs.
-for ep in goldblum-deploy-verify-032 goldblum-confidence-verify-032 goldblum-final-verify-032; do
+```bash
+# 1. Require evidence for every target before retracting any of them.
+set -euo pipefail
+[[ ${1:-} == --confirmed-root-only ]] || exit 1
+episodes=(goldblum-deploy-verify-032 goldblum-confidence-verify-032 goldblum-final-verify-032)
+transactions=$(curl -fsS http://quipu.example/transactions)
+for ep in "${episodes[@]}"; do
   test ! -e "retract-$ep.json" || exit 1
+  jq -es --arg source "episode:$ep" '
+    length == 1 and (.[0].transactions | type == "array" and any(.source == $source))
+  ' <<<"$transactions" >/dev/null || exit 1
+  curl -fsS http://quipu.example/query -H 'Content-Type: application/sparql-query' \
+    -H 'Accept: application/sparql-results+json' \
+    --data "ASK { <http://aegis.gastown.local/ontology/episode_$ep> a <http://www.w3.org/ns/prov#Activity> }" \
+    | jq -es 'length == 1 and .[0].boolean == true' >/dev/null || exit 1
+done
+
+# 2. Save each response, including the exact statements removed.
+for ep in "${episodes[@]}"; do
   curl -sf http://quipu.example/episode/retract -X POST -H 'Content-Type: application/json' \
     -d "{\"episode\":\"$ep\",\"actor\":\"goldblum\"}" > "retract-$ep.json" || exit 1
   jq '{tx_id, graphs, retracted, identity_orphans, identity_preserved}' "retract-$ep.json"
@@ -268,7 +278,13 @@ for ep in goldblum-deploy-verify-032 goldblum-confidence-verify-032 goldblum-fin
   jq -e '.retracted > 0 and ([.graphs[].graph] == ["urn:quipu:graph:root"])' \
     "retract-$ep.json" >/dev/null || exit 1
 done
+```
 
+If a write fails, inspect the saved responses before proceeding. The three
+writes are independent. Run the remaining checks separately for each response,
+substituting its actual statements.
+
+```bash
 # 3. Verify each EXACT retracted statement is gone from CURRENT queries
 #    (expect ASK false), binding the value reported in step 2, e.g. for the
 #    deploy-test edge with the value <V> the response listed:
