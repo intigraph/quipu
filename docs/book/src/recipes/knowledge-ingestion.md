@@ -260,25 +260,27 @@ original facts remain in the log for audit and time-travel.
 
 A Directive needs `trackedBy` a typed WorkItem and `governedBy` a typed Policy,
 or one typed traceability evaluation date. Episode properties accept explicit
-typed literal objects and absolute HTTP(S)/URN predicate IRIs. The node goes
-in the episode's `nodes` array like any other:
+typed literal objects and absolute HTTP(S)/URN predicate IRIs. Save this
+node as `directive.json`.
 
 ```json
 {
-  "name": "retain-decision-2030-11",
-  "nodes": [
-    {
-      "name": "retained-decision",
-      "type": "Directive",
-      "properties": {
-        "https://w3id.org/intigraph/quechua/ns#traceabilityDueAt": {
-          "value": "2030-11-28T08:00:00Z",
-          "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
-        }
-      }
+  "name": "retained-decision",
+  "type": "Directive",
+  "properties": {
+    "https://w3id.org/intigraph/quechua/ns#traceabilityDueAt": {
+      "value": "2030-11-28T08:00:00Z",
+      "datatype": "http://www.w3.org/2001/XMLSchema#dateTime"
     }
-  ]
+  }
 }
+```
+
+To build the request body for `POST /episode`, put the node in the
+`nodes` array and give the episode its own name.
+
+```bash
+jq '{name: "retain-decision-2030-11", nodes: [.]}' directive.json > episode.json
 ```
 
 A typed object has exactly two string fields, `value` and `datatype`. Datatype
