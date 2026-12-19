@@ -118,7 +118,14 @@ quipu unravel --tx 5 --db my.db
 quipu unravel --valid-at "2026-03-15T00:00:00Z" --db my.db
 ```
 
-Requires at least one of `--tx` or `--valid-at`.
+Requires at least one of `--tx` or `--valid-at`. Given both, a fact must
+satisfy both to appear.
+
+`--tx` must be a plain non-negative decimal transaction number. An empty,
+signed, non-numeric or out-of-range value, or `--tx` with no value, is a
+usage error: the command exits 2, names the value on stderr, prints nothing
+on stdout and does not open the store. This holds with or without
+`--valid-at`; a malformed `--tx` is never silently ignored.
 
 ### `quipu episode <file.json>`
 

@@ -101,6 +101,7 @@ mod cli_signer;
 mod cli_slo_report;
 mod cli_store;
 mod cli_trust_root;
+mod cli_tx;
 mod cli_validate;
 mod hook_session_capture;
 mod hooks_install;
