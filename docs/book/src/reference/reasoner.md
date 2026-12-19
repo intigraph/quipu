@@ -43,7 +43,7 @@ rules can live alongside SHACL shapes in the same file.
 | Property | Type | Required | Description |
 |----------|------|----------|-------------|
 | `a rule:Rule` | type | yes | Marks this resource as a rule |
-| `rule:id` | string | yes | Stable identifier used in provenance (`source = "reasoner:<id>"`) |
+| `rule:id` | string | no | Stable identifier used in provenance (`source = "reasoner:<id>"`). If omitted, the rule's subject IRI is used. Set it explicitly so provenance survives a subject rename |
 | `rule:head` | string | yes | Head atom: `predicate(?var1, ?var2)` |
 | `rule:body` | string | yes | Body atoms: `p(?x, ?y), q(?y, ?z)` |
 | `rule:prefix` | string | no | Per-rule IRI prefix for bare predicate names |
@@ -86,7 +86,7 @@ An atom is `predicate(arg1, arg2)`. Arguments can be:
 | Variable | `?name` | `?svc` | Bound by body atoms, projected into head |
 | Bare name | `name` | `dependsOn` | Expanded with prefix resolution |
 | Full IRI | `<http://...>` | `<http://ex.org/p>` | Used as-is, no expansion |
-| String | `"value"` | `"active"` | Allowed in head only (constants) |
+| String | `"value"` | `"active"` | Parsed, but rejected at evaluation in both head and body (`string constant in head atom` / `body atom`) |
 
 ### Body Syntax
 
@@ -99,8 +99,13 @@ dependsOn(?a, ?b), dependsOn(?b, ?c)
 Negation uses the `not` keyword:
 
 ```text
-reachable(?x, ?y), not blocked(?y)
+reachable(?x, ?y), not blocked(?x, ?y)
 ```
+
+Every atom, negated or not, is binary. A unary `not blocked(?y)` is parsed
+but refused at evaluation as a `non-binary body atom`. To test a one-place
+property, store it as a binary predicate, for example a reflexive
+`blocked(?y, ?y)`.
 
 Negation is **stratified negation-as-failure** (since 2026-08-27,
 quipu-923): a negated atom filters out rows matching the predicate's tuples
@@ -126,8 +131,10 @@ pipeline, so the old 1-atom/2-atom shape caps are gone:
   cross join) and both columns (an intersection).
 - **Repeated variables within an atom** — `p(?x, ?x)` is an equality
   selection over reflexive tuples.
-- **Constants in body atoms** — a selection; an un-interned constant makes
-  the rule unsatisfiable (derives nothing) rather than erroring.
+- **Constants in body atoms** — a selection. An un-interned constant in a
+  *positive* atom makes the rule unsatisfiable (derives nothing) rather than
+  erroring. In a *negated* atom it can never match, so the negation is
+  vacuously true and filters nothing.
 - **Stratified negation** — `not q(?x, ?y)` antijoins against the negated
   predicate's lower-stratum tuples.
 
@@ -221,11 +228,11 @@ Run with custom rules:
 quipu reason --rules my-rules.ttl --db homelab.db
 ```
 
-Run and keep derived facts fresh going forward:
-
-```bash
-quipu reason --reactive --db homelab.db
-```
+`--reactive` registers an observer on the CLI's own store handle, and that
+handle is dropped when the command exits. It keeps nothing fresh after
+`quipu reason` returns. For continuous derivation, run `quipu serve`: a
+writable server registers the reactive reasoner at startup, using the rules
+loaded in its shapes table (see [Reactive Evaluation](#reactive-evaluation)).
 
 ---
 
@@ -244,7 +251,8 @@ let ruleset = parse_rules(&turtle, Some("http://my.org/"))?;
 
 `RuleSet` contains:
 
-- `rules: Vec<Rule>` — rules in source order
+- `rules: Vec<Rule>` — rules ordered by subject IRI (the parser collects
+  triples into a sorted map), not by their order in the Turtle source
 - `default_prefix: String` — resolved default prefix
 
 ### Evaluation
@@ -361,7 +369,12 @@ any jurisdiction-specific example as an accepted model result.
 
 ### Reactive Evaluation
 
-Requires the `reactive-reasoner` feature.
+Requires the `reactive-reasoner` feature. It is part of the `full` feature
+set, which is a default feature, so a default build compiles it. Compiling
+it does not run it. `quipu serve` registers a reactive reasoner on a
+writable (non-follower) server, and it derives only once rules are loaded
+in the shapes table; `POST /shapes` hot-reloads them. Library callers
+register it themselves as shown below.
 
 ```rust
 use quipu::reasoner::reactive::ReactiveReasoner;
@@ -389,22 +402,32 @@ println!("triggers: {}, asserted: {}", stats.triggers, stats.total_asserted);
 
 The reactive reasoner:
 
-- Skips transactions with `source` starting with `"reasoner:"` (prevents loops)
+- Fires after commits, not on every `transact()` call without exception. It
+  skips transactions whose `source` starts with `"reasoner:"` (its own
+  output) or is the inferred plane's bookkeeping or migration source, and
+  does nothing for a delta that touches no predicate a rule depends on
 - Computes the transitive closure of affected rules via dependency analysis
 - Re-evaluates only the affected strata, not the entire ruleset
 
 ### Speculate
 
 ```rust
-let result = store.speculate(&hypothetical_datums, timestamp, |store| {
-    evaluate(store, &ruleset, timestamp)
+let answer = store.speculate(&hypothetical_datums, timestamp, |store| {
+    // Read-only inspection of the hypothetical state, e.g. a SPARQL query.
+    store.current_facts()
 })?;
-// result is the EvalReport from inside the closure
 // store is unchanged — the hypothetical was rolled back
 ```
 
-The closure receives a `&Store` with the hypothetical facts applied. When
-the closure returns, all changes are rolled back via `ROLLBACK TO SAVEPOINT`.
+The closure receives a shared `&Store` with the hypothetical facts applied,
+and must return `quipu::Result<R>`. When the closure returns, all changes
+are rolled back via `ROLLBACK TO SAVEPOINT`.
+
+You cannot call `evaluate` inside the closure: it needs `&mut Store` and
+returns the reasoner's own `Result`. Two alternatives work. If a reactive
+reasoner is registered on the store, it fires inside the speculative fork,
+so derived facts are already recomputed when the closure reads them. For a
+one-off evaluation, run `evaluate` against a disposable copy of the store.
 
 ### Core Types
 
@@ -425,7 +448,7 @@ pub struct Atom {
 // A body literal
 pub enum BodyAtom {
     Positive(Atom),
-    Negative(Atom),  // Parsed but not yet evaluated
+    Negative(Atom),  // Evaluated as stratified negation-as-failure
 }
 
 // A Horn clause rule
@@ -454,16 +477,17 @@ strings, missing prefixes, or invalid IRIs.
 ### `MissingProperty`
 
 ```text
-rule "R1" is missing required property head
+rule "R1" is missing required property rule:head
 ```
 
 A resource typed `rule:Rule` lacks a required property. Every rule needs
-`rule:id`, `rule:head`, and `rule:body`.
+`rule:head` and `rule:body`. `rule:id` is optional; without it the rule's
+subject IRI is used, and that IRI is what the message names.
 
 ### `BadSyntax`
 
 ```text
-rule "R1" head: expected 'predicate(args)' but got 'foo bar'
+rule "R1" rule:head: expected `(` in atom "foo bar"
 ```
 
 A head or body string couldn't be parsed as atoms. Check for missing
@@ -524,23 +548,31 @@ problem.
 
 ## Provenance Tags
 
-Every derived fact is written with structured provenance:
+Every derived fact is written in a transaction with structured provenance:
 
 | Field | Value |
 |-------|-------|
 | `source` | `reasoner:<rule-id>` (e.g., `reasoner:depends_on_transitive`) |
 | `actor` | `reasoner` |
 
-You can query or filter by these tags. To find all facts derived by a
-specific rule:
+These are fields of the **transaction**, not of the fact. A SPARQL result
+row carries neither, and a Rust `Fact` carries its `tx` id but no `source`,
+so filtering query output for the string `reasoner:` finds nothing.
+
+Derived facts are also not in the premise graph. They are written to its
+companion inferred graph (for ROOT, `urn:quipu:graph:root#inferred`). Read
+them by naming that graph:
 
 ```bash
-quipu read "SELECT ?e ?a ?v WHERE {
-  ?e ?a ?v .
-}" --db homelab.db | grep "reasoner:depends_on_transitive"
+quipu read "SELECT ?e ?v FROM <urn:quipu:graph:root#inferred> WHERE {
+  ?e <http://aegis.gastown.local/ontology/depends_on> ?v .
+}" --db homelab.db
 ```
 
-Or from Rust, filter the `source` field on returned `Fact` structs.
+To attribute a single fact to its rule, use `quipu explain` (or
+`POST /explain`), which reports the deriving source and the premises. To
+attribute in bulk, join each fact's `tx` to the transaction log
+(`GET /transactions`), which carries `source` and `actor`.
 
 ---
 

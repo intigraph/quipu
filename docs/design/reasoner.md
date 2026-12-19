@@ -17,6 +17,38 @@
 > rules' own prior derivations) — see
 > [reasoning-engine-fixes.md](./reasoning-engine-fixes.md).
 >
+> RECHECKED on current main. These corrections supersede parts of the two
+> notes above:
+>
+> - **Feature and activation.** `reactive-reasoner` is part of the `full`
+>   feature set, and `full` is a default feature (`Cargo.toml`), so a default
+>   build compiles it. "Non-default" is true only of builds made with
+>   `--no-default-features`. Compiling it in is not the same as running it.
+>   `quipu serve` registers the reactive observer on a writable
+>   (non-follower) server, and it derives only once rules are loaded in the
+>   shapes table. The CLI attaches it only with `quipu reason --reactive`.
+> - **Routes.** `POST /reason`, `POST /explain` and `POST /impact` are
+>   served over REST as well as through the CLI and MCP. `explain` is no
+>   longer deferred.
+> - **Paths.** `Store::speculate` lives in `src/store/ops_speculate.rs`, not
+>   `src/store/ops.rs`. Derived facts are written with
+>   `Store::transact_to_graph` into the premise graph's `#inferred`
+>   companion (see [entailment-regime.md](./entailment-regime.md)). The
+>   transaction has actor `reasoner` and source `reasoner:<rule-id>`.
+> - **Rule language.** The rule examples and SQL further down are design
+>   pseudocode, not accepted syntax. The parser accepts binary atoms only,
+>   `pred(?x, ?y)`, written in Turtle as `rule:head`/`rule:body` strings.
+>   Body atoms may be negated with `not`. There is no `count(...)`
+>   aggregate, no `!=` comparison and no unary head or body atom.
+>   Variables need a leading `?`. A bare `Pkg` or `_` is read as an IRI
+>   under the rule prefix, not as a variable. A derived fact's `valid_from` is the timestamp
+>   supplied to the evaluation, not the youngest premise's time. See the
+>   [reasoner reference](../book/src/reference/reasoner.md) for the
+>   grammar as built.
+> - **Not built.** Per-tuple support tracking and the differential-dataflow
+>   options in Phase 5 remain proposals. The scale figures and timings in
+>   this document are estimates from when it was written, not measurements.
+>
 > Created: 2026-04-06
 > Status: IMPLEMENTED (2026-07-23; the DRAFT note is superseded — see the status block above)
 > Related: [vision.md](./vision.md) (Killer Feature #3, Open Decision D)
@@ -48,6 +80,10 @@ inference (`src/sparql/rdfs.rs`). This document specifies **(1)**, **(3)**,
 and **(4)** as a single coherent module: `src/reasoner/`.
 
 ## Scale Context
+
+> **Unverified.** The counts and the "single-digit milliseconds" timing
+> below are estimates from 2026-04, not benchmarks. No measurement on
+> current main backs them.
 
 The aegis homelab — quipu's primary target workload — has roughly:
 
@@ -158,6 +194,10 @@ battle-tested inside `rustc`'s borrow checker.
 
 #### Why datafrog over alternatives
 
+> **Historical.** datafrog was chosen and is the engine on current main
+> (`Cargo.toml`, `src/reasoner/`). The other rows were not pursued; the
+> table is kept as the decision record, not as live options.
+
 | Option | Verdict | Reason |
 |--------|---------|--------|
 | **datafrog** | ✅ Use | ~1500 LOC, semi-naive, stratified, no runtime, used in production by rustc. Integrates as a function call. |
@@ -220,7 +260,10 @@ ruleset: `HashMap<PredicateId, Vec<RuleId>>`. On each delta:
 
 **Retraction is the subtle part.** When a base fact is retracted, we
 need to retract every derived fact whose support depended on it.
-Options:
+Options (**Historical**: re-derive-and-diff was built; per-fact truth
+maintenance was not pursued. Mutual-support retraction was fixed instead by
+having `World::load` read base facts rather than prior derivations, see
+[reasoning-engine-fixes.md](./reasoning-engine-fixes.md)):
 
 - **Re-derive and diff** — rerun the affected rules from scratch,
   compare new derivation set against current, retract the difference.
@@ -234,7 +277,8 @@ Options:
 for when you have millions of derived facts and it actually matters.
 At quipu's target scale, simpler is correcter.
 
-The CDC hook itself is cheap. Two options:
+The CDC hook itself is cheap. Two options (**Historical**: the
+`TransactObserver` wrap was built; `update_hook` was not pursued):
 
 - **SQLite `update_hook`** via rusqlite — fires per row-level write.
   Works but is chatty and sits below the transact boundary.
@@ -272,7 +316,8 @@ impl Store {
 }
 ```
 
-Implementation options:
+Implementation options (**Historical**: savepoint + rollback was built in
+`src/store/ops_speculate.rs`; options 1 and 2 were not pursued):
 
 1. **Copy-on-write SQLite** — open the backing file with `PRAGMA query_only`
    plus an attached in-memory overlay database that holds the hypothetical
@@ -466,6 +511,11 @@ Goal: **"what if I remove this" works.**
 - Ships in: 2 PRs (core + interfaces)
 
 ### Phase 5 — Optional, deferred
+
+> **Historical.** Explain shipped (`POST /explain`, CLI and MCP). Truth
+> maintenance, whelk-rs and differential dataflow were not pursued: OWL 2 RL
+> is served by the hand-rolled materializer in `src/owl.rs`, and nothing on
+> current main depends on the other two. The list is kept as the record.
 
 Not on the near path. Listed so they aren't forgotten:
 

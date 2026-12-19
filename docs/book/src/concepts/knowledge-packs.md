@@ -33,8 +33,8 @@ quipu share --output graph-share
 quipu share --output project-share --group-id project-a --shapes project-shapes --turtle
 ```
 
-Every share contains normative, sorted `export.nt`, a non-empty `shapes.ttl`,
-and `manifest.json`. By default all loaded shape sets are included; repeat
+Every share contains normative, sorted `export.nt` and `manifest.json`, and,
+unless it was produced with `--no-shapes`, a non-empty `shapes.ttl`. By default all loaded shape sets are included; repeat
 `--shapes` to select a subset. A store with no loaded shapes is refused unless
 the producer deliberately requests a shapes-free bundle with `--no-shapes`.
 The manifest records the stable store id,
@@ -144,8 +144,10 @@ Verification recomputes the pack's **content hash** and compares it to the
 manifest. The hash is sha256 over the lexically sorted, deduplicated
 N-Triples of the graph plus the packed shapes, queries, and labels — sorted
 because the store's own emission order depends on term-id assignment, and the
-hash must describe the *content*, not the producer. Two stores holding the
-same triples hash the same.
+hash must describe the *content*, not the producer. Two packs hash the same
+when their triples **and** their packed shapes, queries and labels match.
+Identical triples alone are not enough: packs of the same facts with
+different shapes, stored queries or label records hash differently.
 
 This makes the hash the pack's citable version reference: pin it in an
 environment, promote the same hash-verified file dev → staging → prod, roll
@@ -173,7 +175,10 @@ attach it as-is without an id collision (`.pendant.db` packs only; a Turtle
 bundle carries IRIs, not term ids, so `--space` does not apply there).
 Designed but not yet built: the retrieval-policy block (default-dataset and
 recommended-floor facts a consumer could SPARQL), and delta/diff packs —
-v1 packs are whole-layer, read-only artifacts.
+v1 packs are whole-layer, read-only artifacts. A store can already declare
+an advisory default dataset and recommended floors locally
+(`src/store/labels_advisory.rs`), but a pack does not carry those
+declarations, and attaching a pack neither prints nor activates them.
 
 ## Related
 

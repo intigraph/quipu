@@ -12,8 +12,11 @@ Every fact in quipu's EAVT store carries a graph coordinate on top of
 `(entity, attribute, value)` and the two time axes — the store is really a
 quad store. The `g` column says *which* subgraph a fact lives in, orthogonal
 to *when it holds* (`valid_from`/`valid_to`) and *when the store learned it*
-(`tx`). Retraction, time-travel, and contradiction detection all scope
-within a graph: a retraction in graph A never touches graph B.
+(`tx`). Retraction and time-travel scope within a graph: a retraction in
+graph A never touches graph B. The store's contradiction helper
+(`Store::detect_contradictions`) is narrower still: it compares facts in ROOT
+only, so it does not report a conflict inside a named graph or between two
+graphs.
 
 - `g = 0` is the reserved **ROOT** graph — the default committed graph, the
   source of truth.
@@ -158,8 +161,10 @@ staged content until that governed promotion succeeds.
 
 Property paths follow a fixed graph scope without crossing it: a
 `GRAPH <iri>` closure stays inside that graph, a `FROM <a> FROM <b>` path
-traverses their merge. A path never crosses a graph boundary — half a path
-in an overlay and half in ROOT is not a fact either graph asserts.
+traverses their merge. A path never leaves the active graph scope — half a
+path in an overlay and half in ROOT is not a fact either graph asserts. When
+several graphs are merged with `FROM`, that merge is the scope, and a path
+may join steps asserted in different member graphs.
 
 ## Overlays
 

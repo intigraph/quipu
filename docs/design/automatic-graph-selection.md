@@ -1,9 +1,22 @@
 # Automatic graph selection for default search scope
 
-Status: proposed (design only; no code until a ruling). Revision 2 adds a
-measured cost bound for the probe, replaces the ranked probe with a
-count-gated, unranked one, adds a size-relative routing rule, and lists the
-questions a ruling has to settle (section 7).
+> **Status: Proposal, not implemented. No automatic selector ships.**
+> Rechecked on current main: nothing in `src/` probes graphs or routes a
+> query to them automatically, and no configuration key turns such a
+> selector on. Search scope today is explicit. A request names its graphs
+> with `graph` or `graphs`. When it names none, the configured
+> `[quipu.search] default_graphs` or `default_graph_scope` (`root` or
+> `all`) applies, then the store's persisted policy. `exclude_graphs`
+> applies to every selection, and `search_scope` in the response reports
+> the graphs searched. Use explicit scope; options A–C, the recommendation
+> and the implementation slices below are design text awaiting a ruling.
+> The cost figures in section 4 come from one synthetic local run and have
+> not been reproduced on a production store.
+
+Revision 2 of this proposal adds a measured cost bound for the probe,
+replaces the ranked probe with a count-gated, unranked one, adds a
+size-relative routing rule, and lists the questions a ruling has to settle
+(section 7).
 
 ## 0. What exists
 
@@ -39,6 +52,17 @@ questions a ruling has to settle (section 7).
   graph.
 - Named-graph semantic search needs that graph's vectors
   (`/embed_backfill_graph`). Keyword search does not.
+
+**Built today versus proposed here.** The only exclusion mechanism that
+exists is the configured `[quipu.search] exclude_graphs` list. After the
+scope is resolved, `GraphScope::parse_any` removes each listed IRI. It
+applies to explicit selections as well as defaults, and it refuses a scope
+that ends up empty. Search does not read graph labels. The label-based
+opt-out in option B (`kind = archive`/`operational`, or a
+`no-default-search` policy token) is part of this proposal and is not
+enforced. No graph is ever added to a default scope automatically. A
+deployment that wants a graph kept out of default search today has to list
+it in `exclude_graphs`.
 
 The problem: knowledge written to a named graph stays out of a default
 search until an operator lists that graph, or until the deployment chooses

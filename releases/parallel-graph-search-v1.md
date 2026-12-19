@@ -11,8 +11,12 @@ explicit scope or configured default still wins; these knobs remain retrieval
 policy, not access control. Broadening legacy retrieval requires an explicit
 `default_graph_scope = "all"` or `default_graphs` decision.
 
-File-backed SQLite searches use independent read-only connections, with a
-750 ms shard deadline and at most 16 shard readers per search handle by default.
+File-backed SQLite searches use independent read-only connections, with at
+most 16 shard readers per search handle by default. The default
+`shard_timeout_ms = 0` derives the multi-shard deadline from 80% of the
+remaining request time, or 30 seconds without a request deadline; a positive
+value caps shard work, still bounded by the remaining request time. A
+single-shard scope ignores the shard deadline and uses the request budget.
 Consumers must inspect `search_scope.partial` and every shard's status before
 making absence claims. The merged score is RRF, not cosine; context admission
 retains raw evidence requirements. No fact or store identity migration occurs.
