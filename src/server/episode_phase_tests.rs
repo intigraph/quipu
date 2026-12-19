@@ -285,3 +285,70 @@ async fn episode_phase_extraction_failure_is_counted_before_admission() {
     assert!(metric(client, "request_read", "sum") > 0.);
     assert_eq!(metric(client, "writer_lock_wait", "sum"), 0.);
 }
+
+/// Pause the first resolution inference inside a real HTTP request. Neither
+/// a pooled reader nor a reader that needs the writer should queue behind it.
+#[tokio::test]
+async fn episode_ingress_reader_progress_during_preparation() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    type Gate = (tokio::sync::oneshot::Sender<()>, mpsc::Receiver<()>);
+    struct PauseOnce(Mutex<Option<Gate>>);
+    impl quipu::EmbeddingProvider for PauseOnce {
+        fn embed_text(&self, _: &str) -> quipu::Result<Vec<f32>> {
+            if let Some((entered, resume)) = self.0.lock().unwrap().take() {
+                entered.send(()).unwrap();
+                resume.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+            Ok(vec![1., 0., 0.])
+        }
+        fn dimension(&self) -> usize {
+            3
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ingress.db");
+    let path = path.to_str().unwrap();
+    let mut store = quipu::Store::open(path).unwrap();
+    store.set_base_ns("https://example.org/");
+    store.resolution_config_mut().enabled = true;
+    let (entered, waiting) = tokio::sync::oneshot::channel();
+    let (resume, paused) = mpsc::channel();
+    store.set_embedding_provider(Arc::new(PauseOnce(Mutex::new(Some((entered, paused))))));
+    let readers = crate::ReadPool::open(path, &store, 2);
+    let state = Arc::new(crate::StoreHandle::serving(
+        store,
+        readers,
+        path,
+        Default::default(),
+    ));
+    let app = Router::new()
+        .route("/episode", post(super::episode))
+        .with_state(state.clone())
+        .layer(middleware::from_fn(crate::request_middleware::log_request));
+    let tx = state.read().latest_tx_id().unwrap();
+    let request = tokio::spawn(async move {
+        call(
+            &app,
+            "episode-ingress",
+            json!({
+                "name":"workflow-delivery", "graph":"urn:test:github",
+                "nodes":[{"name":"activity","type":"GitHubActivity"},
+                         {"name":"run","type":"GitHubWorkflowRun"}],
+                "edges":[{"source":"activity","target":"run","relation":"aboutGitHubEntity"}]
+            }),
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(10), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(state.writer.try_lock().unwrap().latest_tx_id().unwrap(), tx);
+    assert_eq!(state.read().latest_tx_id().unwrap(), tx);
+    resume.send(()).unwrap();
+    assert_eq!(request.await.unwrap(), StatusCode::OK);
+    assert!(state.read().latest_tx_id().unwrap() > tx);
+}
