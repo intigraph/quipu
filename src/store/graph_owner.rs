@@ -205,8 +205,8 @@ impl Owner {
     /// readers adopt that configuration. An admission or configuration error
     /// returns no owner, and dropping the handle releases its lease.
     #[cfg(not(target_arch = "wasm32"))]
-    // Dormant like `Store::open_enrolled`: no production caller until the
-    // router integration and a witness-profile resolver exist.
+    // Called only by opt-in enrolled router startup; builds without it leave
+    // this unused.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn open_enrolled(
         catalog: Arc<Catalog>,

@@ -380,3 +380,39 @@ fn deferred_constraint_failure_at_release_does_not_leave_a_transaction() {
         .unwrap();
     assert_eq!(store.emit_lapses(DUE, 1).unwrap().emitted, 1);
 }
+
+/// Each lapse carries its own event id beside `fact_tx`, so two lapses from
+/// one transaction stay distinct, and the id is stable on every re-read.
+#[test]
+fn each_lapse_has_a_stable_event_id_beside_fact_tx() {
+    let mut store = Store::open_in_memory().unwrap();
+    let when = "2026-12-17T10:00:00Z";
+    let ds = [
+        deadline(&store, STALE, "2026-12-19T10:00:00Z", Op::Assert, when),
+        deadline(&store, ACTIVE, "2026-12-19T10:00:00Z", Op::Assert, when),
+    ];
+    store.transact(&ds, when, Some("test"), None).unwrap();
+    store.emit_lapses("2026-12-19T10:00:00Z", 10).unwrap();
+    let read = |store: &Store| -> Vec<(String, i64)> {
+        let types = [LAPSE_EVENT.to_string()];
+        store
+            .events_after(0, 10, Some(&types), None)
+            .unwrap()
+            .into_iter()
+            .map(|e| {
+                let p: serde_json::Value = serde_json::from_str(&e.payload).unwrap();
+                (
+                    p["event_id"].as_str().unwrap().to_string(),
+                    p["fact_tx"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let first = read(&store);
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0].1, first[1].1, "one asserting transaction");
+    assert_ne!(first[0].0, first[1].0, "distinct event ids");
+    assert_eq!(first[0].0.len(), 36, "a UUID: {}", first[0].0);
+    store.emit_lapses("2026-12-20T10:00:00Z", 10).unwrap();
+    assert_eq!(read(&store), first, "stable across sweeps and reads");
+}

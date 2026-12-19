@@ -117,6 +117,22 @@ fn an_unregistered_signer_is_rejected() {
         "the refusal names the agent and the missing registration: {why}"
     );
     assert!(why.contains("register"), "names the remedy: {why}");
+    assert_recommends_only_admitted_commands(&why);
+}
+
+/// The local CLI admits `trust-root challenge`, `bootstrap` and `status`
+/// only. A refusal must not send an operator to a command the binary rejects.
+fn assert_recommends_only_admitted_commands(why: &str) {
+    for unavailable in ["endorse-challenge", "trust-root endorse"] {
+        assert!(
+            !why.contains(unavailable),
+            "the refusal recommends an unavailable command `{unavailable}`: {why}"
+        );
+    }
+    assert!(
+        why.contains(AMENDMENT_SCHEME) && why.contains("`quipu trust-root status`"),
+        "the refusal names the supported signed-amendment path: {why}"
+    );
 }
 
 #[test]
@@ -405,6 +421,7 @@ fn an_unregistered_signer_is_refused_at_the_write_path() {
         why.contains("alice") && why.contains("VerifierRegistration"),
         "{why}"
     );
+    assert_recommends_only_admitted_commands(&why);
 }
 
 #[test]

@@ -188,7 +188,7 @@ quipu reason [--rules <file.ttl>] [--reactive] [--db <path>]
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--rules <file>` | `shapes/aegis-rules.ttl` | Path to Turtle file containing rules |
-| `--reactive` | off | Register a `ReactiveReasoner` observer after evaluation (requires `reactive-reasoner` feature) |
+| `--reactive` | off | Register a `ReactiveReasoner` observer after evaluation (requires the `reactive-reasoner` feature, which the default build includes) |
 | `--db <path>` | config default | Store database path |
 
 ### Output
@@ -361,7 +361,8 @@ any jurisdiction-specific example as an accepted model result.
 
 ### Reactive Evaluation
 
-Requires the `reactive-reasoner` feature.
+Requires the `reactive-reasoner` feature. The default build includes it
+through `full`; a `--no-default-features` build must add it explicitly.
 
 ```rust
 use quipu::reasoner::reactive::ReactiveReasoner;
