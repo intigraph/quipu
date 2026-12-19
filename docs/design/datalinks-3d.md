@@ -100,9 +100,11 @@ layout looks equally like a hairball. A building makes it obvious. The explorer
 is a **forcing function for ontology quality**, and Quipu already ships the fix
 path (`quipu_propose_schema_change`).
 
-**Shipped demo data is tiny.** 38 entities. `MAX_LIMIT = 2000` in
-`src/graph_view.rs` is nowhere near binding; the repo ingest is what makes this
-a library rather than a diorama.
+**Shipped demo data is tiny.** 38 entities. The view requests `/graph` with
+`limit: 2000`, which is exactly `MAX_LIMIT` in `src/graph_view.rs`. The cap is
+nowhere near binding for the demo but does bind for a larger store: past 2000
+nodes the payload is truncated and the rank layout covers only what arrived.
+The repo ingest is what makes this a library rather than a diorama.
 
 ## Layout
 
@@ -110,9 +112,11 @@ Implemented in `ui/datalinks.js`.
 
 **Rank.** An edge `a → b` reads "a requires b", so `rank(a) = 1 + max(rank(b))`
 over outgoing edges. Computed by memoised DFS with an on-stack guard: a general
-graph is not a DAG, and a cycle would otherwise recurse forever. A node on a
-cycle contributes 0 rather than aborting — a cyclic graph still renders, it
-just renders flat where it is cyclic. This is what lets the same view serve
+graph is not a DAG, and a cycle would otherwise recurse forever. A back edge
+to a node still on the DFS stack is treated as reaching depth 0, so the node
+that closes the cycle gets rank at least 1 through it rather than aborting
+(`visit(j) + 1` with `visit` returning 0 on the stack). A cyclic graph still
+renders; rank along a cycle depends on where the DFS entered it. This is what lets the same view serve
 `demo.ttl` (maxRank 8, cyclic) and `alphax.ttl` (maxRank 16, acyclic).
 
 **Bearing.** Every SMAC technology carries `aiWeightGrowth`, `aiWeightTech`,
@@ -136,7 +140,7 @@ Four channels, all already shipping in `src/graph.rs` and exposed via
 
 | Channel | Source | Renders as |
 |---|---|---|
-| Global importance | `page_rank` | Size and base luminosity — static |
+| Global importance | `pagerank` (projection `algorithm`) | Size and base luminosity — static (design; the shipped view uses degree for size) |
 | **Local importance** | **`ppr`**, seeded | **The scene re-lights as you move** |
 | Neighbourhood | `impact` BFS | Concentric falloff; `via_predicate` lets you draw the path, not just the set |
 | Community | `louvain` | Wing colour; already persisted as bitemporal `quipu:memberOfCommunity` triples |
@@ -152,7 +156,11 @@ rank through invisible edges — seeded on a root technology it returned mostly
 zeros plus the class node. The UI therefore derives the dominant predicate from
 the rendered `/graph` payload, resolves its full IRI with one aggregate query,
 and passes it as `predicate`. Generic, not hardcoded: on `demo.ttl` it resolves
-to `runsOn`, on `alphax.ttl` to `requiresTech`.
+to `runsOn`, on `alphax.ttl` to `requiresTech`. The resolution matches by local
+name against the 50 most frequent IRI-valued predicates
+(`resolveSpinePredicate` in `ui/index.html`). If the dominant predicate is not
+among them, or two predicates share the local name, PPR runs unfiltered or on
+the first match.
 
 **Rank, don't normalise.** PPR mass concentrates hard on the seed, so
 `score / max` leaves the entire reachable set within a few percent of black —
@@ -207,12 +215,12 @@ the tarball directly.
 | `ui/datalinks.js` | Rank layout, instanced meshes, orbit camera, picking, importance re-light |
 | `ui/vendor/three.module.min.js` | Vendored three.js r169 (MIT), 687 KB |
 | `ui/index.html` | `#datalinks` route, entry panel, PPR wiring, spine resolution |
-| `src/server.rs` | `include_str!` + `/datalinks.js`, `/vendor/three.module.min.js` |
-| `src/server/base.rs` | The two asset handlers |
+| `src/server/assets.rs` | `include_str!`, routes and handlers for `/datalinks.js`, `/graph-canvas.js` and `/vendor/three.module.min.js` (all compiled into the binary) |
 | `src/http_auth.rs` | Both paths on the unauthenticated read allowlist |
 | `scripts/ingest-repos.py` | Repo → Turtle for CodeModule / CodeSymbol / Document / Section |
 | `scripts/export-datalinks.sh` | Produces a canonical outward text share for the Pages demo |
 | `docs/book/src/datalinks/` | The published demo: page + committed text pendant |
+| `scripts/stage-datalinks.sh` | Copies `datalinks.js`, `graph-canvas.js` and the vendored three.js into the book and packs the demo pendant |
 | `justfile` | `just datalinks`, `just ingest-repos`, `just docs-assets`, `just docs-data` |
 
 ## The published demo
@@ -225,8 +233,11 @@ second copy of the renderer.
 
 Pages already deploys the mdBook from `docs/book/book`, so the demo is *inside*
 that build rather than a competing `deploy-pages` job fighting for the same
-environment. mdBook copies non-markdown files in `src/` verbatim, which is what
-puts the page at `/quipu/datalinks/`.
+environment. `.github/workflows/docs.yml` runs `scripts/stage-datalinks.sh`
+before `mdbook build`; that script copies the renderer and its imports into
+`docs/book/src/datalinks/` and packs `demo.pendant.tar.gz`. Those staged files
+are not committed. mdBook then copies non-markdown files in `src/` verbatim,
+which is what puts the page at `/quipu/datalinks/`.
 
 The demo data is a committed canonical text share in
 `docs/book/src/datalinks/pendant/`: `export.nt`, `shapes.ttl` and the producer's
@@ -281,12 +292,20 @@ namespace as `aegis:`, so a Document-contains-Section edge would violate it.
 Sections therefore use `bobbin:inDocument`, which nothing targets; symbols use
 `bobbin:definedIn`, constrained only inside `CodeSymbolShape`.
 
+(Updated 2026-12-19: `shapes/code-entities.ttl` now targets
+`bobbin:inDocument`. `DocumentShape` and a warning-severity label debt shape
+use `sh:targetObjectsOf bobbin:inDocument`, so a section's document must carry
+exactly one `bobbin:filePath`. `SectionShape` requires one integer
+`bobbin:headingDepth`. "Nothing targets" was true when the ingest was written.)
+
 Symbol IRIs carry their line number, because two symbols may share a name in
 one file (methods across `impl` blocks) and a collision would assert two values
 for the `maxCount 1` name and symbolKind properties.
 
-Verified clean against `code-entities.ttl`, `provenance.ttl`, and the full
-1 615-line `aegis-ontology.shapes.ttl`.
+Verified clean, when written, against `code-entities.ttl`, `provenance.ttl`,
+and the full ontology shapes file, then 1 615 lines (2 356 lines on 2026-12-19).
+`code-entities.ttl` has since gained the targets above; the verification has
+not been repeated against the current shapes.
 
 ## Verification
 
