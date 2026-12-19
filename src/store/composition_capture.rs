@@ -28,6 +28,18 @@ impl Checkout {
     /// `main` and every attachment. The caller holds routed commit fences
     /// and verifies the legacy coordinate before exposing this strict cut.
     pub(crate) fn begin(&mut self, mounts: &[Mount]) -> Result<()> {
+        self.begin_inner(
+            mounts,
+            #[cfg(test)]
+            &mut Default::default(),
+        )
+    }
+
+    fn begin_inner(
+        &mut self,
+        mounts: &[Mount],
+        #[cfg(test)] elapsed: &mut std::time::Duration,
+    ) -> Result<()> {
         if !self.aliases.is_empty() || !self.store().conn.is_autocommit() {
             return Err(refused("checkout already began a snapshot"));
         }
@@ -49,7 +61,14 @@ impl Checkout {
             .map(|m| (m.store_id.clone(), m.alias.clone()))
             .collect();
         let conn = &self.store().conn;
-        attach::attach_all(conn, &attachments)?;
+        #[cfg(test)]
+        let start = std::time::Instant::now();
+        let attached = attach::attach_all(conn, &attachments);
+        #[cfg(test)]
+        {
+            *elapsed = start.elapsed();
+        }
+        attached?;
         for alias in &self.aliases {
             conn.execute_batch(&format!("PRAGMA {alias}.cache_size=-{ATTACHED_CACHE_KIB}"))?;
         }
@@ -69,3 +88,7 @@ impl Checkout {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "composition_profile_tests.rs"]
+mod profile;
