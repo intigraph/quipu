@@ -1,5 +1,22 @@
 # CI job budget candidate
 
+> **Historical (checked against `main`, 2026-12-19).** The 19 → 17 job counts
+> below describe the pinned workflow when this candidate was written. They are
+> no longer the current topology. `.github/workflows/ci.yml` now starts with a
+> `classify` job that reads the change-class map in `ci/change-classes.yml`.
+> A pull request or merge-group run executes only the jobs its class requires;
+> push to `main`, the nightly schedule and manual dispatch classify `full` and
+> run every mapped job. Required status names that a class bypasses report
+> through `*-bypass` twin jobs. `Release correctness` gates every mapped job
+> with `scripts/ci/change-class.py gate`, so a failed classifier or a failed
+> required job refuses. `Extended correctness` runs only on schedule or
+> dispatch. Conformance is no longer a standalone path-filtered PR workflow:
+> `ci.yml` calls `conformance.yml` as a reusable workflow when the class sets
+> `ci_conformance`, and expensive re-derivation runs only on schedule or
+> dispatch. Because the job set now depends on the change class, there is no
+> single per-PR job count; read the class map for the current fan-out. The text
+> below is kept unchanged as the evidence for the original candidate.
+
 The pinned CI workflow expands to 19 jobs on a pull request. This candidate
 expands to 17: the shacl runner also executes the unchanged shacl+owl test
 configuration, and the source-size runner executes the unchanged shape invariant

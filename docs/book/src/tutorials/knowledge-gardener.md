@@ -68,7 +68,7 @@ ont:DependencyShape a sh:NodeShape ;
 Load the shapes:
 
 ```bash
-quipu shapes load --name ontology --file ontology.shapes.ttl --db knowledge.db
+quipu shapes load ontology ontology.shapes.ttl --db knowledge.db
 ```
 
 ## Step 2: Validate Existing Data
@@ -227,10 +227,10 @@ Different domains can have different shapes:
 
 ```bash
 # Infrastructure shapes
-quipu shapes load --name infra --file infra.shapes.ttl --db knowledge.db
+quipu shapes load infra infra.shapes.ttl --db knowledge.db
 
 # Code entity shapes
-quipu shapes load --name code --file code.shapes.ttl --db knowledge.db
+quipu shapes load code code.shapes.ttl --db knowledge.db
 
 # List all loaded shapes
 quipu shapes list --db knowledge.db

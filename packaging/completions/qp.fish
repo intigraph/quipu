@@ -518,7 +518,7 @@ complete -c qp -n "__fish_qp_using_subcommand compose" -l pointer-cache -d 'Loca
 complete -c qp -n "__fish_qp_using_subcommand compose" -l rollback -d 'Restore the previous CURRENT composition snapshot'
 complete -c qp -n "__fish_qp_using_subcommand compose" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand changes" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand changes" -l from -d 'First transaction to include' -r
+complete -c qp -n "__fish_qp_using_subcommand changes" -l from -d 'Exclusive cursor: serve transactions after this id (pass back next_tx)' -r
 complete -c qp -n "__fish_qp_using_subcommand changes" -l capture -d 'Change-feed row capture mode' -r
 complete -c qp -n "__fish_qp_using_subcommand changes" -l limit -d 'Maximum number of results' -r
 complete -c qp -n "__fish_qp_using_subcommand changes" -l graph -d 'Explicit graph IRI for this operation' -r

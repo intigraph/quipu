@@ -47,6 +47,25 @@ when there are any), and JSON plus PROV-O/DCAT/SPDX Turtle manifests.
 | `--turtle` | additionally write a Turtle view for humans |
 | `--destination internal` | skip the outward scrub and stamp the manifest `destination: internal`. LAN-internal destinations only — see below |
 
+### Output paths and staging side effects
+
+`--output <dir>` must not exist: a full share and a `--since` delta both refuse
+an existing destination rather than overwrite it. Both build into a sibling
+`<dir>.building` directory and rename it into place only on success
+(`src/share.rs`: `share`; `src/share_delta.rs`: `write_delta`). For a full
+share, a leftover `<dir>.building` from an earlier run is **deleted without
+asking** before the new build starts. A `--since` delta does not clear it: it
+writes into the existing directory, so stale files there would be renamed into
+the output with the delta. A failed write removes the staging directory in both
+cases. Use a dedicated, empty parent path for each output so that no unrelated
+directory carries that sibling name.
+
+`--project` does its setup before it checks the other flags. It creates
+`.quipu/`, rewrites `.quipu/.gitignore`, may write `.quipu/project`, and deletes
+a stale `.quipu/graph.next` (`src/cli_pack.rs`: `cmd_share`). Only after that
+does it refuse `--output`, `--since` or `--graph` alongside `--project`. A
+rejected `share --project --output …` has therefore already touched `.quipu/`.
+
 ### Competency contract carriage
 
 `--competency competency.toml` compiles the offline contract and carries its

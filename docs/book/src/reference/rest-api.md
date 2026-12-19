@@ -570,8 +570,10 @@ assertions and equivalent value encodings by `(subject, predicate, term_key)`.
 named graphs are excluded. Entities and predicates are distinct members of that
 same visible triple population. The MCP `quipu_stats` transport uses this route.
 
-`store_id` is always current. Counts use a read connection, never the writer.
-They are cached until a write changes the transaction generation, with aggregate
+`store_id` is always current. Counts use a pooled read connection when the
+server has one. With no ordinary pooled readers (for example a read pool of
+size 0), the request falls back to the writer connection, as every other
+`read()` caller does (`src/server/handle.rs`: `read`). They are cached until a write changes the transaction generation, with aggregate
 recomputation spaced at least five minutes apart. `counts_as_of_tx` identifies
 the cached generation. `counts_stale` is true when a newer generation exists,
 including during that minimum interval or another request's recomputation.
@@ -582,6 +584,22 @@ rows. Repeated assertions count separately there. For one unchanged snapshot,
 are no repeated/equivalently encoded live assertions. Separate cache generations
 and refresh times mean independently collected live responses cannot be used
 as an exact same-snapshot inequality check.
+
+### `GET /workflow/capabilities`
+
+Reports whether direct workflow processing is enforced on this server, so a
+client can confirm the guard is on before it writes. It exposes processing
+capability only, never deployment configuration or keys
+(`src/server/base.rs`: `workflow_capabilities`).
+
+```json
+{"enabled": true, "signature_version": 2, "revision_required": true,
+ "scope": "same-graph", "write_surface": "/update"}
+```
+
+`enabled` mirrors the store's governance `enforce_workflows` setting; the other
+fields are constants of the current contract. See
+[Direct workflow processing](workflow-processing.md).
 
 ### `GET /query` and `POST /query`
 
@@ -4026,6 +4044,52 @@ Keyword mode defaults and needs no embeddings; hybrid fuses successful lexical
 and semantic retrieval with reciprocal rank fusion. Seed ranks and explicit
 bounded completeness accompany the ordinary query result. See
 [the request and scope contract](https://github.com/intigraph/quipu/blob/main/docs/design/search-rooted-sparql.md).
+
+## `GET /graph/writer-instance`
+
+Authenticated owner observation of one committed named graph's writer
+instance, used to enroll a [scoped machine writer](scoped-writers.md) without
+stopping the listener (`src/server/writer_instance.rs`). The only query
+parameter is `graph`; any other parameter is refused.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "localhost:3030/graph/writer-instance?graph=https%3A%2F%2Fexample.org%2Fgraphs%2Fanswers"
+```
+
+```json
+{"store_id": "urn:uuid:…", "graph": "https://example.org/graphs/answers",
+ "generation": "<64 hex>"}
+```
+
+- A request without an authenticated principal returns 401, even if the router
+  was mounted without the usual guard.
+- An empty `graph`, or one longer than 2048 bytes, is refused as an invalid
+  value before the store is read.
+- ROOT, an unregistered graph, a pack-sourced graph, a frozen graph or a graph
+  without a writer pin returns 403 `scoped writer denied`
+  (`src/store/writer_scope.rs`: `writer_graph_instance`).
+
+The route creates no graph, grant, term or pin. The CLI equivalent is
+`quipu graph writer-instance <iri>`.
+
+## Cross-graph alignment: `POST /align/propose`, `/align/decide`, `/align/apply`
+
+The HTTP transport for [concept alignment](../sharing/align.md). Each route
+calls the same function as the matching MCP tool (`quipu_align_propose`,
+`quipu_align_decide`, `quipu_align_apply`) and takes the same JSON arguments
+(`src/server/align.rs`).
+
+| Route | Body | Effect |
+|---|---|---|
+| `POST /align/propose` | `graph_a`, `graph_b` (required), `mapping_set_id` | Read. Scores candidates between two existing named graphs and returns `set_tsv` (SSSOM) and `expected_version`. An unknown graph IRI is refused, not treated as empty. |
+| `POST /align/decide` | `set_tsv`, `reviewer`, `decisions` (all required); each decision has `subject_id`, `object_id`, `decision` (`accept` or `negate`) | Read. Touches no store. Returns the decided set and its `expected_version`. |
+| `POST /align/apply` | `set_tsv`, `graph_a`, `graph_b`, `expected_version` (required), `actor` | **Write.** Records accepted pairs as `owl:sameAs` and negated pairs as `quipu:distinctFrom` in a derived alignment graph. |
+
+Only `apply` writes. `expected_version` must be carried from `propose` or
+`decide`; the server never recomputes it, so a concurrent decision is refused
+rather than silently overwritten. `propose` and `apply` both take the store
+handle for the duration of the call, and only `apply` commits.
 
 ## `POST /graph/create`
 

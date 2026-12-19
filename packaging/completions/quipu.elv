@@ -789,7 +789,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
         }
         &'quipu;changes'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
-            cand --from 'First transaction to include'
+            cand --from 'Exclusive cursor: serve transactions after this id (pass back next_tx)'
             cand --capture 'Change-feed row capture mode'
             cand --limit 'Maximum number of results'
             cand --graph 'Explicit graph IRI for this operation'

@@ -877,7 +877,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         }
         'quipu;changes' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'First transaction to include')
+            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Exclusive cursor: serve transactions after this id (pass back next_tx)')
             [CompletionResult]::new('--capture', '--capture', [CompletionResultType]::ParameterName, 'Change-feed row capture mode')
             [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum number of results')
             [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Explicit graph IRI for this operation')

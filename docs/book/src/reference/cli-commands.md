@@ -1130,7 +1130,7 @@ Read whole transaction change pages from the change feed.
 qp changes
 ```
 
-- `--from <VALUE>`: First transaction to include.
+- `--from <VALUE>`: Exclusive cursor: serve transactions after this id (pass back next_tx).
 
 - `--capture <VALUE>`: Change-feed row capture mode.
 

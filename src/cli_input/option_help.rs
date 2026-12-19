@@ -51,7 +51,9 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         ("db respace", "into") => Some("New integer namespace space number"),
         ("db attach", "list") => Some("List mounted read-only databases"),
         ("render", "path") => Some("Relative output path template"),
-        ("changes", "from") => Some("First transaction to include"),
+        ("changes", "from") => {
+            Some("Exclusive cursor: serve transactions after this id (pass back next_tx)")
+        }
         ("audit", "from") => Some("Base Git revision for the audit"),
         ("audit", "to") => Some("Tip Git revision for the audit"),
         ("migrate-vectors", "from") => Some("Source vector backend"),

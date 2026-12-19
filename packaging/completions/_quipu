@@ -1075,7 +1075,7 @@ _arguments "${_arguments_options[@]}" : \
 (changes)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--from=[First transaction to include]:VALUE:_default' \
+'*--from=[Exclusive cursor\: serve transactions after this id (pass back next_tx)]:VALUE:_default' \
 '*--capture=[Change-feed row capture mode]:VALUE:_default' \
 '*--limit=[Maximum number of results]:VALUE:_default' \
 '*--graph=[Explicit graph IRI for this operation]:VALUE:_default' \

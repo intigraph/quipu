@@ -193,7 +193,7 @@ hw:ServiceShape a sh:NodeShape ;
 Load shapes and validate:
 
 ```bash
-quipu shapes load --name homelab --file homelab.shapes.ttl --db homelab.db
+quipu shapes load homelab homelab.shapes.ttl --db homelab.db
 ```
 
 Now any new service without a `runsOn` edge is rejected.
