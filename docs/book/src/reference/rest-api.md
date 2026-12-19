@@ -1795,14 +1795,21 @@ diagnostic. `query_terms` and `fusion_rank_limit` accompany this rule so native
 MCP projection and outcome accounting validate the same evidence. Unknown
 admission rules remain UNKNOWN. Pure semantic admission keeps its cosine floor.
 
-A merged parallel graph search (more than one shard, merged with RRF) uses
-`context.admission: "parallel-ranked-evidence/v1"`. It does not validate the
-merged RRF `score`. It checks each row's own shard evidence instead: a
-`shard_rank` from 1 through 20, plus the evidence for that row's
-`ranking_reason`. That is the keyword or hybrid rule applied to
-`evidence_score`, a `literal_substring` row with `evidence_mode: "lexical"`
-and no similarity, or otherwise a raw `similarity` within the floor. The
-subject, identifier and term-coverage checks then apply as above.
+A parallel graph search that merges multiple shards with RRF uses
+`context.admission: "parallel-ranked-evidence/v1"`. The merged RRF `score`
+measures rank, not cosine similarity. Admission checks each row's
+`shard_rank` (1 through 20) and its shard evidence by `ranking_reason`:
+
+- `keyword` and `hybrid` apply their respective rules to `evidence_score`.
+- `literal_substring` requires `evidence_mode: "lexical"` and an absent
+  `similarity` field.
+- All other rows, including semantic hits, require a finite raw `similarity`
+  between the configured floor and 1, inclusive.
+
+For example, if the top hit is semantic and has `shard_rank: 1` but lacks
+`similarity`, the response is **NO CONTEXT** with reason
+`invalid_parallel_rank_or_evidence`. No merged score can supply the missing
+cosine. The subject, identifier and term-coverage checks still apply.
 
 Keyword-only results (`ranking: "keyword"`, for example `"mode": "keyword"`)
 use `context.admission: "keyword-ranked-terms/v1"` instead of reporting
@@ -1834,18 +1841,15 @@ renders only this admitted-context view: its `results` and `count` describe the
 admitted rows and omit diagnostic neighbors. Unsupported context responses are
 MCP errors marked UNKNOWN. REST retains the diagnostic candidate view.
 
-Admission requires the top candidate's raw `similarity` to reach the floor,
-the first non-stopword query term to occur as a complete word, every explicit
-identifier to occur exactly, and at least half the distinct non-stopword query
-terms to occur. Matching is case-insensitive. Identifier boundaries preserve
-hostnames, unit names, item IDs, IRIs/paths and hexadecimal identifiers of seven
-or more characters. An uncorroborated top candidate produces NO CONTEXT even
+Pure semantic admission requires the top candidate's raw `similarity` to
+reach the floor. All admission rules require the first non-stopword query
+term to occur as a complete word and every explicit identifier to occur
+exactly. The minimum term count is half the distinct non-stopword query
+terms, rounded up and capped at three. Matching is case-insensitive.
+Identifier boundaries preserve hostnames, unit names, item IDs, IRIs/paths
+and hexadecimal identifiers of seven or more characters. An uncorroborated top candidate produces NO CONTEXT even
 if a lower candidate appears usable. Admitted rows preserve source and valid-time
 metadata. An admitted historical incident is not a verified cause or current state.
-
-The raw-cosine requirement above applies to the semantic rule only: a response
-whose rows carry no ranked admission rule. Hybrid, keyword and parallel
-results use the ranked rules described earlier and never need a cosine.
 
 The default raw-cosine floor is **0.52**, provisionally measured on a small set
 with only a 0.023 separation margin. `context_similarity_floor` may explicitly

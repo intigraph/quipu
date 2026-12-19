@@ -84,22 +84,13 @@ that must be visible to SHACL/policy evaluation.
 
 ### 2. Tagging
 
-- Every materialized fact carries `aegis:sourceKind "inferred"` alongside the
-  existing `source` provenance (`reasoner:<rule-id>` / `owl:materialize`),
-  which names the *deriver* where `sourceKind` names the *epistemic class*.
-  The camayoc SHACL gate closes `sourceKind` to
-  `("observed" "declared" "inferred")`; quipu writes conform rather than
-  extending the enum.
-
-  > **As built:** the tag is graph-level, not per fact (see the refinement
-  > after the Decisions below). `ensure_companion_inferred_graph` in
-  > `src/store/inferred.rs` asserts `sourceKind "inferred"` once, on the
-  > companion graph node, under the canonical
-  > `https://w3id.org/intigraph/camayoc/core/ns#sourceKind` predicate. The
-  > legacy `http://aegis.gastown.local/ontology/sourceKind` spelling is read
-  > as an existing tag but never written. Individual derived triples carry no
-  > `sourceKind`. Their transaction `source` names the deriver, and `explain`
-  > reconstructs a single fact's pedigree.
+- `ensure_companion_inferred_graph` in `src/store/inferred.rs` tags the
+  companion graph once with `sourceKind "inferred"`. It recognizes the
+  legacy predicate on existing graphs and uses the current predicate for
+  new tags. Individual derived triples inherit their inferred status from
+  graph membership. Their transaction `source` names the deriver
+  (`reasoner:<rule-id>` or `owl:materialize`), and `explain` reconstructs
+  a single fact's pedigree.
 - `explain` ([reasoning-engine-fixes.md](./reasoning-engine-fixes.md) Phase 6)
   is the promotion audit's evidence: a fact is promotable when its derivation
   tree bottoms out in facts of acceptable trust.
@@ -239,7 +230,7 @@ next"):
 
 One refinement made at implementation time, recorded rather than silent:
 **the `sourceKind "inferred"` tag attaches at the graph level, not per
-subject.** Asserting `aegis:sourceKind` on a derived triple's *subject*
+subject.** Asserting `sourceKind` on a derived triple's *subject*
 would mistag the subject itself (an observed entity does not become
 inferred because one triple about it is derived). The companion graph
 carries the epistemic marker — its label, plus a meta-graph annotation —
