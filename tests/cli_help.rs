@@ -84,6 +84,16 @@ fn every_command_and_nested_help_is_store_and_config_free() {
                         && !help.contains(".bobbin/quipu/quipu.db"),
                     "{args:?}: {help}"
                 );
+            } else if path == "fluent" || path.starts_with("fluent ") {
+                // Fluent commands are HTTP-only and refuse --db
+                // (src/cli_fluent.rs), so their footer names --server instead.
+                assert!(
+                    help.contains("--server <http(s)-origin> is required")
+                        && help.contains("--db is refused")
+                        && help.contains("remote feature")
+                        && !help.contains(".bobbin/quipu/quipu.db"),
+                    "{args:?}: {help}"
+                );
             } else {
                 assert!(help.contains(".bobbin/quipu/quipu.db"), "{args:?}: {help}");
             }
@@ -109,6 +119,13 @@ fn every_command_and_nested_help_is_store_and_config_free() {
         let output = run(root, &args);
         assert!(output.status.success(), "{args:?}: {output:?}");
         assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
+        if path == "fluent" || path.starts_with("fluent ") {
+            let help = String::from_utf8(output.stdout).unwrap();
+            assert!(
+                help.contains("--db is refused") && !help.contains(".bobbin/quipu/quipu.db"),
+                "{args:?}: {help}"
+            );
+        }
         assert_eq!(snapshot(root), before, "{args:?} changed files");
     }
     for args in [

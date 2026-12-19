@@ -180,9 +180,26 @@ pub(crate) fn print_help(path: &str) {
         println!(
             "Owner map: QUIPU_MINI_OWNERS, selected by --owner; no --db, URL or credential override."
         );
+    } else if path == "fluent" || path.starts_with("fluent ") {
+        print_fluent_scope();
     } else {
         print_scope();
     }
+}
+
+/// Fluent commands are HTTP-only (src/cli_fluent.rs): they refuse --db, so the
+/// local-store footer would be false for them.
+fn print_fluent_scope() {
+    println!(
+        "\nHTTP only: --server <http(s)-origin> is required; there is no local store and --db is refused."
+    );
+    println!("Help (-h/--help or help <command>) never reads configuration or opens a store.");
+    println!(
+        "Requires the remote feature. append sends QUIPU_AUTH_TOKEN or QUIPU_AUTH_TOKEN_FILE as a bearer; current sends one when set."
+    );
+    println!(
+        "-h, --help  Print help and exit. Value options consume the following argument literally."
+    );
 }
 
 pub(crate) fn print_scope() {
@@ -199,6 +216,7 @@ pub(crate) fn print_scope() {
     println!(
         "Git transport, hook(s) and install-alias operate on local files/configuration rather than a graph store."
     );
+    println!("fluent append/current are HTTP-only: they require --server and refuse --db.");
     println!(
         "share --project [ID] takes an optional project ID. ontology/explain require the owl feature; reason --reactive requires reactive-reasoner."
     );
