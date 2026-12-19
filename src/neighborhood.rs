@@ -7,6 +7,8 @@ use serde_json::Value;
 mod schema;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "owl")]
+mod walk;
 
 /// Presence, including explicit null, selects the strict parser before fallback.
 pub fn requested(input: &Value) -> bool {
@@ -223,9 +225,10 @@ pub fn prepare(
 impl Plan {
     /// No global ranking or lexical fallback while the scoped ranker is unavailable.
     pub fn execute(self, store: &Store) -> Result<Value> {
-        self.with_snapshot(store, |_store, _snapshot| {
-            Err(invalid("scoped ranking unavailable"))
-        })
+        #[cfg(feature = "owl")]
+        return self.with_snapshot(store, walk::diagnostics);
+        #[cfg(not(feature = "owl"))]
+        self.with_snapshot(store, |_, _| Err(invalid("requires the owl build feature")))
     }
 
     fn with_snapshot<T>(
