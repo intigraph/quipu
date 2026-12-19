@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 import re
 
-from .contract import readiness, validate
+from .contract import VOCABULARY, readiness, validate
 
 MAX_AGE_SECONDS = 300
 def absolute_iri(value):
@@ -27,6 +27,8 @@ def assess(record, digest, evidence, candidate_id=None, artifact_sha256=None, no
               'evidence_trust': 'supplied-unverified', 'release_authorized': False}
     try:
         validate(record)
+        if record['detection']['operation'] != VOCABULARY:
+            raise ValueError('no automated detection for this record; follow its manual detection')
         missing = readiness(record)
         if missing:
             raise ValueError('record incomplete: ' + ', '.join(missing))

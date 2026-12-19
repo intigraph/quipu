@@ -89,6 +89,17 @@ async fn relay_keyword_bootstrap_and_tail() {
     tree.relay_covered().await;
     hits(&tree, "amberneedle", SLICE.len()).await;
     hits(&tree, "hiddenneedle", 0).await;
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("x-quipu-require-shapes-revision", "stale".parse().unwrap());
+    let response = crate::relay::search(
+        State(tree.relay.clone()),
+        headers,
+        axum::Json(json!({"mode":"keyword","query":"amberneedle","graphs":SLICE})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(body(response).await["reason"], "shapes_revision_mismatch");
     for graph in SLICE {
         let out = search(
             &tree,
