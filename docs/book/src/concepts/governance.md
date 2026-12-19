@@ -190,7 +190,11 @@ introduce that event link. Historical verdicts may also omit `gatedTx`; absence
 means the transaction join is unavailable, not that the verdict was a refusal.
 Do not guess a backfill from timestamps or matching predicate/target pairs.
 
-This is the schema contract, not automatic producer support. A producer adding
+This is the schema contract, not automatic producer support. Quipu's own
+write gate does not write `gatedTx`; only a reader uses it
+(`src/governance/shadow_join.rs` joins verdicts that carry it, falling back to
+the next-transaction convention), and no regression test establishes a signed
+producer binding. A producer adding
 `gatedTx` must bind it into the signed evidence and verdict identity: changing
 the judged transaction must change the seal and identity. Otherwise identical
 outcomes can collapse to one verdict with several transaction IDs, and the link

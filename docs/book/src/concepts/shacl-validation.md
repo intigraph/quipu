@@ -312,6 +312,19 @@ events. There is no per-call bypass (`allow_orphan` and `on_orphan` govern
 node identity, not shapes); `shacl.validate_on_write = false` turns the check
 off for the store.
 
+**Scope of this check.** It judges only the subject that loses a value. It
+does not re-judge other nodes whose constraints depend on the removed fact: for
+example, deleting a node's `rdf:type` does not re-check a different node whose
+`sh:class` constraint pointed at it, and removals that affect inverse paths,
+qualified counts or subclass-based targets on other nodes are not revalidated.
+Do not rely on write-time enforcement for those nonlocal effects; run
+whole-graph validation instead. Regression coverage for what is checked is in
+`src/store/retraction_gate_tests.rs` (ROOT retraction, episode and source
+retraction, fork promote, snapshots and blank nodes); there is no regression
+test for nonlocal deletion effects. This section covers SHACL only. OWL checks
+are a separate write gate ([OWL](owl.md)) and are not exercised by these
+retraction tests.
+
 ## Supported Constraints
 
 | Constraint | What it checks |
