@@ -878,6 +878,8 @@ context_graphs = []
   503 with `reason` set to `index_unknown`. For semantic, hybrid or automatic
   mode, HTTP 503 with `fallback` set to `main` tells the client to retry on
   the primary. The relay never forwards the request or computes embeddings.
+  The full request contract is in
+  [Scoped keyword search on a relay](../reference/rest-api.md#scoped-keyword-search-on-a-relay).
 - A child may ask only for graphs inside `graphs` and `context_graphs`.
 - A child's freshness challenge is answered only from an upstream proof the
   relay requests after the challenge arrives. With the upstream unreachable,
