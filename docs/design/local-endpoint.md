@@ -1,0 +1,221 @@
+# One local HTTP endpoint for a relay and writable minis
+
+**Proposed design only.** One listener per host serves the
+[Quipu HTTP API](../book/src/reference/rest-api.md). A client chooses a
+dataset and an operation. The server chooses the store. A successful local
+write means the mini committed it. Only a home receipt proves publication.
+Implementation waits for design approval and qualification of the relay.
+
+## Catalog and authority
+
+Build a host-local view with the exact membership checks of
+[GraphSetCatalog](../../src/graph_catalog/graph_sets.rs) and the fencing and
+snapshot rules of [per-graph stores](per-graph-writable-stores.md). Keep the
+home catalog unchanged. A mini owns local proposals only, as required by
+[mini-Quipu](mini-quipu.md). Never enroll it as another home writer.
+
+Extend the local manifest with the following fields. Publish a validated
+generation atomically. Retain the physical route's opaque file ID, store ID,
+epoch, generation, schema and policy revisions, owner fence and resource limits.
+
+| Field | Required invariant |
+| --- | --- |
+| `kind` | Exactly one of `relay`, `bound_mini`, `standalone` per set |
+| `members` | Explicit non-ROOT graph IRIs with access mode and policy pin. One physical owner per member across the host |
+| `references` | Read-only links to admitted relay members for bound minis. No duplicate membership or write rights |
+| `base` | Signed coverage lineage and slice revision for relay, registered fork and fixed base cut for bound mini, `UNBOUND` for standalone |
+| `grant_revision` | Pin to owner-managed principal, exact graph, operation and expiry grants |
+| `actions` | Closed list of validated operation classes per target with disposition `local` or `home_required` |
+
+For example, the shared relay holds the approved slice including read-only
+Seeds. A bound set for A holds `urn:example:lead:a:work` and
+`urn:example:lead:a:draft`. B has distinct IRIs and a separate file.
+A's private capture uses a third set with `urn:example:lead:a:private`.
+Record relay references separately from fork contents. Tailing never changes
+the merge base. Preserve whole-set membership at fork and promotion.
+
+Reject duplicate owners, partial sets, invalid identities and conflicting
+action rules before activating a generation. Never derive paths from IRIs.
+Treat ROOT as a separate relay binding only when explicitly admitted and
+authorized. A mini's internal default graph never becomes endpoint ROOT.
+
+Authenticate the Unix peer UID against a local principal map. Shared UIDs
+require distinct authenticated local tokens, as does loopback HTTP. Reject
+conflicting credentials. Neither a declared actor nor a client name grants
+authority. Apply [graph read authorization](graph-read-authorization.md)
+before planning, ranking, metadata access or cache lookup. Extend the guarded
+grant schema and shapes with independent local write operations. Require a
+current grant for every affected member, including generated provenance.
+Fence commits and response release against revocation and catalog changes.
+Key caches by principal, grants, generation, dataset and snapshot. Tenants
+cannot edit grants, labels, routes or shape pins through data calls.
+
+## Route table
+
+Reuse HTTP methods, bodies, successful response shapes and native validation.
+The following restrictions and machine-readable errors define the local profile.
+Advertise capabilities in `GET /version`. Deny unlisted operations.
+
+| Request | Destination and result |
+| --- | --- |
+| `GET /version` | Local build and supported contracts only. No tenant inventory |
+| `POST /shapes` | List authorized pinned shapes. Load and remove require home administration |
+| `POST /query` | One scoped evaluation over selected relay and mini snapshots |
+| `POST /search` | Keyword over exactly covered authorized indexes. Hybrid and semantic use the fallback below |
+| `POST /knot`, `POST /episode` | Validate the complete mutation and commit once through the selected mini writer |
+| `POST /set` | Preserve the current ROOT-only contract. A supplied graph returns 400. An implicit ROOT write is refused locally |
+| Declared governed action | Return 403 `home_required` with `target: "main"`. The caller uses its existing authenticated home path |
+
+The [current set contract](../book/src/reference/rest-api.md#post-set)
+precludes graph-scoped local supersession. Before enabling that use case,
+add named-graph support to the common API and test parity on both servers.
+Then route an explicit target through the same mini checks and atomically
+supersede only inside that graph. Never strip a graph field or infer one from
+the caller. Graphless legacy writes cannot migrate by changing a URL alone.
+
+### Write admission and refusals
+
+1. Authenticate and parse the entire request. Require an exact target for
+   every mutation. Resolve any request-level graph and item-level targets
+   consistently. Include retractions, derived writes and generated companions.
+   Reject conflicting declarations before opening a writer.
+2. Check authority and classify by the trusted action table and validated
+   content, including mixed batches. Decisions, directives, operational rules,
+   actionable work changes and alerts require home. A draft destination cannot
+   downgrade an authoritative operation. A direct data write to a relay graph
+   remains read-only. No client flag selects a proxy.
+3. Admit only declared local operations on one writable set. Check shape
+   revision, grant revision and owner fence inside the writer. Run ordinary
+   validation and provenance handling. Acknowledge after durable commit.
+   Preserve native completion and reconciliation semantics on timeout.
+
+Return JSON with `error` and stable `reason`, also filling the required
+`reason_code` for knot client errors. These proposed refusals precede mutation.
+
+| HTTP | Reason | Condition |
+| --- | --- | --- |
+| 401 | `local_identity_required` | Missing or invalid local binding |
+| 400 | `graph_required`, `ambiguous_target` | Missing or conflicting target |
+| 403 | `graph_not_authorized` | Hidden or ungranted graph, including unknown targets for ordinary callers |
+| 403 | `read_only_graph`, `action_not_allowed` | Visible relay target or unclassified action |
+| 409 | `unowned_graph`, `multiple_owners` | Authorized target lacks a route or batch spans owners |
+| 403 | `no_export` | Attempt to transfer restricted data |
+| 503 | `owner_unavailable`, `validation_unknown` | Unreachable or unfenced owner, missing required shape or reference evidence |
+
+Never retry against another store. The caller retains its spool on refusal.
+A lost acknowledgement after dispatch is indeterminate. Reconcile the original
+attempt before retrying. The endpoint stores no production bearer and never
+forwards request bodies, even on a home-required result.
+
+### Local-only data
+
+Use [standalone mode](mini-quipu-cli.md#phase-2-adapter-configuration-and-reconciliation)
+with no home binding or references. Admit only the exact graph and, if
+declared, its native derived provenance companion. Require
+`quipu:policyClass "no-export"` in `urn:quipu:graph:meta` for both before
+admission. Verify the pin on reopen. Missing or changed policy closes the route.
+Apply the [graph label join](graph-labels.md) to derived results.
+
+Enforce the obligation at registration for outbound sync and again at export,
+relay, binding, changeset creation and merge-back, including direct CLI paths.
+Refuse before serialization or network access. Reject attempts to rebind,
+rename or promote restricted members, including mixed sets. Keep payloads
+out of remote telemetry and embedding services. A bound mini may use the
+existing explicit signed [merge process](merge-reconcile.md) with fresh home
+authorization and atomic conflict handling. There is no automatic promotion.
+
+## Reads, containment and freshness
+
+Resolve the parsed dataset before opening readers. Omission means ROOT only.
+Respect `graph`, `FROM` and `FROM NAMED`. Prove every possible source,
+including nested patterns and search expansion, lies within the authorized
+selection. Bound `GRAPH ?g` to that selection. Reject unbounded variables,
+union-all, `SERVICE` and undecidable scope with 403 `scope_not_contained`.
+Never narrow a request silently. Filter before scoring, counting or limiting.
+
+Pin a common local snapshot across selected owners with a bounded deadline.
+Evaluate joins once with logical RDF terms across files. Return graph IRIs
+per row and per hit alongside existing bindings and scores. For joins and
+aggregates carry all contributing graphs through projection and deduplication.
+Use row labels for policy and freshness, with a parallel graph list per row
+when the binding omits the graph. Refuse unsupported provenance plans.
+A subsequent read after an acknowledged draft sees its commit or a newer
+head, independent of relay progress. Require keyword index coverage through
+that head or return 503 `index_unknown`.
+
+For relay participation use the [replica contract](crew-host-read-replica.md)
+on the very snapshot read. Return `X-Quipu-Replica-Source-Tx`,
+`X-Quipu-Replica-Source-Time` and `X-Quipu-Relay-Staleness-Ms`, including
+literal `unknown` for unproved values. They describe relay coverage only.
+Keep local heads separate. Never compare mini transactions to source numbers.
+Reject malformed or repeated `X-Quipu-Min-Source-Tx` with 400. If the signed
+coverage cursor is absent or below the minimum, return 409
+`min_source_tx_not_covered` with held `source_tx` or `unknown` and no rows.
+A mini-only read cannot prove a source minimum.
+
+If a selected backend cannot serve, return 503 `graph_unavailable` with
+`UNKNOWN` for affected authorized graphs. No partial rows or false empty
+answer. Unrelated owners remain usable. A disconnected yet valid retained
+snapshot can still answer covered reads with its stated age.
+
+Without complete local vector coverage, return this proposed HTTP 409 for
+hybrid or semantic search, including defaults resolving to those modes.
+
+```json
+{"error":"Vector coverage unavailable","reason":"main_fallback_required",
+ "target":"main","mode":"hybrid","retry_allowed":true}
+```
+
+Echo the actual mode. No hits, keyword substitution, redirects or automatic
+retry. Allow explicit retry only for an exportable, home-equivalent scope
+and query. Set `retry_allowed` false for local drafts or restricted inputs.
+Never send private terms home. Main cannot answer for unpublished edits.
+
+## Provisioning and clients
+
+The host supervisor (`st`) provisions one restricted Unix socket, owner-only
+manifest and store directories, principal mappings, local credentials and
+per-tenant budgets. It registers each mini through the existing lifecycle,
+checks relay identity, coverage, grants and shape pins, then publishes readiness
+per route. The separate relay applier retains its scoped replication credential.
+Rotate local tokens and generations atomically. On rollback drain and fence
+writers, withdraw the listener and retain files and spools for reconciliation.
+Keep local-only capture offline until restored.
+
+Use HTTP over the socket with a socket-capable transport. For URL-only clients
+enable an authenticated loopback listener on the same service, for example
+`http://127.0.0.1:3031`. Never bind a public interface.
+
+| Client | Configuration |
+| --- | --- |
+| st | Set the local QuipuRegistry `server` to the base URL for local operations. Keep governed routes explicitly at home |
+| Seeds | Use `--quipu http://127.0.0.1:3031` for scoped reads. Send actionable changes through the home writer |
+| ingest-episode | Set its Quipu base URL to the listener and supply the existing explicit destination graph for staged episodes |
+
+Use the existing HTTP credential mechanism with a local token on loopback.
+No consumer-specific routes. Verify each client preserves refusal bodies and
+does not resend local-only operations to a default server.
+
+## Delivery slices and acceptance
+
+1. **Catalog and identity.** Start with two tenants sharing the relay and
+   identical sentinel text in separate drafts. Reject duplicate membership
+   and mismatched epochs. Probe B as A via direct graph, join, search, counts,
+   warm cache and shapes. Responses must match an invisible graph. Revoke A
+   mid-read and mid-write and verify no release or commit after the fence.
+2. **Local writes.** Exercise all three clients and compare HTTP fixtures with
+   home. Commit a draft, immediately query and keyword-search it as A, reopen
+   and repeat. B and home see no draft. For each refused write compare store
+   heads, facts and outbound requests before and after. All stay unchanged.
+   Stop A's owner and verify refusal, retained spool and continued B service.
+3. **Composition.** Join a relay fact to a draft and assert both source IRIs.
+   Check scoped variable success and out-of-slice refusal. At cursor 41 request
+   41 then 42, expecting success then 409. Advance coverage past an unrelated
+   transaction and retry. Race a tail update against a pinned read and verify
+   headers match rows. Measure relay lag p95 below five seconds under load.
+   Test unavailable graphs and both vector modes with a keyword match present.
+4. **Publication boundary.** Promote a bound proposal explicitly, verify home
+   read-back and test an atomic conflict hold. Repeat with standalone data,
+   companion, mixed results and direct merge entry points. Assert refusal,
+   zero outbound bytes and unchanged home state across restart. Qualify local
+   semantic search separately when embeddings and coverage proof are available.
