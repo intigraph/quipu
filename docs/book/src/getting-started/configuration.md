@@ -50,6 +50,11 @@ attest_gateway_max_lifetime_secs = 900
 # genesis. Event ages compare as instants, and an event whose timestamp
 # cannot be parsed is kept.
 # retention_days = 30
+# Sign push webhook deliveries (HMAC-SHA256 over delivery id, timestamp
+# and body). Unset sends them unsigned.
+# push_signing_key_file = "/etc/quipu/push-signing.key"
+# push_max_attempts = 8
+# push_timeout_s = 10
 
 # Read-only databases mounted alongside the store. Each block is one layer:
 # a knowledge pack, a shared reference database, a frozen archive someone
@@ -91,6 +96,9 @@ stops being read.
 | `server.inflight_snapshot_rss_bytes` | `6442450944` (6 GiB) | Resident-memory threshold for in-flight request snapshots. At or over it, the server logs one `request_inflight_snapshot` record per in-flight request (request id, client, task, endpoint, elapsed time, allocation so far), at most once every 10 s. `0` disables the watcher. See [Request memory attribution](../reference/rest-api.md#request-memory-attribution). |
 | `server.update_full_copy_max_facts` | `250000` | Facts an unsliceable `/update` (open subject AND open predicate) may copy before it is refused with advice; 0 = unbounded |
 | `events.retention_days` | `30` | Prune events older than N days, never past any registered consumer's committed offset; `0` keeps every event |
+| `events.push_signing_key_file` | unset | File holding the HMAC-SHA256 key (at least 32 bytes; a trailing newline is ignored) that signs push webhook deliveries. Unset sends unsigned requests. Set but unreadable or too short, the push worker does not start. The key is never logged. See [`POST /subscriptions`](../reference/rest-api.md#post-subscriptions). |
+| `events.push_max_attempts` | `8` | Attempts per push batch before it is recorded `undelivered` and the subscription moves past it |
+| `events.push_timeout_s` | `10` | Per-attempt timeout for one push POST, in seconds |
 | `labels.min_freshness` | unset | Graph-label floor: refuse results staler than this |
 | `labels.min_trust_rank` / `labels.min_trust_chain` | unset | Trust floors on the query path |
 | `labels.deny_policy_tokens` | `[]` | Policy-class tokens that exclude a graph from results |

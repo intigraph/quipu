@@ -3488,6 +3488,37 @@ Event-push subscription registry: `{"action": "create"|"list"|"delete", ...}`
 — register an HTTP endpoint to receive graph-change events pushed by the
 server's delivery worker (mirrors `quipu_subscriptions`).
 
+Delivery is at least once and never blocks writes. The worker cuts a batch of
+up to 500 matching events into a durable outbox while it holds the store
+lock, releases the lock, and only then sends the `POST`. A `2xx` answer
+advances the subscription's cursor. The advance happens only if the
+subscription was not deleted or recreated and its cursor did not move while
+the request was in flight.
+
+Each request body is
+`{"subscription", "delivery_id", "events": [...]}` and carries these headers:
+
+| Header | Value |
+| --- | --- |
+| `X-Quipu-Delivery-Id` | Stable for the batch: every retry resends the identical body under the same id. Deduplicate on it, and on each event's `offset`. |
+| `X-Quipu-Timestamp` | Unix seconds of this attempt |
+| `X-Quipu-Signature` | `sha256=<hex>`, present when `events.push_signing_key_file` is set |
+
+The signature is HMAC-SHA256 under the shared key over
+`<delivery id>\n<timestamp>\n<body>`, using the exact body bytes. A receiver
+recomputes it, compares in constant time and rejects timestamps outside its
+replay window.
+
+A failed attempt (transport error, timeout or non-`2xx`) is retried with
+capped exponential backoff and jitter. The default timeout is 10 s per attempt
+(`events.push_timeout_s`). After `events.push_max_attempts` attempts (default
+8) the batch is recorded `undelivered` in the `push_deliveries` table. The
+cursor then moves past the batch,
+`quipu_push_undelivered_total` increments, and the server logs an `ALERT`
+line. Alert on any increase of that counter. To replay an undelivered batch,
+commit the subscription's cursor (`sub:<consumer_id>`) back to the batch's
+`from_offset`. The same delivery id is then retried from attempt one.
+
 ### `POST /datasets`
 
 Named dataset registry: `{"action": ..., "name", "members", ...}` — declare a
