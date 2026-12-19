@@ -53,21 +53,22 @@ size-relative routing rule, and lists the questions a ruling has to settle
 - Named-graph semantic search needs that graph's vectors
   (`/embed_backfill_graph`). Keyword search does not.
 
-**Built today versus proposed here.** The only exclusion mechanism that
-exists is the configured `[quipu.search] exclude_graphs` list. After the
-scope is resolved, `GraphScope::parse_any` removes each listed IRI. It
-applies to explicit selections as well as defaults, and it refuses a scope
-that ends up empty. Search does not read graph labels. The label-based
-opt-out in option B (`kind = archive`/`operational`, or a
-`no-default-search` policy token) is part of this proposal and is not
-enforced. No graph is ever added to a default scope automatically. A
-deployment that wants a graph kept out of default search today has to list
-it in `exclude_graphs`.
+**How search selects graphs today.** Search does not use query terms or
+graph labels to choose graphs. With the `all` default, registering a graph
+brings it into default search unless it is excluded. To keep a graph out
+of default search while allowing explicit searches by IRI, set
+`default_graphs` to a list of the graphs to search by default and omit
+that graph.
 
-The problem: knowledge written to a named graph stays out of a default
-search until an operator lists that graph, or until the deployment chooses
-`all` and takes on every bulk graph's noise. An agent that gets NO CONTEXT
-cannot tell "absent" from "in a graph I did not search".
+Use `exclude_graphs` to block a graph from both default and explicit
+searches. After resolving the scope, `GraphScope::parse_any` removes
+each excluded IRI and refuses an empty scope. The label-based opt-out
+in option B (`kind = archive` or `operational`, or a `no-default-search`
+policy token) is a proposal.
+
+A ROOT or list default can miss relevant knowledge in other named graphs.
+The `all` default can bring in noise from bulk graphs. An agent that gets
+NO CONTEXT cannot tell "absent" from "in a graph I did not search".
 
 ## 1. Requirements
 

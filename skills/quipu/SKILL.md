@@ -62,17 +62,13 @@ reasons and limits. Do not lower a floor or retry queries merely to obtain a hit
     -d '{"query":"billing-api directive deploy","mode":"keyword","graph":"https://camayoc.local/plane/crew/declared"}'
   ```
 
-  To search every registered graph regardless of the default, pass `"graph":"all"` (or
-  `"all_graphs":true`). On a legacy store whose omitted scope is ROOT, that is the explicit way to
-  include the memory plane:
+  Over MCP, pass the same `mode` and graph IRI to `quipu_search`. The explicit IRI selects
+  just that plane even when the default is ROOT. If `exclude_graphs` excludes the plane,
+  the single-graph request fails.
 
-  ```bash
-  curl -s ${GRAPH_URL}/search -X POST -H 'Content-Type: application/json' \
-    -d '{"query":"billing-api directive deploy","mode":"keyword","graph":"all"}'
-  ```
-
-  Over MCP, pass the same `mode` and `graph` fields to `quipu_search`.
-- **`graph` takes a graph IRI, never a provenance group name.** A group such as `${GRAPH_GROUP}`
+- **For a cross-graph search**, `"graph":"all"` (or `"all_graphs":true`) selects ROOT and
+  all registered named graphs except those in `exclude_graphs`.
+- **For one graph, use its IRI, never a provenance group name.** A group such as `${GRAPH_GROUP}`
   labels who wrote an episode; it is not a graph and is refused as an invalid IRI. List graphs
   with `quipu_graph_list` (or `GET /graphs`) when you do not know the IRI.
 - **Query shape: 3 to 5 terms, entity first.** Write `billing-api postgres outage`, not a
