@@ -153,20 +153,17 @@ fn plan(store: &Store, sql: &str) -> String {
 #[test]
 fn both_prune_statements_walk_the_instant_index_without_a_sort() {
     let store = Store::open_in_memory().unwrap();
-    let root = plan(&store, &super::root_prune_sql());
-    assert!(
-        root.contains(&format!("USING INDEX {}", super::EVENTS_INSTANT_INDEX)),
-        "{root}"
-    );
-    let graph = plan(&store, &super::graph_prune_sql());
-    assert!(
-        graph.contains(&format!(
-            "USING INDEX {}",
-            super::GRAPH_EVENTS_INSTANT_INDEX
-        )),
-        "{graph}"
-    );
-    for p in [&root, &graph] {
+    for (sql, index) in [
+        (super::root_prune_sql(), super::EVENTS_INSTANT_INDEX),
+        (super::graph_prune_sql(), super::GRAPH_EVENTS_INSTANT_INDEX),
+    ] {
+        let p = plan(&store, &sql);
+        // SQLite can report a covering index when no table lookup is needed.
+        assert!(
+            p.lines().any(|line| line.starts_with("SEARCH ")
+                && line.contains(&format!("INDEX {index} (<expr><?)"))),
+            "{p}"
+        );
         assert!(
             !p.contains("TEMP B-TREE"),
             "prune sorts its candidates: {p}"
@@ -180,19 +177,23 @@ fn both_prune_statements_walk_the_instant_index_without_a_sort() {
 
 #[test]
 fn the_last_batch_of_a_pass_does_not_scan_the_retained_log() {
-    // The batch that finds fewer than `limit` rows used to walk every
-    // retained row. Count its VM steps against a log 50x the deleted rows.
-    let store = Store::open_in_memory().unwrap();
-    insert_raw(&store, "events", "2026-01-01T00:00:00Z", 100);
-    insert_raw(&store, "events", "2026-08-01T00:00:00Z", 5_000);
-    let mut stmt = store.conn.prepare(&super::root_prune_sql()).unwrap();
-    let n = stmt
-        .execute(rusqlite::params![CUTOFF, i64::MAX, 500])
-        .unwrap();
-    assert_eq!(n, 100);
-    let steps = stmt.get_status(rusqlite::StatementStatus::VmStep);
-    assert!(steps < 5_000, "{steps} VM steps for a 100-row delete");
-    assert_eq!(count(&store, "events"), 5_000);
+    // Compare identical partial deletes with and without a retained tail.
+    // Absolute VM instruction counts vary with SQLite versions and indexes.
+    let steps = |retained| {
+        let store = Store::open_in_memory().unwrap();
+        insert_raw(&store, "events", "2026-01-01T00:00:00Z", 100);
+        insert_raw(&store, "events", "2026-08-01T00:00:00Z", retained);
+        let mut stmt = store.conn.prepare(&super::root_prune_sql()).unwrap();
+        let n = stmt
+            .execute(rusqlite::params![CUTOFF, i64::MAX, 500])
+            .unwrap();
+        assert_eq!(n, 100);
+        assert_eq!(count(&store, "events"), retained as i64);
+        stmt.get_status(rusqlite::StatementStatus::VmStep)
+    };
+    let small = steps(0);
+    let large = steps(5_000);
+    assert!(large < small * 2, "VM steps grew from {small} to {large}");
 }
 
 #[test]

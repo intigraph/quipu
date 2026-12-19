@@ -90,10 +90,8 @@ pub(crate) fn event_prune_first_delay(seed: u64) -> std::time::Duration {
 
 /// A per-process random seed: std seeds each `RandomState` from OS entropy.
 fn jitter_seed() -> u64 {
-    use std::hash::{BuildHasher as _, Hasher as _};
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u32(std::process::id());
-    hasher.finish()
+    use std::hash::BuildHasher as _;
+    std::collections::hash_map::RandomState::new().hash_one(std::process::id())
 }
 
 /// The provenance the prune runs under, so its writer holds are labelled
