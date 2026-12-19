@@ -1,13 +1,9 @@
 # EAVT Fact Log
 
-> **Implementation status (2026-07-23, kelly):** ✅ **Implemented** (the schema + value-tag tables were corrected in this commit). Core is real and shipped: `facts`/`terms`/`transactions`
-> with the `idx_eavt`/`idx_aevt`/`idx_vaet`/`idx_tx` indexes, bitemporal
-> `valid_from`/`valid_to`, current-state `op=1 AND valid_to IS NULL`, and the term
-> dictionary (`src/schema.rs`, `src/store/mod.rs`). **Drift, three items:** the real
-> `facts` table also has a **`g` (graph) column + `idx_geav`** (named-graph support),
-> absent from the doc's `CREATE TABLE`; the `op` discriminant also has **2 = Tombstone**
-> (doc shows only 1/0); and the value-encoding table omits **tag 6 = Lang** and **tag 7
-> = Typed** (`src/types.rs`) — the schema + value-tag tables below are now corrected to match.
+> **Implementation status:** implemented. The schema below matches
+> `INIT_SQL` in `src/schema.rs`, plus the `retracted_tx` column and `idx_geav`
+> index that `src/store/migrate.rs` adds. (A 2026-07-23 status note listed
+> `idx_eavt` among the shipped indexes; that index has since been removed.)
 
 The core of Quipu is a bitemporal fact log stored in SQLite. Facts are not
 deleted by ordinary writes; they are superseded. A retraction or a
@@ -40,9 +36,13 @@ CREATE TABLE facts (
 This is the column order of `src/schema.rs`; `retracted_tx` is added by
 `src/store/migrate.rs`.
 
-Alongside the `idx_eavt` / `idx_aevt` / `idx_vaet` covering indexes, a
-graph-scoped `idx_geav ON facts(g, e, a, v, valid_from)` supports named-graph
-reads (the `g` column; graph 0 is the default/root graph — writes target it
+The physical indexes on `facts` are `idx_aevt (a, e, v, valid_from)`,
+`idx_vaet (v, a, e, valid_from)`, `idx_tx (tx)` and the graph-scoped
+`idx_geav (g, e, a, v)`, plus the primary key's own index on
+`(e, a, v, tx)`. There is no `idx_eavt`: it was dropped from new and existing
+stores because every hot entity-first read also binds `g` and is served by
+`idx_geav`, and the rare entity-only probe uses the primary-key index.
+`idx_geav` supports named-graph reads (the `g` column; graph 0 is the default/root graph — writes target it
 unless `transact_to_graph` names another). `op = 2` (tombstone) marks a specific
 `(e, a, v)` absent in an overlay's composed view, distinct from a retract.
 
@@ -72,11 +72,17 @@ CREATE TABLE transactions (
 );
 ```
 
+`actor` and `source` are caller-declared or historical. Credential evidence is
+kept apart from them: `transaction_auth` records the authenticated principal,
+credential ID and authentication class for a transaction, and
+`transaction_declarations` records the caller's structured declarations.
+
 ## Index Permutations
 
-Four indexes support the standard Datomic-style access patterns:
+These are the logical Datomic-style access patterns. Each is served by one of
+the physical indexes above, not necessarily by an index of the same name:
 
-| Index | Use Case |
+| Access pattern | Use Case |
 |-------|----------|
 | EAVT  | "What are all facts about entity X?" |
 | AEVT  | "What entities have attribute Y?" |

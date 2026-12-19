@@ -239,8 +239,9 @@ request for a capability, so a server that cannot honour it exits non-zero
 rather than starting up without it. The error names the configuration it
 needs. Drop the flag if you deliberately want to serve without embeddings.
 
-**Every retrieval response carries its own status.** `/context`,
-`quipu_unified_search`, and `quipu_hybrid_search` all report:
+**Every retrieval response carries its own status.** `/context` and
+`quipu_unified_search` report it inside `summary`; `quipu_hybrid_search` puts
+the same `embeddings` object at the top level beside its `results`:
 
 ```json
 {
@@ -259,11 +260,14 @@ Read it as:
 |--------------|---------------------|---------|
 | `false` | `0` | No provider. Configure `[quipu.embedding]`. |
 | `true` | `0` | Provider attached, store never embedded. Run a backfill. |
-| `true` | `> 0` | Semantic retrieval is live — an empty result really is "no match". |
+| `true` | `> 0` | Semantic retrieval is live for the embedded entities. |
 
 That last row is the point of the field: without it, an empty `entities` list
 means either "nothing matched" or "this was never going to work", and the two
-are indistinguishable from the response alone.
+are indistinguishable from the response alone. A positive count still does not
+certify coverage: entities written before the provider loaded may be unembedded,
+and an error while counting can be reported as `0`. Treat an empty result as
+"no match among embedded entities", not as proof that nothing matches.
 
 ## What degrades without a provider
 
@@ -274,7 +278,16 @@ Only the semantic half. Everything lexical keeps working:
 - **Empty or refused:** vector similarity in `/search` and
   `quipu_hybrid_search`, the `Semantic` relevance hits inside `/context`.
 
-`quipu_hybrid_search` called with a `query` string and no provider returns an
-error naming the missing configuration, rather than an empty result set. You
-can also bypass the provider entirely by passing a pre-computed `embedding`
-array.
+`quipu_hybrid_search` treats two kinds of call differently when no provider is
+loaded (or no vectors exist yet):
+
+- **Plain text** — a `query` string with no `embedding`, `mode`, `anchor`,
+  `structured_query` or `filters` — falls back to lexical search: the keyword
+  index when it is configured and ready, otherwise an unindexed lexical scan.
+  The response reports that mode rather than failing.
+- **An explicit request** — any of those fields — keeps its own gate, so a
+  semantic request with no provider returns an error naming the missing
+  configuration rather than an empty result set.
+
+You can also bypass the provider entirely by passing a pre-computed
+`embedding` array.

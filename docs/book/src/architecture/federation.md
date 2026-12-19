@@ -45,7 +45,7 @@ queries.
 Wraps a local Quipu `Store`:
 
 ```rust
-use quipu::provider::LocalProvider;
+use quipu::provider::{GraphProvider, LocalProvider}; // `query` is a trait method
 
 let provider = LocalProvider::new(&store, "local");
 let result = provider.query("SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5").unwrap();
@@ -168,9 +168,16 @@ plus the per-member account:
                  "freshness": "fresh" } }
   ],
   "complete": true,
-  "labels": null
+  "labels": { "trust": { "iri": "urn:trust:partner",
+                         "chain": "https://quipu.dev/ontology/defaultTrustChain",
+                         "rank": 30 },
+              "freshness": "fresh" }
 }
 ```
+
+(Values are illustrative. Because `prod` declares a label, the composed
+`labels` is not `null`: the local members declared nothing, so the fold carries
+the remote's declaration.)
 
 `_trust`/`_freshness` columns appear only when at least one member declares
 that axis; `labels` is the composed dataset label (local members' fold with
@@ -180,5 +187,12 @@ Whole-query federation only: every member gets the same query text and the
 results are unioned, not joined across members. The temporal/graph parameters
 (`valid_at`, `tx`, `graph`, `row_labels`) shape the *local* evaluator's
 context and are refused on a federated query rather than silently meaning
-something different per member. SPARQL 1.1 `SERVICE` and write federation are
-deliberately out of scope (design §7).
+something different per member. Write federation is out of scope (design §7),
+and nothing is inferred from a federated read.
+
+This whole-query union is distinct from SPARQL 1.1 `SERVICE`. A query may name a
+`SERVICE <endpoint>` only when that endpoint is one of the configured remotes;
+the local evaluator plans that remote subquery, stamps its provenance and joins
+it into the local query. A `SERVICE` whose endpoint is a variable, or an
+unconfigured endpoint, is refused. Neither form is open federation to arbitrary
+endpoints.

@@ -150,8 +150,8 @@ SELECT ?entity WHERE {
 }
 ```
 
-The `episode_provenance()` function returns all entities and their facts
-for a given episode name.
+`episode_provenance(store, name, base_ns)` returns every entity linked to that
+episode's activity, each with its current facts.
 
 ## Description Revisions
 
@@ -210,13 +210,16 @@ and cancellations count through HTTP completion. See the [phase definitions and 
 
 ## Batch Ingestion
 
-Multiple episodes can be ingested sequentially. Processing stops on the
-first error, so earlier episodes are committed while later ones may not be.
+Multiple episodes can be ingested sequentially, each in its own transaction.
+Processing stops on the first error, so earlier episodes stay committed while
+later ones are not attempted. An episode without a matching entry in
+`timestamps` uses the current time. Like `ingest_episode`, the batch takes the
+base namespace to mint IRIs in:
 
 ```rust
 use quipu::episode::ingest_batch;
 
-let results = ingest_batch(&mut store, &episodes, &timestamps)?;
+let results = ingest_batch(&mut store, &episodes, &timestamps, "http://example.org/ns/")?;
 for (tx_id, count) in results {
     println!("tx={tx_id}, triples={count}");
 }
