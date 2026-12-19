@@ -124,6 +124,9 @@ fn every_command_and_nested_help_is_store_and_config_free() {
         vec!["import", "review", "help", "notify"],
         vec!["shapes", "-h", "load"],
         vec!["help", "shapes", "load"],
+        vec!["entity-ref", "--help"],
+        vec!["help", "entity-ref"],
+        vec!["entity-ref", "help", "mint"],
         vec!["share", "--project", "--help"],
     ] {
         let output = run(root, &args);
@@ -164,6 +167,10 @@ fn invalid_syntax_refuses_before_any_store_or_config_access() {
         vec!["hook", "bogus"],
         vec!["hooks", "install", "--bogus"],
         vec!["help", "shapes", "bogus"],
+        vec!["entity-ref"],
+        vec!["entity-ref", "bogus"],
+        vec!["entity-ref", "bogus", "--help"],
+        vec!["help", "entity-ref", "bogus"],
         vec!["read", "SELECT * WHERE {}", "--limit", "1"],
     ] {
         let output = run(root, &args);

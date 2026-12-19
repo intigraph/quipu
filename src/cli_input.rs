@@ -103,11 +103,15 @@ pub(crate) fn check(args: &[String]) -> Result<Action, String> {
         }
         i += 1;
     }
-    let spec = SPECS
+    // A family may be catalogued by its leaves only; an unmatched path is a
+    // refusal, never a panic.
+    let Some(spec) = SPECS
         .iter()
         .filter(|s| matches_path(s, &positionals))
         .max_by_key(|s| s.path.split_whitespace().count())
-        .expect("known root");
+    else {
+        return Err(format!("{command} requires a supported subcommand"));
+    };
     let path_len = spec.path.split_whitespace().count();
     let operands = &positionals[path_len..];
     for flag in options {
@@ -205,6 +209,50 @@ pub(crate) fn print_scope() {
     println!(
         "-h, --help  Print help and exit. Value options consume the following argument literally."
     );
+}
+
+#[cfg(test)]
+mod root_tests {
+    use super::{Action, catalogue::SPECS, check};
+
+    fn argv(words: &[&str]) -> Vec<String> {
+        std::iter::once("qp")
+            .chain(words.iter().copied())
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn every_family_has_a_root_spec() {
+        let missing: Vec<_> = SPECS
+            .iter()
+            .filter_map(|s| s.path.split_whitespace().next())
+            .filter(|root| !SPECS.iter().any(|s| s.path == *root))
+            .collect();
+        assert!(missing.is_empty(), "add a root spec for: {missing:?}");
+    }
+
+    #[test]
+    fn entity_ref_group_help_and_refusals_do_not_panic() {
+        for words in [&["entity-ref", "--help"][..], &["help", "entity-ref"]] {
+            assert!(matches!(check(&argv(words)), Ok(Action::Help(p)) if p == "entity-ref"));
+        }
+        assert!(matches!(
+            check(&argv(&["entity-ref", "mint", "--help"])),
+            Ok(Action::Help(p)) if p == "entity-ref mint"
+        ));
+        assert!(matches!(
+            check(&argv(&["entity-ref", "mint", "r.json"])),
+            Ok(Action::Run)
+        ));
+        for words in [
+            &["entity-ref"][..],
+            &["entity-ref", "bogus"],
+            &["help", "entity-ref", "bogus"],
+        ] {
+            assert!(check(&argv(words)).is_err(), "{words:?}");
+        }
+    }
 }
 
 #[cfg(test)]
