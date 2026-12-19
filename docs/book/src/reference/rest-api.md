@@ -2323,9 +2323,14 @@ curl -s 'localhost:3030/graphs?kind=operational'
 Declare a graph's labels — any subset of the five axes. Required: `graph`,
 `timestamp`. Optional: `freshness`, `durability`, `kind` (a `dataKind` token,
 strictly parsed), `trust` (`{"iri", "chain", "rank"}`), `policy` (array of
-obligation tokens), `valid_to` (expiring declaration), `actor`. Each axis is
-parsed strictly: an unrecognised value is an error, never a dropped axis.
-Returns `{"tx_id": N}`. Write endpoint; honors bearer auth.
+obligation tokens), `valid_to` (expiring declaration), `actor`. An unrecognised
+string for `freshness`, `durability` or `kind` is an error, and `trust` must
+carry `iri`, `chain` and an integer `rank`. Type mismatches are not all
+refused, though: a non-string `freshness`, `durability` or `kind`, or a
+non-array `policy`, is treated as absent, so a request that also sets a valid
+axis succeeds without it. Policy tokens must be strings but are free-form
+obligations, not an enumerated set. Returns `{"tx_id": N}`. Write endpoint;
+honors bearer auth.
 
 ```bash
 curl -s localhost:3030/graph/label -X POST -H "Content-Type: application/json" \
@@ -2339,6 +2344,12 @@ The deep-freeze surface — same inputs and outputs as the `quipu_graph_freeze`
 / `quipu_graph_thaw` MCP tools. Freeze relocates a graph's full history into
 a read-only archive pack (kept addressable and composable at query time);
 thaw restores it. Both are write endpoints and honor bearer auth.
+
+Freeze takes `graph` and `timestamp`, with optional `actor` and `out_dir`. The
+pack is written to `out_dir`, which defaults to the store file's directory and
+is required for a store without a file path. The response names the `pack`
+path, its attachment `alias`, the `content_hash`, and the counts of `facts`,
+`transactions`, `vectors` and `vectors_omitted`.
 
 Runtime freeze and thaw drain active pooled reads, then update the writer and
 every pooled connection before releasing readers. The reserved point reader
@@ -2363,14 +2374,18 @@ curl -s localhost:3030/graph -X POST \
 ```
 
 Body: optional `limit` (nodes, ranked by degree; default 250, max 2000),
+`edge_budget` (edges kept among the selected nodes; default 4000, max 50000),
 `type` (restrict to one `rdf:type` IRI), `include_episodes` (default `false`).
+
+Abbreviated response (one node and one edge shown; a real `edges` index
+always points into `nodes`):
 
 ```json
 {
-  "nodes": [{"iri": "…", "label": "kotare", "type": "…/ProxmoxNode", "deg": 8}],
-  "edges": [[0, 10, "managed_by"]],
+  "nodes": [{"iri": "…", "label": "kotare", "type": "…/ProxmoxNode", "deg": 8}, "…"],
+  "edges": [[0, 10, "managed_by"], "…"],
   "types": [{"iri": "…", "label": "SystemdService", "count": 15}],
-  "truncated": {"shown": 250, "of": 1180},
+  "truncated": {"shown": 250, "of": 1180, "edges_shown": 612, "edges_of": 640},
   "stats": {"nodes": 250, "edges": 612}
 }
 ```
@@ -2398,9 +2413,15 @@ retrieval was possible at all, so an empty `entities` list is not ambiguous:
 "embeddings": { "configured": true, "embedded_entities": 2579 }
 ```
 
-`configured: false` means no embedding provider is attached;
-`embedded_entities: 0` with `configured: true` means the store was never
-embedded (`quipu knot` does not embed — run a backfill). See
+`configured: false` means no embedding provider is attached.
+`embedded_entities` is the current vector inventory only. `0` with
+`configured: true` usually means nothing is embedded yet (`quipu knot` does
+not embed — run a backfill). It cannot prove the store was never embedded,
+and a failed count is also reported as `0`. A positive count does not
+guarantee that retrieval will find a given entity.
+
+Optional `ppr_rerank` (default `false`) re-orders candidates by Personalized
+PageRank from the direct hits before truncation. See
 [Embeddings and Semantic Search](../concepts/embeddings.md).
 
 ### `POST /unified_search`
@@ -2422,7 +2443,7 @@ dataset coverage. Unlike `/query`, `/ask` does not apply `max_sparql_rows` to
 the response. Consumers must still enforce their own byte and row budgets.
 
 ```bash
-curl -s localhost:3030/ask -X POST \
+curl -s localhost:3030/ask -X POST -H "Content-Type: application/json" \
   -d '{"name":"service_deps","params":{"entity":"http://example.org/traefik"}}'
 ```
 
@@ -2440,8 +2461,10 @@ endpoint. Body `action`:
   ANDed, one column's values are ORed, `null` matches a row with no value for
   that column, an empty list matches nothing), `group_by`, `since` and
   `until` (each `{"column": "<time column>", "at": "<RFC 3339>"}`; the window
-  is `[since, until)`, inclusive at the start and exclusive at the end), and
-  `max_groups`. `group_by` is one dimension or a list of at most two; a
+  is `[since, until)`, inclusive at the start and exclusive at the end; each
+  bound must be a whole second, and a non-zero fractional second is refused,
+  although stored values with fractions are compared and bucketed correctly),
+  and `max_groups`. `group_by` is one dimension or a list of at most two; a
   dimension is `"key"`, a column, or `{"column": "<time column>", "bucket":
   "day"}`, the UTC calendar day computed from the instant (so offsets and
   fractional seconds land on the right day). Values are strings, integers or
@@ -2451,7 +2474,9 @@ endpoint. Body `action`:
   dimensions each group carries `values` and `plain` as lists in dimension
   order instead. `plain` is true only when the value is a plain string
   literal; a typed or language-tagged literal is shown by its lexical form
-  with `plain: false`. A day is shown as `"YYYY-MM-DD"`.
+  with `plain: false`. A day is shown as `"YYYY-MM-DD"`. When the filters can
+  match nothing (for example an empty `key_in`), the answer is returned
+  without reading rows and omits `multi_valued_rows`.
 - `"rows"`: the entities the same scoping selects. Takes `name`, `graph` or
   `graphs`, `key_in`, `where`, `since`, `until`, `columns` (declared columns
   to return; all by default), `limit` (1 to 1000; the default is 1000) and
@@ -2460,6 +2485,10 @@ endpoint. Body `action`:
   truncated), `multi_valued_rows`, `tx`, from one read snapshot in a stable
   store order (not lexical IRI order). To page, send a truncated answer's
   `next_after` back as `after`; the next page starts strictly after that row.
+  The cursor is `{"entity": "<IRI>", "graph": "<IRI>"}`. The server checks
+  its shape, that the entity is a known term, and that the graph is in this
+  listing's scope. It does not prove the cursor came from an earlier page, so
+  treat a hand-made `after` as resuming from that position.
   Each page is its own snapshot: when a page's `tx` differs from the first
   page's, the store changed in between, and the client restarts rather than
   splicing. The exception is a projection declared with `validity = true`
@@ -2468,7 +2497,8 @@ endpoint. Body `action`:
   splice even when their `tx` differs. A malformed explicit field (a `graph` that is not an IRI, a
   non-array `key_in`, a `since` or `until` without `column` and `at`, a
   non-integer number in `key_in` or `where`, a `limit` outside 1 to 1000, an
-  `after` that is not a `next_after`) is refused; it never falls back to the
+  `after` without string `entity` and `graph` fields, or one naming an
+  unknown entity or an out-of-scope graph) is refused; it never falls back to the
   default for an omitted field.
   With the flag enabled, `aggregate` also returns `validity` from the same
   snapshot as its counts and `tx`, including for empty results. Compare tokens
@@ -2498,7 +2528,11 @@ endpoint. Body `action`:
   `{"<name>": {"<column>": [values]}}`, each ANDed with the base `where`; a
   column the base `where` already filters is refused), `max_groups` (per
   dimension; default 1000) and the optional `certificate` that `aggregate`
-  takes. `graphs`, `key_in`, `since`, `until` and `group_by` are refused.
+  takes. `graphs`, `key_in`, `since`, `until`, `group_by` and `after` are
+  refused, as are a dimension listed twice, a count with an empty filter
+  (the unfiltered count is `total`), a repeated count name, and a count name
+  that is not 1 to 48 characters of `[a-z0-9_]`. At least one dimension or
+  count is required.
   Response: `total`, `dimensions` (`{"<dim>": {"groups", "truncated"}}`,
   groups shaped as in `aggregate`), `counts` (`{"<name>": n}`),
   `multi_valued_rows`, `certificate` when asked, `tx`, and `freshness`:
@@ -2518,9 +2552,12 @@ endpoint. Body `action`:
   projection rows of the selected `graph`. The cost is therefore linear in
   that graph's projected rows (and, with a certificate, its class members). It
   is not constant, and it does not depend on other graphs or on facts the
-  projection does not carry. Measured in SQLite VM instructions for a summary
-  with four dimensions and one count: about 90 per row, or 180 per row with a
-  certificate. Adding 2,000 rows to another graph and 800 unprojected facts to
+  projection does not carry. The statement counts above are the usual case;
+  a filter that can match nothing, or a certificate class with no members,
+  short-circuits some of them. As an illustration, a test fixture measured a
+  summary with four dimensions and one count at about 90 SQLite VM
+  instructions per row, or 180 per row with a certificate. Treat those figures
+  as fixture measurements, not constants for your data. Adding 2,000 rows to another graph and 800 unprojected facts to
   the same graph left the cost exactly unchanged.
   `src/store/projections_summary_cost_tests.rs` pins these bounds.
 
@@ -2535,36 +2572,37 @@ filter a presence column with `[1]` or `[null]`. Equality is exact (no case
 folding), and a presence column cannot also be a time column.
 
 ```bash
-curl -s localhost:3030/projections -X POST \
+curl -s localhost:3030/projections -X POST -H "Content-Type: application/json" \
   -d '{"name":"board","graph":"http://example.org/board","key_in":["open"],"group_by":"priority"}'
 
 # Open items assigned to one person at priority 1 or 2, grouped by status
-curl -s localhost:3030/projections -X POST \
+curl -s localhost:3030/projections -X POST -H "Content-Type: application/json" \
   -d '{"name":"board","where":{"assignee":["alice"],"priority":[1,2]},"group_by":"key"}'
 
 # Items closed per UTC day in October, by priority
-curl -s localhost:3030/projections -X POST \
+curl -s localhost:3030/projections -X POST -H "Content-Type: application/json" \
   -d '{"name":"board","since":{"column":"closed","at":"2026-10-01T00:00:00Z"},"until":{"column":"closed","at":"2026-11-01T00:00:00Z"},"group_by":[{"column":"closed","bucket":"day"},"priority"]}'
 
 # One snapshot's board summary: by status, type, priority and assignee, plus
 # a ready count, certified against the item class
-curl -s localhost:3030/projections -X POST \
+curl -s localhost:3030/projections -X POST -H "Content-Type: application/json" \
   -d '{"action":"summary","name":"board","graph":"http://example.org/board","dimensions":["key","type","priority","assignee"],"counts":{"ready":{"key":["open"],"blocked_by":[null]}},"certificate":{"class":"http://example.org/Item","unique":["identifier"]}}'
 
 # The open items themselves, in two graphs at once
-curl -s localhost:3030/projections -X POST \
+curl -s localhost:3030/projections -X POST -H "Content-Type: application/json" \
   -d '{"action":"rows","name":"board","graphs":["http://example.org/a","http://example.org/b"],"key_in":["open"],"columns":["priority"]}'
 ```
 
 ### `POST /search_nodes`
 
 Search entities by natural-language query (text matching). Body: `query`,
-optional `group_ids`, `max_results`, `entity_type_filter`.
+optional `group_ids`, `max_results`, `entity_type_filter`, `verbose`. IRIs are
+compacted to prefixed names by default; `verbose: true` returns full IRIs.
 
 ### `POST /search_facts`
 
 Search relationships/edges by natural-language query. Body: `query`, optional
-`group_ids`, `max_results`.
+`group_ids`, `max_results`, `verbose` (as for `/search_nodes`).
 
 ### `POST /search/nodes`
 
@@ -2580,12 +2618,16 @@ one group is known. Property keys use the local name for both slash and hash IRI
 ### `POST /episodes/complete`
 
 Graphiti-compatible flat episode ingestion. Body: `name`, optional
-`episode_body`, `group_id`, `source_description`, `timestamp`.
+`episode_body`, `group_id`, `source_description`. The server stamps the
+episode with the current time. A `timestamp` field from the Graphiti shape is
+ignored, so a client cannot backdate the activity.
 
 ### `POST /impact`
 
 Impact analysis: walk downstream from an entity, optionally counterfactual.
-Body: `entity`, optional `remove`, `hops`, `predicates`, `timestamp`.
+Body: `entity`, optional `remove`, `hops`, `predicates`, `timestamp`,
+`rank_by_ppr` (default `false`; orders the reached set by Personalized
+PageRank seeded at the entity and adds a `ppr` score per entry).
 
 ### `POST /path/cone`
 
@@ -2625,7 +2667,10 @@ curl -s localhost:3030/path/backtest -X POST \
 Returns the backtest report: the exemplar, the grammar, the matched topics, one
 row per replayed trajectory, and the conformer/deviator completion counts with
 an explicit `cannot_evaluate` tally — 0 matches and "nothing measurable" are
-never reported as the same thing.
+never reported as the same thing. It refuses an exemplar with no steps, a
+kept step with no recorded signature (no action kind), a candidate that is
+empty after omissions, and an exemplar whose work item records no topic to
+bound the replayed population.
 
 ### `POST /propose`
 
@@ -2644,8 +2689,9 @@ List schema-evolution proposals. Body: optional `status`
 Accept a pending proposal. Body: `id`, `decided_by` (required), optional
 `note`, `timestamp`. A proposal carrying a migration runs it in the same
 transaction and the response adds `migration_source` and `migration_tx`.
-With `"dry_run": true` (and optional `limit`) nothing is accepted and the
-response is the dry-run report.
+With `"dry_run": true` (and optional `limit`, default 50, capped at 1000)
+nothing is accepted and the response is the dry-run report. A dry run is
+handled before `decided_by` is checked, so it does not need one.
 
 If another loaded shape set has byte-identical Turtle, acceptance and dry
 run return its name in `reused_set`. Acceptance records the name in the
@@ -2655,8 +2701,8 @@ stays pending.
 
 ### `POST /proposal/reject`
 
-Reject a pending proposal. Body: `id`, `note`, `decided_by` (required),
-optional `timestamp`.
+Reject a pending proposal. Body: `id`, `decided_by` and `note` (all required;
+`note` is the rejection reason), optional `timestamp`.
 
 ### `POST /entity_history`
 
@@ -2664,7 +2710,10 @@ Without an explicit graph, return retained **ROOT-only** fact history for an ent
 An empty ROOT result says nothing about that entity's named-graph history.
 The body field is
 **`iri`**, not `entity` — `{"entity": ...}` returns
-`{"error": "missing 'iri' parameter"}`.
+`{"error": "missing 'iri' parameter"}`. In this ROOT form `iri` is the only
+accepted key: any other key except `graph` is refused, because scoped history
+needs `graph` and `source_store_id`. An IRI the store has never interned
+returns an error containing `entity not found: <iri>`, not an empty history.
 
 ```bash
 curl -s localhost:3030/entity_history -X POST -H "Content-Type: application/json" \
@@ -2718,7 +2767,9 @@ That metadata-only response has the distinct schema
 `quipu-entity-history/observation-v1`, generation, head and floor, and **no**
 history/count/completeness claim. It cannot include transaction bounds. Use its
 generation for explicit smaller ranges; the observation grants no history access.
-A range is read through whichever index holds fewer candidate rows. A narrow
+A range is read through whichever index the planner's bounded probes (each
+capped at 65,536 rows) show to hold fewer candidate rows. That choice is a
+heuristic, not a guarantee of the smallest path. A narrow
 transaction window over a subject with hundreds of thousands of rows reads only
 the facts in that window, so such a subject can be paged inside the read budget.
 The window sizes that fit depend on how many facts each transaction writes.
