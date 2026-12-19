@@ -212,8 +212,12 @@ pub(crate) async fn changes_get_with_cursor(
 }
 
 /// GET /events — pull a batch of ROOT's graph-change events in offset order.
-/// Response: `{events, next_offset, lag, committed_offset?}`; pass
-/// `next_offset` back as `since` (or POST /events/commit it) to page forward.
+/// Response: `{events, next_offset, lag, pruned_through, history_lost,
+/// committed_offset?}`; pass `next_offset` back as `since` (or POST
+/// /events/commit it) to page forward. `history_lost` is true when retention
+/// deleted an event of a requested type after `since`, or deleted history
+/// this store cannot account for (see `store::events_history`); a gap the
+/// type filter skipped never sets it.
 ///
 /// A named graph's events are read at `/events/graph`, never here: a server
 /// that predates named-graph events ignores an unknown `graph` parameter and
@@ -308,6 +312,12 @@ async fn events_batch(
         });
         if let Some(c) = committed {
             body["committed_offset"] = json!(c);
+        }
+        if graph.is_none() {
+            // Read AFTER the page, so a concurrent prune can only raise it.
+            let pruned = store.root_events_pruned_through(types.as_deref())?;
+            body["pruned_through"] = json!(pruned);
+            body["history_lost"] = json!(since < pruned);
         }
         Ok(axum::Json(body))
     })

@@ -3617,9 +3617,23 @@ Pull a batch of events in offset order.
 | `types=<a,b>` | filter by event type |
 | `group=<g>` | filter by provenance group |
 
-Returns `{events, next_offset, lag, committed_offset?}`; pass `next_offset`
-back as `since` (or commit it) to page forward — polling is a fixpoint, not a
-rewind.
+Returns `{events, next_offset, lag, pruned_through, history_lost,
+committed_offset?}`; pass `next_offset` back as `since` (or commit it) to page
+forward — polling is a fixpoint, not a rewind.
+
+`history_lost` is `true` when retention deleted an event this request could
+have returned: one after `since` whose type is in `types` (any type when
+`types` is absent). `pruned_through` is the offset that decides it:
+`history_lost` is `since < pruned_through`. A gap that `types` skipped never
+sets it, so a filtered reader can tell a lost event from an unrelated one even
+when nothing after `since` is retained. `group` is not considered, so a pruned
+event of a matching type in another group also sets it. Deletions made before
+this server version are unknown: a log with any offset missing at upgrade
+reports every cursor below its highest offset as lost, whatever the filter.
+The watermark is durable, survives restarts and is read after the page, so a
+prune that commits during the read can only report loss, never hide it. To
+continue after accepting the loss, move the cursor to `pruned_through`.
+Only ROOT pages carry these two fields.
 
 `/events` serves ROOT's events, as it always has, and refuses a `graph`
 parameter (HTTP 400).
@@ -3652,7 +3666,13 @@ transaction-ID cursor and the ordinary `/changes` page as JSON data.
 Event streams accept `types`, `group` and `graph` (one registered committed
 named graph, read from its own log as on `/events/graph`; a server that
 predates named-graph events refuses `graph` on an event stream with HTTP
-400); change streams accept `graph`, including a
+400). A ROOT event stream also accepts `require_history=true`: every page,
+empty pages included, is checked as `history_lost` on `/events`, and when
+history is lost the stream sends a `quipu.error` frame that names the cursor
+and `pruned_through`, delivers nothing more and ends. Without it, frames carry
+`history_lost` in their page data and the stream continues, as before.
+`require_history` on a change stream or with `graph` returns HTTP 400. Change
+streams accept `graph`, including a
 registered named graph, plus `predicate` and `subject`: each a
 comma-separated list of 1 to 64 IRIs. A change frame then carries only the
 records whose predicate (`attribute`) and subject (`entity`) are in the lists,
