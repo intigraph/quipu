@@ -95,6 +95,17 @@ impl Summary {
     }
 }
 
+pub(crate) async fn run_and_report(store: &SharedStore, relay: &Arc<Relay>, limits: Limits) {
+    let summary = run(store, relay, limits).await;
+    println!(
+        "{}",
+        serde_json::to_string(&summary).expect("serialize follower summary")
+    );
+    if !summary.success() {
+        std::process::exit(1);
+    }
+}
+
 pub(crate) async fn run(store: &SharedStore, relay: &Arc<Relay>, limits: Limits) -> Summary {
     let start = Instant::now();
     let mut summary = Summary {
