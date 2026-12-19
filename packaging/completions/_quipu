@@ -959,9 +959,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[2] in
             (delta)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--actor=[Actor recorded in operation provenance]:VALUE:_default' \
-'*--destination=[Publication destination evaluated by policy]:VALUE:_default' \
 '*--query-namespace=[Namespace for imported stored queries]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \

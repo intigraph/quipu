@@ -1,7 +1,7 @@
 //! Pure argument admission, before any configuration, credentials or store.
 mod about;
 mod catalogue;
-use catalogue::{SPECS, Spec, is_group};
+use catalogue::{SPECS, Spec, TRANSIENT_NOTE, is_group, is_transient};
 
 pub(crate) enum Action {
     Run,
@@ -111,6 +111,12 @@ pub(crate) fn check(args: &[String]) -> Result<Action, String> {
     let path_len = spec.path.split_whitespace().count();
     let operands = &positionals[path_len..];
     for flag in options {
+        if flag == "db" && is_transient(spec.path) {
+            return Err(format!(
+                "--db is invalid for {}: it {TRANSIENT_NOTE}",
+                spec.path
+            ));
+        }
         if flag != "db" && !words(spec.values, flag) && !words(spec.switches, flag) {
             return Err(format!("unknown option for {}: --{flag}", spec.path));
         }
@@ -164,6 +170,9 @@ pub(crate) fn print_help(path: &str) {
             format!(" {}", spec.operands)
         };
         println!("    qp {}{operands}", spec.path);
+        if is_transient(spec.path) {
+            println!("      Transient: {TRANSIENT_NOTE}.");
+        }
         for (name, suffix) in spec
             .values
             .split_whitespace()

@@ -7,7 +7,7 @@
 use clap::{Arg, ArgAction, Command};
 
 use crate::about::about;
-use crate::catalogue::{SPECS, Spec, is_group, option_help};
+use crate::catalogue::{SPECS, Spec, is_group, is_transient, option_help};
 
 /// Root-level text shared by the man page and the completions.
 const ROOT_ABOUT: &str = "AI-native knowledge graph with strict ontology enforcement";
@@ -48,8 +48,9 @@ fn insert(mut cmd: Command, words: &[&str], depth: usize, spec: &Spec) -> Comman
     let head = words[depth - 1];
     if !cmd.get_subcommands().any(|c| c.get_name() == head) {
         let mut child = Command::new(head.to_string());
-        // Fluent commands are HTTP-only and explicitly refuse a local store.
-        if !matches!(words[0], "fluent" | "mini") {
+        // Fluent commands are HTTP-only and explicitly refuse a local store,
+        // as do transient commands that verify in memory.
+        if !matches!(words[0], "fluent" | "mini") && !is_transient(&words[..depth].join(" ")) {
             child = child.arg(db_arg());
         }
         if let Some(text) = about(&words[..depth].join(" ")) {
@@ -180,5 +181,9 @@ mod tests {
         for command in std::iter::once(fluent).chain(fluent.get_subcommands()) {
             assert!(!command.get_arguments().any(|a| a.get_long() == Some("db")));
         }
+        let import = cmd.find_subcommand("import").unwrap();
+        assert!(import.get_arguments().any(|a| a.get_long() == Some("db")));
+        let delta = import.find_subcommand("delta").unwrap();
+        assert!(!delta.get_arguments().any(|a| a.get_long() == Some("db")));
     }
 }

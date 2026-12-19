@@ -487,9 +487,7 @@ complete -c qp -n "__fish_qp_using_subcommand import; and not __fish_seen_subcom
 complete -c qp -n "__fish_qp_using_subcommand import; and not __fish_seen_subcommand_from delta promote review" -a "delta" -d 'Verify a delta share against its parent share'
 complete -c qp -n "__fish_qp_using_subcommand import; and not __fish_seen_subcommand_from delta promote review" -a "promote" -d 'Promote a staged share into the store'
 complete -c qp -n "__fish_qp_using_subcommand import; and not __fish_seen_subcommand_from delta promote review" -a "review" -d 'Review staged shares awaiting promotion'
-complete -c qp -n "__fish_qp_using_subcommand import; and __fish_seen_subcommand_from delta" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand import; and __fish_seen_subcommand_from delta" -l actor -d 'Actor recorded in operation provenance' -r
-complete -c qp -n "__fish_qp_using_subcommand import; and __fish_seen_subcommand_from delta" -l destination -d 'Publication destination evaluated by policy' -r
 complete -c qp -n "__fish_qp_using_subcommand import; and __fish_seen_subcommand_from delta" -l query-namespace -d 'Namespace for imported stored queries' -r
 complete -c qp -n "__fish_qp_using_subcommand import; and __fish_seen_subcommand_from delta" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand import; and __fish_seen_subcommand_from promote" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
