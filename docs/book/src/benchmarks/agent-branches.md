@@ -77,9 +77,13 @@ Each of five seeds runs the same pattern:
     in all 40 cases. ROOT returns both the old and the new value. Promotion
     carries the fork fact's own `valid_from`, but it closes ROOT's superseded
     value at the promote instant, not at the fork's correction date. So
-    between the correction date and the promote, both values are valid. This
-    is bug aegis-jxxd (P0). The numbers above are from before its fix; re-run
-    the benchmark once it lands.
+    between the correction date and the promote, both values were valid.
+    These numbers were recorded on 2026-10-28, before the fix. The fix landed
+    later the same day (#901): promotion now closes the replaced ROOT value at
+    the fork's correction time, and `src/store/forks_valid_time_tests.rs`
+    requires a promoted correction to answer every valid time like a direct
+    write. The benchmark has not been re-run since, so the figures above
+    still describe the defect, not current behavior.
   - **TerminusDB:** has commit time only. It cannot express "valid from
     March" at all, so it gets the before-the-correction-date question wrong in
     all 40 cases. That is scored from its HEAD, the most charitable reading.
