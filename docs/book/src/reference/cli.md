@@ -90,7 +90,7 @@ quipu read "SELECT ?s WHERE { ?s a <http://ex.org/Person> }" --valid-at "2026-03
 | Flag | Description |
 |------|-------------|
 | `--valid-at <date>` | Time-travel: query as of this ISO-8601 timestamp |
-| `--tx <N>` | Time-travel: query as of this transaction ID |
+| `--tx <N>` | Time-travel: query as of this transaction ID. `N` must be a non-negative decimal integer; any other value (text, a sign, empty, out of range) exits 2 with usage and reads nothing |
 | `--fork <name>` | Scope the default graph to a named fork (see `quipu fork`); unknown or dropped forks are refused |
 
 Alias: `query`
