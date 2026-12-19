@@ -982,17 +982,41 @@ quipu ontology remove my-domain --db my.db
 ### `quipu model install` and `quipu model backfill`
 
 `quipu model install` explicitly downloads and verifies the pinned default ONNX
-model and tokenizer. It opens no graph and never runs during an ordinary search.
-See [embeddings](../concepts/embeddings.md) for the cache, hashes, feature
+model and tokenizer. It never runs during an ordinary search or open. See
+[embeddings](../concepts/embeddings.md) for the cache, hashes, feature
 requirements and default discovery contract.
 
+What else it does depends on the selected database, which is `--db` or, without
+it, the configured store path:
+
+- **The database file does not exist:** installation is asset-only. No graph is
+  opened or created, and `preparation` is `null`.
+- **The database file exists:** after installing the assets, the command opens
+  that store and prepares missing vectors for ROOT subjects: at most 32 passes
+  of 32 subjects, so up to 1,024 subjects. It writes embeddings into that
+  store. Existing vectors are kept. Named-graph-only subjects are not visited.
+  Preparation needs a loaded provider (a build with `onnx`) and an unattached
+  SQLite store. If either is missing the command exits non-zero after the
+  assets are installed. Rerunning is safe because verified assets are reused.
+
+The JSON output reports `preparation` (`next_cursor`, `complete`, `embedded`,
+`stale_skipped`) and a `next` hint:
+
+- `complete: false`: the store has more ROOT subjects. Continue from
+  `next_cursor` with `quipu model backfill`.
+- `stale_skipped` above zero: those subjects changed concurrently between
+  inference and commit and were skipped. Restart from cursor `0` (or rerun
+  `quipu model install`) to revisit them. The `next` hint names this case only
+  once the pass is complete; an incomplete pass still has skips to revisit.
+
 ```bash
-quipu model install
-quipu model backfill --batch-size 32 --after 0 --db my.db
+quipu model install --db my.db
+quipu model backfill --batch-size 32 --after <next_cursor> --db my.db
 ```
 
-Backfill handles one bounded batch of missing vectors for ROOT subjects. Use the
-returned cursor with `--after` to continue; it preserves existing vectors and
+Backfill handles one bounded batch (`--batch-size` 1–256, default 32) of missing
+vectors for ROOT subjects. Repeat with the returned `progress.next_cursor` as
+`--after` until `progress.complete` is true. It preserves existing vectors and
 requires an unattached SQLite store and a loaded provider.
 
 ### `quipu doctor search`
