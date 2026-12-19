@@ -38,6 +38,28 @@ golden-paths design explicitly delegates to an unbuilt quipu command.
 of subclasses, so consumers stop hand-rolling `a/rdfs:subClassOf*` and stop
 dual-typing.
 
+> **Two mechanisms, rechecked on current main.** "Closure" here can mean
+> either of two separate things. Keep them apart when reading the slices
+> below.
+>
+> - **Query-time RDFS type expansion** (`src/sparql/rdfs.rs`, gated in
+>   `src/sparql/triple.rs`). A constant `?s a <Class>` pattern is expanded
+>   over the `rdfs:subClassOf` hierarchy at read time. Nothing is written.
+>   The hierarchy is read from ROOT (`g = 0`) only, and the expansion
+>   applies when the query's default graph is ROOT, or includes ROOT under
+>   an `entailment: "rdfs"` request. A `FROM` that moves the default graph
+>   away from ROOT stays literal. The response's `inference` key reports
+>   when this widened an answer.
+> - **Persisted companion inferences** (`src/store/inferred.rs`). The OWL
+>   materializer and the Datalog reasoner write derived triples into the
+>   premise graph's `#inferred` companion. They are read only when the
+>   caller composes the companion, through `entailment: "rdfs"` or an
+>   explicit `FROM`. The response's `entailment` key reports the regime and
+>   closure freshness.
+>
+> Slice 2 below is the persisted mechanism. Plain catalogue queries over ROOT
+> already get the query-time expansion without it.
+
 ### End-to-end slices
 
 1. **Ontology** (camayoc-governed): mint the minimal `rdfs:subClassOf` edges a
@@ -89,6 +111,26 @@ The transitive derivation closure from a trajectory's terminal Verifications
 backward through step outputs (camayoc `docs/design/golden-paths.md:129-135`).
 A step outside the cone contributed nothing the verified result depends on:
 mechanically prunable.
+
+> **As built (rechecked on current main).** The engine question below is
+> settled: `quipu path cone` is the dedicated command (`src/path/cone.rs`,
+> REST `POST /path/cone`, MCP `quipu_path_cone`). What it computes is
+> narrower than the "terminal-backward closure" described above:
+>
+> - It is bounded forward reachability from each step, by default 8 hops
+>   (`DEFAULT_CONE_HOPS`). It walks the `via` derivation predicates plus
+>   `verifiedBy`, and asks whether a falsifier-gated verification of the
+>   trajectory is reached. It is not an unbounded backward closure from the
+>   terminal result.
+> - It refuses a trajectory with no steps or no falsifier-gated
+>   verification, rather than reporting everything prunable.
+> - A step with no outgoing derivation edges is `CannotEvaluate`, not
+>   `OutOfCone`. Missing data degrades to a human ruling.
+> - It does not itself require the trajectory's outcome to be done.
+>
+> So pruning is mechanical only for steps reported `OutOfCone`, within the
+> hop bound. A step whose contribution lies past the bound, or whose edges
+> were never recorded, is not certified prunable.
 
 ### Design decisions to settle first (in the design slice of this work)
 

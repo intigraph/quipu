@@ -35,6 +35,12 @@ minimum, and like every floor it is **not access control**.
 
 ## Deep freeze
 
+Deep freeze is native only; the wasm32 build refuses it. It applies to a
+registered, `committed`-class graph that this store owns. Freeze refuses
+ROOT, the label meta-graph `urn:quipu:graph:meta`, overlay and other
+non-committed graph classes, a graph contributed by an attachment, and a
+graph that is already frozen.
+
 `quipu graph freeze <iri>` relocates a whole graph's **full history** —
 retracted rows and transactions included — into a read-only archive pack,
 verifies the copy by content hash, deletes the local rows, and re-attaches

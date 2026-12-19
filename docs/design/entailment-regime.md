@@ -37,7 +37,8 @@ masquerade as an observed one, and bobbin already runs a quarantine plane
 OWL-derived facts are materialized forward — the closure exists and is
 queryable — but:
 
-1. they carry `aegis:sourceKind "inferred"`;
+1. they are tagged `sourceKind "inferred"`. As built, the tag sits on the
+   companion graph, not on each fact (§2);
 2. they land in a designated inferred graph, not the graph of their premises;
 3. they enter trusted planes only through authority-gated promotion;
 4. consumers opt in to reading them, and can always tell them apart.
@@ -89,6 +90,16 @@ that must be visible to SHACL/policy evaluation.
   The camayoc SHACL gate closes `sourceKind` to
   `("observed" "declared" "inferred")`; quipu writes conform rather than
   extending the enum.
+
+  > **As built:** the tag is graph-level, not per fact (see the refinement
+  > after the Decisions below). `ensure_companion_inferred_graph` in
+  > `src/store/inferred.rs` asserts `sourceKind "inferred"` once, on the
+  > companion graph node, under the canonical
+  > `https://w3id.org/intigraph/camayoc/core/ns#sourceKind` predicate. The
+  > legacy `http://aegis.gastown.local/ontology/sourceKind` spelling is read
+  > as an existing tag but never written. Individual derived triples carry no
+  > `sourceKind`. Their transaction `source` names the deriver, and `explain`
+  > reconstructs a single fact's pedigree.
 - `explain` ([reasoning-engine-fixes.md](./reasoning-engine-fixes.md) Phase 6)
   is the promotion audit's evidence: a fact is promotable when its derivation
   tree bottoms out in facts of acceptable trust.
@@ -108,6 +119,15 @@ that must be visible to SHACL/policy evaluation.
 > promoted fact retracted) needs the promoted fact to keep a derivation
 > marker, or a sweep that re-checks promoted facts against `explain`-style
 > re-matching. Design these two together before building either.
+>
+> **Status (rechecked on current main):** the Datalog half of the first
+> hazard is closed. `write_rule_delta` now also loads the premise graph's
+> derivations under the rule's own `reasoner:<id>` source and skips them, so
+> a promoted derivation is not restated into the companion. Regression
+> guards: `promoted_derivation_is_not_restated_into_the_companion` and
+> `unsupported_promoted_fact_is_demoted_and_resolved_without_repromotion` in
+> `src/reasoner/evaluate_tests.rs`. The warning above is kept as the
+> historical reason the section was deferred.
 >
 > **Status 2026-09-26:** Datalog full and reactive evaluation now retain
 > unsupported promotions as reified evidence. A tuple carrying the evaluated
@@ -187,8 +207,10 @@ else.
   catalogue query becomes `?s a aegis:TextRule` against that dataset; bobbin
   drops dual-typing and reads chunk supertypes from closure; SHACL tightening
   validates against the union.
-- **Always distinguishable**: `sourceKind` on every derived fact, `explain`
-  for its pedigree, the freshness note for its currency.
+- **Always distinguishable**: the companion graph's graph-level `sourceKind`
+  tag (derived facts are told apart by the graph they sit in, not by a
+  per-fact tag), `explain` for a fact's pedigree, the freshness note for its
+  currency.
 
 ## Decisions (Stiwi, 2026-08-27 — recorded in the decision artifact)
 
@@ -198,7 +220,9 @@ next"):
 1. **Companion-graph naming: reserved IRI suffix.** `<premise>#inferred`
    (a premise IRI already carrying a fragment gets `-inferred` appended
    instead; ROOT's companion is the well-known
-   `http://quipu.local/graph/root#inferred`). Chosen for intuitive access —
+   `urn:quipu:graph:root#inferred`, `ROOT_INFERRED_GRAPH_IRI` in
+   `src/store/inferred.rs`. An earlier draft of this decision named
+   `http://quipu.local/graph/root#inferred`; that IRI was never written). Chosen for intuitive access —
    the IRI is derivable anywhere without a registry lookup. The collision
    risk that made the registry the original lean is neutralized by making
    the suffix **reserved**: the store refuses external writes to any graph

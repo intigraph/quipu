@@ -19,6 +19,11 @@
 > hypothetical facts, the store never mutates. Persist-by-default and
 > per-predicate weights stay design-open.
 >
+> RECHECKED on current main: the 🟡 Partial banner above predates the
+> Phase 3–5 notes inside it. Phases 1–5 are delivered. Persist-by-default
+> and per-predicate edge weights remain open design questions, not missing
+> phases.
+>
 > Status: **Delivered (Phases 1–5)** · Origin: agent (strider), prompted by Stiwi ·
 > Date: 2026-06-21
 >
@@ -110,7 +115,9 @@ A pure function in `src/graph.rs`, no `Store` coupling in the math:
 ```rust
 /// Configuration for (personalized) PageRank.
 pub struct PageRankConfig {
-    /// Restart probability (typically 0.85).
+    /// Damping factor: the probability of following an out-edge (default
+    /// 0.85). The restart (teleport) probability is `1 - damping`, so 0.15
+    /// by default.
     pub damping: f32,
     /// Seed distribution for personalization. Empty = uniform = global PageRank.
     pub seeds: Vec<i64>,        // entity term IDs
@@ -143,7 +150,16 @@ Standard power iteration on the row-normalized adjacency of the projected
 4. Stop on `‖r' - r‖₁ < tolerance` or `max_iters`.
 
 Edge weights (predicate IDs today) are uniform in v1; **per-predicate weighting**
-is a tuning hook (see Open Questions).
+is a tuning hook (see Open Questions). No weighting scheme has been chosen or
+measured; any proposal for one is unverified and belongs to the separately
+tracked ranking work, not this page.
+
+Input handling as built (`src/graph/rank.rs`): `seeds` accepts IRIs or raw
+integer term IDs. An IRI that does not resolve to a known term is skipped
+without an error, and a seed absent from the projected graph is ignored. If
+no seed survives, the run falls back to the uniform restart vector, so it is
+global PageRank. `limit` defaults to 20, `max_iters` to 100 and `tolerance`
+to 1e-6.
 
 ## Write-back as triples (the Quipu-native twist)
 
@@ -169,7 +185,7 @@ This is something HippoRAG's ephemeral, LLM-built graph cannot offer.
 | Surface | Change |
 |---------|--------|
 | `tool_project` (`src/graph.rs:206-286`) | Add `"algorithm": "pagerank"` / `"ppr"`; inputs `seeds[]`, `damping`, `max_iters`, `tolerance`, optional `persist: bool` |
-| CLI | `quipu project --algorithm pagerank [--seed IRI ...] [--persist]` |
+| CLI | Global: `quipu project --algorithm pagerank`. Personalized: `quipu project --algorithm pagerank --seed IRI [--seed IRI ...]`. As built the CLI has no `--persist` flag; persistence is requested with `"persist": true` over MCP or REST, and a seeded run refuses it. |
 | REST | `POST /project` `{ "algorithm": "pagerank", ... }` |
 | `tool_impact` (`src/mcp/impact.rs`) | Optional `rank_by_ppr: bool` → re-rank `reached[]` by PPR seeded at the root |
 | Context pipeline (`src/context/mod.rs`) | Optional PPR re-rank of expanded neighbors before `max_entities` truncation |
@@ -191,6 +207,11 @@ This is something HippoRAG's ephemeral, LLM-built graph cannot offer.
   how does importance redistribute?"
 
 ## Performance
+
+> **Unverified proposal.** These are design intentions, not measurements.
+> As built, the context re-rank (`src/context/rerank.rs`) projects the whole
+> graph through `project_cached`, not an induced k-hop subgraph, and
+> `max_iters` defaults to 100, not ~20. No benchmark backs either figure.
 
 - Global PageRank: run on demand or amortized; persist scores to avoid recompute.
 - Personalized PageRank for interactive queries: compute over the **induced
@@ -215,6 +236,10 @@ This is something HippoRAG's ephemeral, LLM-built graph cannot offer.
 5. **Temporal / counterfactual** — `as_of` and `speculate()` variants.
 
 ## Open questions
+
+Questions 1 and 4 are ranking-tuning questions and are tracked with the
+separate ranking work. Question 3 is settled as built: dangling mass goes to
+the restart vector.
 
 1. **Per-predicate edge weights** — uniform v1, or weight by predicate from the
    start? (Affects walk semantics materially.)
