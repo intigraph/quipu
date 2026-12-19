@@ -28,6 +28,8 @@ use crate::SharedStore;
 
 #[path = "relay_auth.rs"]
 mod auth;
+#[path = "relay_finite.rs"]
+pub(crate) mod finite;
 #[path = "relay_reads.rs"]
 mod reads;
 pub(crate) use reads::outside;
@@ -248,38 +250,54 @@ pub(crate) fn start(store: SharedStore, relay: Arc<Relay>) -> tokio::task::JoinH
     })
 }
 
-/// One upstream session, until it ends or a frame says to stop.
-async fn follow(store: &SharedStore, relay: &Arc<Relay>) {
+fn request(relay: &Relay) -> StreamRequest {
     let since = relay.applier.lock().progress().map_or(0, |p| p.source_tx);
-    let request = StreamRequest {
+    StreamRequest {
         graphs: relay.graphs.clone(),
         context_graphs: relay.context_graphs.clone(),
         since,
         expected_store_id: relay.upstream_store_id.clone(),
+    }
+}
+
+async fn apply(
+    store: &SharedStore,
+    relay: &Arc<Relay>,
+    event: String,
+    data: String,
+) -> Option<(Outcome, Option<i64>)> {
+    let (writer, applying) = (store.clone(), relay.clone());
+    let applied = crate::base::blocking(move || {
+        let mut writer = writer.writer.lock();
+        let mut applier = applying.applier.lock();
+        let outcome = applier.apply_frame(&mut writer, &event, &data, applying.now_ms())?;
+        if matches!(
+            outcome,
+            Outcome::Rebootstrap { .. } | Outcome::Revoked { .. } | Outcome::Stopped { .. }
+        ) {
+            applying.failed.store(true, Ordering::Release);
+        }
+        let coverage = applier.coverage();
+        Ok((outcome, coverage))
+    })
+    .await;
+    let Ok((outcome, coverage)) = applied else {
+        relay.failed.store(true, Ordering::Release);
+        return None;
     };
+    Some((outcome, coverage))
+}
+
+/// One upstream session, until it ends or a frame says to stop.
+async fn follow(store: &SharedStore, relay: &Arc<Relay>) {
+    let request = request(relay);
     let Some(mut chunks) = relay.upstream.open(request).await else {
         return;
     };
     let mut events = SseParser::default();
     while let Some(chunk) = chunks.next().await {
         for (event, data) in events.push(&chunk) {
-            let (writer, applying) = (store.clone(), relay.clone());
-            let applied = crate::base::blocking(move || {
-                let mut writer = writer.writer.lock();
-                let mut applier = applying.applier.lock();
-                let outcome = applier.apply_frame(&mut writer, &event, &data, applying.now_ms())?;
-                if matches!(
-                    outcome,
-                    Outcome::Rebootstrap { .. } | Outcome::Revoked { .. } | Outcome::Stopped { .. }
-                ) {
-                    applying.failed.store(true, Ordering::Release);
-                }
-                let coverage = applier.coverage();
-                Ok((outcome, coverage))
-            })
-            .await;
-            let Ok((outcome, coverage)) = applied else {
-                relay.failed.store(true, Ordering::Release);
+            let Some((outcome, coverage)) = apply(store, relay, event, data).await else {
                 return;
             };
             match outcome {

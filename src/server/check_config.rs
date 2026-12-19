@@ -44,6 +44,9 @@ OPTIONS:
     --bind <addr>     Listen address (default: from .bobbin/config.toml)
     --read-only       Serve a SQLite read-only replica (never a writer fallback)
     --primary-url URL Primary named by replica write refusals and metadata polls
+    --max-tx N        Follow a configured relay for N committed transactions
+    --max-duration D  Stop following after D (ms, s, m, h; default seconds)
+    --exit-on-refusal Stop following on the first refused frame
     --embed-backfill  Backfill embeddings for all entities on startup
     --mcp-stdio       Serve MCP on stdin/stdout instead of binding HTTP
     --mcp-token-file <path>  Private bearer file for stdio tool writes

@@ -839,6 +839,28 @@ graphs = ["urn:graph:board"]
 context_graphs = []
 ```
 
+To follow in the foreground without serving HTTP, use the configured relay
+with one or more stop flags. For example, this stops at the first limit or
+refused frame.
+
+```bash
+quipu-server --max-tx 100 --max-duration 30m --exit-on-refusal
+```
+
+`--max-tx` counts newly committed source transactions. `--max-duration` takes a
+positive integer in seconds or with an `ms`, `s`, `m` or `h` suffix. The timer
+includes reconnect waits. An in-flight commit finishes before exit. Without
+`--exit-on-refusal`, a refused frame counts against the run across reconnects.
+Without any of these flags the server continues serving and reconnecting.
+
+The follower sends a new nonce to `POST /replicate/challenge` for each session.
+It prints one JSON object with `committed_tx`, `first_source_tx`, `last_source_tx`,
+`refused_frames`, `nonce` (hex or null), `bounded`, `started_at`, `ended_at`,
+`duration_ms`, `stop_reason` and `session_closed` (local applier only).
+Exit status is zero only at `max_tx` or `max_duration` with zero refusals and a
+verified freshness bound in the final session. A limit reached before the
+signed challenge response yields a nonzero exit. The local store is retained.
+
 - The relay store starts empty, or as an existing replica of the same source.
   A store holding other facts is refused at startup.
 - It needs its own signing key. Children pin the relay's key, never the

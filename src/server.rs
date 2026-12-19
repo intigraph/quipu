@@ -162,6 +162,14 @@ async fn main() {
     }
 
     let config = base::load_config(&args);
+    let limits = relay::finite::parse(
+        &args,
+        config.server.relay.is_some() && config.server.replica.is_none(),
+    )
+    .unwrap_or_else(|reason| {
+        eprintln!("error: {reason}");
+        std::process::exit(2)
+    });
     scoped_reads::validate(&config, &args);
     let memory_allocation = process_pool::startup_allocation(&config, &args);
 
@@ -389,6 +397,17 @@ async fn main() {
     #[cfg(feature = "reactive-reasoner")]
     let handle = handle.with_reasoner(reactive_reasoner);
     let state: SharedStore = handle.into_shared();
+    if let (Some(limits), Some(follower)) = (limits, relay.as_ref()) {
+        let summary = relay::finite::run(&state, follower, limits).await;
+        println!(
+            "{}",
+            serde_json::to_string(&summary).expect("serialize follower summary")
+        );
+        if !summary.success() {
+            std::process::exit(1);
+        }
+        return;
+    }
     let push_store_outer = state.clone();
 
     // Access-control policy for write endpoints (hq-azs). Decision logic lives
