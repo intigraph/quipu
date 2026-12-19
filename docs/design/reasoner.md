@@ -17,6 +17,38 @@
 > rules' own prior derivations) — see
 > [reasoning-engine-fixes.md](./reasoning-engine-fixes.md).
 >
+> RECHECKED on current main. These corrections supersede parts of the two
+> notes above:
+>
+> - **Feature and activation.** `reactive-reasoner` is part of the `full`
+>   feature set, and `full` is a default feature (`Cargo.toml`), so a default
+>   build compiles it. "Non-default" is true only of builds made with
+>   `--no-default-features`. Compiling it in is not the same as running it.
+>   `quipu serve` registers the reactive observer on a writable
+>   (non-follower) server, and it derives only once rules are loaded in the
+>   shapes table. The CLI attaches it only with `quipu reason --reactive`.
+> - **Routes.** `POST /reason`, `POST /explain` and `POST /impact` are
+>   served over REST as well as through the CLI and MCP. `explain` is no
+>   longer deferred.
+> - **Paths.** `Store::speculate` lives in `src/store/ops_speculate.rs`, not
+>   `src/store/ops.rs`. Derived facts are written with
+>   `Store::transact_to_graph` into the premise graph's `#inferred`
+>   companion (see [entailment-regime.md](./entailment-regime.md)). The
+>   transaction has actor `reasoner` and source `reasoner:<rule-id>`.
+> - **Rule language.** The rule examples and SQL further down are design
+>   pseudocode, not accepted syntax. The parser accepts binary atoms only,
+>   `pred(?x, ?y)`, written in Turtle as `rule:head`/`rule:body` strings.
+>   Body atoms may be negated with `not`. There is no `count(...)`
+>   aggregate, no `!=` comparison and no unary head or body atom.
+>   Variables need a leading `?`. A bare `Pkg` or `_` is read as an IRI
+>   under the rule prefix, not as a variable. A derived fact's `valid_from` is the timestamp
+>   supplied to the evaluation, not the youngest premise's time. See the
+>   [reasoner reference](../book/src/reference/reasoner.md) for the
+>   grammar as built.
+> - **Not built.** Per-tuple support tracking and the differential-dataflow
+>   options in Phase 5 remain proposals. The scale figures and timings in
+>   this document are estimates from when it was written, not measurements.
+>
 > Created: 2026-04-06
 > Status: IMPLEMENTED (2026-07-23; the DRAFT note is superseded — see the status block above)
 > Related: [vision.md](./vision.md) (Killer Feature #3, Open Decision D)

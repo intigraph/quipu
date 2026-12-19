@@ -4,6 +4,7 @@
 > Status: INVENTORY — updated 2026-08-27: gaps G1–G6 and G8 are CLOSED by
 > [reasoning-engine-fixes.md](./reasoning-engine-fixes.md) (bead quipu-923);
 > G7 (the unified entailment regime) remains open, tracked by quipu-0b6.
+> Rechecked on current main: G7 is now partly closed. See its row.
 > Consumer-side: U6's camayoc chains now have chain-aware stored queries
 > (camayoc_supersession_chain_current, camayoc_transitive_blockers,
 > camayoc_section_ancestry — the flagship demonstration); U5's "unbuilt
@@ -54,6 +55,18 @@ Semantic reasoning in quipu is a consolidation problem, not a greenfield one.
 ## Store-side gaps
 
 Each row carries the evidence that it is a lived failure, not a hypothetical.
+
+> **Historical record (rechecked on current main).** G1–G6 and G8 below
+> describe failures as measured on 2026-08-27, before
+> [reasoning-engine-fixes.md](./reasoning-engine-fixes.md) closed them. They
+> are kept as evidence. Do not read them as current behaviour. Transitive
+> and equivalent properties materialize, OWL materialization runs to a
+> fixpoint and re-runs on change, the compiler takes N-atom joins and
+> stratified negation (still binary atoms, still no aggregation), mutual
+> support converges under retraction, `POST /reason` exists and `/shapes`
+> hot-reloads the ruleset, and `explain` is served by the CLI, MCP and
+> REST. The tests named in each row were renamed or inverted when the fix
+> landed. G7's current state is given in its own row.
 
 ### G1. `owl:TransitiveProperty` is inert
 
@@ -121,6 +134,17 @@ current, never stored), OWL materialization (stale after load, stored as
 ordinary facts), Datalog derivation (reactive if enabled, stored as ordinary
 facts). They differ in graph scoping, freshness, and provenance conventions,
 and no surface reports which regime produced a triple.
+
+**Current state (rechecked on main):** partly closed. Derivations from both
+the OWL materializer and the Datalog reasoner now land in `#inferred`
+companion graphs ([entailment-regime.md](./entailment-regime.md)). A query
+may request `entailment: "rdfs"`, which composes the companion graphs and
+reports an `entailment` marker with per-graph closure freshness. With no
+`entailment` field the dataset stays asserted-only. An unknown regime is
+refused, not ignored (`src/mcp/mod.rs`, `src/mcp/entailment.rs`). Still
+open: promotion, the standing auto-promotion policy and lattice labels for
+companions, as listed in entailment-regime.md. The consumer use cases below
+(U1–U9) are not proven end to end by these store tests.
 
 ### G8. No `explain` / derivation trace
 
