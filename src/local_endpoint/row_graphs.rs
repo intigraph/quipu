@@ -71,8 +71,8 @@ pub(crate) fn exact(
     };
     let mut rewrite = Rewrite {
         defaults: &defaults,
-        restrict: named.len() > defaults.len(),
-        widened: named.len() > original.len(),
+        restrict: original.iter().any(|g| !defaults.contains(g)),
+        widened: defaults.iter().any(|g| !original.contains(g)),
         original: &original,
         vars: Vec::new(),
     };

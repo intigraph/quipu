@@ -51,14 +51,15 @@ impl LocalEndpoint {
         input: &Value,
         min_source_tx: &[&str],
     ) -> LocalResponse {
-        self.query_before_release(principal, input, min_source_tx, || {})
+        self.query_with_hooks(principal, input, min_source_tx, || {}, || {})
     }
 
-    pub(super) fn query_before_release(
+    pub(super) fn query_with_hooks(
         &self,
         principal: Option<&str>,
         input: &Value,
         min_source_tx: &[&str],
+        before_snapshot: impl FnOnce(),
         before_release: impl FnOnce(),
     ) -> LocalResponse {
         let Some(principal) = principal.filter(|p| self.manifest.knows(p)) else {
@@ -85,7 +86,7 @@ impl LocalEndpoint {
             return not_authorized();
         }
         let readable = self.readable(principal);
-        let reader = match self.composed_reader(principal) {
+        let reader = match self.composed_reader(principal, before_snapshot) {
             Ok(reader) => reader,
             Err(e) => return unavailable("graph_unavailable", &e),
         };

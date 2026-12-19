@@ -131,9 +131,15 @@ fn a_revocation_during_a_read_releases_no_rows() {
     let f = fixture();
     let e = endpoint(&f.manifest);
     annotate(&e);
-    let response = e.query_before_release(Some("lead-a"), &join(), &[], || {
-        assert!(e.revoke_grant("lead-a", RELAY_GRAPH));
-    });
+    let response = e.query_with_hooks(
+        Some("lead-a"),
+        &join(),
+        &[],
+        || {},
+        || {
+            assert!(e.revoke_grant("lead-a", RELAY_GRAPH));
+        },
+    );
     assert_eq!(response.reason(), Some("scope_not_contained"));
     assert!(response.body.get("rows").is_none());
 }
@@ -239,36 +245,86 @@ fn every_row_and_hit_names_its_graphs() {
 }
 
 #[test]
+fn relay_advance_after_vocabulary_refresh_refuses_then_joins() {
+    let f = fixture();
+    let e = endpoint(&f.manifest);
+    let principal = Some("lead-a");
+    let note = r#"ex:later a ex:Note ; ex:draftNote "pending" ."#;
+    assert_eq!(e.knot(principal, &knot(A_DRAFT, note)).status, 200);
+    let response = e.query_with_hooks(
+        principal,
+        &join(),
+        &["42"],
+        || {
+            let mut relay = Store::open(f.root.join("relay.db").to_str().unwrap()).unwrap();
+            super::super::open::keyword_only(&mut relay);
+            crate::tool_knot(
+                &mut relay,
+                &knot(RELAY_GRAPH, r#"ex:later ex:title "arrived" ."#),
+            )
+            .unwrap();
+            cover(&f.root, 42, &crate::time::now_iso());
+        },
+        || {},
+    );
+    assert_eq!(response.status, 503, "{}", response.body);
+    assert_eq!(response.reason(), Some("graph_unavailable"));
+    assert!(
+        response
+            .body
+            .to_string()
+            .contains("composition vocabulary is stale")
+    );
+    let fresh = e.query(principal, &join(), &["42"]);
+    assert_eq!(fresh.status, 200, "{}", fresh.body);
+    assert_eq!(fresh.header("x-quipu-replica-source-tx"), Some("42"));
+    assert_eq!(fresh.body["count"], 1, "{}", fresh.body);
+    assert_eq!(fresh.body["row_graphs"], json!([[A_DRAFT, RELAY_GRAPH]]));
+}
+
+#[test]
 fn relay_lag_p95_is_measured_under_load_and_reflects_staleness() {
     let f = fixture();
     cover(&f.root, 41, &crate::time::now_iso());
     let e = endpoint(&f.manifest);
     annotate(&e);
-    let stop = std::sync::atomic::AtomicBool::new(false);
     std::thread::scope(|scope| {
+        let (observed, observations) = std::sync::mpsc::channel();
         let readers: Vec<_> = (0..4)
             .map(|_| {
-                scope.spawn(|| {
-                    let mut reads = 0;
-                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                        let r = e.query(Some("lead-a"), &join(), &[]);
+                let (advance, updates) = std::sync::mpsc::channel::<i64>();
+                let observed = observed.clone();
+                let endpoint = &e;
+                scope.spawn(move || {
+                    for watermark in updates {
+                        let r = endpoint.query(Some("lead-a"), &join(), &[]);
                         assert_eq!(r.status, 200, "{:?}", r.body);
-                        reads += 1;
+                        assert_eq!(
+                            r.header("x-quipu-replica-source-tx"),
+                            Some(watermark.to_string().as_str())
+                        );
+                        observed.send(watermark).unwrap();
                     }
-                    reads
-                })
+                });
+                advance
             })
             .collect();
+        drop(observed);
         for watermark in 42..102 {
             cover(&f.root, watermark, &crate::time::now_iso());
-            std::thread::sleep(Duration::from_millis(20));
+            for reader in &readers {
+                reader.send(watermark).unwrap();
+            }
+            for _ in &readers {
+                assert_eq!(
+                    observations.recv_timeout(Duration::from_secs(10)),
+                    Ok(watermark)
+                );
+            }
         }
-        stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        let reads: i32 = readers.into_iter().map(|r| r.join().unwrap()).sum();
-        assert!(reads > 0);
     });
     let metric = e.relay_lag();
-    assert!(metric.samples >= 10, "{metric:?}");
+    assert!(metric.samples == 60, "{metric:?}");
     let p95 = metric.p95_ms.unwrap();
     assert!(p95 < 5_000, "relay lag p95 {p95} ms");
     assert!(

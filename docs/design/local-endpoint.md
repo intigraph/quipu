@@ -265,7 +265,10 @@ listener; no supervisor starts it yet.
   exist. `admitted_scope` proves containment before evaluation and returns
   `scope_not_contained` for an unbounded dataset, `GRAPH ?g` without
   `FROM NAMED`, or `SERVICE`. IRIs that two attached files share are interned
-  in the composition so joins meet across files. When the relay takes part,
+  in the composition so joins meet across files. If a newly shared IRI lacks
+  a canonical term on the reader snapshot, the request returns 503
+  `graph_unavailable`. The next request refreshes the vocabulary.
+  When the relay takes part,
   its coverage cursor is read on the evaluated snapshot and returned in the
   replica headers. Staleness stays `unknown` because this process holds no
   freshness proof. `X-Quipu-Min-Source-Tx` gets 400 when malformed or

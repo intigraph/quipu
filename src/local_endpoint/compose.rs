@@ -134,7 +134,11 @@ impl LocalEndpoint {
     /// A read-only composition over exactly `principal`'s sets. Registration
     /// of the attached graphs into the private composition file is refreshed
     /// first, so relay graphs that arrive after activation become readable.
-    pub(crate) fn composed_reader(&self, principal: &str) -> Result<Store> {
+    pub(crate) fn composed_reader(
+        &self,
+        principal: &str,
+        before_snapshot: impl FnOnce(),
+    ) -> Result<Store> {
         let sets = self.principal_sets(principal);
         let verify = |store: &Store| {
             sets.iter()
@@ -168,11 +172,20 @@ impl LocalEndpoint {
             share_vocabulary(writer, &mounts)?;
             tx.commit()?;
         }
+        before_snapshot();
         Store::open_checked_reader(&path, &mounts, |reader| {
             // Keep this request's snapshot through alias construction and query
             // evaluation. Dropping the private reader ends the read transaction.
             reader.conn.execute_batch("BEGIN DEFERRED")?;
-            verify(reader)
+            verify(reader)?;
+            // Owners may have advanced since the writer committed. Check the
+            // same snapshots that will supply aliases, coverage and facts.
+            for sql in missing_shared_terms(&mounts) {
+                if reader.conn.prepare(&sql)?.exists([])? {
+                    return Err(Error::Store("composition vocabulary is stale".into()));
+                }
+            }
+            Ok(())
         })
     }
 
@@ -198,23 +211,29 @@ impl LocalEndpoint {
 /// lets a join meet one entity across a relay fact and a draft fact. The set
 /// is bounded by the vocabulary the attached files have in common.
 fn share_vocabulary(writer: &Store, mounts: &[Attachment]) -> Result<()> {
-    for (i, left) in mounts.iter().enumerate() {
-        for right in &mounts[i + 1..] {
-            let shared: Vec<String> = writer
-                .conn
-                .prepare(&format!(
-                    "SELECT l.iri FROM {}.terms l JOIN {}.terms r ON r.iri = l.iri \
-                     WHERE NOT EXISTS (SELECT 1 FROM main.terms m WHERE m.iri = l.iri)",
-                    left.alias, right.alias
-                ))?
-                .query_map([], |r| r.get(0))?
-                .collect::<std::result::Result<_, _>>()?;
-            for iri in shared {
-                writer.intern(&iri)?;
-            }
+    for sql in missing_shared_terms(mounts) {
+        let shared: Vec<String> = writer
+            .conn
+            .prepare(&sql)?
+            .query_map([], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        for iri in shared {
+            writer.intern(&iri)?;
         }
     }
     Ok(())
+}
+
+fn missing_shared_terms(mounts: &[Attachment]) -> impl Iterator<Item = String> {
+    mounts.iter().enumerate().flat_map(move |(i, left)| {
+        mounts[i + 1..].iter().map(move |right| {
+            format!(
+                "SELECT l.iri FROM {}.terms l JOIN {}.terms r ON r.iri = l.iri \
+                 WHERE NOT EXISTS (SELECT 1 FROM main.terms m WHERE m.iri = l.iri)",
+                left.alias, right.alias
+            )
+        })
+    })
 }
 
 pub(crate) fn unavailable(reason: &str, error: &Error) -> LocalResponse {

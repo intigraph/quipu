@@ -147,14 +147,17 @@ fn minus_cannot_see_default_graph_blockers_in_the_named_dataset() {
     ] {
         assert_eq!(e.knot(Some("lead-a"), &knot(graph, data)).status, 200);
     }
-    let body = query(
-        &e,
-        &format!(
-            "SELECT DISTINCT ?v FROM <{A_DRAFT}> FROM <{A_WORK}> FROM NAMED <{RELAY_GRAPH}>
+    for repeats in [1, 3] {
+        let named = format!(" FROM NAMED <{RELAY_GRAPH}>").repeat(repeats);
+        let body = query(
+            &e,
+            &format!(
+                "SELECT DISTINCT ?v FROM <{A_DRAFT}> FROM <{A_WORK}>{named}
          WHERE {{ ?s <{EX}value> ?v MINUS {{ GRAPH ?g {{ ?s <{EX}block> ?x }} }} }}"
-        ),
-    );
-    assert_eq!(body["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(body["graph_provenance"], "dataset", "{body}");
-    assert_eq!(body["row_graphs"], json!([[A_DRAFT, A_WORK, RELAY_GRAPH]]));
+            ),
+        );
+        assert_eq!(body["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(body["graph_provenance"], "dataset", "{body}");
+        assert_eq!(body["row_graphs"], json!([[A_DRAFT, A_WORK, RELAY_GRAPH]]));
+    }
 }
