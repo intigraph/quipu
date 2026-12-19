@@ -35,6 +35,9 @@
   "/attest/receipt": [
     "post"
   ],
+  "/cas": [
+    "post"
+  ],
   "/changes": [
     "get"
   ],
@@ -48,6 +51,9 @@
     "post"
   ],
   "/cord": [
+    "post"
+  ],
+  "/current": [
     "post"
   ],
   "/datalinks.js": [

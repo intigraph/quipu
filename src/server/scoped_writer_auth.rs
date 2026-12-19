@@ -19,7 +19,10 @@ pub(super) fn scoped_writer_policy(
     {
         return Err("scoped writer profile is incompatible or lacks operator authentication");
     }
-    policy.with_scoped_writers(super::load_registry(path)?)
+    policy.with_scoped_writers(quipu::crew_credentials::CredentialRegistry::parse_scoped(
+        &super::registry_bytes(path)?,
+        "quipu",
+    )?)
 }
 
 pub(super) async fn run_scoped(

@@ -1,0 +1,212 @@
+use super::*;
+use crate::auth_guard::{Config, layer};
+use axum::{Router, body::Body, http::Request, routing::post};
+use quipu::{
+    Datum, Op, Store, crew_credentials::CredentialRegistry, http_auth::BearerPolicy,
+    store::lapse::EXPIRES_AT,
+};
+use sha2::{Digest, Sha256};
+use tower::ServiceExt;
+
+const FIRST: &str = "2030-01-01T00:00:00Z";
+const NEXT: &str = "2031-01-01T00:00:00Z";
+
+fn registry() -> Value {
+    json!({"version":1,"credentials":[{
+        "credential_id":"timer","principal":"urn:timer","audience":"quipu",
+        "token_sha256":format!("{:x}",Sha256::digest(b"fixture")),
+        "grant":{"kind":"predicate-cas","predicate":EXPIRES_AT,
+        "subject_classes":["urn:Allowed"],"datatype":"http://www.w3.org/2001/XMLSchema#dateTime"}
+    }]})
+}
+
+fn app() -> (Router, SharedStore) {
+    let mut store = Store::open_in_memory().unwrap();
+    let ty = store.intern(quipu::namespace::RDF_TYPE).unwrap();
+    for (subject, class) in [("urn:a", "urn:Allowed"), ("urn:b", "urn:Other")] {
+        let fact = Datum {
+            entity: store.intern(subject).unwrap(),
+            attribute: ty,
+            value: quipu::Value::Ref(store.intern(class).unwrap()),
+            valid_from: FIRST.into(),
+            valid_to: None,
+            op: Op::Assert,
+        };
+        store.transact(&[fact], FIRST, None, None).unwrap();
+    }
+    let shared = std::sync::Arc::new(crate::StoreHandle::writer_only(store));
+    let policy = BearerPolicy::new(Some("operator".into()), None, None, 0)
+        .unwrap()
+        .with_scoped_writers(
+            CredentialRegistry::parse_scoped(registry().to_string().as_bytes(), "quipu").unwrap(),
+        )
+        .unwrap();
+    let routes = Router::new()
+        .route("/current", post(current))
+        .route("/cas", post(cas))
+        .fallback(|| async { "unexpected access" })
+        .with_state(shared.clone());
+    (
+        layer(
+            routes,
+            Config {
+                auth_policy: policy,
+                session_keys: Default::default(),
+                attest_store: shared.clone(),
+                replica_config: None,
+                read_only: false,
+                is_relay: false,
+                scoped_enabled: false,
+            },
+        ),
+        shared,
+    )
+}
+
+async fn call(app: &Router, path: &str, body: Value, token: &str) -> (u16, Value) {
+    let req = Request::post(path)
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = app.clone().oneshot(req).await.unwrap();
+    let status = response.status().as_u16();
+    let bytes = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+fn slot() -> Value {
+    json!({"subject":"urn:a","predicate":EXPIRES_AT})
+}
+fn change(expected: Value, value: Value) -> Value {
+    let mut input = slot();
+    input["expected"] = expected;
+    input["value"] = value;
+    input
+}
+
+#[tokio::test]
+async fn conditional_replace_conflict_expiry_and_clear() {
+    let (app, store) = app();
+    assert_eq!(
+        call(&app, "/current", slot(), "fixture").await,
+        (200, Value::Null)
+    );
+    let create = change(json!("absent"), json!(FIRST));
+    let (status, created) = call(&app, "/cas", create.clone(), "fixture").await;
+    assert_eq!(status, 200, "{created}");
+    let tx = created["fact_tx"].as_i64().unwrap();
+    assert_eq!(
+        store
+            .lock()
+            .transaction_auth(tx)
+            .unwrap()
+            .unwrap()
+            .principal,
+        "urn:timer"
+    );
+    assert_eq!(call(&app, "/cas", create, "fixture").await.0, 409);
+    let replace = change(json!(tx), json!(NEXT));
+    let (status, updated) = call(&app, "/cas", replace.clone(), "fixture").await;
+    assert_eq!(status, 200, "{updated}");
+    assert_eq!(call(&app, "/cas", replace, "fixture").await.0, 409);
+    assert_eq!(
+        call(&app, "/current", slot(), "fixture").await,
+        (200, json!({"value":NEXT,"fact_tx":updated["fact_tx"]}))
+    );
+    assert_eq!(
+        store
+            .lock()
+            .emit_lapses("2032-01-01T00:00:00Z", 10)
+            .unwrap()
+            .emitted,
+        1
+    );
+    assert_eq!(
+        call(
+            &app,
+            "/cas",
+            change(updated["fact_tx"].clone(), Value::Null),
+            "fixture"
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        call(&app, "/current", slot(), "fixture").await,
+        (200, Value::Null)
+    );
+}
+
+#[tokio::test]
+async fn simultaneous_absence_has_one_winner() {
+    let (app, _) = app();
+    let write = |v| call(&app, "/cas", change(json!("absent"), json!(v)), "fixture");
+    let (a, b) = tokio::join!(write(FIRST), write(NEXT));
+    assert!(matches!((a.0, b.0), (200, 409) | (409, 200)));
+    let (status, head) = call(&app, "/current", slot(), "fixture").await;
+    assert_eq!(status, 200);
+    assert_eq!(head["value"], if a.0 == 200 { FIRST } else { NEXT });
+}
+
+#[tokio::test]
+async fn credential_is_exclusive_and_bound_to_class_predicate_and_datatype() {
+    let (app, _) = app();
+    for path in [
+        "/query",
+        "/search",
+        "/unravel",
+        "/episode",
+        "/knot",
+        "/update",
+        "/set",
+        "/graph/writer-instance",
+        "/grants",
+        "/retract",
+        "/identity",
+    ] {
+        assert_eq!(call(&app, path, slot(), "fixture").await.0, 401, "{path}");
+    }
+    for (path, input) in [
+        ("/current", slot()),
+        ("/cas", change(json!("absent"), json!(FIRST))),
+    ] {
+        for token in ["operator", "unknown"] {
+            assert_eq!(call(&app, path, input.clone(), token).await.0, 401);
+        }
+        for (key, value) in [("subject", "urn:b"), ("predicate", "urn:other")] {
+            let mut bad = input.clone();
+            bad[key] = json!(value);
+            assert_eq!(call(&app, path, bad, "fixture").await.0, 403);
+        }
+    }
+    assert_eq!(
+        call(
+            &app,
+            "/cas",
+            change(json!("absent"), json!("bad")),
+            "fixture"
+        )
+        .await
+        .0,
+        400
+    );
+}
+
+#[test]
+fn grants_are_scoped_and_fail_closed() {
+    assert!(CredentialRegistry::parse(registry().to_string().as_bytes(), "quipu").is_err());
+    for (field, value) in [
+        ("kind", json!("other")),
+        ("predicate", json!("*")),
+        ("subject_classes", json!([])),
+        ("datatype", json!("unknown")),
+    ] {
+        let mut input = registry();
+        input["credentials"][0]["grant"][field] = value;
+        assert!(CredentialRegistry::parse_scoped(input.to_string().as_bytes(), "quipu").is_err());
+    }
+}

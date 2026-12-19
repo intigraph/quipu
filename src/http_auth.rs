@@ -106,6 +106,7 @@ pub const WRITE_ENDPOINTS: &[&str] = &[
     // aegis-rz75m6: retract-only repair path. Writes a retraction transaction
     // stamped repair:<ticket> when `apply` is true.
     "/retract/source",
+    "/cas",
     "/set",
     "/episode/retract",
     "/shapes",
@@ -265,6 +266,7 @@ pub const READ_ENDPOINTS: &[&str] = &[
     "/entity/{iri}/json",
     "/entity/{iri}/ttl",
     "/entity/{iri}/html",
+    "/current",
     "/entity_history",
     "/transactions",
     "/events",       // pull-batch event log read (event-log P1); the commit half is a write
@@ -500,6 +502,20 @@ impl BearerPolicy {
         Ok(self)
     }
 
+    pub fn predicate_cas(
+        &self,
+        header: Option<&str>,
+    ) -> Option<(
+        crate::crew_credentials::CrewPrincipal,
+        &crate::crew_credentials::PredicateGrant,
+    )> {
+        let principal = self.scoped_writers.authenticate(header)?;
+        let grant = self
+            .scoped_writers
+            .predicate_grant(&principal.credential_id)?;
+        Some((principal, grant))
+    }
+
     /// Authentication only; a successful lookup supplies NO graph grant.
     #[must_use]
     pub fn scoped_writer_principal(
@@ -552,7 +568,9 @@ pub fn authorize_bearers(
     auth_header: Option<&str>,
     now_epoch_secs: u64,
 ) -> Authorization {
-    if policy.attest_gateway_principal(auth_header).is_some() {
+    if policy.predicate_cas(auth_header).is_some()
+        || policy.attest_gateway_principal(auth_header).is_some()
+    {
         // Route-less callers cannot establish the two-operation boundary.
         return Authorization {
             decision: AccessDecision::Unauthorized,

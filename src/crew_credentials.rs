@@ -28,6 +28,8 @@ struct Credential {
     principal: String,
     audience: String,
     token_sha256: String,
+    #[serde(default)]
+    grant: Option<PredicateGrant>,
 }
 
 /// A validated immutable snapshot. A caller can replace its active registry only
@@ -43,6 +45,14 @@ impl CredentialRegistry {
     /// diagnostic. Issuance checks the principal against the operator's graph;
     /// loading checks syntax only and does not make a network request.
     pub fn parse(bytes: &[u8], audience: &str) -> Result<Self, &'static str> {
+        Self::parse_registry(bytes, audience, false)
+    }
+
+    pub fn parse_scoped(bytes: &[u8], audience: &str) -> Result<Self, &'static str> {
+        Self::parse_registry(bytes, audience, true)
+    }
+
+    fn parse_registry(bytes: &[u8], audience: &str, scoped: bool) -> Result<Self, &'static str> {
         if bytes.len() > 1024 * 1024 {
             return Err("credential registry exceeds one MiB");
         }
@@ -57,6 +67,11 @@ impl CredentialRegistry {
         let mut ids = HashSet::new();
         let mut hashes = HashSet::new();
         for c in &file.credentials {
+            if let Some(grant) = &c.grant
+                && (!scoped || !grant.valid())
+            {
+                return Err("invalid or misplaced predicate grant");
+            }
             if c.credential_id.is_empty()
                 || c.credential_id.len() > 128
                 || !c
@@ -118,6 +133,14 @@ impl CredentialRegistry {
         matched
     }
 
+    pub(crate) fn predicate_grant(&self, id: &str) -> Option<&PredicateGrant> {
+        self.credentials
+            .iter()
+            .find(|c| c.credential_id == id)?
+            .grant
+            .as_ref()
+    }
+
     /// Whether any entry names exactly this principal IRI.
     #[must_use]
     pub fn lists_principal(&self, principal: &str) -> bool {
@@ -148,3 +171,37 @@ impl CredentialRegistry {
 
 #[cfg(test)]
 mod tests;
+
+/// A credential-local grant, accepted only in the scoped writer registry.
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PredicateGrant {
+    kind: GrantKind,
+    pub(crate) predicate: String,
+    pub(crate) subject_classes: Vec<String>,
+    pub(crate) datatype: Datatype,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+enum GrantKind {
+    #[serde(rename = "predicate-cas")]
+    PredicateCas,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+pub(crate) enum Datatype {
+    #[serde(rename = "http://www.w3.org/2001/XMLSchema#dateTime")]
+    DateTime,
+    #[serde(rename = "http://www.w3.org/2001/XMLSchema#string")]
+    String,
+}
+
+impl PredicateGrant {
+    fn valid(&self) -> bool {
+        let iri = |s: &String| s.len() <= 2048 && oxrdf::NamedNode::new(s).is_ok();
+        iri(&self.predicate)
+            && self.predicate != crate::namespace::RDF_TYPE
+            && (1..=64).contains(&self.subject_classes.len())
+            && self.subject_classes.iter().all(iri)
+    }
+}

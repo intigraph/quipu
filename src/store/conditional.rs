@@ -17,6 +17,7 @@ pub(crate) struct SetExpectation {
     pub entity: i64,
     pub attribute: i64,
     pub values: Vec<Vec<u8>>,
+    pub cas: Option<super::predicate_cas::Guard>,
 }
 
 impl Store {
@@ -97,6 +98,9 @@ impl Store {
         self.conn
             .execute("UPDATE transactions SET id=id WHERE 0", [])?;
         if let Some(slot) = set {
+            if let Some(guard) = &slot.cas {
+                guard.verify(self, slot.entity, slot.attribute)?;
+            }
             let mut query = self.conn.prepare(
                 "SELECT DISTINCT v FROM facts WHERE g=?1 AND e=?2 AND a=?3 AND op=1 AND valid_to IS NULL ORDER BY v",
             )?;
