@@ -67,43 +67,95 @@ pub(crate) fn start(push_store_outer: SharedStore, config: &quipu::QuipuConfig, 
 }
 
 /// Rows deleted per batch; the store lock is released between batches.
-const EVENT_PRUNE_BATCH: usize = 2_000;
+/// With the instant index each batch costs about its own rows, so 500 keeps
+/// one hold well under the 250 ms reader-stall budget on a large log.
+const EVENT_PRUNE_BATCH: usize = 500;
 /// Rows deleted per hourly pass at most, so a large backlog drains over
 /// several passes instead of one long run of writer-held batches.
 const EVENT_PRUNE_MAX_PER_PASS: usize = 50_000;
+/// Client label for the prune's writer-lock metrics and slow-hold log.
+pub(crate) const EVENT_RETENTION_CLIENT: &str = "event-retention";
+/// First pass after start: this long plus up to [`EVENT_PRUNE_JITTER`], so a
+/// restart does not stack the prune on post-start warmup and a fleet does not
+/// prune in step.
+const EVENT_PRUNE_FIRST_DELAY: std::time::Duration = std::time::Duration::from_secs(600);
+const EVENT_PRUNE_JITTER: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// Hourly (first tick immediate) bounded prune. The policy is measured in
-/// days, and `prune_events_batch` never touches an offset a registered
-/// consumer has not committed past, so the cadence cannot break replay.
+/// Delay before the first pass: the fixed delay plus a jitter in
+/// `[0, EVENT_PRUNE_JITTER)` drawn from `seed`.
+pub(crate) fn event_prune_first_delay(seed: u64) -> std::time::Duration {
+    let jitter_ms = u64::try_from(EVENT_PRUNE_JITTER.as_millis()).unwrap_or(u64::MAX);
+    EVENT_PRUNE_FIRST_DELAY + std::time::Duration::from_millis(seed % jitter_ms.max(1))
+}
+
+/// A per-process random seed: std seeds each `RandomState` from OS entropy.
+fn jitter_seed() -> u64 {
+    use std::hash::{BuildHasher as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u32(std::process::id());
+    hasher.finish()
+}
+
+/// The provenance the prune runs under, so its writer holds are labelled
+/// `internal` / `event-retention` rather than `unattributed`.
+fn event_retention_provenance() -> std::sync::Arc<quipu::write_provenance::RequestProvenance> {
+    std::sync::Arc::new(quipu::write_provenance::RequestProvenance::classify(
+        EVENT_RETENTION_CLIENT,
+        "internal",
+        [None; 5],
+    ))
+}
+
+/// One bounded pass: batches of [`EVENT_PRUNE_BATCH`], the store lock taken
+/// per batch and released between them. Returns the rows deleted and the
+/// longest single hold.
+pub(crate) fn event_prune_pass(store: &SharedStore, cutoff: &str) -> (usize, std::time::Duration) {
+    quipu::write_provenance::scoped(Some(event_retention_provenance()), || {
+        let mut pruned = 0usize;
+        let mut longest = std::time::Duration::ZERO;
+        while pruned < EVENT_PRUNE_MAX_PER_PASS {
+            let limit = EVENT_PRUNE_BATCH.min(EVENT_PRUNE_MAX_PER_PASS - pruned);
+            let guard = store.lock();
+            let held = std::time::Instant::now();
+            let res = guard.prune_events_batch(cutoff, limit);
+            drop(guard);
+            longest = longest.max(held.elapsed());
+            match res {
+                Ok(n) => {
+                    pruned += n;
+                    if n < limit {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    eprintln!("events: retention prune failed (client {EVENT_RETENTION_CLIENT}): {e}");
+                    break;
+                }
+            }
+        }
+        (pruned, longest)
+    })
+}
+
+/// Hourly bounded prune; the first pass waits [`event_prune_first_delay`].
+/// The policy is measured in days, and `prune_events_batch` never touches an
+/// offset a registered consumer has not committed past, so the cadence cannot
+/// break replay.
 fn spawn_event_retention(store: SharedStore, days: u32) {
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+        let start = tokio::time::Instant::now() + event_prune_first_delay(jitter_seed());
+        let mut tick = tokio::time::interval_at(start, std::time::Duration::from_secs(3600));
         loop {
             tick.tick().await;
             let store = store.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 let cutoff = quipu::time::iso_days_ago(u64::from(days));
-                let mut pruned = 0usize;
-                while pruned < EVENT_PRUNE_MAX_PER_PASS {
-                    let limit = EVENT_PRUNE_BATCH.min(EVENT_PRUNE_MAX_PER_PASS - pruned);
-                    // The guard drops at the end of each statement, so other
-                    // writers run between batches.
-                    match store.lock().prune_events_batch(&cutoff, limit) {
-                        Ok(n) => {
-                            pruned += n;
-                            if n < limit {
-                                break;
-                            }
-                        }
-                        Err(e) => {
-                            eprintln!("events: retention prune failed: {e}");
-                            break;
-                        }
-                    }
-                }
+                let (pruned, longest) = event_prune_pass(&store, &cutoff);
                 if pruned > 0 {
                     eprintln!(
-                        "events: retention pruned {pruned} event(s) older than {cutoff} ({days}d)"
+                        "events: retention (client {EVENT_RETENTION_CLIENT}) pruned {pruned} \
+                         event(s) older than {cutoff} ({days}d); longest batch hold {} ms",
+                        longest.as_millis()
                     );
                 }
             })
