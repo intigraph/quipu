@@ -13,6 +13,9 @@ use std::sync::Arc;
 mod admission;
 #[path = "server/align.rs"]
 mod align;
+#[cfg(test)]
+#[path = "server/ask_scope_tests.rs"]
+mod ask_scope_tests;
 #[path = "server/assets.rs"]
 mod assets;
 #[path = "server/attest.rs"]
