@@ -30,11 +30,9 @@ pub fn cmd_audit(args: &[String], db_path: &str, base_ns: &str) {
     // nor the store may stand between it and its input: an absent or
     // unopenable `--db` must not fail a command that never reads it.
     let is_tree = subject.is_some_and(|s| s == "tree");
-    if !is_tree {
-        if let Err(e) = quipu::namespace::require_base_ns(base_ns) {
-            eprintln!("error: {e}");
-            std::process::exit(2);
-        }
+    if !is_tree && let Err(e) = quipu::namespace::require_base_ns(base_ns) {
+        eprintln!("error: {e}");
+        std::process::exit(2);
     }
     let Some(subject) = subject else {
         eprintln!(
