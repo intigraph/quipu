@@ -315,7 +315,10 @@ mod tests {
     fn every_store_free_handler_in_main_is_listed() {
         let found = store_free_dispatch();
         for expected in [&["validate"][..], &["hooks"], &["share", "diff"]] {
-            assert!(found.iter().any(|f| f == expected), "scan missed {expected:?}");
+            assert!(
+                found.iter().any(|f| f == expected),
+                "scan missed {expected:?}"
+            );
         }
         assert!(!found.iter().any(|f| f == &["query"] || f == &["report"]));
         for path in found {
