@@ -272,6 +272,8 @@ where
     F: FnOnce() -> Result<T, AppError> + Send + 'static,
     T: Send + 'static,
 {
+    let timing = crate::request_middleware::episode_timing::Timeline::current();
+    timing.enter("read_gate");
     let acquire = episodes.acquire();
     let permit = if let Some(deadline) = deadline {
         tokio::time::timeout(
@@ -288,6 +290,7 @@ where
             "episode admission is closed".into(),
         ))
     })?;
+    timing.enter("read_permit");
     // Ownership must cross spawn_blocking: cancellation of the HTTP future
     // cannot release capacity while its uncancellable resolution is running.
     admit_with_deadline(reads, "episode-read", deadline, started, move || {

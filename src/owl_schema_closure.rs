@@ -114,6 +114,10 @@ pub(crate) struct Closure<'a> {
 }
 
 impl<'a> Closure<'a> {
+    pub(crate) fn states(&self) -> impl Iterator<Item = State<'a>> + '_ {
+        self.parents.keys().copied()
+    }
+
     /// Return the requested root and the ordered assertions from it to the match.
     #[cfg_attr(not(test), allow(dead_code))] // Consumed by the scoped explanation stage.
     pub fn proof(&self, mut state: State<'a>) -> Option<(State<'a>, Vec<Axiom<'a>>)> {

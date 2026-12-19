@@ -24,6 +24,7 @@ fn grant(store: &Store, name: &str, graph: &str) -> WriteGrant {
         revision: 1,
         revoked: false,
         mint_scope: None,
+        cas_scope: None,
         append_scope: None,
     }
 }
@@ -494,4 +495,77 @@ fn multiple_targets_require_each_matching_owner_local_grant() {
         .is_err()
     );
     assert!(!ran, "one withdrawn grant refuses before any work");
+}
+
+#[test]
+fn scoped_cas_requires_policy_and_rolls_back_staged_metadata_on_failure() {
+    use crate::writer_scope::cas::{CasScope, Request};
+    use crate::{Op, Value, store::Datum};
+
+    let mut store = ready();
+    let graph = store.committed_graph_id("urn:g:a").unwrap().unwrap();
+    let now = crate::time::now_iso();
+    let datum = Datum {
+        entity: store.intern("urn:record:a").unwrap(),
+        attribute: store.intern("urn:rev").unwrap(),
+        value: Value::Int(3),
+        valid_from: now.clone(),
+        valid_to: None,
+        op: Op::Assert,
+    };
+    let tx = store
+        .transact_to_graph(&[datum], &now, None, None, graph)
+        .unwrap();
+    let policy = CasScope {
+        subject_prefix: "urn:record:".into(),
+        predicates: BTreeSet::from(["urn:detail".into()]),
+        revision_predicate: "urn:rev".into(),
+        modified_predicate: "urn:modified".into(),
+    };
+    let request: Request = serde_json::from_value(serde_json::json!({
+        "graph":"urn:g:a","subject":"urn:record:a","expected_revision":3,
+        "absent_subject":"urn:record:a/1",
+        "additions":[{"subject":"urn:record:a/1","predicate":"urn:detail","value":{"integer":123}}]
+    }))
+    .unwrap();
+    let detail = store.intern("urn:detail").unwrap();
+    store
+        .conn
+        .execute_batch(&format!(
+            "CREATE TEMP TRIGGER fail_detail BEFORE INSERT ON facts
+        WHEN NEW.a = {detail} BEGIN SELECT RAISE(ABORT, 'late rejection'); END;"
+        ))
+        .unwrap();
+    with_identity(Some(identity("alice")), || {
+        assert!(matches!(
+            store.compare_and_append(&request, None),
+            Err(Error::PolicyDenied(_))
+        ));
+        assert!(
+            store
+                .with_writer_scope(Cas, &BTreeSet::from(["urn:g:a".into()]), |s| transact(
+                    s, "urn:g:a"
+                ))
+                .is_err()
+        );
+        let err = store
+            .compare_and_append(&request, Some(&policy))
+            .unwrap_err();
+        assert!(err.to_string().contains("late rejection"), "{err}");
+        assert_eq!(store.latest_tx_id().unwrap(), tx);
+        let facts = store.current_facts_in_graph(graph).unwrap();
+        assert_eq!(facts.len(), 1);
+        assert_eq!(facts[0].value, Value::Int(3));
+        store
+            .conn
+            .execute_batch("DROP TRIGGER fail_detail")
+            .unwrap();
+        assert_eq!(
+            store
+                .compare_and_append(&request, Some(&policy))
+                .unwrap()
+                .revision,
+            4
+        );
+    });
 }

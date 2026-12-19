@@ -139,6 +139,9 @@ fn every_command_and_nested_help_is_store_and_config_free() {
         vec!["import", "review", "help", "notify"],
         vec!["shapes", "-h", "load"],
         vec!["help", "shapes", "load"],
+        vec!["entity-ref", "--help"],
+        vec!["help", "entity-ref"],
+        vec!["entity-ref", "help", "mint"],
         vec!["share", "--project", "--help"],
     ] {
         let output = run(root, &args);
@@ -200,6 +203,10 @@ fn invalid_syntax_refuses_before_any_store_or_config_access() {
         vec!["hook", "bogus"],
         vec!["hooks", "install", "--bogus"],
         vec!["help", "shapes", "bogus"],
+        vec!["entity-ref"],
+        vec!["entity-ref", "bogus"],
+        vec!["entity-ref", "bogus", "--help"],
+        vec!["help", "entity-ref", "bogus"],
         vec!["read", "SELECT * WHERE {}", "--limit", "1"],
     ] {
         let output = run(root, &args);
@@ -207,6 +214,27 @@ fn invalid_syntax_refuses_before_any_store_or_config_access() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("help"));
         assert_eq!(snapshot(root), before, "{args:?} changed files");
     }
+}
+#[test]
+fn share_refuses_an_actor_it_would_not_record() {
+    // `share` writes no operation provenance and its manifest has no declared
+    // actor; the only identity it carries is the signed `--attest-agent`.
+    // An accepted `--actor` would be silently dropped, so it must be refused.
+    let dir = sandbox();
+    let root = dir.path();
+    let before = snapshot(root);
+    let output = run(root, &["share", "--output", "out", "--actor", "alice"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unknown option for share: --actor"),
+        "{output:?}"
+    );
+    assert_eq!(snapshot(root), before, "refused share changed files");
+    let help = run(root, &["share", "--help"]);
+    assert!(help.status.success(), "{help:?}");
+    let help = String::from_utf8_lossy(&help.stdout);
+    assert!(!help.contains("--actor"), "{help}");
+    assert!(help.contains("--attest-agent"), "{help}");
 }
 #[test]
 fn real_local_write_read_and_shapes_lifecycle_still_work() {
