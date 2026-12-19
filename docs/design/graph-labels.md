@@ -14,7 +14,7 @@
 > `graphs` registry, `GRAPH`/`FROM`/`FROM NAMED`, graph-scoped authority — is
 > built (see [named-graphs.md](named-graphs.md) for its own partial-status
 > banner). Issue links live in each section; the dependency order is in §10.
-
+>
 > **Rechecked on current main.** The "Status" paragraph below and the "three
 > axes" heading of §2 describe the store before this design was built. A
 > graph label now has five axes: freshness, trust and policy (§2),
