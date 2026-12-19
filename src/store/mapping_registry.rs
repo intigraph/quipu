@@ -261,6 +261,18 @@ impl Store {
         turtle: Option<&str>,
         timestamp: &str,
     ) -> Result<bool> {
+        self.mapping_registry_change_unless(kind, name, turtle, timestamp, |_| Ok(false))
+    }
+
+    /// Check for reuse under the same writer lock as the registry change.
+    pub(crate) fn mapping_registry_change_unless(
+        &mut self,
+        kind: RegistryKind,
+        name: &str,
+        turtle: Option<&str>,
+        timestamp: &str,
+        reuse: impl FnOnce(&Self) -> Result<bool>,
+    ) -> Result<bool> {
         // aegis-n0wc.5: a participant file holding a prepared or applied
         // intent refuses ordinary writes, and a registry write is one: it
         // moves the head the pending batch's expected-head guard pinned.
@@ -290,6 +302,9 @@ impl Store {
             }
         });
         self.mapping_atomic(&actor, |store| {
+            if reuse(store)? {
+                return Ok(Preparation::Replay(true));
+            }
             store.registry_change_preparation(kind, name, turtle, timestamp, new_digest.as_deref())
         }, |store,(old_pins,flagged,unverified_versions),now,tx| {
             let closed = if let Some(turtle) = turtle {

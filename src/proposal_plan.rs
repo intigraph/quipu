@@ -152,8 +152,9 @@ pub fn plan(store: &Store, id: i64, threshold: u8) -> Result<ProposalPlan> {
     let mut failing_nodes = BTreeSet::new();
     let mut changed = BTreeSet::new();
     if p.kind == ProposalKind::Shape && unparsed.is_none() {
-        let current = store
-            .list_shapes()?
+        let rows = store.list_shapes()?;
+        let reused = p.reused_set(&rows)?.is_some();
+        let current = rows
             .into_iter()
             .find(|(n, _, _)| *n == p.target)
             .map(|(_, t, _)| t);
@@ -179,7 +180,7 @@ pub fn plan(store: &Store, id: i64, threshold: u8) -> Result<ProposalPlan> {
             undetermined.push(format!(
                 "{in_scope} focus nodes exceed the plan bound of {MAX_FOCUS}"
             ));
-        } else if undetermined.is_empty() {
+        } else if !reused && undetermined.is_empty() {
             (newly_failing, failing_nodes) = scanned(
                 "the SHACL before/after pass",
                 newly_failing_under(store, &p.target, &p.diff, &focus),

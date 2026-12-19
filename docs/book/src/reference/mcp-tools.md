@@ -1033,6 +1033,12 @@ migration leaves the proposal pending and nothing written. The blast-radius
 computed first and returned as `plan`; a `fail` or `undetermined` plan is
 refused unless `accept_risk` is `true` with a `risk_reason`.
 
+If another loaded shape set has byte-identical Turtle, acceptance and dry
+run return its name in `reused_set`. Acceptance records the name in the
+decision note and skips the shape load. Any migration still runs. If the
+target already holds different Turtle, reuse is refused and the proposal
+stays pending.
+
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `id` | Yes | Proposal ID to accept |

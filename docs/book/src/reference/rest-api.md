@@ -2575,6 +2575,12 @@ transaction and the response adds `migration_source` and `migration_tx`.
 With `"dry_run": true` (and optional `limit`) nothing is accepted and the
 response is the dry-run report.
 
+If another loaded shape set has byte-identical Turtle, acceptance and dry
+run return its name in `reused_set`. Acceptance records the name in the
+decision note and skips the shape load. Any migration still runs. If the
+target already holds different Turtle, reuse is refused and the proposal
+stays pending.
+
 ### `POST /proposal/reject`
 
 Reject a pending proposal. Body: `id`, `note`, `decided_by` (required),
