@@ -221,14 +221,21 @@ The operator enrolls them with native file access:
 quipu deck configure --origin https://<origin> --rp-id <host> --actor <who> --author <curator>
 quipu deck enroll --credential-id <b64url> --cose-key <b64url> --scheme webauthn-es256 --expires-at <epoch>
 quipu deck enable
-quipu deck list
+quipu deck status
 quipu deck revoke <id>
 ```
 
 All of these are operator-only CLI commands over the store file, matching the
-existing native methods. There is no HTTP route for configuration or
-enrollment. The operator confirms that the fingerprint `quipu deck list` prints
-equals the one their device showed. A failed or mismatched enrollment is
+existing native methods; there is no `deck list` subcommand. There is no HTTP
+route for configuration or enrollment. The operator confirms that the
+fingerprint `quipu deck status` (and `deck enroll`) prints equals the one
+their device showed.
+
+**Shipped versus proposed.** The commands above are the shipped v1 operator
+CLI. The ceremony page in steps 1–3 is proposed and does not exist. The v1
+receipt lookup already returns `verified` (a re-check of the stored
+signature); the v2 `action` / `comment` payloads below are proposals and are
+not a current contract. A failed or mismatched enrollment is
 revoked, not repaired.
 
 ### Request and receipt contract for the browser card
