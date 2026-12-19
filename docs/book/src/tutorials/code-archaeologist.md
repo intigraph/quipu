@@ -175,11 +175,16 @@ Visualize module dependencies using graph projection:
 curl -s localhost:3030/project -X POST \
   -H "Content-Type: application/json" \
   -d '{
-    "type_filter": "http://aegis.gastown.local/ontology/CodeModule"
+    "algorithm": "in_degree",
+    "type": "http://aegis.gastown.local/ontology/CodeModule"
   }'
 ```
 
-This returns a petgraph-compatible adjacency structure. Use it for:
+The request keys are `type` and `predicate` (not `type_filter` /
+`predicate_filter`, which are reported in `ignored_fields` and leave the
+projection unfiltered). `algorithm` is one of `stats` (the default),
+`in_degree`, `pagerank`, `ppr`, `components`, `louvain` or `shortest_path`.
+Use the projection for:
 
 - **Centrality**: Which modules are most depended upon?
 - **Components**: Which modules form independent clusters?
@@ -189,7 +194,8 @@ This returns a petgraph-compatible adjacency structure. Use it for:
 curl -s localhost:3030/project -X POST \
   -H "Content-Type: application/json" \
   -d '{
-    "predicate_filter": "http://aegis.gastown.local/ontology/usedBy"
+    "algorithm": "components",
+    "predicate": "http://aegis.gastown.local/ontology/usedBy"
   }'
 ```
 
@@ -248,13 +254,16 @@ quipu reason --rules archaeology-rules.ttl --db knowledge.db
 ```
 
 Now you can answer "which decisions influenced this module?" across any
-depth of the dependency graph, with a flat query:
+depth of the dependency graph, with a flat query. Derived facts live in the companion inferred graph, so the query composes it
+with ROOT explicitly; without the two `FROM` clauses it sees asserted facts only.
 
 ```sparql
 PREFIX ont: <http://aegis.gastown.local/ontology/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
 SELECT ?decision ?description
+FROM <urn:quipu:graph:root>
+FROM <urn:quipu:graph:root#inferred>
 WHERE {
   ?decision ont:influences <http://aegis.gastown.local/ontology/sparql-engine> .
   ?decision a ont:Decision .
@@ -267,13 +276,22 @@ WHERE {
 Before refactoring a module, use `speculate()` to see what derived
 relationships would break:
 
+The `speculate()` callback receives a read-only `&Store`, so it cannot run
+`evaluate` (which needs `&mut Store`). Register the reactive reasoner on the
+store first (`reactive-reasoner` feature): it re-derives inside the speculative
+savepoint, and the callback reads the derived facts with a query that
+composes the companion inferred graph (`FROM <urn:quipu:graph:root> FROM
+<urn:quipu:graph:root#inferred>`), where derived facts live.
+
 ```rust
-// Hypothetical: remove the usedBy edge from store-transact to sparql-engine
-let report = store.speculate(&retractions, timestamp, |s| {
-    evaluate(s, &ruleset, timestamp)
+store.add_observer(std::sync::Arc::new(quipu::ReactiveReasoner::new(ruleset)));
+let remaining = store.speculate(&retractions, timestamp, |s| {
+    match quipu::sparql::query(s, "SELECT ?a ?b FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred> WHERE { ?a <http://aegis.gastown.local/ontology/influences> ?b }")? {
+        quipu::sparql::QueryResult::Select { rows, .. } => Ok(rows.len()),
+        _ => unreachable!("SELECT returns rows"),
+    }
 })?;
-println!("Decoupling these modules would affect {} derived influence chains",
-    report.retracted);
+println!("Influence chains left after decoupling: {remaining}");
 ```
 
 This tells you which architectural decisions and incident correlations

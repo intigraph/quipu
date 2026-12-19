@@ -319,6 +319,8 @@ PREFIX hw: <http://example.org/homelab/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
 SELECT DISTINCT ?svc ?label
+FROM <urn:quipu:graph:root>
+FROM <urn:quipu:graph:root#inferred>
 WHERE {
   ?svc hw:runsOn hw:korimako .
   ?svc rdfs:label ?label .
@@ -327,30 +329,43 @@ WHERE {
 
 This returns both directly-hosted services AND services that transitively
 run on korimako via containers, because the reasoner already computed the
-transitive closure.
+transitive closure into the companion inferred graph, which the two `FROM`
+clauses compose with ROOT.
 
 ### Stay Fresh with Reactive Evaluation
 
-Enable reactive mode so derived facts update whenever you add or remove
-infrastructure:
+To have derived facts update whenever you add or remove infrastructure, run
+the reasoner in a long-lived server. `quipu reason --reactive` only registers an observer for the lifetime of that
+one CLI command, and needs a `reactive-reasoner` build. For derived facts that
+stay fresh, store the rules with your shapes and run `quipu-server` from a
+build with that feature (the `full` feature set includes it). The server
+registers the reactive reasoner at startup, and `POST /shapes` swaps the rules
+in without a restart. See
+[The Rule Builder](rule-builder.md#step-6-go-reactive).
 
-```bash
-quipu reason --reactive --rules infra-rules.ttl --db homelab.db
-```
-
-Now when a monitoring agent reports a new container on korimako, the
-transitive `runsOn` edges update automatically in the same transaction.
+Then when a monitoring agent reports a new container on korimako through the
+server, the transitive `runsOn` edges update right after that write commits.
 
 ### "What If?" Before You Change
 
 Before decommissioning a host, ask the reasoner what would break:
 
+The `speculate()` callback receives a read-only `&Store`, so it cannot run
+`evaluate` (which needs `&mut Store`). Register the reactive reasoner on the
+store first (`reactive-reasoner` feature): it re-derives inside the speculative
+savepoint, and the callback reads the derived facts with a query that
+composes the companion inferred graph (`FROM <urn:quipu:graph:root> FROM
+<urn:quipu:graph:root#inferred>`), where derived facts live.
+
 ```rust
-// Hypothetical: retract all runsOn edges to korimako
-let report = store.speculate(&koror_retractions, timestamp, |s| {
-    evaluate(s, &ruleset, timestamp)
+store.add_observer(std::sync::Arc::new(quipu::ReactiveReasoner::new(ruleset)));
+let remaining = store.speculate(&koror_retractions, timestamp, |s| {
+    match quipu::sparql::query(s, "SELECT ?svc FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred> WHERE { ?svc <http://example.org/homelab/runsOn> <http://example.org/homelab/korimako> }")? {
+        quipu::sparql::QueryResult::Select { rows, .. } => Ok(rows.len()),
+        _ => unreachable!("SELECT returns rows"),
+    }
 })?;
-println!("Decommissioning korimako would retract {} derived facts", report.retracted);
+println!("Services still on korimako: {remaining}");
 ```
 
 The store remains unchanged — you see the impact without making the change.

@@ -107,12 +107,16 @@ per-rule contributions:
 Three new facts were derived. The reasoner found that traefik, grafana,
 and prometheus all transitively run on korimako (via webproxy or directly).
 
-Query the derived facts:
+Query the derived facts. Derived facts live in the companion inferred graph, so the query composes it
+with ROOT explicitly; without the two `FROM` clauses it sees asserted facts only.
 
 ```bash
 quipu read "PREFIX hw: <http://example.org/homelab/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?svc ?host WHERE {
+SELECT ?svc ?host
+FROM <urn:quipu:graph:root>
+FROM <urn:quipu:graph:root#inferred>
+WHERE {
   ?svc hw:runsOn ?host .
   ?host a hw:Host .
   ?svc rdfs:label ?label .
@@ -191,14 +195,17 @@ of any service with a simple flat query:
 ```bash
 quipu read "PREFIX hw: <http://example.org/homelab/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?affected ?label WHERE {
+SELECT ?affected ?label
+FROM <urn:quipu:graph:root>
+FROM <urn:quipu:graph:root#inferred>
+WHERE {
   ?affected hw:dependsOn <http://example.org/homelab/postgres> .
   ?affected rdfs:label ?label .
 }" --db lab.db
 ```
 
 No property paths, no `dependsOn+` — the transitive closure is already
-in the store.
+in the store's companion inferred graph.
 
 ## Step 5: Understanding Stratification
 
@@ -220,24 +227,33 @@ The reasoner stratifies these automatically:
 
 The important principle: **positive recursion is fine within a stratum**.
 The evaluator runs all rules in a stratum to fixpoint together. What
-*isn't* allowed is negation within a cycle — but since none of these
-rules use negation, stratification is straightforward.
+*isn't* allowed is negation within a cycle. None of these rules use negation,
+so stratification is straightforward.
 
-If you had a rule like:
+Negation-as-failure is evaluated, with one safety rule: every variable in a
+negated atom must already be bound by a positive atom in the same body. This
+rule is refused at evaluation time with `unsafe negation: variable not bound by
+a positive atom`, because `?other` appears only under `not`:
 
 ```turtle
-# NOT YET SUPPORTED at eval time, but parsed and stratified
+# Refused: ?other is bound by no positive atom
 ex:orphan a rule:Rule ;
     rule:id "orphan" ;
-    rule:head "orphan(?svc)" ;
-    rule:body "service(?svc), not dependsOn(?other, ?svc)" .
+    rule:head "orphan(?svc, ?host)" ;
+    rule:body "runsOn(?svc, ?host), not dependsOn(?other, ?svc)" .
 ```
 
-The stratifier would place `orphan` in a higher stratum than
-`depends_on_transitive`, because it needs the complete `dependsOn`
-relation (including derived transitive edges) before it can evaluate the
-negation. This is stratification at work — it ensures negation only
-reads "finished" relations.
+Bind every negated variable positively instead:
+
+```turtle
+ex:unproxied a rule:Rule ;
+    rule:id "unproxied" ;
+    rule:head "unproxied(?svc, ?host)" ;
+    rule:body "runsOn(?svc, ?host), not proxiedOn(?svc, ?host)" .
+```
+
+The stratifier places `unproxied` in a higher stratum than any rule that
+derives `proxiedOn`, so the negation only reads a "finished" relation.
 
 ## Step 6: Go Reactive
 
@@ -245,24 +261,29 @@ Running `quipu reason` manually is fine for batch processing, but in a
 live system you want derived facts to update automatically when base facts
 change.
 
-Enable reactive evaluation:
+Reactive evaluation lives in a long-running process, not in a CLI call.
+`quipu reason --reactive` (which needs a build with the `reactive-reasoner`
+feature, and is refused otherwise) registers an observer only on the store
+handle of that one command. The observer is gone when the command exits, so a
+later `quipu knot` in another process is **not** re-derived.
+
+For a live system, run the server from a build with the `reactive-reasoner`
+feature (the `full` feature set includes it). At startup the server registers a
+reactive reasoner over the rules stored with your shapes. A `POST /shapes` load
+then swaps the ruleset without a restart:
 
 ```bash
-quipu reason --reactive --rules my-rules.ttl --db lab.db
+quipu shapes load lab-rules my-rules.ttl --db lab.db   # store the rules
+quipu-server --db lab.db                              # registers the reasoner
 ```
 
-Now the reasoner registers as an observer on the store. Any subsequent
-`transact()` call — whether from the CLI, the REST API, an episode
-ingestion, or an MCP tool — triggers automatic re-derivation of affected
-rules.
-
-Add a new dependency:
+Every write that goes through that server (REST, MCP, episodes) then triggers
+re-derivation of the affected rules. Add a new dependency through it:
 
 ```bash
-quipu knot - --db lab.db <<'EOF'
-@prefix hw: <http://example.org/homelab/> .
-hw:grafana hw:dependsOn hw:traefik .
-EOF
+curl -s localhost:3030/knot -H 'content-type: application/json' -d '{
+  "turtle": "@prefix hw: <http://example.org/homelab/> . hw:grafana hw:dependsOn hw:traefik ."
+}'
 ```
 
 The reactive reasoner:
@@ -273,8 +294,8 @@ The reactive reasoner:
 4. Derives new transitive edges (grafana now transitively depends on
    pihole, via traefik)
 
-All of this happens in the same transaction boundary — by the time the
-`knot` command returns, the derived facts are already updated.
+The derived facts are written by the observer after the triggering write
+commits, with `source = "reasoner:<rule-id>"`.
 
 ### How the Reactive Reasoner Avoids Loops
 
@@ -293,9 +314,9 @@ would happen if I removed it?" and get a precise answer.
 From the Rust API:
 
 ```rust
-use quipu::reasoner::{evaluate, parse_rules};
-use quipu::store::Store;
-use quipu::types::{Datum, Op, Value};
+use quipu::reasoner::parse_rules;
+use quipu::store::{Datum, Store};
+use quipu::types::{Op, Value};
 
 let mut store = Store::open("lab.db")?;
 let ruleset = parse_rules(&std::fs::read_to_string("my-rules.ttl")?, None)?;
@@ -318,17 +339,27 @@ let retractions: Vec<Datum> = store
     })
     .collect();
 
-// Ask "what if?"
-let report = store.speculate(&retractions, "2026-04-04T00:00:00Z", |s| {
-    evaluate(s, &ruleset, "2026-04-04T00:00:00Z")
+// Ask "what if?". The callback gets a read-only `&Store`, so it cannot call
+// `evaluate` (which needs `&mut Store`). Register the reactive reasoner first
+// (requires the `reactive-reasoner` feature): it re-derives inside the
+// speculative savepoint, and the callback reads the result.
+store.add_observer(std::sync::Arc::new(quipu::ReactiveReasoner::new(ruleset)));
+let still_on_korimako = store.speculate(&retractions, "2026-04-04T00:00:00Z", |s| {
+    match quipu::sparql::query(s,
+        "SELECT ?svc FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred> \
+         WHERE { ?svc <http://example.org/homelab/runsOn> \
+         <http://example.org/homelab/korimako> }")? {
+        quipu::sparql::QueryResult::Select { rows, .. } => Ok(rows.len()),
+        _ => unreachable!("SELECT returns rows"),
+    }
 })?;
 
-println!("If korimako went down: {} facts retracted", report.retracted);
+println!("If korimako went down: {still_on_korimako} services would still run on it");
 ```
 
 The store is **unchanged** after `speculate()` returns. The hypothetical
-facts were applied inside a SQLite savepoint and rolled back. You get the
-evaluation report without any side effects.
+facts, and anything the observer derived from them, were applied inside a
+SQLite savepoint and rolled back.
 
 This is ideal for:
 
