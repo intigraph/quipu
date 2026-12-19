@@ -59,6 +59,12 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         ("project", "from") => Some("Start entity IRI for shortest-path projection"),
         ("project", "to") => Some("Destination entity IRI for shortest-path projection"),
         ("share", "project") => Some("Export this repository's project graph to .quipu/graph"),
+        ("share", "require-profile") => {
+            Some("Exact recipient shapes registry reference to require")
+        }
+        ("share", "require-profile-sha256") => {
+            Some("sha256:<hex> of the required profile Turtle bytes")
+        }
         ("prime", "full") => Some("Print the full agent primer"),
         ("databook export", "id") => Some("DataBook IRI written to its frontmatter"),
         ("databook export", "title") => Some("DataBook title written to its frontmatter"),
