@@ -23,10 +23,18 @@ quipu help shapes remove
 quipu import review notify --help
 ```
 
-Unknown commands, subcommands and options exit with a nonzero usage result
-before opening a store. Option values are consumed literally: for example,
-`stats --db --help` names a database file called `--help`; use
-`stats --help --db some.db` to request help with an explicit path.
+Unknown commands, subcommands and `--` options exit with a nonzero usage result
+before opening a store. A single-dash token other than `-h` is an operand, not
+an option, so `knot -data.ttl` names a file. Option values are consumed
+literally: for example, `stats --db --help` names a database file called
+`--help`; use `stats --help --db some.db` to request help with an explicit path.
+Options use separate tokens (`--db my.db`); only `quipu mcp` also accepts
+`--db=PATH`.
+
+Two exceptions select a mode by scanning the whole argument list. `report`
+switches to public mode whenever any argument is `--public`, even one consumed
+as another option's value, so `report --db --public` is public mode and then
+refuses `--db`.
 
 Store commands operate on the **local** database selected by `--db` or
 configuration (default `.bobbin/quipu/quipu.db`), not on the running HTTP service.
@@ -90,7 +98,7 @@ quipu read "SELECT ?s WHERE { ?s a <http://ex.org/Person> }" --valid-at "2026-03
 | Flag | Description |
 |------|-------------|
 | `--valid-at <date>` | Time-travel: query as of this ISO-8601 timestamp |
-| `--tx <N>` | Time-travel: query as of this transaction ID |
+| `--tx <N>` | Time-travel: query as of this transaction ID. A value that is not an integer is currently ignored and the query runs against the present, so check the number you pass |
 | `--fork <name>` | Scope the default graph to a named fork (see `quipu fork`); unknown or dropped forks are refused |
 
 Alias: `query`
@@ -274,16 +282,21 @@ Run the Datalog reasoner to derive facts from rules.
 ```bash
 quipu reason --db my.db
 quipu reason --rules custom-rules.ttl --db my.db
-# --reactive needs a non-default feature (see below):
-quipu reason --reactive --db my.db   # requires: cargo build --features reactive-reasoner
+quipu reason --reactive --db my.db
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--rules <file>` | `shapes/aegis-rules.ttl` | Turtle file containing rules |
-| `--reactive` | off | Register reactive observer after evaluation. **Requires the non-default `reactive-reasoner` feature**; on a build without it, `quipu reason --reactive` errors and exits non-zero rather than silently doing nothing. |
+| `--reactive` | off | Register a reactive observer after evaluation. Needs the `reactive-reasoner` feature, which the default build (`full`) includes; a build without it refuses `--reactive` and exits `1` rather than silently doing nothing. |
 
-Output shows asserted/retracted counts per rule. Derived facts are written
+The observer lives only in this `quipu reason` process and is dropped when the
+command returns, so `--reactive` establishes no ongoing maintenance for later
+commands or other processes. Run `quipu reason` again after writes, or use a
+long-running process that registers its own observer.
+
+Output is one summary line (rule and strata counts, total asserted and
+retracted) followed by one contribution count per rule. Derived facts are written
 with `source = "reasoner:<rule-id>"` provenance.
 
 See [Reasoner Reference](reasoner.md) for full details on rule syntax and
@@ -325,9 +338,11 @@ would activate the vocabulary gate for unrelated writes in an ungoverned store.
 ### `quipu impact <entity-IRI>`
 
 Bounded BFS over entity edges: what is downstream of this entity? With
-`--remove`, speculatively retracts the entity (SQLite savepoint, no mutation),
-re-runs the reasoner inside the fork, and walks the result — "what would break
-if I removed this?".
+`--remove`, speculatively retracts the entity's current facts inside a SQLite
+savepoint that is always rolled back, and walks the result: "what would break
+if I removed this?". The retraction fires whatever observers this process has
+registered; `quipu impact` registers none, so it does not re-run the reasoner.
+An entity with no current facts is walked as is, without a speculative write.
 
 ```bash
 quipu impact http://example.org/traefik --hops 3 --db my.db
@@ -337,7 +352,7 @@ quipu impact http://example.org/traefik --remove --db my.db
 | Flag | Description |
 |------|-------------|
 | `--remove` | Counterfactual: impact of removing the entity |
-| `--hops <N>` | Walk depth (default from `DEFAULT_HOPS`) |
+| `--hops <N>` | Walk depth (default: 5) |
 | `--predicate <IRI>` | Restrict to these predicates (repeatable) |
 
 ### `quipu project`
@@ -356,9 +371,9 @@ quipu project --algorithm shortest_path --from <IRI> --to <IRI> --db my.db
 | `--algorithm <name>` | Algorithm to run (default: `stats`) |
 | `--type <IRI>` / `--predicate <IRI>` | Restrict the projection |
 | `--graph <IRI>` | Project one named graph's own facts instead of ROOT |
-| `--seed <IRI>` | PPR seed (repeatable; switches pagerank to personalized) |
+| `--seed <IRI>` | PPR seed (repeatable; switches pagerank to personalized). Seeds that do not resolve to a known term are skipped; when none resolve, the run is ordinary unpersonalized PageRank, even with `ppr` |
 | `--damping` / `--max-iters` / `--tolerance` | PageRank parameters |
-| `--limit <N>` | Max results (default: 20) |
+| `--limit <N>` | Max results for `in_degree` and `pagerank`/`ppr` (default: 20). `components` always returns every component |
 | `--from` / `--to` | Endpoints for `shortest_path` |
 
 ### `quipu render`
@@ -380,7 +395,7 @@ quipu report --hubs 10 --surprises 5 --db my.db
 
 | Flag | Description |
 |------|-------------|
-| `--hubs` / `--surprises` / `--questions` | How many of each to return |
+| `--hubs` / `--surprises` / `--questions` | How many of each to return (defaults: 10, 10 and 8) |
 | `--type <IRI>` / `--predicate <IRI>` | Restrict the underlying projection |
 
 `quipu report --public` instead reads operational history from Prometheus without
@@ -410,6 +425,8 @@ nonstandard endpoint labels are fresh random identifiers per report; their maps
 are discarded. This hides names, not statistical inference from traffic patterns.
 Known endpoint names such as `/query` remain readable. Public mode cannot be
 combined with graph-report options. `--days` is bounded to 1-90 (default 30).
+`--end` defaults to the most recent UTC midnight; an explicit value must be a
+past UTC midnight with at least `--days` days before it.
 
 ### `quipu repl`
 
@@ -573,8 +590,8 @@ Check the **dispatch graph** rather than a trace — SARC I7, enforcement
 completeness.
 
 ```bash
-quipu audit inventory --db my.db
 quipu knot shapes/dispatch-inventory.ttl --db my.db   # load the shipped seed first
+quipu audit inventory --db my.db
 ```
 
 I7 is a property of the dispatch graph, not of any one constraint: a harness
@@ -683,7 +700,9 @@ quipu audit replay ~/.local/state/yupana/metrics.jsonl --db my.db
 quipu audit replay trace.jsonl --json --db my.db
 ```
 
-Exits `0` whatever it finds. Replay reports *readiness*, and readiness is a
+Once the configuration, trace and store are usable, it exits `0` whatever it
+finds; a setup or read failure still exits nonzero (see the exit codes above).
+Replay reports *readiness*, and readiness is a
 judgement an operator makes: failing a build because a rule has not yet fired
 would turn "we have not measured this" into "this is broken", which are different
 states needing different responses.
@@ -713,8 +732,11 @@ like actions it correctly approved.
 ### `quipu audit replay <verdict>`
 
 Re-derive one recorded gate decision against the store as of its
-transaction. When the argument is not a file, it is a verdict IRI (or its
-local `verdict_…` name).
+transaction. The argument selects the form: an existing regular file is read
+as a trace (the form above), and anything else, including a trace path that does
+not exist, is treated as a verdict IRI (or its local `verdict_…` name). A
+mistyped trace path therefore reports an unknown verdict rather than a missing
+file.
 
 ```bash
 quipu audit replay verdict_3f9a… --db my.db
@@ -730,8 +752,10 @@ JSON document); a delta whose canonical hash matches no quarantined attempt
 is refused as not the delta the gate judged. A verdict whose write committed
 replays from that write's transaction.
 
-Exits `1` only when a replay **contradicts** the record — a different
-outcome, rule set or post-state, or a broken seal. "Attestation only"
+Among completed replays, exit `1` means the replay **contradicts** the record:
+a different outcome, rule set or post-state, or a broken seal. A `--delta` file
+that cannot be read or parsed, and other input or store errors, also exit
+`1`. "Attestation only"
 (content purged, or digest-only with nothing presented) exits `0`: it is
 incomplete evidence, not contrary evidence.
 
@@ -746,7 +770,10 @@ quipu audit quarantine purge --older-than 90 --db my.db
 
 `purge` erases the sealed attempts matching `--graph`, `--before <ts>` or
 `--older-than <days>` (or `--all`, which must be named) and keeps each
-entry's digests and seal, and the verdict facts untouched.
+entry's digests and seal, and the verdict facts untouched. When both
+`--before` and `--older-than` are given, `--before` wins and `--older-than` is
+ignored. `purge` prints one prose line with the number of entries purged; it
+does not emit JSON even when `--json` is passed.
 
 ### `quipu audit tree <trace.jsonl>`
 
@@ -825,19 +852,24 @@ rather than applying it directly.
 
 ```bash
 quipu propose list --status pending --db my.db
-quipu propose submit shape ex:PersonShape new-shape.ttl --proposer agent-1 --rationale "tighten cardinality"
+quipu propose submit shape ex:PersonShape new-shape.ttl --proposer agent-1 --rationale "tighten cardinality" --db my.db
 quipu propose plan 3 --db my.db
-quipu propose accept 3 --note "LGTM" --db my.db
-quipu propose reject 4 --note "breaks existing data" --db my.db
+quipu propose accept 3 --note "LGTM" --decided-by reviewer-1 --db my.db
+quipu propose reject 4 --note "breaks existing data" --decided-by reviewer-1 --db my.db
 ```
+
+`accept` and `reject` record who decided. `--decided-by <id>` names that
+identity; without it the CLI records `cli:<QUIPU_AGENT>`, else `cli:<USER>`, and
+refuses when neither variable is set. Pass the flag and its value as separate
+tokens.
 
 | Subcommand | Description |
 |------------|-------------|
 | `list [--status pending]` | List proposals |
 | `submit <kind> <target> <file.ttl> --proposer <id> [--rationale <text>] [--trigger <ref>]` | Queue a change |
 | `plan <id> [--format text\|json] [--risk-threshold <0-100>]` | Blast radius and 0-100 risk score, no write; exit 0 pass, 1 fail, 2 not determined ([details](../concepts/schema-evolution.md#blast-radius-plan-and-risk-gate)) |
-| `accept <id> [--note <text>] [--risk-threshold <0-100>] [--accept-risk --reason <why>]` | Apply and record the decision; refused when the plan fails unless the risk is accepted |
-| `reject <id> --note <reason>` | Reject with a reason |
+| `accept <id> [--note <text>] [--decided-by <id>] [--risk-threshold <0-100>] [--accept-risk --reason <why>]` | Apply and record the decision; refused when the plan fails unless the risk is accepted |
+| `reject <id> --note <reason> [--decided-by <id>]` | Reject with a reason |
 
 ### `quipu policy`
 
@@ -845,13 +877,14 @@ Policy by example: draft a placement-aimed advisory policy from an exemplar,
 then replay it over recorded history *before* anything is created. The ordering
 is the point — draft, backtest, read the hit list, and only then `quipu knot`
 the file, at which point the definition-time placement check still runs and can
-still refuse.
+still refuse. Both subcommands need a configured `[quipu] base_ns`, which names
+the drafted policy and its `aegis:` vocabulary; without one they refuse.
 
 ```bash
 quipu policy draft --exemplar http://example.org/verdict/17 --name no-bare-secrets \
   --label "never commit a bare secret again" \
   --targets http://example.org/CodeEdit \
-  --claim 'ASK { FILTER NOT EXISTS { $target ex:containsSecret true } }' \
+  --claim 'ASK { FILTER NOT EXISTS { $target <http://example.org/containsSecret> true } }' \
   --out draft.ttl
 quipu policy backtest draft.ttl --last-txs 500 --db my.db
 quipu knot draft.ttl --db my.db
@@ -867,7 +900,7 @@ quipu knot draft.ttl --db my.db
 | Flag | Description |
 |------|-------------|
 | `--exemplar <iri>` | The Verdict / `DecisionRequest` / edit record that motivated the rule (required) |
-| `--name <slug>` | Local name for the policy IRI; sanitised to `[A-Za-z0-9_-]` (required) |
+| `--name <slug>` | Local name for the policy IRI: letters, digits, `_` and `-` only. Any other character is refused, not rewritten (required) |
 | `--label <sentence>` | The intent sentence, kept verbatim as `rdfs:label` (required) |
 | `--targets <type-iri>` | Target entity type, `aegis:targets` (required) |
 | `--claim <ask>` | The compliant condition: a SPARQL ASK over `$target` (required) |
@@ -939,7 +972,8 @@ signal (enforcement off then, an approval, or a reconstruction gap).
 
 Golden-path analysis over recorded trajectories: the provenance cone, the
 backtest, and a grammar draft. All three are reads; `draft` prints Turtle for a
-human to review and load. See the
+human to review and load. Every subcommand needs a configured `[quipu] base_ns`
+and exits `2` without one. See the
 [golden paths design](https://github.com/intigraph/quipu/blob/main/docs/design/golden-paths-blessing.md).
 
 ```bash
@@ -967,7 +1001,7 @@ The trajectory IRI is the first positional argument to every subcommand.
 | `--dead-end <step-IRI>` | `draft` | Mark a step a dead end in the drafted grammar. Repeatable |
 | `--name <local-name>` | `draft` | Local name for the drafted grammar (required) |
 | `--label <text>` | `draft` | Human label for the drafted grammar (required) |
-| `--json` | `cone`, `backtest` | Emit the report as JSON instead of the text table |
+| `--json` | `cone`, `backtest` | Emit the report as JSON instead of the text table. The parser also admits `--json` on `draft`, but `draft` always prints Turtle |
 
 `cone` verdicts are `IN-CONE` (load-bearing; pruning needs a human Decision),
 `OUT-OF-CONE` (mechanically prunable) or `CANNOT-EVALUATE` (no derivation edges
@@ -989,7 +1023,11 @@ quipu ontology remove my-domain --db my.db
 ### `quipu model install` and `quipu model backfill`
 
 `quipu model install` explicitly downloads and verifies the pinned default ONNX
-model and tokenizer. It opens no graph and never runs during an ordinary search.
+model and tokenizer. It never runs during an ordinary search. When the `--db`
+path (or the configured default) names no existing file, it installs the assets
+only and opens no graph. When the database file exists, it also opens that store
+and prepares embeddings for a first batch of up to 32 ROOT subjects, which writes
+vectors, and prints the `model backfill` command that continues from its cursor.
 See [embeddings](../concepts/embeddings.md) for the cache, hashes, feature
 requirements and default discovery contract.
 
@@ -998,8 +1036,9 @@ quipu model install
 quipu model backfill --batch-size 32 --after 0 --db my.db
 ```
 
-Backfill handles one bounded batch of missing vectors for ROOT subjects. Use the
-returned cursor with `--after` to continue; it preserves existing vectors and
+Backfill handles one bounded batch of missing vectors for ROOT subjects:
+`--batch-size` defaults to 32 and accepts 1 to 256, and `--after` defaults to 0.
+Use the returned cursor with `--after` to continue; it preserves existing vectors and
 requires an unattached SQLite store and a loaded provider.
 
 ### `quipu doctor search`
@@ -1014,8 +1053,13 @@ quipu doctor search --db my.db
 
 ### `quipu doctor labels`
 
-Diagnose graph-label state: which graphs carry freshness/trust/policy labels
-and which are undeclared.
+Recompute every graph's freshness, trust and policy label from the meta-graph
+facts and report where the cached `graphs` table disagrees. The facts are
+authoritative, so the command reports drift rather than repairing it, and exits
+`1` when any drift is found. It is not an inventory of declared and undeclared
+graphs; for that, use `quipu graph list --json`. Before the drift report it
+also prints any producer-recommended floors, which are advisory and not
+enforced.
 
 ```bash
 quipu doctor labels --db my.db
@@ -1123,7 +1167,9 @@ quipu graph list --frozen --db my.db
 `freeze` exports the graph's full history to a `.pendant.db` archive, verifies
 it by content hash, deletes the local rows and re-attaches the pack
 read-only; the graph stays queryable at the same IRI and refuses writes
-until `thaw`. `list` prints `iri  class  kind  lifecycle  source` per graph.
+until `thaw`. `list` prints `iri  class  kind  lifecycle  source` per graph, or
+JSON with `--json`. `list --graph <IRI>` reads one graph through the metadata
+reader and always prints JSON.
 
 ### `quipu import`
 
@@ -1143,10 +1189,17 @@ shares. Both print the same JSON fields as the REST endpoints.
 ### `quipu mini`
 
 The owner-bound mini lifecycle adapter provides `register`, `materialize`,
-`status`, `merge`, `receipt` and `retire`. Each command requires an opaque
-`--owner KEY` and `--name NAME` and prints one versioned JSON object. It accepts
-no database path, endpoint, bearer or actor override. `plan` and decision files
-refuse without opening a store. See the
+`status`, `bind`, `promote`, `release`, `refresh`, `list`, `recover`, `hold`,
+`plan`, `merge`, `receipt` and `retire`. Each command requires an opaque
+`--owner KEY` and prints one versioned JSON object; every verb except `list`
+also requires `--name NAME`, and `list` refuses `--name`. It accepts no database
+path, endpoint, bearer or actor override. Other per-verb requirements:
+`register`, `materialize`, `plan`, `merge`, `refresh` and `retire` need an
+RFC 3339 `--timestamp`; `register` and `materialize` need `--writable`;
+`retire` needs `--reason final-merge` or `--reason abandoned`; `hold` needs
+`--lease-token`; and `receipt` takes exactly one of `--merge-id` or `--incoming`.
+For a bound owner, `plan` and `merge --decisions` do open the owner's home store:
+they preview the merge and, for `merge`, apply it with the decisions. See the
 [CLI contract](https://github.com/intigraph/quipu/blob/main/docs/design/mini-quipu-cli.md) for argv, wire objects,
 owner configuration, refusal codes and reconciliation.
 
@@ -1214,10 +1267,15 @@ without id collisions. Reads the source read-only; writes a new file.
 quipu db respace --into 7 --out respace.db --db my.db
 ```
 
+`--into` takes an integer term space and `--out` is required. `quipu db
+migrate-inferred` is the other `db` subcommand.
+
 ### `quipu events refusals`
 
-Count refused writes by gate (`shacl | policy | authority | owl |
-placement`) — the incident-rate denominator. Reads the `write.refused` events
+Count refused writes by the `gate` each `write.refused` event recorded (for
+example `shacl`, `policy`, `authority`, `owl` or `placement`; an event without
+one counts as `?`) — the incident-rate denominator. The output is an aggregate
+table with a total, not a list of events. Reads the `write.refused` events
 the write gates record; the raw events are served by
 `GET /events?types=write.refused`. See the REST API reference for what a
 refusal event records (metadata only, never the refused bodies) and the
@@ -1226,6 +1284,8 @@ speculate exclusion.
 The counts cover the retained event log only. Event retention (default 30
 days, `[quipu.events] retention_days`) prunes older events, so the output
 ends with the timestamp of the oldest retained event the counts start from.
+That line is omitted when no refusals are recorded (the command then prints
+`no refused writes recorded`) or when the timestamp cannot be read.
 
 ```bash
 quipu events refusals --db my.db
@@ -1241,8 +1301,10 @@ quipu graph import other.db --as urn:import:other --db my.db
 
 ### `quipu migrate-vectors`
 
-Migrate stored embeddings between vector backends (requires the `lancedb`
-feature).
+Migrate stored embeddings from the SQLite vector table to LanceDB, the only
+supported direction (`--from sqlite --to lancedb`, also the defaults). Requires
+the `lancedb` feature. `--dry-run` still opens the store; it reports how many
+vectors would be migrated without writing the LanceDB table.
 
 ```bash
 quipu migrate-vectors --from sqlite --to lancedb --dry-run --db my.db
@@ -1268,6 +1330,13 @@ idempotent, leaves every other hook in place, and keeps the previous file as
 `<file>.bak-quipu`. When a shantytown registry answers (`st ops hooks list`),
 install and uninstall register the bundle with `st` instead, which renders it
 into every role's settings; pass `--no-st` to write the harness config directly.
+Registry install and uninstall ignore `--harness`: the registry renders the
+bundle for both harnesses. Registry `status` prints the registry's configured,
+live and firing counts, but its exit code depends only on every item being
+configured, not on whether the hook is live or has fired.
+
+The hook asks; it does not write. The authentication steps in its message are
+instructions for the agent, not requests the hook performs.
 
 The hook itself, `quipu hook session-capture`, reads the Stop-hook JSON on
 stdin and prints at most one response. It always exits 0, and every failure is
