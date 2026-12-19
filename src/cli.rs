@@ -17,6 +17,39 @@ pub fn flag_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
         .map(|w| w[1].as_str())
 }
 
+/// Parse a `--tx` value: a non-negative transaction number in plain decimal.
+///
+/// Junk, a sign, an empty string and an `i64` overflow are all refused, so a
+/// typo cannot silently fall back to reading the current snapshot.
+pub fn parse_tx(value: &str) -> Result<i64, String> {
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!(
+            "--tx must be a non-negative transaction number, got {value:?}"
+        ));
+    }
+    value
+        .parse()
+        .map_err(|_| format!("--tx is out of range for a transaction number, got {value:?}"))
+}
+
+/// The `--tx` option of `read`/`query`: absent is `None`; present it must
+/// carry a valid transaction number, or the command exits 2 before opening
+/// the store.
+fn tx_option(args: &[String], usage: &str) -> Option<i64> {
+    let at = args.iter().position(|a| a == "--tx")?;
+    let result = match args.get(at + 1) {
+        Some(value) => parse_tx(value),
+        None => Err("--tx requires a transaction number".to_string()),
+    };
+    match result {
+        Ok(tx) => Some(tx),
+        Err(e) => {
+            eprintln!("error: {e}\n{usage}");
+            std::process::exit(2);
+        }
+    }
+}
+
 /// Resolve a caller-supplied `--timestamp`, falling back to now (quipu #27).
 ///
 /// Rejects an obviously malformed value early rather than writing a corrupt
@@ -52,12 +85,14 @@ fn looks_like_iso8601(ts: &str) -> bool {
         })
 }
 
+const QUERY_USAGE: &str = "usage: quipu query \"SELECT ...\" [--valid-at <date>] [--tx N] [--fork <name>] [--entailment rdfs] [--federation] [--db <path>]";
+
 pub fn cmd_query(args: &[String], db_path: &str) {
     let sparql = match args.get(2) {
         Some(q) if !q.starts_with("--") => q,
         _ => {
             eprintln!(
-                "usage: quipu query \"SELECT ...\" [--valid-at <date>] [--tx N] [--fork <name>] [--entailment rdfs] [--federation] [--db <path>]\n\
+                "{QUERY_USAGE}\n\
                  note: --entailment rdfs MATERIALISES the closure, so it WRITES to the store (idempotent) and needs a writable database"
             );
             std::process::exit(1);
@@ -65,7 +100,7 @@ pub fn cmd_query(args: &[String], db_path: &str) {
     };
 
     let valid_at = flag_value(args, "--valid-at").map(String::from);
-    let as_of_tx: Option<i64> = flag_value(args, "--tx").and_then(|v| v.parse().ok());
+    let as_of_tx = tx_option(args, QUERY_USAGE);
 
     let mut store = crate::cli_open::open_store(db_path);
 
@@ -143,10 +178,7 @@ pub fn cmd_cord(args: &[String], db_path: &str) {
 }
 
 pub fn cmd_unravel(args: &[String], db_path: &str) {
-    let tx: Option<i64> = args
-        .windows(2)
-        .find(|w| w[0] == "--tx")
-        .and_then(|w| w[1].parse().ok());
+    let tx = crate::cli_tx::tx_option_or_exit(args, "--tx");
 
     let valid_at = args
         .windows(2)

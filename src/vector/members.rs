@@ -31,8 +31,14 @@ thread_local! {
 
 #[inline]
 pub(super) fn count_scored() {
+    count_scored_rows(1);
+}
+
+/// Count rows scored on other threads against this (the calling) thread.
+#[inline]
+pub(super) fn count_scored_rows(_rows: usize) {
     #[cfg(test)]
-    ROWS_SCORED.with(|c| c.set(c.get() + 1));
+    ROWS_SCORED.with(|c| c.set(c.get() + _rows));
 }
 
 impl Store {

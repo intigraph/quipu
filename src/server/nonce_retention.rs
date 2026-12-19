@@ -21,6 +21,14 @@ fn prune_pass(store: &SharedStore, batch: usize, now: u64) -> quipu::Result<usiz
             break;
         }
     }
+    // Signed reads spend into their own file; pruning it never takes the writer.
+    if let Some(ledger) = &store.read_nonces {
+        total += ledger.prune(
+            now,
+            quipu::session_attestation::ATTESTATION_SKEW_SECS,
+            budget,
+        )?;
+    }
     Ok(total)
 }
 

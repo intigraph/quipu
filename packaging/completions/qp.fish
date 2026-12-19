@@ -101,6 +101,7 @@ complete -c qp -n "__fish_qp_needs_command" -f -a "events" -d 'Read store event 
 complete -c qp -n "__fish_qp_needs_command" -f -a "mini" -d 'Owner-bound local mini lifecycle with one JSON result; no database override'
 complete -c qp -n "__fish_qp_needs_command" -f -a "fork" -d 'Create, list, diff, drop or promote named forks of ROOT'
 complete -c qp -n "__fish_qp_needs_command" -f -a "audit" -d 'Check traces, namespaces, replays and quarantine against policy'
+complete -c qp -n "__fish_qp_needs_command" -f -a "pilot" -d 'File-level operator verbs for the per-graph ingest pilot; dry run unless --execute'
 complete -c qp -n "__fish_qp_using_subcommand fluent; and not __fish_seen_subcommand_from append current" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand fluent; and not __fish_seen_subcommand_from append current" -f -a "append" -d 'Append a JSON observation through the native fluent writer'
 complete -c qp -n "__fish_qp_using_subcommand fluent; and not __fish_seen_subcommand_from append current" -f -a "current" -d 'Read a fluent snapshot from its exact graph'
@@ -905,17 +906,21 @@ complete -c qp -n "__fish_qp_using_subcommand events; and not __fish_seen_subcom
 complete -c qp -n "__fish_qp_using_subcommand events; and not __fish_seen_subcommand_from refusals" -f -a "refusals" -d 'List recorded write refusals'
 complete -c qp -n "__fish_qp_using_subcommand events; and __fish_seen_subcommand_from refusals" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand events; and __fish_seen_subcommand_from refusals" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "register" -d 'Materialize a fresh mini and emit its descriptor'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "materialize" -d 'Materialize a fresh mini and emit its descriptor'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "status" -d 'Read a mini head, registry and retirement without modifying it'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "list" -d 'List owner-bound registrations with lifecycle and coverage evidence'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "recover" -d 'Acquire an exclusive expiring recovery lease on a registration'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "hold" -d 'Record a recovery hold receipt and release the lease'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "plan" -d 'Refuse unsupported preview without opening a store'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "merge" -d 'Merge through native owner authority; decision files remain unsupported'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "receipt" -d 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire" -f -a "retire" -d 'Fence and retire a mini with an explicit reason; never delete its file'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "register" -d 'Materialize a fresh mini and emit its descriptor'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "materialize" -d 'Materialize a fresh mini and emit its descriptor'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "status" -d 'Read a mini head, registry and retirement without modifying it'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "list" -d 'List owner-bound registrations with lifecycle and coverage evidence'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "recover" -d 'Acquire an exclusive expiring recovery lease on a registration'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "hold" -d 'Record a recovery hold receipt and release the lease'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "plan" -d 'Refuse unsupported preview without opening a store'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "merge" -d 'Merge through native owner authority; decision files remain unsupported'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "receipt" -d 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "retire" -d 'Fence and retire a mini with an explicit reason; never delete its file'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "refresh" -d 'Refresh a mini from its home feed behind a persistent writer fence'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "bind" -d 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "promote" -d 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "release" -d 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l name -d 'Required confined fork name' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l mini -d 'One relative filename under the configured private mini directory' -r
@@ -972,6 +977,23 @@ complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_f
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l reason -d 'Required final-merge or abandoned retirement reason' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from refresh" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from refresh" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from refresh" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from refresh" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from refresh" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from bind" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from bind" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from bind" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from bind" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from promote" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from promote" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from promote" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from promote" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from release" -l owner -d 'Required opaque key in the protected local owner map' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from release" -l name -d 'Required confined fork name' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from release" -l mini -d 'One relative filename under the configured private mini directory' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from release" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand fork; and not __fish_seen_subcommand_from list diff drop promote" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand fork; and not __fish_seen_subcommand_from list diff drop promote" -l name -d 'Name of the generated object' -r
 complete -c qp -n "__fish_qp_using_subcommand fork; and not __fish_seen_subcommand_from list diff drop promote" -l timestamp -d 'Valid-time timestamp for the operation' -r
@@ -1031,3 +1053,146 @@ complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_
 complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_from quarantine" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_from quarantine" -f -a "list" -d 'List refused-attempt evidence, optionally for one verdict'
 complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_from quarantine" -f -a "purge" -d 'Purge quarantined evidence by graph, age or all'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "fence" -d 'Fence a routed graph in the legacy store, or verify an existing fence'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "export-slice" -d 'Export one tagged graph slice from the legacy store to a new file'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "import-slice" -d 'Import an exported slice into the owner file, optionally into another graph'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "cutover" -d 'Cut a tagged routed source over to its owner at a fenced revision'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "catalog" -d 'Validate a graph catalog file, or write a new one from JSON input'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "set-prepare" -d 'Prepare one member of a graph set in an empty owner file'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "set-reverse" -d 'Reverse one graph-set member back to the legacy store'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "set-status" -d 'Read an owner file\'s graph-set prepare state; never writes'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "set-recover" -d 'Recover or abort an interrupted graph-set prepare'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "set-cutover" -d 'Cut a prepared graph set over with authenticated witness receipts'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "set-cutover-status" -d 'Read graph-set cutover state with the set-cutover flags; never writes'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "set-admit" -d 'Admit one graph into a cut-over set with witness receipts'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "read-policy" -d 'Build a local owner read policy from a protected grant file'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "enroll" -d 'Enroll a full store under a witness-backed owner principal'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "reverse" -d 'Reverse a cut-over graph back to the legacy store'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "retire" -d 'Retire a pilot owner and publish the next catalog'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from fence" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from fence" -l graph -d 'Exact routed graph IRI' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from fence" -l revision -d 'Catalog revision the fence or reversal is bound to' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from fence" -l generation -d 'Owner generation the fence or reversal is bound to' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from fence" -l verify -d 'Verify the existing fence read-only instead of writing one'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from fence" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from fence" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from export-slice" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from export-slice" -l tag -d 'Snapshot tag, written snapshot:KEY' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from export-slice" -l graph -d 'Exact routed graph IRI' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from export-slice" -l out -d 'New slice file; an existing file is never overwritten' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from export-slice" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from export-slice" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from import-slice" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from import-slice" -l in -d 'Slice file written by export-slice' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from import-slice" -l into -d 'Graph IRI to land the slice in; given together with --legacy-db' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from import-slice" -l legacy-db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from import-slice" -l at -d 'RFC 3339 transaction timestamp' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from import-slice" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from import-slice" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from cutover" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from cutover" -l tag -d 'Snapshot tag, written snapshot:KEY' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from cutover" -l graph -d 'Exact routed graph IRI' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from cutover" -l revision -d 'Catalog revision the fence or reversal is bound to' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from cutover" -l generation -d 'Owner generation the fence or reversal is bound to' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from cutover" -l at -d 'RFC 3339 transaction timestamp' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from cutover" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from cutover" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from catalog" -l validate -d 'Catalog file to validate read-only' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from catalog" -l write -d 'New catalog file to write; never overwritten' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from catalog" -l from -d 'Catalog JSON input for --write' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from catalog" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from catalog" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-prepare" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-prepare" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-prepare" -l graph-set -d 'Graph-set planning catalog' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-prepare" -l graph -d 'Exact member graph IRI' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-prepare" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-prepare" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l graph -d 'Exact member graph IRI' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l graph-set -d 'Current graph-set catalog' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l catalog -d 'Live graph catalog file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l next-catalog -d 'Next graph catalog file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l set-journal -d 'Graph-set journal file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l witness-config -d 'Witness configuration file; credentials live in its 0600 file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l legacy-witness-config -d 'Legacy witness configuration file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-status" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-status" -l graph-set -d 'Optional planning catalog; refuses when the recorded set changed' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-status" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -l graph-set -d 'Graph-set planning catalog' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -l abort -d 'Abort the interrupted prepare instead of completing it'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-recover" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l graph-set -d 'Graph-set planning catalog' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l journal -d 'Journal file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l publish-catalog -d 'Catalog file published at cutover' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l legacy-inventory -d 'Legacy inventory file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l owner-inventory -d 'Owner inventory file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l legacy-witness-config -d 'Legacy witness configuration file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l owner-witness-config -d 'Owner witness configuration file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -l graph-set -d 'Graph-set planning catalog' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -l journal -d 'Journal file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -l publish-catalog -d 'Catalog file published at cutover' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -l legacy-inventory -d 'Legacy inventory file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -l owner-inventory -d 'Owner inventory file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -l legacy-witness-config -d 'Legacy witness configuration file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -l owner-witness-config -d 'Owner witness configuration file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-cutover-status" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l graph-set -d 'Graph-set planning catalog' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l graph -d 'Exact member graph IRI' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l members -d 'Member list file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l journal -d 'Journal file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l legacy-inventory -d 'Legacy inventory file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l owner-inventory -d 'Owner inventory file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l legacy-witness-config -d 'Legacy witness configuration file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l owner-witness-config -d 'Owner witness configuration file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-admit" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from read-policy" -l file -d 'Absolute policy file in a private owner directory' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from read-policy" -l owner -d 'Owner IRI the policy belongs to' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from read-policy" -l grant-file -d 'Protected absolute 0600 read-grant JSON file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from read-policy" -l source -d 'Provenance source recorded with the grant' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from read-policy" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from read-policy" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from enroll" -l db -d 'Store file to enroll' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from enroll" -l journal -d 'Journal file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from enroll" -l unit -d 'Enrollment unit; full-store' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from enroll" -l principal -d 'Owner principal to enroll' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from enroll" -l witness-config -d 'Witness configuration file; credentials live in its 0600 file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from enroll" -l identity-registry -d 'Credential registry that verifies the principals' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from enroll" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from enroll" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -l graph -d 'Exact routed graph IRI' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -l revision -d 'Catalog revision the fence or reversal is bound to' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -l generation -d 'Owner generation the fence or reversal is bound to' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -l catalog -d 'Live graph catalog file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -l next-catalog -d 'Next graph catalog file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -l journal -d 'Journal file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from reverse" -s h -l help -d 'Print help'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l journal -d 'Journal file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l legacy-db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l root-principal -d 'Root principal authorizing retirement' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l operator -d 'Operator principal performing retirement' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l owner-file -d 'Owner store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l catalog -d 'Live graph catalog file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l next-catalog -d 'Next graph catalog file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l witness-config -d 'Witness configuration file; credentials live in its 0600 file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l identity-registry -d 'Credential registry that verifies the principals' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -l execute -d 'Write; without it the verb is a read-only dry run'
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from retire" -s h -l help -d 'Print help'
