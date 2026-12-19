@@ -9,8 +9,15 @@
 > (doc shows only 1/0); and the value-encoding table omits **tag 6 = Lang** and **tag 7
 > = Typed** (`src/types.rs`) — the schema + value-tag tables below are now corrected to match.
 
-The core of Quipu is an immutable, bitemporal fact log stored in SQLite.
-Every fact is an append-only entry that is never deleted, only superseded.
+The core of Quipu is a bitemporal fact log stored in SQLite. Facts are not
+deleted by ordinary writes; they are superseded. A retraction or a
+functional-property supersede appends an `op = 0` row **and** closes the
+asserted row in place: it sets that row's `valid_to` and `retracted_tx`
+(`src/store/gate.rs`, `src/store/source_claims.rs`). The log is therefore
+append-only in its rows' identity and assertion content, but the open
+`valid_to` / `retracted_tx` columns of a current row are physically updated
+when it ends. As-of-transaction reads use `retracted_tx` to see the row as it
+stood before that close.
 
 ## Schema
 
@@ -19,14 +26,19 @@ CREATE TABLE facts (
     e         INTEGER NOT NULL,  -- entity (dictionary-encoded IRI)
     a         INTEGER NOT NULL,  -- attribute (dictionary-encoded IRI)
     v         BLOB    NOT NULL,  -- value (tagged encoding)
-    tx        INTEGER NOT NULL,  -- transaction ID
+    g         INTEGER NOT NULL DEFAULT 0,  -- named graph (0 = default/root graph)
+    tx        INTEGER NOT NULL REFERENCES transactions(id),  -- transaction ID
     valid_from TEXT   NOT NULL,  -- when fact became true
     valid_to   TEXT,             -- when fact stopped being true (NULL = current)
-    op        INTEGER NOT NULL,  -- 1 = assert, 0 = retract, 2 = tombstone (overlay absence)
-    g         INTEGER NOT NULL DEFAULT 0,  -- named graph (0 = default/root graph)
+    op        INTEGER NOT NULL DEFAULT 1,  -- 1 = assert, 0 = retract, 2 = tombstone (overlay absence)
     PRIMARY KEY (e, a, v, tx)
 );
+-- added by migration on every store:
+-- ALTER TABLE facts ADD COLUMN retracted_tx INTEGER;  -- tx that closed this row
 ```
+
+This is the column order of `src/schema.rs`; `retracted_tx` is added by
+`src/store/migrate.rs`.
 
 Alongside the `idx_eavt` / `idx_aevt` / `idx_vaet` covering indexes, a
 graph-scoped `idx_geav ON facts(g, e, a, v, valid_from)` supports named-graph
