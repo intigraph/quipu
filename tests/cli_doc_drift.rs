@@ -202,7 +202,9 @@ fn the_sharing_reference_page_covers_every_sharing_verb() {
 /// `quipu <verb>`; matching only one prefix makes the flag check vacuous, which
 /// is how the first version of this test passed while comparing nothing.
 fn usage_lines<'a>(help: &'a str, verb: &str) -> Vec<&'a str> {
-    help.lines().filter(|line| names_command(line, verb)).collect()
+    help.lines()
+        .filter(|line| names_command(line, verb))
+        .collect()
 }
 
 /// Whether `text` names `verb` as a whole word after either command name:
@@ -214,7 +216,10 @@ fn names_command(text: &str, verb: &str) -> bool {
         let needle = format!("{prefix}{verb}");
         text.match_indices(&needle).any(|(i, _)| {
             text[..i].chars().next_back().is_none_or(|c| !word(c))
-                && text[i + needle.len()..].chars().next().is_none_or(|c| !word(c))
+                && text[i + needle.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| !word(c))
         })
     })
 }
