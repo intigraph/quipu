@@ -256,7 +256,9 @@ listener; no supervisor starts it yet.
   `rdf:type` of every subject. The reserved `untyped` key covers a subject with
   no type. A `home_required` class returns 403 with `target: "main"`, and an
   undeclared class or unreadable payload returns `action_not_allowed`. The
-  no-export pin is checked again inside the writer.
+  writer checks the store identity and log epoch against the manifest inside
+  the transaction for both `knot` and `episode`. It also rechecks the
+  standalone no-export pin. A mismatch prevents the write.
 - **Reads.** Each principal gets a private composition file that attaches,
   read-only, only the sets it holds grants on. A probe for another tenant's
   graph therefore gets the same answer as a probe for a graph that does not
@@ -272,7 +274,9 @@ listener; no supervisor starts it yet.
 - **Search.** Keyword search runs over exactly one owner's members with a
   complete scoped index, or returns 503 `index_unknown`. A draft is searched
   on its writer's connection, so a write is visible as soon as it is
-  acknowledged. A search across owners returns 409 `multiple_owners`.
+  acknowledged. Each keyword search verifies the store identity and log
+  epoch on the search snapshot, including on a cached writer connection.
+  A search across owners returns 409 `multiple_owners`.
   Hybrid, semantic and an omitted mode return 409 `main_fallback_required`
   with the mode echoed. `retry_allowed` is true only for a selection inside
   the relay slice.
@@ -331,6 +335,8 @@ listener; no supervisor starts it yet.
   join names both graphs and a row matched wholly in the draft names only
   the draft. Joins, `UNION`, `OPTIONAL`, `MINUS`, `FILTER`, `BIND`, `VALUES`,
   sub-selects and `GRAPH ?g` bounded by `FROM NAMED` are attributed.
+  If the companion adds default graphs to the named graphs, `MINUS` falls
+  back to `dataset` because its right side could remove valid derivations.
   Property paths, aggregates, nested limits, `EXISTS`, nested `GRAPH`,
   CONSTRUCT, a truncated companion or any row without a matching derivation
   keep the whole admitted dataset (`dataset`), a conservative superset for
