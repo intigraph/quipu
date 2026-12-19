@@ -379,6 +379,10 @@ as a Rust crate, and Bobbin is already Rust. No other viable option.
 
 **Storage schema: EAVT fact log (not a mutable triple table)**
 
+The schema below is the April 2026 design sketch, kept as history. The current
+table adds a graph column `g`, closes rows in place with `retracted_tx`, and has
+no `idx_eavt`; see `src/schema.rs` and [EAVT](../book/src/architecture/eavt.md).
+
 ```sql
 CREATE TABLE facts (
     e INTEGER,          -- entity (dictionary-encoded IRI)
@@ -847,7 +851,9 @@ can ask "why does this entity match this query?"
 **5. Virtual Graphs / Query Federation** (stolen from: Stardog)
 
 A `VirtualGraphProvider` trait that maps external data sources (Dolt beads,
-Bobbin indexes, REST APIs) as virtual RDF graphs queryable via SPARQL:
+Bobbin indexes, REST APIs) as virtual RDF graphs queryable via SPARQL. This was
+the April 2026 sketch; the trait that shipped is `GraphProvider` in
+`src/provider/mod.rs`, with a different interface:
 
 ```rust
 trait VirtualGraphProvider {
