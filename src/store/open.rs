@@ -605,6 +605,7 @@ impl Store {
             owl_cache_source: None,
             current_g_index: std::cell::Cell::new(None),
             prefix_cache: std::cell::RefCell::new(None),
+            shapes_revision: std::cell::RefCell::new(None),
             owl_config: OwlConfig::default(),
             #[cfg(feature = "owl")]
             owl_cache: None,

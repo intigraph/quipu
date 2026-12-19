@@ -204,19 +204,14 @@ pub(crate) fn print_help(path: &str) {
     }
 }
 
-/// Fluent commands are HTTP-only (`src/cli_fluent.rs`): they refuse `--db`, so
-/// the local-store footer would be false for them.
 fn print_fluent_scope() {
     println!(
-        "\nHTTP only: --server <http(s)-origin> is required; there is no local store and --db is refused."
-    );
-    println!("Help (-h/--help or help <command>) never reads configuration or opens a store.");
-    println!(
-        "Requires the remote feature. append sends QUIPU_AUTH_TOKEN or QUIPU_AUTH_TOKEN_FILE as a bearer; current sends one when set."
+        "\nHTTP only: --server <URL> is required and names the Quipu HTTP origin; --db is refused and no local store is opened."
     );
     println!(
-        "-h, --help  Print help and exit. Value options consume the following argument literally."
+        "Requires the remote feature. append sends the bearer from QUIPU_AUTH_TOKEN or QUIPU_AUTH_TOKEN_FILE; current sends it when one is set."
     );
+    println!("Help (-h/--help or help <command>) never reads configuration or contacts a server.");
 }
 
 fn print_gate(feature: &str) {
@@ -241,12 +236,14 @@ pub(crate) fn print_scope() {
         "Store commands operate on a local database, not the HTTP service; there is no --remote flag."
     );
     println!(
+        "fluent is the exception: it uses --server over HTTP, refuses --db and requires the remote feature."
+    );
+    println!(
         "import can fetch a share URL; read --federation uses configured remotes; mcp starts the local stdio companion."
     );
     println!(
         "Git transport, hook(s) and install-alias operate on local files/configuration rather than a graph store."
     );
-    println!("fluent append/current are HTTP-only: they require --server and refuse --db.");
     println!(
         "share --project [ID] takes an optional project ID. ontology/explain require the owl feature; reason --reactive requires reactive-reasoner."
     );
