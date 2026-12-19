@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const NODES: usize = 5_000;
-const HUB: usize = 150;
+pub(super) const HUB: usize = 150;
 const SCANS: usize = 50_000;
 
 type Id = i64;
@@ -361,9 +361,9 @@ pub(super) fn bounded_walk(
     store: &Store,
     snapshot: &Snapshot<'_>,
     limit: usize,
-) -> Result<(BTreeMap<Id, usize>, BTreeSet<Id>)> {
+) -> Result<(BTreeMap<Id, usize>, BTreeSet<Id>, usize)> {
     let walk = traverse(store, snapshot, limit)?;
-    Ok((walk.distance, walk.eligible))
+    Ok((walk.distance, walk.eligible, walk.hubs))
 }
 
 pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Value> {
