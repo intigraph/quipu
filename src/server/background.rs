@@ -88,7 +88,7 @@ pub(crate) fn event_prune_first_delay(seed: u64) -> std::time::Duration {
     EVENT_PRUNE_FIRST_DELAY + std::time::Duration::from_millis(seed % jitter_ms.max(1))
 }
 
-/// A per-process random seed: std seeds each `RandomState` from OS entropy.
+/// Hash the process ID with a fresh `RandomState` to stagger the first prune.
 fn jitter_seed() -> u64 {
     use std::hash::BuildHasher as _;
     std::collections::hash_map::RandomState::new().hash_one(std::process::id())
