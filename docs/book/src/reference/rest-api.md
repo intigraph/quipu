@@ -530,7 +530,21 @@ Health check.
 curl localhost:3030/health
 ```
 
-Response: `{"status": "ok"}`
+Response: `{"status": "ok"}`. The handler touches no store, so it reports
+liveness, not readiness; use `GET /replica/ready` on a follower and `GET /version`
+for the running build.
+
+With reader processes enabled (`read_processes > 0`), the primary checks every
+configured worker first (`src/server/process_pool.rs`). If any worker is gone it
+answers 503:
+
+```json
+{"status": "degraded", "reason": "read_process_unavailable",
+ "read_processes": 2, "read_processes_alive": 1}
+```
+
+When all workers are alive, it answers the normal `{"status": "ok"}` with an
+`x-quipu-read-processes-alive` header carrying the live count.
 
 ### `POST /identity`
 

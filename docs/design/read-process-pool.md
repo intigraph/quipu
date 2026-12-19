@@ -22,7 +22,8 @@ any member refuses the pool. A failed worker is not automatically respawned;
 restart the complete service through its normal lifecycle. Children stop when
 the parent disappears, including after a parent crash.
 The primary health endpoint reports a lost member as degraded (503), even while
-the writer remains usable; healthy responses include the live reader count.
+the writer remains usable; healthy responses carry the live reader count in the
+`x-quipu-read-processes-alive` header (the JSON body is unchanged).
 
 Only these bounded data routes use the process pool: `/query`, `/search`,
 `/search_query`, `/unified_search`, `/hybrid_search`, `/search_nodes`,
