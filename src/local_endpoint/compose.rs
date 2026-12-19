@@ -126,19 +126,6 @@ pub(crate) fn minimum(values: &[&str]) -> std::result::Result<Option<i64>, Local
 }
 
 impl LocalEndpoint {
-    /// The sets holding at least one member granted to `principal`.
-    pub(crate) fn principal_sets(&self, principal: &str) -> Vec<&LocalSet> {
-        self.manifest
-            .sets
-            .iter()
-            .filter(|s| {
-                s.members
-                    .iter()
-                    .any(|m| self.manifest.grant(principal, m).is_some())
-            })
-            .collect()
-    }
-
     /// The relay set, if this host has one.
     pub(crate) fn relay(&self) -> Option<&LocalSet> {
         self.manifest.sets.iter().find(|s| s.kind == SetKind::Relay)

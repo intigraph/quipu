@@ -11,7 +11,7 @@ const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 
 /// How the trusted action table classifies one validated batch.
 #[derive(Debug, PartialEq, Eq)]
-enum Class {
+pub(crate) enum Class {
     Local,
     HomeRequired(Vec<String>),
     NotAllowed,
@@ -30,55 +30,58 @@ impl LocalEndpoint {
     /// `home_required` class answers 403 with `target: "main"` and nothing is
     /// forwarded; an undeclared class answers 403 `action_not_allowed`.
     pub fn knot(&self, principal: Option<&str>, input: &Value) -> LocalResponse {
-        let Some(principal) = principal.filter(|p| self.manifest.knows(p)) else {
-            return LocalResponse::refuse(
-                401,
-                "local_identity_required",
-                "missing or invalid local binding",
-            );
-        };
-        let graph = match exact_target(input) {
-            Ok(graph) => graph,
+        let (principal, graph, set) = match self.admit_write(principal, input) {
+            Ok(admitted) => admitted,
             Err(response) => return response,
         };
-        let Some(mode) = self.manifest.grant(principal, graph) else {
-            return not_authorized();
-        };
-        let Some(set) = self.route(graph) else {
-            return LocalResponse::refuse(409, "unowned_graph", "authorized target lacks a route");
-        };
-        if set.kind == SetKind::Relay || mode != GrantMode::Write {
-            return LocalResponse::refuse(
-                403,
-                "read_only_graph",
-                "this graph is read-only for this principal",
-            );
-        }
         let Some(turtle) = input.get("turtle").and_then(Value::as_str) else {
             return LocalResponse::refuse(400, "invalid_request", "missing 'turtle' parameter");
         };
-        if set.kind == SetKind::BoundMini {
-            match classify(set.actions.as_ref(), turtle) {
-                Class::Local => {}
-                Class::HomeRequired(classes) => {
-                    return LocalResponse::refuse(
-                        403,
-                        "home_required",
-                        "this action requires home; send it to home as a separate request",
-                    )
-                    .with("target", json!("main"))
-                    .with("classes", json!(classes));
-                }
-                Class::NotAllowed => {
-                    return LocalResponse::refuse(
-                        403,
-                        "action_not_allowed",
-                        "an operation class is not declared local for this set",
-                    );
-                }
-            }
+        if set.kind == SetKind::BoundMini
+            && let Some(refusal) = classify(set.actions.as_ref(), turtle).refusal()
+        {
+            return refusal;
         }
-        self.commit(set, input)
+        self.commit(principal, graph, set, |store| {
+            crate::tool_knot(store, input)
+        })
+    }
+
+    /// Identity (401), exact target (400), authority (403
+    /// `graph_not_authorized`, identical for hidden and unknown graphs),
+    /// catalog route (409) and the set's kind (403 `read_only_graph`), in
+    /// that order and before any writer opens.
+    pub(crate) fn admit_write<'a>(
+        &'a self,
+        principal: Option<&'a str>,
+        input: &'a Value,
+    ) -> Result<(&'a str, &'a str, &'a LocalSet), LocalResponse> {
+        let Some(principal) = principal.filter(|p| self.manifest.knows(p)) else {
+            return Err(LocalResponse::refuse(
+                401,
+                "local_identity_required",
+                "missing or invalid local binding",
+            ));
+        };
+        let graph = exact_target(input)?;
+        let Some(mode) = self.grant(principal, graph) else {
+            return Err(not_authorized());
+        };
+        let Some(set) = self.route(graph) else {
+            return Err(LocalResponse::refuse(
+                409,
+                "unowned_graph",
+                "authorized target lacks a route",
+            ));
+        };
+        if set.kind == SetKind::Relay || mode != GrantMode::Write {
+            return Err(LocalResponse::refuse(
+                403,
+                "read_only_graph",
+                "this graph is read-only for this principal",
+            ));
+        }
+        Ok((principal, graph, set))
     }
 
     /// Route one exact member through the graph-set catalog to its set.
@@ -98,15 +101,27 @@ impl LocalEndpoint {
         (selection.owner.file_id == set.id).then_some(set)
     }
 
-    fn commit(&self, set: &LocalSet, input: &Value) -> LocalResponse {
+    /// Commit once through the set's writer. Under the writer lock the
+    /// grant is checked again, so a revocation that lands after admission
+    /// commits nothing, and a standalone no-export pin is re-verified.
+    pub(crate) fn commit(
+        &self,
+        principal: &str,
+        graph: &str,
+        set: &LocalSet,
+        write: impl FnOnce(&mut crate::Store) -> crate::Result<Value>,
+    ) -> LocalResponse {
         let Some(writer) = self.writers.get(&set.id) else {
             return LocalResponse::refuse(503, "owner_unavailable", "the set's writer is not open");
         };
         let mut store = writer.lock();
+        if self.grant(principal, graph) != Some(GrantMode::Write) {
+            return not_authorized();
+        }
         if !super::open::standalone_pinned(set, &store) {
             return LocalResponse::refuse(403, "no_export", "a no-export policy pin is missing");
         }
-        match crate::tool_knot(&mut store, input) {
+        match write(&mut store) {
             Ok(body) => LocalResponse::ok(body),
             Err(e @ (crate::Error::InvalidValue(_) | crate::Error::ValidationFailed { .. })) => {
                 LocalResponse::refuse(400, "invalid_request", &e.to_string())
@@ -119,6 +134,29 @@ impl LocalEndpoint {
                 "owner_unavailable",
                 "the owner could not complete the write",
             ),
+        }
+    }
+}
+
+impl Class {
+    /// The refusal for a class that is not admitted locally.
+    pub(crate) fn refusal(self) -> Option<LocalResponse> {
+        match self {
+            Self::Local => None,
+            Self::HomeRequired(classes) => Some(
+                LocalResponse::refuse(
+                    403,
+                    "home_required",
+                    "this action requires home; send it to home as a separate request",
+                )
+                .with("target", json!("main"))
+                .with("classes", json!(classes)),
+            ),
+            Self::NotAllowed => Some(LocalResponse::refuse(
+                403,
+                "action_not_allowed",
+                "an operation class is not declared local for this set",
+            )),
         }
     }
 }
@@ -183,6 +221,12 @@ fn classify(actions: Option<&BTreeMap<String, Disposition>>, turtle: &str) -> Cl
     if subjects.iter().any(|s| !typed.contains(s)) {
         classes.insert(UNTYPED_ACTION.to_owned());
     }
+    decide(actions, classes)
+}
+
+/// Decide a batch from its complete class set. Any `home_required` class
+/// sends it home; an empty set or any undeclared class is not allowed.
+pub(crate) fn decide(actions: &BTreeMap<String, Disposition>, classes: BTreeSet<String>) -> Class {
     let mut home = Vec::new();
     let mut allowed = !classes.is_empty();
     for class in classes {

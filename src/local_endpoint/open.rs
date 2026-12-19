@@ -1,7 +1,7 @@
 //! Activate one manifest generation: open and verify every owner file.
 use std::collections::{BTreeMap, BTreeSet};
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 
 use super::manifest::{LocalManifest, LocalSet, SetKind};
 use crate::graph_catalog::GraphSetCatalog;
@@ -20,6 +20,10 @@ pub struct LocalEndpoint {
     pub(crate) spaces: BTreeMap<String, i64>,
     /// Each principal's composition writer, which only refreshes registration.
     pub(crate) compositions: Mutex<BTreeMap<String, Store>>,
+    /// Revocations recorded against this generation.
+    pub(crate) fence: RwLock<super::fence::Fence>,
+    /// Relay watermark arrival lag.
+    pub(crate) lag: super::lag::RelayLag,
 }
 
 fn refused(message: &str) -> Error {
@@ -45,7 +49,10 @@ impl LocalEndpoint {
         let mut spaces = BTreeMap::new();
         let mut claimed = BTreeSet::new();
         for set in &manifest.sets {
-            let store = open_owner(set)?;
+            let mut store = open_owner(set)?;
+            if let Some(base_ns) = &manifest.base_ns {
+                store.set_base_ns(base_ns.clone());
+            }
             let space = store.local_term_space()?;
             if !claimed.insert(space) {
                 return Err(refused("two owner files share one term space"));
@@ -61,6 +68,8 @@ impl LocalEndpoint {
             writers,
             spaces,
             compositions: Mutex::new(BTreeMap::new()),
+            fence: RwLock::default(),
+            lag: super::lag::RelayLag::default(),
         })
     }
 

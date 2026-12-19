@@ -21,11 +21,18 @@
 use serde_json::{Value, json};
 
 mod compose;
+mod episode;
+mod fence;
+mod lag;
+#[cfg(all(feature = "server", unix))]
+pub mod listen;
 mod manifest;
 mod open;
+mod provenance;
 mod read;
 mod write;
 
+pub use lag::RelayLagMetric;
 pub use manifest::{Disposition, GrantMode, LocalGrant, LocalManifest, LocalSet, SetKind};
 pub use open::LocalEndpoint;
 

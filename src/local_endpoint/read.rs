@@ -58,12 +58,23 @@ impl LocalEndpoint {
             Ok(m) => m,
             Err(response) => return response,
         };
+        let fenced = || {
+            if input
+                .get("graph")
+                .and_then(Value::as_str)
+                .is_some_and(|graph| self.grant(principal, graph).is_none())
+            {
+                not_authorized()
+            } else {
+                not_contained()
+            }
+        };
         if let Some(graph) = input.get("graph").and_then(Value::as_str)
-            && self.manifest.grant(principal, graph).is_none()
+            && self.grant(principal, graph).is_none()
         {
             return not_authorized();
         }
-        let readable = self.manifest.readable(principal);
+        let readable = self.readable(principal);
         let reader = match self.composed_reader(principal) {
             Ok(reader) => reader,
             Err(e) => return unavailable("graph_unavailable", &e),
@@ -85,11 +96,17 @@ impl LocalEndpoint {
                 )?),
                 None => None,
             };
+            if let Some(e) = &evidence {
+                self.observe_lag(e);
+            }
             let response = match &evidence {
                 None if minimum.is_some() => not_covered(None),
                 Some(e) if e.check_minimum(minimum).is_some() => not_covered(e.cursor),
                 _ => match crate::tool_query(&reader, input) {
-                    Ok(body) => LocalResponse::ok(body),
+                    Ok(mut body) => {
+                        super::provenance::annotate_query(&mut body, &selected);
+                        LocalResponse::ok(body)
+                    }
                     Err(e) => LocalResponse::refuse(400, "invalid_query", &e.to_string()),
                 },
             };
@@ -98,10 +115,24 @@ impl LocalEndpoint {
                 None => response,
             })
         });
+        // Release fence: a grant revoked while this read was evaluated
+        // releases nothing, and answers as a fresh request would.
+        if !self.still_granted(principal, &selected) {
+            return fenced();
+        }
         match result {
             Ok(Ok(response)) => response,
             Ok(Err(e)) | Err(e) => unavailable("graph_unavailable", &e),
         }
+    }
+
+    /// Record relay lag for a watermark this read observed.
+    pub(crate) fn observe_lag(&self, evidence: &Evidence) {
+        self.lag.observe(
+            evidence.cursor,
+            evidence.time.as_deref(),
+            std::time::SystemTime::now(),
+        );
     }
 
     /// `POST /search` on the local profile. Keyword search is served over
@@ -138,10 +169,7 @@ impl LocalEndpoint {
             Ok(selected) => selected,
             Err(response) => return response,
         };
-        if selected
-            .iter()
-            .any(|g| self.manifest.grant(principal, g).is_none())
-        {
+        if !self.still_granted(principal, &selected) {
             return not_authorized();
         }
         let mode = input
@@ -175,17 +203,21 @@ impl LocalEndpoint {
         let Some(set) = self.manifest.sets.iter().find(|s| s.id == owner) else {
             return not_authorized();
         };
-        if set.kind == SetKind::Relay {
-            return relay_search(set, input, minimum);
-        }
-        if minimum.is_some() {
+        let response = if set.kind == SetKind::Relay {
+            self.relay_search(set, input, minimum)
+        } else if minimum.is_some() {
             return not_covered(None);
-        }
-        let Some(writer) = self.writers.get(&set.id) else {
+        } else if let Some(writer) = self.writers.get(&set.id) {
+            // The writer's own connection: an acknowledged draft is visible.
+            keyword(&writer.lock(), input)
+        } else {
             return LocalResponse::refuse(503, "graph_unavailable", "the set is not open");
         };
-        // The writer's own connection: an acknowledged draft is always visible.
-        keyword(&writer.lock(), input)
+        // Release fence, as for queries.
+        if !self.still_granted(principal, &selected) {
+            return not_authorized();
+        }
+        super::provenance::require_hit_graphs(response, &selected)
     }
 }
 
@@ -218,27 +250,30 @@ fn selection(input: &Value) -> Result<Vec<String>, LocalResponse> {
         .ok_or_else(|| LocalResponse::refuse(400, "ambiguous_target", "graphs must be exact IRIs"))
 }
 
-fn relay_search(set: &LocalSet, input: &Value, minimum: Option<i64>) -> LocalResponse {
-    let mut store = match Store::open_read_only(&set.path.to_string_lossy()) {
-        Ok(store) => store,
-        Err(e) => return unavailable("graph_unavailable", &e),
-    };
-    super::open::keyword_only(&mut store);
-    let upstream = set.upstream_store_id.as_deref().unwrap_or_default();
-    let result = store.query_snapshot(|_| {
-        let evidence = Evidence::read(&store, "main", upstream)?;
-        let response = if let Some(refusal) = evidence.check_minimum(minimum) {
-            refusal
-        } else if evidence.cursor.is_none() {
-            LocalResponse::refuse(503, "index_unknown", "relay coverage is not proven")
-        } else {
-            keyword(&store, input)
+impl LocalEndpoint {
+    fn relay_search(&self, set: &LocalSet, input: &Value, minimum: Option<i64>) -> LocalResponse {
+        let mut store = match Store::open_read_only(&set.path.to_string_lossy()) {
+            Ok(store) => store,
+            Err(e) => return unavailable("graph_unavailable", &e),
         };
-        Ok::<_, crate::Error>(evidence.attach(response))
-    });
-    match result {
-        Ok(Ok(response)) => response,
-        Ok(Err(e)) | Err(e) => unavailable("graph_unavailable", &e),
+        super::open::keyword_only(&mut store);
+        let upstream = set.upstream_store_id.as_deref().unwrap_or_default();
+        let result = store.query_snapshot(|_| {
+            let evidence = Evidence::read(&store, "main", upstream)?;
+            self.observe_lag(&evidence);
+            let response = if let Some(refusal) = evidence.check_minimum(minimum) {
+                refusal
+            } else if evidence.cursor.is_none() {
+                LocalResponse::refuse(503, "index_unknown", "relay coverage is not proven")
+            } else {
+                keyword(&store, input)
+            };
+            Ok::<_, crate::Error>(evidence.attach(response))
+        });
+        match result {
+            Ok(Ok(response)) => response,
+            Ok(Err(e)) | Err(e) => unavailable("graph_unavailable", &e),
+        }
     }
 }
 

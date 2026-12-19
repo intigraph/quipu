@@ -1,7 +1,7 @@
 # One local HTTP endpoint for a relay and writable minis
 
-**Status: the routing core is implemented; the listener is not.** See
-[Implementation status](#implementation-status). One listener per host serves the
+**Status: the routing core and its listener are implemented; the continuous
+relay tail is not.** See [Implementation status](#implementation-status). One listener per host serves the
 [Quipu HTTP API](../book/src/reference/rest-api.md). A client chooses a
 dataset and an operation. The server chooses the store. A successful local
 write means the mini committed it. Only a home receipt proves publication.
@@ -233,10 +233,10 @@ does not resend local-only operations to a default server.
 
 ## Implementation status
 
-`quipu::local_endpoint` implements the routing core as a library. It takes
-an already authenticated local principal and returns a status, a JSON body
-and headers. No HTTP listener or Unix socket serves it yet, so no client can
-reach it.
+`quipu::local_endpoint` implements the routing core as a library and, with
+the `server` feature, `local_endpoint::listen` serves it over HTTP. The core
+takes an already authenticated local principal and returns a status, a JSON
+body and headers. No `quipu` binary or supervisor starts the listener yet.
 
 - **Catalog.** `LocalManifest` validates the `relay`, `bound_mini` and
   `standalone` kinds, references and action tables, and rejects an action
@@ -275,8 +275,40 @@ reach it.
   with the mode echoed. `retry_allowed` is true only for a selection inside
   the relay slice.
 
-Not yet implemented: the socket or loopback listener with peer-UID and token
-authentication, `/episode` and `/shapes`, revocation fences inside a
-generation, provenance graphs on each row, relay lag measurement, and the
-continuous relay tail subscription. The tail waits for the feed cursor
-resume work rather than duplicating it.
+- **Listener.** `bind_unix` creates an owner-only (0600) socket and refuses
+  an existing path. `serve_loopback` refuses any non-loopback bind. Every
+  request authenticates before routing and fails closed with 401
+  `local_identity_required`. It needs exactly one `Authorization: Bearer`
+  header. On the socket the kernel peer UID must match the credential's UID.
+  On loopback only credentials marked `loopback` count. `LocalAuth` holds
+  SHA-256 token digests only, refuses two credentials sharing a token and
+  redacts them in `Debug`. No credential is logged or echoed. Routes are
+  `GET /version`, `GET /metrics`, `POST /query`, `/search`, `/knot` and
+  `/episode`. Anything else returns 404 `operation_not_local`.
+- **Episodes.** `episode` uses the `/knot` admission order with the
+  episode's `graph` as the exact target. On a bound mini each node's type,
+  expanded in the manifest's `base_ns`, is classified through the same
+  action table. A governed class returns 403 `home_required` with
+  `target: "main"`. A standalone set commits every validated class.
+- **Revocation fences.** `revoke_grant(principal, graph)` and
+  `revoke_binding(set_id)` take effect at the next check. Admission, the
+  commit check under the writer lock and the release check after a read is
+  evaluated all see the revocation. A write revoked while it waits for the
+  writer commits nothing. A read revoked mid-evaluation releases no rows and
+  answers as a fresh request would. Revocations are monotone within a
+  generation. Restoring access needs a new generation.
+- **Graph IRIs per row.** A query answer carries `graphs`, a `row_graphs`
+  list parallel to `rows` or `triples`, and `graph_provenance`. With one
+  admitted graph each entry is `exact`. With several it is the whole admitted
+  dataset (`dataset`), a conservative superset for policy and freshness
+  checks. Every search hit names its `graph`, and a hit that cannot be
+  attributed is refused with 503 `provenance_unknown`.
+- **Relay lag.** Each read that sees a relay coverage cursor past the last
+  one seen records the delay from that watermark's source time. `relay_lag()`
+  returns the nearest-rank p95 over the last 4096 samples. `GET /metrics`
+  exposes it as `quipu_local_relay_lag_p95_ms`. A test advances coverage
+  while four readers run joins and checks a p95 under five seconds.
+
+Not yet implemented: `/shapes`, exact per-row provenance for multi-graph
+joins, and the continuous relay tail subscription. The tail waits for the
+feed cursor resume work rather than duplicating it.

@@ -92,6 +92,10 @@ pub struct LocalManifest {
     pub sets: Vec<LocalSet>,
     /// Principal grants. No grant means the graph is invisible.
     pub grants: Vec<LocalGrant>,
+    /// The namespace episode writes mint names under on every writable set.
+    /// Absent, an episode that mints names is refused as it is natively.
+    #[serde(default)]
+    pub base_ns: Option<String>,
 }
 
 /// The upper bound on logical members across one generation.
@@ -125,6 +129,10 @@ impl LocalManifest {
         }
         if self.sets.is_empty() {
             return Err(refused("at least one graph set is required"));
+        }
+        if let Some(base_ns) = &self.base_ns {
+            crate::namespace::require_base_ns(base_ns)
+                .map_err(|_| refused("base_ns must be an absolute IRI ending in '/' or '#'"))?;
         }
         if self
             .sets

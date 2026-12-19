@@ -99,6 +99,7 @@ fn fixture() -> Fixture {
     let manifest = json!({
         "generation": 1,
         "state_dir": state,
+        "base_ns": "http://example.org/lead/",
         "sets": [relay_set, a_set, set("lead_a_private", "standalone", &private, &[A_PRIVATE]), b_set],
         "grants": [
             {"principal": "lead-a", "graph": SEEDS, "mode": "read"},
@@ -174,6 +175,10 @@ fn manifest_refuses_invalid_generations_before_opening_files() {
     let mut stray = f.manifest.clone();
     stray["grants"][0]["graph"] = json!(UNKNOWN);
     assert!(refusal(&stray).contains("outside every set"));
+
+    let mut namespace = f.manifest.clone();
+    namespace["base_ns"] = json!("relative");
+    assert!(refusal(&namespace).contains("base_ns"));
 
     let mut conflicting = f.manifest.clone();
     conflicting["grants"]
@@ -493,3 +498,7 @@ fn relay_keyword_search_carries_coverage_or_refuses() {
     let ahead = e.search(Some("lead-a"), &input, &["42"]);
     assert_eq!(ahead.reason(), Some("min_source_tx_not_covered"));
 }
+
+#[cfg(all(feature = "server", unix))]
+mod listen;
+mod s3;
