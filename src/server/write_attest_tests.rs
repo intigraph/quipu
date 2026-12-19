@@ -791,3 +791,59 @@ async fn signed_read_verifies_while_all_graph_readers_are_busy() {
     assert!(result.expect("queued behind a graph reader").is_ok());
     assert!(matches!(verify().await, Err(refusal) if refusal.verdict == "replay"));
 }
+
+/// An episode commit holds the writer mutex and an open SQLite write
+/// transaction for seconds. A signed read must still be admitted, exactly
+/// once, without waiting for either: its nonce goes to the read ledger.
+#[tokio::test]
+async fn signed_read_is_admitted_while_a_graph_write_transaction_is_open() {
+    let (_, key, binding) = identity_fixture();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let path = path.to_str().unwrap();
+    let native = quipu::Store::open(path).unwrap();
+    native.attestation_register(&binding).unwrap();
+    let readers = crate::ReadPool::open(path, &native, 1);
+    let store = Arc::new(StoreHandle::serving(
+        native,
+        readers,
+        path,
+        Default::default(),
+    ));
+    assert!(store.read_nonces.is_some(), "a file store has a read ledger");
+    let nonce = "00000000000000000000000000000074";
+    let (held, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let (busy, db) = (store.clone(), path.to_owned());
+    let thread = std::thread::spawn(move || {
+        let _writer = busy.writer.lock();
+        let graph = rusqlite::Connection::open(db).unwrap();
+        graph.execute_batch("BEGIN IMMEDIATE").unwrap();
+        held.send(()).unwrap();
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
+        graph.execute_batch("ROLLBACK").unwrap();
+    });
+    ready.await.unwrap();
+    let verify = || super::verify(&store, false, identity_request(&key, &binding, nonce, None));
+    let started = std::time::Instant::now();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), verify()).await;
+    let admitted_in = started.elapsed();
+    let replay = tokio::time::timeout(std::time::Duration::from_secs(5), verify()).await;
+    release.send(()).unwrap();
+    thread.join().unwrap();
+    let (pending, _, _) = result.expect("queued behind the graph writer").unwrap();
+    assert_eq!(pending.state(), AttestState::Spent);
+    assert!(admitted_in < std::time::Duration::from_secs(2), "{admitted_in:?}");
+    assert!(matches!(
+        replay.expect("replay queued behind the graph writer"),
+        Err(refusal) if refusal.verdict == "replay"
+    ));
+    let ledger = store.read_nonces.as_ref().unwrap();
+    assert!(ledger.spent(&binding.session, nonce).unwrap());
+    assert!(
+        !store
+            .lock()
+            .attestation_nonce_spent(&binding.session, nonce)
+            .unwrap()
+    );
+}

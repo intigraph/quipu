@@ -128,6 +128,21 @@ pub(crate) fn settle_on(
     pending: &PendingAttestation,
     now: u64,
 ) -> crate::Result<()> {
+    settle_split(conn, conn, pending, now)
+}
+
+/// [`settle_on`] with the binding read on `binding` and the nonce spent on
+/// `nonces`. A signed read spends into its own ledger file, so admission never
+/// waits for a graph write transaction; `binding` is an autocommit connection,
+/// so it still sees every revocation committed before this point.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn settle_split(
+    binding: &Connection,
+    nonces: &Connection,
+    pending: &PendingAttestation,
+    now: u64,
+) -> crate::Result<()> {
+    let conn = binding;
     let mut state = pending.state.lock().expect("attestation state poisoned");
     let refuse = |state: &mut AttestState, verdict: &'static str, message: String| {
         *state = AttestState::Refused {
@@ -162,7 +177,7 @@ pub(crate) fn settle_on(
     if let Some((verdict, message)) = problem {
         return Err(refuse(&mut state, verdict, message.to_owned()));
     }
-    match crate::store::attestation::consume_nonce_on(conn, &pending.session, &pending.nonce, now) {
+    match crate::store::attestation::consume_nonce_on(nonces, &pending.session, &pending.nonce, now) {
         Ok(true) => {
             *state = AttestState::Spent;
             Ok(())
