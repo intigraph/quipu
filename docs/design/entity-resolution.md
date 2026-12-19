@@ -26,7 +26,8 @@ entity already exists and returns hints to the caller.
 
 ## How it works
 
-On entity write (episode ingest or direct fact insert), if resolution is enabled:
+On episode ingest, if resolution is enabled (whether direct fact inserts run the
+resolver is not established by this page's evidence):
 
 1. **Embedding similarity**: The entity's name and properties are embedded and
    compared against the existing vector index (LanceDB or SQLite). Matches above
@@ -37,7 +38,10 @@ On entity write (episode ingest or direct fact insert), if resolution is enabled
    and case variations that embedding similarity may miss.
 
 3. **Excused pairings**: candidates the writer declared, or the graph already
-   records, as `quipu:distinctFrom` are dropped before anything is scored.
+   records, as `quipu:distinctFrom` are dropped from that node's candidate list.
+   The batch vector scan has already scored them by then
+   (`src/resolution/matching.rs`), so excusal removes a candidate rather than
+   saving its scoring work.
 
 4. **Merge and dedup**: Results from both phases are merged, deduplicated by IRI
    (keeping the highest score), and truncated to `top_k`.
@@ -57,7 +61,11 @@ The vector half cannot follow it there. `vectors` is a per-database table, and a
 attached pack may carry embeddings from a different model or dimension, so
 unioning the indexes would turn a working search into a dimension-mismatch error
 (`src/vector.rs` fails loud on that, deliberately). Rather than paper over it,
-every result carries a `vector_scope`:
+every resolver result carries a `vector_scope`. This is a field of the
+resolver's result (`EpisodeResolution`), not of every episode response: the
+`/episode` and `quipu_episode` response body (`episode_json` in
+`src/mcp/tools/write.rs`) carries `tx_id`, `count`, `outcome`, `episode`,
+`resolution_hints` and `resolution_contentions`, and no `vector_scope`.
 
 | `vector_scope` | Meaning |
 |---|---|
@@ -252,19 +260,38 @@ properties. In advisory mode, the response includes:
 {
   "tx_id": 42,
   "count": 3,
+  "outcome": "created",
+  "episode": "infra-audit",
   "resolution_hints": [
-    ["alice_smith", [{"iri": "http://.../Alice", "score": 0.91, "matched_on": "embedding:0.91"}]]
-  ]
+    {
+      "node": "alice_smith",
+      "candidates": [
+        {"iri": "http://.../Alice", "score": 0.91, "matched_on": "embedding:0.91"}
+      ]
+    }
+  ],
+  "resolution_contentions": []
 }
 ```
 
+Each hint is an object with `node` and `candidates` (`resolution_hints_json` in
+`src/mcp/mod.rs`), not a `[node, candidates]` tuple; a consumer written for the
+tuple form breaks on the real response.
+
 The agent can then either reuse the existing IRI or keep the new entity.
+
+Branch on `outcome`, not on `count`. A retry of an identical episode that was
+already recorded returns `"outcome": "unchanged"` with `count: 0`; that is
+success, the answer a caller retrying after a lost response needs.
 
 ## Design notes
 
 - The threshold is deliberately conservative (0.85) to avoid false positives.
 - Resolution is disabled by default, so existing workflows are unaffected.
-- At threshold 0.99, resolution is effectively off (only exact matches).
+- At threshold 0.99, few candidates pass, but it is not exact equality: a
+  non-identical label or embedding whose score reaches 0.99 is still
+  returned as a candidate (and refused in strict mode). Disable
+  resolution with `enabled = false`, not with a high threshold.
 - The resolver reuses the existing LanceDB/SQLite vector index -- no new store.
 - `matched_on` is the explanation field: agents use this to decide trust level.
 - Resolution proposes and never merges — including when it detects contention.

@@ -1508,10 +1508,11 @@ Regardless of policy the response reports `identity_orphans` (a count) and names
 the affected nodes, so a caller can tell a cleanup from a mutilation.
 
 The retraction unit is the episode's ingest transaction(s), identified by their
-`source = "episode:{name}"` tag. Because identical assertions are deduplicated to
-a single owning transaction, retracting an episode only removes the facts *that
-episode actually wrote* — entities and facts contributed by other episodes (even
-about the same shared IRIs) survive untouched. This is the safe way to undo a
+`source = "episode:{name}"` tag. Identical assertions are deduplicated to one
+fact, but each source that asserts it holds its own claim. Retracting an episode
+removes only that episode's claims: a fact disappears from current reads when its
+last claim goes, and entities and facts contributed by other episodes or sources
+(even identical triples about the same shared IRIs) survive untouched. This is the safe way to undo a
 specific episode's contributions without SQL surgery on shared entities.
 
 ```bash
