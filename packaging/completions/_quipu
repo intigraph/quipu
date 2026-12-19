@@ -64,7 +64,6 @@ esac
 ;;
 (competency)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ":: :_quipu__subcmd__competency_commands" \
@@ -79,7 +78,6 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (lint)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-pendant:_default' \
@@ -141,14 +139,12 @@ esac
 ;;
 (version)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (install-alias)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--bin-dir=[Directory containing the CLI alias]:VALUE:_default' \
 '--check[Check the alias without installing it]' \
 '-h[Print help]' \
@@ -863,7 +859,6 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (diff)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--format=[Output or input format for this operation]:VALUE:_default' \
 '*--old-shapes=[Shapes used to validate the old share]:VALUE:_default' \
 '*--new-shapes=[Shapes used to validate the new share]:VALUE:_default' \
@@ -1075,9 +1070,9 @@ _arguments "${_arguments_options[@]}" : \
 (changes)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--from=[First transaction to include]:VALUE:_default' \
+'*--from=[Exclusive cursor\: serve transactions after this id (pass back next_tx)]:VALUE:_default' \
 '*--capture=[Change-feed row capture mode]:VALUE:_default' \
-'*--limit=[Maximum number of results]:VALUE:_default' \
+'*--limit=[Maximum transactions per page, clamped to 1..=10000 (default 100)]:VALUE:_default' \
 '*--graph=[Explicit graph IRI for this operation]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1096,7 +1091,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (asof-rdf)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--binding=[Private JSON cut/profile binding and finite resource limits]:VALUE:_default' \
 '*--frames=[Private retained event/data JSONL file, with exact transport data strings]:VALUE:_default' \
 '*--scratch=[Empty canonical private directory matching SQLITE_TMPDIR]:VALUE:_default' \
@@ -1147,7 +1141,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (git-mergetool)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--by=[Identity recording a resolution]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1156,7 +1149,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (git-merge)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-ref:_default' \
@@ -1172,7 +1164,6 @@ _arguments "${_arguments_options[@]}" : \
         case $line[2] in
             (show)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--format=[Output or input format for this operation]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1181,7 +1172,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (resolve)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--choose=[Conflict side to choose]:VALUE:_default' \
 '*--by=[Identity recording a resolution]:VALUE:_default' \
 '-h[Print help]' \
@@ -1196,7 +1186,6 @@ esac
 ;;
 (merge-driver)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-base:_default' \
@@ -1207,7 +1196,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (databook-merge-driver)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-base:_default' \
@@ -1218,7 +1206,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (databook-check)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-base-ref:_default' \
@@ -1230,7 +1217,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (pendant-resolve)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-base-ref:_default' \
@@ -1243,7 +1229,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (pendant-check)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '--history[Check the pendant merge history]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1255,7 +1240,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (diff-textconv)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-file:_default' \
@@ -1275,7 +1259,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (hook)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ":: :_quipu__subcmd__hook_commands" \
@@ -1290,7 +1273,6 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (session-capture)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -1301,7 +1283,6 @@ esac
 ;;
 (hooks)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ":: :_quipu__subcmd__hooks_commands" \
@@ -1316,14 +1297,12 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (bundle)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (install)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--harness=[Agent harness\: claude or codex]:VALUE:_default' \
 '--project[Use this repository'\''s project graph or project-local hooks]' \
 '--no-st[Do not integrate hooks with the crew orchestrator]' \
@@ -1333,7 +1312,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (uninstall)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--harness=[Agent harness\: claude or codex]:VALUE:_default' \
 '--project[Use this repository'\''s project graph or project-local hooks]' \
 '--no-st[Do not integrate hooks with the crew orchestrator]' \
@@ -1343,7 +1321,6 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (status)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--harness=[Agent harness\: claude or codex]:VALUE:_default' \
 '--project[Use this repository'\''s project graph or project-local hooks]' \
 '--no-st[Do not integrate hooks with the crew orchestrator]' \
@@ -1480,8 +1457,8 @@ _arguments "${_arguments_options[@]}" : \
 '*--via=[Predicate or path used for traversal]:VALUE:_default' \
 '*--omit=[Trajectory step to omit in a counterfactual]:VALUE:_default' \
 '*--by=[Identity recording a resolution]:VALUE:_default' \
-'*--dead-end=[Dead-end trajectory to include in the policy draft]:VALUE:_default' \
-'--json[Print machine-readable JSON]' \
+'*--dead-end=[Step to mark as a dead end in the drafted path grammar]:VALUE:_default' \
+'--json[Accepted but ignored\: draft always prints Turtle]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-trajectory-IRI:_default' \
@@ -1584,8 +1561,8 @@ _arguments "${_arguments_options[@]}" : \
 (submit)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--proposer=[Identity proposing an alignment]:VALUE:_default' \
-'*--rationale=[Reason for the alignment decision]:VALUE:_default' \
+'*--proposer=[Identity submitting the schema-change proposal]:VALUE:_default' \
+'*--rationale=[Reason recorded with the schema-change proposal]:VALUE:_default' \
 '*--trigger=[Trigger identifier]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1607,7 +1584,7 @@ _arguments "${_arguments_options[@]}" : \
 (accept)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--decided-by=[Identity recording the alignment decision]:VALUE:_default' \
+'*--decided-by=[Identity recorded as the decider (default cli\:\$QUIPU_AGENT, else cli\:\$USER)]:VALUE:_default' \
 '*--note=[Explanatory note recorded with the operation]:VALUE:_default' \
 '*--reason=[Why an over-threshold plan is accepted; recorded with the decision]:VALUE:_default' \
 '*--risk-threshold=[Refuse acceptance above this 0-100 risk score (default\: the deployment threshold)]:VALUE:_default' \
@@ -1620,7 +1597,7 @@ _arguments "${_arguments_options[@]}" : \
 (reject)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--decided-by=[Identity recording the alignment decision]:VALUE:_default' \
+'*--decided-by=[Identity recorded as the decider (default cli\:\$QUIPU_AGENT, else cli\:\$USER)]:VALUE:_default' \
 '*--note=[Explanatory note recorded with the operation]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -2424,7 +2401,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--before=[Purge entries older than this timestamp]:VALUE:_default' \
 '*--older-than=[Minimum age for quarantine purging]:VALUE:_default' \
 '--all[Select all retained quarantine entries]' \
-'--json[Print machine-readable JSON]' \
+'--json[Accepted but ignored\: purge prints one prose summary line]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -2846,9 +2823,9 @@ _quipu__subcmd__attest__subcmd__revoke_commands() {
 (( $+functions[_quipu__subcmd__audit_commands] )) ||
 _quipu__subcmd__audit_commands() {
     local commands; commands=(
-'inventory:List the policies the audit checks against' \
+'inventory:Check dispatch-graph enforcement completeness (SARC I7)' \
 'namespace:Report base-namespace drift' \
-'replay:Re-derive a gate decision as of its transaction' \
+'replay:Replay a trace window for promotion readiness, or re-derive one verdict' \
 'tree:Reassemble the dispatch forest from a trace'\''s principal chains' \
 'inheritance:Check whether inherited constraints stopped applying under delegation' \
 'quarantine:List refused-attempt evidence behind verdicts' \
@@ -3422,8 +3399,8 @@ _quipu__subcmd__mini_commands() {
 'list:List owner-bound registrations with lifecycle and coverage evidence' \
 'recover:Acquire an exclusive expiring recovery lease on a registration' \
 'hold:Record a recovery hold receipt and release the lease' \
-'plan:Refuse unsupported preview without opening a store' \
-'merge:Merge through native owner authority; decision files remain unsupported' \
+'plan:Preview a merge through the owner'\''s home store without writing' \
+'merge:Merge through native owner authority, optionally with a decisions file' \
 'receipt:Verify a receipt by ID or frozen identity-qualified incoming cursor' \
 'retire:Fence and retire a mini with an explicit reason; never delete its file' \
 'refresh:Refresh a mini from its home feed behind a persistent writer fence' \

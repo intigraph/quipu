@@ -104,12 +104,18 @@ Commit messages drive changelog categories:
 | `chore:` | Miscellaneous |
 | `ci:` | CI/CD |
 
-Commits with `security` in the body get a **Security** category.
+git-cliff applies the first matching rule in `cliff.toml` order, so the prefix
+rules above win. A commit whose body mentions `security` lands in **Security**
+only when its subject matched none of those prefixes (for example a `perf:`
+or `style:` commit). `revert` subjects go to **Reverted**.
 
 ### Configuration
 
-- **release-plz.toml** -- enables git releases and tags, disables crates.io
-  publishing
+- **release-plz.toml** -- enables git releases and tags; `publish = false`
+  means release-plz itself never publishes to crates.io. Publishing is a
+  separate job in the release workflow (`release.yml`), which uses the shared
+  `.github/actions/crates-publish` action; `crates.yml` is the manual lane
+  for the same action.
 - **cliff.toml** -- [git-cliff](https://git-cliff.org/) template for
   changelog formatting with GitHub links and commit SHAs
 

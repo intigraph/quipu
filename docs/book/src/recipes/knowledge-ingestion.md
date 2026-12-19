@@ -36,6 +36,12 @@ curl -s localhost:3030/knot -X POST \
 
 ## Episodes (Agent Observations)
 
+Episode node names, types and relations are minted into IRIs under the
+server's `[quipu] base_ns`, which has no default: set it to an absolute IRI
+ending in `/` or `#` (see [Configuration](../getting-started/configuration.md)),
+or the episode is refused. When a vocabulary is loaded, the types and
+relations must also be governed terms.
+
 Episodes are the structured write path for agents. Each episode is a
 transaction with nodes, edges, and provenance:
 
@@ -63,8 +69,8 @@ curl -s localhost:3030/episode -X POST \
 | Field | Required | Description |
 |-------|----------|-------------|
 | `name` | Yes | Episode identifier (becomes rdfs:label) |
-| `nodes` | Yes | Array of entities to create |
-| `edges` | Yes | Array of relationships |
+| `nodes` | No | Array of entities to create (default: empty) |
+| `edges` | No | Array of relationships (default: empty) |
 | `source` | No | Agent/system that produced this |
 | `group_id` | No | Logical grouping (e.g., "monitoring") |
 | `episode_body` | No | Human-readable description |
@@ -136,9 +142,19 @@ done
 
 ### Idempotent ingestion
 
-Episodes with the same entity names update existing entities rather than
-creating duplicates. The entity IRI is derived from the name, so repeated
-ingestion is safe.
+The entity IRI is derived from the node name and the base namespace, so the
+same name always addresses the same entity and repeated ingestion does not
+create duplicate entities. Reusing a name does not by itself overwrite an
+entity's earlier facts, though:
+
+- An ordinary (additive) episode adds its facts. A different value for a
+  multi-valued property is added alongside the old one, not substituted for
+  it.
+- Re-ingesting an episode with identical content is recognised by its content
+  hash (`aegis:contentHash`) and writes nothing new.
+- To replace what an earlier delivery of the same episode name asserted, send
+  `"replace_snapshot": true`; the retractions and new assertions commit in one
+  transaction.
 
 ## Validated Ingestion Pipeline
 
@@ -162,7 +178,9 @@ For production use, always validate:
     quipu knot new-data.ttl --db knowledge.db --shapes infra.shapes.ttl
     ```
 
-If validation fails, the write is rejected and no facts enter the log.
+If validation fails, the write is rejected and no facts enter the log. With an
+explicit `--shapes` file, the CLI refuses on any reported result, including
+Warnings and Info.
 
 ## MCP Tool Ingestion
 
@@ -175,10 +193,13 @@ For agents using MCP tools:
   "tool": "quipu_knot",
   "input": {
     "turtle": "@prefix hw: <http://example.org/homelab/> .\nhw:korimako a hw:Host .",
-    "shapes": "@prefix sh: ... optional validation ..."
+    "shapes": "@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix hw: <http://example.org/homelab/> .\nhw:HostShape a sh:NodeShape ; sh:targetClass hw:Host ."
   }
 }
 ```
+
+`shapes` is optional; when given it must be parseable Turtle (the one-line shape
+above is a minimal real example). Omit it rather than sending a placeholder.
 
 ### Ingest episode
 
@@ -228,7 +249,9 @@ original facts remain in the log for audit and time-travel.
 
 A Directive needs `trackedBy` a typed WorkItem and `governedBy` a typed Policy,
 or one typed traceability evaluation date. Episode properties accept explicit
-typed literal objects and absolute HTTP(S)/URN predicate IRIs:
+typed literal objects and absolute HTTP(S)/URN predicate IRIs. Put the following
+node in the `nodes` array of a named episode, such as
+`{"name": "retain-directive", "nodes": [...]}`.
 
 ```json
 {
@@ -256,5 +279,7 @@ execute it. Camayoc's `camayoc_overdue_directive_traceability` query and install
 
 Episode admission blocks SHACL Violations. Warnings and Info are advisory,
 consistent with `ValidationFeedback::blocks()`; the SHACL `conforms` report
-remains false for any reported severity. Directive traceability is an explicit
+remains false for any reported severity. The CLI's explicit
+`quipu knot --shapes` check is stricter: it gates on `conforms`, so a Warning
+or Info result from the file you pass refuses that write too. Directive traceability is an explicit
 reject/Violation shape, so neither links nor a date still refuses the write.

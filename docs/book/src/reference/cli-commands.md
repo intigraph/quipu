@@ -2,7 +2,7 @@
 
 # CLI Command Index
 
-Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax. A path marked **Feature-gated** is compiled only with the named cargo feature; a build without it lists the path in help and refuses to run it.
+Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`. Commands that bypass the default store (hooks, Git merge drivers, `share diff`, `asof-rdf`, `mini`) do not list it. Pilot verbs list `--db` only when they take an explicit database file. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax. A path marked **Feature-gated** is compiled only with the named cargo feature; a build without it lists the path in help and refuses to run it.
 
 ## `qp fluent`
 
@@ -1130,11 +1130,11 @@ Read whole transaction change pages from the change feed.
 qp changes
 ```
 
-- `--from <VALUE>`: First transaction to include.
+- `--from <VALUE>`: Exclusive cursor: serve transactions after this id (pass back next_tx).
 
 - `--capture <VALUE>`: Change-feed row capture mode.
 
-- `--limit <VALUE>`: Maximum number of results.
+- `--limit <VALUE>`: Maximum transactions per page, clamped to 1..=10000 (default 100).
 
 - `--graph <VALUE>`: Explicit graph IRI for this operation.
 
@@ -1512,9 +1512,9 @@ qp path draft <trajectory-IRI>
 
 - `--by <VALUE>`: Identity recording a resolution.
 
-- `--dead-end <VALUE>`: Dead-end trajectory to include in the policy draft.
+- `--dead-end <VALUE>`: Step to mark as a dead end in the drafted path grammar.
 
-- `--json`: Print machine-readable JSON.
+- `--json`: Accepted but ignored: draft always prints Turtle.
 
 ## `qp align`
 
@@ -1610,9 +1610,9 @@ Submit a schema change proposal.
 qp propose submit <kind> <target> <diff-file>
 ```
 
-- `--proposer <VALUE>`: Identity proposing an alignment.
+- `--proposer <VALUE>`: Identity submitting the schema-change proposal.
 
-- `--rationale <VALUE>`: Reason for the alignment decision.
+- `--rationale <VALUE>`: Reason recorded with the schema-change proposal.
 
 - `--trigger <VALUE>`: Trigger identifier.
 
@@ -1636,7 +1636,7 @@ Accept a pending proposal; refused when its plan is over the risk threshold unle
 qp propose accept <id>
 ```
 
-- `--decided-by <VALUE>`: Identity recording the alignment decision.
+- `--decided-by <VALUE>`: Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER).
 
 - `--note <VALUE>`: Explanatory note recorded with the operation.
 
@@ -1654,7 +1654,7 @@ Reject a pending proposal.
 qp propose reject <id>
 ```
 
-- `--decided-by <VALUE>`: Identity recording the alignment decision.
+- `--decided-by <VALUE>`: Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER).
 
 - `--note <VALUE>`: Explanatory note recorded with the operation.
 
@@ -2226,7 +2226,7 @@ qp mini hold
 
 ### `qp mini plan`
 
-Refuse unsupported preview without opening a store.
+Preview a merge through the owner's home store without writing.
 
 ```text
 qp mini plan
@@ -2244,7 +2244,7 @@ qp mini plan
 
 ### `qp mini merge`
 
-Merge through native owner authority; decision files remain unsupported.
+Merge through native owner authority, optionally with a decisions file.
 
 ```text
 qp mini merge
@@ -2424,7 +2424,7 @@ qp audit <trace.jsonl>
 
 ### `qp audit inventory`
 
-List the policies the audit checks against.
+Check dispatch-graph enforcement completeness (SARC I7).
 
 ```text
 qp audit inventory
@@ -2446,7 +2446,7 @@ qp audit namespace
 
 ### `qp audit replay`
 
-Re-derive a gate decision as of its transaction.
+Replay a trace window for promotion readiness, or re-derive one verdict.
 
 ```text
 qp audit replay <trace.jsonl|verdict>
@@ -2516,7 +2516,7 @@ qp audit quarantine purge
 
 - `--all`: Select all retained quarantine entries.
 
-- `--json`: Print machine-readable JSON.
+- `--json`: Accepted but ignored: purge prints one prose summary line.
 
 ## `qp pilot`
 

@@ -171,10 +171,11 @@ change a rule's enforcement tier.
 Try to add a Host without a hostname:
 
 ```bash
-quipu knot - --db homelab.db --shapes shapes/homelab.shapes.ttl <<'EOF'
+cat > badhost.ttl <<'EOF'
 @prefix hw: <http://example.org/homelab/> .
 hw:badhost a hw:Host .
 EOF
+quipu knot badhost.ttl --db homelab.db --shapes shapes/homelab.shapes.ttl
 ```
 
 Quipu rejects it with structured feedback:

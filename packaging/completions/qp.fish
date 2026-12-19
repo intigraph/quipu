@@ -111,10 +111,8 @@ complete -c qp -n "__fish_qp_using_subcommand fluent; and __fish_seen_subcommand
 complete -c qp -n "__fish_qp_using_subcommand fluent; and __fish_seen_subcommand_from current" -l graph -d 'Explicit graph IRI for this operation' -r
 complete -c qp -n "__fish_qp_using_subcommand fluent; and __fish_seen_subcommand_from current" -l fluent -d 'Exact fluent IRI to read' -r
 complete -c qp -n "__fish_qp_using_subcommand fluent; and __fish_seen_subcommand_from current" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand competency; and not __fish_seen_subcommand_from lint" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand competency; and not __fish_seen_subcommand_from lint" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand competency; and not __fish_seen_subcommand_from lint" -f -a "lint" -d 'Validate competency.toml schema and query/command syntax offline; execute nothing'
-complete -c qp -n "__fish_qp_using_subcommand competency; and __fish_seen_subcommand_from lint" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand competency; and __fish_seen_subcommand_from lint" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand store; and not __fish_seen_subcommand_from init status adopt restore" -s h -l help -d 'Print help'
@@ -132,9 +130,7 @@ complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from adopt" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from restore" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand store; and __fish_seen_subcommand_from restore" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand version" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand version" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand install-alias" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand install-alias" -l bin-dir -d 'Directory containing the CLI alias' -r
 complete -c qp -n "__fish_qp_using_subcommand install-alias" -l check -d 'Check the alias without installing it'
 complete -c qp -n "__fish_qp_using_subcommand install-alias" -s h -l help -d 'Print help'
@@ -449,7 +445,6 @@ complete -c qp -n "__fish_qp_using_subcommand share; and not __fish_seen_subcomm
 complete -c qp -n "__fish_qp_using_subcommand share; and not __fish_seen_subcommand_from diff" -l project -d 'Export this repository\'s project graph to .quipu/graph'
 complete -c qp -n "__fish_qp_using_subcommand share; and not __fish_seen_subcommand_from diff" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand share; and not __fish_seen_subcommand_from diff" -f -a "diff" -d 'Diff two packs by entity, or write a PR-review report'
-complete -c qp -n "__fish_qp_using_subcommand share; and __fish_seen_subcommand_from diff" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand share; and __fish_seen_subcommand_from diff" -l format -d 'Output or input format for this operation' -r
 complete -c qp -n "__fish_qp_using_subcommand share; and __fish_seen_subcommand_from diff" -l old-shapes -d 'Shapes used to validate the old share' -r
 complete -c qp -n "__fish_qp_using_subcommand share; and __fish_seen_subcommand_from diff" -l new-shapes -d 'Shapes used to validate the new share' -r
@@ -519,9 +514,9 @@ complete -c qp -n "__fish_qp_using_subcommand compose" -l pointer-cache -d 'Loca
 complete -c qp -n "__fish_qp_using_subcommand compose" -l rollback -d 'Restore the previous CURRENT composition snapshot'
 complete -c qp -n "__fish_qp_using_subcommand compose" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand changes" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand changes" -l from -d 'First transaction to include' -r
+complete -c qp -n "__fish_qp_using_subcommand changes" -l from -d 'Exclusive cursor: serve transactions after this id (pass back next_tx)' -r
 complete -c qp -n "__fish_qp_using_subcommand changes" -l capture -d 'Change-feed row capture mode' -r
-complete -c qp -n "__fish_qp_using_subcommand changes" -l limit -d 'Maximum number of results' -r
+complete -c qp -n "__fish_qp_using_subcommand changes" -l limit -d 'Maximum transactions per page, clamped to 1..=10000 (default 100)' -r
 complete -c qp -n "__fish_qp_using_subcommand changes" -l graph -d 'Explicit graph IRI for this operation' -r
 complete -c qp -n "__fish_qp_using_subcommand changes" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand follow" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
@@ -530,7 +525,6 @@ complete -c qp -n "__fish_qp_using_subcommand follow" -l page-txs -d 'Transactio
 complete -c qp -n "__fish_qp_using_subcommand follow" -l page-gap-ms -d 'Delay between follower pages in milliseconds' -r
 complete -c qp -n "__fish_qp_using_subcommand follow" -l bootstrap-only -d 'Bootstrap a follower and exit without polling'
 complete -c qp -n "__fish_qp_using_subcommand follow" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand asof-rdf" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand asof-rdf" -l binding -d 'Private JSON cut/profile binding and finite resource limits' -r
 complete -c qp -n "__fish_qp_using_subcommand asof-rdf" -l frames -d 'Private retained event/data JSONL file, with exact transport data strings' -r
 complete -c qp -n "__fish_qp_using_subcommand asof-rdf" -l scratch -d 'Empty canonical private directory matching SQLITE_TMPDIR' -r
@@ -550,32 +544,22 @@ complete -c qp -n "__fish_qp_using_subcommand migrate-vectors" -l from -d 'Sourc
 complete -c qp -n "__fish_qp_using_subcommand migrate-vectors" -l to -d 'Destination vector backend' -r
 complete -c qp -n "__fish_qp_using_subcommand migrate-vectors" -l dry-run -d 'Preview the operation without applying it'
 complete -c qp -n "__fish_qp_using_subcommand migrate-vectors" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand git-mergetool" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand git-mergetool" -l by -d 'Identity recording a resolution' -r
 complete -c qp -n "__fish_qp_using_subcommand git-mergetool" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand git-merge; and not __fish_seen_subcommand_from show resolve" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand git-merge; and not __fish_seen_subcommand_from show resolve" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand git-merge; and not __fish_seen_subcommand_from show resolve" -a "show" -d 'Show a pendant\'s pending merge decisions in the standard layout'
 complete -c qp -n "__fish_qp_using_subcommand git-merge; and not __fish_seen_subcommand_from show resolve" -a "resolve" -d 'Record one choice in the Git merge in progress and rewrite the pendant'
-complete -c qp -n "__fish_qp_using_subcommand git-merge; and __fish_seen_subcommand_from show" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand git-merge; and __fish_seen_subcommand_from show" -l format -d 'Output or input format for this operation' -r
 complete -c qp -n "__fish_qp_using_subcommand git-merge; and __fish_seen_subcommand_from show" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand git-merge; and __fish_seen_subcommand_from resolve" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand git-merge; and __fish_seen_subcommand_from resolve" -l choose -d 'Conflict side to choose' -r
 complete -c qp -n "__fish_qp_using_subcommand git-merge; and __fish_seen_subcommand_from resolve" -l by -d 'Identity recording a resolution' -r
 complete -c qp -n "__fish_qp_using_subcommand git-merge; and __fish_seen_subcommand_from resolve" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand merge-driver" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand merge-driver" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand databook-merge-driver" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand databook-merge-driver" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand databook-check" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand databook-check" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand pendant-resolve" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand pendant-resolve" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand pendant-check" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand pendant-check" -l history -d 'Check the pendant merge history'
 complete -c qp -n "__fish_qp_using_subcommand pendant-check" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand diff-textconv" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand diff-textconv" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand mcp" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand mcp" -l mcp-token-file -d 'File containing the MCP authentication token' -r
@@ -584,30 +568,23 @@ complete -c qp -n "__fish_qp_using_subcommand mcp" -l primary-url -d 'Primary se
 complete -c qp -n "__fish_qp_using_subcommand mcp" -l read-only -d 'Serve MCP in read-only mode'
 complete -c qp -n "__fish_qp_using_subcommand mcp" -l embed-backfill -d 'Enable embedding backfill in the MCP server'
 complete -c qp -n "__fish_qp_using_subcommand mcp" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand hook; and not __fish_seen_subcommand_from session-capture" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand hook; and not __fish_seen_subcommand_from session-capture" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand hook; and not __fish_seen_subcommand_from session-capture" -f -a "session-capture" -d 'Stop hook: solicit one knowledge episode per session from stdin JSON'
-complete -c qp -n "__fish_qp_using_subcommand hook; and __fish_seen_subcommand_from session-capture" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand hook; and __fish_seen_subcommand_from session-capture" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand hooks; and not __fish_seen_subcommand_from bundle install uninstall status" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand hooks; and not __fish_seen_subcommand_from bundle install uninstall status" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand hooks; and not __fish_seen_subcommand_from bundle install uninstall status" -f -a "bundle" -d 'Print quipu\'s hook bundle (st.hook-bundle/1)'
 complete -c qp -n "__fish_qp_using_subcommand hooks; and not __fish_seen_subcommand_from bundle install uninstall status" -f -a "install" -d 'Install quipu\'s hooks into Claude Code or Codex'
 complete -c qp -n "__fish_qp_using_subcommand hooks; and not __fish_seen_subcommand_from bundle install uninstall status" -f -a "uninstall" -d 'Remove quipu\'s hooks from Claude Code or Codex'
 complete -c qp -n "__fish_qp_using_subcommand hooks; and not __fish_seen_subcommand_from bundle install uninstall status" -f -a "status" -d 'Report whether quipu\'s hooks are installed'
-complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from bundle" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from bundle" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from install" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from install" -l harness -d 'Agent harness: claude or codex' -r
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from install" -l project -d 'Use this repository\'s project graph or project-local hooks'
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from install" -l no-st -d 'Do not integrate hooks with the crew orchestrator'
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from install" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from uninstall" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from uninstall" -l harness -d 'Agent harness: claude or codex' -r
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from uninstall" -l project -d 'Use this repository\'s project graph or project-local hooks'
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from uninstall" -l no-st -d 'Do not integrate hooks with the crew orchestrator'
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from uninstall" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from status" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from status" -l harness -d 'Agent harness: claude or codex' -r
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from status" -l project -d 'Use this repository\'s project graph or project-local hooks'
 complete -c qp -n "__fish_qp_using_subcommand hooks; and __fish_seen_subcommand_from status" -l no-st -d 'Do not integrate hooks with the crew orchestrator'
@@ -666,8 +643,8 @@ complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_f
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l via -d 'Predicate or path used for traversal' -r
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l omit -d 'Trajectory step to omit in a counterfactual' -r
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l by -d 'Identity recording a resolution' -r
-complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l dead-end -d 'Dead-end trajectory to include in the policy draft' -r
-complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l json -d 'Print machine-readable JSON'
+complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l dead-end -d 'Step to mark as a dead end in the drafted path grammar' -r
+complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l json -d 'Accepted but ignored: draft always prints Turtle'
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand align; and not __fish_seen_subcommand_from propose decide apply export" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand align; and not __fish_seen_subcommand_from propose decide apply export" -s h -l help -d 'Print help'
@@ -709,8 +686,8 @@ complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcomman
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from list" -l status -d 'Status to record or filter' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from submit" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from submit" -l proposer -d 'Identity proposing an alignment' -r
-complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from submit" -l rationale -d 'Reason for the alignment decision' -r
+complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from submit" -l proposer -d 'Identity submitting the schema-change proposal' -r
+complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from submit" -l rationale -d 'Reason recorded with the schema-change proposal' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from submit" -l trigger -d 'Trigger identifier' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from submit" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from plan" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
@@ -718,14 +695,14 @@ complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcomman
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from plan" -l risk-threshold -d 'Fail the plan above this 0-100 risk score (default: the deployment threshold)' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from plan" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from accept" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from accept" -l decided-by -d 'Identity recording the alignment decision' -r
+complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from accept" -l decided-by -d 'Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from accept" -l note -d 'Explanatory note recorded with the operation' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from accept" -l reason -d 'Why an over-threshold plan is accepted; recorded with the decision' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from accept" -l risk-threshold -d 'Refuse acceptance above this 0-100 risk score (default: the deployment threshold)' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from accept" -l accept-risk -d 'Accept despite a plan over the risk threshold; requires --reason'
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from accept" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from reject" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from reject" -l decided-by -d 'Identity recording the alignment decision' -r
+complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from reject" -l decided-by -d 'Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from reject" -l note -d 'Explanatory note recorded with the operation' -r
 complete -c qp -n "__fish_qp_using_subcommand propose; and __fish_seen_subcommand_from reject" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand attest; and not __fish_seen_subcommand_from register list allow-write deny-write require-v2 allow-v1 revoke" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
@@ -915,8 +892,8 @@ complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcomma
 complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "list" -d 'List owner-bound registrations with lifecycle and coverage evidence'
 complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "recover" -d 'Acquire an exclusive expiring recovery lease on a registration'
 complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "hold" -d 'Record a recovery hold receipt and release the lease'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "plan" -d 'Refuse unsupported preview without opening a store'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "merge" -d 'Merge through native owner authority; decision files remain unsupported'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "plan" -d 'Preview a merge through the owner\'s home store without writing'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "merge" -d 'Merge through native owner authority, optionally with a decisions file'
 complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "receipt" -d 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
 complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "retire" -d 'Fence and retire a mini with an explicit reason; never delete its file'
 complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "refresh" -d 'Refresh a mini from its home feed behind a persistent writer fence'
@@ -1026,9 +1003,9 @@ complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcomm
 complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -l yupana -d 'Yupana executable used for the audit' -r
 complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -l json -d 'Print machine-readable JSON'
 complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -s h -l help -d 'Print help'
-complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -a "inventory" -d 'List the policies the audit checks against'
+complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -a "inventory" -d 'Check dispatch-graph enforcement completeness (SARC I7)'
 complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -a "namespace" -d 'Report base-namespace drift'
-complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -a "replay" -d 'Re-derive a gate decision as of its transaction'
+complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -a "replay" -d 'Replay a trace window for promotion readiness, or re-derive one verdict'
 complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -a "tree" -d 'Reassemble the dispatch forest from a trace\'s principal chains'
 complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -a "inheritance" -d 'Check whether inherited constraints stopped applying under delegation'
 complete -c qp -n "__fish_qp_using_subcommand audit; and not __fish_seen_subcommand_from inventory namespace replay tree inheritance quarantine" -a "quarantine" -d 'List refused-attempt evidence behind verdicts'

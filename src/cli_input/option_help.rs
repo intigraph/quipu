@@ -54,7 +54,16 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         ("db respace", "into") => Some("New integer namespace space number"),
         ("db attach", "list") => Some("List mounted read-only databases"),
         ("render", "path") => Some("Relative output path template"),
-        ("changes", "from") => Some("First transaction to include"),
+        ("changes", "from") => {
+            Some("Exclusive cursor: serve transactions after this id (pass back next_tx)")
+        }
+        ("changes", "limit") => {
+            Some("Maximum transactions per page, clamped to 1..=10000 (default 100)")
+        }
+        ("path draft", "json") => Some("Accepted but ignored: draft always prints Turtle"),
+        ("audit quarantine purge", "json") => {
+            Some("Accepted but ignored: purge prints one prose summary line")
+        }
         ("audit", "from") => Some("Base Git revision for the audit"),
         ("audit", "to") => Some("Tip Git revision for the audit"),
         ("migrate-vectors", "from") => Some("Source vector backend"),
@@ -141,10 +150,12 @@ fn common(name: &str) -> Option<&'static str> {
         "credential-id" => "Base64url-encoded WebAuthn credential ID",
         "damping" => "PageRank damping factor",
         "data" => "RDF data file to validate",
-        "dead-end" => "Dead-end trajectory to include in the policy draft",
+        "dead-end" => "Step to mark as a dead end in the drafted path grammar",
         "deadline-ms" => "Acquisition query deadline in milliseconds",
         "decay" => "Search recency decay factor",
-        "decided-by" => "Identity recording the alignment decision",
+        "decided-by" => {
+            "Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)"
+        }
         "decisions" => "Conflict decisions file",
         "declaration" => "Composition declaration file",
         "declare-count" => "Expected ingest triple count",
@@ -234,7 +245,7 @@ fn common(name: &str) -> Option<&'static str> {
         "primary-url" => "Primary server URL used by a read-only MCP follower",
         "project" => "Use this repository's project graph or project-local hooks",
         "propose" => "Produce a merge proposal without applying it",
-        "proposer" => "Identity proposing an alignment",
+        "proposer" => "Identity submitting the schema-change proposal",
         "public-key" => "Verifier public key",
         "queries" => "Stored queries to include",
         "query" => "Query used for rendering",
@@ -242,7 +253,7 @@ fn common(name: &str) -> Option<&'static str> {
         "questions" => "Number of suggested questions in the report",
         "public" => "Read public operational SLO history without opening the graph",
         "prometheus" => "Prometheus base URL for a public SLO report (no credentials in URL)",
-        "rationale" => "Reason for the alignment decision",
+        "rationale" => "Reason recorded with the schema-change proposal",
         "reactive" => "Use the reactive reasoner",
         "read-only" => "Serve MCP in read-only mode",
         "reason" => "Reason recorded for the operation",

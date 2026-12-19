@@ -12,7 +12,13 @@ The CI job starts an empty ephemeral server and publishes both the JSON report a
 server log. No embedding model or external service is required: `/search` receives
 a fixed 384-element vector.
 
-Run it locally after starting `quipu-server`:
+Run it locally after starting `quipu-server`. The fixture's Turtle and its
+queries use the fixed namespace in the script's `ex:` prefix, while episode
+writes mint IRIs under the server's `[quipu] base_ns`. Configure the server with
+that same namespace (the CI job writes it to `~/.config/bobbin/config.toml`
+before it starts the server). With no `base_ns` the server refuses the episode
+writes; with a different one the writes succeed but the inferred-type and
+point-lookup queries no longer match what they wrote.
 
 ```sh
 scripts/quipu-load-test.py \

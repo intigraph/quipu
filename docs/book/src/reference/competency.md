@@ -75,7 +75,13 @@ examples, expectations, target links and retirement state. Questions extend
 the existing `StoredQuery` RDF vocabulary. Optional parameters retain their
 optional flag without an invented default.
 
-This authoring slice does not yet wire these members into share/import,
-register generated tools, or execute commands. Its extended typed parameter
-vocabulary requires a competency-aware consumer; it must not be registered
-through the legacy stored-query loader as though runtime support were present.
+Share and import already carry these members: `quipu share --competency`
+seals the verbatim source with the compiled `queries.ttl` and `commands.ttl`,
+and import checks the seals, recompiles the source and refuses any difference
+before it derives a plain query projection or retains the contract (see
+[Competency contract carriage](cli-sharing.md#competency-contract-carriage)).
+Carriage is transport only. Import keeps the verified contract as inert data;
+it does not register generated tools and never executes a command. The
+extended typed parameter vocabulary still requires a competency-aware
+consumer, and must not be registered through the legacy stored-query loader as
+though runtime support were present.

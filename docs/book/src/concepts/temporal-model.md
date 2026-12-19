@@ -13,14 +13,17 @@ This is called a **bitemporal model**, and it means you can always answer:
 
 ## Why Bitemporality Matters
 
-Say you record on April 1 that korimako has 4 CPU cores:
+Say you record on April 1 that korimako has 4 CPU cores. `quipu knot` reads a
+Turtle file by path (`knot -` would look for a file named `-`), so write each
+version to a file first:
 
 ```bash
-quipu knot - --db homelab.db --timestamp 2026-04-01 <<'EOF'
+cat > cores-4.ttl <<'EOF'
 @prefix hw: <http://example.org/homelab/> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 hw:korimako hw:cpuCores "4"^^xsd:integer .
 EOF
+quipu knot cores-4.ttl --db homelab.db --timestamp 2026-04-01
 ```
 
 On April 3 you upgrade to 8 cores and record the change:
@@ -30,11 +33,12 @@ quipu retract "http://example.org/homelab/korimako" \
   --predicate "http://example.org/homelab/cpuCores" \
   --db homelab.db --timestamp 2026-04-03
 
-quipu knot - --db homelab.db --timestamp 2026-04-03 <<'EOF'
+cat > cores-8.ttl <<'EOF'
 @prefix hw: <http://example.org/homelab/> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 hw:korimako hw:cpuCores "8"^^xsd:integer .
 EOF
+quipu knot cores-8.ttl --db homelab.db --timestamp 2026-04-03
 ```
 
 Now you can time-travel:
@@ -53,24 +57,33 @@ quipu read "SELECT ?cores WHERE {
 # → 4
 ```
 
+These results assume a fresh `homelab.db` and that every write above
+succeeded.
+
 ## The EAVT Fact Log
 
-Under the hood, facts are stored as immutable rows:
+Under the hood, each write appends rows to the fact log (all of these are in
+the ROOT graph, `g = 0`):
 
-| E (entity) | A (attribute) | V (value) | T (tx) | valid_from | valid_to | op |
-|------------|---------------|-----------|--------|------------|----------|-----|
-| `hw:korimako` | `hw:cpuCores` | 4 | 1 | 2026-04-01 | 2026-04-03 | Assert |
-| `hw:korimako` | `hw:cpuCores` | 4 | 2 | 2026-04-03 | 2026-04-03 | Retract |
-| `hw:korimako` | `hw:cpuCores` | 8 | 3 | 2026-04-03 | *null* | Assert |
+| E (entity) | A (attribute) | V (value) | T (tx) | valid_from | valid_to | op | retracted_tx |
+|------------|---------------|-----------|--------|------------|----------|-----|-----|
+| `hw:korimako` | `hw:cpuCores` | 4 | 1 | 2026-04-01 | 2026-04-03 | Assert | 2 |
+| `hw:korimako` | `hw:cpuCores` | 4 | 2 | 2026-04-03 | 2026-04-03 | Retract | |
+| `hw:korimako` | `hw:cpuCores` | 8 | 3 | 2026-04-03 | *null* | Assert | |
 
-Nothing is deleted. Retractions close the `valid_to` window on old facts
-and add a new retraction record. The full history is always available.
+Nothing is deleted, but the rows are not all immutable. The retraction appends
+its own `op = 0` row **and** updates the asserted row in place, setting its
+`valid_to` and recording the closing transaction in `retracted_tx`. That is why
+the first row's `valid_to` is filled in. A read as of transaction 1 uses
+`retracted_tx` to see that row as it stood before the close. Do not read an
+audit row's `valid_to` as the time the database learned of the close; use
+`retracted_tx` and the transaction's timestamp.
 
 ## Transaction Time vs Valid Time
 
 | Dimension | What it tracks | Set by | Queryable via |
 |-----------|---------------|--------|---------------|
-| **Transaction time** | When the database learned about the fact | System (auto-incremented tx ID) | `--tx` flag, `as_of_tx` parameter |
+| **Transaction time** | When the database learned about the fact | System (auto-incremented tx ID) | `--tx` flag, `tx` field on `POST /query` |
 | **Valid time** | When the fact was true in reality | You (`--timestamp` flag) | `--valid-at` flag, `valid_at` parameter |
 
 Transaction time is monotonic and system-controlled. Valid time is
@@ -122,18 +135,22 @@ curl -s localhost:3030/query -X POST \
 
 ## Contradiction Detection
 
-If two facts for the same entity+attribute have overlapping valid-time windows,
-Quipu flags a contradiction. This prevents conflicting states from silently
-coexisting:
+`Store::detect_contradictions` reports, for one entity and attribute, pairs of
+ROOT assertions with **different** values whose valid-time windows overlap. It
+takes the entity and attribute term IDs (`i64`) and returns the overlapping
+pairs:
 
 ```rust
-let issues = store.detect_contradictions()?;
-// Returns pairs of facts with overlapping intervals
+let pairs = store.detect_contradictions(entity_id, attribute_id)?;
 ```
+
+It is a query you run, not a write-time check: nothing prevents overlapping
+assertions from being written, and other graphs are not examined.
 
 ## Design Principles
 
-- **Append-only**: Facts are never mutated or deleted
+- **Never deleted**: Facts are superseded, not removed; a close updates only the
+  closed row's `valid_to` and `retracted_tx`
 - **Full audit trail**: Every change is a transaction with metadata
 - **Time-travel by default**: Any query can add a temporal context
-- **Contradiction-aware**: Overlapping valid-time windows are surfaced
+- **Contradiction-aware**: Overlapping valid-time windows can be found on request

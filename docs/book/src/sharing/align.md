@@ -103,8 +103,9 @@ Recomputing it here would hash the set being written, always match, and silently
 so a lost decision would look like a success.
 
 **The derived alignment graph is created for you; a graph you name is not.** The derived IRI is
-computed by quipu and never handed back, so requiring you to pre-create it would be asking for a
-name you are not told. Any other graph IRI you pass must already exist — otherwise a typo would
+computed by quipu, `urn:quipu:align:<12 hex>:<12 hex>` from the SHA-256 digests of the two
+sorted source IRIs, so requiring you to pre-create it would be asking for a name you are not
+told; find it afterwards with `quipu graph list`. Any other graph IRI you pass must already exist — otherwise a typo would
 mint a new empty graph and report a successful write that nobody can find.
 
 ## export
@@ -156,8 +157,14 @@ as `sssom:predicate_modifier sssom:NegatedPredicate`, authors as `pav:authoredBy
 An alignment is an ordinary, queryable fact:
 
 ```sparql
-SELECT ?a ?b WHERE { ?a owl:sameAs ?b }
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+SELECT ?a ?b
+FROM <urn:quipu:align:0123456789ab:cdef01234567>  # replace with the IRI `quipu graph list` shows
+WHERE { ?a owl:sameAs ?b }
 ```
+
+The facts live in the derived alignment graph, not ROOT, so name that graph;
+a plain default-graph query does not see them.
 
 Visible, retractable, and attributable — rather than a silent edit to someone else's
 identifiers. Because it is a graph like any other, it is itself shareable: publish the alignment

@@ -16,7 +16,11 @@ just lint     # Run clippy
 
 ## Architecture
 
-Quipu is organized as a single Rust crate with four core modules:
+The core library and its `quipu` and `quipu-server` binaries (plus the
+documentation generator and other targets declared in the root `Cargo.toml`)
+are one Rust crate, `quipu-ai`. The repository also holds separately built
+crates: the Python binding in `bindings/python/` and the signing primitives in
+`crates/quipu-signing/`. The core crate has four central modules:
 
 - `store` -- SQLite-backed EAVT fact log
 - `rdf` -- RDF data model bridge (oxrdf)

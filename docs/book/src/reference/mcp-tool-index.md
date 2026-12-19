@@ -4,6 +4,8 @@
 
 All 87 tools that `quipu mcp` and `quipu-server` serve in a build with the `owl` feature, generated from the tool definitions. For connection details, workflows and examples see [MCP Tools](mcp-tools.md).
 
+Each table lists a tool's top-level input properties. A `no` in Required means only that the property is not unconditionally required: several are required in combination with others, nested object fields and limits are not expanded, and handler checks can refuse inputs the schema admits. The full input schema is what `tools/list` returns. Generation from the definitions does not show that a given build or runtime registers every tool.
+
 ## `quipu_accept_proposal`
 
 Accept a pending schema proposal. For shape proposals, validates the Turtle before writing to the shapes table. A proposal carrying a migration runs it in the same transaction; a refused migration leaves the proposal pending and nothing written. With dry_run=true nothing is accepted: the report lists existing facts the new shapes would refuse, what the migration would change, and whether acceptance would go through. Before accepting, a blast-radius plan is computed and returned as 'plan'; a plan whose risk score exceeds risk_threshold, or that cannot be determined, is refused unless accept_risk=true with a risk_reason (recorded in the decision note).

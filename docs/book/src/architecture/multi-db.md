@@ -7,8 +7,9 @@
 > (`src/store/alias.rs` — quipu #76, with one deviation: the alias table is
 > TEMP and rebuilt at open, not persisted). `GRAPH ?g` ranges attached graphs
 > end-to-end. The cross-DB limits (design §6) are enforced. Mounting is
-> configured with `[[quipu.attachments]]`, and `quipu db attach --list` shows
-> what is mounted. **Not built:** the blob sidecar (design §7,
+> configured with [`[[quipu.attachments]]`](../getting-started/configuration.md#attachments).
+> Use `quipu db attach --list` to list mounts or
+> `Store::open_with_attachments` to open them from Rust. **Not built:** the blob sidecar (design §7,
 > consumer-gated: no `blobs` table, blob route or blob GC exists).
 > See `docs/design/multi-db-composition.md`.
 
@@ -77,9 +78,10 @@ attachment), so `GRAPH <iri>` resolution and graph labels are uniform over
 local and attached graphs. The attachment's own default graph and label
 meta-graph are per-database and are not contributed. Two guarantees follow:
 
-- **Attaching changes no existing query's result.** The default dataset stays
-  the local default graph alone; a layer is visible only to a query that
-  names one of its graphs. With no attachments, the generated SQL is
+- **Attaching changes no existing default-graph query's result.** The default
+  dataset stays the local default graph alone; a layer is visible only to a
+  query that names one of its graphs, which includes `GRAPH ?g`: a query that
+  ranges over named graphs does see attached graphs. With no attachments, the generated SQL is
   byte-identical to an unattached store's.
 - **Quipu never writes to an attached database.** Read-only mounting is
   enforced by SQLite; writing a local fact *into* an attached graph is

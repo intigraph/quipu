@@ -18,7 +18,11 @@ activation. An unsigned CORS preflight must not become an implicit exception.
 A valid signature resolves the principal through the protected binding. Supplied
 agent/session declarations must match that binding. POST `/identity` returns
 only the verified principal, key ID, session and authentication class; a bearer
-cannot manufacture its result. Read requests use the same signature/replay
+cannot manufacture its result. Agent and session declarations are compared
+with the binding only in required mode; with the setting off they remain
+caller-declared. Signing does not replace bearer checks that another profile
+imposes: a credentialed read profile can still require a read bearer in
+addition to the signature. Read requests use the same signature/replay
 checks as the four audited mutations (`/knot`, `/update`, `/episode`,
 `/graph/create`). Other signed mutations and URL query strings currently refuse;
 this is a migration constraint, not full client compatibility.

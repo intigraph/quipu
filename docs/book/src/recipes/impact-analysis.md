@@ -100,11 +100,14 @@ For more complex analysis, project the dependency graph and run algorithms:
 curl -s localhost:3030/project -X POST \
   -H "Content-Type: application/json" \
   -d '{
-    "predicate_filter": "http://aegis.gastown.local/ontology/dependsOn"
+    "algorithm": "components",
+    "predicate": "http://aegis.gastown.local/ontology/dependsOn"
   }'
 ```
 
-The projection returns nodes and edges suitable for:
+`predicate` (and `type` for node types) restrict the projection; `algorithm`
+selects `stats` (the default), `in_degree`, `pagerank`, `ppr`, `components`,
+`louvain` or `shortest_path` (with `from` and `to`). Useful algorithms here:
 
 - **In-degree centrality**: Most-depended-upon services
 - **Connected components**: Independent failure domains
@@ -116,7 +119,8 @@ The projection returns nodes and edges suitable for:
 {
   "tool": "quipu_project",
   "input": {
-    "predicate_filter": "http://aegis.gastown.local/ontology/dependsOn"
+    "algorithm": "in_degree",
+    "predicate": "http://aegis.gastown.local/ontology/dependsOn"
   }
 }
 ```
@@ -159,14 +163,16 @@ ex:runs_on_transitive a rule:Rule ;
 quipu reason --rules impact-rules.ttl --db homelab.db
 ```
 
-Now transitive edges are first-class facts. The blast radius query
-simplifies to a flat lookup:
+Now transitive edges are first-class facts in the companion inferred graph.
+The blast radius query simplifies to a flat lookup over ROOT plus that graph:
 
 ```sparql
 PREFIX ont: <http://aegis.gastown.local/ontology/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
 SELECT DISTINCT ?affected ?label
+FROM <urn:quipu:graph:root>
+FROM <urn:quipu:graph:root#inferred>
 WHERE {
   ?affected ont:dependsOn <http://aegis.gastown.local/ontology/postgres> .
   ?affected rdfs:label ?label .
@@ -179,15 +185,14 @@ consume (they don't need to understand property path syntax).
 
 ### Keep It Fresh
 
-Enable reactive evaluation so derived facts update automatically when
-base facts change:
-
-```bash
-quipu reason --reactive --rules impact-rules.ttl --db homelab.db
-```
-
-Now every `transact()` that touches `dependsOn` or `runsOn` triggers
-re-derivation of the affected transitive edges.
+To keep derived facts updated automatically when base facts change, use a
+long-running server. `quipu reason --reactive` only registers an observer for the lifetime of that
+one CLI command, and needs a `reactive-reasoner` build. For derived facts that
+stay fresh, store the rules with your shapes and run `quipu-server` from a
+build with that feature (the `full` feature set includes it). The server
+registers the reactive reasoner at startup, and `POST /shapes` swaps the rules
+in without a restart. See
+[The Rule Builder](../tutorials/rule-builder.md#step-6-go-reactive).
 
 ### Property Paths vs Reasoner: When to Use Which
 
@@ -205,12 +210,22 @@ on every subsequent query.
 The reasoner's `speculate()` API lets you test hypothetical changes
 without committing them:
 
+The `speculate()` callback receives a read-only `&Store`, so it cannot run
+`evaluate` (which needs `&mut Store`). Register the reactive reasoner on the
+store first (`reactive-reasoner` feature): it re-derives inside the speculative
+savepoint, and the callback reads the derived facts with a query that
+composes the companion inferred graph (`FROM <urn:quipu:graph:root> FROM
+<urn:quipu:graph:root#inferred>`), where derived facts live.
+
 ```rust
-// "What if postgres goes down?"
-let report = store.speculate(&retractions, timestamp, |s| {
-    evaluate(s, &ruleset, timestamp)
+store.add_observer(std::sync::Arc::new(quipu::ReactiveReasoner::new(ruleset)));
+let remaining = store.speculate(&retractions, timestamp, |s| {
+    match quipu::sparql::query(s, "SELECT ?svc FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred> WHERE { ?svc <http://aegis.gastown.local/ontology/dependsOn> ?dep }")? {
+        quipu::sparql::QueryResult::Select { rows, .. } => Ok(rows.len()),
+        _ => unreachable!("SELECT returns rows"),
+    }
 })?;
-println!("{} derived facts would be retracted", report.retracted);
+println!("dependsOn edges left if postgres goes down: {remaining}");
 ```
 
 See [The Rule Builder tutorial](../tutorials/rule-builder.md) for a

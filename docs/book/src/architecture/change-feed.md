@@ -94,6 +94,17 @@ Both return one page:
 }
 ```
 
+The cursor is exclusive: `--from 42` and `since=42` serve transactions
+strictly after 42, never 42 itself. The default cursor `0` therefore starts at
+the first transaction. `--limit` / `limit` counts whole transactions, defaults
+to 100, and is clamped to `1..=10000`, so `--limit 0` reads one transaction
+rather than none (`src/cli_changes.rs`, `src/server/feed.rs`).
+
+```bash
+quipu changes --from 0 --limit 2 --db homelab.db   # first two transactions; note "next_tx"
+quipu changes --from <next_tx> --limit 2 --db homelab.db  # the two after them
+```
+
 Pass `next_tx` back as the cursor (`--from` / `since`). On an empty page it
 stays put, so polling is a fixpoint, not a rewind. `since` echoes the cursor
 the page answers: the page holds every transaction in scope in

@@ -29,7 +29,7 @@ measurements must identify the sampled population and unadjudicated pairs;
 a numeric-ID sample does not establish general semantic precision.
 
 > **Implementation status (2026-08-12):** ✅ **Built.** The resolver lives in
-> `src/resolution.rs` (embedding + Jaro-Winkler matching, dedup by IRI,
+> `src/resolution/mod.rs` (embedding + Jaro-Winkler matching, dedup by IRI,
 > `top_k`); `[quipu.resolution]` config is parsed and applied; episode ingest
 > returns `resolution_hints` (`src/episode/mod.rs`); the `quipu_resolve_entity`
 > MCP tool (`src/mcp/resolution.rs`) and the `POST /resolve` probe are wired,
@@ -43,7 +43,7 @@ something like this already exist?" and returns scored candidates.
 
 ## Scoring
 
-`resolve_entity` in `src/resolution.rs` runs two matchers and merges their
+`resolve_entity` in `src/resolution/mod.rs` runs two matchers and merges their
 results:
 
 1. **Embedding similarity** — the proposed name and properties are joined into
@@ -234,8 +234,13 @@ durable fact, so it is declared once rather than on every re-ingest:
 
 ```json
 { "name": "alice_smith", "type": "Person",
-  "distinct_from": ["http://aegis.gastown.local/ontology/Alice"] }
+  "distinct_from": ["http://example.org/ns/Alice"],
+  "properties": { "distinctReason": "different person with a similar name" } }
 ```
+
+A node that declares `distinct_from` must also carry a nonempty
+`properties.distinctReason`, as above (see the typed admission rules at the top
+of this page).
 
 That holds for contention too. When two nodes of one write claim the same
 existing entity, the response says so in `resolution_contentions` — but it does
@@ -278,8 +283,10 @@ strict_mode = false  # reject near-duplicate writes (default: false)
 ```
 
 Resolution is off by default, so existing write workflows are unaffected; the
-`/resolve` probe answers regardless. At `threshold = 0.99` it is effectively
-exact-match only.
+`/resolve` probe answers regardless. A high threshold such as `0.99` narrows
+matching sharply but is still a fuzzy similarity floor, not an exact-match
+mode. The read-only probe and typed write admission use the same matchers but
+are separate calls, so their answers need not agree.
 
 ## See also
 

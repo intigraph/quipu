@@ -358,11 +358,17 @@ default is reasoning-on.
 
 ### Two spellings, two questions
 
-```sparql
-# INFERS — a constant type is expanded over rdfs:subClassOf.  -> 6
-SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { ?s a hw:Service }
+Each query below is a separate request, so each declares its own prefixes:
 
-# ASSERTED ONLY — a VARIABLE type plus a filter is not expanded.  -> 3
+```sparql
+# INFERS — a constant type is expanded over rdfs:subClassOf.  -> n = 6
+PREFIX hw: <http://example.org/homelab/>
+SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { ?s a hw:Service }
+```
+
+```sparql
+# ASSERTED ONLY — a VARIABLE type plus a filter is not expanded.  -> n = 3
+PREFIX hw: <http://example.org/homelab/>
 SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { ?s a ?t . FILTER(?t = hw:Service) }
 ```
 
@@ -385,6 +391,8 @@ form plus a filter, or read the marker below.
 The explicit path form remains available and is unaffected by the default:
 
 ```sparql
+PREFIX hw:   <http://example.org/homelab/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { ?s a/rdfs:subClassOf* hw:Service }
 ```
 
@@ -393,7 +401,8 @@ SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { ?s a/rdfs:subClassOf* hw:Service }
 Ambiguity here is expensive: both spellings return HTTP 200 and both counts are
 individually plausible, so a number answering the *other* question does not look
 wrong. Quipu therefore reports the expansion, on exactly the queries whose answer
-it could have changed:
+it could have changed. For the earlier `SELECT ?svc WHERE { ?svc a hw:Service }`
+query, the response is:
 
 ```json
 {
@@ -409,6 +418,8 @@ it could have changed:
 }
 ```
 
+`count` is the number of result rows: 6 here, one per service. The aggregate
+`COUNT` queries above return a single row (`count: 1`) whose `n` binding is 6.
 The field is **absent** when the query was not expanded, so its presence is the
 signal. The subclasses are named because "inference happened" is not actionable
 on its own — the reader needs to know that `Service` swallowed `WebApp`. A leaf
@@ -419,6 +430,7 @@ type is never reported: with no subclasses there is nothing to fold in.
 The marker is not a SELECT feature. `ASK` is the shape most in need of it:
 
 ```sparql
+PREFIX hw: <http://example.org/homelab/>
 ASK { hw:postgres a hw:Service }     # -> {"result": true, "inference": {...}}
 ```
 
@@ -432,6 +444,7 @@ A marked ASK can also match a directly asserted fact; the marker alone cannot
 prove how a particular row matched. To inspect asserted types, ask:
 
 ```sparql
+PREFIX hw: <http://example.org/homelab/>
 SELECT ?t WHERE { hw:postgres a ?t }    # what is it ACTUALLY typed as?
 ```
 

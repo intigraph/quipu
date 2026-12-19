@@ -130,7 +130,13 @@ the client to refuse the write rather than fall back to legacy addressing.
 1. Episode JSON is converted to RDF Turtle
 2. If `shapes` is provided, SHACL validation runs first -- rejects on failure
 3. Turtle is ingested via the standard RDF pipeline in a single transaction
-4. Episode node gets `prov:Activity` type with provenance links
+4. The episode itself becomes the activity `<base_ns>episode_<name>` (the name
+   with characters outside `[A-Za-z0-9._-]` replaced by `_`), typed
+   `prov:Activity`. It carries `rdfs:label` (the name), `rdfs:comment`
+   (`episode_body`), `prov:wasAssociatedWith` (`source`, as a string literal),
+   `<base_ns>groupId` (`group_id`), `prov:generatedAtTime` (the write's
+   transaction timestamp, not an event time from the payload) and
+   `<base_ns>contentHash` (the re-ingest idempotency key)
 5. Each entity gets `prov:wasGeneratedBy` linking back to the episode
 
 ## Provenance Tracking
@@ -140,12 +146,12 @@ Every entity created by an episode carries a provenance link:
 ```sparql
 SELECT ?entity WHERE {
   ?entity <http://www.w3.org/ns/prov#wasGeneratedBy>
-          <http://aegis.gastown.local/ontology/episode/korimako-rebuild-2026-03-29>
+          <http://aegis.gastown.local/ontology/episode_korimako-rebuild-2026-03-29>
 }
 ```
 
-The `episode_provenance()` function returns all entities and their facts
-for a given episode name.
+`episode_provenance(store, name, base_ns)` returns every entity linked to that
+episode's activity, each with its current facts.
 
 ## Description Revisions
 
@@ -204,13 +210,16 @@ and cancellations count through HTTP completion. See the [phase definitions and 
 
 ## Batch Ingestion
 
-Multiple episodes can be ingested sequentially. Processing stops on the
-first error, so earlier episodes are committed while later ones may not be.
+Multiple episodes can be ingested sequentially, each in its own transaction.
+Processing stops on the first error, so earlier episodes stay committed while
+later ones are not attempted. An episode without a matching entry in
+`timestamps` uses the current time. Like `ingest_episode`, the batch takes the
+base namespace to mint IRIs in:
 
 ```rust
 use quipu::episode::ingest_batch;
 
-let results = ingest_batch(&mut store, &episodes, &timestamps)?;
+let results = ingest_batch(&mut store, &episodes, &timestamps, "http://example.org/ns/")?;
 for (tx_id, count) in results {
     println!("tx={tx_id}, triples={count}");
 }

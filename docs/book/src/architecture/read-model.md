@@ -34,9 +34,9 @@ paper over — it is the point.
 
 | Query | Served from |
 |---|---|
-| Current facts in the ROOT graph | the model |
+| Current facts in one graph: ROOT, or a single named graph the query scopes to | the model |
 | `valid_at` / `as_of_tx` time travel | SQL |
-| `GRAPH <iri>`, `GRAPH ?g`, `FROM` | SQL |
+| `GRAPH ?g`, unions of several graphs, and explicit named datasets (`FROM NAMED`) | SQL |
 | Overlays and tombstones | SQL |
 | A store with attached databases | SQL |
 | Anything, while a write holds an open transaction | SQL |
@@ -57,8 +57,10 @@ Measured on stores of synthetic episodes, SQL path → read model:
 | 4,000 | 0.10 → 0.13 ms | 18.8 → 18.5 ms | 26,233 → **225 ms** |
 | 10,000 | 0.16 → 0.12 ms | 56.2 → 46.8 ms | 173,803 → **560 ms** |
 
-**27× to 310× on joins**, which are also linear now rather than quadratic, and
-no measured regression on the other shapes.
+**27× to 310× on joins**, which grow roughly linearly with store size in this
+measurement rather than quadratically. The other shapes moved by small amounts
+in both directions (the 1,000-episode point lookup went from 0.11 to 0.14 ms),
+so read them as no material regression, not as no change.
 
 Three design choices are what make that true, and each was a measured failure
 before it was a choice:
@@ -70,9 +72,11 @@ before it was a choice:
 - **Writes maintain the model** rather than dropping it, so a write-then-read
   loop does not pay a rebuild every time.
 - **Size is bounded** at one million triples (roughly 320 MB), checked with a
-  `COUNT` so an oversized store never pays a build to discover it is oversized.
-  Past that ceiling queries use SQL — slower on joins, but exactly the behaviour
-  they had before.
+  `COUNT` so an oversized graph never pays a build to discover it is oversized.
+  The store keeps one resident model per graph, and the bound covers all of
+  them together. A "too big" count is reused for up to 300 seconds; a graph
+  that fits is always counted afresh. Past that ceiling queries use SQL —
+  slower on joins, but exactly the behaviour they had before.
 
 ## Turning it off
 

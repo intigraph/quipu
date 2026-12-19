@@ -9,9 +9,20 @@ correction's `git push`; setting only the action environment is insufficient.
 
 ## Provision
 
-Create a **fine-grained personal access token** on the `scbrown` account:
+> **Repository moved (checked 2026-12-19).** The repository is now
+> `intigraph/quipu` (`Cargo.toml` `repository`). The steps below name it. The
+> original setup used the `scbrown` account and `scbrown/quipu`; a fine-grained
+> token can only reach repositories owned by its resource owner, so a token
+> created for that owner cannot reach the current repository.
+> Despite its name, the proposal workflow `release-pr-daily.yml` now runs every
+> six hours and on manual dispatch. It still fails explicitly when
+> `RELEASE_PLZ_TOKEN` is missing.
 
-- Resource owner: `scbrown`.
+Create a **fine-grained personal access token** whose resource owner is the
+`intigraph` organization (subject to that organization's token policy and
+approval):
+
+- Resource owner: `intigraph`.
 - Repository access: **Only select repositories**, select **quipu**.
 - Repository permissions: **Contents: Read and write**,
   **Pull requests: Read and write**. Metadata read access is automatic.
@@ -21,7 +32,7 @@ Create a **fine-grained personal access token** on the `scbrown` account:
 - Set an expiration and arrange renewal before it expires.
 
 Store it as the repository **Actions secret `RELEASE_PLZ_TOKEN`** at
-`scbrown/quipu` → Settings → Secrets and variables → Actions. Enter the value
+`intigraph/quipu` → Settings → Secrets and variables → Actions. Enter the value
 there, never in a commit, issue, command argument, or log. A repository secret
 is used because this job has no environment configured. A missing secret
 fails explicitly before the daily workflow can create or update a PR; there is no
@@ -94,10 +105,10 @@ After the next scheduled daily run creates or updates a release PR:
 Read-only commands (substitute the observed PR and SHA):
 
 ```bash
-gh pr view PR --repo scbrown/quipu --json author,headRefOid,url
-gh api repos/scbrown/quipu/branches/main/protection/required_status_checks
-gh api --paginate 'repos/scbrown/quipu/actions/runs?head_sha=SHA&per_page=100'
-gh api --paginate 'repos/scbrown/quipu/commits/SHA/check-runs?per_page=100'
+gh pr view PR --repo intigraph/quipu --json author,headRefOid,url
+gh api repos/intigraph/quipu/branches/main/protection/required_status_checks
+gh api --paginate 'repos/intigraph/quipu/actions/runs?head_sha=SHA&per_page=100'
+gh api --paginate 'repos/intigraph/quipu/commits/SHA/check-runs?per_page=100'
 ```
 
 If activation fails, preserve the run IDs and errors. Revert the workflow

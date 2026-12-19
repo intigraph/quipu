@@ -68,7 +68,7 @@ ont:DependencyShape a sh:NodeShape ;
 Load the shapes:
 
 ```bash
-quipu shapes load --name ontology --file ontology.shapes.ttl --db knowledge.db
+quipu shapes load ontology ontology.shapes.ttl --db knowledge.db
 ```
 
 ## Step 2: Validate Existing Data
@@ -82,19 +82,22 @@ quipu validate --shapes ontology.shapes.ttl --data <(quipu export --db knowledge
 Or via REST:
 
 ```bash
-# Export current data
-DATA=$(curl -s localhost:3030/query -X POST \
+# Export current ROOT data as a Turtle document (not JSON)
+curl -s localhost:3030/export -X POST \
   -H "Content-Type: application/json" \
-  -d '{"query": "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"}' | jq -r '.triples')
+  -d '{"format": "turtle"}' > data.ttl
 
-# Validate
+# Validate: both fields are RDF strings, so let jq do the JSON escaping
+jq -n --rawfile shapes ontology.shapes.ttl --rawfile data data.ttl \
+  '{shapes: $shapes, data: $data}' |
 curl -s localhost:3030/validate -X POST \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"shapes\": \"$(cat ontology.shapes.ttl)\",
-    \"data\": \"$DATA\"
-  }"
+  -H "Content-Type: application/json" --data-binary @-
 ```
+
+Do not feed a `/query` CONSTRUCT response to `/validate`: its JSON `triples`
+field is an array of objects, not the RDF text `/validate` expects. Check that
+the export is complete (not cut short by a client or proxy limit) before
+reading a conforming result as a statement about the whole graph.
 
 The response tells you exactly what's wrong:
 
@@ -227,10 +230,10 @@ Different domains can have different shapes:
 
 ```bash
 # Infrastructure shapes
-quipu shapes load --name infra --file infra.shapes.ttl --db knowledge.db
+quipu shapes load infra infra.shapes.ttl --db knowledge.db
 
 # Code entity shapes
-quipu shapes load --name code --file code.shapes.ttl --db knowledge.db
+quipu shapes load code code.shapes.ttl --db knowledge.db
 
 # List all loaded shapes
 quipu shapes list --db knowledge.db
@@ -326,8 +329,12 @@ have converged and the ontology is stable.
 ```bash
 quipu reason --rules garden-rules.ttl --db knowledge.db
 # reasoner: 3 rules across 2 strata — asserted 0, retracted 0
-# ^ All derived facts are up to date — the garden is healthy
 ```
+
+(Illustrative output; the counts depend on your rule file.) Zero changes means
+the derived facts already match the current base facts under these rules. It
+does not by itself mean the garden is healthy: a rule that never matches, or
+base data that is wrong but consistent, also produces zero changes.
 
 ## What's Next
 

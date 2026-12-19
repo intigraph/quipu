@@ -903,16 +903,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__asof__subcmd__rdf)
-            opts="-h --db --binding --frames --scratch --help"
+            opts="-h --binding --frames --scratch --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --binding)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -1341,16 +1337,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__competency)
-            opts="-h --db --help lint"
+            opts="-h --help lint"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1359,16 +1351,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__competency__subcmd__lint)
-            opts="-h --db --help"
+            opts="-h --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1487,16 +1475,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__databook__subcmd__check)
-            opts="-h --db --help"
+            opts="-h --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1505,16 +1489,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__databook__subcmd__merge__subcmd__driver)
-            opts="-h --db --help"
+            opts="-h --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1867,16 +1847,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__diff__subcmd__textconv)
-            opts="-h --db --help"
+            opts="-h --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2399,16 +2375,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__git__subcmd__merge)
-            opts="-h --db --help show resolve"
+            opts="-h --help show resolve"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2417,16 +2389,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__git__subcmd__merge__subcmd__resolve)
-            opts="-h --db --choose --by --help"
+            opts="-h --choose --by --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --choose)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2443,16 +2411,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__git__subcmd__merge__subcmd__show)
-            opts="-h --db --format --help"
+            opts="-h --format --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --format)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2465,16 +2429,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__git__subcmd__mergetool)
-            opts="-h --db --by --help"
+            opts="-h --by --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --by)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2759,16 +2719,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__hook)
-            opts="-h --db --help session-capture"
+            opts="-h --help session-capture"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2777,16 +2733,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__hook__subcmd__session__subcmd__capture)
-            opts="-h --db --help"
+            opts="-h --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2795,16 +2747,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__hooks)
-            opts="-h --db --help bundle install uninstall status"
+            opts="-h --help bundle install uninstall status"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2813,16 +2761,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__hooks__subcmd__bundle)
-            opts="-h --db --help"
+            opts="-h --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -2831,16 +2775,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__hooks__subcmd__install)
-            opts="-h --db --harness --project --no-st --help"
+            opts="-h --harness --project --no-st --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --harness)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2853,16 +2793,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__hooks__subcmd__status)
-            opts="-h --db --harness --project --no-st --help"
+            opts="-h --harness --project --no-st --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --harness)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2875,16 +2811,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__hooks__subcmd__uninstall)
-            opts="-h --db --harness --project --no-st --help"
+            opts="-h --harness --project --no-st --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --harness)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -3223,16 +3155,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__install__subcmd__alias)
-            opts="-h --db --bin-dir --check --help"
+            opts="-h --bin-dir --check --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --bin-dir)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -3385,16 +3313,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__merge__subcmd__driver)
-            opts="-h --db --help"
+            opts="-h --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -4329,16 +4253,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__pendant__subcmd__check)
-            opts="-h --db --history --help"
+            opts="-h --history --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -4347,16 +4267,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__pendant__subcmd__resolve)
-            opts="-h --db --help"
+            opts="-h --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -5959,16 +5875,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__share__subcmd__diff)
-            opts="-h --db --format --old-shapes --new-shapes --decisions --report --fail-on-introduced --help"
+            opts="-h --format --old-shapes --new-shapes --decisions --report --fail-on-introduced --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 --format)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -6503,16 +6415,12 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__version)
-            opts="-h --db --help"
+            opts="-h --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
-                --db)
-                    COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
                 *)
                     COMPREPLY=()
                     ;;
