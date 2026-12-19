@@ -4,6 +4,10 @@ use super::*;
 use crate::{
     graph_catalog::{Budget, GraphSet, GraphSetCatalog, Route},
     read_authorization::{AuthorizedRead, ComposedReadAdmission, ComposedReadReservation},
+    search_outcome::{
+        Operation,
+        observation::{Call, Surface},
+    },
     store::graph_owner::participant,
     transaction_auth::Identity,
 };
@@ -87,10 +91,11 @@ impl Lab {
             }
         }
         let revision = catalog.physical().revision();
+        let legacy_connections = catalog.physical().budget().readers_per_owner as u64 + 2;
         let admission = ComposedReadAdmission::for_graph_sets(
             Arc::new(catalog),
             1024,
-            3,
+            legacy_connections,
             4,
             ComposedReadReservation {
                 runtime_bytes: 16 << 20,
@@ -127,9 +132,11 @@ impl Lab {
             query.push_str(&format!(" GRAPH <{}> {{ ?s ?p ?o }} }}", routes[1].graph));
         }
         let input = serde_json::json!({"query":query});
+        // Keep the library outcome in memory so no result metadata is emitted.
+        let call = Call::new(Surface::Library, Operation::Query);
         let start = Instant::now();
         let deadline = start + LIMIT;
-        let result = (|| {
+        let result = call.scope(|| {
             let permit = self.admission.try_reserve()?;
             let mut checkout = self.pool.checkout()?;
             let snapshot = self.owner.conn.unchecked_transaction()?;
@@ -187,7 +194,7 @@ impl Lab {
             count
                 .map(|n| n as usize)
                 .ok_or_else(|| refused("missing count"))
-        })();
+        });
         t.wall = start.elapsed();
         (t, result)
     }
@@ -274,9 +281,9 @@ fn synthetic_composed_phases() {
         Budget {
             max_owners: 1,
             queued_per_owner: 1,
-            readers_per_owner: 1,
+            readers_per_owner: 4,
             max_queued: 1,
-            max_connections: 3,
+            max_connections: 6,
         },
         4,
     )
@@ -286,6 +293,7 @@ fn synthetic_composed_phases() {
     let lab = Lab::open(&path("legacy.db"), &path("owner.db"), catalog, graphs).unwrap();
     for (members, expected) in [(1, 1), (2, 0), (1, 1)] {
         let (t, result) = lab.run(members);
+        t.report(members, result.is_ok());
         assert_eq!(result.unwrap(), expected);
         assert_eq!(
             t.other() + t.attach + t.snapshot + t.precheck + t.view + t.query + t.serialize,
