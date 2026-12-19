@@ -179,6 +179,7 @@ fn owners(enroll: [bool; 2]) -> Owners {
         installed_policy: "policy-v1".into(),
         memory_mib: 1024,
         inventory,
+        legacy_witness_config: None,
         profile: "sets".into(),
         endpoint: tls.endpoint.clone(),
         bucket: BUCKET.into(),

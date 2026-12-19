@@ -342,6 +342,37 @@ remain separate admission gates. Do not use the unsigned legacy follow path,
 silently omit unsupported graphs, or enable read traffic from a successful
 authentication check. No credentials are issued by configuring this file.
 
+#### Graph-scoped replication
+
+For a filtered follower, configure this profile on the signing source. Leave
+`replication_credentials_file` unset. Configuring both profiles prevents startup.
+
+```toml
+[quipu.server.scoped_replication]
+credentials_file = "/etc/quipu/follower-verifiers.json"
+
+[quipu.server.scoped_replication.policy]
+policy_path = "/var/lib/quipu/owner-read-policy.db"
+owner = "urn:example:owner"
+```
+
+Use a separate version-1 verifier registry and an existing, owner-controlled
+read policy database outside the data store. This profile requires a single
+source store without attachments. Give the follower only its dedicated bearer
+and the pinned public key. Keep writer credentials on the source.
+
+Issue a current `replicate` read grant to the registered principal for each
+approved graph IRI. A query grant alone is insufficient. Bootstrap and stream
+requests must explicitly name a nonempty scope. Every graph, including ROOT
+and any context graph, must be covered or the entire request receives 403.
+Challenges require the opening credential and a current grant for that scope.
+
+The source checks grants on every poll and before releasing buffered frames.
+Revocation, expiry, unreadable policy or a changed verifier registry stops
+delivery. Discard incomplete cuts and transactions. Grant changes take effect
+without restarting. Restart after replacing the verifier registry to activate
+the new credentials. Bytes already delivered cannot be recalled.
+
 For a coherent, pinned source receipt, use `POST /acquire` for a single file,
 or `POST /acquire/composed` for qualified MAIN scope with fenced immutable
 providers. The latter uses a separate version-gated contract and refuses
@@ -421,8 +452,51 @@ while the primary is down.
   (an epoch change at the source). The last two need a rebuild.
 - On a server that is not a replica: `503` with `reason: "not a replica"`.
 
-Readiness says nothing about lag. Every replica response states its
-staleness in the `X-Quipu-Replica-*` headers.
+Follower readiness is independent of lag. Scoped relays also check freshness.
+
+#### Scoped relay reads
+
+Set `max_staleness_ms` under `[quipu.server.relay]` to the maximum acceptable
+age of a challenge proof. The relay refreshes proofs in the background.
+Readiness is local and returns 200 only after signed coverage on the pinned
+subscription and a current proof within that limit. A missing limit, an
+unknown or expired bound, incomplete bootstrap or a stopped applier returns
+503 with a reason. Rebuild a relay whose stored subscription is missing or
+differs from the configured source, key or graphs before restarting it.
+
+Use `/query` with explicit `FROM`, `FROM NAMED` or the JSON `graph` field.
+Only configured data graphs are admitted. Every graph must be in scope,
+including nested patterns. Bind variable graphs with `FROM NAMED`.
+Send federated reads, searches and other unsupported reads to the primary.
+An unprovable dataset returns 403 without rows.
+
+A relay accepts only these `/query` request fields: `query`, `graph`, `limit`,
+`verbose` and `row_labels`. Any other field returns 400 with `reason` set to
+`unsupported_relay_field`, and no rows. This includes `include_kinds` and
+`entailment`, which would add graphs outside the configured scope. It also
+includes `tx` and `valid_at`, which pin the read to the relay's own
+transaction numbering instead of the source's. `fork` and `federated` are
+refused the same way.
+
+Besides `/query` and `/replica/ready`, a relay answers `/health`, `/version`,
+`/metrics` and its children's `/replicate/stream` and `/replicate/challenge`.
+Every other read returns 403, including `/mcp` and `/watermark`. A relay's
+watermark counts its own transactions, so it can't be compared with the
+source. Use `X-Quipu-Replica-Source-Tx` instead.
+
+Query and readiness responses include the signed coverage watermark in
+`X-Quipu-Replica-Source-Tx`, its source commit time in
+`X-Quipu-Replica-Source-Time` and the proven age bound in
+`X-Quipu-Relay-Staleness-Ms`. Unavailable values are `unknown`, including
+commit times from older sources. Disconnection or excessive age withdraws
+readiness but leaves covered data readable. A stopped or ended lineage
+requires a rebuild.
+
+Send `X-Quipu-Min-Source-Tx` with a nonnegative source transaction number
+for read-your-writes. The query snapshot must cover it, even if the source
+write affected only other graphs. Otherwise the relay returns 409 with
+`reason` set to `min_source_tx_not_covered` and the held `source_tx`.
+Read the primary on that response. Duplicate or malformed minima return 400.
 
 ### `GET /watermark`
 
@@ -1588,6 +1662,19 @@ curl -s localhost:3030/explain -X POST \
 
 ### `POST /search`
 
+The experimental `neighborhood` and `ontology` objects are reserved as a pair
+for strict ROOT hybrid search. Either key selects strict validation in REST and
+native MCP. The `[quipu.search]` setting `neighborhood` defaults to false.
+Planning requires owner access under scoped authorization, explicit
+`graph: "urn:quipu:graph:root"`, `mode: "hybrid"`, the OWL build feature,
+anchored and hybrid search, a complete keyword index and local SQLite vectors.
+Planning resolves only the requested registry names on the same read snapshot,
+using the version valid at `valid_at` when supplied. Each source is parsed and
+hashed separately with SHA-256. Missing or malformed versions and expansions
+above 4096 distinct class and directed predicate states fail the request.
+The scoped ranker is unavailable in this release. Strict requests return an
+error without falling back or building indexes. Omit both keys for legacy search.
+
 #### Usable context versus ranked candidates
 
 Every successful response also carries the `quipu-context/v1` contract:
@@ -2303,11 +2390,34 @@ endpoint. Body `action`:
   `next_after` back as `after`; the next page starts strictly after that row.
   Each page is its own snapshot: when a page's `tx` differs from the first
   page's, the store changed in between, and the client restarts rather than
-  splicing. A malformed explicit field (a `graph` that is not an IRI, a
+  splicing. The exception is a projection declared with `validity = true`
+  (off by default). Its pages also carry `validity`, an opaque token for the
+  selected graphs, and pages with equal tokens read identical rows, so they
+  splice even when their `tx` differs. A malformed explicit field (a `graph` that is not an IRI, a
   non-array `key_in`, a `since` or `until` without `column` and `at`, a
   non-integer number in `key_in` or `where`, a `limit` outside 1 to 1000, an
   `after` that is not a `next_after`) is refused; it never falls back to the
   default for an omitted field.
+  With the flag enabled, `aggregate` also returns `validity` from the same
+  snapshot as its counts and `tx`, including for empty results. Compare tokens
+  only for the same store, projection and ordered graph list. Equal tokens
+  let a client combine aggregates and pages across transactions. If any token
+  is missing or differs, repeat the full read. The proof excludes optional
+  certificate counts, which also depend on facts outside the projection.
+- `"validity"`: the cheap check before reusing held pages. Takes `name` and
+  `graph` or `graphs`. Response: `validity` (the token a `rows` page from
+  this projection would carry now, or `null` when the declaration does not
+  set `validity = true` or the counter table, epoch or a populated graph’s
+  counter is missing) and `tx`, from one read snapshot. An unchanged token
+  means no write has touched a projected predicate in those graphs, and no
+  rebuild has run. The token covers whole graphs, whatever filters a page
+  used, so a change it reports may not have touched a held row. An equal
+  token is never issued for different rows. Each matching fact
+  write adds one counter upsert per enabled projection in the same transaction.
+  A set-based freeze adds just one upsert per enabled projection for the
+  deleted graph, independent of the number of facts.
+  Nothing is retained between requests. Design:
+  `docs/design/projection-page-validity.md`.
 - `"summary"`: a maintained project summary, for a board client that needs
   counts by several dimensions at once (status, type, priority, assignee)
   plus named counts such as "ready". Takes `name`, `graph`, `where` (base
@@ -2464,6 +2574,12 @@ Accept a pending proposal. Body: `id`, `decided_by` (required), optional
 transaction and the response adds `migration_source` and `migration_tx`.
 With `"dry_run": true` (and optional `limit`) nothing is accepted and the
 response is the dry-run report.
+
+If another loaded shape set has byte-identical Turtle, acceptance and dry
+run return its name in `reused_set`. Acceptance records the name in the
+decision note and skips the shape load. Any migration still runs. If the
+target already holds different Turtle, reuse is refused and the proposal
+stays pending.
 
 ### `POST /proposal/reject`
 
@@ -2814,8 +2930,12 @@ Before the first successful refresh, graph-size gauges are omitted and
 snapshot and increments `quipu_graph_counts_refresh_failures_total`; it never
 substitutes zero counts. `quipu_graph_counts_age_seconds` and
 `quipu_graph_counts_last_success_timestamp_seconds` expose stale data, while
-`quipu_graph_counts_refresh_duration_seconds` includes the last attempt's pool
-wait and scan time. These freshness signals must be considered when consuming
+`quipu_graph_counts_refresh_duration_seconds` includes the last attempt's
+connection wait and scan time. On pooled stores, graph counts and registry
+digest scans share one additional read-only SQLite connection. Signed requests
+use another for local session verification so graph scans cannot block it.
+If either connection fails to open, the server logs the failure and uses the
+ordinary read path for that work. These freshness signals must be considered when consuming
 the graph-size gauges: a successful HTTP scrape alone does not prove fresh counts.
 
 Caller attribution uses the normalized `X-Quipu-Client` header (falling back
@@ -2873,7 +2993,14 @@ line with its wait, held, and SHACL write-gate phase timings.
 read-heavy client such as `seeds` can be split by the crew member it acts for.
 The value is caller-declared and unauthenticated. It is normalised like the
 client label and capped at 32 agents; a missing or unusable value is
-`undeclared` and overflow folds into `other`. There is no task or endpoint
+`undeclared` and overflow folds into `other`. A caller that mints a fresh
+agent name per run can declare a stable bucket in `X-Quipu-Agent-Class`: when
+that header survives the same normalisation, the metrics count it instead of
+the agent, so `X-Quipu-Agent: worker-review-x7` with
+`X-Quipu-Agent-Class: worker-review` appears as `agent="worker-review"`.
+Quipu applies no naming convention of its own; without the header the agent
+is the label. The class is equally unauthenticated, and request logs keep the
+declared agent. There is no task or endpoint
 dimension, so the series count stays at most clients x 32:
 
 - `quipu_http_agent_query_requests_total{client,agent}` — completed `/query`
@@ -2953,6 +3080,87 @@ also add `query_shape` and `result_size`. Logs contain normalized attribution
 and bounded metadata, never the Authorization header or response body. Slow or
 failed query text retains its existing separate diagnostic line.
 
+Declared `x-quipu-agent` and `x-quipu-host` headers appear as `agent` and
+`client_host` with `attribution_source: "declared_headers"`. They are
+declarations, not identity. On an endpoint that requires no credential (for
+example `/ask`, `/query`, `/search` and `/context` under the default read
+policy), a request may still send `Authorization: Bearer …`. The server
+verifies the bearer and records the result. It does not change whether the
+request is served:
+
+| Presented credential | `auth_outcome` | Attribution |
+|---|---|---|
+| none | `not_required` | declared headers, if any |
+| current shared bearer | `authenticated_current` | `principal: "legacy-shared-bearer"` |
+| previous bearer inside its grace window | `authenticated_previous` | `principal: "legacy-shared-bearer"` |
+| named crew credential | `authenticated_named` | registry `principal` and `credential_id` |
+| any other `Authorization` value | `invalid` | declared headers, if any |
+
+When a bearer authenticates, `request_complete` sets
+`attribution_source: "authenticated_bearer"` and adds `principal` and
+`credential_id`. The declared `agent` stays as sent. `declared_agent_mismatch`
+is `true` when that agent names neither the principal IRI nor its last `/`, `:`
+or `#` segment. `request_start` precedes authentication and keeps declared
+attribution only.
+
+An invalid bearer on such an endpoint is **served** anonymously and logged as
+`invalid`, not silently as `not_required`. A refusal would add no protection
+because the same request without the header is allowed. It would also break
+clients that carry a stale optional credential. A deployment that needs reads
+refused without a valid credential sets `read_auth = "bearer"`. Every
+non-exempt read then returns 401 `unauthorized` for a missing or wrong bearer.
+
+For every route, join size fields by `server_process_id` and `request_id` within
+the same server run. On `request_start`, `content_length` is the declared
+Content-Length in bytes. A missing, repeated, invalid, or overflowing value
+gives `null`. This field does not measure bytes actually read.
+`content_length_class` buckets the same value as `<1K`, `1-8K`, `8-64K`, or
+`>64K` (KiB, lower bound inclusive), and is `null` when `content_length` is.
+Query observation records carry the exact `query_bytes` and the same buckets as
+`query_bytes_class`.
+
+`request_start` and query observation records also carry
+`client_header_present`: `true` only when the caller sent a non-blank
+`X-Quipu-Client` header. The `client` label cannot show this, because a missing
+header falls back to the User-Agent or to `unattributed`. Count records with
+`client_header_present: false` to find untagged callers.
+
+On `request_complete`, `response_bytes` is the exact application body length
+available when the response is created. An empty body gives zero. Cancellation
+before a response and a stream of unknown length give `null`. For such streams,
+a separate `response_body_end` event reports `response_bytes` as the sum of
+data frames yielded and `body_outcome` as `complete`, `error`, or `dropped`.
+Treat the latter two counts as partial. An open stream has no final count yet.
+These sizes exclude headers, trailers, and framing and do not prove delivery.
+The server does not buffer or log payloads to compute them.
+
+### Request memory attribution
+
+Each request's store work runs on its own worker thread, and the server reads
+that thread's allocator counters (jemalloc `thread.allocated` and
+`thread.peak`) when the work starts and ends. `request_complete` adds
+`request_alloc_bytes`, the bytes the request's worker work allocated (freed or
+not), and `request_peak_alloc_bytes`, the highest live allocation above the
+work's starting point. Query observation end records carry the same two
+figures for the query worker as `alloc_bytes_total` and `peak_alloc_bytes`.
+A field is `null` when no worker work ran, such as a request refused before
+dispatch, or when the build has no allocator counters. A cancelled request's
+`request_alloc_bytes` counts only what its worker had allocated when the HTTP
+future was dropped. Allocation on other threads, such as parallel search
+helpers or response serialization on the async runtime, is not attributed.
+
+When process resident memory reaches `server.inflight_snapshot_rss_bytes`
+(default 6 GiB; `0` disables), the server writes one
+`request_inflight_snapshot` record per in-flight request, at most once every
+10 seconds. Each record names `request_id`, `client`, `task`, `endpoint` and
+`elapsed_ms`, and reports `alloc_bytes_so_far`, `live_net_alloc_bytes` (bytes
+allocated and not yet freed by running worker work), `live_workers`, and
+`http_open` (false once the HTTP future is gone while its worker still runs).
+`rss_bytes`, `threshold_bytes` and `inflight_requests` describe the trigger.
+With nothing in flight, one record with a null `request_id` is written. The
+watcher samples resident memory once per second on its own thread, so it
+still records while the async runtime is saturated.
+
 Requests may declare a finite command source with `X-Quipu-Source` and an
 underlying SDK operation with `X-Quipu-Operation`. Start and terminal logs retain
 these separately as `declared_source` and `declared_operation`; missing,
@@ -3011,8 +3219,9 @@ microsecond durations in this order: verification, pre-handler blocking dispatch
 pre-handler writer-lock wait, pre-handler lock hold, handler, post-handler blocking
 dispatch, post-handler writer-lock wait, and post-handler lock hold. Verification
 includes body decoding, read admission and signature checks; these inner costs
-are not separated. Lock holds include existing nonce settlement. The observer
-changes no nonce, timeout, retry or authorization policy.
+are not separated. Signed reads commit the nonce before dispatch and return
+without reacquiring the writer. Their three post-handler entries are `null`.
+Signed writes retain post-handler settlement to cover rollback.
 
 `auth_phase_started` and `auth_phase_complete` are bit masks with bit zero naming
 the first array entry. An unstarted phase is `null`. An unfinished phase reports
@@ -3577,9 +3786,10 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   keys. Any other destination removes them structurally before the record is
   serialized, and the manifest says `"declarations_scrubbed": ["host",
   "session"]`. An internal cut's manifest says `"destination": "internal"`.
-- **Authorization:** the route is write-class. It requires an authenticated
-  writer and is refused in read-only mode, until per-graph read authorization
-  exists.
+- **Authorization:** read-only mode refuses this route. The source accepts
+  [replication-only identities](#replication-only-identities) alongside its
+  existing writer policy. Scoped credentials require a current replication
+  grant for every requested scope and context graph.
 - **Response:** Server-Sent Events. A cut that fits one frame is a single
   `quipu.asof` event, `{manifest, records}`. A larger cut has the layout of an
   oversized change transaction:
@@ -3630,7 +3840,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 ```
 
 - **Request.** The scope is chosen as for `POST /share/asof`, by the same rules, and has the same `scope_digest`. `since` is the follower's cursor, usually the share's `watermark_tx`. Unknown fields are refused.
-- **Authorization.** The route is write-class: it requires an authenticated writer, until per-graph read authorization exists.
+- **Authorization.** The same admission rules as `POST /share/asof` apply. A scoped follower receives 403 if any graph lacks a current grant. The source rechecks grants on each poll and before delivering each frame.
 - **Response.** Server-Sent Events, one session. Every frame's data carries `session` and `frame_seq`, which starts at 0 and rises by exactly 1. The frames are:
   - `quipu.replicate.session` (signed): `source`, `scope`, `since`;
   - `quipu.replicate.tx`: `source_tx` and the transaction's in-scope `records`, which may span graphs. A transaction too large for one frame is sent as `quipu.replicate.tx.begin`, then parts, then `quipu.replicate.tx.commit`, in the layout of an oversized change transaction. Each part also carries `session` and `frame_seq` inside the text its digest covers;
@@ -3647,7 +3857,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 
 - The session answers with a signed `quipu.replicate.coverage` frame that echoes the nonce. Its W is read after the challenge arrived. The follower's staleness is then at most `now - t_send` on its own clock.
 - Answers: `202` when the challenge is delivered; `404` for an unknown or ended session; `400` for a nonce that is not 16 bytes; `429` when 8 challenges are already unanswered.
-- The route is write-class, like the stream.
+- A scoped stream requires the same credential that opened it. A different credential or a revoked grant receives 403 while the session is open.
 
 File-backed sources use one additional read-only WAL connection reserved for
 replication polling. Its single async permit bounds blocking work independently
@@ -3705,6 +3915,40 @@ Query via `GET /events?types=write.refused`, or count by gate with the CLI:
 `quipu events refusals`. The additive `reason_code`, `shape` and `client` fields
 provide bounded classifications and structured attribution. See [write refusal
 accounting](write-refusals.md) for counters, `/stats` and reset semantics.
+
+### Expiry events (`entity.lapsed`)
+
+Quipu can tell a consumer when something goes stale, without the consumer
+polling. Declare an entity's deadline with one ROOT fact:
+
+```turtle
+@prefix quipu: <https://quipu.dev/ontology/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<https://github.com/example/repo/pull/42>
+    quipu:expiresAt "2026-12-19T22:00:00Z"^^xsd:dateTime .
+```
+
+Record progress by replacing that fact with a later instant, for example the
+last activity plus 48 hours. A writable primary checks once a minute. When the
+instant in a current `quipu:expiresAt` fact has passed, it appends one
+`entity.lapsed` event: `subject` is the entity, and the payload is
+`{predicate, expires_at, fact_tx}`. A deadline replaced before it passes never
+fires. A replacement deadline that later passes fires again, because it is a
+new fact.
+
+Each fact fires at most once. The `lapse_marks` table records which facts
+fired, in the same savepoint as the event, so restarts, repeated checks and
+event retention do not repeat an alert. Each check appends at most 500 events,
+and the next check continues with the rest. The value must be an RFC 3339
+instant with an offset, either a plain string or an `xsd:dateTime`. A value
+that does not parse never fires; the server logs the count of such values when
+it changes. Only ROOT facts are checked. A check skips facts that already
+fired, so its cost does not grow with old deadlines nobody replaced. Configured
+read-only primaries and replicas never check.
+
+Subscribe with `GET /events?types=entity.lapsed` or a push subscription on
+`entity.lapsed`. The event says the deadline passed. The reactor decides what
+to do about it: alert an owner, or recruit someone to finish or close the work.
 
 ### Admitted debt events (`shacl.debt_admitted`)
 

@@ -188,6 +188,7 @@ impl McpServer {
             "authorization",
             "x-quipu-task",
             "x-quipu-agent",
+            crate::metrics::agents::AGENT_CLASS_HEADER,
             "x-quipu-session",
             "x-quipu-harness",
             "x-quipu-host",
@@ -226,7 +227,7 @@ impl McpServer {
             call.response(&input, &value);
         }
         let text = if success && name == "quipu_search" {
-            match search_context::render(&text) {
+            match search_context::render_for(&text, crate::neighborhood::requested(&input)) {
                 Ok(text) => text,
                 Err(reason) => return Ok(CallToolResult::error(vec![Content::text(reason)])),
             }

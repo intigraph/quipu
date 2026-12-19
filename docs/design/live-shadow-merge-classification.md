@@ -422,3 +422,28 @@ external mutation/pruning. It must not support a complete-prefix or complete
 attempt denominator, retroactively enroll a generation, or widen a live scope.
 A future authenticated enrollment adapter and source-retention/ordering admission
 remain prerequisites for those claims.
+
+### Post-commit plans with sealed evidence
+
+`Ledger::consume_with_witnesses` accepts a capture and an optional owned
+witness per receipt. Only disposable tests can currently issue a witness.
+The fixture uses real signed receipts with synthetic historical sides and
+shape mappings. It makes no claim about retained history or live coverage.
+Neither signed declarations, point reads nor native captures alone qualify.
+
+After the verification snapshot closes, the adapter checks the witness
+against the canonical receipt and capture record. It requires the entire
+signed proposal's slot set, excluding generated audit facts. A missing base,
+preimage, principal, prior write, reservation or applicable bound leaves the
+whole receipt unclassified. An explicitly unbounded shape is known. The
+existing merge planner runs once per complete batch. A planning refusal
+contributes to unclassified receipts and emits no partial plan.
+
+The private record carries graph, predicate, class and ontology IDs, shape
+bound, native change and hold decision. Separate equality flags compare
+declared actors and recorded principals across writes. The time gap counts
+seconds between the previous slot write and the committed transaction.
+Raw identities, entity IDs, values and timestamps stay out of plan rows.
+Classified totals count receipts once, even when several slots are present.
+The sink applies the same byte ceiling, collision quarantine and atomic
+cursor update as ordinary captures.

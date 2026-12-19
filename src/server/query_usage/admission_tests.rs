@@ -8,6 +8,7 @@ fn capture(enabled: bool) -> (Observation, Arc<Mutex<Vec<Value>>>) {
         &json!({"query":"ASK { <urn:private> ?p ?o }"}),
         Some(91),
         enabled,
+        false,
         Box::new(move |record| output.lock().unwrap().push(record)),
     );
     (observation, records)

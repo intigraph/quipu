@@ -34,7 +34,7 @@ struct Scope {
 
 #[derive(Default)]
 pub(super) struct Queue {
-    scope: Option<Scope>,
+    scope: Option<Arc<Scope>>,
     rows: Mutex<VecDeque<Capture>>,
 }
 
@@ -55,9 +55,7 @@ pub(super) struct Queue {
 /// ```
 #[derive(Debug)]
 pub struct Capture {
-    store: String,
-    epoch: String,
-    generation: u64,
+    scope: Arc<Scope>,
     nonce: String,
     content_hash: String,
     graph: String,
@@ -131,11 +129,11 @@ impl Observer {
         }
         Ok(Self {
             native: Queue {
-                scope: Some(Scope {
+                scope: Some(Arc::new(Scope {
                     store: store.store_id()?,
                     epoch: store.log_epoch()?,
                     generation,
-                }),
+                })),
                 rows: Mutex::new(VecDeque::new()),
             },
             ..Self::default()
@@ -213,13 +211,12 @@ pub(in crate::store::attested_write) fn capture(
     } else {
         incoming
     };
+    let (nonce, content_hash, graph) = prepared.identity(receipt);
     let pending = Pending(Capture {
-        store: receipt.challenge.audience.clone(),
-        epoch: scope.epoch.clone(),
-        generation: scope.generation,
-        nonce: receipt.challenge.nonce.clone(),
-        content_hash: receipt.content_hash.clone(),
-        graph: receipt.challenge.proposal.graph.clone(),
+        scope: Arc::clone(scope),
+        nonce,
+        content_hash,
+        graph,
         principal,
         incoming,
         completion: Completion::Unknown,
@@ -277,7 +274,7 @@ impl Capture {
     /// Exact finite prepared generation; no durable enrollment claim.
     #[must_use]
     pub fn generation(&self) -> u64 {
-        self.generation
+        self.scope.generation
     }
 
     /// Native settlement, independent of client response or post-commit hooks.
@@ -294,7 +291,7 @@ impl Capture {
     /// Refuses lineage/generation/receipt/transaction/principal mismatch,
     /// rollback, no-data, unknown settlement or an existing transaction.
     pub fn verify_receipt(&self, store: &Store, generation: u64) -> Result<()> {
-        if !store.conn.is_autocommit() || generation == 0 || generation != self.generation {
+        if !store.conn.is_autocommit() || generation == 0 || generation != self.scope.generation {
             return Err(refuse());
         }
         let snapshot = store.conn.unchecked_transaction()?;
@@ -307,17 +304,20 @@ impl Capture {
         let Completion::NativeRelease(tx) = self.completion else {
             return Err(refuse());
         };
-        if store.conn.is_autocommit() || generation == 0 || generation != self.generation {
+        if store.conn.is_autocommit() || generation == 0 || generation != self.scope.generation {
             return Err(refuse());
         }
-        if tx <= 0 || store.store_id()? != self.store || store.log_epoch()? != self.epoch {
+        if tx <= 0
+            || store.store_id()? != self.scope.store
+            || store.log_epoch()? != self.scope.epoch
+        {
             return Err(refuse());
         }
         let (receipt, recorded_tx) = store.attest_receipt(&self.nonce)?.ok_or_else(refuse)?;
         let transaction = store.get_transaction(tx)?.ok_or_else(refuse)?;
         if recorded_tx != Some(tx)
             || receipt.content_hash != self.content_hash
-            || receipt.challenge.audience != self.store
+            || receipt.challenge.audience != self.scope.store
             || receipt.challenge.proposal.graph != self.graph
             || receipt.challenge.nonce != self.nonce
             || transaction.source.as_deref() != Some(SOURCE)

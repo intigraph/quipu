@@ -1,24 +1,58 @@
 //! Reclaim idle HTTP caller slots without losing accumulated observations.
 use super::{MAX_CLIENTS, Metrics, outcomes, request_key};
-use std::collections::BTreeMap;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 const IDLE: Duration = Duration::from_secs(30 * 60);
 const LOG_WINDOW: Duration = Duration::from_secs(60);
 const LOG_BUDGET: usize = 64;
 
+// One label always belongs to the overflow bucket.
+const NAMED_SLOTS: usize = MAX_CLIENTS - 1;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct MetricsConfig {
+    #[serde(default, deserialize_with = "declared_clients")]
+    declared_clients: BTreeSet<String>,
+}
+
+fn declared_clients<'de, D: serde::Deserializer<'de>>(de: D) -> Result<BTreeSet<String>, D::Error> {
+    use serde::de::Error;
+    let names = Vec::<String>::deserialize(de)?;
+    if names.len() > NAMED_SLOTS {
+        return Err(D::Error::custom(format!(
+            "declared_clients exceeds {NAMED_SLOTS} named slots"
+        )));
+    }
+    let mut clients = BTreeSet::new();
+    for name in names {
+        if name == "other"
+            || super::normalize_client(Some(&name), None) != name
+            || !clients.insert(name)
+        {
+            return Err(D::Error::custom(
+                "declared_clients requires unique normalized labels excluding other",
+            ));
+        }
+    }
+    Ok(clients)
+}
+
 #[derive(Default)]
 pub(super) struct Retention {
+    declared: BTreeSet<String>,
     seen: BTreeMap<String, Instant>,
     logged: BTreeMap<String, Instant>,
 }
 
 impl Retention {
     fn admit(&mut self, client: &str, now: Instant) -> Option<String> {
-        if client == "other" {
+        if client == "other" || self.declared.contains(client) {
             return None;
         }
-        let evicted = if !self.seen.contains_key(client) && self.seen.len() >= MAX_CLIENTS - 1 {
+        let capacity = NAMED_SLOTS - self.declared.len();
+        let evicted = if !self.seen.contains_key(client) && self.seen.len() >= capacity {
             self.seen
                 .iter()
                 .filter(|(_, seen)| now.duration_since(**seen) >= IDLE)
@@ -30,7 +64,7 @@ impl Retention {
         if let Some(name) = &evicted {
             self.seen.remove(name);
         }
-        if self.seen.contains_key(client) || self.seen.len() < MAX_CLIENTS - 1 {
+        if self.seen.contains_key(client) || self.seen.len() < capacity {
             self.seen.insert(client.into(), now);
         }
         evicted
@@ -56,6 +90,16 @@ impl Retention {
 }
 
 impl Metrics {
+    /// Install reservations at startup before serving any HTTP requests.
+    pub fn configure_clients(&self, config: &MetricsConfig) {
+        let mut retention = self.caller_retention.lock().unwrap();
+        assert!(
+            retention.seen.is_empty(),
+            "configure clients before serving"
+        );
+        retention.declared.clone_from(&config.declared_clients);
+    }
+
     pub(super) fn observe_retained_client(
         &self,
         client: &str,
@@ -109,7 +153,12 @@ impl Metrics {
                     .merge(&histogram);
             }
         }
-        let key = request_key(&map, client, task, endpoint);
+        let label = if retention.declared.contains(client) || retention.seen.contains_key(client) {
+            client
+        } else {
+            "other"
+        };
+        let key = request_key(&map, label, task, endpoint);
         let log = (key.0 == "other" && client != "other")
             .then(|| retention.overflow_log(client, now))
             .flatten();
@@ -133,6 +182,95 @@ impl Metrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn configured(toml: &str) -> Metrics {
+        let config: crate::config_load::ConfigFile = toml::from_str(toml).unwrap();
+        let metrics = Metrics::default();
+        metrics.configure_clients(&config.quipu.request_metrics);
+        metrics
+    }
+
+    fn observe(metrics: &Metrics, name: &str, now: Instant) {
+        metrics.observe_retained_client_at(name, "task", "/query", 200, 1.0, now);
+    }
+
+    fn count(metrics: &Metrics, name: &str) -> u64 {
+        metrics.clients.lock().unwrap()[&(name.into(), "task".into(), "/query".into())]
+            .0
+            .iter()
+            .sum()
+    }
+
+    #[test]
+    fn idle_declared_client_keeps_its_series_when_an_idle_peer_is_evicted() {
+        let metrics = configured("[quipu.metrics]\ndeclared_clients = ['fixed']");
+        let start = Instant::now();
+        observe(&metrics, "fixed", start);
+        for i in 1..NAMED_SLOTS {
+            observe(
+                &metrics,
+                &format!("peer{i}"),
+                start + Duration::from_secs(1),
+            );
+        }
+        let later = start + IDLE + Duration::from_secs(1);
+        observe(&metrics, "new", later);
+        observe(&metrics, "fixed", later);
+        assert_eq!(count(&metrics, "fixed"), 2);
+        assert_eq!(count(&metrics, "new"), 1);
+        assert_eq!(count(&metrics, "other"), 1);
+        assert!(metrics.render(0, 0, 0, None).contains(
+            r#"quipu_http_client_request_duration_seconds_count{client="fixed",endpoint="/query"} 2"#));
+    }
+
+    #[test]
+    fn flood_cannot_take_an_unused_reservation() {
+        let metrics = configured("[quipu.metrics]\ndeclared_clients = ['fixed']");
+        let now = Instant::now();
+        for i in 0..MAX_CLIENTS * 4 {
+            observe(&metrics, &format!("peer{i}"), now);
+        }
+        observe(&metrics, "fixed", now);
+        assert_eq!(count(&metrics, "fixed"), 1);
+        assert_eq!(
+            count(&metrics, "other"),
+            (MAX_CLIENTS * 4 - (NAMED_SLOTS - 1)) as u64
+        );
+        assert_eq!(metrics.clients.lock().unwrap().len(), MAX_CLIENTS);
+        assert_eq!(metrics.client_durations.lock().unwrap().len(), MAX_CLIENTS);
+    }
+
+    #[test]
+    fn absent_and_empty_declarations_keep_all_named_slots_reclaimable() {
+        for config in ["", "[quipu.metrics]\ndeclared_clients = []"] {
+            let metrics = configured(config);
+            let now = Instant::now();
+            for i in 0..NAMED_SLOTS {
+                observe(&metrics, &format!("peer{i}"), now);
+            }
+            assert_eq!(metrics.clients.lock().unwrap().len(), NAMED_SLOTS);
+            observe(&metrics, "late", now);
+            assert_eq!(count(&metrics, "other"), 1);
+            observe(&metrics, "late", now + IDLE);
+            assert_eq!(count(&metrics, "late"), 1);
+            assert_eq!(count(&metrics, "other"), 2);
+        }
+    }
+
+    #[test]
+    fn declarations_must_fit_alongside_overflow() {
+        let names = (0..MAX_CLIENTS)
+            .map(|i| format!("'peer{i}'"))
+            .collect::<Vec<_>>();
+        let parse = |n| {
+            toml::from_str::<crate::config_load::ConfigFile>(&format!(
+                "[quipu.metrics]\ndeclared_clients = [{}]",
+                names[..n].join(",")
+            ))
+        };
+        assert!(parse(NAMED_SLOTS).is_ok());
+        assert!(parse(MAX_CLIENTS).is_err());
+    }
 
     #[test]
     fn idle_callers_yield_slots_and_preserve_totals_under_churn() {

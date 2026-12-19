@@ -54,6 +54,14 @@ struct Input {
 
 /// Fail startup before opening a source or starting background work (scoped reads, read auth).
 pub(super) fn validate(config: &quipu::QuipuConfig, args: &[String]) {
+    if let Some(profile) = &config.server.scoped_replication
+        && (profile.validate_source(&config.store_path).is_err()
+            || !config.attachments.is_empty()
+            || !config.graph_stores.is_empty())
+    {
+        eprintln!("invalid scoped replication authority; refusing startup");
+        std::process::exit(2);
+    }
     if let Some(profile) = &config.server.scoped_reads
         && (profile
             .validate(&config.server, &config.store_path)

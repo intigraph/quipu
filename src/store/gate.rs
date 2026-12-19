@@ -443,6 +443,19 @@ impl Store {
         if !self.recording_verdicts {
             crate::writer_scope::check(self, graph)?;
         }
+        self.enforce_chain_authority(graph)
+    }
+
+    /// As `enforce_graph_authority`, for a path that holds the exact datums:
+    /// the only path an append-scoped (`comment_append`) graph admits.
+    pub(crate) fn enforce_graph_authority_for(&self, graph: i64, datums: &[Datum]) -> Result<()> {
+        if !self.recording_verdicts {
+            crate::writer_scope::check_append(self, graph, datums)?;
+        }
+        self.enforce_chain_authority(graph)
+    }
+
+    fn enforce_chain_authority(&self, graph: i64) -> Result<()> {
         if !self.governance_config.enforce_authority
             || self.recording_verdicts
             || self.principal_chain.is_empty()

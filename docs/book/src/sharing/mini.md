@@ -21,6 +21,16 @@ quipu mini list --owner proposal
 quipu mini status --owner proposal --name working
 ```
 
+A Seeds writer also records provenance in the derived companion graph
+(`#seeds-provenance` appended, or `-seeds-provenance` when the graph already has
+a fragment). Register both, the graph first; nothing else is admitted:
+
+```sh
+quipu mini register --owner proposal --name working \
+  --writable urn:example:proposals \
+  --writable urn:example:proposals#seeds-provenance --timestamp 2026-01-01T00:00:00Z
+```
+
 `register` and `materialize` mint a new identity and epoch with an empty base.
 The descriptor and status explicitly say `base: "UNBOUND"`, state `unbound`;
 there is no home cut, catalog pin, pinned home shape revision or home path.

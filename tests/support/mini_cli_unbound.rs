@@ -117,3 +117,124 @@ fn unbound_partial_catalog_configuration_refuses_without_defaults() {
         assert_eq!(value["error"]["owner"], "local");
     }
 }
+
+fn proposal(mini: &UnboundMini, value: &str) -> Datum {
+    Datum {
+        entity: mini.store().intern("urn:proposal").unwrap(),
+        attribute: mini.store().intern("urn:value").unwrap(),
+        value: TermValue::Str(value.into()),
+        valid_from: TIME.into(),
+        valid_to: None,
+        op: Op::Assert,
+    }
+}
+
+/// A Seeds write is the project graph plus its derived provenance
+/// graph in ONE transaction. A catalog-free entry admits exactly that companion.
+#[test]
+fn unbound_admits_only_the_derived_provenance_companion() {
+    for (graph, companion) in [
+        (
+            "https://example.invalid/proposals",
+            "https://example.invalid/proposals#seeds-provenance",
+        ),
+        ("urn:proposals#main", "urn:proposals#main-seeds-provenance"),
+    ] {
+        let f = Fixture::new(graph);
+        unbind(&f);
+        let (code, d) = f.call(&[
+            "register",
+            "--writable",
+            graph,
+            "--writable",
+            companion,
+            "--timestamp",
+            TIME,
+        ]);
+        assert_eq!(code, 0, "{d}");
+        assert_eq!(d["base"], "UNBOUND");
+        assert_eq!(
+            d["writable"],
+            json!([graph, companion]),
+            "recorded in the given order, not expanded"
+        );
+        let path = f.root.path().join("minis/seat.db");
+        let mut mini = UnboundMini::open(&path, "local", "seat").unwrap();
+        let item = proposal(&mini, "item");
+        let provenance = proposal(&mini, "provenance");
+        let rejected = proposal(&mini, "rejected");
+        let tx = mini
+            .transact_graphs(
+                &[(graph, vec![item]), (companion, vec![provenance])],
+                TIME,
+                None,
+            )
+            .unwrap();
+        assert!(
+            mini.transact_graphs(
+                &[
+                    (graph, vec![rejected.clone()]),
+                    ("urn:outside", vec![rejected])
+                ],
+                TIME,
+                None
+            )
+            .is_err()
+        );
+        drop(mini);
+
+        let reopened = UnboundMini::open(&path, "local", "seat").unwrap();
+        let store = reopened.store();
+        assert_eq!(store.latest_tx_id().unwrap(), tx);
+        let entity = store.lookup("urn:proposal").unwrap().unwrap();
+        let attribute = store.lookup("urn:value").unwrap().unwrap();
+        for (iri, expected) in [(graph, "item"), (companion, "provenance")] {
+            let id = store.committed_graph_id(iri).unwrap().unwrap();
+            let values: Vec<_> = store
+                .entity_facts_in_graph(entity, id)
+                .unwrap()
+                .into_iter()
+                .filter(|fact| fact.attribute == attribute)
+                .map(|fact| (fact.value, fact.tx))
+                .collect();
+            assert_eq!(values, [(TermValue::Str(expected.into()), tx)], "{iri}");
+        }
+        assert_eq!(store.committed_graph_id("urn:outside").unwrap(), None);
+        drop(reopened);
+        let (code, status) = f.call(&["status"]);
+        assert_eq!(code, 0, "status reopens a companion entry: {status}");
+        assert_eq!(status["descriptor"]["writable"], json!([graph, companion]));
+    }
+}
+
+#[test]
+fn unbound_refuses_extra_misordered_and_lookalike_members() {
+    let graph = "https://example.invalid/proposals";
+    let companion = "https://example.invalid/proposals#seeds-provenance";
+    let f = Fixture::new(graph);
+    unbind(&f);
+    for writable in [
+        vec![graph, companion, "urn:third"],
+        vec![graph, "urn:third"],
+        vec![companion, graph],
+        vec![companion],
+        vec![graph, graph],
+        vec![graph, "https://example.invalid/proposals#seeds-provenance2"],
+        vec![graph, "https://example.invalid/proposals-seeds-provenance"],
+        vec![graph, "https://example.invalid/other#seeds-provenance"],
+        vec![graph, "https://example.invalid/proposals#provenance"],
+    ] {
+        let mut args = vec!["register"];
+        for w in &writable {
+            args.extend(["--writable", w]);
+        }
+        args.extend(["--timestamp", TIME]);
+        let refused = f.refuses(&args, 64);
+        assert_eq!(
+            refused["error"]["code"], "invalid-unbound-members",
+            "{writable:?}"
+        );
+        assert_eq!(refused["error"]["writes"], "NONE", "{writable:?}");
+    }
+    assert!(!f.root.path().join("minis/seat.db").exists());
+}

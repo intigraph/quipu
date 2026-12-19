@@ -68,3 +68,19 @@ pub fn normalize_task(explicit: Option<&str>) -> String {
         cleaned
     }
 }
+
+/// Return the phase metrics bucket for a normalized caller, reserving one
+/// slot for overflow. Use one map per metric family across all dimensions.
+pub fn client_bucket<'a, T: Default>(
+    map: &'a mut std::collections::BTreeMap<String, T>,
+    client: &str,
+) -> &'a mut T {
+    let client = normalize_client(Some(client), None);
+    let ordinary = map.len() - usize::from(map.contains_key("other"));
+    let key = if map.contains_key(&client) || ordinary < super::MAX_CLIENTS - 1 {
+        client
+    } else {
+        "other".into()
+    };
+    map.entry(key).or_default()
+}

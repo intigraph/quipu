@@ -58,7 +58,14 @@ pub(super) fn eval_path_lits(
             let Some(pred_id) = store.lookup(pred.as_str())? else {
                 return Ok(vec![]);
             };
-            let mut conds = vec!["a = ?1".to_string(), "op = 1".to_string()];
+            let mut conds = vec![
+                super::predicate_condition(
+                    pred.as_str(),
+                    fixed_subj.is_none() && fixed_lit.is_none(),
+                    ctx,
+                ),
+                "op = 1".to_string(),
+            ];
             let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(pred_id)];
             literal_edge_conditions(&mut conds, &mut params, fixed_subj, fixed_lit, ctx)?;
             query_literal_pairs(store, &conds, &params, ctx)

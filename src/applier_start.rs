@@ -2,7 +2,7 @@
 //! cursor, so it starts with no facts of its own (or from a verified
 //! bootstrap, which refuses a store holding facts on its own).
 
-use super::Applier;
+use super::{Applier, Outcome, Source};
 use crate::error::Result;
 use crate::store::Store;
 
@@ -50,5 +50,107 @@ impl Applier {
             && self.logical.is_none()
             && self.logical_trust.is_none()
             && store.conn.is_autocommit()
+    }
+}
+
+impl Applier {
+    /// `None` when the frame's source is this replica's (or the first one).
+    pub(super) fn check_source(&self, source: &Source) -> Option<Outcome> {
+        if self
+            .stream
+            .pinned_store
+            .as_ref()
+            .is_some_and(|s| *s != source.store_id)
+        {
+            return Some(Outcome::Rebootstrap {
+                reason: "unexpected relay source".into(),
+            });
+        }
+        // Applied progress anchors the replica; before any applied
+        // transaction, verified coverage does.
+        let anchor = self
+            .progress
+            .as_ref()
+            .map(|p| &p.source)
+            .or(self.stream.covered());
+        match anchor {
+            Some(held) if held != source => Some(Outcome::Rebootstrap {
+                reason: format!(
+                    "source changed from {}/{} to {}/{}",
+                    held.store_id, held.log_epoch, source.store_id, source.log_epoch
+                ),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Bind a relay's persisted cursor to the exact subscription on first use.
+    ///
+    /// # Errors
+    /// Refuses pre-existing unbound progress or a changed subscription.
+    pub fn bind_relay(
+        &mut self,
+        store: &Store,
+        source: &str,
+        key: &str,
+        scope: &str,
+    ) -> Result<()> {
+        store.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS replica_subscription (
+            id INTEGER PRIMARY KEY CHECK(id = 1), source TEXT, key TEXT, scope TEXT)",
+        )?;
+        if self.progress.is_none() && self.coverage().is_none() {
+            store.conn.execute(
+                "INSERT OR IGNORE INTO replica_subscription VALUES (1,?1,?2,?3)",
+                [source, key, scope],
+            )?;
+        }
+        let bound: bool = store.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM replica_subscription
+            WHERE source=?1 AND key=?2 AND scope=?3)",
+            [source, key, scope],
+            |r| r.get(0),
+        )?;
+        if !bound {
+            return Err(crate::Error::InvalidValue(
+                "relay subscription changed or unverified, rebuild required".into(),
+            ));
+        }
+        self.stream.pinned_store = Some(source.to_string());
+        Ok(())
+    }
+
+    /// Read verified coverage and its optional commit time on the caller's snapshot.
+    ///
+    /// # Errors
+    /// Refuses a stopped applier, ended lineage or mismatched snapshot.
+    pub fn relay_position(
+        &self,
+        store: &Store,
+        expected: &str,
+    ) -> Result<Option<(i64, Option<String>)>> {
+        let rebuild = || crate::Error::InvalidValue("relay rebuild required".into());
+        if self.stopped.is_some() {
+            return Err(rebuild());
+        }
+        let Some(source) = self.stream.covered() else {
+            return Ok(None);
+        };
+        if source.store_id != expected || super::map::ended(store, source)? {
+            return Err(rebuild());
+        }
+        let cursor: i64 = store.conn.query_row(
+            "SELECT watermark FROM replica_coverage WHERE
+            store_id=?1 AND log_epoch=?2",
+            [&source.store_id, &source.log_epoch],
+            |r| r.get(0),
+        )?;
+        if Some(cursor) != self.coverage() {
+            return Err(rebuild());
+        }
+        Ok(Some((
+            cursor,
+            super::map::coverage_time(store, cursor, true)?,
+        )))
     }
 }

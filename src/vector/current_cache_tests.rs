@@ -133,6 +133,43 @@ fn an_open_transaction_never_changes_the_copy() {
 }
 
 #[test]
+fn a_search_shard_read_snapshot_builds_and_reuses_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.db");
+    let path = path.to_str().unwrap();
+    let writer = Store::open(path).unwrap();
+    for n in 0..40 {
+        let id = writer.intern(&format!("urn:shard:{n}")).unwrap();
+        writer
+            .embed_entity(id, "e", &vector(n % 5), "2026-01-01")
+            .unwrap();
+    }
+    // Each `/search` shard reads inside its own snapshot transaction.
+    let reader = Store::open_read_only(path).unwrap();
+    let query = vector(1);
+    let first = reader.conn.unchecked_transaction().unwrap();
+    let (scores, builds) = cached(&reader, &query);
+    assert_eq!(builds, 1, "a committed read snapshot builds the copy");
+    assert_eq!(scores.unwrap(), sql(&reader, &query));
+    first.rollback().unwrap();
+    let second = reader.conn.unchecked_transaction().unwrap();
+    let (scores, builds) = cached(&reader, &query);
+    assert_eq!(builds, 0, "the next shard snapshot reuses it");
+    assert_eq!(scores.unwrap(), sql(&reader, &query));
+    second.rollback().unwrap();
+    // A write committed between requests is applied in place, not rebuilt.
+    let id = writer.intern("urn:shard:new").unwrap();
+    writer
+        .embed_entity(id, "new", &vector(7), "2026-02-01")
+        .unwrap();
+    let third = reader.conn.unchecked_transaction().unwrap();
+    let (scores, builds) = cached(&reader, &query);
+    assert_eq!(builds, 0);
+    assert_eq!(scores.unwrap(), sql(&reader, &query));
+    third.rollback().unwrap();
+}
+
+#[test]
 fn mixed_dimensions_fall_back_and_a_query_mismatch_errors_like_sql() {
     let (store, _) = store(10);
     let wrong = vec![1.0f32; DIM + 1];
@@ -296,10 +333,11 @@ fn pooled_readers_observe_pruning_and_reinsertion_in_their_own_snapshot() {
             .embed_entity(id, "new", &[0.0, 1.0], "2026-01-01")
             .unwrap();
         assert_eq!(cached(&new, &query).0.unwrap(), sql(&new, &query));
+        // An older read snapshot scores its own committed rows exactly.
         assert_eq!(
-            cached(&old, &query),
-            (None, 0),
-            "old transactions fall back"
+            cached(&old, &query).0.unwrap(),
+            sql(&old, &query),
+            "old transactions score their own snapshot"
         );
         assert_eq!(sql(&old, &query), original.unwrap());
         old.conn.execute_batch("ROLLBACK").unwrap();
@@ -343,4 +381,103 @@ fn compact_and_legacy_paths_preserve_ranking_and_follow_trigger_updates() {
             assert_eq!(fingerprint(copied), fingerprint(scanned));
         }
     }
+}
+
+/// Episode resolution's batched search reads the shared copy, once checked per
+/// batch, and ranks exactly like the `SQLite` batch scan, ties included.
+#[test]
+fn batch_search_uses_the_copy_and_matches_the_sql_batch_scan() {
+    // `seed % 5` repeats, so most scores tie and scan order decides them.
+    let (mut store, ids) = store(203);
+    for id in ids.iter().step_by(11) {
+        store.close_embedding(*id, "2026-02-01").unwrap();
+    }
+    let queries: Vec<Vec<f32>> = (0..6).map(vector).collect();
+    let refs: Vec<&[f32]> = queries.iter().map(Vec::as_slice).collect();
+    let signature = |batch: Vec<Vec<crate::vector::VectorMatch>>| -> Vec<Vec<(i64, u64, String)>> {
+        batch
+            .into_iter()
+            .map(|rows| {
+                rows.into_iter()
+                    .map(|m| (m.entity_id, m.score.to_bits(), m.text))
+                    .collect()
+            })
+            .collect()
+    };
+    for limit in [0, 1, 7, 40, 500] {
+        store.search_config_mut().shared_vector_copy = false;
+        BUILDS.with(|c| c.set(0));
+        let sql = signature(store.vector_search_batch(&refs, limit, None).unwrap());
+        assert_eq!(BUILDS.with(std::cell::Cell::get), 0);
+        store.search_config_mut().shared_vector_copy = true;
+        let copy = signature(store.vector_search_batch(&refs, limit, None).unwrap());
+        assert_eq!(copy, sql, "limit {limit}");
+        for (query, rows) in refs.iter().zip(&copy) {
+            let single = signature(vec![store.vector_search(query, limit, None).unwrap()]);
+            assert_eq!(&single[0], rows, "limit {limit}");
+        }
+    }
+    BUILDS.with(|c| c.set(0));
+    let ranked = store.cached_current_tops(&refs, 7).unwrap().unwrap();
+    assert_eq!(ranked.len(), refs.len());
+    assert_eq!(
+        BUILDS.with(std::cell::Cell::get),
+        0,
+        "an unchanged store reuses the copy for the whole batch"
+    );
+}
+
+/// Hold the shared copy's lock on another thread for `hold`, then release it.
+fn hold_slot(
+    store: &Store,
+    exclusive: bool,
+    hold: std::time::Duration,
+) -> std::thread::JoinHandle<()> {
+    let slot = store.vector_cache_slot().unwrap();
+    let (held, wait) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        if exclusive {
+            let _guard = slot.write();
+            held.send(()).unwrap();
+            std::thread::sleep(hold);
+        } else {
+            let _guard = slot.read();
+            held.send(()).unwrap();
+            std::thread::sleep(hold);
+        }
+    });
+    wait.recv().unwrap();
+    holder
+}
+
+#[test]
+fn a_busy_copy_is_awaited_instead_of_scanning_sqlite() {
+    // A connection refreshing the copy holds it exclusively. A concurrent
+    // search used to scan every vector blob through its own page cache.
+    let (store, _) = store(64);
+    let query = vector(1);
+    cached(&store, &query);
+    let holder = hold_slot(&store, true, std::time::Duration::from_millis(150));
+    let (scores, builds) = cached(&store, &query);
+    holder.join().unwrap();
+    assert_eq!(builds, 0);
+    assert_eq!(scores.unwrap(), sql(&store, &query));
+}
+
+#[test]
+fn a_refresh_waits_for_readers_scoring_the_copy() {
+    // After a commit the next reader must refresh while others still score.
+    let (store, ids) = store(64);
+    let query = vector(2);
+    cached(&store, &query);
+    store.close_embedding(ids[5], "2026-02-01").unwrap();
+    let id = store.intern("urn:new:busy").unwrap();
+    store
+        .embed_entity(id, "new", &vector(3), "2026-02-01")
+        .unwrap();
+    let holder = hold_slot(&store, false, std::time::Duration::from_millis(150));
+    let (scores, builds) = cached(&store, &query);
+    holder.join().unwrap();
+    assert_eq!(builds, 0, "the copy is refreshed in place, not rebuilt");
+    assert_eq!(scores.unwrap(), sql(&store, &query));
 }

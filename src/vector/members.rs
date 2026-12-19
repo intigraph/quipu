@@ -39,14 +39,17 @@ impl Store {
     // The valid_to index also finds current rows, but getting entity_id from
     // it requires visiting the wide vectors table once per row. Older read-only
     // stores may predate the partial index and cannot install it on open.
-    fn current_owner_sql(&self) -> Result<&'static str> {
-        let indexed: bool = self.conn.query_row(
+    pub(super) fn has_current_vector_index(&self) -> Result<bool> {
+        Ok(self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema
              WHERE type='index' AND name='idx_vectors_current' AND tbl_name='vectors')",
             [],
             |row| row.get(0),
-        )?;
-        Ok(if indexed {
+        )?)
+    }
+
+    fn current_owner_sql(&self) -> Result<&'static str> {
+        Ok(if self.has_current_vector_index()? {
             "SELECT entity_id FROM vectors INDEXED BY idx_vectors_current WHERE valid_to IS NULL"
         } else {
             "SELECT entity_id FROM vectors WHERE valid_to IS NULL"

@@ -134,6 +134,7 @@ claude mcp add quipu -- quipu mcp --db /path/to/knowledge.db
 
 The MCP Registry identifier is `mcp-name: io.github.intigraph/quipu`.
 Other clients, HTTP MCP and credential configuration: [Agent Setup](https://intigraph.github.io/quipu/getting-started/agent-setup.html).
+For VS Code and GitHub Copilot agent mode, copy [`examples/vscode/mcp.json`](examples/vscode/mcp.json) to `.vscode/mcp.json` ([setup](https://intigraph.github.io/quipu/getting-started/agent-setup.html#vs-code-and-github-copilot)).
 Use [Tambo](https://github.com/intigraph/tambo) to configure and verify the tools together.
 
 ## Before you start

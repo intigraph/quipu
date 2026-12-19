@@ -38,6 +38,10 @@ pub(crate) struct StoreHandle {
     pub(crate) commit_wake: tokio::sync::watch::Sender<()>,
     /// The change feed's shared reader, started by the first change stream.
     pub(crate) changes_hub: std::sync::OnceLock<Arc<super::feed_stream::feed_hub::Hub>>,
+    /// Separate long local aggregates from short session lookups. Neither
+    /// connection serves graph queries or participates in graph composition.
+    pub(crate) scanner: Option<FairMutex<quipu::Store>>,
+    pub(crate) verifier: Option<FairMutex<quipu::Store>>,
     pub(crate) graph_metrics: super::graph_metrics::GraphMetrics,
     pub(crate) writer: FairMutex<quipu::Store>,
     pub(crate) readers: ReadPool,
@@ -212,9 +216,23 @@ impl StoreHandle {
             eprintln!("resolution label warm failed; using exact scans: {error}");
         }
         let commit_wake = Self::commit_wake_for(&store);
+        let local_reader = |purpose: &str| {
+            if readers.len() == 0 || db_path == ":memory:" {
+                return None;
+            }
+            match quipu::Store::open_read_only(db_path) {
+                Ok(reader) => Some(FairMutex::new(reader)),
+                Err(error) => {
+                    eprintln!("{purpose} falling back to request readers: {error}");
+                    None
+                }
+            }
+        };
         Self {
             commit_wake,
             changes_hub: std::sync::OnceLock::new(),
+            scanner: local_reader("background scans"),
+            verifier: local_reader("attestation verification"),
             graph_metrics: super::graph_metrics::GraphMetrics::new(db_path),
             vector_reads_pooled: store.has_sqlite_vector_backend(),
             embedding_provider: store.embedding_provider(),
@@ -265,6 +283,8 @@ impl StoreHandle {
         Self {
             commit_wake,
             changes_hub: std::sync::OnceLock::new(),
+            scanner: None,
+            verifier: None,
             graph_metrics: super::graph_metrics::GraphMetrics::new(":memory:"),
             vector_reads_pooled: store.has_sqlite_vector_backend(),
             embedding_provider: store.embedding_provider(),
@@ -302,6 +322,7 @@ impl StoreHandle {
     /// The callback only records fixed-size timing; it must not acquire a store.
     #[track_caller]
     pub(crate) fn lock_observed(&self, acquired: impl FnOnce()) -> writer_timing::StoreGuard<'_> {
+        quipu::episode_profile::waiting_for_writer();
         let guard = writer_timing::StoreGuard::new(self.writer.lock());
         acquired();
         // A signed write settles HERE, in the same lock hold as its work: its
@@ -365,6 +386,7 @@ impl StoreHandle {
         &self,
         acquired: impl FnOnce(),
     ) -> Result<writer_timing::StoreGuard<'_>, super::base::AppError> {
+        quipu::episode_profile::waiting_for_writer();
         let guard = writer_timing::StoreGuard::new(self.writer.lock());
         acquired();
         super::admission::reject_expired_write()?;

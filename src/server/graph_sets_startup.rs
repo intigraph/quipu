@@ -26,13 +26,18 @@ fn fail(why: impl std::fmt::Display) -> ! {
 /// every routed owner was admitted, with the `/graph-sets/query` routes when
 /// reads are configured. The caller merges them BEFORE `protected_app`, so
 /// they keep the ordinary auth layer.
-pub(crate) fn start(config: &quipu::QuipuConfig, legacy: &SharedStore) -> Option<axum::Router> {
+pub(crate) fn start(
+    config: &quipu::QuipuConfig,
+    legacy: &SharedStore,
+    admitted: Option<quipu::graph_catalog::GraphSetCatalog>,
+) -> Option<axum::Router> {
     let sets = config.graph_sets.as_ref().filter(|s| s.enabled)?;
     #[cfg(all(unix, feature = "ownership-witness-s3"))]
     {
-        let catalog = sets
-            .preflight(config.ingest_pilot.as_ref())
-            .unwrap_or_else(|e| fail(e));
+        let catalog = admitted.unwrap_or_else(|| {
+            sets.preflight(config.ingest_pilot.as_ref())
+                .unwrap_or_else(|e| fail(e))
+        });
         let revision = catalog.physical().revision();
         let owners = catalog.physical().routes().count();
         let catalog = std::sync::Arc::new(catalog);
@@ -102,7 +107,7 @@ pub(crate) fn start(config: &quipu::QuipuConfig, legacy: &SharedStore) -> Option
     }
     #[cfg(not(all(unix, feature = "ownership-witness-s3")))]
     {
-        let _ = legacy;
+        let _ = (legacy, admitted);
         if let Some(reason) = sets.startup_refusal(config.ingest_pilot.as_ref()) {
             fail(reason);
         }

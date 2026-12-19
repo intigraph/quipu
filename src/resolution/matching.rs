@@ -75,9 +75,15 @@ pub struct EpisodeResolution {
     pub refusal: Option<String>,
     /// How much of a composed store the embedding half covered.
     pub vector_scope: VectorScope,
+    /// IRIs of nodes that already existed and so were not searched; each
+    /// carries the single `exact_iri` hint naming itself.
+    pub reused: Vec<String>,
+    /// The graphs a node had to hold current facts in to count as reused:
+    /// ROOT and the write's destination. Revalidation asks the same ones.
+    pub reuse_graphs: Vec<i64>,
 }
 
-/// Resolve every node of a write in one pass.
+/// Resolve every node of a write into ROOT in one pass.
 ///
 /// Scans the label set once for the whole batch (see [`LabelIndex`]) instead of
 /// once per node, and compares the results across nodes so contention between
@@ -92,21 +98,70 @@ pub fn resolve_nodes(
     top_k: usize,
     strict_mode: bool,
 ) -> Result<EpisodeResolution> {
+    let graphs = super::reused::scope(store, None)?;
+    resolve_nodes_in(store, nodes, threshold, top_k, strict_mode, graphs)
+}
+
+/// [`resolve_nodes`] for a write whose reused subjects must hold current
+/// facts in one of `reuse_graphs` (see `reused::scope`).
+fn resolve_nodes_in(
+    store: &Store,
+    nodes: &[NodeQuery<'_>],
+    threshold: f64,
+    top_k: usize,
+    strict_mode: bool,
+    reuse_graphs: Vec<i64>,
+) -> Result<EpisodeResolution> {
+    use crate::episode_profile::{Phase, reader_phase};
     crate::time::check_request_deadline()?;
-    let index = LabelIndex::build(store)?;
+    let _matching = reader_phase(Phase::ReaderMatching);
+    // A node already present by exact IRI in the write's own dataset is that
+    // entity; see `reused`.
+    let present = nodes
+        .iter()
+        .map(|n| super::reused::present(store, &n.iri, &reuse_graphs))
+        .collect::<Result<Vec<_>>>()?;
+    let searched: Vec<&NodeQuery<'_>> = nodes
+        .iter()
+        .zip(&present)
+        .filter(|(_, present)| !**present)
+        .map(|(node, _)| node)
+        .collect();
+    let index = if searched.is_empty() {
+        None
+    } else {
+        let _span = reader_phase(Phase::ReaderLabelIndex);
+        Some(LabelIndex::build(store)?)
+    };
     let mut hints = Vec::new();
     let mut refusal = None;
+    let mut reused = Vec::new();
     // (contested iri, claiming node, score) — accumulated across nodes.
     let mut claims: Vec<(String, String, f64)> = Vec::new();
-    // Phase 1 for every node in one vector scan instead of one scan per node.
-    let texts: Vec<String> = nodes
+    // Phase 1 for every searched node in one vector scan, not one per node.
+    let texts: Vec<String> = searched
         .iter()
         .map(|n| super::build_resolution_text(n.name, &n.properties))
         .collect();
-    let vector_matches = super::batch_vector_matches(store, &texts, top_k)?;
+    let mut vector_matches = if texts.is_empty() {
+        Vec::new()
+    } else {
+        let _span = reader_phase(Phase::ReaderVectorMatch);
+        super::batch_vector_matches(store, &texts, top_k)?
+    }
+    .into_iter();
 
-    for (node, matches) in nodes.iter().zip(vector_matches.iter()) {
+    for (node, present) in nodes.iter().zip(present) {
         crate::time::check_request_deadline()?;
+        if present {
+            claims.push((node.iri.clone(), node.name.to_string(), 1.0));
+            hints.push((node.name.to_string(), vec![super::reused::exact(&node.iri)]));
+            reused.push(node.iri.clone());
+            continue;
+        }
+        let (Some(index), Some(matches)) = (&index, vector_matches.next()) else {
+            continue;
+        };
         // A write may declare a pairing distinct inline; the graph may already
         // record it from an earlier write. Both excuse the same pairing, and
         // the durable one is what stops a strict refusal from recurring.
@@ -115,7 +170,7 @@ pub fn resolve_nodes(
 
         let result = super::resolve_with_matches(
             store,
-            &index,
+            index,
             node.name,
             threshold,
             top_k,
@@ -144,6 +199,8 @@ pub fn resolve_nodes(
         contentions: contentions(claims),
         refusal,
         vector_scope: VectorScope::of(store),
+        reused,
+        reuse_graphs,
     })
 }
 
@@ -176,11 +233,15 @@ fn contentions(mut claims: Vec<(String, String, f64)>) -> Vec<Contention> {
 /// node's IRI, folding its description into the embedding text, threading its
 /// declared non-identities through — sits next to the pass that consumes it.
 ///
+/// `graph` is the episode's destination graph IRI (absent = ROOT); a node
+/// counts as reused only when its IRI holds current facts in ROOT or there.
+///
 /// # Errors
 /// Propagates store, embedding and decode failures.
 pub fn resolve_episode_nodes(
     store: &Store,
     nodes: &[crate::episode::Node],
+    graph: Option<&str>,
     base_ns: &str,
     opts: &crate::episode::IngestResolutionOpts,
 ) -> Result<EpisodeResolution> {
@@ -197,7 +258,15 @@ pub fn resolve_episode_nodes(
             declared_distinct: &n.distinct_from,
         })
         .collect();
-    let mut result = resolve_nodes(store, &queries, opts.threshold, opts.top_k, false)?;
+    let reuse_graphs = super::reused::scope(store, graph)?;
+    let mut result = resolve_nodes_in(
+        store,
+        &queries,
+        opts.threshold,
+        opts.top_k,
+        false,
+        reuse_graphs,
+    )?;
     if opts.strict_mode {
         result.refusal = super::adjudication::refusal(store, nodes, base_ns, opts.threshold)?;
     }
@@ -274,6 +343,16 @@ pub fn revalidate_episode_resolution(
     for node in nodes {
         crate::time::check_request_deadline()?;
         let iri = crate::episode::address::resolved_node_iri(node, base_ns);
+        if resolved.reused.contains(&iri) {
+            // Still that entity, unless it was retracted in between; then it
+            // is a new node that was never searched, so resolve it in full.
+            if !super::reused::present(store, &iri, &resolved.reuse_graphs)? {
+                return Ok(None);
+            }
+            claims.push((iri.clone(), node.name.clone(), 1.0));
+            hints.push((node.name.clone(), vec![super::reused::exact(&iri)]));
+            continue;
+        }
         let mut excused = recorded_distinct_from(store, &iri)?;
         excused.extend(node.distinct_from.iter().cloned());
         let mut candidates = previous
@@ -300,5 +379,7 @@ pub fn revalidate_episode_resolution(
         contentions: contentions(claims),
         refusal: None,
         vector_scope: resolved.vector_scope,
+        reused: resolved.reused,
+        reuse_graphs: resolved.reuse_graphs,
     }))
 }

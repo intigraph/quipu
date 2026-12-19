@@ -14,6 +14,31 @@ pub(super) fn defs() -> Vec<JsonValue> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "neighborhood": {
+                        "description":"Experimental strict ROOT hybrid search. Requires ontology, explicit graph and mode. Disabled by default.",
+                        "type":"object", "additionalProperties":false, "required":["scope","seed_query","via"],
+                        "properties":{
+                            "scope":{"type":"string","enum":["strict"]},
+                            "seed_query":{"type":"string","minLength":1},
+                            "seed_mode":{"type":"string","enum":["keyword"]},
+                            "seed_limit":{"type":"integer","minimum":1,"maximum":10,"default":3},
+                            "max_hops":{"type":"integer","minimum":0,"maximum":4,"default":2},
+                            "direction":{"type":"string","enum":["in","out","both"],"default":"both"},
+                            "via":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string"}},
+                            "include_seeds":{"type":"boolean","default":false}
+                        }
+                    },
+                    "ontology":{
+                        "description":"Registered ontology names for strict neighborhood search only.",
+                        "type":"object","additionalProperties":false,"required":["names"],
+                        "properties":{
+                            "names":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"string"}},
+                            "types":{"type":"array","maxItems":16,"items":{"type":"string"}},
+                            "include_subclasses":{"type":"boolean","default":true},
+                            "include_subproperties":{"type":"boolean","default":true},
+                            "include_inverse_properties":{"type":"boolean","default":false}
+                        }
+                    },
                     "fields": { "type":"array", "minItems":1, "items":{"type":"string", "enum":["title","label","description"]}, "description":"Plain keyword mode only. Restrict matching to original assertion fields; title aliases label (RDFS/SKOS labels, schema:name, DC title). Omitted fields retain all-field entity search." },
                     "require_complete": { "type":"boolean", "description":"Plain keyword mode only. Refuse truncated or partial results rather than returning an incomplete successful answer." },
                     "structured_query": { "type": "string", "description": "Explicit boolean field/phrase/prefix candidate expression. Requires structured=true and SQLite. Candidate selection precedes ranking; default off." },

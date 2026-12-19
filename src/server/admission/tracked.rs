@@ -141,6 +141,9 @@ where
     if let Some(stamp) = stamp {
         let _ = stamp.set(std::time::Instant::now());
     }
+    if let Some(call) = crate::resolve_profile::current() {
+        call.phase(crate::resolve_profile::Phase::Dispatch);
+    }
     blocking_pretracked(move || {
         let _permit = permit;
         work.activate();

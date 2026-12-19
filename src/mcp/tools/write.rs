@@ -395,16 +395,25 @@ fn prepare_episode_in_snapshot(
     let episode: Episode = serde_json::from_value(input.clone())
         .map_err(|e| Error::InvalidValue(format!("invalid episode JSON: {e}")))?;
     let base_ns = store.base_ns().to_string();
-    crate::vocabulary::enforce_episode_types(
-        store,
+    let shapes = store.list_shapes()?;
+    crate::vocabulary::enforce_episode_types_from_shapes(
+        &shapes,
         episode.nodes.iter().filter_map(|n| n.node_type.as_deref()),
         &base_ns,
     )?;
     let read_at = crate::resolution::ResolutionGeneration::of(store)?;
-    let resolved = crate::resolution::resolve_episode_nodes(store, &episode.nodes, &base_ns, &opts)
-        .map_err(request_timeout_if_expired)?;
+    let resolved = crate::resolution::resolve_episode_nodes(
+        store,
+        &episode.nodes,
+        episode.graph.as_deref(),
+        &base_ns,
+        &opts,
+    )
+    .map_err(request_timeout_if_expired)?;
     let timestamp = crate::time::now_iso();
-    let admission = crate::episode::preparation::prepare(store, &episode, &timestamp, &base_ns)?;
+    let _shacl = crate::episode_profile::reader_phase(crate::episode_profile::Phase::ReaderShacl);
+    let admission =
+        crate::episode::preparation::prepare(store, &episode, &timestamp, &base_ns, shapes)?;
     Ok(Some(PreparedEpisode {
         episode,
         resolved,

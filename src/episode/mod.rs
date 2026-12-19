@@ -160,7 +160,13 @@ pub fn ingest_episode_with_resolution(
     if let Some(opts) = resolution_opts
         && opts.enabled
     {
-        let resolved = resolution::resolve_episode_nodes(store, &episode.nodes, base_ns, opts)?;
+        let resolved = resolution::resolve_episode_nodes(
+            store,
+            &episode.nodes,
+            episode.graph.as_deref(),
+            base_ns,
+            opts,
+        )?;
         return ingest_episode_resolved(store, episode, timestamp, base_ns, resolved);
     }
 

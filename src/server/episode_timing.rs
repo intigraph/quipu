@@ -47,11 +47,10 @@ impl Timeline {
         }
     }
 
-    pub(crate) fn finish(&self) -> Option<(Instant, Snapshot)> {
+    pub(crate) fn finish_at(&self, end: Instant) -> Option<Snapshot> {
         let mut s = self.0.as_ref()?.lock().take()?;
-        let end = Instant::now();
         s.record(end);
-        Some((end, s))
+        Some(s)
     }
 }
 

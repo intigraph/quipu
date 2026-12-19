@@ -178,6 +178,11 @@ fn read_budget(
             return Err(refuse("record byte budget"));
         }
         records.push(Record {
+            context: capture.map(|_| classification::Context {
+                actor: receipt.challenge.actor,
+                timestamp: transaction.timestamp,
+                proposal_len: receipt.challenge.proposal.datums.len(),
+            }),
             position,
             payload,
             kind,
@@ -194,9 +199,9 @@ fn capture_digest(capture: &Capture) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"quipu-native-capture/v1\0");
     let identity = serde_json::to_vec(&(
-        &capture.store,
-        &capture.epoch,
-        capture.generation,
+        &capture.scope.store,
+        &capture.scope.epoch,
+        capture.scope.generation,
         &capture.nonce,
         &capture.content_hash,
         &capture.graph,

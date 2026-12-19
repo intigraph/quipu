@@ -124,6 +124,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("proposal_migrations", Disposition::Content),
     ("term_spaces", Disposition::Content),
     ("schema_terms", Disposition::Content),
+    // Fired-expiry marks travel with the events they suppress repeats of.
+    ("lapse_marks", Disposition::Content),
     ("store_identity", Disposition::Content),
     // Whole-store reconstruction retains its explicit search-default intent.
     // RDF share imports carry facts, not this local policy, and preserve the
@@ -167,6 +169,10 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // Mutation epochs and physical rowid high-water marks invalidate this
     // database's derived vector cache, never portable content or authority.
     ("vector_cache_state", Disposition::Excluded),
+    // Projection validity counters are evidence about THIS store's writes.
+    // Carrying them would let a reconstruction reissue a source store's tokens;
+    // the projection install reseeds them under a fresh epoch instead.
+    ("projection_versions", Disposition::Excluded),
     // Local graph membership is rebuilt from facts on the next writer open.
     ("search_graph_members", Disposition::Excluded),
     // Coverage of THIS store's pruned embedding history. Reconstruction
@@ -296,6 +302,14 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // The source-signed coverage watermark that cursor verified on the
     // replication stream. A claim about the same cursor: excluded with it.
     ("replica_coverage", Disposition::Excluded),
+    // When the source committed the transaction at that watermark, the
+    // proof behind the replica's staleness bound. The same cursor's claim:
+    // excluded with it.
+    ("replica_coverage_time", Disposition::Excluded),
+    // The source, key and scope this replica's cursor was started against, so
+    // a changed binding forces a rebuild. The same cursor's state: excluded
+    // with it.
+    ("replica_subscription", Disposition::Excluded),
     // Which source transaction each local transaction of the replica holds:
     // the same cursor's numbering, excluded with it.
     ("replica_tx_map", Disposition::Excluded),

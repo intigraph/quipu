@@ -769,3 +769,22 @@ fn an_upstream_reconnect_on_a_new_epoch_ends_the_children_too() {
         "frames {down:?}, leaf {at_leaf:?}"
     );
 }
+
+#[test]
+fn relay_rejects_a_modified_commit_time_on_a_valid_coverage_frame() {
+    let src = source();
+    let id = identity();
+    let (mut session, open) =
+        Session::open(&src, &request(&src, 0), "s1".into(), id.clone()).unwrap();
+    let (mut replica, mut applier) = follower(&id, session.scope());
+    feed(&mut replica, &mut applier, &[open], 1);
+    let (mut frames, _) = session.poll(&src, 100, None).unwrap();
+    let last = frames.last_mut().unwrap();
+    let mut data: Json = serde_json::from_str(&last.data).unwrap();
+    assert!(data["source_time"].is_string());
+    data["source_time"] = json!("2000-01-01T00:00:00Z");
+    last.data = data.to_string();
+    let outcomes = feed(&mut replica, &mut applier, &frames, 1);
+    assert!(matches!(outcomes.last(), Some(Outcome::Resume { .. })));
+    assert_eq!(applier.coverage(), None);
+}

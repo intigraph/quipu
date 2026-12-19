@@ -9,9 +9,12 @@ mod attest_gateway;
 pub use attest_gateway::AttestGatewayOperation;
 #[cfg(test)]
 mod attest_gateway_tests;
+mod optional_bearer;
+pub use optional_bearer::{OptionalBearer, classify_optional_bearer};
 mod read_auth;
 pub use read_auth::ReadAuth;
 mod render_auth;
+mod scoped_replication;
 pub use render_auth::authorize_http_bearers;
 
 /// Opt-in cryptographic request identity. Transport bearers never satisfy this
@@ -373,6 +376,8 @@ pub struct BearerPolicy {
     previous: Option<ExpiringBearer>,
     named: crate::crew_credentials::CredentialRegistry,
     replication_only: crate::crew_credentials::CredentialRegistry,
+    scoped_replication:
+        Option<std::sync::Arc<crate::read_authorization::profile::ScopedReplicationConfig>>,
     scoped_writers: crate::crew_credentials::CredentialRegistry,
     attest_gateways: crate::crew_credentials::CredentialRegistry,
 }
@@ -426,6 +431,7 @@ impl BearerPolicy {
             current,
             previous,
             named: crate::crew_credentials::CredentialRegistry::default(),
+            scoped_replication: None,
             replication_only: crate::crew_credentials::CredentialRegistry::default(),
             scoped_writers: crate::crew_credentials::CredentialRegistry::default(),
             attest_gateways: crate::crew_credentials::CredentialRegistry::default(),

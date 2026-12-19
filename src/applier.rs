@@ -436,26 +436,6 @@ impl Applier {
         (since > from).then_some(Outcome::Resume { from })
     }
 
-    /// `None` when the frame's source is this replica's (or the first one).
-    fn check_source(&self, source: &Source) -> Option<Outcome> {
-        // Applied progress anchors the replica; before any applied
-        // transaction, verified coverage does.
-        let anchor = self
-            .progress
-            .as_ref()
-            .map(|p| &p.source)
-            .or(self.stream.covered());
-        match anchor {
-            Some(held) if held != source => Some(Outcome::Rebootstrap {
-                reason: format!(
-                    "source changed from {}/{} to {}/{}",
-                    held.store_id, held.log_epoch, source.store_id, source.log_epoch
-                ),
-            }),
-            _ => None,
-        }
-    }
-
     /// Apply whole source transactions in commit order, each in one local
     /// savepoint with its progress record.
     fn apply_records(

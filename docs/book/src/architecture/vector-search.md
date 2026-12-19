@@ -233,6 +233,22 @@ until opened by a writer to install it. Mirror triggers
 remain installed and maintain the SQLite fallback. Both paths retain their
 respective tie ordering. Temporal searches continue reading SQLite.
 
+A search may build or refresh the copy from its own read snapshot, as each
+HTTP `/search` shard does, provided that transaction has no pending write. A
+connection with uncommitted writes uses the copy only when it matches exactly,
+and otherwise scans SQLite, so the copy never holds uncommitted rows.
+
+After each commit, the next reader refreshes the copy while holding it
+exclusively, then scores with a shared lock. A search or episode resolution
+that finds the copy busy waits up to two seconds for it rather than scanning
+SQLite. A fallback scan reads every vector blob through that connection's page
+cache. When concurrent readers all fell back after every write, they filled
+each pooled connection's cache with vector pages at the same time. On a lab
+copy with eight readers and a 12 GiB memory budget, one batch of 32 small
+episodes under search load added 2 GB of anonymous memory before this change
+and about 0.4 GB after it. Only a full build, after a cold start or a deletion,
+lasts long enough to send waiting searches back to SQLite.
+
 The copy holds about 730 MB of vector data for 477k rows at 384 dimensions,
 plus identities, norms and bookkeeping, per database per process. Scoring also
 needs transient space. Account for this in each read worker's memory budget.

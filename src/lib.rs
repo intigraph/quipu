@@ -4,6 +4,8 @@
 //! designed as a foundation for agent-enforced knowledge graphs.
 
 pub mod acquisition;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod agent_search_tests;
 pub mod align;
 pub mod applier;
 pub mod asof_rdf;
@@ -98,6 +100,7 @@ pub mod model_assets;
 pub mod model_backfill;
 pub mod namespace;
 mod namespace_publication;
+pub mod neighborhood;
 mod numeric_value;
 #[cfg(feature = "onnx")]
 pub mod onnx_embedder;
