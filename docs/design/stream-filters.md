@@ -1,18 +1,26 @@
 # Change-stream filters by subject, predicate and membership
 
-Status: design, aegis-n0wc.3 (child of aegis-xdvg). Implementation follows this
-document; fluent-value subscriptions are a separate, later slice (section 6).
+**Status:** implemented for the change stream (sections 3 to 5); the
+fluent-value subscription in section 6 is deferred and not built.
 
-## 1. Problem
+`predicate`, `subject` and `member` are served on `GET /changes/stream`,
+`GET /changes` and `{"feed":"changes"}` subscriptions on `GET /feed/ws`
+(`src/server/feed_stream.rs`, `src/server/feed_ws.rs`), with the hub's
+membership evaluation in `src/server/feed_hub.rs`. The user-facing contract
+is the [REST reference](../book/src/reference/rest-api.md#get-eventsstream-and-get-changesstream).
+Sections 1 and 2 record the baseline this design started from (2026-11-11)
+and are kept as history; they no longer describe the server.
+
+## 1. Problem (historical baseline)
 
 A push consumer that receives every change and then re-runs its board query has
-only moved the busy read (Stiwi, 2026-11-11). Today the transaction stream
+only moved the busy read (2026-11-11). At that time the transaction stream
 (`GET /changes/stream`, and `{"feed":"changes"}` on `GET /feed/ws`) filters by
 one `graph` only, and the event stream by `types`, `group` and `graph`. Nobody
-can subscribe to "status changes on the items assigned to me". An unknown
+could subscribe to "status changes on the items assigned to me". An unknown
 parameter is refused with 400 (`Params` is `deny_unknown_fields`).
 
-Acceptance (aegis-n0wc.3): a subscriber for status changes on one assignee's
+Acceptance: a subscriber for status changes on one assignee's
 items receives only those transactions, shown with a positive and a negative
 control.
 
@@ -145,16 +153,24 @@ read per transaction it walks; it never scans the graph.
   or more, at most one extra batched read per condition per commit.
 - The SSE and WebSocket frames stay byte-identical.
 
-## 6. Fluent-value subscriptions (later slice)
+## 6. Fluent-value subscriptions (deferred, not built)
 
-Subscribing to a fluent's current value needs a current-value read, which does
-not exist: fluents are a contract (`docs/design/fluents-v1-contract.md`) and a
-structural shape set (loaded since proposal 52; writer gates still open), and
-PR #1136 adds internal APIs only. The slice:
-`{"feed":"fluent","fluent":"<IRI>"}` emits `quipu.fluent` frames `{fluent, value, tx}` whenever the projected current value
-changes, computed in the hub from that fluent's observation records. It starts
-when a fluent projection with a current-value read is active on the served
-store.
+This slice was blocked on a served current-value read. That read now exists:
+`GET /fluent/current` and `quipu fluent current` derive a fluent's current
+value at a store snapshot (`src/fluent/transport.rs`, `src/server/fluents.rs`;
+see [the fluent adapter](fluent-transport.md)). The subscription itself does
+not: `GET /feed/ws` refuses `{"feed":"fluent"}` with `quipu.error` ("feed must
+be changes or events"), and no SSE route streams fluent values. A consumer
+that needs fluent changes today follows the change stream for the fluent's
+graph and re-reads `GET /fluent/current`.
+
+The remaining design, unchanged: `{"feed":"fluent","fluent":"<IRI>"}` emits
+`quipu.fluent` frames `{fluent, value, tx}` only when the projected current
+value changes, computed in the hub from that fluent's observation records, so
+an append that leaves the projection unchanged sends nothing. It needs its own
+tests for sum increments, an unchanged projection, reconnect, scope
+authorization, bounded fan-out and unchanged existing feeds. Building it does
+not activate fluents on any deployment.
 
 ## 7. Change to the local-sync non-goal
 

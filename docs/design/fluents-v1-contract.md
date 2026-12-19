@@ -9,9 +9,24 @@ it as `load`. Proposal 51 remains pending and unchanged as historical evidence.
 The v1 file keeps its original opening comment, now stale, because its exact
 bytes are the accepted set and the native writer's admission check.
 
-Accepting the shape is structural only. The writer, transport and retention
-gates below are still open, so accepting v1 does not make fluents safe to
-write through ordinary adapters.
+Accepting the shape is structural only. Three things are kept separate below:
+what exists in source, what any deployment has activated, and what is
+deferred.
+
+- **In source.** A native writer appends observations under the writer
+  reservation with ownership, SHACL and immutable-log checks
+  (`src/fluent/writer.rs`). One authenticated HTTP adapter and its CLI use it:
+  `POST /fluent/observations`, `GET /fluent/current`, `quipu fluent append` and
+  `quipu fluent current` ([fluent HTTP and CLI adapter](fluent-transport.md)).
+  A domain valid-time selector (`Log::current_as_of`, `src/fluent/valid_time.rs`)
+  exists as a library function only; no HTTP route or CLI command serves it,
+  and `GET /fluent/current` derives the current value in source order.
+- **Not activated by this document.** The source above does not certify any
+  deployment. Activation on a served store is a separate operational decision
+  under the gates in [Activation and implementation gates](#activation-and-implementation-gates).
+- **Deferred.** Retention and roll-up have no disposition, and this contract
+  authorizes no raw-history deletion. Fluent-value change subscriptions are not
+  built ([stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions-deferred-not-built)).
 
 `shapes/fluents-v2.ttl` is a proposed successor and is not accepted. It enforces
 three rules that this contract states and v1 does not check: timezone-qualified
@@ -166,8 +181,13 @@ fluents are written through any adapter, require:
 - Bounded observable evaluation and cycle/unknown-input refusal controls.
 - Explicit retention/roll-up disposition. Exact versioned shape bytes, the
   deployment classification and the schema-activation decision are satisfied
-  for v1. The remaining gates are tracked on aegis-karb.8.
+  for v1.
 
-Until then, the loaded profile and source-contract review unblock
-implementation work only. They do not certify the private algebra kernel or
-any installed fluent feature.
+The native writer and the HTTP adapter now exist in source (see the status
+list at the top). Their tests are source evidence for the writer-admission and
+transport items above; they are not a deployment activation, and each item
+still needs its own acceptance on a served store. Two gates stay distinct and
+open: domain valid-time selection has a library implementation but no served
+reader, and retention/roll-up has no disposition at all. Until those are
+decided, the loaded profile and source-contract review do not certify the
+private algebra kernel or any installed fluent feature.

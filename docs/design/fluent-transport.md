@@ -6,7 +6,7 @@ The existing native writer reserves the transaction, binds the authenticated
 writer IRI, checks ownership and SHACL, and commits the observation atomically.
 Live use still requires the governed fluent vocabulary and a property binding.
 
-`POST /fluent/observations` accepts this closed JSON object:
+`POST /fluent/observations` accepts this closed JSON object, at most 64 KiB:
 
 ```json
 {
@@ -36,7 +36,10 @@ retain the event ID and bytes for an idempotent retry.
 `GET /fluent/current?graph=<IRI>&fluent=<IRI>` derives the declared policy's
 current value, producing event IDs, producing transaction IDs and store snapshot
 transaction. An unknown fluent or graph refuses. This read creates nothing.
-Existing scoped-read authorization still applies.
+Existing scoped-read authorization still applies. It reads the current value
+in source order; domain valid-time selection is not served. There is no
+subscription to fluent changes; see
+[stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions-deferred-not-built).
 
 The CLI requires the `remote` feature and an explicit server origin:
 
@@ -47,5 +50,9 @@ quipu fluent current --server https://example.org --graph urn:example:graph --fl
 
 The append credential comes from `QUIPU_AUTH_TOKEN`, then
 `QUIPU_AUTH_TOKEN_FILE`; credentials never appear in command arguments.
-The CLI calls these HTTP routes only, refuses `--db`, disables redirects,
-bounds request/response sizes and uses a 30-second transport timeout.
+`current` sends a bearer only when one of those variables is set, for servers
+with scoped read authentication. The CLI calls these HTTP routes only, refuses
+`--db`, disables redirects, refuses an append file over 64 KiB and a response
+over 1 MiB, and uses a 30-second transport timeout. A transport failure
+prints that the outcome may be indeterminate. A build without the `remote`
+feature refuses every `fluent` command.

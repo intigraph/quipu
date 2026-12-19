@@ -1224,6 +1224,33 @@ ends with the timestamp of the oldest retained event the counts start from.
 quipu events refusals --db my.db
 ```
 
+### `quipu fluent append` and `quipu fluent current`
+
+Client for the fluent HTTP routes (`POST /fluent/observations` and
+`GET /fluent/current` in the [REST API reference](rest-api.md#fluents)). The
+command needs a build with the `remote` feature; without it every `fluent`
+command fails, because there is no local database write path. It never opens a
+store: `--db` is refused, and `--server` is required. `--server` must be an
+`http` or `https` origin with no credentials, path, query or fragment.
+
+```bash
+quipu fluent append observation.json --server https://quipu.example.org
+quipu fluent current --server https://quipu.example.org \
+  --graph urn:example:graph --fluent urn:example:count
+```
+
+- `append` reads the JSON request from the file (at most 64 KiB), checks it
+  against the closed append contract and posts it. It needs a named bearer
+  from `QUIPU_AUTH_TOKEN`, else `QUIPU_AUTH_TOKEN_FILE` (at most 16 KiB);
+  credentials are never taken from arguments.
+- `current` needs `--graph` and `--fluent`. It sends a bearer only when one of
+  those variables is set, for a server with scoped read authentication.
+- Redirects are not followed, the transport times out after 30 seconds, and a
+  response over 1 MiB is refused. The response body is printed as returned.
+- An HTTP refusal exits 1 with its status. A transport failure exits 1 and
+  says the outcome may be indeterminate: retry an append with the same event
+  and bytes.
+
 ### `quipu graph import <db>`
 
 Import another quipu database's ROOT graph as a named graph in this store.

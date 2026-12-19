@@ -23,9 +23,21 @@ Frames larger than 1 MiB terminate with an error event without acknowledging a
 cursor. This is an output budget, not a bound on the memory needed to read one
 large transaction. Consumers must refuse incomplete frames and retain the
 last applied cursor on errors, with bounded reconnect backoff. Event filters
-use `types` and `group`; transaction filters use `graph`, `predicate`,
-`subject` and `member` (design: `docs/design/stream-filters.md`). Combining unrelated
-filter kinds is refused.
+use `types`, `group` and `graph` (one registered committed named graph);
+transaction filters use `graph`, `predicate`, `subject` and `member` (design:
+`docs/design/stream-filters.md`). Combining unrelated filter kinds is refused.
+
+`GET /feed/ws` carries the same two feeds as subscriptions on one WebSocket;
+its frames are the SSE frames byte for byte. Change streams, on either
+transport, are served from one shared reader per process once their first page
+is read from the store: the reader reads each new transaction once and every
+change subscriber filters it in memory, falling back to its own store pages
+only when it is behind that reader's bounded ring. Event streams are not
+shared: each reads its own pages. There is no fluent-value stream; a
+`{"feed":"fluent"}` subscription is refused. The limits (64 streams, 32
+subscriptions per WebSocket, 1,024 per process, 64 `member` conditions) are
+fixed in the server, not configuration. See the
+[REST reference](../reference/rest-api.md#get-feedws).
 
 Streaming is a source capability. Enabling a consumer, replaying production
 history, changing subscriptions or claiming scheduled acceptance requires its
