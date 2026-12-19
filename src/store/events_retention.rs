@@ -21,17 +21,69 @@
 //! Offsets are `AUTOINCREMENT`, so pruning never causes offset reuse. What
 //! retention gives up is genesis replay: a consumer registering after a
 //! prune replays from the oldest retained event.
+//!
+//! Each log carries an expression index on that same instant, so a batch
+//! walks only the rows older than the cutoff. Without it, the last batch of
+//! every pass (the one that finds fewer than `limit` rows) scanned the whole
+//! retained log under the writer lock. The index maps SQLite clock keywords to NULL:
+//! SQLite refuses `julianday('now')` inside an index, which would refuse the
+//! insert, and `now` was never older than a cutoff, so it stays kept.
 
-use rusqlite::params;
+use rusqlite::{Connection, params};
 
 use crate::{Result, Store};
+
+/// SQLite date parsing stops at NUL. Inspect up to one character more
+/// than the longest clock keyword so the guard matches that behavior.
+/// The instant of `ts` exactly as the retention indexes store it. The prune
+/// predicates must spell this same expression for SQLite to use the index.
+const INSTANT: &str = "julianday(CASE WHEN lower(substr(ts, 1, 10)) IN ('now','subsec','subsecond') THEN NULL ELSE ts END)";
+
+/// `events` index name, exposed to tests that check the plan.
+pub(crate) const EVENTS_INSTANT_INDEX: &str = "idx_events_instant";
+/// `graph_events` index name, exposed to tests that check the plan.
+pub(crate) const GRAPH_EVENTS_INSTANT_INDEX: &str = "idx_graph_events_instant";
+
+/// Additive migration: the retention instant indexes. No rows change;
+/// rollback is `DROP INDEX` of both, after which the prune is correct again
+/// but rescans the log on its last batch.
+pub(super) fn migrate_event_instant_index(conn: &Connection) -> Result<()> {
+    conn.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS main.{EVENTS_INSTANT_INDEX} ON events({INSTANT});\
+         CREATE INDEX IF NOT EXISTS main.{GRAPH_EVENTS_INSTANT_INDEX} ON graph_events({INSTANT});"
+    ))?;
+    Ok(())
+}
+
+/// The ROOT prune statement. Walks the instant index oldest first and stops
+/// at `limit`, so its cost follows the rows deleted, not the log size.
+pub(crate) fn root_prune_sql() -> String {
+    format!(
+        "DELETE FROM events WHERE \"offset\" IN (\
+             SELECT \"offset\" FROM events \
+             WHERE {INSTANT} < julianday(?1) AND \"offset\" <= ?2 \
+             ORDER BY {INSTANT}, \"offset\" LIMIT ?3)"
+    )
+}
+
+/// The named-graph prune statement; same walk as [`root_prune_sql`].
+pub(crate) fn graph_prune_sql() -> String {
+    format!(
+        "DELETE FROM graph_events WHERE \"offset\" IN (\
+             SELECT \"offset\" FROM graph_events \
+             WHERE {INSTANT} < julianday(?1) \
+               AND \"offset\" <= COALESCE((SELECT MIN(c.committed_offset) \
+                   FROM graph_consumers c WHERE c.graph = graph_events.graph), ?2) \
+             ORDER BY {INSTANT}, \"offset\" LIMIT ?3)"
+    )
+}
 
 impl Store {
     /// Delete up to `limit` eligible events (ROOT first, then named graphs)
     /// older than `older_than` (an ISO-8601 instant) and return how many
-    /// were deleted. Lowest offsets go first, so repeated calls drain a
-    /// backlog in log order; a call returning less than `limit` found nothing
-    /// more to delete. Each call is one bounded statement per table, so a
+    /// were deleted. The oldest instants go first (ties by offset), so
+    /// repeated calls drain a backlog oldest first; a call returning less than
+    /// `limit` found nothing more to delete. Each call is one bounded statement per table, so a
     /// caller can release the store lock between calls.
     ///
     /// # Errors
@@ -46,26 +98,18 @@ impl Store {
             params![i64::MAX],
             |r| r.get(0),
         )?;
-        let root = self.conn.execute(
-            "DELETE FROM events WHERE \"offset\" IN (\
-                 SELECT \"offset\" FROM events \
-                 WHERE \"offset\" <= ?2 AND julianday(ts) < julianday(?1) \
-                 ORDER BY \"offset\" LIMIT ?3)",
-            params![older_than, safe, cap],
-        )?;
+        let root = self
+            .conn
+            .prepare_cached(&root_prune_sql())?
+            .execute(params![older_than, safe, cap])?;
         let left = cap - i64::try_from(root).unwrap_or(cap);
         if left <= 0 || !self.has_graph_events()? {
             return Ok(root);
         }
-        let graph = self.conn.execute(
-            "DELETE FROM graph_events WHERE \"offset\" IN (\
-                 SELECT e.\"offset\" FROM graph_events e \
-                 WHERE e.\"offset\" <= COALESCE((SELECT MIN(c.committed_offset) \
-                     FROM graph_consumers c WHERE c.graph = e.graph), ?2) \
-                   AND julianday(e.ts) < julianday(?1) \
-                 ORDER BY e.\"offset\" LIMIT ?3)",
-            params![older_than, i64::MAX, left],
-        )?;
+        let graph = self
+            .conn
+            .prepare_cached(&graph_prune_sql())?
+            .execute(params![older_than, i64::MAX, left])?;
         Ok(root + graph)
     }
 
