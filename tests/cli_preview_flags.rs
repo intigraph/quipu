@@ -15,6 +15,11 @@ const TS: &str = "2026-12-18T00:00:00Z";
 const S: &str = "https://example.org/s";
 const P_ONE: &str = "https://example.org/one";
 const P_MANY: &str = "https://example.org/many";
+const SHAPES: &str = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+[] sh:path <https://example.org/one> ; sh:maxCount 1 .
+[] sh:path <https://example.org/many> .
+"#;
 
 fn cli(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_quipu"))
@@ -73,6 +78,7 @@ fn seed_catalogue(store: &mut quipu::Store) {
 fn clean_merge_fixture(root: &Path) -> (String, String, PathBuf) {
     let mut source = quipu::Store::open_in_memory().unwrap();
     seed_catalogue(&mut source);
+    source.load_shapes("merge", SHAPES, TS).unwrap();
     ingest(
         &mut source,
         &format!("<{S}> <{P_ONE}> \"base\" .\n"),
@@ -106,6 +112,7 @@ fn clean_merge_fixture(root: &Path) -> (String, String, PathBuf) {
     {
         let mut local = quipu::Store::open(db.to_str().unwrap()).unwrap();
         seed_catalogue(&mut local);
+        local.load_shapes("merge", SHAPES, TS).unwrap();
         ingest(
             &mut local,
             &format!("<{S}> <{P_ONE}> \"base\" .\n<{S}> <{P_MANY}> \"ours\" .\n"),

@@ -944,13 +944,13 @@ qp merge <share-dir>
 
 - `--decisions <VALUE>`: Conflict decisions file.
 
-- `--reviewer <VALUE>`: Identity reviewing the merge.
+- `--reviewer <VALUE>`: With --decisions only: identity reviewing the decided rows.
 
-- `--slot-scoped`: Restrict the merge to selected slots.
+- `--slot-scoped`: With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone.
 
-- `--propose`: Produce a merge proposal without applying it.
+- `--propose`: With --emit-decisions only: also fill a proposal per row; refused alone.
 
-- `--dry-run`: Preview the operation without applying it.
+- `--dry-run`: With --decisions only: preview applying the decisions; refused alone.
 
 ### `qp merge show`
 
@@ -2338,13 +2338,13 @@ qp fork promote <name>
 
 - `--decisions <VALUE>`: Conflict decisions file.
 
-- `--reviewer <VALUE>`: Identity reviewing the merge.
+- `--reviewer <VALUE>`: With --decisions only: identity reviewing the decided rows.
 
-- `--actor <VALUE>`: Actor recorded in operation provenance.
+- `--actor <VALUE>`: With --decisions only: actor recorded in the promotion's provenance.
 
-- `--propose`: Produce a merge proposal without applying it.
+- `--propose`: With --emit-decisions only: also fill a proposal per row; refused alone.
 
-- `--dry-run`: Preview the operation without applying it.
+- `--dry-run`: With --decisions only: preview applying the decisions; refused alone.
 
 ## `qp audit`
 

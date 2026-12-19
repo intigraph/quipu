@@ -22,16 +22,16 @@ Write merge decisions to this file
 Conflict decisions file
 .TP
 \fB\-\-reviewer\fR \fI<VALUE>\fR
-Identity reviewing the merge
+With \-\-decisions only: identity reviewing the decided rows
 .TP
 \fB\-\-actor\fR \fI<VALUE>\fR
-Actor recorded in operation provenance
+With \-\-decisions only: actor recorded in the promotion\*(Aqs provenance
 .TP
 \fB\-\-propose\fR
-Produce a merge proposal without applying it
+With \-\-emit\-decisions only: also fill a proposal per row; refused alone
 .TP
 \fB\-\-dry\-run\fR
-Preview the operation without applying it
+With \-\-decisions only: preview applying the decisions; refused alone
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
