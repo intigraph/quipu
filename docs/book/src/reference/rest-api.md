@@ -490,9 +490,11 @@ the server starts with `QUIPU_SCOPED_REPLICATION_ALLOW_SHAPES=true`. Enable this
 only if **every** admitted follower may read the entire store's shape history,
 including closed versions. Graph grants still apply to all fact data.
 
-Upgrade the source first, then its relays. A relay upgraded before its source
-stays not ready until the source is upgraded and opted in. Unscoped
-replication is unchanged: a `[quipu.server.replica]` hot standby fed by
+Upgrade the source before every pinned relay, including relays using
+full-store credentials. Only scoped credentials need the grant. To revoke
+it, unset the variable, restart the source and verify that a scoped stream
+request with `X-Quipu-Shapes: v1` returns 403.
+A `[quipu.server.replica]` hot standby fed by
 `quipu follow` needs neither the header nor the opt-in. See
 [Breaking changes and corrections](breaking-changes.md).
 
@@ -508,7 +510,7 @@ heartbeat until a complete page establishes a shapes revision covering all
 transactions sent so far.
 
 Read the verified `X-Quipu-Shapes-Revision` response header or
-`shapes_revision` on successful readiness. To pin a query send
+`shapes_revision` on successful readiness. To pin a query or keyword search, send
 `X-Quipu-Require-Shapes-Revision`. A different revision returns 409
 `shapes_revision_mismatch`. Missing or invalid evidence prevents reads
 (503 `shapes_revision_unknown` or `bootstrap_incomplete`). A revision

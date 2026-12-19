@@ -106,6 +106,7 @@ impl BearerPolicy {
     pub(super) fn overlaps_replication(&self, registry: &CredentialRegistry) -> bool {
         registry.overlaps(&self.replication_only) || registry.overlaps(&self.scoped_replicators)
     }
+
     /// Grant global shape history to all followers of the currently bound profile.
     /// Binding a new profile resets this permission.
     pub fn with_scoped_shapes(mut self) -> Self {
