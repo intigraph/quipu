@@ -1,5 +1,5 @@
 //! Store-wide shape history, authenticated as part of one coverage point.
-use crate::{Result, Store, signing::SigningIdentity};
+use crate::{Result, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -16,6 +16,7 @@ struct Row {
 
 /// Bound allocation before loading any Turtle. Each serialized row also
 /// needs at least 64 bytes for keys and punctuation.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn oversized(store: &Store) -> Result<bool> {
     let bytes: i64 = store.conn.query_row(
         "SELECT coalesce(sum(64 + length(CAST(name AS BLOB)) + length(CAST(turtle AS BLOB))
@@ -64,6 +65,7 @@ pub(crate) fn revision(store: &Store) -> Result<String> {
 }
 
 /// What a complete source poll must attach.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub(crate) enum Change {
     /// The follower already holds this revision.
     Same,
@@ -75,6 +77,7 @@ pub(crate) enum Change {
 
 /// Compare the current table with the revision this session already sent.
 /// A memo hit costs two aggregate reads and loads no Turtle.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub(crate) fn changed(store: &Store, held: Option<&str>) -> Result<Change> {
     if held.is_some() && memoized(store)?.as_deref() == held {
         return Ok(Change::Same);
@@ -158,9 +161,10 @@ struct Frame {
     rows: Option<Vec<Row>>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn attach(
     data: &mut Value,
-    key: &SigningIdentity,
+    key: &crate::signing::SigningIdentity,
     revision: &str,
     snapshot: Option<Snapshot>,
 ) {

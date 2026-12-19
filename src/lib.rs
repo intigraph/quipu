@@ -108,7 +108,6 @@ pub mod onnx_runtime;
 #[path = "asof_share/manifest.rs"]
 pub mod replica_manifest;
 pub mod replica_provider;
-#[cfg(not(target_arch = "wasm32"))]
 mod replicate_shapes;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod replicate_source;
