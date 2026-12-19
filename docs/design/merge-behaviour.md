@@ -214,6 +214,9 @@ expect:
 
 ## 5. Cases
 
+Fixture coverage per case is tracked in
+[merge-behaviour-coverage.md](merge-behaviour-coverage.md).
+
 Every case runs on the fork and share paths. The pendant path is checked
 time-free in §7 (U3). "Today" is quipu `dafe8bfe`. **DIFF** marks
 behaviour karb.2 must change. "INFERRED" means read from code, not yet run.
