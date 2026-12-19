@@ -890,6 +890,28 @@ context_graphs = []
   from its upstream, or `unknown`.
 - `server.replica` and `server.relay` are exclusive.
 
+## Local endpoint serving
+
+`quipu-server --local-endpoint <path>` serves only the local profile of
+one local endpoint (design: `docs/design/local-endpoint.md`): a shared relay and
+each lead's writable mini behind one owner-only Unix socket. It is off unless
+this flag is given, accepts no other option, and never opens the main store
+or binds the main listener. The file is its own TOML, not `config.toml`:
+
+```toml
+manifest = "/srv/quipu/local/manifest.json"   # the local manifest generation
+socket = "/run/quipu/local.sock"              # created with mode 0600
+credentials = "/srv/quipu/local/tokens.json"  # principal, token_sha256, uid, loopback
+loopback = "127.0.0.1:3031"                   # optional
+```
+
+Startup fails closed. Unknown fields, a manifest or credential file with any
+group or other permission bit, an empty credential list, a manifest that does
+not activate, a non-loopback address or an existing socket path each refuse
+startup before anything is served. The credential file holds SHA-256 token
+digests, never tokens. Every request needs exactly one bearer token, and on
+the socket the peer UID must match the credential.
+
 ## Private bounded query specimen
 
 `server.query_capture` is omitted by default. An omitted configuration or

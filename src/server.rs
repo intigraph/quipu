@@ -62,6 +62,9 @@ mod knot_completion_tests;
 mod knot_durable;
 #[path = "server/knot_refusal.rs"]
 mod knot_refusal;
+#[cfg(unix)]
+#[path = "server/local_listen.rs"]
+mod local_listen;
 #[path = "server/mapping.rs"]
 mod mapping;
 #[path = "server/mini_recovery.rs"]
@@ -155,6 +158,12 @@ use tools::*;
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // The local profile is its own mode: it opens neither the main store nor
+    // the main listener, so it runs before any of their configuration.
+    #[cfg(unix)]
+    if local_listen::handle(&args).await {
+        return;
+    }
     // Identity and candidate preflight must run before any Store::open.
     // Identity flags remain pure compiled-in reads (aegis-j0nq).
     if base::handle_identity_args(&args) {

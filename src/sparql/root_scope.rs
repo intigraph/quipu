@@ -215,21 +215,33 @@ pub fn check_relay_scope(
     input: &serde_json::Value,
     graphs: &[String],
 ) -> Result<()> {
-    let refused = || Error::CannotVerify("query requires the primary".into());
-    let fields = input.as_object().ok_or_else(refused)?;
-    if let Some(field) = fields
-        .keys()
-        .find(|k| !RELAY_QUERY_FIELDS.contains(&k.as_str()))
-    {
-        return Err(Error::InvalidValue(format!(
-            "relay does not accept request field '{field}'"
-        )));
-    }
+    check_fields(input)?;
     if !store.attachments().is_empty() {
-        return Err(refused());
+        return Err(Error::CannotVerify("query requires the primary".into()));
     }
+    admitted_scope(store, input, graphs).map(|_| ())
+}
+
+/// Prove every graph a query can read lies inside `graphs` and return the
+/// exact graphs it names. The caller owns the composition: any attachments
+/// must already be limited to what `graphs` authorizes. `GRAPH ?g` is
+/// admitted only when bounded by a non-empty `FROM NAMED` list, each of which
+/// is itself admitted; `SERVICE`, `DESCRIBE`, dataset IRIs and an implicit
+/// ROOT outside `graphs` refuse.
+///
+/// # Errors
+/// As [`check_relay_scope`].
+pub fn admitted_scope(
+    store: &crate::Store,
+    input: &serde_json::Value,
+    graphs: &[String],
+) -> Result<std::collections::BTreeSet<String>> {
+    let refused = || Error::CannotVerify("query requires the primary".into());
+    check_fields(input)?;
+    let selected = std::cell::RefCell::new(std::collections::BTreeSet::new());
     let admit = |iri: &str| {
         if graphs.iter().any(|g| g == iri) && !store.is_dataset(iri)? {
+            selected.borrow_mut().insert(iri.to_owned());
             Ok(())
         } else {
             Err(refused())
@@ -268,5 +280,21 @@ pub fn check_relay_scope(
             _ => Err(refused()),
         },
         |_| Err(refused()),
-    )
+    )?;
+    Ok(selected.into_inner())
+}
+
+fn check_fields(input: &serde_json::Value) -> Result<()> {
+    let fields = input
+        .as_object()
+        .ok_or_else(|| Error::CannotVerify("query requires the primary".into()))?;
+    if let Some(field) = fields
+        .keys()
+        .find(|k| !RELAY_QUERY_FIELDS.contains(&k.as_str()))
+    {
+        return Err(Error::InvalidValue(format!(
+            "relay does not accept request field '{field}'"
+        )));
+    }
+    Ok(())
 }

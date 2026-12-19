@@ -1,0 +1,132 @@
+//! Exact per-row graph provenance across the relay and a lead's draft.
+use super::*;
+
+const EX: &str = "urn:example:";
+
+fn query(e: &LocalEndpoint, text: &str) -> Value {
+    let answer = e.query(Some("lead-a"), &json!({"query": text}), &[]);
+    assert_eq!(answer.status, 200, "{:?}", answer.body);
+    answer.body
+}
+
+/// Each row's bindings paired with its graphs, ordered for comparison.
+fn by_row(body: &Value, var: &str) -> Vec<(String, Value)> {
+    let rows = body["rows"].as_array().unwrap();
+    let graphs = body["row_graphs"].as_array().unwrap();
+    assert_eq!(rows.len(), graphs.len(), "{body}");
+    let mut out: Vec<(String, Value)> = rows
+        .iter()
+        .zip(graphs)
+        .map(|(r, g)| (r[var].to_string(), g.clone()))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// A relay fact joined to a draft fact names both graphs, while a row whose
+/// every pattern matched inside the draft names only the draft.
+fn seeded() -> (Fixture, LocalEndpoint) {
+    let f = fixture();
+    let e = endpoint(&f.manifest);
+    let draft = "ex:item1 ex:draftNote \"local annotation\" . ex:item1 a ex:Note . \
+                 ex:item2 ex:title \"draft title\" ; ex:draftNote \"draft only\" . ex:item2 a ex:Note .";
+    let written = e.knot(Some("lead-a"), &knot(A_DRAFT, draft));
+    assert_eq!(written.status, 200, "{:?}", written.body);
+    (f, e)
+}
+
+#[test]
+fn a_join_across_relay_and_draft_names_each_rows_exact_graphs() {
+    let (_f, e) = seeded();
+    let body = query(
+        &e,
+        &format!(
+            "SELECT ?t ?n FROM <{SEEDS}> FROM <{A_DRAFT}> \
+             WHERE {{ ?s <{EX}title> ?t ; <{EX}draftNote> ?n }} ORDER BY ?t LIMIT 10"
+        ),
+    );
+    assert_eq!(body["graph_provenance"], "exact", "{body}");
+    assert_eq!(body["graphs"], json!([A_DRAFT, SEEDS]));
+    assert_eq!(
+        by_row(&body, "t"),
+        vec![
+            ("\"draft title\"".into(), json!([A_DRAFT])),
+            ("\"relay sentinel seed\"".into(), json!([A_DRAFT, SEEDS])),
+        ],
+        "{body}"
+    );
+}
+
+#[test]
+fn union_optional_and_named_graph_rows_name_only_their_sources() {
+    let (_f, e) = seeded();
+    let titles = query(
+        &e,
+        &format!(
+            "SELECT DISTINCT ?t FROM <{SEEDS}> FROM <{A_DRAFT}> WHERE {{ ?s <{EX}title> ?t }}"
+        ),
+    );
+    assert_eq!(titles["graph_provenance"], "exact", "{titles}");
+    assert_eq!(
+        by_row(&titles, "t"),
+        vec![
+            ("\"draft title\"".into(), json!([A_DRAFT])),
+            ("\"relay sentinel seed\"".into(), json!([SEEDS])),
+        ]
+    );
+
+    // OPTIONAL: an unmatched right side contributes no graph.
+    let owners = query(
+        &e,
+        &format!(
+            "SELECT ?t ?o FROM <{SEEDS}> FROM <{A_DRAFT}> \
+             WHERE {{ ?s <{EX}title> ?t OPTIONAL {{ ?s <{EX}owner> ?o }} }}"
+        ),
+    );
+    assert_eq!(
+        by_row(&owners, "t"),
+        vec![
+            ("\"draft title\"".into(), json!([A_DRAFT])),
+            ("\"relay sentinel seed\"".into(), json!([SEEDS])),
+        ],
+        "{owners}"
+    );
+
+    // An explicit GRAPH ?g bounded by FROM NAMED attributes each row to ?g.
+    let named = query(
+        &e,
+        &format!(
+            "SELECT ?t FROM NAMED <{SEEDS}> FROM NAMED <{A_DRAFT}> \
+             WHERE {{ GRAPH ?g {{ ?s <{EX}title> ?t }} }}"
+        ),
+    );
+    assert_eq!(named["graph_provenance"], "exact", "{named}");
+    assert_eq!(
+        by_row(&named, "t"),
+        vec![
+            ("\"draft title\"".into(), json!([A_DRAFT])),
+            ("\"relay sentinel seed\"".into(), json!([SEEDS])),
+        ]
+    );
+}
+
+#[test]
+fn unattributable_plans_keep_the_dataset_superset() {
+    let (_f, e) = seeded();
+    let counted = query(
+        &e,
+        &format!(
+            "SELECT (COUNT(?s) AS ?n) FROM <{SEEDS}> FROM <{A_DRAFT}> WHERE {{ ?s <{EX}title> ?t }}"
+        ),
+    );
+    assert_eq!(counted["graph_provenance"], "dataset", "{counted}");
+    assert_eq!(counted["row_graphs"], json!([[A_DRAFT, SEEDS]]));
+
+    let path = query(
+        &e,
+        &format!(
+            "SELECT ?t FROM <{SEEDS}> FROM <{A_DRAFT}> WHERE {{ ?s <{EX}title>/<{EX}none>? ?t }}"
+        ),
+    );
+    assert_eq!(path["graph_provenance"], "dataset", "{path}");
+}
