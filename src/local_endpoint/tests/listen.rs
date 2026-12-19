@@ -202,7 +202,7 @@ fn routes_carry_admission_headers_and_metrics_over_http() {
     );
     assert_eq!(unix(&s, "POST", "/knot", &[&a], &note.to_string()).0, 200);
     let join = json!({"query": format!(
-        "SELECT ?t FROM <{SEEDS}> FROM <{A_DRAFT}> WHERE {{ ?s <urn:example:title> ?t ; <urn:example:draftNote> ?n }}"
+        "SELECT ?t FROM <{RELAY_GRAPH}> FROM <{A_DRAFT}> WHERE {{ ?s <urn:example:title> ?t ; <urn:example:draftNote> ?n }}"
     )})
     .to_string();
     let (status, head, body) = unix(&s, "POST", "/query", &[&a], &join);

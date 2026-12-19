@@ -14,6 +14,15 @@ impl Store {
         path: &str,
         mounts: &[attach::Attachment],
     ) -> Result<Self> {
+        Self::open_checked_reader(path, mounts, |_| Ok(()))
+    }
+
+    /// Check mounts before building any derived state from them.
+    pub(crate) fn open_checked_reader(
+        path: &str,
+        mounts: &[attach::Attachment],
+        check: impl FnOnce(&Store) -> Result<()>,
+    ) -> Result<Self> {
         let mut store = Self::open_read_only(path)?;
         if mounts.is_empty() {
             return Ok(store);
@@ -22,6 +31,7 @@ impl Store {
             return Err(Error::Store("reader attachments must be read-only".into()));
         }
         attach::attach_all(&store.conn, mounts)?;
+        check(&store)?;
         attach::verify_attached_schema(&store.conn, mounts, store.local_term_space()?)?;
         store.facts_source = attach::build_facts_source(&store.conn, mounts)?;
         store.resolve_sql = attach::build_resolve_sql(mounts);

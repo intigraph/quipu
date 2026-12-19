@@ -40,7 +40,7 @@ pub enum GrantMode {
 }
 
 /// One graph set: one physical file with one writer.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalSet {
     /// Opaque file identifier; also the composition alias suffix.

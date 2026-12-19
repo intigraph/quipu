@@ -135,28 +135,45 @@ impl LocalEndpoint {
     /// of the attached graphs into the private composition file is refreshed
     /// first, so relay graphs that arrive after activation become readable.
     pub(crate) fn composed_reader(&self, principal: &str) -> Result<Store> {
-        let mounts: Vec<Attachment> = self
-            .principal_sets(principal)
-            .into_iter()
+        let sets = self.principal_sets(principal);
+        let verify = |store: &Store| {
+            sets.iter()
+                .try_for_each(|set| super::open::verify_owner(store, set, &set.alias()))
+        };
+        let mounts: Vec<Attachment> = sets
+            .iter()
             .map(|s| Attachment::read_only(&s.alias(), &s.path.to_string_lossy()))
             .collect();
         let path = self.composition_path(principal);
         let path = path.to_string_lossy().into_owned();
         {
             let mut writers = self.compositions.lock();
-            if let Some(writer) = writers.get(principal) {
-                attach::register_attached_graphs(&writer.conn, &mounts)?;
-                share_vocabulary(writer, &mounts)?;
-            } else {
-                if !std::path::Path::new(&path).exists() {
-                    drop(Store::create_in_space(&path, self.composition_space())?);
+            let writer = match writers.entry(principal.to_owned()) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let writer = if std::path::Path::new(&path).exists() {
+                        Store::open(&path)?
+                    } else {
+                        Store::create_in_space(&path, self.composition_space())?
+                    };
+                    // This connection only registers graphs and interns shared terms.
+                    attach::attach_all(&writer.conn, &mounts)?;
+                    entry.insert(writer)
                 }
-                let writer = Store::open_with_attachments(&path, &mounts)?;
-                share_vocabulary(&writer, &mounts)?;
-                writers.insert(principal.to_owned(), writer);
-            }
+            };
+            let tx = writer.conn.unchecked_transaction()?;
+            verify(writer)?;
+            attach::verify_attached_schema(&writer.conn, &mounts, writer.local_term_space()?)?;
+            attach::register_attached_graphs(&writer.conn, &mounts)?;
+            share_vocabulary(writer, &mounts)?;
+            tx.commit()?;
         }
-        Store::open_read_only_with_attachments(&path, &mounts)
+        Store::open_checked_reader(&path, &mounts, |reader| {
+            // Keep this request's snapshot through alias construction and query
+            // evaluation. Dropping the private reader ends the read transaction.
+            reader.conn.execute_batch("BEGIN DEFERRED")?;
+            verify(reader)
+        })
     }
 
     /// One private composition file per principal and generation. The name is

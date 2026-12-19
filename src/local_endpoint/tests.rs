@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::Store;
 
-const SEEDS: &str = "urn:example:relay:seeds";
+const RELAY_GRAPH: &str = "urn:example:relay:catalog";
 const A_WORK: &str = "urn:example:lead:a:work";
 const A_DRAFT: &str = "urn:example:lead:a:draft";
 const A_PRIVATE: &str = "urn:example:lead:a:private";
@@ -54,20 +54,20 @@ fn actions() -> Value {
     json!({"urn:example:Note": "local", "urn:example:Directive": "home_required"})
 }
 
-/// A relay at coverage 41 holding one Seeds fact, two leads with work and
+/// A relay at coverage 41 holding one catalog fact, two leads with work and
 /// draft graphs (identical sentinel text later) and A's standalone private set.
 fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
-    let relay = create(&root, "relay.db", 0, &[SEEDS], false);
+    let relay = create(&root, "relay.db", 0, &[RELAY_GRAPH], false);
     {
         let mut store = Store::open(relay.to_str().unwrap()).unwrap();
         super::open::keyword_only(&mut store);
         store.initialize_lexical_index().unwrap();
         crate::tool_knot(
             &mut store,
-            &json!({"graph": SEEDS, "timestamp": "2026-12-19T00:00:00Z",
-                    "turtle": format!("{PREFIX}ex:item1 ex:title \"relay sentinel seed\" ; ex:owner ex:lead-a .")}),
+            &json!({"graph": RELAY_GRAPH, "timestamp": "2026-12-19T00:00:00Z",
+                    "turtle": format!("{PREFIX}ex:item1 ex:title \"relay sentinel entry\" ; ex:owner ex:lead-a .")}),
         )
         .unwrap();
         store
@@ -89,10 +89,10 @@ fn fixture() -> Fixture {
     let b = create(&root, "b.db", 4, &[B_DRAFT], false);
     let state = root.join("state");
     std::fs::create_dir(&state).unwrap();
-    let mut relay_set = set("relay", "relay", &relay, &[SEEDS]);
+    let mut relay_set = set("relay", "relay", &relay, &[RELAY_GRAPH]);
     relay_set["upstream_store_id"] = json!(UPSTREAM);
     let mut a_set = set("lead_a", "bound_mini", &a, &[A_WORK, A_DRAFT]);
-    a_set["references"] = json!([SEEDS]);
+    a_set["references"] = json!([RELAY_GRAPH]);
     a_set["actions"] = actions();
     let mut b_set = set("lead_b", "bound_mini", &b, &[B_DRAFT]);
     b_set["actions"] = actions();
@@ -102,11 +102,11 @@ fn fixture() -> Fixture {
         "base_ns": "http://example.org/lead/",
         "sets": [relay_set, a_set, set("lead_a_private", "standalone", &private, &[A_PRIVATE]), b_set],
         "grants": [
-            {"principal": "lead-a", "graph": SEEDS, "mode": "read"},
+            {"principal": "lead-a", "graph": RELAY_GRAPH, "mode": "read"},
             {"principal": "lead-a", "graph": A_WORK, "mode": "write"},
             {"principal": "lead-a", "graph": A_DRAFT, "mode": "write"},
             {"principal": "lead-a", "graph": A_PRIVATE, "mode": "write"},
-            {"principal": "lead-b", "graph": SEEDS, "mode": "read"},
+            {"principal": "lead-b", "graph": RELAY_GRAPH, "mode": "read"},
             {"principal": "lead-b", "graph": B_DRAFT, "mode": "write"},
         ],
     });
@@ -347,7 +347,12 @@ fn refused_writes_leave_every_store_unchanged() {
             400,
             "ambiguous_target",
         ),
-        (Some("lead-a"), knot(SEEDS, note), 403, "read_only_graph"),
+        (
+            Some("lead-a"),
+            knot(RELAY_GRAPH, note),
+            403,
+            "read_only_graph",
+        ),
         (
             Some("lead-a"),
             knot(B_DRAFT, note),
@@ -393,7 +398,7 @@ fn composed_join_carries_relay_coverage_and_enforces_minimum() {
     let note = "ex:item1 ex:draftNote \"local annotation\" . ex:item1 a ex:Note .";
     assert_eq!(e.knot(Some("lead-a"), &knot(A_DRAFT, note)).status, 200);
     let join = json!({"query": format!(
-        "SELECT ?t ?n FROM <{SEEDS}> FROM <{A_DRAFT}> WHERE {{ ?s <urn:example:title> ?t ; <urn:example:draftNote> ?n }}"
+        "SELECT ?t ?n FROM <{RELAY_GRAPH}> FROM <{A_DRAFT}> WHERE {{ ?s <urn:example:title> ?t ; <urn:example:draftNote> ?n }}"
     )});
     let joined = e.query(Some("lead-a"), &join, &[]);
     assert_eq!(joined.status, 200, "{:?}", joined.body);
@@ -428,13 +433,13 @@ fn composed_join_carries_relay_coverage_and_enforces_minimum() {
 
     // Scoped variables are bounded by FROM NAMED; anything unbounded refuses.
     let scoped = json!({"query": format!(
-        "SELECT ?g ?s FROM NAMED <{SEEDS}> FROM NAMED <{A_DRAFT}> WHERE {{ GRAPH ?g {{ ?s <urn:example:title> ?t }} }}"
+        "SELECT ?g ?s FROM NAMED <{RELAY_GRAPH}> FROM NAMED <{A_DRAFT}> WHERE {{ GRAPH ?g {{ ?s <urn:example:title> ?t }} }}"
     )});
     assert_eq!(e.query(Some("lead-a"), &scoped, &[]).status, 200);
     for unbounded in [
         json!({"query": "SELECT ?s WHERE { ?s ?p ?o }"}),
         json!({"query": "SELECT ?g WHERE { GRAPH ?g { ?s ?p ?o } }"}),
-        json!({"query": format!("SELECT ?s FROM <{SEEDS}> WHERE {{ SERVICE <http://example.org/sparql> {{ ?s ?p ?o }} }}")}),
+        json!({"query": format!("SELECT ?s FROM <{RELAY_GRAPH}> WHERE {{ SERVICE <http://example.org/sparql> {{ ?s ?p ?o }} }}")}),
     ] {
         assert_eq!(
             e.query(Some("lead-a"), &unbounded, &[]).reason(),
@@ -453,8 +458,8 @@ fn hybrid_and_semantic_return_typed_main_fallback_never_keyword_hits() {
         (Some("hybrid"), A_DRAFT, false),
         (Some("semantic"), A_DRAFT, false),
         (None, A_DRAFT, false),
-        (Some("hybrid"), SEEDS, true),
-        (Some("semantic"), SEEDS, true),
+        (Some("hybrid"), RELAY_GRAPH, true),
+        (Some("semantic"), RELAY_GRAPH, true),
     ] {
         let mut input = json!({"query": "fallback sentinel", "graph": graph});
         if let Some(mode) = mode {
@@ -469,12 +474,12 @@ fn hybrid_and_semantic_return_typed_main_fallback_never_keyword_hits() {
         assert!(response.body.get("results").is_none());
         assert!(!response.body.to_string().contains("fallback sentinel text"));
     }
-    let mixed = json!({"query": "x", "mode": "hybrid", "graphs": [SEEDS, A_DRAFT]});
+    let mixed = json!({"query": "x", "mode": "hybrid", "graphs": [RELAY_GRAPH, A_DRAFT]});
     assert_eq!(
         e.search(Some("lead-a"), &mixed, &[]).body["retry_allowed"],
         false
     );
-    let across = json!({"query": "x", "mode": "keyword", "graphs": [SEEDS, A_DRAFT]});
+    let across = json!({"query": "x", "mode": "keyword", "graphs": [RELAY_GRAPH, A_DRAFT]});
     assert_eq!(
         e.search(Some("lead-a"), &across, &[]).reason(),
         Some("multiple_owners")
@@ -490,11 +495,11 @@ fn hybrid_and_semantic_return_typed_main_fallback_never_keyword_hits() {
 fn relay_keyword_search_carries_coverage_or_refuses() {
     let f = fixture();
     let e = endpoint(&f.manifest);
-    let input = json!({"query": "relay sentinel", "mode": "keyword", "graph": SEEDS});
+    let input = json!({"query": "relay sentinel", "mode": "keyword", "graph": RELAY_GRAPH});
     let response = e.search(Some("lead-a"), &input, &[]);
     assert_eq!(response.header("x-quipu-replica-source-tx"), Some("41"));
     assert_eq!(response.status, 200, "{:?}", response.body);
-    assert!(response.body.to_string().contains("relay sentinel seed"));
+    assert!(response.body.to_string().contains("relay sentinel entry"));
     let ahead = e.search(Some("lead-a"), &input, &["42"]);
     assert_eq!(ahead.reason(), Some("min_source_tx_not_covered"));
 }

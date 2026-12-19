@@ -101,3 +101,74 @@ fn shape_administration_goes_home_and_identity_and_revocation_hold() {
     assert_eq!(after.status, 200);
     assert!(names(&after.body).is_empty(), "{:?}", after.body);
 }
+
+#[test]
+fn revoking_the_last_grant_after_scope_selection_hides_turtle() {
+    let (_f, e) = with_shapes();
+    let input = json!({"action": "get", "name": "lead-notes"});
+    assert!(e.revoke_grant("lead-a", A_WORK));
+    assert_eq!(e.shapes(Some("lead-a"), &input).status, 200);
+    let barrier = std::sync::Barrier::new(2);
+    let response = std::thread::scope(|threads| {
+        let read = threads.spawn(|| {
+            e.shapes_after_scope(Some("lead-a"), &input, || {
+                barrier.wait();
+                barrier.wait();
+            })
+        });
+        barrier.wait();
+        let revoked = e.revoke_grant("lead-a", A_DRAFT);
+        barrier.wait();
+        assert!(revoked);
+        read.join().unwrap()
+    });
+    assert_eq!(response.status, 404);
+    assert_eq!(response.reason(), Some("shape_not_found"));
+    assert!(!response.body.to_string().contains("NoteShape"));
+}
+
+fn assert_relay_refused(e: &LocalEndpoint) {
+    let search = json!({"query":"relay sentinel","mode":"keyword","graph":RELAY_GRAPH});
+    for response in [
+        e.shapes(Some("lead-a"), &json!({"action":"get","name":"foreign"})),
+        e.search(Some("lead-a"), &search, &[]),
+        e.query(Some("lead-a"), &select(RELAY_GRAPH), &[]),
+    ] {
+        assert_eq!(response.status, 503, "{:?}", response.body);
+        assert_eq!(response.reason(), Some("graph_unavailable"));
+        assert!(response.body.to_string().contains("identity or epoch"));
+        assert!(!response.body.to_string().contains("SecretShape"));
+    }
+}
+
+#[test]
+fn replacing_the_relay_after_activation_refuses_every_reopened_reader() {
+    let f = fixture();
+    let e = endpoint(&f.manifest);
+    let replacement = create(&f.root, "other.db", 0, &[RELAY_GRAPH], false);
+    load(&replacement, "foreign", B_SHAPE);
+    let relay = f.root.join("relay.db");
+    assert_ne!(identity(&relay).0, identity(&replacement).0);
+    std::fs::rename(replacement, relay).unwrap();
+    assert_relay_refused(&e);
+}
+
+#[test]
+fn changing_only_the_epoch_refuses_reads_even_with_cached_composition() {
+    let f = fixture();
+    let e = endpoint(&f.manifest);
+    assert_eq!(
+        e.query(Some("lead-a"), &select(RELAY_GRAPH), &[]).status,
+        200
+    );
+    let relay = f.root.join("relay.db");
+    let before = identity(&relay);
+    Store::open(relay.to_str().unwrap())
+        .unwrap()
+        .mint_log_epoch("reset")
+        .unwrap();
+    let after = identity(&relay);
+    assert_eq!(before.0, after.0);
+    assert_ne!(before.1, after.1);
+    assert_relay_refused(&e);
+}

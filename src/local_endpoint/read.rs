@@ -262,6 +262,7 @@ impl LocalEndpoint {
         super::open::keyword_only(&mut store);
         let upstream = set.upstream_store_id.as_deref().unwrap_or_default();
         let result = store.query_snapshot(|_| {
+            super::open::verify_owner(&store, set, "main")?;
             let evidence = Evidence::read(&store, "main", upstream)?;
             self.observe_lag(&evidence);
             let response = if let Some(refusal) = evidence.check_minimum(minimum) {

@@ -95,11 +95,7 @@ fn open_owner(set: &LocalSet) -> Result<Store> {
         SetKind::Relay => Store::open_read_only(&path)?,
         SetKind::BoundMini | SetKind::Standalone => Store::open(&path)?,
     };
-    if store.store_id()? != set.store_id || store.log_epoch()? != set.log_epoch {
-        return Err(refused(
-            "an owner's store identity or epoch differs from the manifest",
-        ));
-    }
+    verify_owner(&store, set, "main")?;
     if set.kind == SetKind::Relay {
         return Ok(store);
     }
@@ -150,4 +146,25 @@ pub(crate) fn no_export(store: &Store, graph: &str) -> Result<bool> {
         .policy
         .value
         .is_some_and(|p| p.contains(NO_EXPORT)))
+}
+
+/// Check the actual SQLite handle, including an attached owner, on the caller's snapshot.
+pub(super) fn verify_owner(store: &Store, set: &LocalSet, schema: &str) -> Result<()> {
+    if schema != "main" {
+        crate::store::attach::validate_alias(schema)?;
+    }
+    let matches: bool = store.conn.query_row(
+        &format!(
+            "SELECT i.store_id = ?1 AND e.epoch = ?2 FROM {schema}.store_identity i
+                  CROSS JOIN {schema}.log_epoch e WHERE i.id = 1 AND e.id = 1"
+        ),
+        [&set.store_id, &set.log_epoch],
+        |row| row.get(0),
+    )?;
+    if !matches {
+        return Err(refused(
+            "an owner's store identity or epoch differs from the manifest",
+        ));
+    }
+    Ok(())
 }

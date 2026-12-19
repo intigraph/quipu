@@ -44,9 +44,22 @@ impl LocalEndpoint {
 
     /// The principal's live grant mode on `graph`, after revocations.
     pub(crate) fn grant(&self, principal: &str, graph: &str) -> Option<GrantMode> {
+        self.live_grant(
+            &self.fence.read(),
+            principal,
+            self.manifest.set_of(graph)?,
+            graph,
+        )
+    }
+
+    pub(super) fn live_grant(
+        &self,
+        fence: &Fence,
+        principal: &str,
+        set: &LocalSet,
+        graph: &str,
+    ) -> Option<GrantMode> {
         let mode = self.manifest.grant(principal, graph)?;
-        let set = self.manifest.set_of(graph)?;
-        let fence = self.fence.read();
         let revoked = fence.sets.contains(&set.id)
             || fence
                 .grants

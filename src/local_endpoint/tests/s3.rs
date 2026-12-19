@@ -5,7 +5,7 @@ use super::*;
 
 fn join() -> Value {
     json!({"query": format!(
-        "SELECT ?t ?n FROM <{SEEDS}> FROM <{A_DRAFT}> WHERE {{ ?s <urn:example:title> ?t ; <urn:example:draftNote> ?n }}"
+        "SELECT ?t ?n FROM <{RELAY_GRAPH}> FROM <{A_DRAFT}> WHERE {{ ?s <urn:example:title> ?t ; <urn:example:draftNote> ?n }}"
     )})
 }
 
@@ -44,23 +44,26 @@ fn a_revoked_relay_grant_stops_relay_reads_at_the_next_request() {
     let f = fixture();
     let e = endpoint(&f.manifest);
     annotate(&e);
-    let seeds = json!({"query": "relay sentinel", "mode": "keyword", "graph": SEEDS});
+    let catalog = json!({"query": "relay sentinel", "mode": "keyword", "graph": RELAY_GRAPH});
     assert_eq!(e.query(Some("lead-a"), &join(), &[]).status, 200);
-    assert_eq!(e.search(Some("lead-a"), &seeds, &[]).status, 200);
+    assert_eq!(e.search(Some("lead-a"), &catalog, &[]).status, 200);
 
-    assert!(e.revoke_grant("lead-a", SEEDS));
-    assert!(!e.revoke_grant("lead-a", SEEDS), "revocation is idempotent");
+    assert!(e.revoke_grant("lead-a", RELAY_GRAPH));
+    assert!(
+        !e.revoke_grant("lead-a", RELAY_GRAPH),
+        "revocation is idempotent"
+    );
     let joined = e.query(Some("lead-a"), &join(), &[]);
     assert_eq!(joined.reason(), Some("scope_not_contained"));
     assert_eq!(joined, e.query(Some("lead-a"), &select(UNKNOWN), &[]));
-    let searched = e.search(Some("lead-a"), &seeds, &[]);
+    let searched = e.search(Some("lead-a"), &catalog, &[]);
     assert_eq!(searched.reason(), Some("graph_not_authorized"));
     let unknown = json!({"query": "relay sentinel", "mode": "keyword", "graph": UNKNOWN});
     assert_eq!(searched, e.search(Some("lead-a"), &unknown, &[]));
 
     // A's draft and B's relay grant are untouched.
     assert_eq!(e.query(Some("lead-a"), &select(A_DRAFT), &[]).status, 200);
-    assert_eq!(e.search(Some("lead-b"), &seeds, &[]).status, 200);
+    assert_eq!(e.search(Some("lead-b"), &catalog, &[]).status, 200);
 }
 
 #[test]
@@ -98,7 +101,10 @@ fn a_revoked_mini_binding_stops_reads_and_writes_and_commits_nothing() {
     assert_eq!(head(&a), before, "nothing commits after the fence");
 
     // The relay, A's standalone set and B keep serving.
-    assert_eq!(e.query(Some("lead-a"), &select(SEEDS), &[]).status, 200);
+    assert_eq!(
+        e.query(Some("lead-a"), &select(RELAY_GRAPH), &[]).status,
+        200
+    );
     let private = e.knot(Some("lead-a"), &knot(A_PRIVATE, "ex:p a ex:Note ."));
     assert_eq!(private.status, 200, "{:?}", private.body);
     let b = e.knot(Some("lead-b"), &knot(B_DRAFT, "ex:b a ex:Note ."));
@@ -135,7 +141,7 @@ fn a_revocation_during_a_read_releases_no_rows() {
         let held = e.compositions.lock();
         let read = scope.spawn(|| e.query(Some("lead-a"), &join(), &[]));
         std::thread::sleep(Duration::from_millis(200));
-        assert!(e.revoke_grant("lead-a", SEEDS));
+        assert!(e.revoke_grant("lead-a", RELAY_GRAPH));
         drop(held);
         read.join().unwrap()
     });
@@ -182,7 +188,7 @@ fn episodes_use_write_admission_standalone_commits_and_bound_governed_goes_home(
         ),
         (
             Some("lead-a"),
-            episode(SEEDS, "x", &["urn:example:Note"]),
+            episode(RELAY_GRAPH, "x", &["urn:example:Note"]),
             "read_only_graph",
         ),
         (
@@ -214,16 +220,16 @@ fn every_row_and_hit_names_its_graphs() {
     let f = fixture();
     let e = endpoint(&f.manifest);
     annotate(&e);
-    let single = e.query(Some("lead-a"), &select(SEEDS), &[]);
+    let single = e.query(Some("lead-a"), &select(RELAY_GRAPH), &[]);
     assert_eq!(single.status, 200, "{:?}", single.body);
     assert_eq!(single.body["graph_provenance"], "exact");
-    assert_eq!(single.body["row_graphs"], json!([[SEEDS]]));
+    assert_eq!(single.body["row_graphs"], json!([[RELAY_GRAPH]]));
 
     let joined = e.query(Some("lead-a"), &join(), &[]);
     assert_eq!(joined.body["count"], 1, "{}", joined.body);
     assert_eq!(joined.body["graph_provenance"], "exact");
-    assert_eq!(joined.body["row_graphs"], json!([[A_DRAFT, SEEDS]]));
-    assert_eq!(joined.body["graphs"], json!([A_DRAFT, SEEDS]));
+    assert_eq!(joined.body["row_graphs"], json!([[A_DRAFT, RELAY_GRAPH]]));
+    assert_eq!(joined.body["graphs"], json!([A_DRAFT, RELAY_GRAPH]));
 
     let ask = json!({"query": format!("ASK FROM <{A_DRAFT}> WHERE {{ ?s ?p ?o }}")});
     assert_eq!(
@@ -231,7 +237,10 @@ fn every_row_and_hit_names_its_graphs() {
         json!([A_DRAFT])
     );
 
-    for (graph, text) in [(SEEDS, "relay sentinel"), (A_DRAFT, "local annotation")] {
+    for (graph, text) in [
+        (RELAY_GRAPH, "relay sentinel"),
+        (A_DRAFT, "local annotation"),
+    ] {
         let input = json!({"query": text, "mode": "keyword", "graph": graph});
         let hits = e.search(Some("lead-a"), &input, &[]);
         let results = hits.body["results"].as_array().unwrap();
@@ -281,7 +290,7 @@ fn relay_lag_p95_is_measured_under_load_and_reflects_staleness() {
     // A watermark that took a long time to arrive dominates the window.
     for watermark in 200..300 {
         cover(&f.root, watermark, "2020-01-01T00:00:00Z");
-        let input = json!({"query": "relay sentinel", "mode": "keyword", "graph": SEEDS});
+        let input = json!({"query": "relay sentinel", "mode": "keyword", "graph": RELAY_GRAPH});
         assert_eq!(e.search(Some("lead-a"), &input, &[]).status, 200);
     }
     assert!(e.relay_lag().p95_ms.unwrap() > 5_000);

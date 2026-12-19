@@ -25,7 +25,7 @@ fn by_row(body: &Value, var: &str) -> Vec<(String, Value)> {
 
 /// A relay fact joined to a draft fact names both graphs, while a row whose
 /// every pattern matched inside the draft names only the draft.
-fn seeded() -> (Fixture, LocalEndpoint) {
+fn populated() -> (Fixture, LocalEndpoint) {
     let f = fixture();
     let e = endpoint(&f.manifest);
     let draft = "ex:item1 ex:draftNote \"local annotation\" . ex:item1 a ex:Note . \
@@ -37,21 +37,24 @@ fn seeded() -> (Fixture, LocalEndpoint) {
 
 #[test]
 fn a_join_across_relay_and_draft_names_each_rows_exact_graphs() {
-    let (_f, e) = seeded();
+    let (_f, e) = populated();
     let body = query(
         &e,
         &format!(
-            "SELECT ?t ?n FROM <{SEEDS}> FROM <{A_DRAFT}> \
+            "SELECT ?t ?n FROM <{RELAY_GRAPH}> FROM <{A_DRAFT}> \
              WHERE {{ ?s <{EX}title> ?t ; <{EX}draftNote> ?n }} ORDER BY ?t LIMIT 10"
         ),
     );
     assert_eq!(body["graph_provenance"], "exact", "{body}");
-    assert_eq!(body["graphs"], json!([A_DRAFT, SEEDS]));
+    assert_eq!(body["graphs"], json!([A_DRAFT, RELAY_GRAPH]));
     assert_eq!(
         by_row(&body, "t"),
         vec![
             ("\"draft title\"".into(), json!([A_DRAFT])),
-            ("\"relay sentinel seed\"".into(), json!([A_DRAFT, SEEDS])),
+            (
+                "\"relay sentinel entry\"".into(),
+                json!([A_DRAFT, RELAY_GRAPH])
+            ),
         ],
         "{body}"
     );
@@ -59,11 +62,11 @@ fn a_join_across_relay_and_draft_names_each_rows_exact_graphs() {
 
 #[test]
 fn union_optional_and_named_graph_rows_name_only_their_sources() {
-    let (_f, e) = seeded();
+    let (_f, e) = populated();
     let titles = query(
         &e,
         &format!(
-            "SELECT DISTINCT ?t FROM <{SEEDS}> FROM <{A_DRAFT}> WHERE {{ ?s <{EX}title> ?t }}"
+            "SELECT DISTINCT ?t FROM <{RELAY_GRAPH}> FROM <{A_DRAFT}> WHERE {{ ?s <{EX}title> ?t }}"
         ),
     );
     assert_eq!(titles["graph_provenance"], "exact", "{titles}");
@@ -71,7 +74,7 @@ fn union_optional_and_named_graph_rows_name_only_their_sources() {
         by_row(&titles, "t"),
         vec![
             ("\"draft title\"".into(), json!([A_DRAFT])),
-            ("\"relay sentinel seed\"".into(), json!([SEEDS])),
+            ("\"relay sentinel entry\"".into(), json!([RELAY_GRAPH])),
         ]
     );
 
@@ -79,7 +82,7 @@ fn union_optional_and_named_graph_rows_name_only_their_sources() {
     let owners = query(
         &e,
         &format!(
-            "SELECT ?t ?o FROM <{SEEDS}> FROM <{A_DRAFT}> \
+            "SELECT ?t ?o FROM <{RELAY_GRAPH}> FROM <{A_DRAFT}> \
              WHERE {{ ?s <{EX}title> ?t OPTIONAL {{ ?s <{EX}owner> ?o }} }}"
         ),
     );
@@ -87,7 +90,7 @@ fn union_optional_and_named_graph_rows_name_only_their_sources() {
         by_row(&owners, "t"),
         vec![
             ("\"draft title\"".into(), json!([A_DRAFT])),
-            ("\"relay sentinel seed\"".into(), json!([SEEDS])),
+            ("\"relay sentinel entry\"".into(), json!([RELAY_GRAPH])),
         ],
         "{owners}"
     );
@@ -96,7 +99,7 @@ fn union_optional_and_named_graph_rows_name_only_their_sources() {
     let named = query(
         &e,
         &format!(
-            "SELECT ?t FROM NAMED <{SEEDS}> FROM NAMED <{A_DRAFT}> \
+            "SELECT ?t FROM NAMED <{RELAY_GRAPH}> FROM NAMED <{A_DRAFT}> \
              WHERE {{ GRAPH ?g {{ ?s <{EX}title> ?t }} }}"
         ),
     );
@@ -105,27 +108,27 @@ fn union_optional_and_named_graph_rows_name_only_their_sources() {
         by_row(&named, "t"),
         vec![
             ("\"draft title\"".into(), json!([A_DRAFT])),
-            ("\"relay sentinel seed\"".into(), json!([SEEDS])),
+            ("\"relay sentinel entry\"".into(), json!([RELAY_GRAPH])),
         ]
     );
 }
 
 #[test]
 fn unattributable_plans_keep_the_dataset_superset() {
-    let (_f, e) = seeded();
+    let (_f, e) = populated();
     let counted = query(
         &e,
         &format!(
-            "SELECT (COUNT(?s) AS ?n) FROM <{SEEDS}> FROM <{A_DRAFT}> WHERE {{ ?s <{EX}title> ?t }}"
+            "SELECT (COUNT(?s) AS ?n) FROM <{RELAY_GRAPH}> FROM <{A_DRAFT}> WHERE {{ ?s <{EX}title> ?t }}"
         ),
     );
     assert_eq!(counted["graph_provenance"], "dataset", "{counted}");
-    assert_eq!(counted["row_graphs"], json!([[A_DRAFT, SEEDS]]));
+    assert_eq!(counted["row_graphs"], json!([[A_DRAFT, RELAY_GRAPH]]));
 
     let path = query(
         &e,
         &format!(
-            "SELECT ?t FROM <{SEEDS}> FROM <{A_DRAFT}> WHERE {{ ?s <{EX}title>/<{EX}none>? ?t }}"
+            "SELECT ?t FROM <{RELAY_GRAPH}> FROM <{A_DRAFT}> WHERE {{ ?s <{EX}title>/<{EX}none>? ?t }}"
         ),
     );
     assert_eq!(path["graph_provenance"], "dataset", "{path}");

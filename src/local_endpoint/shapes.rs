@@ -31,6 +31,15 @@ impl LocalEndpoint {
     /// `unsupported_action`. A revocation while the shapes are read releases
     /// nothing from the revoked set.
     pub fn shapes(&self, principal: Option<&str>, input: &Value) -> LocalResponse {
+        self.shapes_after_scope(principal, input, || {})
+    }
+
+    pub(super) fn shapes_after_scope(
+        &self,
+        principal: Option<&str>,
+        input: &Value,
+        after_scope: impl FnOnce(),
+    ) -> LocalResponse {
         let Some(principal) = principal.filter(|p| self.manifest.knows(p)) else {
             return LocalResponse::refuse(
                 401,
@@ -67,31 +76,33 @@ impl LocalEndpoint {
         if action == "get" && name.is_none() {
             return LocalResponse::refuse(400, "invalid_request", "get needs a shape 'name'");
         }
-        let sets = self.principal_sets(principal);
         let scope = self.shape_scope(principal);
+        after_scope();
         let mut pinned = Vec::new();
         let mut classes = BTreeSet::new();
-        for set in &sets {
+        for (set, graphs) in &scope {
             let store = match Store::open_read_only(&set.path.to_string_lossy()) {
                 Ok(store) => store,
                 Err(e) => return super::compose::unavailable("graph_unavailable", &e),
             };
-            let mut read = || -> crate::Result<()> {
-                let graphs = self.granted_members(principal, set);
-                for (name, turtle, loaded_at) in store.list_shapes()? {
-                    pinned.push(Pinned {
-                        name,
-                        turtle,
-                        loaded_at,
-                        graphs: graphs.clone(),
-                    });
-                }
-                if action == "vocabulary" {
-                    classes.extend(crate::vocabulary::sanctioned(&store)?);
-                }
-                Ok(())
-            };
-            if let Err(e) = read() {
+            let read = store
+                .query_snapshot(|_| -> crate::Result<()> {
+                    super::open::verify_owner(&store, set, "main")?;
+                    for (name, turtle, loaded_at) in store.list_shapes()? {
+                        pinned.push(Pinned {
+                            name,
+                            turtle,
+                            loaded_at,
+                            graphs: graphs.clone(),
+                        });
+                    }
+                    if action == "vocabulary" {
+                        classes.extend(crate::vocabulary::sanctioned(&store)?);
+                    }
+                    Ok(())
+                })
+                .and_then(|result| result);
+            if let Err(e) = read {
                 return super::compose::unavailable("graph_unavailable", &e);
             }
         }
@@ -130,19 +141,20 @@ impl LocalEndpoint {
     }
 
     /// Every set the principal reads, with its granted members.
-    fn shape_scope(&self, principal: &str) -> Vec<(String, Vec<String>)> {
-        self.principal_sets(principal)
-            .into_iter()
-            .map(|s| (s.id.clone(), self.granted_members(principal, s)))
-            .collect()
-    }
-
-    /// The members of `set` still granted to `principal`.
-    fn granted_members(&self, principal: &str, set: &LocalSet) -> Vec<String> {
-        set.members
+    fn shape_scope(&self, principal: &str) -> Vec<(&LocalSet, Vec<String>)> {
+        let fence = self.fence.read();
+        self.manifest
+            .sets
             .iter()
-            .filter(|m| self.grant(principal, m).is_some())
-            .cloned()
+            .filter_map(|set| {
+                let graphs: Vec<_> = set
+                    .members
+                    .iter()
+                    .filter(|graph| self.live_grant(&fence, principal, set, graph).is_some())
+                    .cloned()
+                    .collect();
+                (!graphs.is_empty()).then_some((set, graphs))
+            })
             .collect()
     }
 }
