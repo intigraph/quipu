@@ -161,3 +161,83 @@ async fn invalid_stdio_credential_refuses_before_readiness_work() {
     assert!(result.is_err());
     assert!(!called, "invalid credential must not start readiness work");
 }
+
+#[tokio::test]
+async fn native_http_attribution_is_request_local() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new().route(
+        "/query",
+        axum::routing::post(move |headers: HeaderMap| async move {
+            tx.send(headers).unwrap();
+            "{}"
+        }),
+    );
+    let router = http_router(app, vec!["https://example.org".into()]);
+    let oversized = "x".repeat(65);
+    for (agents, expected) in [
+        (vec!["Test.bot_1-2"], Some("Test.bot_1-2")),
+        (vec![], None),
+        (vec!["bad name"], None),
+        (vec!["first", "second"], None),
+        (vec!["first,second"], None),
+        (vec![oversized.as_str()], None),
+    ] {
+        let mut request = Request::post("/mcp")
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .header("x-quipu-client", "override")
+            .header("x-quipu-task", "sample-task")
+            .header("x-forwarded-user", "ignored");
+        for agent in agents {
+            request = request.header("x-quipu-agent", agent);
+        }
+        let body = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"quipu_query","arguments":{"query":"ASK {}"}}});
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        axum::body::to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap();
+        let headers = rx.try_recv().unwrap();
+        assert_eq!(headers["x-quipu-client"], "native-mcp");
+        assert_eq!(headers["x-quipu-task"], "sample-task");
+        assert_eq!(
+            headers.get("x-quipu-agent").map(|v| v.to_str().unwrap()),
+            expected
+        );
+        assert!(!headers.contains_key("x-forwarded-user"));
+        assert!(!headers.contains_key("authorization"));
+    }
+}
+
+#[tokio::test]
+async fn native_http_attribution_preflight_requires_allowed_origin() {
+    let router = http_router(Router::new(), vec!["https://example.org".into()]);
+    for (origin, status) in [("https://example.org", 200), ("https://other.example", 403)] {
+        let request = Request::builder()
+            .method(Method::OPTIONS)
+            .uri("/mcp")
+            .header("origin", origin)
+            .header("access-control-request-method", "POST")
+            .header(
+                "access-control-request-headers",
+                "x-quipu-agent,x-quipu-task",
+            )
+            .body(Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status);
+        if status == 200 {
+            let allowed = response.headers()["access-control-allow-headers"]
+                .to_str()
+                .unwrap();
+            for name in ["x-quipu-agent", "x-quipu-task"] {
+                assert!(allowed.split(',').any(|v| v.trim() == name));
+            }
+        }
+    }
+}

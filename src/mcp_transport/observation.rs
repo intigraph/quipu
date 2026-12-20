@@ -71,3 +71,16 @@ impl Drop for Observation {
         }
     }
 }
+
+pub(super) fn validate_agent(headers: &mut HeaderMap) {
+    // Do not turn ambiguous input into a different agent in logs or metrics.
+    let mut agents = headers.get_all("x-quipu-agent").iter();
+    if let Some(value) = agents.next()
+        && (agents.next().is_some()
+            || !value
+                .to_str()
+                .is_ok_and(|s| !s.is_empty() && crate::request_usage::clean_declaration(s) == s))
+    {
+        headers.remove("x-quipu-agent");
+    }
+}
