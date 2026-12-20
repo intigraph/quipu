@@ -10,6 +10,8 @@ fn fixture() -> (tempfile::TempDir, Store, Store, PredicateGrant) {
     let path = dir.path().join("cas.db");
     let reader = Store::open(path.to_str().unwrap()).unwrap();
     reader.intern(SUBJECT).unwrap();
+    // Reach the facts query before the subject has its first type.
+    reader.intern(crate::namespace::RDF_TYPE).unwrap();
     let writer = Store::open(path.to_str().unwrap()).unwrap();
     let grant = serde_json::from_value(serde_json::json!({
         "kind": "predicate-cas", "predicate": PREDICATE,
