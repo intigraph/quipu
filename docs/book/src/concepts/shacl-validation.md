@@ -1,21 +1,23 @@
 # SHACL Validation
 
 SHACL (Shapes Constraint Language) lets you define what valid data looks like
-and enforce it at write time. When an agent or user tries to add facts that
-violate a shape, Quipu rejects the write and returns structured feedback
-explaining exactly what's wrong.
+and check it at write time. With the `shacl` feature, the server defaults to
+`validate_on_write = true` under `[quipu.shacl]`. Load shapes to define the
+checks. Reject shapes can block a write. Emit shapes report issues without
+blocking it. See [write validation](../architecture/shacl.md#write-validation)
+for the scope of incremental checks and how Quipu handles existing violations.
 
 ## Why Validate?
 
-Without validation, agents can write anything:
+This Turtle is syntactically valid but fails the Host shape below:
 
 ```turtle
+@prefix hw: <http://example.org/homelab/> .
 hw:korimako hw:cpuCores "lots" .   # Should be an integer
 hw:korimako a hw:Host .            # Missing required hostname
 ```
 
-With SHACL shapes loaded, Quipu catches these problems before they enter
-the fact log.
+The shape requires an integer core count and exactly one hostname.
 
 ## Atomic documents and independent writes
 
@@ -347,19 +349,20 @@ of complete SHACL Core conformance.
 
 ## Dry-Run Validation
 
-Validate data without writing it to the store:
+Check the full Host shape against the file from [Rejected writes](#rejected-writes)
+without committing data. Both requests should report two violations.
 
 ```bash
-quipu validate --shapes homelab.shapes.ttl --data data.ttl
+quipu validate --shapes homelab.shapes.ttl --data badhost.ttl
 ```
 
+For REST, let `jq` encode both Turtle documents as JSON strings:
+
 ```bash
-curl -s localhost:3030/validate -X POST \
-  -H "Content-Type: application/json" \
-  -d '{
-    "shapes": "@prefix sh: ... shapes turtle ...",
-    "data": "@prefix hw: ... data turtle ..."
-  }'
+jq -n --rawfile shapes homelab.shapes.ttl --rawfile data badhost.ttl \
+  '{shapes: $shapes, data: $data}' |
+  curl -s localhost:3030/validate -X POST \
+    -H "Content-Type: application/json" --data-binary @-
 ```
 
 ## Domain shapes in practice
@@ -374,19 +377,16 @@ publication, pinning, loading and validation have been verified. They cover:
 - `LXCContainer`, `ProxmoxNode`, `BareMetalHost` — compute resources
 - `SystemdService`, `WebApplication`, `Database` — services
 - `CommandDiskImpactObservation` — one privacy-preserving command/filesystem
-  disk/command-class summary. New producers reuse a stable subject for each
-  filesystem and finite command class, dropping repository and cwd from its
-  identity. `runCount`, `maximumDeltaBytes`, histogram `p95DeltaBytes` and
-  `observedAt` describe the summary; `diskDeltaBytes` is the approximate p90 bucket upper bound. Disk advice
-  uses the exact class maximum to avoid lowering protection by pooling
-  repositories. Signed values mean space consumed (positive) or
-  freed (negative). `aggregateState` holds a fixed 66-bucket histogram and last-update retry
-  identity, with no raw sample list; atomic compare-and-swap replaces the
-  coherent summary. It never
-  mints a subject per run. Historical per-run nodes remain valid during staged
-  migration, and the reader can use exact-signature history until a class
-  aggregate exists. Historical retraction requires a separately admitted,
-  verified archive/export plan; this schema change deletes nothing.
+  disk/command-class summary. Producers should reuse a stable subject per
+  filesystem and command class, excluding repository and working directory.
+  `runCount`, `maximumDeltaBytes`, histogram `p95DeltaBytes` and `observedAt`
+  describe the summary. `diskDeltaBytes` represents the approximate p90 bucket
+  upper bound. Positive values mean space consumed, negative values space
+  freed. Consumers should use the exact class maximum for disk advice.
+  Producers must maintain the 66-bucket histogram and retry identity in
+  `aggregateState` and replace the summary atomically by compare-and-swap.
+  SHACL cannot verify those updates or perform a migration. Historical per-run
+  records remain valid. Verify archival separately before retracting them.
 - `ConfigFile` — optional migration-safe `configPath` and `contentSha256`
   facts support exact drift lookups. When present, each is single-valued and
   the digest must be a full lowercase SHA-256 hexadecimal string.
