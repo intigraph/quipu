@@ -2,7 +2,7 @@
 
 # CLI Command Index
 
-Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax. A path marked **Feature-gated** is compiled only with the named cargo feature; a build without it lists the path in help and refuses to run it.
+Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`, as do commands marked transient. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax. A path marked **Feature-gated** is compiled only with the named cargo feature; a build without it lists the path in help and refuses to run it.
 
 ## `qp fluent`
 
@@ -1010,9 +1010,9 @@ Verify a delta share against its parent share.
 qp import delta <parent-share> <delta-share>
 ```
 
-- `--actor <VALUE>`: Actor recorded in operation provenance.
+Transient: verifies in a fresh in-memory store, persists nothing and refuses `--db`.
 
-- `--destination <VALUE>`: Publication destination evaluated by policy.
+- `--actor <VALUE>`: Actor recorded in operation provenance.
 
 - `--query-namespace <VALUE>`: Namespace for imported stored queries.
 
