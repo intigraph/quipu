@@ -5,7 +5,8 @@
 Quipu is a knowledge graph for agents: RDF facts in one SQLite file, queried with SPARQL.
 Writes are checked against SHACL shapes, so the graph refuses data its vocabulary does not allow.
 Every fact keeps its transaction and valid time, so you can ask what was true at any point.
-ROOT is the default graph; named graphs hold scoped knowledge and are selected explicitly.
+ROOT is the default graph for SPARQL; named graphs hold scoped knowledge and are selected explicitly.
+Search has its own default scope policy, so an omitted search scope may reach more than ROOT.
 `quipu` (alias `qp`) works on a local store; `quipu mcp` and `quipu-server` serve the same tools to agents.
 `quipu mini` manages owner-bound proposal files through register/materialize,
 status, merge, receipt and retire. A trusted local owner map supplies authority;
@@ -16,10 +17,12 @@ argv never accepts a home path or credentials. Preview and decision files refuse
 1. Before you act on an entity, ask the graph what it already knows: `quipu search`, then `quipu read`.
 2. Prefer stored queries (`quipu_ask`) over hand-written SPARQL when one fits.
 3. Declare every PREFIX; the endpoint declares none for you.
-4. Name the dataset: ROOT unless you pass a graph (`FROM`, `FROM NAMED`, or the `graph` field).
+4. Name the dataset: SPARQL reads ROOT unless you pass a graph (`FROM`, `FROM NAMED`, or the `graph` field).
+   Search without a selector uses the configured or stored default (`all` on new stores, ROOT on legacy stores),
+   minus `exclude_graphs`; pass `graph` (an IRI or `"all"`), `graphs` or `all_graphs` to choose explicitly.
 5. Treat an empty or failed answer as unknown, not as proof of absence.
-   A search without a graph covers only the graphs in `search_scope.graphs`; its NO CONTEXT says nothing about other named graphs.
-   `graph` takes a graph IRI, never a provenance group name. Search with 3 to 5 terms, entity first.
+   A search covers only the graphs in `search_scope.graphs`; its NO CONTEXT says nothing about other named graphs.
+   `graph` takes a graph IRI or `"all"`, never a provenance group name. Search with 3 to 5 terms, entity first.
 6. Write only facts you can source, through a validated path (`knot`, `episode`), never by editing the file.
 
 ## Core commands

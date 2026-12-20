@@ -709,6 +709,8 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('--attest-introducer', '--attest-introducer', [CompletionResultType]::ParameterName, 'Attestation introducer identifier')
             [CompletionResult]::new('--attest-nonce', '--attest-nonce', [CompletionResultType]::ParameterName, 'Unique attestation nonce')
             [CompletionResult]::new('--pointers', '--pointers', [CompletionResultType]::ParameterName, 'TOML file declaring external graph pointers')
+            [CompletionResult]::new('--require-profile', '--require-profile', [CompletionResultType]::ParameterName, 'Exact recipient shapes registry reference to require; needs --require-profile-sha256')
+            [CompletionResult]::new('--require-profile-sha256', '--require-profile-sha256', [CompletionResultType]::ParameterName, 'Lowercase sha256:<64 hex> of the reviewed profile Turtle bytes; needs --require-profile')
             [CompletionResult]::new('--no-shapes', '--no-shapes', [CompletionResultType]::ParameterName, 'Omit shapes from the share')
             [CompletionResult]::new('--no-queries', '--no-queries', [CompletionResultType]::ParameterName, 'Omit stored queries from the share')
             [CompletionResult]::new('--turtle', '--turtle', [CompletionResultType]::ParameterName, 'Include a human-readable Turtle export')
@@ -782,9 +784,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             break
         }
         'quipu;import;delta' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
-            [CompletionResult]::new('--destination', '--destination', [CompletionResultType]::ParameterName, 'Publication destination evaluated by policy')
             [CompletionResult]::new('--query-namespace', '--query-namespace', [CompletionResultType]::ParameterName, 'Namespace for imported stored queries')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')

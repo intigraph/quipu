@@ -79,21 +79,34 @@ instrumented build for the full hour and use the same scrape and time
 filters for both metrics. The ratio should be between 0.95 and 1.05.
 
 ```promql
-sum(increase(quipu_episode_phase_seconds_sum[1h]))
+sum(increase(quipu_episode_phase_seconds_sum{instance="<host:port>"}[1h]))
 /
-sum(increase(quipu_http_request_duration_seconds_sum{endpoint="/episode"}[1h]))
+sum(increase(quipu_http_request_duration_seconds_sum{instance="<host:port>",endpoint="/episode"}[1h]))
 ```
+
+Replace `<host:port>` with the selected instance's scrape target; without the
+selector the ratio mixes instances, including ones running older builds.
 
 Compare HTTP p95 against an equivalent baseline hour with similar load and
 request mix. Use the same histogram buckets and quantile estimator.
 
 ```promql
 histogram_quantile(0.95,
-  sum by (le) (rate(quipu_http_request_duration_seconds_bucket{endpoint="/episode"}[1h])))
+  sum by (le) (rate(quipu_http_request_duration_seconds_bucket{instance="<host:port>",endpoint="/episode"}[1h])))
 ```
 
-For a writer-only comparison with older builds, exclude the first six rows
-of the table. Counts now include attempts that never reached the writer.
+For a writer-only comparison with older builds, select the writer-window
+phases explicitly rather than excluding rows by position. The first twelve rows
+of the table (`request_read` through `response`, including the reader
+sub-phases, writer lock wait and deferred embedding) are outside the writer
+window:
+
+```promql
+sum by (phase) (rate(quipu_episode_phase_seconds_sum{instance="<host:port>",
+  phase=~"resolution|near_duplicate|shacl_validation|shacl_preparation_check|insert|index_maintenance|provenance_and_graph|commit|guards|embedding|embedding_text|embedding_recheck|embedding_apply|bookkeeping"}[10m]))
+```
+
+Counts now include attempts that never reached the writer.
 
 This instrumentation leaves admission, authorization, validation and commit
 ordering unchanged. Local tests establish timing scope and bounded exposition.

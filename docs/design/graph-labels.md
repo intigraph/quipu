@@ -14,6 +14,15 @@
 > `graphs` registry, `GRAPH`/`FROM`/`FROM NAMED`, graph-scoped authority — is
 > built (see [named-graphs.md](named-graphs.md) for its own partial-status
 > banner). Issue links live in each section; the dependency order is in §10.
+>
+> **Rechecked on current main.** The "Status" paragraph below and the "three
+> axes" heading of §2 describe the store before this design was built. A
+> graph label now has five axes: freshness, trust and policy (§2),
+> durability (§2.4), and a categorical data `kind` (`src/lattice_kind.rs`,
+> designed in [graph-kinds-and-deep-freeze.md](graph-kinds-and-deep-freeze.md)).
+> A dataset composes to the union of its members' kinds. Derivation method
+> (§2.5) is a value, not an axis. Corrections to §5, §6, §7 and §11 are
+> marked inline.
 
 **Status (original problem statement, now largely built):** the paragraph
 below describes the store before this design landed. Today graphs carry
@@ -203,8 +212,8 @@ fail-safe at enforcement, honest at reporting.
 
 **Source of truth: RDF facts in a reserved meta-graph** `urn:quipu:graph:meta`,
 registered `committed` in `graphs`. The `quipu:` namespace
-(`http://quipu.dev/ontology/`) is already the control-predicate home
-(`quipu:onViolation`).
+(`https://quipu.dev/ontology/`, `src/namespace.rs`; an earlier draft wrote
+`http://`) is already the control-predicate home (`quipu:onViolation`).
 
     <urn:quipu:graph:datalinks-smac>
         quipu:freshness   "fresh" ;
@@ -227,10 +236,13 @@ RDF wins the source-of-truth role because labels must be:
   tenant relabels itself `attested`.
 - **SHACL-validated** — `shapes/graph-labels.ttl`: closed `sh:in` lists,
   `minCount`/`maxCount 1`. Permissive on domain shape, strict on the label
-  predicates, because the tag is the reader's only signal of trust.
+  predicates, because the tag is the reader's only signal of trust. *As
+  built:* `quipu:policyClass` may repeat, since a graph can carry several
+  policy tokens. The single-value limit applies to freshness and trust.
 
-**Derived cache: five additive nullable columns on `graphs`** — `fresh_rank`,
-`trust_rank`, `trust_chain`, `policy`, `labels_tx` — written in the same
+**Derived cache: additive nullable columns on `graphs`** — `fresh_rank`,
+`trust_rank`, `trust_chain`, `policy`, `labels_tx`, and, as built, also
+`durability_rank`, `labels_valid_to` and `data_kind` — written in the same
 savepoint as the meta-graph facts. The columns denormalize the meta-graph
 exactly as `facts.g` denormalizes `tx → graph`. `quipu doctor labels`
 recomputes from RDF and reports drift; a `trust_chain` mismatch after a chain
@@ -330,6 +342,14 @@ Defaults: all unset, no refusals, behaviour identical. The config keys and
 their consumer land in the same change (the `unwired_warnings` guard holds us
 to that).
 
+> **As built:** there is no `min_trust` key, and setting one configures no
+> floor. A trust rank means nothing outside the chain that declared it, so
+> the floor is split into `min_trust_rank` and `min_trust_chain`, and the
+> two must be set together (`LabelsConfig` in `src/config.rs`). The built
+> keys are `min_freshness`, `min_trust_rank` + `min_trust_chain`,
+> `deny_policy_tokens`, and `deny_data_kinds`. The last is a blocklist over
+> the `kind` axis: a graph that declares no kind passes it.
+
 ## 6. Precedence as data
 
 NeuralAmplifier's retrieval precedence —
@@ -342,6 +362,26 @@ SPARQL:
       GRAPH ?g { ?s smac:prefersUnit ?o }
       GRAPH <urn:quipu:graph:meta> { ?g quipu:trustRank ?rank }
     } ORDER BY DESC(?rank)
+
+> **As built:** the rank is not stored on the graph. The label writer
+> (`src/store/labels_write.rs`) asserts `?g quipu:trust ?t` on the graph,
+> and puts `quipu:trustRank` and `quipu:inChain` on the trust value `?t`.
+> The prefix is `quipu: <https://quipu.dev/ontology/>`. A working version of
+> the query above joins through the trust term and fixes the chain before
+> sorting, because ranks from different chains are not comparable and a
+> plain `ORDER BY` will not detect that:
+>
+>     PREFIX quipu: <https://quipu.dev/ontology/>
+>     SELECT ?s ?o ?g ?rank WHERE {
+>       GRAPH ?g { ?s smac:prefersUnit ?o }
+>       GRAPH <urn:quipu:graph:meta> {
+>         ?g quipu:trust ?t .
+>         ?t quipu:trustRank ?rank ;
+>            quipu:inChain <https://example.org/chain/retrieval> .
+>       }
+>     } ORDER BY DESC(?rank)
+>
+> Declare the `smac:` prefix as well. The chain IRI is illustrative.
 
 No engine change — *if* the `?g` join across two `GRAPH` patterns works today
 (it should, per [named-graphs.md](named-graphs.md) §5's "the same `?g` across a
@@ -384,6 +424,10 @@ another agent:
     CREATE TABLE dataset_members (dataset TEXT NOT NULL, g INTEGER NOT NULL,
                                   ord INTEGER, PRIMARY KEY (dataset, g));
 
+(As built in `src/store/migrate.rs`, members are keyed by `graph_iri TEXT`,
+not a `g` term id. `dataset` cascades on delete, and a unique index over
+`(dataset, ord)` refuses duplicate declared ranks.)
+
 mirrored into the meta-graph as `quipu:Dataset` / `quipu:includesGraph`.
 Resolution is a small change inside `apply_dataset`'s resolve closure: an IRI
 that names a dataset expands to its members, so `FROM <urn:na:dataset:…>` and
@@ -391,7 +435,9 @@ the `graph` query param both work. A dataset's label is the fold over its
 members — the reusable, nameable lattice element; §4's homomorphism is what
 makes that well-defined.
 
-Datasets overlap freely and neither contains the other:
+Datasets overlap freely. In the example below one is a subset of the other
+(an earlier draft claimed neither contains the other); overlap of any shape
+is allowed:
 
     dataset:play-thinker   = {datalinks:smac, datalinks:thinker, doctrine, memory:durable}
     dataset:audit-canonical = {datalinks:smac, doctrine}
@@ -494,21 +540,21 @@ Dependency-ordered; **[U]** unblocks modelling work, **[P]** parallel:
   is already bound. A label does not survive a join or negation with claimed
   precision.
 - **Labels are not access control.** A floor refuses a *query*; it does not
-  hide rows, and nothing stops a caller who names a graph directly from
-  reading it. `aegis:authorityOver` gates **writes only**, and labels add no
-  read-side check. Separately, an operator can now opt into credentialed reads
-  or the graph-scoped read profile (see the REST reference); those are
-  independent read controls, not label semantics, and a floor is still not
-  an ACL. Presenting trust
+  hide rows, and labels alone cannot stop a caller who names a graph from
+  reading it. `aegis:authorityOver` gates **writes only**. Presenting trust
   labels as a confidentiality boundary would repeat the `group_id` mistake
-  this stack already documents.
+  this stack already documents. *Rechecked on main:* a separate, opt-in
+  read authorization now exists (`[server.scoped_reads]`, see
+  [graph-read-authorization.md](graph-read-authorization.md)). It is
+  configured independently of labels. A label floor is still not an ACL.
 - **No automatic freshness.** Quipu never observes staleness; a producer
   declares it. No synthesized `fresh` tag, ever.
 - **The reasoner still ranges over one graph**, so cross-graph derived-label
-  composition never arises. Its derivations are written to a companion
-  inferred graph, not back into the premise graph; a `FROM` query composes the
-  two. Deliberate: single-graph
-  derivation makes derived labels trivially correct.
+  composition never arises. Deliberate: single-graph derivation makes derived
+  labels trivially correct. *Rechecked on main:* it no longer writes back into
+  the premise graph. Derived facts go to that graph's `#inferred` companion
+  (see [entailment-regime.md](entailment-regime.md)), and lattice labels for
+  companions are still unbuilt.
 - **SARC's "no trust predicate" gap: partly closed, and the split matters.**
   Closed: the *propagation* half — imported content in an
   `untrusted`-labelled graph taints every dataset that touches it, and a floor

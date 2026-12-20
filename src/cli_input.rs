@@ -1,7 +1,7 @@
 //! Pure argument admission, before any configuration, credentials or store.
 mod about;
 mod catalogue;
-use catalogue::{SPECS, Spec, feature_gate, is_group};
+use catalogue::{SPECS, Spec, TRANSIENT_NOTE, feature_gate, is_group, is_transient};
 
 /// Whether this binary was built with `feature`. Only the pilot gate exists.
 fn built(feature: &str) -> bool {
@@ -120,6 +120,12 @@ pub(crate) fn check(args: &[String]) -> Result<Action, String> {
     let path_len = spec.path.split_whitespace().count();
     let operands = &positionals[path_len..];
     for flag in options {
+        if flag == "db" && is_transient(spec.path) {
+            return Err(format!(
+                "--db is invalid for {}: it {TRANSIENT_NOTE}",
+                spec.path
+            ));
+        }
         if flag != "db" && !words(spec.values, flag) && !words(spec.switches, flag) {
             return Err(format!("unknown option for {}: --{flag}", spec.path));
         }
@@ -179,6 +185,9 @@ pub(crate) fn print_help(path: &str) {
             format!(" {}", spec.operands)
         };
         println!("    qp {}{operands}", spec.path);
+        if is_transient(spec.path) {
+            println!("      Transient: {TRANSIENT_NOTE}.");
+        }
         for (name, suffix) in spec
             .values
             .split_whitespace()
@@ -206,7 +215,7 @@ pub(crate) fn print_help(path: &str) {
 
 fn print_fluent_scope() {
     println!(
-        "\nHTTP only: --server <URL> names the Quipu HTTP origin; --db is refused and no local store is opened."
+        "\nHTTP only: --server <URL> is required and names the Quipu HTTP origin; --db is refused and no local store is opened."
     );
     println!(
         "Requires the remote feature. append sends the bearer from QUIPU_AUTH_TOKEN or QUIPU_AUTH_TOKEN_FILE; current sends it when one is set."

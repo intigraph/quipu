@@ -202,3 +202,15 @@ this contract requires that no adapter provides yet.
 
 This section records state. It activates nothing, changes no default and
 authorizes no deletion.
+
+### Evidence still needed
+
+- Exercise an HTTP `valid_at` read at a known domain time. Include a naive
+  timestamp refusal and verify that clock skew in `asOf` cannot change the
+  plain current winner.
+- Measure growth per producer and show how a graph recovers at the 128-base
+  limit (`Registry::BASE_LIMIT` in `src/fluent/observable.rs`). Keeping all
+  events needs a growth bound and alert. A roll-up needs an overlap and
+  deduplication test. Deleting raw history requires a separate decision.
+- Test refusal of event replacement, retraction and mutation through each
+  ordinary write adapter.

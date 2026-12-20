@@ -203,8 +203,8 @@ fn two_owner_catalog() -> GraphSetCatalog {
                 graphs: vec!["urn:seeds:project".into(), "urn:seeds:ephemeral".into()],
             },
             GraphSet {
-                owner: route("code", "urn:code:hank", "store-code"),
-                graphs: vec!["urn:code:hank".into()],
+                owner: route("code", "urn:code:example", "store-code"),
+                graphs: vec!["urn:code:example".into()],
             },
         ],
         Budget {
@@ -244,7 +244,7 @@ fn more_owner_files_than_the_attach_limit_refuse() {
     let c = two_owner_catalog();
     let query = spargebra::SparqlParser::new()
         .parse_query(
-            "SELECT * FROM NAMED <urn:seeds:project> FROM NAMED <urn:code:hank> \
+            "SELECT * FROM NAMED <urn:seeds:project> FROM NAMED <urn:code:example> \
              WHERE { GRAPH ?g { ?s ?p ?o } }",
         )
         .unwrap();

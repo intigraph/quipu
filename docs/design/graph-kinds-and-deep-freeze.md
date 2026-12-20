@@ -108,6 +108,14 @@ This is camayoc's *durability-declared relocation*
 importance filter (§5): freeze is offered post-hoc, for whole graphs, on the
 producer's own declaration that the graph is `operational`.
 
+*Admission as built (rechecked at `b54b2b4`, 2026-12-19).* `freeze_graph`, which
+the CLI, MCP tool and HTTP route all call, refuses a graph whose declared
+`dataKind` is `identity`, as the kind table requires. The `operational`
+declaration is a convention, not a prerequisite: a committed graph declared
+`knowledge`, or with no kind, still freezes. Requiring `operational` would
+refuse every currently unlabelled freeze candidate and is left as a separate
+decision.
+
 **What is genuinely lost, stated plainly:** `as_of_tx` time travel across
 the composition — pre-existing and honestly refused (`sparql/mod.rs`
 refuses `as_of_tx` with attachments), not newly silent. Valid-time queries

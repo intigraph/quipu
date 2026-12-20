@@ -106,19 +106,22 @@ the manifests have not marked approved.
 | N-Quads | 0/87 (87 unsupported) | not supported (0/68) |
 | TriG | 0/357 (357 unsupported) | not supported (0/61) |
 
-**RDF 1.2 is measured and not supported.** Quipu is built without RDF 1.2, so it
-cannot parse a triple term. The RDF 1.2 cases are enumerated from the pinned
-manifests and not run: a loader that rejects all RDF 1.2 input would "pass" every
-negative-syntax case, and those passes would read as partial support. No RDF 1.2
-case is scored as a pass until the support exists.
+**RDF 1.2 was measured as not supported and has not been remeasured.** These ledgers
+were recorded when Quipu was built without RDF 1.2 and could not parse a triple term.
+Current builds with the `shacl` feature (part of the default `full` bundle) enable the
+RDF 1.2 and SPARQL 1.2 parser features and load triple terms (`src/rdf.rs`), but no RDF 1.2
+case has been rerun, so none is scored and this is not a claim of RDF 1.2 conformance.
+The cases are enumerated from the pinned manifests and not run: a loader that rejects all
+RDF 1.2 input would "pass" every negative-syntax case, and those passes would read as
+partial support. No RDF 1.2 case is scored as a pass until it is measured.
 
 ### Known deviation: literal lexical identity
 
-The current loader canonicalizes integer and double literals: for example,
-`"01"^^xsd:integer` is stored and exported as `"1"^^xsd:integer`.
-It also converts an ill-typed boolean such as `"z"^^xsd:boolean` to `false`,
-and rejects some ill-typed numeric literals during loading. These are known
-deviations, not the intended storage contract; affected cases remain failures.
+When these ledgers were recorded, the loader canonicalized integer and double literals:
+for example, `"01"^^xsd:integer` was stored and exported as `"1"^^xsd:integer`.
+It also converted an ill-typed boolean such as `"z"^^xsd:boolean` to `false`,
+and rejected some ill-typed numeric literals during loading. Those deviations are
+why the affected cases are recorded as failures.
 
 The chosen contract is to preserve lexical form and datatype as RDF term
 identity, including ill-typed literals, and derive numeric values separately.
@@ -127,9 +130,13 @@ coexist even though their numeric values compare equal. This follows
 [RDF 1.1 literal term equality](https://www.w3.org/TR/rdf11-concepts/#section-Graph-Literal).
 An expression's effective boolean value must not replace the stored term.
 
-The preservation fix is not implemented yet. Existing data cannot recover
-discarded spellings; a future compatibility plan must preserve legacy term
-identity, exact retraction and history without inventing missing lexical forms.
+Current source implements that contract for new loads (`src/literal_identity.rs`):
+only exact canonical integer spellings and `true`/`false` use the compact forms, and
+other spellings, including `"01"^^xsd:integer` and ill-typed literals, keep their
+lexical form and datatype. The affected cases have not been rerun, so the ledgers still
+record them as failures until remeasured. Data loaded before the change cannot recover
+discarded spellings; a compatibility plan must preserve legacy term identity, exact
+retraction and history without inventing missing lexical forms.
 
 Ledgers: [`rdf11-syntax.json`](https://github.com/intigraph/quipu/blob/main/benchmark/public/results/rdf11-syntax.json)
 and [`rdf12-syntax.json`](https://github.com/intigraph/quipu/blob/main/benchmark/public/results/rdf12-syntax.json).
@@ -172,8 +179,9 @@ RDF/XML answers, which the runner does not read.
 | `triple-match` | 4 | 0 | 0 | 0 | 4 |
 | `type-promotion` | 30 | 0 | 0 | 0 | 30 |
 
-Some failures are the lexical-form design choice described above (a number is stored
-by value, so `"01"` reads back as `1`); others are engine defects being fixed.
+Some failures are the lexical-form behavior described above as it was when the ledger
+was recorded (a number was stored by value, so `"01"` read back as `1`); others are
+engine defects being fixed. The ledger has not been rerun since lexical preservation.
 Every case, with its diagnostic, is in
 [`sparql10-evaluation.json`](https://github.com/intigraph/quipu/blob/main/benchmark/public/results/sparql10-evaluation.json).
 
@@ -230,10 +238,13 @@ The W3C SPARQL 1.2 query tests (`sparql/sparql12`) at the same rdf-tests revisio
 (`369a90d1`). No SPARQL 1.2 case is Working Group–approved yet; every one is
 counted anyway. **3 of 269 pass, and 263 are not run.**
 
-Most of SPARQL 1.2 needs grammar or terms Quipu does not have: triple terms, the `VERSION`
-declaration, base direction, new codepoint escapes. Those cases are listed and never run,
-because a parser that rejects all SPARQL 1.2 input would "pass" every negative case. The
-few cases that need nothing new are run by the same runner as everything above.
+When this ledger was recorded, most of SPARQL 1.2 needed grammar or terms Quipu did not
+have: triple terms, the `VERSION` declaration, base direction, new codepoint escapes. Those
+cases are listed and never run, because a parser that rejects all SPARQL 1.2 input would
+"pass" every negative case. The few cases that need nothing new are run by the same runner
+as everything above. The "Why not run" reasons are the ones recorded with the ledger;
+builds with the `shacl` feature now enable SPARQL 1.2 parser features, but these cases have
+not been remeasured.
 
 | Part | Passed | Failed | Not run | Cases | Why not run |
 |---|---:|---:|---:|---:|---|

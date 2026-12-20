@@ -49,7 +49,9 @@ an empty graph or an unvisited branch. Binding either reserved IRI through
 `VALUES`, `BIND` or an expression is also refused; variable predicates do not
 invoke the text index. Ordinary property paths over other predicates still work.
 `SERVICE` containing text predicates is unsupported and refused, including
-`SERVICE SILENT`.
+`SERVICE SILENT`. A `CONSTRUCT` template that uses either reserved IRI as a
+predicate is refused as an invalid value, even when the `WHERE` clause matches
+nothing.
 
 Direct text patterns work in `OPTIONAL`, `MINUS` and correlated `EXISTS` /
 `NOT EXISTS` bodies, with the same graph scope and budgets as direct joins.

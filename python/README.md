@@ -27,8 +27,10 @@ except QuipuError as e:
     e.reason                  # feedback payload is never swallowed
 ```
 
-Reads are anonymous unless you pass `read_token=`, which a server with
-`read_auth = "bearer"` requires; the write `token` is never reused for reads.
+Reads are anonymous by default. With `read_auth = "bearer"`, the server
+returns HTTP 401 for anonymous reads except configured `/health` or `/version`
+exemptions. Pass `read_token=` separately to authenticate reads. The client
+never reuses the write `token` for reads.
 A request carrying either credential never follows a redirect.
 
 The request shapes are kept honest against

@@ -18,16 +18,29 @@ leaves require an enabled, fully backfilled keyword index.
 }
 ```
 
-The equivalent strict JSON expression uses one key per expression:
+The equivalent strict JSON expression uses one key per expression. Implicit
+AND is left-associative, so the text above parses as
+`(type:Service AND (status:open OR owned_by:Alice)) AND NOT deprecated:true`:
 
 ```json
 {
   "and": [
-    {"term": "type:Service"},
-    {"not": {"term": "status:closed"}}
+    {
+      "and": [
+        {"term": "type:Service"},
+        {"or": [{"term": "status:open"}, {"term": "owned_by:Alice"}]}
+      ]
+    },
+    {"not": {"term": "deprecated:true"}}
   ]
 }
 ```
+
+An earlier version of this page gave
+`{"and": [{"term": "type:Service"}, {"not": {"term": "status:closed"}}]}` as the
+equivalent. It is not: it drops the `owned_by` branch and the `deprecated`
+exclusion, so an unowned, pending, deprecated Service matches it but not the
+text query.
 
 `and` and `or` take exactly two operands. Unknown keys, malformed expressions,
 ambiguous labels, unknown prefixes and unsafe IRIs refuse explicitly. Expressions
@@ -52,7 +65,9 @@ selection and label resolution share `valid_at` with vector/keyword ranking.
 A response marks structured candidates as complete only after these gates pass.
 
 The initial packet explicitly refuses delegated/LanceDB backends, named-graph
-parameters, anchors, ranking overrides, group and entity-type scope parameters.
+parameters (`graph`, `graphs`, `all_graphs`), `anchor`, ranking overrides
+(`ranking`, `alpha`, `fusion`, `rrf_k`), `infer_types`, `explain`, and the
+`group_ids` and `entity_type` scope parameters.
 Use explicit type/attribute expressions for ROOT candidate scope. No unsupported
 scope is silently discarded and no global top-K fallback is used. Composition
 with named-graph and hybrid source packets requires further review.

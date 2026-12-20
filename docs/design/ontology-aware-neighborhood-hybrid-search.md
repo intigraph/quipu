@@ -2,6 +2,11 @@
 
 **Design proposal for Quipu · 15 December 2026 · No benchmark results yet**
 
+> **Status: Proposal; execution is not built.** Every benchmark, budget,
+> sweep and weighting on this page is unverified: none has been run. The
+> fusion formula reuses the existing search ranker; tuning its weights is
+> ranking work tracked separately, not settled here.
+
 An agent asking *why we changed the embedding engine* needs the decision and the sentence that explains it. The
 engine name may appear only on a linked resource. Use a keyword query to find that resource, follow relationships
 defined by the ontology, then fuse keyword and vector rankings **inside the reached set**.
@@ -9,6 +14,26 @@ defined by the ontology, then fuse keyword and vector rankings **inside the reac
 Start with an opt-in, read-only extension to `POST /search` and `quipu_search`. Keep every existing request
 unchanged. Ship one strict mode on SQLite and ROOT first. The release question is whether an agent can answer more
 tasks with verifiable evidence within the same token, tool-call and latency budgets.
+
+> **Implementation status (rechecked on current main).** Request validation is
+> built. Execution is not. `src/neighborhood.rs` parses and checks the request
+> described below, then `Plan::execute` refuses with `scoped ranking
+> unavailable`. No global ranking or lexical fallback runs in its place. A
+> request that passes every check still returns no rows. Treat the worked
+> example and the response fields as the target contract.
+>
+> Before the validator accepts a request, all of these must hold:
+>
+> - The build includes the `owl` Cargo feature. It is part of the default
+>   `full` feature set. Without it the request fails with `requires the owl
+>   build feature`.
+> - `[quipu.search]` enables `neighborhood`, `anchored`, `hybrid` and
+>   `keyword`. `neighborhood` and `anchored` default to `false`, so both must
+>   be switched on explicitly.
+> - The store uses the local SQLite vector backend (`requires local SQLite
+>   vectors`).
+> - ROOT is not in `exclude_graphs`, and `limit` is between 1 and
+>   `min(1000, max_limit)`.
 
 ## A decision linked through the ontology
 
@@ -185,7 +210,8 @@ RRF(d) = alpha / (rrf_k + semantic_rank(d))
        + (1 - alpha) / (rrf_k + keyword_rank(d))
 ```
 
-A missing rank contributes zero. Break equal fused scores by full IRI. With one eligible match in both lists, ADR42
+The worked scores below are arithmetic on the proposed formula, not
+measured results. A missing rank contributes zero. Break equal fused scores by full IRI. With one eligible match in both lists, ADR42
 scores `1/61 = 0.01639344`. For a two-candidate test with `alpha=0.6` and `rrf_k=60`, ranks (semantic 1, keyword 2)
 score 0.01628768, beating (2, 1) at 0.01623480. The weighted comparator blends min–max normalized branch scores with
 the same alpha after orienting both higher first. A nonempty constant list gets ones. A missing branch contributes
@@ -254,6 +280,12 @@ refused. Complete searches with no hits or rejected evidence report their distin
 proofs out of metric labels and public benchmark artifacts.
 
 ## Evaluation plan for the agent platform
+
+> **Status:** everything in this section and in Delivery and rollback is an
+> acceptance plan. No benchmark, staged tuning or rollback result has been
+> observed, and the weights and thresholds below are proposals, not measured
+> settings. The request semantics above are separate: their validation is
+> built (see the status note at the top of this page).
 
 **Use supported task success at a fixed budget as the primary metric.** Score one when the agent gives the correct
 answer with citations covering every decisive claim, or explicitly abstains on a judged unanswerable task. Otherwise

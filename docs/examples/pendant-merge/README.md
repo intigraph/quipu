@@ -32,8 +32,11 @@ and leaves a manifest whose hash matches neither side.
 - **Merged without asking:** the `indexer` and `notifier` additions. They touch
   different subjects, so both are kept.
 - **Stopped and asked:** the `api` owner. Each side alone satisfies the shape;
-  together they hold two owners, which `sh:maxCount 1` forbids. Nothing is
-  written until someone chooses.
+  together they hold two owners, which `sh:maxCount 1` forbids. The contested
+  value is held until someone chooses: the driver exits 2 and writes a
+  provisional merged graph that keeps the base value for that fact (no conflict
+  markers) plus `pendant/decisions.json` listing the open conflict. The merge is
+  not concluded until the choice is resolved and committed.
 
 The choice is recorded in [`pendant/decisions.json`](pendant/decisions.json):
 the rule, the base, ours and theirs values, the side chosen, who chose it and
@@ -49,6 +52,8 @@ git add docs/examples/pendant-merge/pendant && git commit
 quipu pendant-check <base> <ours> <theirs> HEAD
 ```
 
-`.gitattributes` already routes `**/pendant/export.nt`, `shapes.ttl` and
-`manifest.json` to the driver. CI replays every merge commit in a pull request
+`.gitattributes` already routes `**/pendant/export.nt`, `shapes.ttl`,
+`manifest.json` and `manifest.ttl` to the driver. Replace `<base>`, `<ours>` and
+`<theirs>` with the commits of your own branches; this directory records the
+result, not reusable refs. CI replays every merge commit in a pull request
 with `pendant-check`, so a hand-edited result does not pass.

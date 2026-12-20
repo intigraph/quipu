@@ -88,7 +88,8 @@ They are drafts, not Recommendations, so this table is revisited when they move.
 | `closed sh:ByTypes`; list-valued `class`/`datatype`/`nodeKind` | Missing, refused (the matrix now detects both forms, including empty and cyclic list heads) | `src/shacl_feature_matrix.rs`; rudof `closed.rs`, `class.rs` |
 | `TripleTerm` node kind | Missing, refused | `src/shacl_feature_matrix.rs`; rudof `node_kind.rs` |
 | `rootClass`, `uniqueValuesFor` | Missing, refused | |
-| `values`, `defaultValue`, `condition` | Missing, refused. A constant `defaultValue` is kept as metadata; only a computed (blank-node expression) `defaultValue` is refused | `src/shacl_feature_matrix.rs` |
+| `values`, `condition`; computed (blank-node) `defaultValue` | Missing, refused | `src/shacl_feature_matrix.rs` |
+| Plain `defaultValue` (IRI or literal) | Kept as metadata only; admitted | `src/shacl_feature_matrix.rs` |
 | Reified per-constraint severity/message/deactivated | Missing, refused | |
 | `conformanceDisallows`, `used*` report fields, incomplete-data reports | Missing | rudof report; `ValidationFeedback` |
 | `dataGraph`/`shapesGraph` selection, imports | Missing, refused | `resolve_validation_shapes` |
@@ -99,18 +100,21 @@ They are drafts, not Recommendations, so this table is revisited when they move.
 ### Structural acceptance is not engine support
 
 A term that passes admission is not thereby evaluated, and a refused term is not
-thereby unsupported by rudof. Three states are kept apart, each with its own
-evidence:
+thereby unsupported by rudof. The table records the evidence for each gate as of 2026-12-19.
 
 | Gate | Status on `main` | Fixture evidence |
 | --- | --- | --- |
 | Admission refusal of an unevaluated term | Implemented. Each matrix term has a named refusal; metadata and lookalike literals pass | `src/shacl_feature_matrix_tests.rs` (`feature_matrix_each_term_has_a_named_refusal`, `feature_matrix_identity_and_metadata_controls`) |
-| Node expressions on the write gate | Partial. Evaluated on atomic (whole-graph) checks only; incremental target completeness is not proved | `src/shacl_write_paths.rs`; `tests/shacl12_engine.rs` |
-| Complete incremental coverage per feature family | Intended, not implemented. Acceptance is the split-order slice below | None yet |
+| Node expressions on the write gate | Partial. Native expressions run on atomic whole-graph checks with rudof 0.3.42. SPARQL expressions are refused | `src/shacl_write_paths.rs`, `tests/shacl12_engine.rs` and 276 `EvalNodeExpr` cases in `benchmark/public/shacl12-results/shacl12-rudof-0.3.42.json` |
+| Complete incremental coverage per feature family | Intended, not implemented. Expression and dynamic-target writes on graphs with prior history return `CannotVerify` and roll back. See slice 12 | `shacl12-write-parity.md` records 58 unjudged refusals |
 | Expression and report identity (`used*` fields, incomplete-data reports) | Intended, not implemented | None yet |
-| Inference rules | Intended, not implemented. Rule terms are refused at admission and no `Infer` case runs | Refusal only: the matrix fixtures above |
+| Inference rules | Intended, not implemented. Rule terms are refused at admission and no `Infer` case runs | The matrix tests cover refusal. The ledger records 42 unsupported `Infer` cases |
+| Shape version on validation feedback (`shape_tx`) | Open. As-of shape reads are available separately | No feedback fixture yet. See `shape-versioning.md` |
 
 No row changes a default or activates a feature.
+
+Fluent valid-time and retention gates are tracked separately in
+[fluents-v1-contract.md](fluents-v1-contract.md#activation-and-implementation-gates).
 
 ## Slices
 
@@ -163,8 +167,8 @@ that must pass before the slice merges. Every behavior slice also keeps the
    behavior of `seeds-gate`'s `sh:equals` is unchanged; split-order parity
    holds; no cross-graph read.
 8. **List-valued `class`/`datatype`/`nodeKind` and `closed sh:ByTypes`** (rank 10).
-   First add them to the admission matrix, since today they are neither
-   evaluated nor refused.
+   They are now refused at admission (`src/shacl_feature_matrix.rs`); this
+   slice lifts that refusal once they are evaluated.
    Acceptance: each list member and a malformed list; inherited-property cases
    for `ByTypes`; every loaded set still loads.
 9. **`values`, `defaultValue`, `condition`, whole-graph only** (rank 11).

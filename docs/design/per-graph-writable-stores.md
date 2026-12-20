@@ -5,7 +5,8 @@ source-only primitives: local graph owners and routing, strict-cut composed
 reads, offline graph-set cutover and reverse, and the participant
 commit/publication protocol as a native library API with no HTTP or CLI
 caller. HTTP updates spanning writable files still refuse. Seeds has not
-moved. [Delivery evidence](multi-file-delivery-evidence.md) maps each scenario to its source and tests.
+moved. See the [shipped subset](#shipped-subset-rechecked-at-b54b2b4).
+[Delivery evidence](multi-file-delivery-evidence.md) maps each scenario to its source and tests.
 
 Give each routed named graph its own SQLite file, writer owner and bounded read
 pool. Keep graph and entity IRIs unchanged. Compose reads across those owners
@@ -151,10 +152,17 @@ Two read modes are explicit:
   while waiting in another graph's writer queue. At the successful common
   capture point, all selected heads represent one published state. Release
   fences before evaluation and use retained history at the captured heads.
-- **Vector cut:** opt-in historical/replica reads may use an explicitly supplied
-  cut that was never one wall-clock instant. Check identity/epoch, retention,
-  catalog and causal closure, including batch publication dependencies. Return
-  that weaker contract in the result. Missing coordinates or dependencies refuse.
+- **Vector cut (Proposal, opt-in, not implemented):** historical/replica reads
+  may use an explicitly supplied cut that was never one wall-clock instant.
+  Check identity/epoch, retention, catalog and causal closure, including batch
+  publication dependencies. Return that weaker contract in the result. Missing
+  coordinates or dependencies refuse. None of this is built.
+  `POST /graph-sets/query` accepts a cut only at the owner's published head and
+  rejects an older one with 409 `behind-head`, naming the requested and head
+  cuts. That strict default is intended: an old cut is never answered at head,
+  and enabling historical cuts would be a separate opt-in. The only shipped
+  historical read is the central reader's owner-qualified `tx` pin, which reads
+  one owner file as of its own `local_tx`, not a multi-file cut.
 
 The attached reader fences routed owners and captures ROOT from its last
 committed WAL snapshot. ROOT never participates in a multi-file publication,
@@ -351,8 +359,8 @@ writers and recover; do not reset ownership, recycle epochs or conceal a split.
 which several exact logical graph IRIs share one physical-owner pin. Its
 `plan_batch` rejects a mixed-file batch before selecting a writer; every member
 must carry the same current catalog, owner generation and policy pins.
-`plan_read` groups an explicitly selected dataset by physical owner so a future
-executor captures one snapshot per file, without adding unselected members.
+`plan_read` groups an explicitly selected dataset by physical owner so the
+reader captures one snapshot per file, without adding unselected members.
 Physical connection and mailbox reservations count owners, while logical
 membership has a separate bound. Separate sets cannot alias the same file or
 lineage. Existing single-graph `Catalog` and router admission are unchanged.
@@ -375,13 +383,59 @@ unselected graphs never enter the view. `ComposedReadAdmission::for_graph_sets`
 binds those logical selections to the same physical pins and aggregate resource
 plan. Normal dataset grants and the existing authorized RDF query view still
 apply; physical membership confers no read authority. Ordinary composed-read
-admission does not accept these additional aliases. HTTP planning, application
-integration and production rollout remain separate.
+admission does not accept these additional aliases. Application integration and
+production rollout remain separate; the HTTP surfaces that now exist are listed
+under [Shipped subset](#shipped-subset-rechecked-at-b54b2b4).
+
+### Shipped subset (rechecked at `b54b2b4`)
+
+Everything here is off by default and needs a Unix `ownership-witness-s3`
+build with `[quipu.graph_sets]` enabled (see the
+[configuration reference](../book/src/getting-started/configuration.md#graph-sets-several-graphs-per-owner-file)).
+
+- **Startup.** The catalog is preflighted, the legacy writer's fence is checked,
+  and every routed owner opens through enrolled ownership. Any refusal exits;
+  there is no plain-open fallback.
+- **Writes.** `/update` requests whose targets are members of one routed owner
+  run on that owner through `GraphSetOwner`. An update that reaches two owner
+  files, an owner and the legacy file or default graph, or an open reach
+  (variable graph, `USING`, `WITH`, graph management) is refused with 409
+  before evaluation. The native library implements participant commit and
+  publication, but neither HTTP nor the CLI calls it.
+- **Single-owner reads.** `POST /graph-sets/query` (with
+  `[quipu.graph_sets.reads]`) reads the members of exactly one routed owner at
+  its published head under a named-bearer grant. ROOT, legacy members and
+  multi-owner selections refuse 409. A cut older than the owner's head is
+  rejected with 409 `behind-head`; this strict default is intended, and
+  historical vector cuts remain a proposal (opt-in, not implemented).
+- **Central composed reads.** With `central_reads = true`, ordinary `/query`
+  composes explicitly selected routed members with ROOT at one strict cut,
+  under the full reader authority of named and legacy shared bearers. A scalar
+  `tx` is refused; an owner-qualified `tx` object reads one owner file as of its
+  `local_tx`. See [central composed reads](../book/src/reference/central-composed-reads.md).
+- **Owner-qualified log.** `GET /transactions?qualified=true` merges every
+  owner's log with per-owner coordinates and a cursor vector.
+
+The server still lacks atomic batches across files, vector-cut and multi-file
+historical reads, cross-file SHACL validation, and online migration or
+cutover. The consumer pilot remains pending under the phase plan below.
+
+#### Open multi-file scenarios and their delivery evidence
+
+The table distinguishes native library and offline capabilities from what
+the server exposes. The single-owner limit still applies to HTTP writes.
+
+| Scenario | State at `b54b2b4` | Evidence |
+|---|---|---|
+| Coordinated batch across owner files | The native participant API coordinates batches across files. A routed `/update` that reaches two owners, or an owner and the legacy file, returns 409 before evaluation; `GraphSetCatalog::plan_batch` rejects a mixed-file batch before a writer is chosen | `src/server/update_route.rs` and its tests; `src/graph_catalog/graph_sets.rs`; `src/store/participant_commit.rs` |
+| Interrupted multi-file publication | Native callers use `participant::recover` to abort before a durable commit decision or finish publication after it. HTTP writes cannot start a multi-file batch. Offline set cutover publishes only a complete, sealed, admitted and fenced set | `src/store/participant_kill_tests.rs`; `src/store/set_cutover_tests.rs` |
+| Catalog recovery | Offline only. Preparation commits a sealed intent before import while legacy stays authoritative; lifecycle evidence is journalled and sealed; fenced reverse reconciliation routes one graph back to legacy under catalog `R+1` | `src/store/set_prepare.rs`, `src/store/set_lifecycle.rs` and tests; `src/store/routed_reverse.rs`, `src/store/routed_reverse_tests.rs` |
+| Complete host handoff | Not delivered. Enrolled startup admits one host's owner against its witness; the two-host handoff is exercised only by the retained native fixture, and physical two-host fencing remains open | [ownership handoff](ownership-handoff.md); `src/store/graph_router_enrolled.rs` |
+| Blob sidecar lifecycle | Not built; design-accepted and consumer-gated | [multi-DB composition §7](multi-db-composition.md) |
 
 The first implementation slice is the single-graph ingest pilot. It must pass
-the local-owner and composed-reader gates below, but does not implement or
-pretend to provide participant commit. The Seeds application pilot remains
-behind that later protocol. Do not split a Seeds batch to fit the first slice.
+the local-owner and composed-reader gates below. The consumer pilot requires
+online participant commit support. Do not split a batch to fit the first slice.
 
 Every phase needs independent positive, negative and failure controls before
 its next source change. These are proposed implementation boundaries, not

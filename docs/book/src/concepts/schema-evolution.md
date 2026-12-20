@@ -23,6 +23,11 @@ Every proposal requires an explicit approver — there is no auto-accept.
 | `class`    | New RDF class definition                       |
 | `property` | New or modified property definition             |
 
+Only `shape` proposals change the registry when accepted. Accepting an
+`ontology`, `class` or `property` proposal without a migration records the
+decision on the proposal row; it does not apply OWL axioms or class/property
+definitions to the store.
+
 ## MCP Tools
 
 ### Submit a Proposal
@@ -31,7 +36,7 @@ Every proposal requires an explicit approver — there is no auto-accept.
 {
   "kind": "shape",
   "target": "PersonShape",
-  "diff": "@prefix sh: ... ex:PersonShape a sh:NodeShape ; ...",
+  "diff": "@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix ex: <http://example.org/> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\nex:PersonShape a sh:NodeShape ; sh:targetClass ex:Person ; sh:property [ sh:path ex:email ; sh:datatype xsd:string ; sh:maxCount 1 ] .\n",
   "rationale": "Need email property for contact info",
   "proposer": "agent/data-enricher",
   "trigger_ref": "validation-failure-42"
@@ -65,13 +70,20 @@ When a **shape** proposal is accepted, Quipu:
 
 If the Turtle is invalid, the proposal stays **pending** and an error is returned.
 
-The accepted shape is stored as its own shape set, named by the shape IRI. Acceptance
-does not compare it with shape sets that are already loaded. If the same Turtle is
-already loaded under a declared set name, accepting the proposal loads a second copy.
-Validation is unchanged, but a deployment that asserts its exact list of loaded sets
-will then refuse. Before accepting, compare the proposal's Turtle with the loaded sets
-(`/shapes` with `get`). If it duplicates one, keep the declared set and do not accept a
-second copy.
+The accepted shape is stored as a shape set named by the proposal's `target`
+field (not by an IRI parsed from the Turtle). Acceptance first checks the loaded
+shape sets (`Proposal::reused_set` in `src/proposal.rs`):
+
+- If another set already holds **byte-identical** Turtle (matching SHA-256 digest
+  and equal bytes), no second copy is loaded. The existing set is **reused**, the
+  accept response reports it as `reused_set`, and the decision note records
+  `reused_set=<name>`.
+- If that reuse is possible but the `target` name is already occupied by
+  different Turtle, acceptance refuses and the proposal stays pending.
+- Otherwise the Turtle is loaded under the `target` name.
+
+Equivalent but not byte-identical Turtle (reordered triples, different
+whitespace or prefixes) is not detected as a duplicate and loads a second copy.
 
 ### Data Migrations
 
@@ -145,6 +157,10 @@ unchanged and no fact is written.
 - `gate.would_accept`: whether the acceptance would go through, with the reason
   when it would not.
 
+A dry run needs only `id`; it returns before the `decided_by` check, so it does
+not require an approver. `limit` sets the number of samples per operation:
+default 50, capped at 1000.
+
 #### Blast-radius plan and risk gate
 
 Before a proposal is accepted, Quipu plans what it touches and scores the risk.
@@ -214,10 +230,11 @@ contributes no property to the term scan.
 ### Reject a Proposal
 
 ```json
-{ "id": 1, "note": "Too permissive — would allow unconstrained strings" }
+{ "id": 1, "decided_by": "reviewer-1", "note": "Too permissive — would allow unconstrained strings" }
 ```
 
-Tool: `quipu_reject_proposal`
+Tool: `quipu_reject_proposal`. As with accept, a request without `decided_by`
+is refused.
 
 ## CLI
 
