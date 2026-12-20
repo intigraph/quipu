@@ -13,9 +13,12 @@ fn ownership_copied_store_cannot_open_a_replication_session() {
         .execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
         .unwrap();
     Store::adopt(copy.to_str().unwrap()).unwrap();
-    std::fs::remove_file(copy.with_extension("db.ownership.json")).unwrap();
+    let record = copy.with_extension("db.ownership.json");
+    let saved = std::fs::read(&record).unwrap();
+    std::fs::remove_file(&record).unwrap();
     let copied = Store::open(copy.to_str().unwrap()).unwrap();
     assert!(Session::open(&copied, &request(&copied, 0), "copy".into(), identity()).is_err());
+    std::fs::write(record, saved).unwrap();
     Store::adopt(copy.to_str().unwrap()).unwrap();
     let adopted = Store::open(copy.to_str().unwrap()).unwrap();
     Session::open(
@@ -80,7 +83,9 @@ fn ownership_relay_copy_refuses_and_adopting_an_owned_relay_ends_its_session() {
         .execute("VACUUM INTO ?1", [path.to_str().unwrap()])
         .unwrap();
     Store::adopt(path.to_str().unwrap()).unwrap();
-    std::fs::remove_file(path.with_extension("db.ownership.json")).unwrap();
+    let record = path.with_extension("db.ownership.json");
+    let saved = std::fs::read(&record).unwrap();
+    std::fs::remove_file(&record).unwrap();
     let copied = Store::open(path.to_str().unwrap()).unwrap();
     let allowed = vec![super::tests::BOARD.to_owned()];
     assert!(
@@ -93,6 +98,7 @@ fn ownership_relay_copy_refuses_and_adopting_an_owned_relay_ends_its_session() {
         )
         .is_err()
     );
+    std::fs::write(record, saved).unwrap();
     Store::adopt(path.to_str().unwrap()).unwrap();
     let relay = Store::open(path.to_str().unwrap()).unwrap();
     let (mut session, _) = Session::open_relay(

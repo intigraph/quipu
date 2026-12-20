@@ -290,7 +290,7 @@ pub(crate) fn seal_build(build_path: &str, final_path: &str, space: i64) -> Resu
     }
     std::fs::rename(build_path, final_path)
         .map_err(|e| Error::Store(format!("freeze: moving {build_path:?} into place: {e}")))?;
-    Store::adopt(final_path)?;
+    Store::bind_snapshot(final_path)?;
     Ok(())
 }
 

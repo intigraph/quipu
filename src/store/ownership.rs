@@ -31,9 +31,7 @@ struct Binding {
 }
 
 fn failure(e: impl std::fmt::Display) -> Error {
-    Error::PolicyDenied(format!(
-        "store ownership: {e}; run explicit store adopt before writes or replication"
-    ))
+    Error::PolicyDenied(format!("store ownership: {e}"))
 }
 
 /// Host identity is stable for a process; resolve it once so the per-write
@@ -370,10 +368,21 @@ impl Store {
         result
     }
 
-    /// Explicitly take ownership of an EXISTING database. Never creates one.
+    /// Adopt a legacy database or rotate a verified placement in place.
+    /// An enforced copy cannot prove retirement of its original writer.
     /// A fresh epoch invalidates every prior stream cursor, including on the
     /// same host/path. Sidecar failure is reported; no successful adoption is claimed.
     pub fn adopt(path: &str) -> Result<String> {
+        Self::establish_placement(path, false)
+    }
+
+    // Only for freshly materialized recovery/build outputs. This never
+    // retires a source and must not be exposed as a copy promotion option.
+    pub(super) fn bind_snapshot(path: &str) -> Result<String> {
+        Self::establish_placement(path, true)
+    }
+
+    fn establish_placement(path: &str, snapshot: bool) -> Result<String> {
         let path = Path::new(path).canonicalize().map_err(failure)?;
         let conn = rusqlite::Connection::open_with_flags(
             &path,
@@ -417,6 +426,10 @@ impl Store {
                 "incomplete or malformed adoption; operator recovery/readback required, refusing repeat",
             ));
         }
+        if !snapshot && !phases.is_empty() {
+            verify_binding_on(&tx, host)
+                .map_err(|_| failure("cannot adopt an enforced copy or unverified placement"))?;
+        }
         Self::ensure_store_identity(&store.conn)?;
         Self::ensure_log_epoch(&store.conn)?;
         let epoch = store.mint_log_epoch("explicit store adopt")?;
@@ -448,7 +461,7 @@ impl Store {
         drop(reserved);
         (|| {
             conn.execute("VACUUM INTO ?1", [destination])?;
-            Self::adopt(destination)
+            Self::bind_snapshot(destination)
         })()
     }
 }

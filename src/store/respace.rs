@@ -369,7 +369,7 @@ fn respace_in_place(db: &Path, to_space: i64, rewrite_ids: bool) -> Result<Respa
     // a complete schema rather than whichever subset the source happened to
     // have. `Store::open` is the one definition of "current"; it is opened and
     // dropped purely for its migrations.
-    crate::store::Store::adopt(&path)?;
+    crate::store::Store::bind_snapshot(&path)?;
     let store = crate::store::Store::open(&path)?;
     // Validate before dropping derived data: an unknown added column must
     // still refuse rather than disappearing during index reconstruction.
@@ -510,7 +510,7 @@ fn respace_in_place(db: &Path, to_space: i64, rewrite_ids: bool) -> Result<Respa
     };
     assert_respaced(&conn, &classified, to_space)?;
     drop(conn);
-    crate::store::Store::adopt(&path)?;
+    crate::store::Store::bind_snapshot(&path)?;
     if rebuild_lexical {
         let store = crate::store::Store::open(&path)?;
         store.initialize_lexical_index()?;

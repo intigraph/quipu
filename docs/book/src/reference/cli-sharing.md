@@ -1053,9 +1053,12 @@ adoption establishes
 sticky `ENFORCED` host/path ownership. Copies of enforced databases with missing
 or mismatched records permit read-only inspection, refusing writes/replication;
 default constructors cannot downgrade them to INACTIVE.
+Use `adopt` for an inactive database or to rotate a verified placement in place.
+It refuses an enforced copy, including one with a copied or missing sidecar.
 Adoption always mints a new log epoch; old replication cursors must bootstrap
 again. `store restore` takes a consistent SQLite snapshot into a new destination
-and adopts it; it refuses to overwrite an existing destination. It is distinct
+and adopts it without retiring the original. Restore provides no exclusive
+handoff and refuses to overwrite an existing destination. It is distinct
 from reconstruction-pack `quipu restore` above.
 
 These are operator actions, never automatic server startup repairs. Source
