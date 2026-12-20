@@ -118,7 +118,7 @@ fn both_query_names_validate_tx_before_opening_the_store() {
                 "--tx must be a non-negative transaction number",
             ),
             (Some("9223372036854775808"), "--tx is out of range"),
-            (None, "--tx requires a transaction number"),
+            (None, "--tx requires a value"),
         ] {
             let mut args = vec![
                 command,
@@ -134,8 +134,14 @@ fn both_query_names_validate_tx_before_opening_the_store() {
             assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
             assert!(out.stdout.is_empty());
             let stderr = String::from_utf8_lossy(&out.stderr);
+            // A dangling flag is rejected by the CLI before command dispatch.
+            let usage = if value.is_none() {
+                "Use qp --help"
+            } else {
+                "usage: quipu query"
+            };
             assert!(
-                stderr.contains(message) && stderr.contains("usage: quipu query"),
+                stderr.contains(message) && stderr.contains(usage),
                 "{stderr}"
             );
             assert!(!dir.path().join("never.db").exists());
