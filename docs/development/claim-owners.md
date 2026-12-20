@@ -88,9 +88,22 @@ written in the new layout, and that a second run finds nothing to move.
 2. Dry run (read-only): run only the first `SELECT COUNT(*)` statement.
 3. Apply: stop the writer, then run the whole file in one transaction.
 
-The validity comparison in the script compares timestamp strings. That is
-exact for the uniform UTC `Z` stamps the episode path writes. Rows with other
-spellings stay where they are.
+The validity comparison in the script compares timestamp strings
+(`p.valid_from <= f.valid_from`). That is exact only when both stamps use the
+uniform UTC `Z` spelling the episode path writes. The script does not filter
+for that spelling: for other spellings (offsets, fractional seconds) string
+order need not match time order, so a row may move or stay incorrectly.
+
+The script's selection also differs from the write path. The script moves a
+row when **any** earlier current row covers it (`EXISTS ... p.tx < f.tx`). The
+write path compares only against the **oldest** current row
+(`ORDER BY tx LIMIT 1` in `src/store/claim_owners.rs`). When the oldest row
+starts later than the new one but another earlier row covers it, the script
+moves a row that the write path would have kept in `facts`.
+
+Before any go-ahead: check that every candidate's `valid_from` uses the
+uniform `Z` spelling, compare script and write-path results on mixed-order
+cases, and rehearse the reverse statement below on a copy.
 
 Rollback of the code change is a revert of its merge. After a revert, a
 co-owner is invisible to the reverted code, so it behaves as the former

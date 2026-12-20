@@ -15,9 +15,13 @@ preserve that distinction.
 Shape identifiers come from structured validation feedback. Missing metadata
 is `unknown`, blank-node shapes are `anonymous`, and several distinct shapes
 are `multiple`. Graph is the destination graph IRI; client uses the existing
-normalized request attribution, falling back to `unattributed`. Label values
-are bounded and escaped. At most 1024 series are retained; overflow preserves
-counts by reason while replacing shape, graph and client with `other`.
+normalized request attribution, falling back to `unattributed`. Each label
+value has control characters removed and is cut to its first 256 characters; a
+value left empty falls back as above, and quotes and backslashes are escaped
+in `/metrics`. At most 1024 series are retained. Nine of them are reserved for
+one overflow series per reason, so once 1015 distinct series exist, any new
+combination is counted under its reason with shape, graph and client all set to
+`other`. Counts by reason stay exact.
 
 `GET /stats` and the MCP `quipu_stats` tool include `write_refusals` with
 `total`, `by_reason`, `series`, `series_limit`, `event_record_failures`,
@@ -34,7 +38,8 @@ counts. Prometheus can account for observed resets using, for example:
 sum by (reason) (increase(quipu_write_refusals_total[30d]))
 ```
 
-This is an estimate over retained samples, not an audit count. Missing scrape
+This query is an illustration, not a supported alerting contract. Its result is
+an estimate over retained samples, not an audit count. Missing scrape
 history or a missing series is unknown, not evidence of zero refusals.
 
 Each real refusal also uses the existing durable `write.refused` event after

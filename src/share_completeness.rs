@@ -165,6 +165,10 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("events", Disposition::Log),
     // Named-graph events (event-push design §4), the same kind of log.
     ("graph_events", Disposition::Log),
+    // What retention deleted from `events`. Carried with the log so the copy
+    // never reports history complete that the source had already pruned.
+    ("event_prune_floor", Disposition::Content),
+    ("event_history_floor", Disposition::Content),
     // -- excluded -----------------------------------------------------------
     // Mutation epochs and physical rowid high-water marks invalidate this
     // database's derived vector cache, never portable content or authority.
@@ -372,6 +376,8 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     ("substring_fts_config", Disposition::Excluded),
     // Webhook URLs. Restoring them aims a new store at another store's endpoints.
     ("subscriptions", Disposition::Excluded),
+    // Delivery outbox for those subscriptions; local to this store's cursors.
+    ("push_deliveries", Disposition::Excluded),
     // `path` is a producer-local filesystem path; restored verbatim it points at
     // files that do not exist on the consumer.
     ("frozen_packs", Disposition::Excluded),

@@ -98,7 +98,8 @@ vector-scan command:
     case {{quote(command)}} in
         benchmark) cargo test --release --lib vector::scoring::benchmark::paired_sqlite_vector_scan -- --ignored --nocapture ;;
         shared) cargo test --release --no-default-features --lib vector::current_cache::benchmark::baseline_candidate_control -- --ignored --nocapture ;;
-        *) echo 'Use: just vector-scan benchmark|shared' >&2; exit 2 ;;
+        neighborhood) cargo test --release --no-default-features --features owl --lib neighborhood_vector_profile -- --ignored --nocapture ;;
+        *) echo 'Use: just vector-scan benchmark|shared|neighborhood' >&2; exit 2 ;;
     esac
 
 # Offline replay controls: restart, deduplication, corruption and private files.
@@ -526,6 +527,7 @@ ci command="test":
             python3 scripts/test_release_pr_refresh.py
             python3 scripts/test_arm_release_pr.py
             python3 scripts/test-windows-release.py
+            python3 scripts/test-apt-dispatch.py
             python3 scripts/test_ci_fanout.py
             python3 scripts/test_release_ci_gate.py
             python3 scripts/test_release_ci_gate_controls.py

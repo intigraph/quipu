@@ -9,8 +9,11 @@ fields, wrong keys and invalid encodings.
 Publication to crates.io is enabled for the first release, 0.1.0 (approved by the
 account owner 2026-10-29). It is published by hand from the merged commit; the crate
 keeps its own `[workspace]` and is not part of the root release lane. Until that
-publication is read back, treat it as pending. Quipu and Yupana still use their
-existing implementations; migrating them to this crate is separate, reviewed work.
+publication is read back, treat it as pending. The root `quipu-ai` crate already
+consumes it as `quipu-signing = "=0.1.0"`: `src/signing.rs` re-exports its
+message, hex and identity helpers, and the client changeset and resolver code
+verify through it. Whether other Quipu-stack clients have migrated is not
+recorded here.
 
 The caller owns its verifier name, key path and key custody. The crate resolves
 no application environment variables, registers no key and grants no trust.
@@ -29,5 +32,6 @@ Run meaningful local checks under the deployment's HOME escape guard with a
 private target directory. No production key or registration is needed.
 
 The [distribution preparation contract](../../docs/design/signing-distribution.md)
-describes the publisher route and offline artifact checks. It does not admit
-consumer migration.
+describes the publisher route and offline artifact checks. Package preparation
+by itself admits no further consumer migration; each one stays separately
+reviewed.

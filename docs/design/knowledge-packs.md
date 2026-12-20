@@ -12,7 +12,15 @@
 > and shipped through the `respace` machinery, so it attaches to a consumer
 > as-is.
 
-**Status:** The layering designs make knowledge *attachable*; nothing yet makes
+**Current implementation.** Quipu can produce, verify, attach and unpack
+packs as described in [§1.5](#15-current-pack-format), which corrects the
+manifest and content-hash text in §§1.2–1.3. Packs carry whole layers and
+their graph labels. They omit the retrieval-policy block (§3), binary policy
+and deltas.
+
+**Original motivation.** The following proposal and build order are historical.
+
+The layering designs make knowledge *attachable*; nothing yet makes
 it *distributable*. A knowledge layer should be a single artifact you can pack,
 version, hand to another agent or environment, verify, and activate — carrying
 not just its triples but its SHACL shapes, its lattice labels, and its
@@ -57,7 +65,7 @@ One row in `pack_manifest`:
 
 | Field | Contents |
 |---|---|
-| `pack_format` | Integer format version, starting at 1 |
+| `pack_format` | Format version, starting at 1. Shipped as the string `"1"` (`src/pack.rs`), not an integer |
 | `name`, `version` | Pack identity; `version` is producer-declared semver |
 | `term_space` | The space this pack's ids are allocated from |
 | `content_hash` | §1.3 |
@@ -72,8 +80,15 @@ needing a side-channel reader.
 
 ### 1.3 The content hash
 
-sha256 over the **lexically sorted N-Triples serialization** of
-(graph ∪ shapes ∪ queries ∪ labels). Sorting the serialized lines is what
+*As designed:* sha256 over the **lexically sorted N-Triples serialization** of
+(graph ∪ shapes ∪ queries ∪ labels). *As shipped* (`content_hash` in
+`src/pack.rs`), the canonical input is not one sorted N-Triples list of
+everything: it is the sorted graph lines, then each named shape's text, then
+the stored-query fields, then the label records (including `kind`), each
+section introduced by a marker line, in that
+fixed order. An independent verifier must reproduce that construction, not
+the sentence above; identical triples alone are not sufficient when the
+shapes, queries or labels differ. Sorting the serialized lines is what
 makes the hash deterministic: the store's own export ordering is by term id
 (`ORDER BY e, a` — insertion-order dependent, and not even a total order),
 so hashing emission order would tie the hash to id assignment. Sorted
@@ -102,6 +117,68 @@ snapshot). `quipu pack --verify <file>` recomputes and compares.
 - `--format turtle` emits the interop bundle instead — `graph.ttl` (via
   `export_rdf_subset`), `shapes.ttl`, `queries.json`, `manifest.json` —
   export-only in v1.
+
+### 1.5 Current pack format
+
+Checked against `src/pack.rs` and `src/cli_pack/archive.rs`.
+
+- **`pack_format`** is the string `"1"` for a graph pack, not an integer. A
+  whole-store `--full` pack uses its own format value and its own verifier.
+- **Defaults.** `name` defaults to the graph IRI's local name, and `version` to
+  `0.1.0`.
+- **`producer`** is JSON with `version`, `git_sha`, `tool`,
+  `pack_schema_version`, `repository`, `repository_sha`, `model_id` and
+  `model_version`. It does not list compiled features.
+- **`counts`** is JSON with `facts`, `shapes`, `queries`, `vectors`,
+  `embedding_model` and `embedding_dimension`. The embedding model and
+  dimension live there, not in `producer`.
+- **`destination`** records the destination the pack was built for, and so
+  whether the outward identifier scrub ran. It is absent on older packs, and a
+  consumer must treat absence as UNKNOWN, not as scrubbed.
+- **No policy block.** The manifest has no dedicated recommended-floor or
+  default-dataset field, and the content hash has no such section. The pack
+  copies the graph's own label: freshness, trust, policy tokens and data kind.
+  It deliberately drops durability, which is the consumer's judgment. §3's
+  recommendation and activation fields remain design. Separate default-dataset
+  and floor APIs exist in the store, but a pack does not carry them, and an
+  independent pack-to-attach round trip has not been shown.
+
+**Content hash.** `sha256:` over a sectioned text, not over "sorted N-Triples of
+everything":
+
+```text
+# quipu-pack-content v1
+## triples
+<sorted, de-duplicated N-Triples lines of the graph's current facts>
+## shapes
+### <name>
+<the named shape set's stored text>
+## queries
+### <name>
+<description>
+<template>
+dataset=<iri>                     (only when set)
+param <name> <kind> <required> <default or ->
+## labels
+freshness=<value>                 (each line only when declared)
+trust=<iri> chain=<chain> rank=<rank>
+policy=<tokens>
+kind=<kind>
+```
+
+Only the triples section is sorted. Shapes and queries appear in the selection
+order, and a query is rendered field by field. Independent verification must
+reproduce this exact text; hashing sorted N-Triples alone will not match.
+
+**CLI.** `quipu pack --verify <file>` recomputes the hash; it dispatches to the
+full-pack verifier for a `--full` pack. There is no `--verify-hash` flag.
+`--format` accepts only `turtle` and `text`, and any other value is refused.
+`--format text` requires `--full` and produces the lossless text whole-store
+pack. `--full --format turtle` is refused. A graph pack may be cut from ROOT.
+A non-zero `--space` is refused for the Turtle bundle and for in-memory packs,
+because they carry no term ids. Attaching a pack composes it read-only.
+`quipu unpack` materializes it through the normal write path. These are
+different operations.
 
 ## 2. The stored-query registry
 
@@ -180,9 +257,10 @@ claim is queryable and hash-anchored.
 ## 4. Unpack, verification, and promotion
 
 - **Attach path (the normal one):** `verify_attached_schema` (#75) also reads
-  `pack_manifest` when present — term-space collision check, optional
-  `--verify-hash` recompute, and the manifest's labels/policy surfaced to the
-  consumer. Beyond that, attaching a pack is just attaching a layer.
+  `pack_manifest` when present — term-space collision check and the
+  manifest's labels surfaced to the consumer. There is no `--verify-hash`
+  option; hash recomputation is the separate, explicit
+  `quipu pack --verify <file>`, and the policy block it mentions is unbuilt. Beyond that, attaching a pack is just attaching a layer.
 - **Import path:** `quipu unpack <file> [--into <graph-iri>]` materializes
   the pack into a local graph (the #74 import-with-remap machinery) for when
   attaching is overkill, and installs the pack's shapes and queries into the

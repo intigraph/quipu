@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 #[derive(Default)]
 pub(super) struct Evidence {
+    revision: Option<String>,
     cursor: Option<i64>,
     time: Option<String>,
     bound: Option<u64>,
@@ -18,6 +19,7 @@ pub(super) struct Evidence {
 impl Evidence {
     pub(super) fn attach(self, mut response: Response) -> Response {
         for (name, value) in [
+            ("x-quipu-shapes-revision", self.revision),
             (
                 "x-quipu-replica-source-tx",
                 self.cursor.map(|n| n.to_string()),
@@ -38,7 +40,21 @@ impl Evidence {
         response
     }
 
-    fn check_minimum(&self, headers: &HeaderMap) -> Option<Response> {
+    fn check_requirements(&self, headers: &HeaderMap) -> Option<Response> {
+        let mut revisions = headers.get_all("x-quipu-require-shapes-revision").iter();
+        if let Some(v) = revisions.next()
+            && (revisions.next().is_some()
+                || v.to_str().ok() != self.revision.as_deref()
+                || self.revision.is_none())
+        {
+            return Some(
+                (
+                    StatusCode::CONFLICT,
+                    Json(json!({"reason":"shapes_revision_mismatch"})),
+                )
+                    .into_response(),
+            );
+        }
         let Ok(min) = minimum(headers) else {
             return Some(
                 (
@@ -113,6 +129,7 @@ impl Relay {
         store.query_snapshot(|_| {
             let position = applier.relay_position(store, &self.upstream_store_id);
             let bound = applier.freshness(self.now_ms()).staleness_bound_ms;
+            let revision = applier.relay_shapes_revision(store)?;
             drop(applier);
             if self.failed.load(std::sync::atomic::Ordering::Acquire) || position.is_err() {
                 return Ok(Evidence::default().attach(unavailable("rebuild")));
@@ -121,7 +138,11 @@ impl Relay {
                 .ok()
                 .flatten()
                 .map_or((None, None), |(tx, t)| (Some(tx), t));
+            if cursor.is_some() && revision.is_none() {
+                return Ok(Evidence::default().attach(unavailable("shapes_revision_unknown")));
+            }
             let evidence = Evidence {
+                revision,
                 cursor,
                 time,
                 bound,
@@ -131,13 +152,34 @@ impl Relay {
         })?
     }
 
+    // Downstream coverage must never re-sign an unverified local table.
+    pub(crate) fn with_verified_shapes<T>(
+        &self,
+        store: &quipu::Store,
+        poll: impl FnOnce() -> quipu::Result<T>,
+    ) -> quipu::Result<T> {
+        let applier = self.applier.lock();
+        store.query_snapshot(|_| {
+            if self.failed.load(std::sync::atomic::Ordering::Acquire)
+                || applier
+                    .relay_position(store, &self.upstream_store_id)?
+                    .is_none()
+                || applier.relay_shapes_revision(store)?.is_none()
+            {
+                return Err(quipu::Error::InvalidValue("shapes_revision_unknown".into()));
+            }
+            drop(applier);
+            poll()
+        })?
+    }
+
     pub(crate) fn ready(&self, store: &quipu::Store) -> Response {
         self.snapshot(store, |e| {
             Ok(match e.readiness(self.max_staleness_ms) {
                 Some(reason) => unavailable(reason),
                 None => Json(
                     json!({"ready":true,"source_tx":e.cursor,"source_time":e.time,
-                "staleness_ms":e.bound}),
+                "shapes_revision":e.revision,"staleness_ms":e.bound}),
                 )
                 .into_response(),
             })
@@ -164,7 +206,7 @@ impl Relay {
                 }
                 Err(_) => return Ok(outside()),
             }
-            if let Some(response) = e.check_minimum(headers) {
+            if let Some(response) = e.check_requirements(headers) {
                 return Ok(response);
             }
             if e.cursor.is_none() {
@@ -196,7 +238,7 @@ pub(crate) async fn search(
             if !relay.keyword_scope(&input) {
                 return Ok(outside());
             }
-            if let Some(response) = e.check_minimum(&headers) {
+            if let Some(response) = e.check_requirements(&headers) {
                 return Ok(response);
             }
             if e.cursor.is_none()

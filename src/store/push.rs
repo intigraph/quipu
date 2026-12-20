@@ -2,9 +2,10 @@
 //!
 //! DESIGN (y1lb §4c/§7, decided — not relitigated here):
 //!   - at-least-once: a subscription's cursor advances ONLY after its webhook
-//!     answered 2xx for a delivery; anything else re-delivers next tick.
-//!     Consumers dedup by `offset`, which every delivered event carries.
-//!   - no auth toward internal LAN targets.
+//!     answered 2xx for a delivery; a failure retries the same batch, under
+//!     the same `delivery_id`, with bounded backoff (`push_outbox`).
+//!     Consumers dedup by `delivery_id` and by each event's `offset`.
+//!   - requests are signed when a key is configured (`crate::push_signing`).
 //!   - cursors reuse the P1 `consumers` table under `sub:<consumer_id>` — pull
 //!     and push share one offset semantics and one durability story.
 //!
@@ -12,7 +13,8 @@
 //! a function, so the entire acceptance surface (offset order, filtering,
 //! kill/revive replay, batch cutting, no-advance-on-failure) runs
 //! deterministically in unit tests with no network and no clock sleeps. The
-//! server's background task is a thin loop around it with the real poster.
+//! server's worker runs the same phases but releases the writer before it
+//! sends anything.
 
 use serde::{Deserialize, Serialize};
 
@@ -118,70 +120,33 @@ impl Store {
     }
 }
 
-/// One delivery attempt's outcome, for the tick report.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Delivery {
-    /// `POST`ed and 2xx-acknowledged `n` events; cursor advanced to `to`.
-    Delivered { n: usize, to: i64 },
-    /// Nothing matching pending (or batch not yet due).
-    Nothing,
-    /// POST failed or non-2xx; cursor NOT advanced — re-delivered next tick.
-    Failed,
-}
+pub use super::push_outbox::{
+    Delivery, OutboundDelivery, RetryPolicy, finish_delivery, prepare_deliveries,
+};
 
-/// Run one delivery pass over every subscription. `now_epoch_s` is threaded
-/// (never read from a clock here) and `post` is the HTTP poster — both
-/// injected so tests are deterministic. Returns per-subscription outcomes.
+/// Run one delivery pass on a single thread: prepare, send each batch with
+/// `post`, finish. The server never calls this with the store locked across
+/// `post` (see `src/server/push_worker.rs`); it exists for embedders and
+/// tests that own an unshared [`Store`]. `jitter` is fixed at the midpoint.
 ///
 /// Batch semantics: deliver when pending >= `batch_size`, OR when the oldest
 /// pending event has waited >= `batch_window_s` (tracked via the event `ts`
 /// against `now_epoch_s`); otherwise hold. Realtime delivers whatever is
-/// pending each tick. Both cap a single POST at 500 events; the cursor
-/// advance makes the remainder next tick's work.
+/// pending. Both cap one POST at 500 events; the rest is the next batch.
+///
+/// # Errors
+/// SQLite failures.
 pub fn deliver_tick(
     store: &Store,
     now_epoch_s: i64,
-    post: &mut dyn FnMut(&str, &serde_json::Value) -> bool,
+    policy: &RetryPolicy,
+    post: &mut dyn FnMut(&OutboundDelivery) -> std::result::Result<(), String>,
 ) -> Result<Vec<(String, Delivery)>> {
     let mut out = Vec::new();
-    for sub in store.subscription_list()? {
-        let cursor_id = format!("sub:{}", sub.consumer_id);
-        let since = store.consumer_committed(&cursor_id)?;
-        let events = store.events_after(since, 500, sub.types.as_deref(), None)?;
-        if events.is_empty() {
-            out.push((sub.consumer_id.clone(), Delivery::Nothing));
-            continue;
-        }
-        if sub.mode == "batch" && events.len() < sub.batch_size {
-            // Deliver early only if the oldest pending event has aged out.
-            let oldest_age = events
-                .first()
-                .and_then(|e| ts_epoch(&e.ts))
-                .map(|t| now_epoch_s - t);
-            if oldest_age.is_none_or(|age| age < sub.batch_window_s) {
-                out.push((sub.consumer_id.clone(), Delivery::Nothing));
-                continue;
-            }
-        }
-        let last = events.last().map_or(since, |e| e.offset);
-        let payload = serde_json::json!({
-            "subscription": sub.consumer_id,
-            "events": events.iter().map(super::events::EventRow::to_json).collect::<Vec<_>>(),
-        });
-        if post(&sub.webhook_url, &payload) {
-            // Advance ONLY on acknowledged delivery: at-least-once.
-            let now_iso = crate::time::now_iso();
-            store.commit_consumer(&cursor_id, last, &now_iso)?;
-            out.push((
-                sub.consumer_id.clone(),
-                Delivery::Delivered {
-                    n: events.len(),
-                    to: last,
-                },
-            ));
-        } else {
-            out.push((sub.consumer_id.clone(), Delivery::Failed));
-        }
+    for d in prepare_deliveries(store, now_epoch_s)? {
+        let outcome = post(&d);
+        let r = finish_delivery(store, &d, outcome, now_epoch_s, policy, 0.5)?;
+        out.push((d.consumer_id, r));
     }
     Ok(out)
 }
@@ -189,7 +154,7 @@ pub fn deliver_tick(
 /// Parse an ISO-8601 `YYYY-MM-DDTHH:MM:SS…` timestamp to epoch seconds,
 /// tolerating the suffix. Returns None on anything unparseable (a malformed
 /// ts then never triggers age-based batch flush — size still does).
-fn ts_epoch(ts: &str) -> Option<i64> {
+pub(super) fn ts_epoch(ts: &str) -> Option<i64> {
     let b = ts.as_bytes();
     if b.len() < 19 {
         return None;
@@ -257,25 +222,27 @@ mod tests {
         ingest(&mut s, "e1");
         ingest(&mut s, "e2");
         let mut seen: Vec<i64> = Vec::new();
-        let mut post = |_url: &str, body: &serde_json::Value| {
+        let mut post = |d: &OutboundDelivery| {
+            let body: serde_json::Value = serde_json::from_str(&d.body).unwrap();
             for e in body["events"].as_array().unwrap() {
                 seen.push(e["offset"].as_i64().unwrap());
             }
-            true
+            Ok(())
         };
-        let out = deliver_tick(&s, 0, &mut post).unwrap();
+        let out = deliver_tick(&s, 0, &RetryPolicy::default(), &mut post).unwrap();
         assert!(matches!(out[0].1, Delivery::Delivered { .. }));
         assert!(!seen.is_empty());
         let mut sorted = seen.clone();
         sorted.sort_unstable();
         assert_eq!(seen, sorted, "offset order");
         // Nothing new -> Nothing.
-        let out = deliver_tick(&s, 0, &mut |_, _| true).unwrap();
-        assert_eq!(out[0].1, Delivery::Nothing);
+        let out = deliver_tick(&s, 0, &RetryPolicy::default(), &mut |_| Ok(())).unwrap();
+        assert!(out.is_empty(), "nothing pending, nothing sent");
     }
 
     /// ACCEPTANCE: kill the receiver -> no cursor advance; revive -> the
-    /// missed events are re-delivered from the cursor (replay).
+    /// failed batch is re-sent identically (same delivery id) once its
+    /// backoff passes, and events written meanwhile follow as the next batch.
     #[test]
     fn failed_delivery_replays_after_revival() {
         let mut s = store();
@@ -291,20 +258,38 @@ mod tests {
         )
         .unwrap();
         ingest(&mut s, "e1");
-        let out = deliver_tick(&s, 0, &mut |_, _| false).unwrap(); // receiver dead
-        assert_eq!(out[0].1, Delivery::Failed);
-        ingest(&mut s, "e2"); // more events while dead
-        let mut n = 0usize;
-        let out = deliver_tick(&s, 0, &mut |_, b| {
-            n = b["events"].as_array().unwrap().len();
-            true
+        let policy = RetryPolicy::default();
+        let mut first = None;
+        let out = deliver_tick(&s, 0, &policy, &mut |d| {
+            first = Some((d.delivery_id.clone(), d.body.clone()));
+            Err("receiver dead".into())
         })
-        .unwrap(); // revived
-        match out[0].1 {
-            Delivery::Delivered { n: dn, .. } => assert_eq!(dn, n),
-            ref other => panic!("expected delivery, got {other:?}"),
-        }
-        assert!(n >= 2, "replay covers events from BOTH ingests, got {n}");
+        .unwrap();
+        let Delivery::Failed { retry_in_s } = out[0].1 else {
+            panic!("expected failure, got {:?}", out[0].1);
+        };
+        assert_eq!(s.consumer_committed("sub:c1").unwrap(), 0, "cursor held");
+        ingest(&mut s, "e2"); // more events while dead
+        // Still backing off: nothing is sent.
+        let mut called = false;
+        deliver_tick(&s, retry_in_s - 1, &policy, &mut |_| {
+            called = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!called, "a retry waits for its backoff");
+        let mut sent = Vec::new();
+        let mut revived = |d: &OutboundDelivery| {
+            sent.push((d.delivery_id.clone(), d.body.clone()));
+            Ok(())
+        };
+        deliver_tick(&s, retry_in_s, &policy, &mut revived).unwrap();
+        deliver_tick(&s, retry_in_s, &policy, &mut revived).unwrap();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(Some(&sent[0]), first.as_ref(), "identical retry");
+        assert_ne!(sent[1].0, sent[0].0, "the next batch has its own id");
+        let latest = s.latest_event_offset().unwrap();
+        assert_eq!(s.consumer_committed("sub:c1").unwrap(), latest);
     }
 
     /// ACCEPTANCE: a non-matching event type is NOT delivered.
@@ -324,12 +309,12 @@ mod tests {
         .unwrap();
         ingest(&mut s, "e1");
         let mut called = false;
-        let out = deliver_tick(&s, 0, &mut |_, _| {
+        let out = deliver_tick(&s, 0, &RetryPolicy::default(), &mut |_| {
             called = true;
-            true
+            Ok(())
         })
         .unwrap();
-        assert_eq!(out[0].1, Delivery::Nothing);
+        assert!(out.is_empty());
         assert!(!called, "poster must not be called for non-matching events");
     }
 
@@ -351,14 +336,11 @@ mod tests {
         ingest(&mut s, "e1");
         let base = ts_epoch("2026-07-23T00:00:00Z").unwrap();
         // Under size, within window -> hold.
-        let out = deliver_tick(&s, base + 10, &mut |_, _| true).unwrap();
-        assert_eq!(
-            out[0].1,
-            Delivery::Nothing,
-            "held: under size, inside window"
-        );
+        let policy = RetryPolicy::default();
+        let out = deliver_tick(&s, base + 10, &policy, &mut |_| Ok(())).unwrap();
+        assert!(out.is_empty(), "held: under size, inside window");
         // Window elapsed -> flush.
-        let out = deliver_tick(&s, base + 61, &mut |_, _| true).unwrap();
+        let out = deliver_tick(&s, base + 61, &policy, &mut |_| Ok(())).unwrap();
         assert!(
             matches!(out[0].1, Delivery::Delivered { .. }),
             "window flush"

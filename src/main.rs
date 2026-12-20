@@ -101,6 +101,7 @@ mod cli_signer;
 mod cli_slo_report;
 mod cli_store;
 mod cli_trust_root;
+mod cli_tx;
 mod cli_validate;
 mod hook_session_capture;
 mod hooks_install;
@@ -108,9 +109,12 @@ mod hooks_install;
 fn main() {
     quipu::write_kind::set_cli();
     let args: Vec<String> = std::env::args().collect();
-    // File-level pilot operator verbs exist only in a witness build.
+    // File-level pilot operator verbs exist only in a witness build. Their
+    // help, like every other path's, comes from the store-free catalogue.
     #[cfg(all(unix, feature = "ownership-witness-s3"))]
-    if args.get(1).map(String::as_str) == Some("pilot") {
+    if args.get(1).map(String::as_str) == Some("pilot")
+        && !matches!(cli_input::check(&args), Ok(cli_input::Action::Help(_)))
+    {
         return cli_pilot::run(&args);
     }
     // Mini owns strict syntax and JSON refusal transport, before config opens.
@@ -455,12 +459,12 @@ COMMANDS:
     qp namespaces list|apply [--db <path>]
     qp namespaces remove|apply-if <request.json> [--db <path>]
     qp entity-ref mint|resolve|verify <request.json> [--db <path>]
-    qp shapes load|list|remove [--db <path>]
+    qp shapes list | load <name> <file.ttl> | remove <name> [--db <path>]
     qp policy draft --exemplar <iri> --name <slug> --label <sentence> --targets <type-IRI> --claim <ask> [--out <file.ttl>]
     qp policy backtest <candidate.ttl> [--last-txs N] [--from-tx A --to-tx B] [--db <path>]
     qp gate shadow --rules <candidate.ttl> --db <quiescent-copy.db> [--since 7d | --from-tx A --to-tx B] [--mode add|replace] [--json]
-    qp propose list|submit|accept|reject [--status pending] [--db <path>]
-    qp ontology load|list|remove [--db <path>]
+    qp propose list [--status pending] | submit <kind> <target> <file> --proposer <id> | plan <id> | accept <id> | reject <id> --note <why> [--decided-by <id>] [--db <path>]
+    qp ontology list | load <name> <file.ttl> | remove <name> [--db <path>]
     qp validate --shapes <shapes.ttl> --data <data.ttl> [--format text|json]
     qp repl [--db <path>]
     qp export [--graph <iri>] [--format ntriples|turtle] [--db <path>]
@@ -472,12 +476,12 @@ COMMANDS:
     qp search <query> [--mode keyword|semantic|hybrid] [--limit N] [--valid-at ISO] [--db <path>]
     qp model install
     qp model backfill [--batch-size 32] [--after N] [--db <path>]
-    qp search-index status|backfill|drop [--batch-size 500] [--db <path>]
+    qp search-index status|backfill|drop [--kind keyword|substring] [--db <path>]   --batch-size N (default 500) applies to backfill only
     qp doctor labels|search [--db <path>]
     qp pack <graph-iri> --out <file.pendant.db> [--name N] [--version V] [--space N] [--shapes S]... [--queries Q]... [--with-vectors] [--format turtle]
     qp pack --full --format text --destination internal --out <dir> [--db <path>]
                                                                      LOSSLESS whole-store pack as TEXT: a git-friendly
-                                                                     directory that reconstructs the store exactly
+                                                                     directory that reconstructs the store, except derived vectors
     qp pack --verify <file.pendant.db>
     qp db respace --into <space> --out <file> [--db <path>]
     qp db attach --list [--db <path>]
@@ -490,7 +494,8 @@ COMMANDS:
     qp graph list [--kind <token>] [--frozen] [--json] [--db <path>]
     qp graph import <db> --as <iri> [--db <path>]
     qp fork <tx> [--name <n>] | list | diff <a> <b> | drop <n> | promote <n>  [--db <path>]
-    qp mini register|materialize|status|refresh|merge|receipt|retire --owner <key> --name <name>
+    qp mini register|materialize|status|refresh|plan|merge|receipt|retire|recover|hold --owner <key> --name <name>
+    qp mini list --owner <key>   bind|promote|release are reserved and always refused
     qp unpack <file.pendant.db> [--into <graph-iri>] [--db <path>]   MERGES a published pack
     qp restore <file.pendant | text-pack-dir> [--force] [--db <path>]
     qp store status [--db <path>]

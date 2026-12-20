@@ -50,17 +50,25 @@ reasons and limits. Do not lower a floor or retry queries merely to obtain a hit
   graph has no answer.
 - **Agent memory usually lives in a named graph.** If your agents record directives, decisions or
   references with Camayoc (`cy record`), those records sit in a Camayoc plane graph such as
-  `https://camayoc.local/plane/crew/declared`. Unless the served `search.default_graphs`
-  includes that graph, a default search cannot find them. Read memory with `cy recall`, or search
-  that graph explicitly:
+  `https://camayoc.local/plane/crew/declared`. Whether a search with no selector reaches that
+  graph depends on the effective default scope, in this order: a configured `search.default_graphs`
+  list, then `search.default_graph_scope` (`all` or `root`), then the store's persisted policy
+  (`all` on stores created with it, ROOT on legacy stores). `search.exclude_graphs` removes graphs
+  from every scope. The response's `search_scope.graphs` is the evidence of what was reached. Read
+  memory with `cy recall`, or choose the graph explicitly:
 
   ```bash
   curl -s ${GRAPH_URL}/search -X POST -H 'Content-Type: application/json' \
     -d '{"query":"billing-api directive deploy","mode":"keyword","graph":"https://camayoc.local/plane/crew/declared"}'
   ```
 
-  Over MCP, pass the same `mode` and `graph` fields to `quipu_search`.
-- **`graph` takes a graph IRI, never a provenance group name.** A group such as `${GRAPH_GROUP}`
+  Over MCP, pass the same `mode` and graph IRI to `quipu_search`. The explicit IRI selects
+  just that plane even when the default is ROOT. If `exclude_graphs` excludes the plane,
+  the single-graph request fails.
+
+- **For a cross-graph search**, `"graph":"all"` (or `"all_graphs":true`) selects ROOT and
+  all registered named graphs except those in `exclude_graphs`.
+- **For one graph, use its IRI, never a provenance group name.** A group such as `${GRAPH_GROUP}`
   labels who wrote an episode; it is not a graph and is refused as an invalid IRI. List graphs
   with `quipu_graph_list` (or `GET /graphs`) when you do not know the IRI.
 - **Query shape: 3 to 5 terms, entity first.** Write `billing-api postgres outage`, not a
@@ -122,7 +130,42 @@ Returns scored hits with a `text` summary and the real `entity` IRI, shaped like
 "score":0.647,"text":"postgres.service. Primary database for the billing API. ...",
 "valid_from":"..."}]}`
 
-That `text` is often the entire answer. Take the `entity` IRI into step 2.
+REST `results` are diagnostic candidates. Consume only admitted `context_results`
+under the `quipu-context/v1` contract; a missing or malformed contract is UNKNOWN.
+Keep each admitted hit's `graph`, `entity` and validity provenance into step 2.
+
+#### Check search coverage before drawing conclusions
+
+New stores search ROOT plus locally registered named graphs by default; legacy
+stores retain their persisted ROOT-only default. Inspect `search_scope.default`,
+`default_source`, `graphs`, `excluded_graphs` and `default_graphs_unregistered`.
+Parallel execution changes neither the stored default nor read authority.
+Connected here means local registered graphs, including registered attachments;
+remote federation endpoints are `not_searched`, not successful empty sources.
+
+Use `{"query":"postgres","graph":"urn:example:project"}` for one registered
+graph, `graphs: [iri, iri]` for a union, or `all_graphs: true` for local discovery.
+Use `graph: "urn:quipu:graph:root"` deliberately for ROOT only. Configured
+`search.exclude_graphs` applies even to explicit targets; exclusions are retrieval
+policy, not tenant authorization. Unknown targets and emptied selections refuse.
+Do not remove exclusions or broaden deployment configuration to bypass a refusal.
+
+Preserve graph-plus-entity identity: keyword unions and parallel search can return
+the same entity IRI separately from different graphs. Each hit retains its own
+text and provenance. Semantic vectors remain entity-scoped, so graph membership
+does not certify graph-local text isolation. Do not claim tenant isolation from
+search selectors or these result identities.
+
+Inspect `search_scope.shards` readiness/status and `partial` when present.
+`index_completeness: "not_certified"` does not establish complete retrieval.
+Named-only semantic vectors need bounded `/embed_backfill_graph` preparation;
+keyword search needs a completed lexical backfill. NO CONTEXT under incomplete
+coverage never establishes global absence. See the book's
+[named-graph guide](https://intigraph.github.io/quipu/concepts/named-graphs.html)
+for readiness, scope configuration, explicit `GRAPH` queries and staged promotion.
+A graph can remain named and searchable without adoption into ROOT; importing a
+share stages and validates it, while `import promote <share-id>` is a separate
+authorized admission into ROOT with provenance and read-back.
 
 ### 2. SPARQL — two forms that work
 
@@ -334,7 +377,8 @@ installed, `quipu prime` prints it plus a live summary of the local store.
 Quipu is a knowledge graph for agents: RDF facts in one SQLite file, queried with SPARQL.
 Writes are checked against SHACL shapes, so the graph refuses data its vocabulary does not allow.
 Every fact keeps its transaction and valid time, so you can ask what was true at any point.
-ROOT is the default graph; named graphs hold scoped knowledge and are selected explicitly.
+ROOT is the default graph for SPARQL; named graphs hold scoped knowledge and are selected explicitly.
+Search has its own default scope policy, so an omitted search scope may reach more than ROOT.
 `quipu` (alias `qp`) works on a local store; `quipu mcp` and `quipu-server` serve the same tools to agents.
 `quipu mini` manages owner-bound proposal files through register/materialize,
 status, merge, receipt and retire. A trusted local owner map supplies authority;
@@ -345,10 +389,12 @@ argv never accepts a home path or credentials. Preview and decision files refuse
 1. Before you act on an entity, ask the graph what it already knows: `quipu search`, then `quipu read`.
 2. Prefer stored queries (`quipu_ask`) over hand-written SPARQL when one fits.
 3. Declare every PREFIX; the endpoint declares none for you.
-4. Name the dataset: ROOT unless you pass a graph (`FROM`, `FROM NAMED`, or the `graph` field).
+4. Name the dataset: SPARQL reads ROOT unless you pass a graph (`FROM`, `FROM NAMED`, or the `graph` field).
+   Search without a selector uses the configured or stored default (`all` on new stores, ROOT on legacy stores),
+   minus `exclude_graphs`; pass `graph` (an IRI or `"all"`), `graphs` or `all_graphs` to choose explicitly.
 5. Treat an empty or failed answer as unknown, not as proof of absence.
-   A search without a graph covers only the graphs in `search_scope.graphs`; its NO CONTEXT says nothing about other named graphs.
-   `graph` takes a graph IRI, never a provenance group name. Search with 3 to 5 terms, entity first.
+   A search covers only the graphs in `search_scope.graphs`; its NO CONTEXT says nothing about other named graphs.
+   `graph` takes a graph IRI or `"all"`, never a provenance group name. Search with 3 to 5 terms, entity first.
 6. Write only facts you can source, through a validated path (`knot`, `episode`), never by editing the file.
 
 #### Core commands

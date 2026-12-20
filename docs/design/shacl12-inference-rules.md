@@ -13,9 +13,17 @@ inference separate from ordinary validation until entailment integration is
 implemented and tested.
 
 Do not implement the feature inside Quipu or substitute Quipu's RDFS closure for
-the W3C rule programs. Quipu can adopt a released rudof API afterward. Its current
-checkout pins `shacl` 0.3.36 with default features disabled; this proposal changes
-neither that pin nor write-time validation behavior.
+the W3C rule programs. Quipu can adopt a released rudof API afterward. When this
+proposal was written (2026-12-06), Quipu pinned `shacl` 0.3.36 with default features disabled.
+`main` now pins `shacl`, `rudof_rdf` and `rudof_iri` at exactly 0.3.42, still with
+default features disabled (`Cargo.toml`). This proposal changes neither the pin
+nor write-time validation behavior.
+
+Status on `main`: no inference pass exists. Shape admission refuses rule
+constructs (`sh:rule`, `sh:SPARQLRule`, `sh:construct`, `sh:entailment`) in
+`src/shacl_feature_matrix.rs`, with a named refusal per term in
+`src/shacl_feature_matrix_tests.rs`. Everything below that describes placement,
+scheduling, fixtures and pull requests is intended behavior.
 
 ## Source baseline and measured scope
 

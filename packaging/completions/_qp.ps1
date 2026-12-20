@@ -99,6 +99,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('mini', 'mini', [CompletionResultType]::ParameterValue, 'Owner-bound local mini lifecycle with one JSON result; no database override')
             [CompletionResult]::new('fork', 'fork', [CompletionResultType]::ParameterValue, 'Create, list, diff, drop or promote named forks of ROOT')
             [CompletionResult]::new('audit', 'audit', [CompletionResultType]::ParameterValue, 'Check traces, namespaces, replays and quarantine against policy')
+            [CompletionResult]::new('pilot', 'pilot', [CompletionResultType]::ParameterValue, 'File-level operator verbs for the per-graph ingest pilot; dry run unless --execute')
             break
         }
         'qp;fluent' {
@@ -123,14 +124,12 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;competency' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('lint', 'lint', [CompletionResultType]::ParameterValue, 'Validate competency.toml schema and query/command syntax offline; execute nothing')
             break
         }
         'qp;competency;lint' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -172,13 +171,11 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;version' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;install-alias' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--bin-dir', '--bin-dir', [CompletionResultType]::ParameterName, 'Directory containing the CLI alias')
             [CompletionResult]::new('--check', '--check', [CompletionResultType]::ParameterName, 'Check the alias without installing it')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -462,7 +459,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;validate' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--shapes', '--shapes', [CompletionResultType]::ParameterName, 'Shapes used for validation or packaging')
             [CompletionResult]::new('--data', '--data', [CompletionResultType]::ParameterName, 'RDF data file to validate')
             [CompletionResult]::new('--format', '--format', [CompletionResultType]::ParameterName, 'Output or input format for this operation')
@@ -705,7 +701,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Starting share or transaction for incremental output')
             [CompletionResult]::new('--destination', '--destination', [CompletionResultType]::ParameterName, 'Publication destination evaluated by policy')
             [CompletionResult]::new('--pack-dir', '--pack-dir', [CompletionResultType]::ParameterName, 'Existing pack directory to share')
-            [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
             [CompletionResult]::new('--attest-key', '--attest-key', [CompletionResultType]::ParameterName, 'Ed25519 attestation signing key file')
             [CompletionResult]::new('--attest-issued-at', '--attest-issued-at', [CompletionResultType]::ParameterName, 'Attestation issue time as Unix seconds')
             [CompletionResult]::new('--attest-ttl', '--attest-ttl', [CompletionResultType]::ParameterName, 'Attestation lifetime in seconds')
@@ -714,6 +709,8 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--attest-introducer', '--attest-introducer', [CompletionResultType]::ParameterName, 'Attestation introducer identifier')
             [CompletionResult]::new('--attest-nonce', '--attest-nonce', [CompletionResultType]::ParameterName, 'Unique attestation nonce')
             [CompletionResult]::new('--pointers', '--pointers', [CompletionResultType]::ParameterName, 'TOML file declaring external graph pointers')
+            [CompletionResult]::new('--require-profile', '--require-profile', [CompletionResultType]::ParameterName, 'Exact recipient shapes registry reference to require; needs --require-profile-sha256')
+            [CompletionResult]::new('--require-profile-sha256', '--require-profile-sha256', [CompletionResultType]::ParameterName, 'Lowercase sha256:<64 hex> of the reviewed profile Turtle bytes; needs --require-profile')
             [CompletionResult]::new('--no-shapes', '--no-shapes', [CompletionResultType]::ParameterName, 'Omit shapes from the share')
             [CompletionResult]::new('--no-queries', '--no-queries', [CompletionResultType]::ParameterName, 'Omit stored queries from the share')
             [CompletionResult]::new('--turtle', '--turtle', [CompletionResultType]::ParameterName, 'Include a human-readable Turtle export')
@@ -725,7 +722,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;share;diff' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--format', '--format', [CompletionResultType]::ParameterName, 'Output or input format for this operation')
             [CompletionResult]::new('--old-shapes', '--old-shapes', [CompletionResultType]::ParameterName, 'Shapes used to validate the old share')
             [CompletionResult]::new('--new-shapes', '--new-shapes', [CompletionResultType]::ParameterName, 'Shapes used to validate the new share')
@@ -747,10 +743,10 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
             [CompletionResult]::new('--emit-decisions', '--emit-decisions', [CompletionResultType]::ParameterName, 'Write merge decisions to this file')
             [CompletionResult]::new('--decisions', '--decisions', [CompletionResultType]::ParameterName, 'Conflict decisions file')
-            [CompletionResult]::new('--reviewer', '--reviewer', [CompletionResultType]::ParameterName, 'Identity reviewing the merge')
-            [CompletionResult]::new('--slot-scoped', '--slot-scoped', [CompletionResultType]::ParameterName, 'Restrict the merge to selected slots')
-            [CompletionResult]::new('--propose', '--propose', [CompletionResultType]::ParameterName, 'Produce a merge proposal without applying it')
-            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Preview the operation without applying it')
+            [CompletionResult]::new('--reviewer', '--reviewer', [CompletionResultType]::ParameterName, 'With --decisions only: identity reviewing the decided rows')
+            [CompletionResult]::new('--slot-scoped', '--slot-scoped', [CompletionResultType]::ParameterName, 'With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone')
+            [CompletionResult]::new('--propose', '--propose', [CompletionResultType]::ParameterName, 'With --emit-decisions only: also fill a proposal per row; refused alone')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'With --decisions only: preview applying the decisions; refused alone')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Show a merge''s conflicts in the standard layout')
@@ -788,9 +784,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;import;delta' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
-            [CompletionResult]::new('--destination', '--destination', [CompletionResultType]::ParameterName, 'Publication destination evaluated by policy')
             [CompletionResult]::new('--query-namespace', '--query-namespace', [CompletionResultType]::ParameterName, 'Namespace for imported stored queries')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -799,6 +793,9 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         'qp;import;promote' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
+            [CompletionResult]::new('--into', '--into', [CompletionResultType]::ParameterName, 'Named graph to move the staged subjects into instead of ROOT')
+            [CompletionResult]::new('--retire-from', '--retire-from', [CompletionResultType]::ParameterName, 'With --into: retract the moved subjects'' facts from this graph')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'With --into: report the move''s counts and write nothing')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -877,9 +874,9 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         }
         'qp;changes' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'First transaction to include')
+            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Exclusive cursor: serve transactions after this id (pass back next_tx)')
             [CompletionResult]::new('--capture', '--capture', [CompletionResultType]::ParameterName, 'Change-feed row capture mode')
-            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum number of results')
+            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum transactions per page, clamped to 1..=10000 (default 100)')
             [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Explicit graph IRI for this operation')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -896,7 +893,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;asof-rdf' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--binding', '--binding', [CompletionResultType]::ParameterName, 'Private JSON cut/profile binding and finite resource limits')
             [CompletionResult]::new('--frames', '--frames', [CompletionResultType]::ParameterName, 'Private retained event/data JSONL file, with exact transport data strings')
             [CompletionResult]::new('--scratch', '--scratch', [CompletionResultType]::ParameterName, 'Empty canonical private directory matching SQLITE_TMPDIR')
@@ -932,14 +928,12 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;git-mergetool' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--by', '--by', [CompletionResultType]::ParameterName, 'Identity recording a resolution')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;git-merge' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Show a pendant''s pending merge decisions in the standard layout')
@@ -947,14 +941,12 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;git-merge;show' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--format', '--format', [CompletionResultType]::ParameterName, 'Output or input format for this operation')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;git-merge;resolve' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--choose', '--choose', [CompletionResultType]::ParameterName, 'Conflict side to choose')
             [CompletionResult]::new('--by', '--by', [CompletionResultType]::ParameterName, 'Identity recording a resolution')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -962,38 +954,32 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;merge-driver' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;databook-merge-driver' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;databook-check' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;pendant-resolve' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;pendant-check' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--history', '--history', [CompletionResultType]::ParameterName, 'Check the pendant merge history')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;diff-textconv' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -1010,20 +996,17 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;hook' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('session-capture', 'session-capture', [CompletionResultType]::ParameterValue, 'Stop hook: solicit one knowledge episode per session from stdin JSON')
             break
         }
         'qp;hook;session-capture' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;hooks' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('bundle', 'bundle', [CompletionResultType]::ParameterValue, 'Print quipu''s hook bundle (st.hook-bundle/1)')
@@ -1033,13 +1016,11 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;hooks;bundle' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'qp;hooks;install' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--harness', '--harness', [CompletionResultType]::ParameterName, 'Agent harness: claude or codex')
             [CompletionResult]::new('--project', '--project', [CompletionResultType]::ParameterName, 'Use this repository''s project graph or project-local hooks')
             [CompletionResult]::new('--no-st', '--no-st', [CompletionResultType]::ParameterName, 'Do not integrate hooks with the crew orchestrator')
@@ -1048,7 +1029,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;hooks;uninstall' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--harness', '--harness', [CompletionResultType]::ParameterName, 'Agent harness: claude or codex')
             [CompletionResult]::new('--project', '--project', [CompletionResultType]::ParameterName, 'Use this repository''s project graph or project-local hooks')
             [CompletionResult]::new('--no-st', '--no-st', [CompletionResultType]::ParameterName, 'Do not integrate hooks with the crew orchestrator')
@@ -1057,7 +1037,6 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             break
         }
         'qp;hooks;status' {
-            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--harness', '--harness', [CompletionResultType]::ParameterName, 'Agent harness: claude or codex')
             [CompletionResult]::new('--project', '--project', [CompletionResultType]::ParameterName, 'Use this repository''s project graph or project-local hooks')
             [CompletionResult]::new('--no-st', '--no-st', [CompletionResultType]::ParameterName, 'Do not integrate hooks with the crew orchestrator')
@@ -1152,7 +1131,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--via', '--via', [CompletionResultType]::ParameterName, 'Predicate or path used for traversal')
             [CompletionResult]::new('--omit', '--omit', [CompletionResultType]::ParameterName, 'Trajectory step to omit in a counterfactual')
             [CompletionResult]::new('--by', '--by', [CompletionResultType]::ParameterName, 'Identity recording a resolution')
-            [CompletionResult]::new('--dead-end', '--dead-end', [CompletionResultType]::ParameterName, 'Dead-end trajectory to include in the policy draft')
+            [CompletionResult]::new('--dead-end', '--dead-end', [CompletionResultType]::ParameterName, 'Step to mark as a dead end in the drafted path grammar')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print machine-readable JSON')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1227,8 +1206,8 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         }
         'qp;propose;submit' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--proposer', '--proposer', [CompletionResultType]::ParameterName, 'Identity proposing an alignment')
-            [CompletionResult]::new('--rationale', '--rationale', [CompletionResultType]::ParameterName, 'Reason for the alignment decision')
+            [CompletionResult]::new('--proposer', '--proposer', [CompletionResultType]::ParameterName, 'Identity submitting the schema-change proposal')
+            [CompletionResult]::new('--rationale', '--rationale', [CompletionResultType]::ParameterName, 'Reason recorded with the schema-change proposal')
             [CompletionResult]::new('--trigger', '--trigger', [CompletionResultType]::ParameterName, 'Trigger identifier')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1244,7 +1223,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         }
         'qp;propose;accept' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--decided-by', '--decided-by', [CompletionResultType]::ParameterName, 'Identity recording the alignment decision')
+            [CompletionResult]::new('--decided-by', '--decided-by', [CompletionResultType]::ParameterName, 'Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)')
             [CompletionResult]::new('--note', '--note', [CompletionResultType]::ParameterName, 'Explanatory note recorded with the operation')
             [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Why an over-threshold plan is accepted; recorded with the decision')
             [CompletionResult]::new('--risk-threshold', '--risk-threshold', [CompletionResultType]::ParameterName, 'Refuse acceptance above this 0-100 risk score (default: the deployment threshold)')
@@ -1255,7 +1234,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         }
         'qp;propose;reject' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--decided-by', '--decided-by', [CompletionResultType]::ParameterName, 'Identity recording the alignment decision')
+            [CompletionResult]::new('--decided-by', '--decided-by', [CompletionResultType]::ParameterName, 'Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)')
             [CompletionResult]::new('--note', '--note', [CompletionResultType]::ParameterName, 'Explanatory note recorded with the operation')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1634,10 +1613,14 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List owner-bound registrations with lifecycle and coverage evidence')
             [CompletionResult]::new('recover', 'recover', [CompletionResultType]::ParameterValue, 'Acquire an exclusive expiring recovery lease on a registration')
             [CompletionResult]::new('hold', 'hold', [CompletionResultType]::ParameterValue, 'Record a recovery hold receipt and release the lease')
-            [CompletionResult]::new('plan', 'plan', [CompletionResultType]::ParameterValue, 'Refuse unsupported preview without opening a store')
-            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge through native owner authority; decision files remain unsupported')
+            [CompletionResult]::new('plan', 'plan', [CompletionResultType]::ParameterValue, 'Preview a merge through the owner''s home store without writing')
+            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge through native owner authority, optionally with a decisions file')
             [CompletionResult]::new('receipt', 'receipt', [CompletionResultType]::ParameterValue, 'Verify a receipt by ID or frozen identity-qualified incoming cursor')
             [CompletionResult]::new('retire', 'retire', [CompletionResultType]::ParameterValue, 'Fence and retire a mini with an explicit reason; never delete its file')
+            [CompletionResult]::new('refresh', 'refresh', [CompletionResultType]::ParameterValue, 'Refresh a mini from its home feed behind a persistent writer fence')
+            [CompletionResult]::new('bind', 'bind', [CompletionResultType]::ParameterValue, 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing')
+            [CompletionResult]::new('promote', 'promote', [CompletionResultType]::ParameterValue, 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing')
+            [CompletionResult]::new('release', 'release', [CompletionResultType]::ParameterValue, 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing')
             break
         }
         'qp;mini;register' {
@@ -1736,6 +1719,39 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'qp;mini;refresh' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;bind' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;promote' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;mini;release' {
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
+            [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'qp;fork' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Name of the generated object')
@@ -1771,10 +1787,10 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Valid-time timestamp for the operation')
             [CompletionResult]::new('--emit-decisions', '--emit-decisions', [CompletionResultType]::ParameterName, 'Write merge decisions to this file')
             [CompletionResult]::new('--decisions', '--decisions', [CompletionResultType]::ParameterName, 'Conflict decisions file')
-            [CompletionResult]::new('--reviewer', '--reviewer', [CompletionResultType]::ParameterName, 'Identity reviewing the merge')
-            [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
-            [CompletionResult]::new('--propose', '--propose', [CompletionResultType]::ParameterName, 'Produce a merge proposal without applying it')
-            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Preview the operation without applying it')
+            [CompletionResult]::new('--reviewer', '--reviewer', [CompletionResultType]::ParameterName, 'With --decisions only: identity reviewing the decided rows')
+            [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'With --decisions only: actor recorded in the promotion''s provenance')
+            [CompletionResult]::new('--propose', '--propose', [CompletionResultType]::ParameterName, 'With --emit-decisions only: also fill a proposal per row; refused alone')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'With --decisions only: preview applying the decisions; refused alone')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -1788,9 +1804,9 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print machine-readable JSON')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
-            [CompletionResult]::new('inventory', 'inventory', [CompletionResultType]::ParameterValue, 'List the policies the audit checks against')
+            [CompletionResult]::new('inventory', 'inventory', [CompletionResultType]::ParameterValue, 'Check dispatch-graph enforcement completeness (SARC I7)')
             [CompletionResult]::new('namespace', 'namespace', [CompletionResultType]::ParameterValue, 'Report base-namespace drift')
-            [CompletionResult]::new('replay', 'replay', [CompletionResultType]::ParameterValue, 'Re-derive a gate decision as of its transaction')
+            [CompletionResult]::new('replay', 'replay', [CompletionResultType]::ParameterValue, 'Replay a trace window for promotion readiness, or re-derive one verdict')
             [CompletionResult]::new('tree', 'tree', [CompletionResultType]::ParameterValue, 'Reassemble the dispatch forest from a trace''s principal chains')
             [CompletionResult]::new('inheritance', 'inheritance', [CompletionResultType]::ParameterValue, 'Check whether inherited constraints stopped applying under delegation')
             [CompletionResult]::new('quarantine', 'quarantine', [CompletionResultType]::ParameterValue, 'List refused-attempt evidence behind verdicts')
@@ -1858,6 +1874,217 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--older-than', '--older-than', [CompletionResultType]::ParameterName, 'Minimum age for quarantine purging')
             [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Select all retained quarantine entries')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print machine-readable JSON')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('fence', 'fence', [CompletionResultType]::ParameterValue, 'Fence a routed graph in the legacy store, or verify an existing fence')
+            [CompletionResult]::new('export-slice', 'export-slice', [CompletionResultType]::ParameterValue, 'Export one tagged graph slice from the legacy store to a new file')
+            [CompletionResult]::new('import-slice', 'import-slice', [CompletionResultType]::ParameterValue, 'Import an exported slice into the owner file, optionally into another graph')
+            [CompletionResult]::new('cutover', 'cutover', [CompletionResultType]::ParameterValue, 'Cut a tagged routed source over to its owner at a fenced revision')
+            [CompletionResult]::new('catalog', 'catalog', [CompletionResultType]::ParameterValue, 'Validate a graph catalog file, or write a new one from JSON input')
+            [CompletionResult]::new('set-prepare', 'set-prepare', [CompletionResultType]::ParameterValue, 'Prepare one member of a graph set in an empty owner file')
+            [CompletionResult]::new('set-reverse', 'set-reverse', [CompletionResultType]::ParameterValue, 'Reverse one graph-set member back to the legacy store')
+            [CompletionResult]::new('set-status', 'set-status', [CompletionResultType]::ParameterValue, 'Read an owner file''s graph-set prepare state; never writes')
+            [CompletionResult]::new('set-recover', 'set-recover', [CompletionResultType]::ParameterValue, 'Recover or abort an interrupted graph-set prepare')
+            [CompletionResult]::new('set-cutover', 'set-cutover', [CompletionResultType]::ParameterValue, 'Cut a prepared graph set over with authenticated witness receipts')
+            [CompletionResult]::new('set-cutover-status', 'set-cutover-status', [CompletionResultType]::ParameterValue, 'Read graph-set cutover state with the set-cutover flags; never writes')
+            [CompletionResult]::new('set-admit', 'set-admit', [CompletionResultType]::ParameterValue, 'Admit one graph into a cut-over set with witness receipts')
+            [CompletionResult]::new('read-policy', 'read-policy', [CompletionResultType]::ParameterValue, 'Build a local owner read policy from a protected grant file')
+            [CompletionResult]::new('enroll', 'enroll', [CompletionResultType]::ParameterValue, 'Enroll a full store under a witness-backed owner principal')
+            [CompletionResult]::new('reverse', 'reverse', [CompletionResultType]::ParameterValue, 'Reverse a cut-over graph back to the legacy store')
+            [CompletionResult]::new('retire', 'retire', [CompletionResultType]::ParameterValue, 'Retire a pilot owner and publish the next catalog')
+            break
+        }
+        'qp;pilot;fence' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Exact routed graph IRI')
+            [CompletionResult]::new('--revision', '--revision', [CompletionResultType]::ParameterName, 'Catalog revision the fence or reversal is bound to')
+            [CompletionResult]::new('--generation', '--generation', [CompletionResultType]::ParameterName, 'Owner generation the fence or reversal is bound to')
+            [CompletionResult]::new('--verify', '--verify', [CompletionResultType]::ParameterName, 'Verify the existing fence read-only instead of writing one')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;export-slice' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--tag', '--tag', [CompletionResultType]::ParameterName, 'Snapshot tag, written snapshot:KEY')
+            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Exact routed graph IRI')
+            [CompletionResult]::new('--out', '--out', [CompletionResultType]::ParameterName, 'New slice file; an existing file is never overwritten')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;import-slice' {
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--in', '--in', [CompletionResultType]::ParameterName, 'Slice file written by export-slice')
+            [CompletionResult]::new('--into', '--into', [CompletionResultType]::ParameterName, 'Graph IRI to land the slice in; given together with --legacy-db')
+            [CompletionResult]::new('--legacy-db', '--legacy-db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--at', '--at', [CompletionResultType]::ParameterName, 'RFC 3339 transaction timestamp')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;cutover' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--tag', '--tag', [CompletionResultType]::ParameterName, 'Snapshot tag, written snapshot:KEY')
+            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Exact routed graph IRI')
+            [CompletionResult]::new('--revision', '--revision', [CompletionResultType]::ParameterName, 'Catalog revision the fence or reversal is bound to')
+            [CompletionResult]::new('--generation', '--generation', [CompletionResultType]::ParameterName, 'Owner generation the fence or reversal is bound to')
+            [CompletionResult]::new('--at', '--at', [CompletionResultType]::ParameterName, 'RFC 3339 transaction timestamp')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;catalog' {
+            [CompletionResult]::new('--validate', '--validate', [CompletionResultType]::ParameterName, 'Catalog file to validate read-only')
+            [CompletionResult]::new('--write', '--write', [CompletionResultType]::ParameterName, 'New catalog file to write; never overwritten')
+            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Catalog JSON input for --write')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;set-prepare' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--graph-set', '--graph-set', [CompletionResultType]::ParameterName, 'Graph-set planning catalog')
+            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Exact member graph IRI')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;set-reverse' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Exact member graph IRI')
+            [CompletionResult]::new('--graph-set', '--graph-set', [CompletionResultType]::ParameterName, 'Current graph-set catalog')
+            [CompletionResult]::new('--catalog', '--catalog', [CompletionResultType]::ParameterName, 'Live graph catalog file')
+            [CompletionResult]::new('--next-catalog', '--next-catalog', [CompletionResultType]::ParameterName, 'Next graph catalog file')
+            [CompletionResult]::new('--set-journal', '--set-journal', [CompletionResultType]::ParameterName, 'Graph-set journal file')
+            [CompletionResult]::new('--witness-config', '--witness-config', [CompletionResultType]::ParameterName, 'Witness configuration file; credentials live in its 0600 file')
+            [CompletionResult]::new('--legacy-witness-config', '--legacy-witness-config', [CompletionResultType]::ParameterName, 'Legacy witness configuration file')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;set-status' {
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--graph-set', '--graph-set', [CompletionResultType]::ParameterName, 'Optional planning catalog; refuses when the recorded set changed')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;set-recover' {
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--graph-set', '--graph-set', [CompletionResultType]::ParameterName, 'Graph-set planning catalog')
+            [CompletionResult]::new('--abort', '--abort', [CompletionResultType]::ParameterName, 'Abort the interrupted prepare instead of completing it')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;set-cutover' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--graph-set', '--graph-set', [CompletionResultType]::ParameterName, 'Graph-set planning catalog')
+            [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Journal file')
+            [CompletionResult]::new('--publish-catalog', '--publish-catalog', [CompletionResultType]::ParameterName, 'Catalog file published at cutover')
+            [CompletionResult]::new('--legacy-inventory', '--legacy-inventory', [CompletionResultType]::ParameterName, 'Legacy inventory file')
+            [CompletionResult]::new('--owner-inventory', '--owner-inventory', [CompletionResultType]::ParameterName, 'Owner inventory file')
+            [CompletionResult]::new('--legacy-witness-config', '--legacy-witness-config', [CompletionResultType]::ParameterName, 'Legacy witness configuration file')
+            [CompletionResult]::new('--owner-witness-config', '--owner-witness-config', [CompletionResultType]::ParameterName, 'Owner witness configuration file')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;set-cutover-status' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--graph-set', '--graph-set', [CompletionResultType]::ParameterName, 'Graph-set planning catalog')
+            [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Journal file')
+            [CompletionResult]::new('--publish-catalog', '--publish-catalog', [CompletionResultType]::ParameterName, 'Catalog file published at cutover')
+            [CompletionResult]::new('--legacy-inventory', '--legacy-inventory', [CompletionResultType]::ParameterName, 'Legacy inventory file')
+            [CompletionResult]::new('--owner-inventory', '--owner-inventory', [CompletionResultType]::ParameterName, 'Owner inventory file')
+            [CompletionResult]::new('--legacy-witness-config', '--legacy-witness-config', [CompletionResultType]::ParameterName, 'Legacy witness configuration file')
+            [CompletionResult]::new('--owner-witness-config', '--owner-witness-config', [CompletionResultType]::ParameterName, 'Owner witness configuration file')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;set-admit' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--graph-set', '--graph-set', [CompletionResultType]::ParameterName, 'Graph-set planning catalog')
+            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Exact member graph IRI')
+            [CompletionResult]::new('--members', '--members', [CompletionResultType]::ParameterName, 'Member list file')
+            [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Journal file')
+            [CompletionResult]::new('--legacy-inventory', '--legacy-inventory', [CompletionResultType]::ParameterName, 'Legacy inventory file')
+            [CompletionResult]::new('--owner-inventory', '--owner-inventory', [CompletionResultType]::ParameterName, 'Owner inventory file')
+            [CompletionResult]::new('--legacy-witness-config', '--legacy-witness-config', [CompletionResultType]::ParameterName, 'Legacy witness configuration file')
+            [CompletionResult]::new('--owner-witness-config', '--owner-witness-config', [CompletionResultType]::ParameterName, 'Owner witness configuration file')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;read-policy' {
+            [CompletionResult]::new('--file', '--file', [CompletionResultType]::ParameterName, 'Absolute policy file in a private owner directory')
+            [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Owner IRI the policy belongs to')
+            [CompletionResult]::new('--grant-file', '--grant-file', [CompletionResultType]::ParameterName, 'Protected absolute 0600 read-grant JSON file')
+            [CompletionResult]::new('--source', '--source', [CompletionResultType]::ParameterName, 'Provenance source recorded with the grant')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;enroll' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file to enroll')
+            [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Journal file')
+            [CompletionResult]::new('--unit', '--unit', [CompletionResultType]::ParameterName, 'Enrollment unit; full-store')
+            [CompletionResult]::new('--principal', '--principal', [CompletionResultType]::ParameterName, 'Owner principal to enroll')
+            [CompletionResult]::new('--witness-config', '--witness-config', [CompletionResultType]::ParameterName, 'Witness configuration file; credentials live in its 0600 file')
+            [CompletionResult]::new('--identity-registry', '--identity-registry', [CompletionResultType]::ParameterName, 'Credential registry that verifies the principals')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;reverse' {
+            [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Exact routed graph IRI')
+            [CompletionResult]::new('--revision', '--revision', [CompletionResultType]::ParameterName, 'Catalog revision the fence or reversal is bound to')
+            [CompletionResult]::new('--generation', '--generation', [CompletionResultType]::ParameterName, 'Owner generation the fence or reversal is bound to')
+            [CompletionResult]::new('--catalog', '--catalog', [CompletionResultType]::ParameterName, 'Live graph catalog file')
+            [CompletionResult]::new('--next-catalog', '--next-catalog', [CompletionResultType]::ParameterName, 'Next graph catalog file')
+            [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Journal file')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'qp;pilot;retire' {
+            [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Journal file')
+            [CompletionResult]::new('--legacy-db', '--legacy-db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--root-principal', '--root-principal', [CompletionResultType]::ParameterName, 'Root principal authorizing retirement')
+            [CompletionResult]::new('--operator', '--operator', [CompletionResultType]::ParameterName, 'Operator principal performing retirement')
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--catalog', '--catalog', [CompletionResultType]::ParameterName, 'Live graph catalog file')
+            [CompletionResult]::new('--next-catalog', '--next-catalog', [CompletionResultType]::ParameterName, 'Next graph catalog file')
+            [CompletionResult]::new('--witness-config', '--witness-config', [CompletionResultType]::ParameterName, 'Witness configuration file; credentials live in its 0600 file')
+            [CompletionResult]::new('--identity-registry', '--identity-registry', [CompletionResultType]::ParameterName, 'Credential registry that verifies the principals')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break

@@ -367,7 +367,11 @@ In a Cargo project:
 quipu = { package = "quipu-ai", version = "0.17", default-features = false, features = ["shacl"] }
 ```
 
-This example keeps the library dependency small and avoids a runtime download.
+The version shown is a compatibility example, not the current release: a
+`"0.17"` requirement means `>=0.17.0, <0.18.0` and will never select 0.19.x.
+Use the version you have tested (the crate is at 0.19.x at the time of
+writing). This example keeps the library dependency small and avoids a runtime
+download.
 Verify with `cargo check`. Enable required capabilities with Cargo features;
 `shacl` supplies validation support, while `full` also includes the
 server-related capabilities. **Upgrade:** update the version requirement deliberately and run

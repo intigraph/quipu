@@ -4,6 +4,44 @@ Status: design, not implemented. It extends the Decision Deck
 (`decision-deck.md`); everything there still holds unless this document says
 otherwise. Nothing is enabled by writing it.
 
+## Disposition against the browser decision mini plan
+
+This v2 design and [browser-decision-mini.md](./browser-decision-mini.md)
+both answer "the operator decides an open item from a browser". They must not
+become two implementations of the same thing. Current main ships only Decision
+Deck **v1** ([decision-deck.md](./decision-deck.md)): curated requests with at
+most three of `approve` / `reject` / `changes`, a strictly increasing request
+revision, a WebAuthn challenge that expires within five minutes, one receipt
+per request revision, replay refusal, nonce-based receipt recovery and a
+re-verifiable receipt. It is disabled by default, has three HTTP routes
+(`/deck/present`, `/deck/attest`, `/deck/receipt`) and no curator or
+enrollment transport. Nothing in this document is built.
+
+How each capability this document proposes stands today, and which plan
+owns it:
+
+| Capability | v1 on main | v2 here | Browser mini plan |
+|---|---|---|---|
+| Item-specific choices (labels) | no; three fixed choices | proposed (§1) | per-item options as reference rows in a decision graph |
+| Later | no | proposed action (§1) | open decision: recorded choice or local-only defer |
+| Signed comment | no | proposed action (§1) | not covered |
+| Stale-item refusal | revision only; no live item state | proposed live preconditions (§2) | choice binds the item revision; a new revision refuses |
+| Replay refusal | yes (nonce ledger, one receipt per revision) | retained | operation id and receipt idempotency |
+| Offline decisions | no | no | proposed (service worker, IndexedDB/OPFS, signed wire bytes) |
+| Verified human action | yes (enrolled WebAuthn credential) | retained | WebAuthn per decision through the existing verdict scheme verifier |
+| Atomic reader projection (decision, comment, disposition) | decision facts only | proposed (§4) | phase-1 writer turns an admitted choice into the item comment and label |
+
+**Disposition.** v2 stays a proposal. The offline path is owned by the
+browser mini plan, which builds on client changeset admission rather than on
+the deck; this document does not add offline persistence. Online item
+decisions are owned by whichever lands first of the existing server-side
+decision writer (the mini plan's "phase 1") and this v2 extension, and the
+other must reuse it rather than re-implement labels, Later, stale-item refusal
+or reader projection. Until that is settled, do not build v2 alongside the
+mini plan, and do not enable either. v1 limits and controls above remain the
+only shipped contract, and v1 replay, origin and expiry controls must be kept
+by whichever path is built.
+
 ## Goal
 
 The operator answers an open question on a work item from a browser card, by
@@ -221,14 +259,21 @@ The operator enrolls them with native file access:
 quipu deck configure --origin https://<origin> --rp-id <host> --actor <who> --author <curator>
 quipu deck enroll --credential-id <b64url> --cose-key <b64url> --scheme webauthn-es256 --expires-at <epoch>
 quipu deck enable
-quipu deck list
+quipu deck status
 quipu deck revoke <id>
 ```
 
 All of these are operator-only CLI commands over the store file, matching the
-existing native methods. There is no HTTP route for configuration or
-enrollment. The operator confirms that the fingerprint `quipu deck list` prints
-equals the one their device showed. A failed or mismatched enrollment is
+existing native methods; there is no `deck list` subcommand. There is no HTTP
+route for configuration or enrollment. The operator confirms that the
+fingerprint `quipu deck status` (and `deck enroll`) prints equals the one
+their device showed.
+
+**Shipped versus proposed.** The commands above are the shipped v1 operator
+CLI. The ceremony page in steps 1–3 is proposed and does not exist. The v1
+receipt lookup already returns `verified` (a re-check of the stored
+signature); the v2 `action` / `comment` payloads below are proposals and are
+not a current contract. A failed or mismatched enrollment is
 revoked, not repaired.
 
 ### Request and receipt contract for the browser card

@@ -14,15 +14,16 @@ or `~/.config/bobbin/config.toml` for global defaults.
 # Path to the SQLite triple store
 store_path = ".bobbin/quipu/quipu.db"
 
-# Base namespace new IRIs are minted under (optional; default is the aegis
-# ontology namespace). A non-aegis deployment MUST set this before its first
-# write — an IRI namespace is data identity and cannot be changed afterwards
-# without re-ingesting every episode.
+# Base namespace new IRIs are minted under. There is no default: a write
+# that mints names (an episode) is refused until this is set. Set it before
+# the first write; an IRI namespace is data identity and cannot be changed
+# afterwards without re-ingesting every episode.
 base_ns = "http://example.org/kb/"
 
 [quipu.server]
-# Enable the REST API server
-enabled = false
+# Parsed for compatibility but not read: `quipu-server` serves whenever it is
+# started, and the `quipu` CLI never starts a server. Leave it unset.
+# enabled = false
 # Bind address
 bind = "127.0.0.1:3030"
 # Require this bearer on write endpoints.
@@ -40,7 +41,9 @@ attest_gateway_max_lifetime_secs = 900
 
 [quipu.events]
 # Event-log retention, in days. Default 30; 0 keeps every event forever.
-# The server deletes older events hourly, in small batches, but never an
+# The first pass starts 10–15 minutes after startup. Hourly passes delete
+# up to 50,000 events in batches of 500, releasing the writer lock between
+# batches. Writer metrics use client "event-retention". Pruning skips any
 # event a registered consumer has not yet committed past, so a lagging
 # consumer's replay is never broken (its backlog stays on disk). Only a
 # consumer that commits a cursor (POST /events/commit, or
@@ -50,6 +53,11 @@ attest_gateway_max_lifetime_secs = 900
 # genesis. Event ages compare as instants, and an event whose timestamp
 # cannot be parsed is kept.
 # retention_days = 30
+# Sign push webhook deliveries (HMAC-SHA256 over delivery id, timestamp
+# and body). Unset sends them unsigned.
+# push_signing_key_file = "/etc/quipu/push-signing.key"
+# push_max_attempts = 8
+# push_timeout_s = 10
 
 # Read-only databases mounted alongside the store. Each block is one layer:
 # a knowledge pack, a shared reference database, a frozen archive someone
@@ -72,11 +80,13 @@ stops being read.
 | `base_ns` | unset | Base namespace for the names a store mints: an absolute IRI ending in `/` or `#`. **Required** for any write that mints a name (episodes); there is no default, and such writes are refused until it is set. Set it before the first write and never change it on an existing store. `--base-ns` overrides per CLI call. |
 | `code_base` | unset | Base of code-entity IRIs (`{code_base}{repo}/{path}`), which the import reconciler (`quipu::reconcile`) reads; the code vocabulary (`imports`, `name`, `language`, `definedIn`) is read under `base_ns`. No default: reconciliation is refused until it is set. Set it to the scheme your code producer actually mints, and never change it on an existing store. |
 | `vocabulary_map` | unset | Path to a Turtle file of `owl:equivalentProperty` / `owl:equivalentClass` statements. For each term Quipu would mint under `base_ns` (the subject), the object IRI is written instead. Vocabulary packs ship their own map; Quipu names none. Individuals keep `base_ns`. Configure a map only once readers see the mapped IRIs. A map that cannot be read stops startup. |
-| `server.enabled` | `false` | Enable REST API server |
+| `server.enabled` | `false` | Accepted but has no effect: no code reads it. `quipu-server` serves whenever it is started, and the `quipu` CLI never starts a server. |
 | `server.bind` | `127.0.0.1:3030` | Server bind address |
 | `server.auth_token` | unset | Bearer token required on write endpoints when set |
 | `server.previous_auth_token` | unset | Previous write bearer accepted temporarily during rotation; requires `server.auth_token` and a positive grace duration |
 | `server.previous_auth_token_expires_at_epoch_secs` | unset | Absolute UTC Unix epoch expiry for the previous bearer; at most 24 hours away when starting; expired previous bearers are ignored |
+| `server.replication_credentials_file` | unset | Version-1 verifier registry for full-store (unscoped) replication identities; see [Replication-only identities](../reference/rest-api.md#replication-only-identities) |
+| `server.scoped_replication` | unset | `[quipu.server.scoped_replication]`: a separate verifier registry (`credentials_file`) and owner read policy (`policy.policy_path`, `policy.owner`) for graph-scoped replication. May be set beside `server.replication_credentials_file` only when the two registries share no principal, credential id or verifier; see [Graph-scoped replication](../reference/rest-api.md#graph-scoped-replication) |
 | `server.read_only` | `false` | Refuse all write endpoints and suppress event and superseded-vector retention workers. Writable servers retain their configured policy; zero retention disables the corresponding worker |
 | `server.cors_allowed_origins` | `[]` | CORS allowlist for the UI/API |
 | `server.read_pool_size` | `4` | Read-only connection pool size (0 = all reads take the writer lock) |
@@ -90,7 +100,12 @@ stops being read.
 | `server.read_process_base_port` | `3031` | First loopback port for read workers |
 | `server.inflight_snapshot_rss_bytes` | `6442450944` (6 GiB) | Resident-memory threshold for in-flight request snapshots. At or over it, the server logs one `request_inflight_snapshot` record per in-flight request (request id, client, task, endpoint, elapsed time, allocation so far), at most once every 10 s. `0` disables the watcher. See [Request memory attribution](../reference/rest-api.md#request-memory-attribution). |
 | `server.update_full_copy_max_facts` | `250000` | Facts an unsliceable `/update` (open subject AND open predicate) may copy before it is refused with advice; 0 = unbounded |
+| `server.reserve_point_reads` | `false` | Reserve one existing reader for bounded ground point-ASK requests. Opt-in; needs at least two usable readers and opens no extra connection |
+| `server.query_singleflight` | `false` | Share overlapping identical local `/query` reads. Off until separately admitted |
 | `events.retention_days` | `30` | Prune events older than N days, never past any registered consumer's committed offset; `0` keeps every event |
+| `events.push_signing_key_file` | unset | File holding the HMAC-SHA256 key (at least 32 bytes; a trailing newline is ignored) that signs push webhook deliveries. Unset sends unsigned requests. Set but unreadable or too short, the push worker does not start. The key is never logged. See [`POST /subscriptions`](../reference/rest-api.md#post-subscriptions). |
+| `events.push_max_attempts` | `8` | Attempts per push batch before it is recorded `undelivered` and the subscription moves past it |
+| `events.push_timeout_s` | `10` | Per-attempt timeout for one push POST, in seconds |
 | `labels.min_freshness` | unset | Graph-label floor: refuse results staler than this |
 | `labels.min_trust_rank` / `labels.min_trust_chain` | unset | Trust floors on the query path |
 | `labels.deny_policy_tokens` | `[]` | Policy-class tokens that exclude a graph from results |
@@ -108,6 +123,11 @@ stops being read.
 | `search.default_graphs` | `[]` | Omitted-scope search covers exactly these graph IRIs; name `urn:quipu:graph:root` to keep ROOT. Mutually exclusive with `default_graph_scope`. A listed graph that is not registered yet is skipped and reported in `search_scope.default_graphs_unregistered`; a list with no registered graph refuses. Explicit request selectors still override it. |
 | `search.exclude_graphs` | `[]` | Graph IRI exclusion list for all search selections, including explicit ones. Empty selections refuse. Retrieval policy, not authorization. |
 | `search.parallel` | `true` | Independent graph searches on read-only SQLite connections; disabled for in-memory stores, external vector backends, anchored and structured requests. |
+| `search.request_timeout_ms` | `0` | Request admission budget covering queue and execution time; 0 keeps the separate per-stage limits |
+| `search.episode_request_timeout_ms` | `0` | Admission budget for `/episode` alone; 0 uses `request_timeout_ms` |
+| `search.anchored` | `false` | Graph-anchored search (`anchor` on `/search`); an anchored request is refused while this is off |
+| `search.neighborhood` | `false` | Strict ROOT neighborhood traversal and hybrid ranking |
+| `search.structured` | `false` | Explicit structured candidate filters (SQLite backend only) |
 | `search.shard_timeout_ms` | `0` | Multi-shard deadline: 0 uses 80% of remaining request time (30 seconds without a request deadline); positive values set milliseconds. Single-shard searches use only the request budget. |
 | `search.max_search_shards` | `16` | Maximum graph readers per search handle, in 1..64. Excess graphs are named `capacity` in partial coverage. |
 | `search.compact_vectors` | `false` | Scan a compact `vectors_current` mirror of the current embeddings for current-only semantic search. SQLite only. When on, startup installs the mirror and its triggers in one backfill transaction; about 2 KiB more per current vector and a second blob write per embedding. Turn it off to read `vectors` again at once. See [Vector Search](../architecture/vector-search.md#compact-current-vector-mirror). |
@@ -119,6 +139,7 @@ stops being read.
 | `search.oversample_factor` | `10` | Vector-search oversampling before filtering |
 | `shacl.validate_on_write` | `true` (`false` in builds without the `shacl` feature) | Validate writes against the stored shapes: full validation on episode ingest, and cardinality/value admission on the touched nodes of every write. Set false to accept non-conformant writes |
 | `owl.validate_on_write` | `true` | Enforce `owl:disjointWith` / `owl:FunctionalProperty` at write time (with functional-property supersede); set false for an explicitly informal deployment |
+| `owl.reactive_materialize` | `true` | Re-run OWL materialization after a committed write touches vocabulary the loaded ontologies mention. Takes effect only in a build with both the `owl` and `reactive-reasoner` features (the default build has both) |
 | `governance.enforce_on_write` | `false` | Evaluate action-boundary policies against every write (the write-time gate) |
 | `governance.validate_placement` | `false` | Check SARC class↔placement rules when a write defines/amends a policy |
 | `governance.verify_transitions` | `false` | Refuse a write landing an `aegis:TransitionEvent` whose signature is missing or does not verify under a registered key |
@@ -127,6 +148,7 @@ stops being read.
 | `governance.quarantine.enabled` | `true` | Record a sealed, digest-only quarantine entry for each verdict of a refused write, outside the governed graph, so `quipu audit replay <verdict>` can re-derive the refusal |
 | `governance.quarantine.retain_full` | `[]` | Graph IRIs (or `"*"`) whose refused attempts are also kept in full, sealed; purge with `quipu audit quarantine purge` |
 | `resolution.enabled` | `false` | Entity resolution (dedup) on the episode write path |
+| `resolution.cache_labels` | `true` | Reuse writer-maintained labels in unattached stores; `false` restores scans. Stores with attachments always scan |
 | `resolution.threshold` / `top_k` / `strict_mode` | `0.85` / `3` / `false` | Match threshold, candidate count, refuse-on-ambiguity |
 | `embedding.auto_embed` | `true` | Auto-embed entities on write (needs model/tokenizer paths) |
 | `embedding.model_path` / `tokenizer_path` | unset | ONNX model + tokenizer for embeddings |
@@ -139,7 +161,15 @@ stops being read.
 | `attachments` | `[]` | Read-only databases mounted alongside the store (`[[quipu.attachments]]` with `alias` and `path`); see below |
 | `graph_stores` | `[]` | Separate named-graph owners mounted read-only; each requires `graph`, `alias`, and `path`; see [Per-graph stores](../recipes/per-graph-stores.md) |
 | `ingest_pilot` | unset | One enrolled per-graph owner served at `/owner/knot` (`[quipu.ingest_pilot]`); unset is ordinary startup. Requires an `ownership-witness-s3` build; see below |
-| `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup currently validates and then refuses; see below |
+| `graph_sets` | unset | Graph-set owners from a graph-set catalog (`[quipu.graph_sets]`); unset is ordinary startup. Enabled startup admits the owners and routes their members' `/update` writes; it requires a Unix `ownership-witness-s3` build and refuses in any other; see below |
+
+## Predicate grants
+
+In the JSON registry named by `[quipu.server].scoped_writer_credentials_file`,
+a [predicate-cas grant](../reference/scoped-writers.md#conditional-writes-to-one-root-predicate)
+can specify `class_graph` as one absolute named graph IRI. This selects the
+only graph checked for explicit membership in `subject_classes`. Omit the
+field to check ROOT. The predicate value stays in ROOT in either case.
 
 ## HTTP request metrics
 
@@ -252,8 +282,10 @@ credentials_file = "/etc/quipu/witness.json"      # owner-only (0600)
 "https://example.org/app/data" = "lineage/app"
 ```
 
-Every key except `witness_ca_file` is required and an unknown key refuses the
-config. `prefixes` must name exactly the routed owner graphs of the catalog. `catalog_file` is
+Every key shown except `witness_ca_file` is required and an unknown key
+refuses the config. `legacy_witness_config`, the path of a protected legacy
+enrollment witness TOML, is optional. The optional `[quipu.graph_sets.reads]`
+table and the optional `central_reads` and `episodes` keys are described below. `prefixes` must name exactly the routed owner graphs of the catalog. `catalog_file` is
 JSON that no group or other user can write. Every member is an exact IRI; there
 is no prefix or pattern membership, so an open-ended family of graphs stays on
 the ordinary writer:
@@ -280,8 +312,28 @@ credential is read, the prefixes must match the routed owners and the legacy
 writer's fence must name exactly every routed member. Each owner file then
 opens through enrolled ownership (S1) against the live witness. **Any refusal
 exits the server** with one line; it never falls back to an ordinary writable
-open. This release admits the owners but mounts no HTTP route for them. A build
-without `ownership-witness-s3` exits with
+open. The admitted owners live for the process, and `/update` requests that
+target their members are routed to the owning file (see
+[routed updates](../reference/rest-api.md#durable-write-ids-on-routed-updates)).
+
+Set `episodes = true` under `[quipu.graph_sets]` to route
+[episode writes](../reference/rest-api.md#post-episode) too. The default is
+false. Before enabling, provision each owner's named shape registry with the
+same names and Turtle bytes as ROOT. Pause routed episodes during registry
+changes. Enable this only for graphs whose validation facts are self-contained
+and whose entities may resolve against the whole owner file.
+
+Two read surfaces are opt-in and off by default:
+
+- `[quipu.graph_sets.reads]` mounts `POST /graph-sets/query`, an authenticated
+  reader of one routed owner at its published head (see
+  [routed graph-set reads](../reference/rest-api.md#routed-graph-set-reads-opt-in)).
+  Without the table nothing read-side is mounted.
+- `central_reads = true` lets the ordinary `/query` compose routed members with
+  ROOT. It requires the `reads` table for its budget and timeout; see
+  [central composed reads](../reference/central-composed-reads.md).
+
+A build without `ownership-witness-s3`, or a non-Unix build, exits with
 `graph_sets enabled but enrolled set-owner open is not available; refusing`.
 
 ## Ingest pilot (per-graph owner)
@@ -680,9 +732,13 @@ Move existing embeddings across with
 
 ## Configuration coverage
 
-Every documented key above is read by the shipped binaries. `unwired_warnings()`
-reports any configured key that parses but is not acted on, so an inert setting
-produces a warning.
+Every documented key above is read by the shipped binaries except
+`server.enabled`, which is parsed for compatibility and has no effect. Parsing a
+key is not the same as activating it: several keys only matter in builds with a
+particular feature or when another key enables them, as their rows say.
+Unknown keys are accepted and ignored. `unwired_warnings()` warns only when
+`ingest_pilot.enabled` is set in a build that cannot start the pilot, so a
+misspelled or otherwise inert key produces no warning.
 
 ## Priority Order
 
@@ -692,6 +748,13 @@ Configuration is resolved in this order (highest priority first):
 2. **Project config** (`.bobbin/config.toml` in working directory)
 3. **Global config** (`~/.config/bobbin/config.toml`)
 4. **Built-in defaults**
+
+Config files are not merged: the first file that loads supplies every
+configured key, and the rest come from the built-in defaults. The two binaries
+treat a bad file differently. `quipu-server` parses strictly and refuses to
+start when the selected file is unreadable or invalid. The `quipu` CLI parses
+permissively: a project file that does not parse, or has no `[quipu]` section,
+is skipped in favour of the global file, and then the defaults.
 
 ## CLI Overrides
 
@@ -839,6 +902,28 @@ graphs = ["urn:graph:board"]
 context_graphs = []
 ```
 
+To follow in the foreground without serving HTTP, use the configured relay
+with one or more stop flags. For example, this stops at the first limit or
+refused frame.
+
+```bash
+quipu-server --max-tx 100 --max-duration 30m --exit-on-refusal
+```
+
+`--max-tx` counts newly committed source transactions. `--max-duration` takes a
+positive integer in seconds or with an `ms`, `s`, `m` or `h` suffix. The timer
+includes reconnect waits. An in-flight commit finishes before exit. Without
+`--exit-on-refusal`, a refused frame counts against the run across reconnects.
+Without any of these flags the server continues serving and reconnecting.
+
+The follower sends a new nonce to `POST /replicate/challenge` for each session.
+It prints one JSON object with `committed_tx`, `first_source_tx`, `last_source_tx`,
+`refused_frames`, `nonce` (hex or null), `bounded`, `started_at`, `ended_at`,
+`duration_ms`, `stop_reason` and `session_closed` (local applier only).
+Exit status is zero only at `max_tx` or `max_duration` with zero refusals and a
+verified freshness bound in the final session. A limit reached before the
+signed challenge response yields a nonzero exit. The local store is retained.
+
 - The relay store starts empty, or as an existing replica of the same source.
   A store holding other facts is refused at startup.
 - It needs its own signing key. Children pin the relay's key, never the
@@ -878,6 +963,8 @@ context_graphs = []
   503 with `reason` set to `index_unknown`. For semantic, hybrid or automatic
   mode, HTTP 503 with `fallback` set to `main` tells the client to retry on
   the primary. The relay never forwards the request or computes embeddings.
+  The full request contract is in
+  [Scoped keyword search on a relay](../reference/rest-api.md#scoped-keyword-search-on-a-relay).
 - A child may ask only for graphs inside `graphs` and `context_graphs`.
 - A child's freshness challenge is answered only from an upstream proof the
   relay requests after the challenge arrives. With the upstream unreachable,

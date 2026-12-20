@@ -54,6 +54,12 @@ pub mod mini_fork;
 #[path = "participant_commit.rs"]
 pub mod participant;
 
+#[cfg(feature = "shacl")]
+#[path = "graph_set_episode.rs"]
+mod episode;
+#[cfg(feature = "shacl")]
+pub use episode::EpisodeContext;
+
 impl GraphSetOwner {
     fn check_hooks(store: &Store) -> Result<()> {
         if store.pending_embed.is_some()
@@ -242,6 +248,9 @@ impl GraphSetOwner {
     ) -> (Result<T>, OwnerHold) {
         let started = std::time::Instant::now();
         let mut hold = OwnerHold::default();
+        let work = |store: &mut Store| {
+            store.with_writer_scope(crate::writer_scope::WriteOperation::Update, members, work)
+        };
         let result = match ticket {
             Some(ticket) => {
                 crate::store::knot_completion::update::with_update_ticket(ticket, || {
@@ -257,6 +266,20 @@ impl GraphSetOwner {
         (result, hold)
     }
 
+    /// Run CAS on the selected owner under the same fences as a routed update.
+    pub fn compare_and_append(
+        &self,
+        request: &crate::writer_scope::cas::Request,
+        policy: Option<&crate::writer_scope::cas::CasScope>,
+    ) -> Result<crate::writer_scope::cas::Receipt> {
+        self.update_timed(
+            &BTreeSet::from([request.graph.clone()]),
+            |store| store.compare_and_append(request, policy),
+            std::time::Instant::now(),
+            &mut OwnerHold::default(),
+        )
+    }
+
     fn update_timed<T>(
         &self,
         members: &BTreeSet<String>,
@@ -264,6 +287,11 @@ impl GraphSetOwner {
         started: std::time::Instant,
         hold: &mut OwnerHold,
     ) -> Result<T> {
+        let _admission = self.admit_members(members)?;
+        self.write_admitted(work, started, hold)
+    }
+
+    fn admit_members(&self, members: &BTreeSet<String>) -> Result<Admission<'_>> {
         let owned = self
             .catalog
             .owner_graphs(&self.owner.catalog_route().graph)?;
@@ -275,7 +303,15 @@ impl GraphSetOwner {
                 "update does not select exactly this unsigned graph-set owner",
             ));
         }
-        let _admission = self.owner.admit()?;
+        self.owner.admit()
+    }
+
+    fn write_admitted<T>(
+        &self,
+        work: impl FnOnce(&mut Store) -> Result<T>,
+        started: std::time::Instant,
+        hold: &mut OwnerHold,
+    ) -> Result<T> {
         let mut store = self.owner.writer.owned()?;
         // The writer is ours from here: `held` covers every check and the
         // commit made while holding it, as the legacy writer's does.
@@ -291,9 +327,7 @@ impl GraphSetOwner {
                     "a routed update into a file with dependency pins is not qualified",
                 ));
             }
-            store.ownership_operation(|store| {
-                store.with_writer_scope(crate::writer_scope::WriteOperation::Update, members, work)
-            })
+            store.ownership_operation(work)
         })();
         hold.held = Some(acquired.elapsed());
         result

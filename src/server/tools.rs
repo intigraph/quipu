@@ -97,18 +97,28 @@ pub(crate) fn finish_deferred_embed(
     s: &SharedStore,
     work: &quipu::DeferredEmbed,
 ) -> Result<(), AppError> {
+    finish_deferred_embed_observed(s, work, &Default::default())
+}
+
+fn finish_deferred_embed_observed(
+    s: &SharedStore,
+    work: &quipu::DeferredEmbed,
+    timing: &crate::request_middleware::episode_timing::Timeline,
+) -> Result<(), AppError> {
     if work.is_empty() {
         return Ok(());
     }
     // Brief lock: clone the Arc provider and read the batch bound, then DROP
     // the guard.
     let (provider, batch_size) = {
-        let st = s.lock();
+        timing.enter("lock_wait");
+        let st = s.lock_observed(|| timing.enter("write"));
         (
             st.embedding_provider(),
             st.embedding_config().embed_batch_size,
         )
     };
+    timing.enter("deferred");
     let Some(provider) = provider else {
         return Ok(());
     };
@@ -142,7 +152,9 @@ pub(crate) fn finish_deferred_embed(
     }
     // apply_deferred_embed still receives every vector in item order, so its
     // per-entity staleness check is unchanged by the chunking.
-    s.lock().apply_deferred_embed(work, &embeddings)?;
+    timing.enter("lock_wait");
+    s.lock_observed(|| timing.enter("write"))
+        .apply_deferred_embed(work, &embeddings)?;
     Ok(())
 }
 
@@ -499,7 +511,7 @@ rw_handler!(mapping_apply, quipu::tool_mapping_apply);
 rw_handler!(reject_proposal, quipu::tool_reject_proposal);
 
 #[path = "episode_handler.rs"]
-mod episode_handler;
+pub(crate) mod episode_handler;
 pub(crate) use episode_handler::episode;
 
 rw_handler!(episodes_complete, quipu::tool_episodes_complete);

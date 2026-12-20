@@ -112,8 +112,14 @@ manifests and publishes a separate ledger for query evaluation, protocol,
 update, entailment, and result formats. Every executable case gets a fresh
 temporary SQLite database; no production or developer store is reused.
 
+The runner also starts `quipu-server` for the protocol, update and
+result-format cases. It resolves that binary as the `quipu-server` sibling of
+`--quipu` unless `--server` names another path, and it does so for every run,
+including a single `--class`. Build both binaries; `quipu-server` needs the
+`server` and `onnx` features, which the default feature set already includes.
+
 ```sh
-cargo build --release --bin quipu
+cargo build --release --bin quipu --bin quipu-server
 QUIPU_BIN="$(cargo metadata --no-deps --format-version 1 | \
   python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')/release/quipu"
 python3 benchmark/public/sparql11_evaluation.py \
@@ -154,16 +160,25 @@ results are:
 | entailment | 0 | 0 | 70 | 70 |
 | result format | 2 | 1 | 4 | 7 |
 
-Unsupported rows are explicit per test. Current class-level gaps are the HTTP
-request-sequence executor (protocol), a SPARQL Update surface, entailment-regime
-setup, named-graph fixture loading, RDF graph-result comparison, and blank-node
-isomorphism. These results are never combined into a single compliance score.
+Unsupported rows are explicit per test. These results are never combined into
+a single compliance score. The table is a historical result at that pin, and its
+class-level gaps no longer describe the runner. It now executes HTTP
+request sequences (protocol), SPARQL Update, named-graph fixtures, RDF
+graph-result comparison and blank-node isomorphism; only the entailment
+regimes listed in `ENTAILMENT_BUCKET` remain limited.
 
-WatDiv ingest is currently blocked on a general RDF bulk-loader. Quipu's `/import`
-accepts Quipu share bundles, not arbitrary benchmark N-Triples, while `knot` is a
-governed transactional assertion path rather than a billion-triple loader. Do not
-quote a large-scale performance number until the identical WatDiv dataset can be
-loaded into both Quipu and the comparator with measured counts.
+The current expected outcomes in
+[`expected-results.json`](expected-results.json) (schema v2) are 167 passes plus
+one expected failure (`agg-min-02`) for query evaluation, 34 protocol passes,
+93 update passes, 10 result-format passes, and 35 entailment passes with 35
+expected failures. Those are recorded expectations for the regression check,
+not the output of a run.
+
+WatDiv is no longer blocked on a bulk loader. [`watdiv_ingest.py`](watdiv_ingest.py)
+loads a pinned WatDiv dataset through `quipu ingest` and reports throughput as
+the change in live facts measured before and after, never the parser's triple
+count. Do not quote a large-scale comparison until the identical dataset has
+been loaded into both Quipu and the comparator with measured counts.
 
 ## Claim boundary
 

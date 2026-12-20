@@ -19,7 +19,22 @@ Quipu gives agents three things:
 ## Step 1: Agent Writes an Episode
 
 An agent observes a deployment and records it as an episode — a batch of
-nodes and edges with provenance:
+nodes and edges with provenance.
+
+Episodes name things rather than spelling out IRIs, so the server mints
+every node, type and bare relation IRI under its configured **base
+namespace**. Quipu has no default namespace; a server without one refuses
+episode writes. The examples on this page assume the server was started
+with:
+
+```toml
+[quipu]
+base_ns = "http://aegis.gastown.local/ontology/"
+```
+
+See [Configuration](../getting-started/configuration.md) for where that
+file lives. With it in place, `"type": "Deployment"` becomes
+`<http://aegis.gastown.local/ontology/Deployment>`.
 
 ```bash
 curl -s localhost:3030/episode -X POST \
@@ -52,14 +67,21 @@ curl -s localhost:3030/episode -X POST \
   }'
 ```
 
-Response:
+Response (abridged; `tx_id` depends on the store):
 
 ```json
-{"tx_id": 1, "count": 12}
+{"tx_id": 14, "count": 19, "episode": "deploy-v2.3", "outcome": "created"}
 ```
 
-The episode created 12 triples in a single transaction: entities with types,
-labels, descriptions, properties, relationships, and provenance metadata.
+The episode wrote 19 facts in a single transaction. Beside the two entities
+(types, labels, descriptions, the three properties and the `deploys` edge),
+`count` includes the episode's own provenance: an activity node
+`ont:episode_deploy-v2.3` typed `prov:Activity`, with its label, the
+`episode_body` as `rdfs:comment`, `prov:wasAssociatedWith "deploy-agent"`,
+the `group_id`, a server-assigned `prov:generatedAtTime`, and a content hash,
+plus a `prov:wasGeneratedBy` link from each node. The exact count is a
+property of this payload, not a constant. `outcome` is `unchanged` when an
+identical episode is sent again.
 
 ## Step 2: Another Agent Queries It
 
@@ -96,27 +118,35 @@ tool does natural language entity search:
 {
   "tool": "quipu_search_nodes",
   "input": {
-    "query": "API deployment",
+    "query": "API service",
     "max_results": 5
   }
 }
 ```
 
-Response:
+Response (abridged to one node):
 
 ```json
 {
   "nodes": [
     {
-      "name": "api-v2.3",
-      "entity_type": "Deployment",
-      "description": "API service version 2.3",
-      "score": 0.87
+      "iri": "http://aegis.gastown.local/ontology/api-v2.3",
+      "label": "api-v2.3",
+      "types": ["http://aegis.gastown.local/ontology/Deployment"],
+      "summary": "API service version 2.3",
+      "score": 1.0
     }
   ],
-  "count": 1
+  "count": 3,
+  "retrieval": {"mode": "lexical", "status": "degraded", "reason": "literal_matching_not_semantic"}
 }
 ```
+
+Ranking by meaning needs an embedding provider. Without one the tool falls
+back to literal text matching and says so in `retrieval`: "API service"
+matches the deployment, the service and the episode activity, while a
+paraphrase such as "API deployment" matches nothing. Check
+`retrieval.mode` before treating an empty result as absence.
 
 For relationship search, use `quipu_search_facts`:
 
@@ -145,8 +175,12 @@ a problem started. Add `valid_at` to any query:
 }
 ```
 
-This returns only deployments that existed as of April 3 — before today's
-deploy. The agent can diff the two result sets to see what changed.
+This returns only deployments whose valid time had begun by April 3. An
+episode's facts become valid at the moment the server accepted the write,
+so a deployment recorded on April 4 is absent here even if the agent knew
+about it earlier. The agent can diff the two result sets to see what
+changed. To ask what the store had *recorded* by an earlier point instead,
+pass `tx` (the highest transaction to include) rather than `valid_at`.
 
 ## Step 5: Validate Agent Output
 
@@ -174,19 +208,34 @@ ont:DeploymentShape a sh:NodeShape ;
 
 Load the shapes, then include them in episode ingestion:
 
+Save the shape above as `deployment.shapes.ttl` and send it inline with an
+episode. `jq` encodes the multi-line Turtle as a JSON string:
+
 ```bash
-curl -s localhost:3030/episode -X POST \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "bad-deploy",
-    "nodes": [{"name": "oops", "type": "Deployment"}],
-    "edges": [],
-    "shapes": "@prefix sh: <http://www.w3.org/ns/shacl#> ..."
-  }'
+jq -n --rawfile shapes deployment.shapes.ttl \
+    '{name: "bad-deploy",
+      nodes: [{name: "oops", type: "Deployment"}],
+      edges: [],
+      shapes: $shapes}' |
+  curl -s localhost:3030/episode -X POST \
+    -H "Content-Type: application/json" \
+    -d @-
 ```
 
-If the episode data violates the shapes, the write is rejected with
-structured feedback the agent can parse and fix.
+`oops` has a label (every episode node gets one) but no description, so it
+has no `rdfs:comment` and the write is rejected with HTTP 400 and nothing is
+stored:
+
+```json
+{
+  "error": "SHACL validation failed: 1 violation(s)",
+  "violations": ["Violation: MinCount(1) not satisfied (http://aegis.gastown.local/ontology/oops)"],
+  "violations_truncated": false
+}
+```
+
+Inline shapes add to the shapes already loaded in the store; they cannot
+relax them.
 
 ## MCP Tool Reference
 
@@ -263,16 +312,27 @@ ex:depends_on_transitive a rule:Rule ;
 
 ### Reactive: Derive on Write
 
-With reactive evaluation enabled, derived facts update every time an agent
-writes an episode:
+Reactive evaluation requires the `reactive-reasoner` feature, included in
+the `full` build.
+
+Agents write through the server, and the server is where reactive
+evaluation lives. At startup `quipu-server` registers a reactive reasoner
+over the rules stored in the shapes table, and loading rules through
+`/shapes` swaps them in live. Store the rule file once:
 
 ```bash
-quipu reason --reactive --rules agent-rules.ttl --db knowledge.db
+quipu shapes load agent-rules agent-rules.ttl --db knowledge.db
 ```
 
-Now when the deploy agent writes a new `dependsOn` edge, the transitive
-closure updates in the same transaction. The Q&A agent's next query sees
-the full dependency chain without any property paths.
+Now when the deploy agent writes a new `dependsOn` edge through the server,
+the transitive closure is re-derived as part of that write. The Q&A agent's
+next query sees the full dependency chain without property paths, provided
+it reads the companion inferred graph where derivations live (see below).
+
+`quipu reason --reactive --rules agent-rules.ttl --db knowledge.db` is not a
+substitute: it registers the observer in its own short-lived CLI process,
+which exits straight away, so writes from any other process are not
+re-derived.
 
 ### Pre-Flight Checks with Speculate
 
@@ -280,17 +340,22 @@ Before a deploy agent pushes a change, it can ask "what would this break?"
 without actually modifying the graph:
 
 ```rust
-// Hypothetical: remove the old service version
-let report = store.speculate(&removal_datums, timestamp, |s| {
-    evaluate(s, &ruleset, timestamp)
+// `store` has a ReactiveReasoner observer registered (see the Rule Builder),
+// so the hypothetical removal re-derives inside the savepoint. The closure
+// receives a read-only &Store: it queries, it does not evaluate.
+let remaining = store.speculate(&removal_datums, timestamp, |s| {
+    Ok(quipu::sparql_query(s, dependents_query)?.rows().len())
 })?;
 
-if report.retracted > 0 {
-    println!("WARNING: removing old version would retract {} derived facts", report.retracted);
+if remaining < current {
+    println!("WARNING: removing the old version would drop {} dependents", current - remaining);
     // Agent can decide to proceed or alert a human
 }
 // Store is unchanged — safe to inspect before committing
 ```
+
+The [Rule Builder](rule-builder.md#step-7-ask-what-if-with-speculate) has
+the complete, tested version.
 
 This is especially powerful in multi-agent systems: one agent proposes a
 change, the reasoner evaluates the impact, and a separate agent decides
@@ -298,21 +363,28 @@ whether to approve it.
 
 ### Provenance for Derived Facts
 
-Derived facts carry source tags like `reasoner:depends_on_transitive`.
-Agents can distinguish raw observations from derived knowledge:
+Derived facts carry source tags like `reasoner:depends_on_transitive`, and
+they live in a different graph from raw observations: the ROOT graph's
+companion inferred graph, `<urn:quipu:graph:root#inferred>`. A plain query
+over the default graph returns only direct dependencies. Compose both graphs
+to get direct and transitively-derived dependencies together:
 
 ```sparql
 PREFIX ont: <http://aegis.gastown.local/ontology/>
 
 SELECT ?a ?b
+FROM <urn:quipu:graph:root>
+FROM <urn:quipu:graph:root#inferred>
 WHERE {
   ?a ont:dependsOn ?b .
-  # This returns BOTH direct and transitively-derived dependencies
 }
 ```
 
-The provenance is in the fact metadata — agents that need to distinguish
-can filter on the `source` field.
+To tell them apart, query the graphs separately: `FROM
+<urn:quipu:graph:root#inferred>` alone returns only derived edges. The
+per-rule `source` tag is transaction metadata rather than a triple, so it is
+not visible to SPARQL; [`quipu explain`](../reference/cli-commands.md#qp-explain)
+names the rule that derived a given fact.
 
 ## What's Next
 

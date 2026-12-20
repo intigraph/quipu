@@ -1,5 +1,17 @@
 # Ownership handoff: enrollment inventory, chain-head witness and startup admission
 
+> **Later status (rechecked at `b54b2b4`, 2026-12-19).** This page records an
+> earlier checkpoint. Later slices added an opt-in production path: in a Unix
+> `ownership-witness-s3` build, `[quipu.ingest_pilot]` and `[quipu.graph_sets]`
+> startup open each routed owner file through enrolled startup (S1: protected
+> inventory, marker, journal and live witness) and install its ownership pin
+> (`src/store/graph_router_enrolled.rs`, `src/store/ownership_admission.rs`).
+> `quipu pilot enroll` enrolls an owner (`src/store/ownership_enroll_pilot.rs`).
+> Statements below that no production caller, enrollment API or admitted
+> startup exists describe that checkpoint, not current main. Ordinary startup
+> with neither table enabled is unchanged, and the physical two-host fencing
+> and cross-file guarantees this page leaves open remain unimplemented.
+
 Status: proposed design. It fills the control-plane gaps that
 [explicit source retirement](ownership-handoff.md) leaves as prerequisites:
 where an enrolled store's protected journal lives, what the external chain-head
@@ -320,6 +332,18 @@ outage at startup; a running owner during an outage; nonce and version
 recorded; no pin when any check is `UNKNOWN`.
 
 ## D4. Transition authority
+
+> **Shipped versus proposed (checked against source, 2026-12-19).** The
+> operator transitions that exist are narrow pilot commands, not a general
+> transition authority: `quipu pilot enroll` (full-store unit, dry run unless
+> `--execute`), `quipu pilot retire`, which retires a reversed pilot owner
+> to legacy ROOT only, and `quipu pilot set-admit`, which admits one member of
+> a pilot graph set (`src/cli_pilot.rs`, `src/store/ownership_enroll_pilot.rs`,
+> `src/store/ownership_retire.rs`). None of them has an HTTP route. A general
+> operator `abandon` / `admit` for arbitrary lineages, a resolution for the
+> permanently-lost host (below), and qualification against a real production
+> witness backend remain proposals. Nothing on this page grants a
+> principal transition authority.
 
 The transition token stays a crate-private type. It is constructed only inside
 four operations: `enroll`, `retire`, `abandon` and `admit`. There is no HTTP route for

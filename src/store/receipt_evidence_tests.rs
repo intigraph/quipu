@@ -426,9 +426,7 @@ fn file_stores() -> (tempfile::TempDir, Store, Store) {
     (dir, reader, writer)
 }
 
-#[test]
-fn a_graph_registered_mid_call_is_outside_the_pinned_snapshot() {
-    let (_dir, reader, mut writer) = file_stores();
+fn ask_during_write(reader: &Store, mut writer: Store) -> ReceiptAnswer {
     on_pin(move || {
         write(
             &mut writer,
@@ -437,15 +435,24 @@ fn a_graph_registered_mid_call_is_outside_the_pinned_snapshot() {
             &rows(&evidence("1", "succeeded", "rev-a")),
         );
     });
+    // The pinned read includes a second connection's disk commit. Allow for
+    // slow filesystems so the assertion tests snapshot isolation.
+    ask_with(reader, "rcpt-1", |r| r.limits.max_millis = 10_000)
+}
+
+#[test]
+fn a_graph_registered_mid_call_is_outside_the_pinned_snapshot() {
+    let (_dir, reader, writer) = file_stores();
     let head = reader.latest_tx_id().unwrap();
-    assert_eq!(ask(&reader, "rcpt-1"), Err(ReceiptRefusal::UnknownGraph));
+    let during = ask_during_write(&reader, writer);
+    assert_eq!(during, Err(ReceiptRefusal::UnknownGraph));
     let after = ask(&reader, "rcpt-1").unwrap();
     assert!(after.head_tx > head, "the later call sees the later write");
 }
 
 #[test]
 fn terms_interned_mid_call_are_outside_the_pinned_snapshot() {
-    let (_dir, mut reader, mut writer) = file_stores();
+    let (_dir, mut reader, writer) = file_stores();
     write(
         &mut reader,
         Some(TRUSTED),
@@ -453,15 +460,8 @@ fn terms_interned_mid_call_are_outside_the_pinned_snapshot() {
         &[("urn:run:0", "urn:p:unrelated", "x")],
     );
     let head = reader.latest_tx_id().unwrap();
-    on_pin(move || {
-        write(
-            &mut writer,
-            Some(TRUSTED),
-            GRAPH,
-            &rows(&evidence("1", "succeeded", "rev-a")),
-        );
-    });
-    assert_eq!(ask(&reader, "rcpt-1"), Err(ReceiptRefusal::Absent));
+    let during = ask_during_write(&reader, writer);
+    assert_eq!(during, Err(ReceiptRefusal::Absent));
     let after = ask(&reader, "rcpt-1").unwrap();
     assert!(after.head_tx > head);
 }

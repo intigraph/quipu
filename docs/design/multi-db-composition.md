@@ -34,6 +34,15 @@
 >   SQLite itself refuses the write with `attempt to write a readonly
 >   database`, so no write path exists to police.
 >
+> *(Rechecked at `b54b2b4`, 2026-12-19.)* The routed graph-set reader of
+> [per-graph writable stores](per-graph-writable-stores.md) is a separate
+> composition path from these attachments. It keeps the same scalar
+> transaction-time refusal across files, and adds one narrower exception: an
+> owner-qualified `tx` object `{store_id, log_epoch, local_tx}` reads exactly one
+> owner file at its own transaction (see
+> [central composed reads](../book/src/reference/central-composed-reads.md#owner-qualified-history)).
+> It does not lift the §6 refusal for `as_of_tx` with attachments mounted.
+>
 > *(Corrected 2026-08-25 — quipu-db5. This banner previously read "§5 cross-DB
 > limits are not built (quipu #77)", which was wrong three ways: §5 is the
 > `GraphProvider` seam, not the limits; the limits are §6; and quipu #77 closed

@@ -1,7 +1,7 @@
 //! Episode HTTP admission, resolution and scoped commit.
 use super::{
-    AppError, JsonValue, SharedStore, State, episode_read_blocking_until, finish_deferred_embed,
-    write_blocking_until,
+    AppError, JsonValue, SharedStore, State, episode_read_blocking_until,
+    finish_deferred_embed_observed, write_blocking_until,
 };
 use quipu::episode_profile::Phase;
 
@@ -28,6 +28,17 @@ pub(crate) async fn episode(
     State(s): State<SharedStore>,
     axum::Json(i): axum::Json<JsonValue>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
+    let timing = crate::request_middleware::episode_timing::Timeline::current();
+    let result = run_episode_request(s, i, timing.clone()).await;
+    timing.enter("response");
+    result
+}
+
+async fn run_episode_request(
+    s: SharedStore,
+    i: JsonValue,
+    timing: crate::request_middleware::episode_timing::Timeline,
+) -> Result<axum::Json<JsonValue>, AppError> {
     let (started, deadline) = super::super::admission::episode_budget();
     let profile = crate::request_middleware::EPISODE
         .try_with(Clone::clone)
@@ -37,23 +48,32 @@ pub(crate) async fn episode(
             p.enter(phase);
         }
     };
-    let prepared = if !super::super::auth::request_identity()
-        .is_some_and(|i| i.auth_class == "scoped_named_bearer")
+    #[cfg(unix)]
+    let owner = episode_owner(crate::update::update_route::episode_router(), &i)?;
+    #[cfg(unix)]
+    let legacy = owner.is_none();
+    #[cfg(not(unix))]
+    let legacy = true;
+    let prepared = if legacy
+        && !super::super::auth::request_identity()
+            .is_some_and(|i| i.auth_class == "scoped_named_bearer")
         && s.resolves_off_writer()
     {
         let (reader_store, input) = (s.clone(), i.clone());
-        let reader_profile = profile.clone();
+        let (read, reader_profile) = (timing.clone(), profile.clone());
         enter(Phase::AdmissionWait);
         let result = episode_read_blocking_until(started, deadline, move || {
             if let Some(p) = &reader_profile {
                 p.enter(Phase::ReaderPreparation);
             }
             quipu::episode_profile::preparing(reader_profile, || {
+                read.enter("pool_wait");
                 let acquire = quipu::episode_profile::reader_phase(Phase::ReaderAcquire);
                 let Some(mut reader) = pooled_episode_reader(&reader_store) else {
                     return Ok(None);
                 };
                 drop(acquire);
+                read.enter("prepare");
                 let sync = quipu::episode_profile::reader_phase(Phase::ReaderSync);
                 if reader.sync_frozen_attachments().is_err() {
                     return Ok(None);
@@ -70,10 +90,23 @@ pub(crate) async fn episode(
     };
     let writer_profile = profile.clone();
     enter(Phase::AdmissionWait);
+    timing.enter("write_permit");
     let result = write_blocking_until(std::time::Instant::now(), deadline, move || {
         let work = || {
+            #[cfg(unix)]
+            if let Some(owner) = owner {
+                timing.enter("write");
+                let out = routed_episode(owner, &s, &i)?;
+                timing.enter("response");
+                return Ok(axum::Json(super::super::input_fields::annotate(
+                    stringify!(quipu::tool_episode),
+                    &i,
+                    out,
+                )));
+            }
             let (out, work) = {
-                let mut st = s.write_lock()?;
+                timing.enter("lock_wait");
+                let mut st = s.write_lock_observed(|| timing.enter("write"))?;
                 quipu::transaction_auth::refuse_if_refused()?;
                 let targets = super::super::update::writer_targets::json(&i);
                 let out = st.with_writer_scope(
@@ -98,12 +131,14 @@ pub(crate) async fn episode(
                 if let Some(p) = &writer_profile {
                     p.enter(Phase::DeferredEmbedding);
                 }
-                let result = finish_deferred_embed(&s, &work);
+                timing.enter("deferred");
+                let result = finish_deferred_embed_observed(&s, &work, &timing);
                 if let Some(p) = &writer_profile {
                     p.enter(Phase::Response);
                 }
                 result?;
             }
+            timing.enter("response");
             Ok(axum::Json(super::super::input_fields::annotate(
                 stringify!(quipu::tool_episode),
                 &i,
@@ -141,4 +176,33 @@ fn pooled_episode_reader(
                 readers[next % readers.len()].lock()
             }),
     )
+}
+
+#[cfg(unix)]
+pub(crate) fn episode_owner<'a>(
+    router: Option<&'a quipu::store::graph_owner::GraphSetRouter>,
+    input: &JsonValue,
+) -> quipu::Result<Option<&'a quipu::store::graph_owner::GraphSetOwner>> {
+    use quipu::store::graph_owner::SetTarget;
+    let (Some(router), Some(graph)) = (router, input.get("graph").and_then(JsonValue::as_str))
+    else {
+        return Ok(None);
+    };
+    match router.target_graphs(&[Some(graph.to_owned())].into())? {
+        SetTarget::Legacy => Ok(None),
+        SetTarget::Routed(key) => router
+            .routed_owner(key)
+            .map(Some)
+            .ok_or_else(|| quipu::Error::InvalidValue("episode owner is not admitted".into())),
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn routed_episode(
+    owner: &quipu::store::graph_owner::GraphSetOwner,
+    legacy: &SharedStore,
+    input: &JsonValue,
+) -> quipu::Result<JsonValue> {
+    let context = quipu::store::graph_owner::EpisodeContext::from_root(&legacy.read())?;
+    owner.episode(input, &context)
 }

@@ -72,12 +72,12 @@ pub(crate) fn check_term_spaces(reads: &[CapturedRead<'_>]) -> Result<()> {
         if active(Mutant::AttachTrustDeclaredSpace) {
             continue;
         }
-        let (low, high): (Option<i64>, Option<i64>) =
-            read.store
-                .conn
-                .query_row("SELECT min(id), max(id) FROM terms", [], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })?;
+        // Separate extrema let SQLite seek both ends of the integer key.
+        let (low, high): (Option<i64>, Option<i64>) = read.store.conn.query_row(
+            "SELECT (SELECT min(id) FROM terms), (SELECT max(id) FROM terms)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let floor = space
             .checked_mul(SPACE_SIZE)
             .ok_or_else(|| space_refused("out of range"))?;
@@ -296,7 +296,8 @@ impl Checkout {
             .store
             .as_mut()
             .expect("checkout holds its store until drop");
-        super::alias::build_term_alias(&store.conn, &attachments)?;
+        super::alias::pin_alias_view(&store.conn, &attachments)?;
+        store.alias_view = true;
         let cols = FACTS_COLUMNS.join(", ");
         let ids = |graphs: &[i64]| {
             if graphs.is_empty() {

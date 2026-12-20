@@ -18,6 +18,40 @@
 > drift in its own `ReplayReport::drift` column (`SpecDrift`), exercised by
 > Census phases 5–6. The body below is kept as written; §1's description of
 > the latest-only tables is now historical.
+>
+> **Not implemented (checked 2026-12-19):** §2.4's `(shape_name, shape_tx)`
+> reference in validation feedback. `ValidationFeedback` (`src/shacl.rs`)
+> carries `conforms`, counts, results and resolution candidates, and no shape
+> version; nothing in `src/` emits a `shape_tx`. As-of reads select which shape
+> version validates, but a refused write does not yet cite that version. Treat
+> §2.4's first bullet as intended behavior. §4's restart statement is also
+> historical: in a server built with the `reactive-reasoner` feature, the
+> reasoner swaps its ruleset after a successful `POST /shapes`
+> (`src/server/reason.rs`; `ReactiveReasoner::reload` in
+> `src/reasoner/reactive.rs`, test `reload_swaps_ruleset_and_indexes`).
+
+## Current behaviour (checked 2026-12-19)
+
+The design body below is kept as written. Where it and this section disagree,
+this section describes the code:
+
+- **Current and as-of checks are separate.** Write-time validation uses the
+  shape set in effect now (`get_combined_shapes` in `src/store/registry.rs`).
+  An earlier shape set is selected only by an explicit read: `POST /validate`
+  or the MCP shapes tool with `valid_at` / `as_of_tx` (`src/mcp/tools/shapes.rs`),
+  and `replay_as_of` for audit fidelity. No write is re-judged against an older
+  version.
+- **Activation boundary.** A shape load commits a new version; writes after
+  that commit are validated against it. In a server built with the
+  `reactive-reasoner` feature, a successful `POST /shapes` write also reloads
+  the live Datalog ruleset (`src/server/reason.rs`, `ReactiveReasoner::reload`
+  in `src/reasoner/reactive.rs`), so §4's "rules loaded after startup still
+  need a restart" is historical for that route. If the stored rules fail to
+  parse, the shapes still commit and the reasoner keeps its previous ruleset,
+  with a log line saying so. Other load paths do not call that reload.
+- **`(shape_name, shape_tx)` feedback (§2.4) is not implemented.** Validation
+  reports do not carry the shape version that judged a write; the as-of reads
+  above do not establish that link.
 
 **Status:** The store's *data* is bitemporal; the *rules that validate it* are
 not. That asymmetry is currently invisible and it should not be: governance
@@ -96,8 +130,9 @@ valid under the shapes in force when written) needs §2.1.
 
 ### 2.4 Reports and lineage
 
-- Validation feedback references `(shape_name, shape_tx)`, so "why was this
-  write refused" traces to the exact shape version — validation reports as
+- *Intended, not implemented:* validation feedback references
+  `(shape_name, shape_tx)`, so "why was this write refused" traces to the
+  exact shape version — validation reports as
   queryable data, landing as a consequence rather than a feature.
 - `proposals` remains the richer record for *who and why*; `decided_at` is a
   natural effective date. Backfilling pre-versioning history from
@@ -121,7 +156,10 @@ temporal engine.
   the named shape set (the `name` column), matching the unit of loading.
 - **The reactive reasoner's startup snapshot behaviour is unchanged** (rules
   loaded after startup still need a restart); this design records history, it
-  does not add hot-reload.
+  does not add hot-reload. *(Historical: a later change added
+  `ReactiveReasoner::reload`, so rules loaded through `POST /shapes` now take
+  effect without a restart when the server has the `reactive-reasoner`
+  feature. That came from outside this design.)*
 - **Live-Σ remains the audit default.** As-of is a mode; removing the drift
   check would reintroduce the failure it exists to catch.
 

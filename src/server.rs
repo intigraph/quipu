@@ -13,6 +13,9 @@ use std::sync::Arc;
 mod admission;
 #[path = "server/align.rs"]
 mod align;
+#[cfg(test)]
+#[path = "server/ask_scope_tests.rs"]
+mod ask_scope_tests;
 #[path = "server/assets.rs"]
 mod assets;
 #[path = "server/attest.rs"]
@@ -84,6 +87,8 @@ mod parse_guard_tests;
 mod patch;
 #[path = "server/point_reads.rs"]
 mod point_reads;
+#[path = "server/predicate_cas.rs"]
+mod predicate_cas;
 #[path = "server/process_pool.rs"]
 mod process_pool;
 #[path = "server/projections.rs"]
@@ -126,6 +131,9 @@ mod stats_tests;
 mod tests;
 #[path = "server/tools.rs"]
 mod tools;
+#[cfg(test)]
+#[path = "server/ui_example_tests.rs"]
+mod ui_example_tests;
 #[path = "server/update.rs"]
 mod update;
 #[path = "server/update_eval.rs"]
@@ -171,6 +179,10 @@ async fn main() {
     }
 
     let config = base::load_config(&args);
+    let limits = relay::finite::parse_or_exit(
+        &args,
+        config.server.relay.is_some() && config.server.replica.is_none(),
+    );
     scoped_reads::validate(&config, &args);
     let memory_allocation = process_pool::startup_allocation(&config, &args);
 
@@ -187,7 +199,7 @@ async fn main() {
         eprintln!("error opening store {db_path}: {e}");
         std::process::exit(1);
     });
-    process_pool::apply_startup_allocation(&mut store, memory_allocation);
+    process_pool::apply_startup_allocation(&store, memory_allocation);
 
     // quipu-lv7: `vector.backend` selects the store's vector backend in-binary.
     // It refuses when this build cannot construct the configured one rather
@@ -395,6 +407,9 @@ async fn main() {
     #[cfg(feature = "reactive-reasoner")]
     let handle = handle.with_reasoner(reactive_reasoner);
     let state: SharedStore = handle.into_shared();
+    if let (Some(limits), Some(follower)) = (limits, relay.as_ref()) {
+        return relay::finite::run_and_report(&state, follower, limits).await;
+    }
     let push_store_outer = state.clone();
 
     // Access-control policy for write endpoints (hq-azs). Decision logic lives
@@ -451,7 +466,8 @@ async fn main() {
 
     let attest_store = state.clone();
     let graph_set_reads = graph_sets_startup::start(&config, &state, set_catalog);
-    let app = knot_durable::mount_pilot(api_routes(), &config, &state);
+    let routes = update::cas::configure(api_routes(), &config.server);
+    let app = knot_durable::mount_pilot(routes, &config, &state);
     let app = graph_sets_startup::mount_reads(app, graph_set_reads);
     let app = protected_app(
         app,
@@ -576,7 +592,7 @@ fn api_routes() -> Router<SharedStore> {
         .merge(deck::routes())
         .merge(attest::routes())
         .route("/retract", post(retract))
-        .route("/set", post(set_predicate))
+        .merge(predicate_cas::routes())
         .route("/episode/retract", post(retract_episode))
         .route("/retract/source", post(retract_source))
         .route("/shapes", post(shapes))

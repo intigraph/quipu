@@ -78,6 +78,9 @@ Extend the `aegis:Predicate` vocabulary:
 ```turtle
 aegis:pred_no_ticket_in_comment_v2 a aegis:Predicate ;
     aegis:name "no-ticket-in-comment" ;
+    # Required by the predicate shape (shapes/governance.ttl): for a grounded
+    # predicate the evidence is the projected id set itself, not a pattern.
+    aegis:evidenceSource "graph:work-item-id-set" ;
     # No regex. Candidates are simply the TOKENS of the introduced text —
     # yupana already parsed the comment; tokenization needs no shape
     # assumption. (An optional aegis:candidateSource pattern remains
@@ -88,6 +91,11 @@ aegis:pred_no_ticket_in_comment_v2 a aegis:Predicate ;
     aegis:matchType "must-not-ground" ;
     aegis:tier "tree-sitter+graph" .
 ```
+
+The exemplar in `shapes/policies/treesitter.ttl` passes the predicate shape.
+No policy binds this predicate yet. Downstream evaluators would need to
+project the grounding set and implement three-outcome evaluation. Accepting
+the definition alone enforces nothing.
 
 The id set itself defines what a ticket looks like: a token grounds if
 and only if the graph holds it. A hash-set membership test per token is

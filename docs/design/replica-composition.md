@@ -1,5 +1,31 @@
 # Design: Replica composition — shape mappings, local reasoning and the agent surface
 
+> **Status update (checked against source, 2026-12-19).** The original
+> "nothing here is implemented" line below is **historical**. What ships is
+> the C1 mapping record and its review loop, not the composition it was
+> meant to serve:
+>
+> - `quipu_mapping_propose` and `quipu_mapping_decide` (both read-only) and
+>   `quipu_mapping_apply` (write) over MCP, with the same three verbs at
+>   `POST /mapping/propose|decide|apply` (`src/mcp/definitions/mapping.rs`,
+>   `src/server/mapping.rs`). There is no CLI verb.
+> - A mapping is one-hop, restricted to the five C1 predicates, pinned to
+>   exact shape or ontology versions by canonical digest, and bound to a
+>   proposal digest. `decide` needs exactly one explicit accept or decline
+>   per row; the reviewer it records is provenance, not a credential.
+>   `apply` writes the lifecycle decision and a `MappingRecord` in the same
+>   transaction. A pin that is no longer the exact current shape version is
+>   refused as `mapping-stale`; nothing repins it automatically
+>   (`src/shape_mapping/catalog.rs`). A mapping grants no access, and
+>   graph authority and validation gates still apply.
+>
+> Still proposed, and not to be read as shipped: transparent query rewrite
+> through mappings (§3.3), translated write-back (§3.5), promotion records
+> and subscription facts (§4.5, §5), the catalog and status envelope and
+> the no-network and latency acceptance (§6, §7). The local
+> `derivedAsOfTx` is not the proposed source-qualified cursor (§4.3).
+> Mapping chains and the authority to approve mappings stay open questions.
+>
 > **Status (2026-10-25): design for review. Nothing here is implemented.**
 > This is the companion to `local-sync-mode.md`, which fixes how a scoped
 > replica bootstraps, tails, proposes and merges back. That document does not
@@ -9,6 +35,24 @@
 > recorded as its own fact (§5), and the surface an agent uses against its
 > replica (§6). Source claims cite `origin/main` 07f1a770. A claim marked
 > INFERRED was read from the code but not exercised.
+>
+> **Later status (checked against current `main`).** "Nothing here is
+> implemented" is no longer true for §3's first slice (C1). Version-pinned,
+> one-hop shape mappings now exist in `src/shape_mapping/`: a canonical shape
+> digest, registry-qualified pins, propose, decide and apply with inverse
+> uniqueness, a transaction-bound mapping record, and a stale flag raised
+> without silently repinning. They are exposed as `quipu_mapping_propose`,
+> `quipu_mapping_decide` and `quipu_mapping_apply`, and as `POST
+> /mapping/propose`, `/mapping/decide` and `/mapping/apply`. They are kept
+> separate from instance alignment (`quipu_align_*`). A mapping grants no
+> access.
+>
+> The rest is still design: transparent query rewriting through mappings,
+> translated edits landing in the source graph, a source-qualified derivation
+> cursor (`derivedAsOfTx` is still a local transaction), promotion out of
+> companions, subscription and operation records, the catalog/status envelope,
+> and the C2–C6 acceptance. The §2 table and the citations in this document
+> describe `07f1a770`, not current source.
 
 ## 1. Goal
 

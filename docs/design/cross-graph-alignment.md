@@ -6,6 +6,42 @@ Owner: malcolm. Reviewer: wu.
 Directive (Stiwi, 2026-09-04, verbatim): *"For sharing, we need a way to allow
 the operator to connect similar concepts across graphs."*
 
+> **Shipped versus proposed (checked against source, 2026-12-19).** This page
+> is the design record; parts of it are now history. What ships:
+>
+> - **CLI** `quipu align propose <graph-a> <graph-b> [--set-id] [--out]`,
+>   `align decide <set.tsv> --decisions <file> --reviewer <id> [--out]`,
+>   `align apply <set.tsv> --graph-a <iri> --graph-b <iri>
+>   --expected-version <sha> [--actor]`, and
+>   `align export <set.tsv> --license <iri> [--format tsv|ttl] [--prefix]
+>   [--author-prefix] [--out]` (`src/cli_input/catalogue.rs`,
+>   `src/cli_align.rs`). `--format` also accepts `turtle` and `rdf` as
+>   spellings of `ttl`. There is **no** `--spec`, `--threshold`, `--graph` or
+>   `--json` option, no `sssom-json` format and no `align verify` verb;
+>   provenance verification exists as a library check (`src/align/verify.rs`)
+>   only.
+> - **REST** `POST /align/propose`, `/align/decide`, `/align/apply`
+>   (`src/server/align.rs`); only `apply` takes the writer. MCP exposes the
+>   same three verbs.
+> - **Defaults** are a candidate floor of 0.85 and an auto-accept of 1.0
+>   (`src/align/propose.rs`). Per-type link specifications and calibrated
+>   multi-signal scoring are not built.
+> - **`apply`** writes the derived `owl:sameAs` / `quipu:distinctFrom`
+>   assertions and their provenance into the derived alignment graph. It does
+>   not store the whole SSSOM set as RDF.
+> - **`/import`** no longer rewrites on an exact canonical-name match by
+>   default. The rewrite happens only when the caller sets `accept_exact`
+>   (default false, `src/share_import.rs`,
+>   `src/share_import_resolve.rs`); otherwise candidates are reported on the
+>   response. `/import` does not emit a proposed mapping set, and
+>   `promote` has no alignment step and does not refuse on undecided rows.
+>
+> The command block in Decision 3, the "Migrating the existing auto-merge"
+> plan and the `sssom-json` / `align verify` acceptance rows below are the
+> **historical** proposal, kept as the record of what was decided. Approving
+> a mapping still needs an explicit `decide` row with a reviewer and an
+> `apply` with an expected version; nothing here merges automatically.
+
 Sharing moves a graph. It does not move an opinion about what the graph's
 concepts *are*. Two homelab stores that both know about the bobbin release
 artifact call it `bobbin-release` and `Bobbin_release-artifact`, and after an
@@ -14,9 +50,37 @@ to say it once. This document specifies the step that closes that: **propose,
 decide, record** — and it fixes the record as a first-class, shareable artifact
 rather than a pile of edits to somebody else's graph.
 
-## What exists today
+## Current behaviour (rechecked at `b54b2b4`, 2026-12-19)
 
-Measured at `9cc4348`, 2026-09-04. Each claim carries its file.
+The sections below record the design as it stood on 2026-09-04. Where they
+differ from the shipped code, the shipped code is:
+
+- **Import no longer rewrites by default.** The `/import` request carries
+  `accept_exact` (`src/share_import.rs`), and it defaults to `false`. Exact
+  canonical-name matches are still found and reported in
+  `ImportResolution.exact_merges`, but the foreign IRI is rewritten to the
+  local one only when the caller sets `accept_exact: true`
+  (`share_import_resolve::finish`). The CLI transfer path and delta import
+  always pass `false`. The destructive behaviour described under
+  [What existed on 2026-09-04](#what-existed-on-2026-09-04) is now an explicit
+  opt-in, not the default.
+- **The CLI has four `align` verbs, not five.** `propose`, `decide`, `apply`
+  and `export` ship; there is no `quipu align verify` command. The verifier
+  exists as a library check (`src/align/verify.rs`) and is not reachable from
+  the CLI, MCP or REST. See the shipped command lines under
+  [Decision 3](#decision-3--propose-decide-apply-are-three-commands).
+- **Export formats are `tsv` and `ttl`.** `--format sssom-json` and the
+  `sssom-*` format names were not built; `ttl` (also accepted as `turtle` or
+  `rdf`) writes SSSOM/RDF as Turtle.
+- **There is no `--as` override and no `--graph` flag on `apply`.** The
+  alignment graph IRI is always derived from the `--graph-a` / `--graph-b`
+  pair as `urn:quipu:align:<12 hex>:<12 hex>`.
+
+## What existed on 2026-09-04
+
+Measured at `9cc4348`, 2026-09-04. Each claim carries its file. This section is
+historical: see [Current behaviour](#current-behaviour-rechecked-at-b54b2b4-2026-12-19)
+for what changed.
 
 - **A matcher already runs at write time.** `resolve_entity`
   (`src/resolution/mod.rs`) returns `EntityCandidate { iri, score, matched_on }`
@@ -134,16 +198,18 @@ the existing manifest, canonicalization and `urn:sha256:` identity; `quipu
 import` verifies it with the existing checksum path; it appears in SPARQL like
 any other graph. A bespoke sidecar file would need all of that written again.
 
-**On the wire**, `quipu align export --format sssom-tsv` is **required, not
-optional** — the SSSOM spec makes TSV the mandatory serialisation, so a
+**On the wire**, SSSOM/TSV export (shipped as `quipu align export --format
+tsv`, the default) is **required, not optional** — the SSSOM spec makes TSV the mandatory serialisation, so a
 TSV-less implementation is not an SSSOM implementation, and interop with
-`sssom-py` is most of the reason to adopt the standard at all. `--format
-sssom-json` and `--format sssom-rdf` are cheap once the model exists.
+`sssom-py` is most of the reason to adopt the standard at all. SSSOM/RDF ships
+as `--format ttl`; SSSOM/JSON was not built.
 
 The `owl:sameAs` triples that make the alignment *do* something are **derived**
 from the mapping set, written into the same alignment graph, and never authored
 by hand. One direction of derivation, always: mapping set → knots. A knot with
-no mapping behind it is a bug, and `quipu align verify` should say so.
+no mapping behind it is a bug, and a verifier should say so. (The verifier is
+a library check in `src/align/verify.rs`; no `quipu align verify` command
+ships.)
 
 Mappings whose `predicate_modifier` is `Not` derive nothing. They exist to
 suppress a future proposal, and that is their whole job.
@@ -155,6 +221,8 @@ cadences, and have different audiences. A single interactive `align` that does
 all three cannot be run from CI, cannot be reviewed in a PR, and cannot be
 resumed.
 
+The design proposed this command surface:
+
 ```text
 quipu align propose <graph-a> <graph-b> [--out set.sssom.tsv] [--spec link-spec.toml]
 quipu align decide  <set.sssom.tsv>     [--threshold 0.95] [--json]
@@ -163,8 +231,25 @@ quipu align export  <alignment-iri>     [--format sssom-tsv|sssom-json|sssom-rdf
 quipu align verify  <alignment-iri>
 ```
 
-`align` slots into `src/main.rs` dispatch beside `share` / `import` / `merge`,
-in a new `src/cli_align.rs`. MCP gets `quipu_align_propose` / `_decide` /
+The shipped CLI (`src/cli_align.rs`, catalogued in `src/cli_input/catalogue.rs`)
+takes these arguments instead:
+
+```text
+quipu align propose <graph-a> <graph-b> [--set-id <iri>] [--out <set.tsv>]
+quipu align decide  <set.tsv> --decisions <rows.tsv> --reviewer <who> [--out <set.tsv>]
+quipu align apply   <set.tsv> --graph-a <iri> --graph-b <iri> --expected-version <sha> [--actor <who>]
+quipu align export  <set.tsv> --license <iri> [--format tsv|ttl] [--prefix <name>=<iri>]... [--author-prefix <name>] [--out <file>]
+```
+
+`--spec`, `--threshold`, `--json`, `--graph` and `verify` were not built.
+`decide` takes its decisions from a TSV file rather than prompting. `apply`
+refuses without `--expected-version`, the value `propose` and `decide` print,
+because recomputing it would hash the set being written and void the
+concurrency check. `export` reads a working set file, not an alignment graph
+IRI.
+
+`align` is dispatched from `src/main.rs` beside `share` / `import` / `merge`,
+in `src/cli_align.rs`. MCP gets `quipu_align_propose` / `_decide` /
 `_apply`; REST gets `POST /align/propose|decide|apply`. Same three verbs at
 every surface — no surface may do a thing the others cannot.
 
@@ -232,6 +317,14 @@ survives because it is keyed on IRIs, held outside both graphs, and derived
 rather than hand-written.
 
 ## Migrating the existing auto-merge
+
+Status at `b54b2b4`: the default half of this migration shipped. `/import`
+keeps foreign IRIs unless the request sets `accept_exact: true`, and reports
+exact canonical-name matches in `ImportResolution.exact_merges` beside the
+sub-exact `candidates`. The report is still a response field, not a stored
+proposed mapping set, and `promote` does not gate on it. Operators run
+`quipu align propose` over the staged and local graphs to obtain a reviewable
+set. The plan as written:
 
 `resolve_and_rewrite` must stop rewriting IRIs. The replacement:
 

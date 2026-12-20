@@ -36,7 +36,9 @@ Delegation is unsupported and never widens a grant.
 An operator may select `[quipu.server.scoped_reads]` with `policy_path` and
 `owner` only through a separately admitted rollout. The policy must already
 exist. The source profile requires Unix, `read_only = true`, an existing named
-credential registry and a physically distinct policy/data file. Invalid policy,
+credential registry and a physically distinct policy/data file. Startup reads
+at most 1 MiB of the named credential registry; a larger or unparsable registry
+refuses. Invalid policy,
 hard-linked policy/data files, attachments, replicas, relays, process workers,
 strict-session-only configuration and `--mcp-stdio` refuse startup. There is no
 fallback to legacy reads on an error.
@@ -87,6 +89,15 @@ The serving adapter rechecks fresh policy, credential validity and source
 lineage/epoch before returning buffered output. A backward clock observation
 invalidates the request view. This does not implement R3's serialized publication
 permit or revoke bytes already handed off.
+
+## Related: graph-scoped replication
+
+Graph-scoped *replication* is a separate profile,
+`[quipu.server.scoped_replication]`, with its own dedicated verifier registry.
+It reuses the same owner-local read-grant policy file but serves the
+replication stream, not these read routes; see
+[Graph-scoped replication](./rest-api.md#graph-scoped-replication). Neither
+profile issues an offline lease: this listener answers online requests only.
 
 ## Remaining admission
 

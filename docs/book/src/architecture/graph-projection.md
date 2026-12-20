@@ -30,9 +30,12 @@ Optional filters narrow the projection:
 Scoping to a named graph (`project_in_graph` / the tool's `graph` parameter)
 reads the same scope a `GRAPH <iri> { … }` query sees, so projecting a small
 derived layer stays cheap even when the ROOT episode log is large. Projections
-are also memoized on the store (`project_cached`): repeat calls with the same
-shape return the resident projection until any transaction commits, using the
-`latest_tx_id` change stamp — an unchanged graph is never re-scanned.
+are also memoized on the store (`project_cached`), keyed by graph, type filter,
+predicate filter and the `latest_tx_id` change stamp. The store keeps a single
+resident projection: a call reuses it only when it has the same key as the
+previous call and no transaction has committed since. Any commit, or a call with
+a different shape, rebuilds and replaces it, so alternating projections A, B, A
+re-scans A even with no writes in between.
 
 ## Available Algorithms
 
@@ -43,11 +46,9 @@ Basic graph metrics: node count and edge count.
 ### In-Degree Centrality
 
 Rank entities by how many incoming relationships they have.
-Useful for finding "hub" entities that many things depend on.
-
-```bash
-quipu read "..." # Not expressible in SPARQL -- use the MCP tool instead
-```
+Useful for finding "hub" entities that many things depend on. A plain in-degree
+count can also be written in SPARQL with `COUNT` and `GROUP BY`; the projection
+is the faster path for repeated graph analysis. The default `limit` is 20.
 
 ```json
 {
@@ -64,10 +65,12 @@ Returns:
 
 ```json
 {
+  "algorithm": "in_degree",
   "results": [
     { "entity": "http://example.org/traefik", "in_degree": 12 },
     { "entity": "http://example.org/postgres", "in_degree": 8 }
-  ]
+  ],
+  "count": 2
 }
 ```
 
@@ -98,7 +101,8 @@ Find the shortest path between two entities (A* algorithm).
 }
 ```
 
-Returns the path as an ordered list of entity IRIs, or null if unreachable.
+Returns an object with `algorithm`, `from`, `to`, `path` (an ordered list of
+entity IRIs, or null if unreachable) and `length` (hops, or null).
 
 ## Rust API
 

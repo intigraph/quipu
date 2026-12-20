@@ -119,7 +119,9 @@ pub use poststate_profile::PoststateProfile;
 pub mod demotions;
 #[cfg(test)]
 mod demotions_tests;
+mod episode_retract;
 pub mod events;
+mod events_history;
 mod events_retention;
 pub mod fluent_guard;
 mod fluent_persistence;
@@ -156,6 +158,7 @@ pub mod ops;
 pub mod overlays;
 mod projections;
 pub mod push;
+pub mod push_outbox;
 pub mod queries;
 pub mod read_model;
 mod reads;
@@ -182,6 +185,7 @@ mod claim_batch;
 pub(crate) mod claim_owners;
 #[cfg(feature = "owl")]
 mod ontology_window;
+mod predicate_cas;
 mod query_snapshot;
 mod registry;
 pub mod registry_list;
@@ -223,6 +227,10 @@ use crate::vector::KnowledgeVectorStore;
 use crate::vector_delegate::DelegatingVectorStore;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::sync::Arc;
+
+/// A memoized shape revision and the key it was computed under; see
+/// `crate::replicate_shapes::revision`.
+pub(crate) type ShapesRevisionMemo = ((i64, i64, i64, u64), String);
 
 /// The core fact log store backed by `SQLite`.
 pub struct Store {
@@ -289,6 +297,8 @@ pub struct Store {
     /// Stable prefix bindings memoized against the append-only `shapes`
     /// history; see [`crate::compact::PrefixMap::from_store`].
     pub(crate) prefix_cache: std::cell::RefCell<Option<crate::compact::PrefixCache>>,
+    /// Replication shape revision memo; see `crate::replicate_shapes::revision`.
+    pub(crate) shapes_revision: std::cell::RefCell<Option<ShapesRevisionMemo>>,
     /// OWL write-time constraint policy (aegis-bmqup).
     pub(crate) owl_config: OwlConfig,
     /// Ontology built from the stored ontologies, cached because the write gate
@@ -393,6 +403,8 @@ pub struct Store {
     /// every store that did not ask for attachments, which is the default and
     /// must stay indistinguishable from before the feature existed.
     pub(crate) attachments: Vec<attach::Attachment>,
+    /// The pinned composition exposes aliases by indexed lookup, without a startup table.
+    pub(crate) alias_view: bool,
     /// Manifests surfaced from attached knowledge packs (quipu #82).
     pub(crate) pack_manifests: Vec<(String, crate::pack::Manifest)>,
     /// First observed topology per bounded acquisition scope. Never inferred

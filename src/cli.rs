@@ -1,6 +1,7 @@
 //! CLI command handlers for the `quipu` binary.
 
 pub use crate::cli_knot::cmd_knot;
+use crate::cli_tx::tx_option_or_exit;
 
 /// Correct ISO-8601 UTC timestamp (no chrono dependency). Delegates to the
 /// shared proleptic-Gregorian formatter so the CLI write path matches the
@@ -52,12 +53,14 @@ fn looks_like_iso8601(ts: &str) -> bool {
         })
 }
 
+const QUERY_USAGE: &str = "usage: quipu query \"SELECT ...\" [--valid-at <date>] [--tx N] [--fork <name>] [--entailment rdfs] [--federation] [--db <path>]";
+
 pub fn cmd_query(args: &[String], db_path: &str) {
     let sparql = match args.get(2) {
         Some(q) if !q.starts_with("--") => q,
         _ => {
             eprintln!(
-                "usage: quipu query \"SELECT ...\" [--valid-at <date>] [--tx N] [--fork <name>] [--entailment rdfs] [--federation] [--db <path>]\n\
+                "{QUERY_USAGE}\n\
                  note: --entailment rdfs MATERIALISES the closure, so it WRITES to the store (idempotent) and needs a writable database"
             );
             std::process::exit(1);
@@ -65,7 +68,7 @@ pub fn cmd_query(args: &[String], db_path: &str) {
     };
 
     let valid_at = flag_value(args, "--valid-at").map(String::from);
-    let as_of_tx: Option<i64> = flag_value(args, "--tx").and_then(|v| v.parse().ok());
+    let as_of_tx = tx_option_or_exit(args, Some(QUERY_USAGE));
 
     let mut store = crate::cli_open::open_store(db_path);
 
@@ -143,10 +146,7 @@ pub fn cmd_cord(args: &[String], db_path: &str) {
 }
 
 pub fn cmd_unravel(args: &[String], db_path: &str) {
-    let tx: Option<i64> = args
-        .windows(2)
-        .find(|w| w[0] == "--tx")
-        .and_then(|w| w[1].parse().ok());
+    let tx = tx_option_or_exit(args, None);
 
     let valid_at = args
         .windows(2)
@@ -400,8 +400,9 @@ pub fn cmd_impact(args: &[String], db_path: &str) {
 /// a [`TransactObserver`] so derived facts stay fresh automatically on
 /// subsequent `transact()` calls within this session.
 pub fn cmd_reason(args: &[String], db_path: &str) {
-    // `--reactive` is gated behind the non-default `reactive-reasoner` feature. On
-    // a default build the flag was parsed by nothing and produced NO message — the
+    // `--reactive` is gated behind the `reactive-reasoner` feature. The default
+    // build includes it through `full`, but a build without it (for example
+    // `--no-default-features`) once parsed the flag by nothing and produced NO message — the
     // command ran the normal reasoner and reported success, so an operator ran
     // `quipu reason --reactive`, saw a clean report, and believed derived facts were
     // now self-maintaining when nothing had registered an observer. Refuse loudly

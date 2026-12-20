@@ -40,6 +40,10 @@ const DATA: &[&str] = &[
     "proposal_migrations",
     "import_reviews",
     "events",
+    // What retention deleted from `events`: without it a follower would
+    // report history complete that the source has already pruned.
+    "event_prune_floor",
+    "event_history_floor",
     "pending_share_queries",
     "share_fluent_carriers",
     "fluent_pending_configs",
@@ -87,6 +91,7 @@ const LOCAL: &[&str] = &[
     "mini_quipu_proposal_graphs",
     "consumers",
     "subscriptions",
+    "push_deliveries",
     "graph_consumers",
     "snapshot_uploads",
     "snapshot_upload_parts",

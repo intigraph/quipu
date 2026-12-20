@@ -23,8 +23,10 @@ incrementally and query them with SPARQL.
 
 ## IRIs: Naming Things
 
-Every entity and predicate is identified by an **IRI** (Internationalized
-Resource Identifier) — a globally unique name like a URL:
+Every predicate, and every entity you want to refer to from elsewhere, is
+identified by an **IRI** (Internationalized Resource Identifier) — a globally
+unique name like a URL. (RDF also allows anonymous blank-node subjects such as
+`_:b0`; Quipu stores those with a `_:` label rather than an IRI.)
 
 ```text
 http://example.org/homelab/korimako
@@ -48,6 +50,9 @@ The object of a triple can be either:
 - **A literal** value (a string, number, boolean, or date)
 
 ```turtle
+@prefix hw:  <http://example.org/homelab/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
 hw:korimako  hw:runs      hw:traefik .          # reference → another entity
 hw:korimako  hw:hostname  "korimako.example" .          # literal → a string
 hw:korimako  hw:cpuCores  "4"^^xsd:integer .     # literal → a typed number
@@ -55,7 +60,8 @@ hw:korimako  hw:cpuCores  "4"^^xsd:integer .     # literal → a typed number
 
 ## How Quipu Stores Triples
 
-Under the hood, Quipu stores triples as **EAVT facts** in an immutable log:
+Under the hood, Quipu stores triples as **EAVT facts** in a log that never
+deletes them (ending a fact updates only its closing columns):
 
 | Field | Meaning | Example |
 |-------|---------|---------|
@@ -98,7 +104,10 @@ curl -s localhost:3030/knot -X POST \
   }'
 ```
 
-From an episode (structured agent input):
+From an episode (structured agent input). The episode body carries no
+namespace: the server mints IRIs under its configured `[quipu] base_ns` and
+refuses the write when none is configured (see
+[Configuration](../getting-started/configuration.md)):
 
 ```bash
 curl -s localhost:3030/episode -X POST \

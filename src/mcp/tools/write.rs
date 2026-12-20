@@ -185,11 +185,16 @@ pub fn tool_set(store: &mut Store, input: &JsonValue) -> Result<JsonValue> {
 /// `orphan_policy` for `on_orphan`.
 /// Output: `{ "tx_id", "retracted": <count>, "episode": "<name>",
 ///            "statements": [{ "entity", "predicate", "value" }, ...],
+///            "graphs": [{ "graph", "tx_id", "retracted" }, ...],
 ///            "on_orphan", "identity_preserved": <count>,
 ///            "identity_preserved_statements": [...],
 ///            "identity_orphans": <count>,
-///            "identity_orphan_entities": [{ "entity", "lost_label",
+///            "identity_orphan_entities": [{ "entity", "graph", "lost_label",
 ///                                           "lost_type" }, ...] }`.
+///
+/// **Owning graph.** Each fact is retracted in the graph the episode wrote it
+/// to, one transaction per graph, all-or-nothing; `graphs` reports each.
+/// `tx_id` is the last of them.
 ///
 /// **Ghost nodes (aegis-arup).** Identity triples are ordinary facts, so
 /// scope-only retraction strips `rdfs:label` / `rdf:type` from any node this
@@ -275,8 +280,21 @@ pub fn tool_retract_episode(store: &mut Store, input: &JsonValue) -> Result<Json
         .map(|o| {
             serde_json::json!({
                 "entity": store.resolve(o.entity).unwrap_or_default(),
+                "graph": store.graph_iri_of(o.graph),
                 "lost_label": o.lost_label,
                 "lost_type": o.lost_type,
+            })
+        })
+        .collect();
+    // Where each retraction was written: a fact closes only in its own graph.
+    let graphs: Vec<JsonValue> = outcome
+        .graphs
+        .iter()
+        .map(|g| {
+            serde_json::json!({
+                "graph": store.graph_iri_of(g.graph),
+                "tx_id": g.tx_id,
+                "retracted": g.retracted,
             })
         })
         .collect();
@@ -286,6 +304,7 @@ pub fn tool_retract_episode(store: &mut Store, input: &JsonValue) -> Result<Json
         "retracted": outcome.retracted.len(),
         "episode": episode_name,
         "statements": statements,
+        "graphs": graphs,
         // aegis-arup: the caller must be able to tell a cleanup from a
         // mutilation. Under `preserve` these nodes kept their identity; under
         // `allow` they are now ghosts and need an identity re-post.
@@ -364,6 +383,7 @@ pub struct PreparedEpisode {
     episode: Episode,
     resolved: crate::resolution::EpisodeResolution,
     read_at: crate::resolution::ResolutionGeneration,
+    vocabulary: std::sync::Arc<episode::preparation::CheckedVocabulary>,
     admission: Option<crate::episode::preparation::PreparedAdmission>,
     timestamp: String,
 }
@@ -395,12 +415,7 @@ fn prepare_episode_in_snapshot(
     let episode: Episode = serde_json::from_value(input.clone())
         .map_err(|e| Error::InvalidValue(format!("invalid episode JSON: {e}")))?;
     let base_ns = store.base_ns().to_string();
-    let shapes = store.list_shapes()?;
-    crate::vocabulary::enforce_episode_types_from_shapes(
-        &shapes,
-        episode.nodes.iter().filter_map(|n| n.node_type.as_deref()),
-        &base_ns,
-    )?;
+    let vocabulary = episode::preparation::CheckedVocabulary::check(store, &episode)?;
     let read_at = crate::resolution::ResolutionGeneration::of(store)?;
     let resolved = crate::resolution::resolve_episode_nodes(
         store,
@@ -412,12 +427,18 @@ fn prepare_episode_in_snapshot(
     .map_err(request_timeout_if_expired)?;
     let timestamp = crate::time::now_iso();
     let _shacl = crate::episode_profile::reader_phase(crate::episode_profile::Phase::ReaderShacl);
-    let admission =
-        crate::episode::preparation::prepare(store, &episode, &timestamp, &base_ns, shapes)?;
+    let admission = crate::episode::preparation::prepare(
+        store,
+        &episode,
+        &timestamp,
+        &base_ns,
+        vocabulary.clone(),
+    )?;
     Ok(Some(PreparedEpisode {
         episode,
         resolved,
         read_at,
+        vocabulary,
         admission,
         timestamp,
     }))
@@ -438,6 +459,7 @@ pub fn tool_episode_commit(store: &mut Store, prepared: PreparedEpisode) -> Resu
         episode: ep,
         resolved,
         read_at,
+        vocabulary,
         admission,
         timestamp,
     } = prepared;
@@ -448,11 +470,7 @@ pub fn tool_episode_commit(store: &mut Store, prepared: PreparedEpisode) -> Resu
     };
     let opts = episode::IngestResolutionOpts::from_config(store.resolution_config());
     let base_ns = store.base_ns().to_string();
-    crate::vocabulary::enforce_episode_types(
-        store,
-        ep.nodes.iter().filter_map(|n| n.node_type.as_deref()),
-        &base_ns,
-    )?;
+    vocabulary.revalidate(store, &ep)?;
     let current = if opts.enabled && !opts.strict_mode {
         crate::resolution::revalidate_episode_resolution(
             store, &ep.nodes, &base_ns, &opts, &read_at, resolved,

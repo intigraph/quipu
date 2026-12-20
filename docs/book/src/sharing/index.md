@@ -56,8 +56,10 @@ the iframe after checking **both** the sender origin and frame identity:
 
 ```javascript
 const frame = document.querySelector("#quipu-playground");
+// Derive the expected origin from the iframe you trust, so it always matches.
+const expectedOrigin = new URL(frame.src).origin; // https://intigraph.github.io
 window.addEventListener("message", (event) => {
-  if (event.origin !== "https://scbrown.github.io"
+  if (event.origin !== expectedOrigin
       || event.source !== frame.contentWindow
       || event.data?.type !== "quipu:resize") return;
   const height = event.data.height;
@@ -428,8 +430,9 @@ canonical RDF payload, SHACL shapes, and JSON plus PROV-O/DCAT/SPDX RDF
 manifests (`src/share.rs`: `share_payload`, `manifest_turtle`).
 
 Import accepts a directory, archive, or HTTP(S) release artifact. URL and archive
-inputs are bounded, verified, and loaded into a fresh in-memory store without a
-user-visible download (`src/share_transport.rs`: `read_reference`,
+inputs are bounded (at most 16 MiB downloaded and 96 MiB after expansion),
+verified, and loaded into a fresh in-memory store without a user-visible
+download (`src/share_transport.rs`: `read_reference`,
 `import_in_memory`). Verification is unchanged because bytes arrived over the
 network: graph, shapes, and envelope hashes must agree before the store is
 opened.
@@ -438,7 +441,7 @@ For a modified copy, `--since` writes a parent-bound delta using the deliberatel
 restricted, interoperable part of SPARQL 1.1 Update:
 
 ```sh
-quipu share --out child --since <parent-share>
+quipu share --output child --since <parent-share>
 quipu import delta <parent-share> child
 ```
 
@@ -531,8 +534,12 @@ answer instead of arriving as a short one. And when a share has diverged,
 located through `parent_share` (`src/share_merge.rs`, `locate_base` — which
 refuses outright with "incoming share has no parent_share; three-way merge has no
 base"). Conflicts are detected against the SHACL cardinalities (`max_counts`); on
-conflict Quipu **keeps the base value**, emits a `DecisionRecord`, and the CLI
-exits **2** (`src/cli_pack.rs`, `cmd_merge`). It would rather stop and tell you
+conflict Quipu writes nothing: the merge returns no transaction (`tx_id` is
+null) and zero applied deltas, your current local value stays as it is, and
+nothing from the incoming side is committed to ROOT. It emits a
+`DecisionRecord` for each conflict and the CLI exits **2** (`src/cli_pack.rs`,
+`cmd_merge`). The merged view computed to find those conflicts was tentative
+and is discarded. It would rather stop and tell you
 than pick a winner. [Reconciling a failed merge](reconcile.md) is how such a
 merge (or a held fork promotion, or a Git pendant merge) is finished.
 

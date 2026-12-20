@@ -8,6 +8,20 @@ dataset and an operation. The server chooses the store. A successful local
 write means the mini committed it. Only a home receipt proves publication.
 Implementation waits for design approval and qualification of the relay.
 
+> **What exists versus what this proposes.** The pieces this design would
+> compose exist separately: exact graph-set membership planning
+> (`src/graph_catalog/graph_sets.rs`), a standalone unbound mini identity and
+> member atomicity (`src/store/mini_quipu_unbound.rs`), `/set` refusing a
+> `graph` field, and relay-only source headers with 400/409 freshness
+> refusals (`src/server/relay_reads.rs`). The unified listener itself is
+> **not built**: no single catalog of the three store kinds, no per-host
+> UID/token, no local write grants, no one-owner dispatch of version, shapes,
+> query, search, knot and episode, no 401/400/403/409/503 table as a whole,
+> and no lease issuance. The opt-in scoped read and scoped writer profiles are
+> separate, per-instance options; they are not this endpoint and are no tenant
+> guarantee. Socket paths, `127.0.0.1:3031` and the client recipes below are
+> illustrative. Component tests do not establish whole-listener readiness.
+
 ## Catalog and authority
 
 Build a host-local view with the exact membership checks of

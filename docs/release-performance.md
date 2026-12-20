@@ -3,11 +3,17 @@
 Release-plz keeps conventional-commit versioning, the exact-commit CI correctness
 gate, release-window coverage checks and the existing ledger-only push filter.
 Its automatic API-break hint is disabled **only for `quipu-ai`**, while that
-package is 0.x and Release-plz publication is disabled (`publish = false`).
+package is 0.x and Release-plz's own publication is disabled
+(`publish = false`). That setting only stops release-plz from publishing.
+`quipu-ai` is still published to crates.io by the separate `crates` job in
+`release.yml`, so the exception does not mean the crate is unpublished.
 This is not a claim that an API change is compatible. Reviewers must still mark
 breaking changes correctly in Conventional Commits.
 
 ## Sharing API migration after 0.15.0
+
+*Historical (the crate is now at 0.19.x).* This section recorded the
+instructions for the 0.16.0 release and is kept as the migration note.
 
 The public, exhaustive sharing structs gained fields after 0.15.0:
 
@@ -44,11 +50,13 @@ CI changes outside those locations still run Release.
 ## Reversal
 
 **Restore `semver_check = true` (or remove the override) before enabling
-publication or reaching 1.x.** `scripts/check-semver-policy.py` runs in source CI
+Release-plz publication (`publish = true`) or reaching 1.x.** `scripts/check-semver-policy.py` runs in source CI
 and before Release-plz, refusing those transitions while the exception remains.
 The exception cannot be copied to another package or widened to the workspace.
-If a package is published outside this automation, its owner must also restore
-the check; this local configuration guard cannot observe external publication.
+The `crates` job already publishes `quipu-ai` outside Release-plz, and this
+guard cannot observe that, so the exception rests on the reviewers' judgement
+of breaking changes rather than on the package being unpublished. Decide
+explicitly whether that publication should also end the exception.
 
 A performance rollback simply restores the check; leave CI, publication
 credentials, tags, releases and the ledger filter untouched.

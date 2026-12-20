@@ -1,5 +1,16 @@
 # Handoff startup boundary: enrollment is unavailable
 
+> *(Historical title and first sections.)* They describe the first P1
+> increment, before S1. On current main, `Store::open_enrolled` admits an
+> enrolled writer through the witness and sets the generation pin.
+> `quipu pilot enroll` enrolls a store. Opt-in `[quipu.graph_sets]` startup
+> with `legacy_witness_config` is the production caller. Ordinary opens still
+> refuse enrolled databases. See the [S1 section](#s1-authenticated-enrolled-startup-contract-for-the-next-increment)
+> and [delivery evidence](multi-file-delivery-evidence.md).
+> With the Unix `ownership-witness-s3` feature, the ingest pilot also opens
+> routed owners through enrolled startup (`src/store/graph_router_enrolled.rs`).
+> Physical two-host fencing remains outside this contract.
+
 This is the first Store increment of P1 in the
 [handoff plan](ownership-handoff-plan.md). It reserves a fail-closed startup
 boundary and preserves one commit-fence admission pin across callback replacement.

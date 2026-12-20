@@ -371,3 +371,7 @@ fn vector_phase_same_binary_ab() {
         }
     }
 }
+
+#[cfg(feature = "owl")]
+#[path = "neighborhood_profile.rs"]
+mod neighborhood_profile;

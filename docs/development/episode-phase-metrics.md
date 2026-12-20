@@ -79,21 +79,34 @@ instrumented build for the full hour and use the same scrape and time
 filters for both metrics. The ratio should be between 0.95 and 1.05.
 
 ```promql
-sum(increase(quipu_episode_phase_seconds_sum[1h]))
+sum(increase(quipu_episode_phase_seconds_sum{instance="<host:port>"}[1h]))
 /
-sum(increase(quipu_http_request_duration_seconds_sum{endpoint="/episode"}[1h]))
+sum(increase(quipu_http_request_duration_seconds_sum{instance="<host:port>",endpoint="/episode"}[1h]))
 ```
+
+Replace `<host:port>` with the selected instance's scrape target; without the
+selector the ratio mixes instances, including ones running older builds.
 
 Compare HTTP p95 against an equivalent baseline hour with similar load and
 request mix. Use the same histogram buckets and quantile estimator.
 
 ```promql
 histogram_quantile(0.95,
-  sum by (le) (rate(quipu_http_request_duration_seconds_bucket{endpoint="/episode"}[1h])))
+  sum by (le) (rate(quipu_http_request_duration_seconds_bucket{instance="<host:port>",endpoint="/episode"}[1h])))
 ```
 
-For a writer-only comparison with older builds, exclude the first six rows
-of the table. Counts now include attempts that never reached the writer.
+For a writer-only comparison with older builds, select the writer-window
+phases explicitly rather than excluding rows by position. The first twelve rows
+of the table (`request_read` through `response`, including the reader
+sub-phases, writer lock wait and deferred embedding) are outside the writer
+window:
+
+```promql
+sum by (phase) (rate(quipu_episode_phase_seconds_sum{instance="<host:port>",
+  phase=~"resolution|near_duplicate|shacl_validation|shacl_preparation_check|insert|index_maintenance|provenance_and_graph|commit|guards|embedding|embedding_text|embedding_recheck|embedding_apply|bookkeeping"}[10m]))
+```
+
+Counts now include attempts that never reached the writer.
 
 This instrumentation leaves admission, authorization, validation and commit
 ordering unchanged. Local tests establish timing scope and bounded exposition.
@@ -637,3 +650,70 @@ The new activity node still pays for most of `reader_matching`. Its name
 Jaro-Winkler scores about 0.91 against them, and each delivery gets hints
 naming unrelated activities. Changing that changes what a new node reports,
 which this change does not do.
+
+## Isolated and shared repository stores
+
+Run the ignored offline smoke test on an idle machine with build capacity.
+The defaults use one paired sample per case.
+
+```bash
+LAYOUT_MEMBERS=32 LAYOUT_EXTRA=2 EPISODE_SCALE_SAMPLES=1 \
+  just test --no-default-features --features shacl --lib \
+  github_repository_layout_bench -- --ignored --nocapture --test-threads=1
+```
+
+Each side starts with a fresh temporary SQLite file and the same bundled
+GitHub shapes, repository, workflow run and single-delivery payload. The target
+has one outgoing provenance edge and one incoming membership edge per unit of
+`LAYOUT_MEMBERS`, plus that many labelled history subjects with membership
+edges and vectors. The shared file adds `LAYOUT_EXTRA` unrelated named graphs,
+each containing one labelled repository and the same number of labelled,
+vectorized history subjects linked to it. The bounds are 1–20 extra graphs,
+1–100 samples and at most 100,000 history vectors per file. Pair order
+alternates across samples.
+
+The new case presents two unseen IRIs. The known case first submits the same
+activity and run under a different episode name. Both must resolve by exact
+IRI without label or vector search. In each case a separate invalid delivery
+sets the run attempt to zero and must fail validation without changing target
+facts. The comparison checks the response apart from local transaction IDs
+or sorted validation messages, and all current target triples with dictionary
+references expanded and only `prov:generatedAtTime` masked.
+
+Resolution is non-strict with label caching disabled. Synthetic 384-dimensional
+queries are orthogonal to history vectors so the scan runs without a model or
+spurious matches. Each line reports pre-delivery target triples, file-wide
+active fact rows, labels and vectors. Phase deltas are seconds for one
+prepare and commit. Writer hold times the commit call inside the writer
+window. Wall time excludes setup, comparisons, HTTP, queuing and any deferred
+embedding work. Linux `VmHWM` is a cumulative process peak across cases,
+including setup and comparison. It cannot establish per-file memory savings.
+
+`matching`, `index` and `vector` are exclusive reader resolution spans.
+`revalidate` is writer resolution. SHACL spans are reader admission
+(`reader_shacl`), writer evidence comparison (`check`) and the full
+`shacl_validation` phase (`writer_shacl`). The post-state subtotal (`post`)
+sums shape loading, splitting, planning and checking inside writer validation.
+Do not add it again. A preflight refusal skips post-state validation.
+The fixture checks one histogram observation per phase, positive elapsed
+time on required paths and zero label and vector time for exact reuse.
+
+### Smoke observations
+
+One unoptimized run of the command above, in milliseconds. The initial
+target contained 143 triples for new identities and 172 for known identities.
+The process high-water mark reached 84,200 KiB. The first row includes
+cold process costs. These individual observations verify instrumentation
+and parity only. They cannot establish a speedup, tail latency or a memory
+budget for multiple owners.
+
+| IDs | Verdict | Repos | Facts | Labels | Vectors | Match | Index | Vector | Revalidate | Reader SHACL | Check | Post | Writer SHACL | Hold | Wall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| New | Create | 1 | 143 | 35 | 32 | 0.197 | 0.076 | 0.700 | 0.026 | 39.913 | 0.061 | 9.625 | 9.632 | 65.809 | 108.958 |
+| New | Create | 3 | 273 | 101 | 96 | 0.394 | 0.117 | 1.872 | 0.039 | 5.644 | 0.111 | 5.018 | 5.025 | 48.545 | 58.910 |
+| New | Reject | 1 | 143 | 35 | 32 | 0.178 | 0.068 | 0.719 | 0.024 | 10.603 | 0.064 | 0.000 | 2.454 | 2.771 | 16.672 |
+| New | Reject | 3 | 273 | 101 | 96 | 0.307 | 0.140 | 1.833 | 0.030 | 12.792 | 0.067 | 0.000 | 5.290 | 5.634 | 23.463 |
+| Known | Create | 1 | 172 | 38 | 32 | 0.106 | 0.000 | 0.000 | 0.022 | 3.546 | 0.055 | 4.270 | 4.275 | 52.490 | 58.438 |
+| Known | Create | 3 | 302 | 104 | 96 | 0.112 | 0.000 | 0.000 | 0.036 | 4.058 | 0.085 | 4.587 | 4.593 | 40.970 | 47.530 |
+| Known | Reject | 1 | 172 | 38 | 32 | 0.105 | 0.000 | 0.000 | 0.026 | 28.872 | 0.055 | 0.000 | 4.966 | 5.268 | 36.517 |
+| Known | Reject | 3 | 302 | 104 | 96 | 0.113 | 0.000 | 0.000 | 0.040 | 34.739 | 0.112 | 0.000 | 2.660 | 3.170 | 40.328 |

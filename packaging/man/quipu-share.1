@@ -4,7 +4,7 @@
 .SH NAME
 quipu\-share \- Write a portable share of a graph, scope or project
 .SH SYNOPSIS
-\fBquipu share\fR [\fB\-\-db\fR] [\fB\-\-output\fR] [\fB\-\-graph\fR] [\fB\-\-group\-id\fR] [\fB\-\-construct\fR] [\fB\-\-shapes\fR] [\fB\-\-queries\fR] [\fB\-\-competency\fR] [\fB\-\-alignments\fR] [\fB\-\-parent\-share\fR] [\fB\-\-since\fR] [\fB\-\-destination\fR] [\fB\-\-pack\-dir\fR] [\fB\-\-actor\fR] [\fB\-\-attest\-key\fR] [\fB\-\-attest\-issued\-at\fR] [\fB\-\-attest\-ttl\fR] [\fB\-\-attest\-agent\fR] [\fB\-\-attest\-session\fR] [\fB\-\-attest\-introducer\fR] [\fB\-\-attest\-nonce\fR] [\fB\-\-pointers\fR] [\fB\-\-no\-shapes\fR] [\fB\-\-no\-queries\fR] [\fB\-\-turtle\fR] [\fB\-\-attest\fR] [\fB\-\-project\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIsubcommands\fR]
+\fBquipu share\fR [\fB\-\-db\fR] [\fB\-\-output\fR] [\fB\-\-graph\fR] [\fB\-\-group\-id\fR] [\fB\-\-construct\fR] [\fB\-\-shapes\fR] [\fB\-\-queries\fR] [\fB\-\-competency\fR] [\fB\-\-alignments\fR] [\fB\-\-parent\-share\fR] [\fB\-\-since\fR] [\fB\-\-destination\fR] [\fB\-\-pack\-dir\fR] [\fB\-\-attest\-key\fR] [\fB\-\-attest\-issued\-at\fR] [\fB\-\-attest\-ttl\fR] [\fB\-\-attest\-agent\fR] [\fB\-\-attest\-session\fR] [\fB\-\-attest\-introducer\fR] [\fB\-\-attest\-nonce\fR] [\fB\-\-pointers\fR] [\fB\-\-require\-profile\fR] [\fB\-\-require\-profile\-sha256\fR] [\fB\-\-no\-shapes\fR] [\fB\-\-no\-queries\fR] [\fB\-\-turtle\fR] [\fB\-\-attest\fR] [\fB\-\-project\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIsubcommands\fR]
 .SH DESCRIPTION
 Write a portable share of a graph, scope or project
 .SH OPTIONS
@@ -48,9 +48,6 @@ Publication destination evaluated by policy
 \fB\-\-pack\-dir\fR \fI<VALUE>\fR
 Existing pack directory to share
 .TP
-\fB\-\-actor\fR \fI<VALUE>\fR
-Actor recorded in operation provenance
-.TP
 \fB\-\-attest\-key\fR \fI<VALUE>\fR
 Ed25519 attestation signing key file
 .TP
@@ -74,6 +71,12 @@ Unique attestation nonce
 .TP
 \fB\-\-pointers\fR \fI<VALUE>\fR
 TOML file declaring external graph pointers
+.TP
+\fB\-\-require\-profile\fR \fI<VALUE>\fR
+Exact recipient shapes registry reference to require; needs \-\-require\-profile\-sha256
+.TP
+\fB\-\-require\-profile\-sha256\fR \fI<VALUE>\fR
+Lowercase sha256:<64 hex> of the reviewed profile Turtle bytes; needs \-\-require\-profile
 .TP
 \fB\-\-no\-shapes\fR
 Omit shapes from the share

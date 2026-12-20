@@ -4,12 +4,14 @@ use rusqlite::Connection;
 use crate::{Result, Store};
 
 pub(crate) fn installed(conn: &Connection) -> Result<bool> {
+    // Reject unrelated schema entries before checking object types and
+    // trigger ownership on every current membership lookup.
     Ok(conn.query_row(
-        "SELECT count(*)=5 FROM main.sqlite_master WHERE
+        "SELECT count(*)=5 FROM main.sqlite_master WHERE name GLOB 'search_*' AND (
          (type='table' AND name='search_graph_members') OR
          (type='index' AND name='search_graph_members_entity') OR
          (type='trigger' AND tbl_name='facts' AND name IN
-          ('search_members_insert','search_members_update','search_members_delete'))",
+          ('search_members_insert','search_members_update','search_members_delete')))",
         [],
         |r| r.get(0),
     )?)

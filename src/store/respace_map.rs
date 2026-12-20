@@ -215,6 +215,16 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("subscriptions", "batch_size", TermIdKind::None),
     ("subscriptions", "batch_window_s", TermIdKind::None),
     ("subscriptions", "created_at", TermIdKind::None),
+    ("push_deliveries", "delivery_id", TermIdKind::None),
+    ("push_deliveries", "consumer_id", TermIdKind::None),
+    ("push_deliveries", "sub_id", TermIdKind::None),
+    ("push_deliveries", "from_offset", TermIdKind::None),
+    ("push_deliveries", "to_offset", TermIdKind::None),
+    ("push_deliveries", "state", TermIdKind::None),
+    ("push_deliveries", "attempts", TermIdKind::None),
+    ("push_deliveries", "next_attempt_at", TermIdKind::None),
+    ("push_deliveries", "last_error", TermIdKind::None),
+    ("push_deliveries", "updated_at", TermIdKind::None),
     ("lapse_marks", "entity", TermIdKind::None),
     ("lapse_marks", "expires_at", TermIdKind::None),
     ("lapse_marks", "fact_tx", TermIdKind::None),
@@ -356,6 +366,12 @@ pub const COLUMN_CLASSIFICATION: &[(&str, &str, TermIdKind)] = &[
     ("graph_consumers", "graph", TermIdKind::None),
     ("graph_consumers", "committed_offset", TermIdKind::None),
     ("graph_consumers", "updated_at", TermIdKind::None),
+    // -- Store::migrate_event_prune_floor --
+    // Offsets and event-type names; no term ids.
+    ("event_prune_floor", "type", TermIdKind::None),
+    ("event_prune_floor", "through_offset", TermIdKind::None),
+    ("event_history_floor", "id", TermIdKind::None),
+    ("event_history_floor", "unknown_through", TermIdKind::None),
     // -- Store::migrate_forks (quipu-gp5) --
     // `g` is the fork graph's term id; `parent_branch` matches
     // `graphs.parent_branch` (v1 only writes ROOT `0`, the exempt sentinel).

@@ -1,6 +1,8 @@
 # Per-graph ingest pilot
 
-Status: proposed implementation contract; no production migration authority.
+Status: implementation contract; no production migration authority. The
+source checkpoints below are built and default-off. No production graph has
+moved. [Delivery evidence](multi-file-delivery-evidence.md) records what is and is not delivered.
 
 This is the first application of [per-graph writable stores](per-graph-writable-stores.md).
 It isolates regenerable deterministic ingest before moving an application with
@@ -150,8 +152,9 @@ advertised. `Router::knot` dispatches by `Catalog::write_target`: a routed
 graph runs only in its owner, any other target runs the ordinary pipeline on
 the legacy writer, and the request and input must name the same graph. A
 caller that bypasses the router still meets the legacy file's fence.
-`Router::recheck` repeats the fence check, e.g. after legacy maintenance. The
-router is not wired into the server, CLI or startup.
+`Router::recheck` repeats the fence check, e.g. after legacy maintenance. At
+this checkpoint the router was not wired into the server, CLI or startup; see
+[Production startup wiring](#production-startup-wiring) for what is wired now.
 
 ### Default-off source pilot
 
@@ -400,9 +403,10 @@ exact catalog revision, owner generation and policy headers. Missing, duplicate
 or stale pins refuse through the owner boundary; errors never select legacy.
 The mounting initializer must retain the ordinary authentication middleware.
 
-This adapter is intentionally not mounted by production main. There is no
-TOML activation switch, listener, enrollment, migration or automatic catalog
-publication in this checkpoint. Composed-read coverage, complete mutation-path
+At this checkpoint the adapter was not mounted by production main, and there
+was no TOML activation switch. Both now exist under `/owner/knot*`; see
+[Production startup wiring](#production-startup-wiring). There is still no
+listener, enrollment, migration or automatic catalog publication. Composed-read coverage, complete mutation-path
 fencing and a combined factory-to-HTTP startup qualification still gate the
 production mount. The factory TLS and server HTTP fixtures are distinct
 controls; passing them does not claim a live cross-store read contract.
@@ -425,7 +429,8 @@ dataset authorization and evaluator budgets. This is not a new HTTP query route
 or a general cross-file SPARQL evaluator. Per-participant SPARQL projections in
 the combined fixture check visibility in the captured stores; arbitrary joins,
 RDFS/temporal/default-dataset parity remain separate publication prerequisites.
-Production main still does not mount the owner adapter or initialize this path.
+At this checkpoint production main did not mount the owner adapter or
+initialize this path; see [Production startup wiring](#production-startup-wiring).
 
 ### Authorized composed HTTP read transport
 
@@ -485,12 +490,45 @@ The admitted owner's adapter is merged before the ordinary authentication and
 scoped-read layers. Its paths are now `/owner/knot`, `/owner/knot/status` and
 `/owner/knot/seal`, distinct from legacy `/knot`, so a request cannot reach the
 other writer by path. They are classified in the write/read endpoint lists and
-the scoped route census like every other route. The composed `/query` read
-transport (`routes_with_reads`) is still NOT mounted: it would share legacy
-`/query` and needs its own read-policy configuration. Builds without
+the scoped route census like every other route. The composed read transport
+(`routes_with_reads`) is mounted only when `[quipu.ingest_pilot.reads]`
+supplies its own read policy, registry and budget, and then at
+`POST /owner/query`, not on legacy `/query`. Without that table only
+`/owner/knot*` is mounted. Builds without
 `ownership-witness-s3` mount nothing, and a set pilot is reported by
 `unwired_warnings()`.
 
 This is source wiring only. Enabling it on a deployment still requires an
 enrolled owner file, the legacy routed-graph fence, a feature-enabled build and
 the pilot acceptance checks above.
+
+## Opt-in graph-set episode writes
+
+With enrolled graph sets enabled, set `episodes = true` under
+`[quipu.graph_sets]` to route HTTP `/episode` by its single `graph` IRI.
+The default is false. ROOT and unowned graphs keep the legacy path. Once a
+member selects an owner, failure never falls back to legacy. Signed requests
+and files with dependency pins retain the routed writer's refusal rules.
+
+Resolution runs in the ordinary single-phase episode pipeline on the owner
+writer. Label and vector matching see the entire physical owner file,
+including sibling member graphs. They see no legacy or reference graph data.
+Choose membership accordingly. Provenance, snapshot replacement, vocabulary,
+authority, SHACL and refusal auditing use the owner's normal write pipeline.
+Deferred inference uses the served provider outside the writer lock and
+applies vectors back to that owner. An inference error can follow a commit.
+
+Provision the same named SHACL registry on ROOT and each owner before opting
+in. Each request snapshots ROOT's current registry through the legacy read
+pool (writer fallback without a pool). Under the owner lock, the names and
+Turtle bytes must match exactly, ignoring load timestamps. Missing or extra
+shapes and read errors fail closed. Inline shapes retain ordinary semantics.
+This is an admission snapshot, without a distributed lock. Quiesce episode
+traffic during registry changes. SHACL type and property lookups explicitly select
+the destination alone. Neither the owner's physical ROOT nor a sibling
+graph may repair a missing reference. Workloads requiring cross-file
+validation facts are excluded.
+
+To stop routing episodes, disable the option and restart. Existing ownership
+fences remain in force. Returning data to legacy requires a separate reverse
+migration.

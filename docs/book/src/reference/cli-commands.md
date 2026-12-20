@@ -2,7 +2,7 @@
 
 # CLI Command Index
 
-Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax.
+Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`. Transient commands also refuse `--db`. Commands that bypass the default store (hooks, Git merge drivers, `share diff`, `asof-rdf`, `mini`) do not list it. Pilot verbs list `--db` only when they take an explicit database file. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax. A path marked **Feature-gated** is compiled only with the named cargo feature; a build without it lists the path in help and refuses to run it.
 
 ## `qp fluent`
 
@@ -440,6 +440,12 @@ Conditionally apply an exact configured owner-local namespace declaration.
 qp namespaces apply-if <request.json>
 ```
 
+## `qp entity-ref`
+
+Mint or resolve stable entity references.
+
+Subcommands: `entity-ref mint`, `entity-ref resolve`, `entity-ref verify`.
+
 ### `qp entity-ref mint`
 
 Mint a typed stable entity reference from a JSON request.
@@ -874,8 +880,6 @@ qp share
 
 - `--pack-dir <VALUE>`: Existing pack directory to share.
 
-- `--actor <VALUE>`: Actor recorded in operation provenance.
-
 - `--attest-key <VALUE>`: Ed25519 attestation signing key file.
 
 - `--attest-issued-at <VALUE>`: Attestation issue time as Unix seconds.
@@ -891,6 +895,10 @@ qp share
 - `--attest-nonce <VALUE>`: Unique attestation nonce.
 
 - `--pointers <VALUE>`: TOML file declaring external graph pointers.
+
+- `--require-profile <VALUE>`: Exact recipient shapes registry reference to require; needs --require-profile-sha256.
+
+- `--require-profile-sha256 <VALUE>`: Lowercase sha256:<64 hex> of the reviewed profile Turtle bytes; needs --require-profile.
 
 - `--no-shapes`: Omit shapes from the share.
 
@@ -944,13 +952,13 @@ qp merge <share-dir>
 
 - `--decisions <VALUE>`: Conflict decisions file.
 
-- `--reviewer <VALUE>`: Identity reviewing the merge.
+- `--reviewer <VALUE>`: With --decisions only: identity reviewing the decided rows.
 
-- `--slot-scoped`: Restrict the merge to selected slots.
+- `--slot-scoped`: With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone.
 
-- `--propose`: Produce a merge proposal without applying it.
+- `--propose`: With --emit-decisions only: also fill a proposal per row; refused alone.
 
-- `--dry-run`: Preview the operation without applying it.
+- `--dry-run`: With --decisions only: preview applying the decisions; refused alone.
 
 ### `qp merge show`
 
@@ -1002,9 +1010,9 @@ Verify a delta share against its parent share.
 qp import delta <parent-share> <delta-share>
 ```
 
-- `--actor <VALUE>`: Actor recorded in operation provenance.
+Transient: verifies in a fresh in-memory store, persists nothing and refuses `--db`.
 
-- `--destination <VALUE>`: Publication destination evaluated by policy.
+- `--actor <VALUE>`: Actor recorded in operation provenance.
 
 - `--query-namespace <VALUE>`: Namespace for imported stored queries.
 
@@ -1017,6 +1025,12 @@ qp import promote <share-id>
 ```
 
 - `--actor <VALUE>`: Actor recorded in operation provenance.
+
+- `--into <VALUE>`: Named graph to move the staged subjects into instead of ROOT.
+
+- `--retire-from <VALUE>`: With --into: retract the moved subjects' facts from this graph.
+
+- `--dry-run`: With --into: report the move's counts and write nothing.
 
 ### `qp import review`
 
@@ -1130,11 +1144,11 @@ Read whole transaction change pages from the change feed.
 qp changes
 ```
 
-- `--from <VALUE>`: First transaction to include.
+- `--from <VALUE>`: Exclusive cursor: serve transactions after this id (pass back next_tx).
 
 - `--capture <VALUE>`: Change-feed row capture mode.
 
-- `--limit <VALUE>`: Maximum number of results.
+- `--limit <VALUE>`: Maximum transactions per page, clamped to 1..=10000 (default 100).
 
 - `--graph <VALUE>`: Explicit graph IRI for this operation.
 
@@ -1512,7 +1526,7 @@ qp path draft <trajectory-IRI>
 
 - `--by <VALUE>`: Identity recording a resolution.
 
-- `--dead-end <VALUE>`: Dead-end trajectory to include in the policy draft.
+- `--dead-end <VALUE>`: Step to mark as a dead end in the drafted path grammar.
 
 - `--json`: Print machine-readable JSON.
 
@@ -1610,9 +1624,9 @@ Submit a schema change proposal.
 qp propose submit <kind> <target> <diff-file>
 ```
 
-- `--proposer <VALUE>`: Identity proposing an alignment.
+- `--proposer <VALUE>`: Identity submitting the schema-change proposal.
 
-- `--rationale <VALUE>`: Reason for the alignment decision.
+- `--rationale <VALUE>`: Reason recorded with the schema-change proposal.
 
 - `--trigger <VALUE>`: Trigger identifier.
 
@@ -1636,7 +1650,7 @@ Accept a pending proposal; refused when its plan is over the risk threshold unle
 qp propose accept <id>
 ```
 
-- `--decided-by <VALUE>`: Identity recording the alignment decision.
+- `--decided-by <VALUE>`: Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER).
 
 - `--note <VALUE>`: Explanatory note recorded with the operation.
 
@@ -1654,7 +1668,7 @@ Reject a pending proposal.
 qp propose reject <id>
 ```
 
-- `--decided-by <VALUE>`: Identity recording the alignment decision.
+- `--decided-by <VALUE>`: Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER).
 
 - `--note <VALUE>`: Explanatory note recorded with the operation.
 
@@ -2126,7 +2140,7 @@ qp fork <tx>
 
 Owner-bound local mini lifecycle with one JSON result; no database override.
 
-Subcommands: `mini register`, `mini materialize`, `mini status`, `mini list`, `mini recover`, `mini hold`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`.
+Subcommands: `mini register`, `mini materialize`, `mini status`, `mini list`, `mini recover`, `mini hold`, `mini plan`, `mini merge`, `mini receipt`, `mini retire`, `mini refresh`, `mini bind`, `mini promote`, `mini release`.
 
 ### `qp mini register`
 
@@ -2226,7 +2240,7 @@ qp mini hold
 
 ### `qp mini plan`
 
-Refuse unsupported preview without opening a store.
+Preview a merge through the owner's home store without writing.
 
 ```text
 qp mini plan
@@ -2244,7 +2258,7 @@ qp mini plan
 
 ### `qp mini merge`
 
-Merge through native owner authority; decision files remain unsupported.
+Merge through native owner authority, optionally with a decisions file.
 
 ```text
 qp mini merge
@@ -2300,6 +2314,64 @@ qp mini retire
 
 - `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
+### `qp mini refresh`
+
+Refresh a mini from its home feed behind a persistent writer fence.
+
+```text
+qp mini refresh
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+- `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
+
+### `qp mini bind`
+
+Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing.
+
+```text
+qp mini bind
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+### `qp mini promote`
+
+Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing.
+
+```text
+qp mini promote
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
+### `qp mini release`
+
+Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing.
+
+```text
+qp mini release
+```
+
+- `--owner <VALUE>`: Required opaque key in the protected local owner map.
+
+- `--name <VALUE>`: Required confined fork name.
+
+- `--mini <VALUE>`: One relative filename under the configured private mini directory.
+
 ### `qp fork list`
 
 List named forks.
@@ -2338,13 +2410,13 @@ qp fork promote <name>
 
 - `--decisions <VALUE>`: Conflict decisions file.
 
-- `--reviewer <VALUE>`: Identity reviewing the merge.
+- `--reviewer <VALUE>`: With --decisions only: identity reviewing the decided rows.
 
-- `--actor <VALUE>`: Actor recorded in operation provenance.
+- `--actor <VALUE>`: With --decisions only: actor recorded in the promotion's provenance.
 
-- `--propose`: Produce a merge proposal without applying it.
+- `--propose`: With --emit-decisions only: also fill a proposal per row; refused alone.
 
-- `--dry-run`: Preview the operation without applying it.
+- `--dry-run`: With --decisions only: preview applying the decisions; refused alone.
 
 ## `qp audit`
 
@@ -2366,7 +2438,7 @@ qp audit <trace.jsonl>
 
 ### `qp audit inventory`
 
-List the policies the audit checks against.
+Check dispatch-graph enforcement completeness (SARC I7).
 
 ```text
 qp audit inventory
@@ -2388,7 +2460,7 @@ qp audit namespace
 
 ### `qp audit replay`
 
-Re-derive a gate decision as of its transaction.
+Replay a trace window for promotion readiness, or re-derive one verdict.
 
 ```text
 qp audit replay <trace.jsonl|verdict>
@@ -2459,3 +2531,391 @@ qp audit quarantine purge
 - `--all`: Select all retained quarantine entries.
 
 - `--json`: Print machine-readable JSON.
+
+## `qp pilot`
+
+File-level operator verbs for the per-graph ingest pilot; dry run unless --execute.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+Subcommands: `pilot fence`, `pilot export-slice`, `pilot import-slice`, `pilot cutover`, `pilot catalog`, `pilot set-prepare`, `pilot set-reverse`, `pilot set-status`, `pilot set-recover`, `pilot set-cutover`, `pilot set-cutover-status`, `pilot set-admit`, `pilot read-policy`, `pilot enroll`, `pilot reverse`, `pilot retire`.
+
+### `qp pilot fence`
+
+Fence a routed graph in the legacy store, or verify an existing fence.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot fence
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--graph <VALUE>`: Exact routed graph IRI.
+
+- `--revision <VALUE>`: Catalog revision the fence or reversal is bound to.
+
+- `--generation <VALUE>`: Owner generation the fence or reversal is bound to.
+
+- `--verify`: Verify the existing fence read-only instead of writing one.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot export-slice`
+
+Export one tagged graph slice from the legacy store to a new file.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot export-slice
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--tag <VALUE>`: Snapshot tag, written snapshot:KEY.
+
+- `--graph <VALUE>`: Exact routed graph IRI.
+
+- `--out <VALUE>`: New slice file; an existing file is never overwritten.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot import-slice`
+
+Import an exported slice into the owner file, optionally into another graph.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot import-slice
+```
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--in <VALUE>`: Slice file written by export-slice.
+
+- `--into <VALUE>`: Graph IRI to land the slice in; given together with --legacy-db.
+
+- `--legacy-db <VALUE>`: Legacy store file.
+
+- `--at <VALUE>`: RFC 3339 transaction timestamp.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot cutover`
+
+Cut a tagged routed source over to its owner at a fenced revision.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot cutover
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--tag <VALUE>`: Snapshot tag, written snapshot:KEY.
+
+- `--graph <VALUE>`: Exact routed graph IRI.
+
+- `--revision <VALUE>`: Catalog revision the fence or reversal is bound to.
+
+- `--generation <VALUE>`: Owner generation the fence or reversal is bound to.
+
+- `--at <VALUE>`: RFC 3339 transaction timestamp.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot catalog`
+
+Validate a graph catalog file, or write a new one from JSON input.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot catalog
+```
+
+- `--validate <VALUE>`: Catalog file to validate read-only.
+
+- `--write <VALUE>`: New catalog file to write; never overwritten.
+
+- `--from <VALUE>`: Catalog JSON input for --write.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot set-prepare`
+
+Prepare one member of a graph set in an empty owner file.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-prepare
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph-set <VALUE>`: Graph-set planning catalog.
+
+- `--graph <VALUE>`: Exact member graph IRI.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot set-reverse`
+
+Reverse one graph-set member back to the legacy store.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-reverse
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph <VALUE>`: Exact member graph IRI.
+
+- `--graph-set <VALUE>`: Current graph-set catalog.
+
+- `--catalog <VALUE>`: Live graph catalog file.
+
+- `--next-catalog <VALUE>`: Next graph catalog file.
+
+- `--set-journal <VALUE>`: Graph-set journal file.
+
+- `--witness-config <VALUE>`: Witness configuration file; credentials live in its 0600 file.
+
+- `--legacy-witness-config <VALUE>`: Legacy witness configuration file.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot set-status`
+
+Read an owner file's graph-set prepare state; never writes.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-status
+```
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph-set <VALUE>`: Optional planning catalog; refuses when the recorded set changed.
+
+### `qp pilot set-recover`
+
+Recover or abort an interrupted graph-set prepare.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-recover
+```
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph-set <VALUE>`: Graph-set planning catalog.
+
+- `--abort`: Abort the interrupted prepare instead of completing it.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot set-cutover`
+
+Cut a prepared graph set over with authenticated witness receipts.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-cutover
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph-set <VALUE>`: Graph-set planning catalog.
+
+- `--journal <VALUE>`: Journal file.
+
+- `--publish-catalog <VALUE>`: Catalog file published at cutover.
+
+- `--legacy-inventory <VALUE>`: Legacy inventory file.
+
+- `--owner-inventory <VALUE>`: Owner inventory file.
+
+- `--legacy-witness-config <VALUE>`: Legacy witness configuration file.
+
+- `--owner-witness-config <VALUE>`: Owner witness configuration file.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot set-cutover-status`
+
+Read graph-set cutover state with the set-cutover flags; never writes.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-cutover-status
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph-set <VALUE>`: Graph-set planning catalog.
+
+- `--journal <VALUE>`: Journal file.
+
+- `--publish-catalog <VALUE>`: Catalog file published at cutover.
+
+- `--legacy-inventory <VALUE>`: Legacy inventory file.
+
+- `--owner-inventory <VALUE>`: Owner inventory file.
+
+- `--legacy-witness-config <VALUE>`: Legacy witness configuration file.
+
+- `--owner-witness-config <VALUE>`: Owner witness configuration file.
+
+### `qp pilot set-admit`
+
+Admit one graph into a cut-over set with witness receipts.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-admit
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph-set <VALUE>`: Graph-set planning catalog.
+
+- `--graph <VALUE>`: Exact member graph IRI.
+
+- `--members <VALUE>`: Member list file.
+
+- `--journal <VALUE>`: Journal file.
+
+- `--legacy-inventory <VALUE>`: Legacy inventory file.
+
+- `--owner-inventory <VALUE>`: Owner inventory file.
+
+- `--legacy-witness-config <VALUE>`: Legacy witness configuration file.
+
+- `--owner-witness-config <VALUE>`: Owner witness configuration file.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot read-policy`
+
+Build a local owner read policy from a protected grant file.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot read-policy
+```
+
+- `--file <VALUE>`: Absolute policy file in a private owner directory.
+
+- `--owner <VALUE>`: Owner IRI the policy belongs to.
+
+- `--grant-file <VALUE>`: Protected absolute 0600 read-grant JSON file.
+
+- `--source <VALUE>`: Provenance source recorded with the grant.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot enroll`
+
+Enroll a full store under a witness-backed owner principal.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot enroll
+```
+
+- `--db <VALUE>`: Store file to enroll.
+
+- `--journal <VALUE>`: Journal file.
+
+- `--unit <VALUE>`: Enrollment unit; full-store.
+
+- `--principal <VALUE>`: Owner principal to enroll.
+
+- `--witness-config <VALUE>`: Witness configuration file; credentials live in its 0600 file.
+
+- `--identity-registry <VALUE>`: Credential registry that verifies the principals.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot reverse`
+
+Reverse a cut-over graph back to the legacy store.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot reverse
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph <VALUE>`: Exact routed graph IRI.
+
+- `--revision <VALUE>`: Catalog revision the fence or reversal is bound to.
+
+- `--generation <VALUE>`: Owner generation the fence or reversal is bound to.
+
+- `--catalog <VALUE>`: Live graph catalog file.
+
+- `--next-catalog <VALUE>`: Next graph catalog file.
+
+- `--journal <VALUE>`: Journal file.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot retire`
+
+Retire a pilot owner and publish the next catalog.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot retire
+```
+
+- `--journal <VALUE>`: Journal file.
+
+- `--legacy-db <VALUE>`: Legacy store file.
+
+- `--root-principal <VALUE>`: Root principal authorizing retirement.
+
+- `--operator <VALUE>`: Operator principal performing retirement.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--catalog <VALUE>`: Live graph catalog file.
+
+- `--next-catalog <VALUE>`: Next graph catalog file.
+
+- `--witness-config <VALUE>`: Witness configuration file; credentials live in its 0600 file.
+
+- `--identity-registry <VALUE>`: Credential registry that verifies the principals.
+
+- `--execute`: Write; without it the verb is a read-only dry run.

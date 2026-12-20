@@ -9,12 +9,13 @@ activates no delivery.
 
 | Capability | Status | Evidence |
 | --- | --- | --- |
-| Atomic event and mark | Exists | `src/store/lapse.rs` appends a ROOT event and mark in the same savepoint. The due scan precedes it. |
+| Atomic selection, event and mark | Exists | `src/store/lapse.rs` selects due facts and writes ROOT events and marks in one savepoint. |
 | Direct stream read | Exists | `GET /events/stream` replays durable ROOT events by offset. |
-| Unlocked legacy push | Missing | `src/server/lapse_sweep.rs` sweeps independently every 60 seconds. The separate two-second push loop in `src/server/background.rs` holds the writer across the entire delivery tick. |
-| Bounded push retries and terminal alert | Missing | The poster sets a ten-second timeout. Failure holds the cursor for another tick indefinitely. |
-| Stable identity | Partial | `EventRow::to_json` in `src/store/events.rs` carries the log offset. The lapse payload includes `fact_tx`. Neither identifies a delivery across stores. |
-| Push sender authentication | Missing | The poster sets only JSON content type. `src/http_auth.rs` protects incoming registration. |
+| Lost-history detection | Exists | `src/store/events_history.rs` records, per event type, the highest ROOT offset ever deleted. `GET /events` reports `history_lost`; `GET /events/stream?require_history=true` ends with an error frame instead of skipping. |
+| Unlocked legacy push | Exists | `src/server/push_worker.rs` prepares a batch into the `push_deliveries` outbox under the writer and posts with it released. `src/store/push_outbox.rs` advances the cursor only if the subscription generation, cursor and row are unchanged. |
+| Bounded push retries and terminal alert | Exists | Per-attempt timeout, capped exponential backoff with jitter. Exhausted batches become `undelivered` and increment `quipu_push_undelivered_total`. |
+| Stable identity | Exists | The lapse payload carries a UUIDv4 `event_id` minted in the event's savepoint, beside `fact_tx`. A push batch keeps one `delivery_id` across retries. |
+| Push sender authentication | Exists | With `events.push_signing_key_file` set, `X-Quipu-Signature` is HMAC-SHA256 over delivery id, timestamp and body (`src/push_signing.rs`). |
 | Push destination | Partial | HTTP URL exists via `POST /subscriptions` or `quipu_subscriptions`, action `create`, field `webhook_url`. A configured Unix socket and signed target are missing. |
 
 In `src/store/push.rs`, see `registry_crud_roundtrip`,
@@ -23,11 +24,12 @@ They inject a poster and do not test transport authentication. In
 `src/store/lapse_tests.rs`, `one_transaction_with_several_deadlines_fires_each_fact_once`
 shows why deduplicating solely by transaction loses events.
 
-The legacy push worker needs a separate fix. Prepare under the writer,
-release it before POST and conditionally advance the cursor only if the
-subscription generation and previous offset still match. A regression test
-should stall the poster and complete a concurrent write before releasing it.
-Do not register a push subscription for this lapse flow.
+The legacy push worker now prepares under the writer, releases it before
+POST and conditionally advances the cursor only if the subscription generation
+and previous offset still match. The regression test
+`a_hanging_receiver_does_not_hold_the_writer` stalls the poster and completes
+a concurrent write before releasing it. Do not register a push subscription
+for this lapse flow.
 
 ## Delivery sequence
 
@@ -47,8 +49,10 @@ sequenceDiagram
 
 ### Record the lapse
 
-Use the durable ROOT event log as the outbox. On a writable primary, move
-due selection inside the sweep transaction. For each newly marked fact,
+Use the durable ROOT event log as the outbox. On a writable primary, the
+sweep selects due facts inside the transaction that records them. If a
+concurrent write invalidates the snapshot, the next sweep selects again
+from current facts. For each newly marked fact,
 generate a UUIDv4 once and persist it as `payload.event_id` alongside
 `fact_tx`, `predicate` and `expires_at`. Preserve the entity IRI in
 `subject` and the event timestamp in `ts` on every replay. Roll back
@@ -93,9 +97,32 @@ The saved offset is the relay's acknowledgement. Resume from it after
 restart, even if a later frame arrived before the crash. Never advance on
 receipt alone or substitute `fact_tx` for the cursor or event ID. A local
 checkpoint does not pin the server log. Require retention covering the
-recovery window before activation. If the checkpoint falls outside retained
-history, stop and alert until the missing history is restored. Filtered
-offsets can legitimately skip unrelated events.
+recovery window before activation. Filtered offsets can legitimately skip
+unrelated events, so the relay cannot judge loss from offset gaps.
+
+Open the stream with `require_history=true`. Quipu then checks every page,
+including an empty one, against a durable per-type watermark of deleted
+offsets. It ends the stream with a `quipu.error` frame when an
+`entity.lapsed` event after the cursor was pruned. On that frame, stop and
+alert. Restore missing history if complete delivery is required. A store
+with gaps at upgrade reports lost history below its highest offset because
+it cannot identify earlier deletions.
+
+Jumping to `pruned_through` waives the whole interval after the checkpoint,
+including retained lapses with newer timestamps at lower offsets. If an
+operator accepts the missing events, record the reported watermark and
+page through `GET /events?types=entity.lapsed&since=<checkpoint>` from the
+original checkpoint. Apply the transaction above even on pages reporting
+`history_lost`. Use each committed `next_offset` as `since` until it reaches
+or passes the recorded watermark or a page is empty. Only then advance the
+checkpoint to that watermark if still below it. Resume the same stream with
+`require_history=true` from the saved checkpoint. Stop and alert again if
+further pruning causes another error.
+
+Registering a consumer cursor (`POST /events/commit`) would instead stop
+retention from deleting unconsumed events. Activation of a staged relay
+consumer, and the relay's identity for that registration, are separate work.
+This design does not depend on them.
 
 ## Implementation acceptance
 
@@ -112,3 +139,7 @@ offsets can legitimately skip unrelated events.
   conflicting duplicates and unmapped subjects without advancing the cursor.
 - Verify recovery after a disconnect within retention, an alert on lost
   history and normal progress across gaps caused by the type filter.
+  Server-side tests exist in `src/store/events_history_tests.rs` and
+  `src/server/feed_history_tests.rs`. They cover a pruned matching event, a
+  legal filter gap, no prune, empty retained history, restart, a prune
+  between catch-up pages and reconnect. Relay-side tests remain intended.

@@ -20,6 +20,10 @@ just search-eval run --suite /path/to/golden.json \
   --output /path/to/baseline.json
 ```
 
+`--corpus-sha256` is checked only for being a 64-character value; the runner
+does not hash the database. Its provenance is whatever the caller supplies, so
+compute it from the restored database yourself.
+
 The suite schema is illustrated in `tests/fixtures/search-eval/suite.json`.
 Each query carries class, provenance, judgment rationale, and entity relevance
 (grades 0–3). Optional `prefixes` expand response entity prefixes; optional query
@@ -68,8 +72,12 @@ The suite (`schema: "quipu-admission-replay/v1"`) holds, per query, the search
 admission code for every variant over the same rows. Variants are which row
 decides (the top row, as served, or the first passing row in the top 3, 5 or 20)
 and the subject rule (the first query term, as served, or term coverage alone).
-A capture whose stored `context.reason` the served rule does not reproduce is
-refused, so stale or edited captures cannot pass as evidence.
+A capture whose stored `context.reason` is a string that the served rule does
+not reproduce is refused. The check runs only when `context.reason` is present
+as a string: a capture without it, or with an edit elsewhere that leaves the
+served decision unchanged, is not detected. Require `context.reason` in every
+capture when replay fidelity matters; the check narrows, but cannot exclude,
+stale or edited captures.
 
 The report gives, per variant, queries admitted, the grade of the first
 admitted row (query precision), row precision, recall over queries with any

@@ -24,11 +24,28 @@ leaf, checking that rowid in the graph index avoids accessing fact payload
 columns. This is a possible contributor to the observed memory growth;
 it is **inferred**, not an allocation profile result.
 
-The optimization applies only to a retained, unseeded, current, single-file, single
-named graph leaf with a constant predicate and narrowed variable object.
-It requires the exact complete current graph-index definition. History,
-attachments, other shapes and missing or unproved indexes retain the ordinary
-graph predicate. Scalar/streamed counts and bounded SQL-star relations also keep
+The optimization was first written for one leaf shape: a retained, unseeded,
+current, single-file, single named graph leaf with a constant predicate and
+narrowed variable object. On current main `src/sparql/graph_membership.rs`
+accepts four leaf shapes. Each needs a constant predicate:
+
+- **Narrowed title leaf.** Variable subject and object, no seed bindings, and
+  a string filter that narrows the object variable. This is the original
+  case.
+- **Bound subject.** A constant subject IRI, or a subject variable already
+  bound by the seed to a local (non-negative) term.
+- **Bound object.** A constant IRI or literal object, or an object variable
+  bound by the seed to anything other than an attached (negative) term.
+- **Plain predicate leaf.** Variable subject and object, no seed bindings, no
+  string narrowing, and an active `GRAPH` scope naming exactly this one
+  graph.
+
+Every shape also needs all of the following: no attachments, no `valid_at`
+or `as_of_tx`, exactly one graph, a graph other than ROOT, and an
+`idx_current_g` index whose definition is exactly the current-membership
+partial index. The index check is memoized against the schema version.
+History, attachments, other shapes and missing or unproved indexes retain
+the ordinary graph predicate. Scalar/streamed counts and bounded SQL-star relations also keep
 their existing covering plans. No schema, persistent cache or pooled-reader
 policy changes.
 

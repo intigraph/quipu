@@ -8,6 +8,12 @@
 > source inventory, not an assessment of current runtime capabilities. The store and
 > merge choices marked **OPEN (quipu lead)** are recommendations that still
 > need the quipu lead's ruling.
+>
+> **Later status:** much of P0–P3 now has source implementations. §§2–13 are
+> kept as written, with their `453845ad` citations. [§14](#14-current-status)
+> records what has shipped since, which statements are now historical, and
+> which gates remain open. Read §14 before relying on a "today" or "gap"
+> statement above.
 
 ## 1. Goal
 
@@ -450,6 +456,19 @@ clone (F5).
 
 ## 9. HA reads and authority (HA boundary)
 
+**Status of this section.** It mixes four kinds of statement, kept apart
+in §14.5:
+
+- **Ships:** the point freshness proof. One answered challenge bounds
+  staleness at one instant, in the applier and the relay.
+- **Planned:** a continuous subscription with a freshness guarantee over
+  time. It is planned with the relay tail and is not built.
+- **Proposal:** offline leases, per-frame grant revocation and cross-owner
+  snapshots. They are design text only.
+- **Historical:** HA, standby, failover and phase 2 below. They stay
+  historical design until an explicitly authorized failover and recovery
+  test records its evidence. Nothing here claims HA.
+
 - **Phase 1 followers are read-only.** Failover is phase 2 and separately
   gated.
 - **Per-request consistency** (staleness as defined in §5). A read may declare `eventual`,
@@ -545,6 +564,9 @@ granted by this document.
 
 ## 13. Open questions
 
+These questions belong to the Proposal and Historical rows of §14.5. Answering
+one does not ship the feature it concerns.
+
 1. **OPEN (quipu lead):** the six store and merge recommendations in this
    design: named-graph unit; F1/F2 fix by emitting records rather than
    refusing; chunking over re-pull; `log_epoch`; `share_merge`-based admission
@@ -559,3 +581,120 @@ granted by this document.
 5. Event retention (`[quipu.events] retention_days`) does not apply to the
    change log. Confirm that no change-log GC is planned without the
    "cursor too old" contract in §5.
+
+## 14. Current status
+
+Checked against current `main`. This section records source support only. No
+replica, relay, client admission route, credential or routing change is
+deployed or authorized by it.
+
+### 14.1 Statements in §§2–7 that are now historical
+
+- **F1–F6 are fixed in source.** Change records carry valid time (F3) and
+  lossless bytes (F4). A functional supersede replays as one current value
+  (F1). Pages carry `store_id` and `log_epoch`, and the epoch is stable until
+  minted again (F5). A freeze or thaw that moves rows mints a new epoch, while
+  one that moves none keeps it (F2). An oversized transaction streams as
+  begin, parts and commit, and the stream then continues (F6).
+- **"Reads are allowed for every caller"** (§2, §4) is no longer true where a
+  scoped profile is configured. Per-graph read authorization
+  ([graph-read-authorization.md](graph-read-authorization.md)) and dedicated
+  scoped replication credentials (see
+  [crew-host-read-replica.md](crew-host-read-replica.md) §2.1) now exist. The
+  default single-principal mode is unchanged.
+- **"`fork_promote` is a two-way overwrite"** (§2, §7) is obsolete. Promotion
+  is a three-way merge, and ROOT writes made after the fork survive (see
+  [fork-at-any-event.md](fork-at-any-event.md) §9).
+- **The as-of cut** (§5) is implemented as `POST /share/asof`
+  ([as-of-share.md](as-of-share.md)).
+- **The OPEN chunking question** in §6 was settled for chunking. Transactions
+  over the frame budget stream as parts behind a commit barrier.
+
+### 14.2 Bootstrap, tail and recovery
+
+The shared applier ([shared-applier-api.md](shared-applier-api.md) §3.1)
+implements a scoped, signed bootstrap and tail. That includes authority
+lineage, `adopt`/`restore` ownership steps, atomic publication of the
+bootstrap, an epoch stop, duplicate-versus-changed replay, sequence gap and
+reorder refusal, resume, the challenge protocol, session invalidation on
+restart, UNKNOWN freshness while disconnected, relay upstream proofs and
+shared relay fanout.
+
+A quiet heartbeat proves completeness only, as §5 says. Freshness needs an
+answered challenge.
+
+Signatures authenticate frames. They do not establish a current grant per
+frame, revocation fanout to every replica, or offline leases (§14.5).
+
+### 14.3 Limits that exist, and limits that do not
+
+The source's transfer limits (`replicate_source::Limits`) default to 100,000
+rows and 64 MiB per transaction, and 10,000 rows and 16 MiB per poll page. A
+transaction over the per-transaction limit ends the session with
+`tx_too_large`, cursor unchanged, and recovery is a re-bootstrap. The as-of
+cut has its own ceilings ([as-of-share.md](as-of-share.md), current
+implementation notes). The process-wide stream cap still answers `503`.
+
+The other §6 rows are design names, not configuration keys:
+`share_cache_quota_bytes`, `share_cache_ttl`, `offline_max`,
+`stage_quota_bytes`, `stage_timeout` and `max_concurrent_exports`. Peak
+producer, relay and consumer resource use has not been qualified.
+
+### 14.4 Overlay and signed changesets (§§7–8)
+
+The client library ([client-changeset-library.md](client-changeset-library.md))
+and master admission ([client-master-admission.md](client-master-admission.md))
+implement a frozen base, refusal without partial publication, stale-base
+refusals, retry, receipt rollback, merged SHACL and rebase with a fresh
+identity. The actual wire differs from the informal recipe in §§7–8:
+
+- **Base slice hash.** The base journal holds one graph's rows as canonical
+  N-Triples with `valid_from` and an optional `valid_to`. `base_slice_hash` is
+  SHA-256 over the JSON array of `[N-Quad line, valid_from, valid_to]` tuples
+  in sorted row order. It is not an RDFC-1.0 hash. Blank nodes must be
+  skolemized first, which makes the sorted form unambiguous.
+- **Envelope.** `quipu-changeset-v1` is a newline-separated `key=value`
+  message. After the domain line it binds `role=client` and `base_tx`, then
+  `audience`, `store_id`, `log_epoch`, `fork_id`, `graph`, `scope_digest`,
+  `base_slice_hash`, `shapes_hash`, `delta_sha256`, `body_sha256`, `key_id`,
+  `signer`, `operation_id`, `issued_at` and `nonce`. `delta_sha256` is the
+  [change-set digest](changeset-format.md#digest) of the statements.
+  `body_sha256` covers the exact body bytes, headers included.
+- **Scope.** One explicit graph per changeset, with open valid intervals.
+  Rebase refuses temporal scope, and arbitrary interval edits are not
+  supported. Multi-graph scopes refuse.
+- **Resolver signature.** It is a separate artifact
+  ([client-resolver-artifact.md](client-resolver-artifact.md)) with its own
+  tests. Verifying that artifact is not atomic admission of a resolved merge.
+  Signed resolver admission is not implemented in `client_changeset::master`.
+
+### 14.5 Offline replication and HA design gates (§9, §11, §13)
+
+These remain design gates, kept separate from the local read features that
+have shipped. Each row has one of four states: **Ships** (in source on
+`main`), **Planned** (scheduled with a named slice, not built), **Proposal**
+(design text only) or **Historical** (design that stays historical until the
+evidence named below exists).
+
+| Capability | State | In source |
+|---|---|---|
+| Point freshness proof (one challenge, one bound) | Ships | Implemented in the applier and relay |
+| Relay read minimum (`X-Quipu-Min-Source-Tx`) and readiness | Ships | Implemented for the relay role only |
+| Continuous subscription with a freshness guarantee over time | Planned, with the relay tail | Not built. A proof bounds one instant per challenge. |
+| Offline leases (`offline_max`) and offline client operation | Proposal | Design only |
+| Per-frame grant revocation and revocation fanout | Proposal | Not built. Signatures do not carry a current grant. |
+| Cross-owner snapshots (one cut across several owners) | Proposal | Design only |
+| Read router choosing follower, primary or `503` per request (§9) | Proposal | Not implemented. Clients fall back themselves. |
+| HA standby, promotion, fencing, authority epoch, N/N+1 rolling upgrades | Historical | Design only (phase 2) |
+| Browser (wasm) offline stack and key custody | Proposal | Design only. Locally retained wasm snapshots exist and never establish freshness. |
+
+No document or test here demonstrates HA. Before any HA or failover claim, an
+explicitly authorized failover and recovery exercise must record its evidence:
+demotion of the old primary, fencing, no split brain, and rejoin. The
+no-failover rule in §9 and the §11 rollback rules stay in force until then.
+The SQLite HA read profile ([sqlite-ha-read-profile.md](sqlite-ha-read-profile.md))
+is an opt-in library profile and makes no HA claim either.
+
+Superseded alternatives in this document — the two-way fork overwrite, "re-pull
+the as-of share" as the only big-transaction path, and reads with no
+authorization — are historical, not open options.

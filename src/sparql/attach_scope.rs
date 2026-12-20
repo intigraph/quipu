@@ -43,6 +43,11 @@ pub(super) fn composes(
     ctx: &TemporalContext,
 ) -> Result<bool> {
     let attached = store.attached_graphs();
+    // A pinned view has no materialized alias list to probe cheaply. Keep
+    // canonicalization enabled even for a local branch of this composition.
+    if store.alias_view && !attached.is_empty() {
+        return Ok(true);
+    }
     if attached.is_empty() {
         return Ok(false);
     }

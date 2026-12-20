@@ -15,6 +15,7 @@ mod read_auth;
 pub use read_auth::ReadAuth;
 mod render_auth;
 mod scoped_replication;
+mod scoped_writers;
 pub use render_auth::authorize_http_bearers;
 
 /// Opt-in cryptographic request identity. Transport bearers never satisfy this
@@ -106,6 +107,7 @@ pub const WRITE_ENDPOINTS: &[&str] = &[
     // aegis-rz75m6: retract-only repair path. Writes a retraction transaction
     // stamped repair:<ticket> when `apply` is true.
     "/retract/source",
+    "/predicate/cas",
     "/set",
     "/episode/retract",
     "/shapes",
@@ -139,6 +141,7 @@ pub const WRITE_ENDPOINTS: &[&str] = &[
     "/events/graph/commit", // a named graph's consumer cursor upsert (event-push §4)
     "/subscriptions", // push-subscription registry create/list/delete (event-log P2)
     "/datasets",      // named-dataset registry create/remove (quipu #69) + meta-graph mirror
+    "/cas",           // conditional additions on one named graph
     "/update",        // SPARQL 1.1 Update mutates default and named graphs
     "/update/seal",   // seals an UNKNOWN routed /update write ID (aegis-n0wc.5 H3)
     "/patch",         // aegis-4mk: applies a change-set through the /update gates
@@ -265,6 +268,7 @@ pub const READ_ENDPOINTS: &[&str] = &[
     "/entity/{iri}/json",
     "/entity/{iri}/ttl",
     "/entity/{iri}/html",
+    "/current",
     "/entity_history",
     "/transactions",
     "/events",       // pull-batch event log read (event-log P1); the commit half is a write
@@ -376,8 +380,8 @@ pub struct BearerPolicy {
     previous: Option<ExpiringBearer>,
     named: crate::crew_credentials::CredentialRegistry,
     replication_only: crate::crew_credentials::CredentialRegistry,
-    scoped_replication:
-        Option<std::sync::Arc<crate::read_authorization::profile::ScopedReplicationConfig>>,
+    scoped_replication: Option<std::sync::Arc<scoped_replication::Scope>>,
+    scoped_replicators: crate::crew_credentials::CredentialRegistry,
     scoped_writers: crate::crew_credentials::CredentialRegistry,
     attest_gateways: crate::crew_credentials::CredentialRegistry,
 }
@@ -432,6 +436,7 @@ impl BearerPolicy {
             previous,
             named: crate::crew_credentials::CredentialRegistry::default(),
             scoped_replication: None,
+            scoped_replicators: crate::crew_credentials::CredentialRegistry::default(),
             replication_only: crate::crew_credentials::CredentialRegistry::default(),
             scoped_writers: crate::crew_credentials::CredentialRegistry::default(),
             attest_gateways: crate::crew_credentials::CredentialRegistry::default(),
@@ -445,77 +450,16 @@ impl BearerPolicy {
         self
     }
 
-    /// A separate verifier registry grants only the full-store replication
-    /// transport. These credentials are never looked up by graph-write auth.
-    ///
-    /// # Errors
-    /// An empty registry or any credential shared with ordinary writer authority.
-    pub fn with_replication_only(
-        mut self,
-        registry: crate::crew_credentials::CredentialRegistry,
-    ) -> Result<Self, &'static str> {
-        let shared_collision = self.current.as_ref().is_some_and(|token| {
-            registry
-                .authenticate(Some(&format!("Bearer {token}")))
-                .is_some()
-        }) || self.previous.as_ref().is_some_and(|previous| {
-            registry
-                .authenticate(Some(&format!("Bearer {}", previous.token)))
-                .is_some()
-        });
-        if registry.is_empty()
-            || registry.overlaps(&self.named)
-            || registry.overlaps(&self.scoped_writers)
-            || shared_collision
-        {
-            return Err("replication credentials must be nonempty and distinct from writers");
-        }
-        self.replication_only = registry;
-        Ok(self)
-    }
-
-    /// Install a separate, fail-closed writer registry after all privileged
-    /// registries are installed. Credential ids AND verifiers must be disjoint.
-    pub fn with_scoped_writers(
-        mut self,
-        registry: crate::crew_credentials::CredentialRegistry,
-    ) -> Result<Self, &'static str> {
-        let collision = self
-            .current
-            .iter()
-            .chain(self.previous.iter().map(|p| &p.token))
-            .any(|token| {
-                registry
-                    .authenticate(Some(&format!("Bearer {token}")))
-                    .is_some()
-            });
-        if registry.is_empty()
-            || registry.overlaps(&self.named)
-            || registry.overlaps(&self.replication_only)
-            || collision
-        {
-            return Err("scoped writer credentials must be nonempty and distinct");
-        }
-        self.scoped_writers = registry;
-        Ok(self)
-    }
-
-    /// Authentication only; a successful lookup supplies NO graph grant.
-    #[must_use]
-    pub fn scoped_writer_principal(
-        &self,
-        header: Option<&str>,
-    ) -> Option<crate::crew_credentials::CrewPrincipal> {
-        self.scoped_writers.authenticate(header)
-    }
-
-    /// Look up only the dedicated replication transport identity.
+    /// Look up only a dedicated replication transport identity, legacy or
+    /// scoped. The registries are disjoint, so at most one can match.
     #[must_use]
     pub fn replication_principal(
         &self,
         header: Option<&str>,
     ) -> Option<crate::crew_credentials::CrewPrincipal> {
-        self.replication_only.authenticate(header)
+        self.replication_only
+            .authenticate(header)
+            .or_else(|| self.scoped_replicators.authenticate(header))
     }
 
     /// Identity lookup never uses caller-declared metadata.
@@ -552,7 +496,9 @@ pub fn authorize_bearers(
     auth_header: Option<&str>,
     now_epoch_secs: u64,
 ) -> Authorization {
-    if policy.attest_gateway_principal(auth_header).is_some() {
+    if policy.predicate_cas(auth_header).is_some()
+        || policy.attest_gateway_principal(auth_header).is_some()
+    {
         // Route-less callers cannot establish the two-operation boundary.
         return Authorization {
             decision: AccessDecision::Unauthorized,

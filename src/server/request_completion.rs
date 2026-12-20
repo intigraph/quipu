@@ -63,6 +63,7 @@ pub(super) struct Completion<'a> {
     pub(super) resolve: Option<crate::resolve_profile::Call>,
     pub(super) worker_report: Option<crate::resolve_profile::Report>,
     pub(super) episode: Option<quipu::episode_profile::Request>,
+    pub(super) episode_timing: crate::request_middleware::episode_timing::Timeline,
     pub(super) search: Option<std::sync::Arc<super::super::search_observation::Call>>,
     pub(super) auth_phases: Option<super::super::auth_phase::Observation>,
     pub(super) alloc: Alloc,
@@ -130,10 +131,14 @@ impl Completion<'_> {
         if let Some(call) = &self.search {
             super::super::search_observation::finish(call, status, usage);
         }
+        // One end instant keeps the phase metrics and the logged spans equal to HTTP time.
+        let end = std::time::Instant::now();
+        let timeline = self.episode_timing.finish_at(end);
         let profile = self.resolve.take().map(|call| (call.worker, call.finish()));
         let elapsed = match (&profile, self.episode.take()) {
             (Some((_, report)), _) => report.elapsed(),
-            (_, Some(profile)) => profile.finish(self.metrics, &self.client, self.started),
+            (_, Some(p)) => p.finish_at(self.metrics, &self.client, self.started, end),
+            _ if timeline.is_some() => end.duration_since(self.started),
             _ => self.started.elapsed(),
         };
         self.metrics
@@ -150,16 +155,19 @@ impl Completion<'_> {
             status,
             elapsed.as_secs_f64(),
         );
+        let agent = quipu::metrics::agents::metrics_agent(
+            self.declared_agent.as_deref(),
+            self.declared_agent_class.as_deref(),
+        );
         self.metrics.observe_agent_query(
             &self.client,
             &self.endpoint,
-            quipu::metrics::agents::metrics_agent(
-                self.declared_agent.as_deref(),
-                self.declared_agent_class.as_deref(),
-            ),
+            agent,
             status,
             elapsed.as_secs_f64(),
         );
+        self.metrics
+            .observe_agent_write(&self.client, &self.endpoint, agent);
         self.metrics.observe_operation_query(
             &self.client,
             &self.endpoint,
@@ -203,6 +211,10 @@ impl Completion<'_> {
         }
         log["response_bytes"] = self.response_bytes.into();
         log["completion_outcome"] = if cancelled { "cancelled" } else { "response" }.into();
+        if let Some(snapshot) = timeline {
+            log["episode_wall_us"] = serde_json::json!(elapsed.as_micros());
+            snapshot.annotate(&mut log, cancelled);
+        }
         if let Some(observation) = &self.auth_phases {
             observation.annotate(&mut log);
         }

@@ -95,5 +95,26 @@ pub(crate) fn build_term_alias(conn: &Connection, attachments: &[Attachment]) ->
     Ok(n)
 }
 
+/// A pooled checkout has disjoint term spaces and one immutable snapshot.
+/// Expose the complete relation to SQL consumers, but let an `alias_id` predicate
+/// seek each remote primary key and then the unique local IRI. In particular
+/// there is no arbitrary prefix of aliases to lose a later join or sort key.
+#[cfg(unix)]
+pub(super) fn pin_alias_view(conn: &Connection, attachments: &[Attachment]) -> Result<()> {
+    if attachments.is_empty() {
+        conn.execute_batch(ALIAS_SQL)?;
+        return Ok(());
+    }
+    let branches = attachments.iter().map(|a| format!(
+        "SELECT l.id, r.id FROM {}.terms r JOIN main.terms l ON l.iri = r.iri WHERE l.id <> r.id",
+        a.alias
+    )).collect::<Vec<_>>();
+    conn.execute_batch(&format!(
+        "CREATE TEMP VIEW term_alias(canonical_id, alias_id) AS {}",
+        branches.join(" UNION ALL ")
+    ))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

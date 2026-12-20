@@ -37,7 +37,8 @@ impl Upstream for InProcess {
         let master = self.master.clone();
         self.opens.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
-            let response = stream(State(master), axum::Json(request)).await;
+            let response =
+                super::super::open_stream(State(master), axum::Json(request), true).await;
             if response.status() != StatusCode::OK {
                 return None;
             }
@@ -90,7 +91,10 @@ impl Tree {
     async fn over_http_authenticated(file: Option<std::path::PathBuf>) -> Self {
         let (master, master_key) = source(true);
         let app = axum::Router::new()
-            .route("/replicate/stream", axum::routing::post(stream))
+            .route(
+                "/replicate/stream",
+                axum::routing::post(super::super::http_stream),
+            )
             .route("/replicate/challenge", axum::routing::post(challenge))
             .with_state(master.clone());
         let app = if file.is_some() {
@@ -623,6 +627,141 @@ async fn relay_refuses_an_ended_epoch_and_unknown_age_is_never_ready() {
         read(&tree, SELECT, None).await.status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
+}
+
+fn finite_fixture(wrong_key: bool) -> (SharedStore, Arc<Relay>) {
+    let (master, key) = source(true);
+    let id = master.read().store_id().unwrap();
+    let store = Store::open_in_memory().unwrap();
+    let key = if wrong_key { "aa".repeat(32) } else { key };
+    let upstream = InProcess {
+        master,
+        answering: Arc::new(AtomicBool::new(true)),
+        opens: Arc::new(AtomicUsize::new(0)),
+    };
+    let relay = Relay::new(
+        &store,
+        vec![BOARD.to_owned()],
+        Vec::new(),
+        id,
+        &key,
+        Arc::new(upstream),
+    )
+    .unwrap();
+    (Arc::new(StoreHandle::writer_only(store)), Arc::new(relay))
+}
+
+fn finite_args(args: &str) -> Vec<String> {
+    args.split_whitespace().map(str::to_owned).collect()
+}
+
+#[test]
+fn finite_flags_are_opt_in_and_validate_limits() {
+    use crate::relay::finite::parse;
+    assert!(
+        parse(&finite_args("quipu-server --bind localhost:1234"), true)
+            .unwrap()
+            .is_none()
+    );
+    for args in [
+        "--max-tx 0",
+        "--max-duration",
+        "--max-duration 3d",
+        "--max-tx -1",
+        "--max-tx 1 --max-tx 2",
+    ] {
+        assert!(parse(&finite_args(args), true).is_err());
+    }
+    assert!(parse(&finite_args("--max-duration 30m"), false).is_err());
+}
+
+#[tokio::test]
+async fn finite_max_tx_counts_only_commits_and_requires_proof() {
+    use crate::relay::finite::{parse, run};
+    let (store, relay) = finite_fixture(false);
+    let args = finite_args("--max-tx 1 --max-duration 5s");
+    let summary = run(&store, &relay, parse(&args, true).unwrap().unwrap()).await;
+    let json = serde_json::to_value(&summary).unwrap();
+    assert_eq!(json["stop_reason"], "max_tx");
+    assert_eq!(json["committed_tx"], 1);
+    assert_eq!(json["first_source_tx"], json["last_source_tx"]);
+    assert_eq!(json["refused_frames"], 0);
+    assert_eq!(json["session_closed"], true);
+    assert_eq!(json["nonce"].as_str().unwrap().len(), 32);
+    assert!(json["started_at"].is_string() && json["ended_at"].is_string());
+    assert!(json["duration_ms"].is_u64());
+    assert_eq!(summary.success(), json["bounded"].as_bool().unwrap());
+}
+
+#[tokio::test]
+async fn finite_duration_stops_idle_stream_with_fresh_nonce() {
+    use crate::relay::finite::{parse, run};
+    let (store, relay) = finite_fixture(false);
+    let args = finite_args("--max-duration=2s");
+    let mut previous = serde_json::Value::Null;
+    for count in [2, 0] {
+        let summary = run(&store, &relay, parse(&args, true).unwrap().unwrap()).await;
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["stop_reason"], "max_duration");
+        assert_eq!(json["committed_tx"], count);
+        assert_ne!(json["nonce"], previous);
+        assert!(summary.success(), "{json}");
+        previous = json["nonce"].clone();
+        assert!(!relay.freshness().bounded);
+    }
+}
+
+#[tokio::test]
+async fn finite_refusal_stops_with_failure() {
+    use crate::relay::finite::{parse, run};
+    let (store, relay) = finite_fixture(true);
+    let args = finite_args("--max-duration 5s --exit-on-refusal");
+    let summary = run(&store, &relay, parse(&args, true).unwrap().unwrap()).await;
+    assert!(!summary.success());
+    let json = serde_json::to_value(summary).unwrap();
+    assert_eq!(json["stop_reason"], "refused");
+    assert_eq!(json["refused_frames"], 1);
+    assert_eq!(json["committed_tx"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_shapes_queries_pin_revision_and_refuse_local_drift() {
+    let tree = Tree::new();
+    tree.relay_covered().await;
+    let response = read(&tree, SELECT, None).await;
+    let old = response.headers()["x-quipu-shapes-revision"].clone();
+    let pinned = |revision| async {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-quipu-require-shapes-revision", revision);
+        crate::query(
+            State(tree.relay.clone()),
+            headers,
+            axum::Json(serde_json::json!({"query":SELECT})),
+        )
+        .await
+        .unwrap()
+    };
+    assert_eq!(pinned(old.clone()).await.status(), StatusCode::OK);
+    tree.master
+        .lock()
+        .load_shapes("rules", "<urn:a> <urn:p> <urn:b> .", super::T)
+        .unwrap();
+    tree.relay
+        .relay
+        .as_ref()
+        .unwrap()
+        .fresh_proof(Duration::from_secs(5))
+        .await
+        .unwrap();
+    let response = pinned(old).await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let new = response.headers()["x-quipu-shapes-revision"].clone();
+    assert_eq!(body(response).await["reason"], "shapes_revision_mismatch");
+    assert_eq!(pinned(new.clone()).await.status(), StatusCode::OK);
+    tree.relay.lock().remove_shapes("rules").unwrap();
+    let response = pinned(new).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body(response).await["reason"], "shapes_revision_unknown");
 }
 
 #[path = "relay_keyword_tests.rs"]

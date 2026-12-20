@@ -51,6 +51,7 @@ pub(super) fn set_triple(
     values.sort();
     values.dedup();
     let expected = super::conditional::SetExpectation {
+        cas: None,
         entity,
         attribute: predicate,
         values,
@@ -196,6 +197,7 @@ mod tests {
             )
             .unwrap();
         let stale = super::super::conditional::SetExpectation {
+            cas: None,
             entity: e,
             attribute: p,
             values: vec![chosen.to_bytes()],

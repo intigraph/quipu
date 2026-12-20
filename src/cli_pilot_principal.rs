@@ -56,7 +56,8 @@ fn load(path: &Path) -> Result<CredentialRegistry, String> {
     }
     let bytes = std::fs::read(path).map_err(|_| "identity registry cannot be read".to_string())?;
     // Parse errors never echo file contents.
-    CredentialRegistry::parse(&bytes, AUDIENCE).map_err(|e| format!("identity registry: {e}"))
+    CredentialRegistry::parse_scoped(&bytes, AUDIENCE)
+        .map_err(|e| format!("identity registry: {e}"))
 }
 
 /// Check each `(flag, principal)` against the enabled registry, or record

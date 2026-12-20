@@ -31,13 +31,13 @@ The full case is in [Why Quipu](https://intigraph.github.io/quipu/why-quipu.html
 |---|---|
 | **A history of every fact** | Facts are appended, never overwritten. Each one carries when it was true and when it was recorded, so you can query the graph as it stood at any transaction. [The temporal model](https://intigraph.github.io/quipu/concepts/temporal-model.html) |
 | **Standard graph data and queries** | RDF data, SPARQL 1.1 queries, stored queries and typed query builders. [SPARQL from zero](https://intigraph.github.io/quipu/tutorials/sparql.html), [conformance results](https://intigraph.github.io/quipu/benchmarks/conformance.html) |
-| **Governed writes** | SHACL shapes and policies are checked at the write gate. A write that breaks your vocabulary is refused with a reason. [Governance](https://intigraph.github.io/quipu/concepts/governance.html) |
+| **Governed writes** | SHACL shapes and policies are checked at the write gate. A write that breaks your vocabulary is refused with a reason. Persistently loaded shapes are enforced on every write in the default build (`[shacl] validate_on_write`, on unless the build lacks the `shacl` feature or a deployment turns it off); a store with no shapes loaded has nothing to enforce. A [scoped machine credential](https://intigraph.github.io/quipu/reference/scoped-writers.html) can conditionally replace or clear one ROOT predicate. [Governance](https://intigraph.github.io/quipu/concepts/governance.html) |
 | **Provenance on ingestion** | Episodes record a batch of entities and relationships together with their source, and entity resolution matches new mentions to the nodes you already have. [Episode ingestion](https://intigraph.github.io/quipu/architecture/episodes.html) |
 | **Named graphs with trust labels** | Separate bodies of knowledge, composed into overlays and datasets, labelled by trust and frozen when they must not change. [Named graphs](https://intigraph.github.io/quipu/concepts/named-graphs.html) |
 | **Reasoning** | An OWL layer and a rule engine that says when an answer is unknown instead of guessing. [The reasoner](https://intigraph.github.io/quipu/concepts/reasoning.html) |
-| **Search** | Keyword search with no model to download, semantic search once an embedding model is installed, and hybrid ranking over both. [Embeddings and search](https://intigraph.github.io/quipu/concepts/embeddings.html) |
-| **Verified sharing** | Export a signed share, verify it in quarantine, then promote what you admit. Conflicts come back as decisions, not silent merges. [Sharing and federation](https://intigraph.github.io/quipu/sharing/index.html) |
-| **A change stream** | Committed changes are published in order, so other tools react to the graph without polling. [Committed feed streams](https://intigraph.github.io/quipu/architecture/event-stream.html) |
+| **Search** | Keyword search with no model to download on fresh stores (existing stores opt in with `[quipu.search] keyword = true` and a keyword backfill). Semantic search needs an embedding provider and embedded facts; hybrid ranking over both is chosen automatically when both are ready. [Embeddings and search](https://intigraph.github.io/quipu/concepts/embeddings.html) |
+| **Verified sharing** | Export a signed share, verify it in quarantine, then promote what you admit. Conflicts found by `quipu merge` come back as decisions, not silent merges; nothing is decided until you resolve and apply them. [Sharing and federation](https://intigraph.github.io/quipu/sharing/index.html) |
+| **A change stream** | Committed changes are published in order, over SSE or one WebSocket, so other tools react to the graph without polling. A subscriber can narrow it by graph, predicate, subject or one membership condition (for example, items assigned to one person). [Committed feed streams](https://intigraph.github.io/quipu/architecture/event-stream.html) |
 | **Files from the graph** | Render graph data into files such as agent instructions and configuration. [Render](https://intigraph.github.io/quipu/reference/render.html) |
 | **Runs where you are** | One store behind a CLI, an HTTP server with a graph explorer, an MCP server, a Rust library, a Python client and WebAssembly. It works offline. |
 
@@ -50,11 +50,10 @@ Month-level targets, in order. The stack-wide plan is the
 |---|---|
 | **Now** (December 2026) | **Faster reads:** the slow tail of board-shaped queries, anti-joins and aggregates under one second. |
 | | **A store per graph:** each named graph gets its own store file and writer, composed into one read view. [Design](docs/design/per-graph-writable-stores.md) |
-| | **Fluents:** frequently changing values kept as append-only observations with a derived current value, so they merge without conflict. [Contract](docs/design/fluents-v1-contract.md) |
+| | **Fluents:** frequently changing values kept as append-only observations with a derived current value, so they merge without conflict. The native writer, the `POST /fluent/observations` and `GET /fluent/current` routes and the `quipu fluent` CLI and fluent-value subscriptions over `GET /feed/ws` are in the source; served valid-time reads, retention and activation are still open. [Contract](docs/design/fluents-v1-contract.md), [adapter](docs/design/fluent-transport.md) |
 | **Next** (January and February 2027) | **Read standby:** a follower of the change stream that takes reads if the primary stops. |
-| | **Subscription filters:** by class, predicate and subject, so a consumer hears only what it asked for. |
 | | **Local sync:** a scoped copy that stays fresh from the stream, works offline and reports how stale it is. [Design](docs/design/local-sync-mode.md) |
-| | **Search v2:** keyword and semantic ranking with a configurable balance. |
+| | **Search v2:** further keyword and semantic ranking work. The configurable balance already ships as an option; see [Before you start](#before-you-start). |
 | | **Pendants that write files:** a pendant, the cut of the graph handed to one job, declares the files an agent needs, and the client writes them with a receipt. |
 | **Later** (March to May 2027) | **Merge-back:** a signed changeset from a local copy, merged three-way, with a conflict returned as a decision for a person. |
 | | **A data map:** Quipu as the catalog of where data lives, with a read-only tool that joins those locations and keeps provenance. |
@@ -120,8 +119,11 @@ Keep project facts, decisions and relationships together instead of pasting the 
   <img src="assets/sharing-flow.svg" width="900" alt="Animated: export a share, verify it in quarantine, then explicitly promote admitted knowledge; conflicts are not silently merged"/>
 </p>
 
-The [latest release](https://github.com/intigraph/quipu/releases/latest) includes a repository pendant,
-checksum and provenance. Verify them together, then use `quipu import SHARE_DIR --db repository.db`;
+When the trusted repository-share producer is enabled for a release, the
+[release](https://github.com/intigraph/quipu/releases/latest) also carries a repository pendant,
+checksum and provenance. The release workflow does not build that triplet itself
+and skips its check when the producer is disabled, so a given release may not
+have one; confirm all three assets are present. Verify them together, then use `quipu import SHARE_DIR --db repository.db`;
 import stages knowledge and leaves ROOT unchanged. Follow the [verified import workflow](https://intigraph.github.io/quipu/sharing/index.html).
 
 ## Wire it into your agent
@@ -141,6 +143,7 @@ Use [Tambo](https://github.com/intigraph/tambo) to configure and verify the tool
 
 - The CLI runs locally; `quipu-server` supplies the network API and explorer.
 - Fresh stores support keyword search without downloading a model. `quipu search "your terms"` uses keyword search until an embedding provider is configured; explicit `--mode semantic` still requires a model and vectors. Install the pinned default model with `quipu model install --db graph.db` in a full build. This also prepares up to 1,024 existing ROOT subjects in bounded batches; larger stores receive a resume cursor. Check readiness with `quipu doctor search --db graph.db`.
+- Hybrid ranking with a configurable keyword/semantic balance ships now. It needs the keyword index, an embedding provider and vectors (the model step above), and `search.hybrid` left on: `quipu search "backup failure" --mode hybrid --alpha 0.7 --fusion weighted --db graph.db`. `--alpha` (0–1, default 0.5) is the semantic share. `--fusion` is `rrf` (default) or `weighted`. Without `--mode`, `auto` picks hybrid only when a provider is loaded and the keyword index is complete.
 - [Configuration](https://intigraph.github.io/quipu/getting-started/configuration.html) covers storage and server settings.
 
 ## What's next

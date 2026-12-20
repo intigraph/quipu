@@ -139,6 +139,9 @@ transition, even if the same file returns or a transition fails. An old MAIN
 pin cannot retroactively use a newly attached pack. A previously observed pin
 can be reused under its unchanged generation after ordinary MAIN data writes.
 An expected-generation mismatch refuses rather than silently resealing data.
+Each open store remembers the floors of at most 16 distinct observed scopes; a
+seventeenth new scope refuses with `acquisition history scope budget exceeded`
+rather than evicting an earlier floor.
 
 Limits are 16 selected graphs, 16 mounted providers, 512 named graphs per
 provider, 256 MiB of aggregate provider identity reads, 100,000 selected rows
@@ -202,6 +205,17 @@ is reported and not read. A graph with more than 100,000 rows is reported as
 `exceeds_cap` with no count. The VM-step and wall budgets are required: SQLite
 counts steps in strides of 1,000 per statement, and exhausting either budget
 aborts the whole run with the phase that was running and no partial result.
+
+`--graph` is repeatable. `--source-store-id`, `--tx`, `--max-vm-steps` and
+`--deadline-ms` are singletons: giving one more than once, in any order and
+whether or not each value is well formed, exits 2 naming the values given,
+before the store is opened. Omitting `--tx` measures present state.
+
+**Compatibility change.** A single `--tx` requires one or more ASCII digits
+in the range `0` through `9223372036854775807`. The CLI no longer accepts
+a leading plus sign such as `+1`. Malformed or overflowing values now exit 2
+instead of 1. A missing value also exits 2. In each case the CLI reports
+the error before opening the store.
 
 The store is opened read-only with no migration, and a missing store is never
 created. The measurement returns counts only, never fact content. Running it

@@ -4,6 +4,7 @@
 > Status: INVENTORY — updated 2026-08-27: gaps G1–G6 and G8 are CLOSED by
 > [reasoning-engine-fixes.md](./reasoning-engine-fixes.md) (bead quipu-923);
 > G7 (the unified entailment regime) remains open, tracked by quipu-0b6.
+> Rechecked on current main: G7 is now partly closed. See its row.
 > Consumer-side: U6's camayoc chains now have chain-aware stored queries
 > (camayoc_supersession_chain_current, camayoc_transitive_blockers,
 > camayoc_section_ancestry — the flagship demonstration); U5's "unbuilt
@@ -40,7 +41,13 @@ Semantic reasoning in quipu is a consolidation problem, not a greenfield one.
    coverage (`ZeroOrMore`, `OneOrMore`, `ZeroOrOne`, `Reverse`, `Sequence`,
    `Alternative`, `NegatedPropertySet`). This is the sanctioned route to
    *explicit* inference.
-4. **A deliberate ruling against implicit entailment.** Query evaluation
+4. **A deliberate ruling against implicit entailment.** *Historical; the
+   ruling was later narrowed.* On current main a constant `rdf:type` pattern
+   evaluated against the ROOT default expands over ROOT's `rdfs:subClassOf`
+   hierarchy (`src/sparql/triple.rs`), and `entailment: "rdfs"` keeps that
+   expansion while adding `#inferred` companions. Scopes that redefine the
+   default away from ROOT stay literal. The original text follows.
+   Query evaluation
    matches asserted triples only; implicit RDFS subclass widening was removed
    ([named-graphs.md](./named-graphs.md) §6.2–6.3: a path never crosses a
    graph boundary; an overlay must not forge reachability in its parent).
@@ -54,6 +61,18 @@ Semantic reasoning in quipu is a consolidation problem, not a greenfield one.
 ## Store-side gaps
 
 Each row carries the evidence that it is a lived failure, not a hypothetical.
+
+> **Historical record (rechecked on current main).** G1–G6 and G8 below
+> describe failures as measured on 2026-08-27, before
+> [reasoning-engine-fixes.md](./reasoning-engine-fixes.md) closed them. They
+> are kept as evidence. Do not read them as current behaviour. Transitive
+> and equivalent properties materialize, OWL materialization runs to a
+> fixpoint and re-runs on change, the compiler takes N-atom joins and
+> stratified negation (still binary atoms, still no aggregation), mutual
+> support converges under retraction, `POST /reason` exists and `/shapes`
+> hot-reloads the ruleset, and `explain` is served by the CLI, MCP and
+> REST. The tests named in each row were renamed or inverted when the fix
+> landed. G7's current state is given in its own row.
 
 ### G1. `owl:TransitiveProperty` is inert
 
@@ -122,6 +141,17 @@ ordinary facts), Datalog derivation (reactive if enabled, stored as ordinary
 facts). They differ in graph scoping, freshness, and provenance conventions,
 and no surface reports which regime produced a triple.
 
+**Current state (rechecked on main):** partly closed. Derivations from both
+the OWL materializer and the Datalog reasoner now land in `#inferred`
+companion graphs ([entailment-regime.md](./entailment-regime.md)). A query
+may request `entailment: "rdfs"`, which composes the companion graphs and
+reports an `entailment` marker with per-graph closure freshness. With no
+`entailment` field the dataset stays asserted-only. An unknown regime is
+refused, not ignored (`src/mcp/mod.rs`, `src/mcp/entailment.rs`). Still
+open: promotion, the standing auto-promotion policy and lattice labels for
+companions, as listed in entailment-regime.md. The consumer use cases below
+(U1–U9) are not proven end to end by these store tests.
+
 ### G8. No `explain` / derivation trace
 
 Provenance is in the fact log (`source = "reasoner:<rule-id>"` /
@@ -130,6 +160,13 @@ derivation trace *"cheap to build once the reasoner exists"* — but no CLI,
 MCP, or REST surface walks it.
 
 ## Consumer-side needs (the use-case inventory)
+
+> **Historical record.** U1–U9 cite consumer code and incidents as read on
+> 2026-08-27 and were not rechecked in the sibling repositories. U1 and U2
+> predate the ROOT subclass expansion noted in baseline item 4, and U5's
+> "unbuilt" premise is stale (see the status block). U9's use of graph
+> distance as a ranking signal is ranking work, tracked separately from this
+> inventory; this page proposes no weighting.
 
 Ranked by strength of evidence. Every entry is something a consumer already
 does the hard way, or a question a competency suite marks unanswerable.

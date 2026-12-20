@@ -479,8 +479,8 @@ format divergence.
 ## 7. Browser engine features
 
 The explorer's default features enable SHACL, OWL and reactive Datalog.
-`rudof_rdf` and `shacl` are pinned to 0.3.25 with their default networking
-features disabled. The browser uses the native SHACL validator on import and
+`rudof_rdf`, `rudof_iri` and `shacl` are pinned to exactly 0.3.42 in the root
+`Cargo.toml`, with their default networking features disabled. The browser uses the native SHACL validator on import and
 enables validation on writes after adopting the pack's shapes.
 `loadReport().shacl_compiled` retains its existing meaning;
 `explorerVersion().compiled_features` reports each compiled engine feature.

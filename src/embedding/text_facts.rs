@@ -2,6 +2,19 @@
 use crate::{Fact, Result, Store};
 use rusqlite::{OptionalExtension, params};
 
+/// Reconstruct the first visible assertion per ROOT term at the same
+/// instant as the vector. Include referenced labels at this instant too.
+pub(super) fn historical_root(store: &Store, entity: i64, at: &str) -> Result<Vec<Fact>> {
+    let mut stmt = store.conn.prepare_cached(
+        "SELECT e,a,v,tx,valid_from,valid_to,op FROM facts WHERE e=?1 AND g=0 AND op=1
+         AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2) ORDER BY a,v,tx",
+    )?;
+    let mut facts = Store::collect_facts(&mut stmt, params![entity, at])?;
+    let mut seen = std::collections::HashSet::new();
+    facts.retain(|f| seen.insert((f.attribute, f.value.term_key())));
+    Ok(facts)
+}
+
 pub(super) fn load(store: &Store, entity: i64, graph: Option<i64>) -> Result<Vec<Fact>> {
     let rdf_type = store.lookup(crate::namespace::RDF_TYPE)?;
     let locations = ["runs_on", "hosted_on"]

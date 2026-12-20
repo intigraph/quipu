@@ -7,6 +7,11 @@ network reachability, authorization or compatibility of request/response bodies.
 
 The profile consists of an independently loadable SHACL proposal (`shapes.ttl`)
 and a stored-query definition (`matches.json`). Neither is registered by default.
+Quipu ships only those two files and their tests. The committed-tree and
+source-hash verification by the exporter, and the manifest-digest check by the
+mapper, described below are obligations of separate, external components; no
+code in this repository performs them, and they are not guarantees of this
+profile.
 Load the existing `code-entities` shapes alongside this profile for manifest
 `Document` validation. New vocabulary requires the normal proposal, independent review and accepted
 source-files path before enrollment. The source and private fixtures do not grant

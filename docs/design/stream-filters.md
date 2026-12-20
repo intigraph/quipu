@@ -1,18 +1,29 @@
 # Change-stream filters by subject, predicate and membership
 
-Status: design, aegis-n0wc.3 (child of aegis-xdvg). Implementation follows this
-document; fluent-value subscriptions are a separate, later slice (section 6).
+**Status:** implemented for the change stream (sections 3 to 5) and for the
+fluent-value subscription on `GET /feed/ws` (section 6).
 
-## 1. Problem
+`predicate`, `subject` and `member` are served on `GET /changes/stream`,
+`GET /changes` and `{"feed":"changes"}` subscriptions on `GET /feed/ws`
+(`src/server/feed_stream.rs`, `src/server/feed_ws.rs`), with the hub's
+membership evaluation in `src/server/feed_hub.rs`. The user-facing contract
+is the [REST reference](../book/src/reference/rest-api.md#get-eventsstream-and-get-changesstream).
+Sections 1 and 2 record the baseline this design started from (2026-11-11)
+and are kept as history; they no longer describe the server.
+
+## 1. Problem (historical baseline)
+
+This section records the baseline before the filters landed; it is historical,
+not the current behaviour.
 
 A push consumer that receives every change and then re-runs its board query has
-only moved the busy read (Stiwi, 2026-11-11). Today the transaction stream
+only moved the busy read (2026-11-11). At that time the transaction stream
 (`GET /changes/stream`, and `{"feed":"changes"}` on `GET /feed/ws`) filters by
 one `graph` only, and the event stream by `types`, `group` and `graph`. Nobody
-can subscribe to "status changes on the items assigned to me". An unknown
+could subscribe to "status changes on the items assigned to me". An unknown
 parameter is refused with 400 (`Params` is `deny_unknown_fields`).
 
-Acceptance (aegis-n0wc.3): a subscriber for status changes on one assignee's
+Acceptance: a subscriber for status changes on one assignee's
 items receives only those transactions, shown with a positive and a negative
 control.
 
@@ -45,12 +56,13 @@ WebSocket `subscribe` message. All are optional.
   subscriber's scanned watermark (as `graph` does today), so a quiet filter never
   falls into catch-up.
 - Filter kinds stay separated: these three are change-stream filters. On the
-  event stream they are refused (as `graph`-only rules are today).
+  event stream they are refused, as `types` and `group` are refused on the
+  change stream.
 
 ### 3.1 `member`: class and property membership
 
 `member` names a condition on the subject: `<predicate> <value>`, where value is
-an IRI (`{"ref": ...}`) or a literal. A class filter is the special case
+one RDF term in N-Triples syntax, an IRI or a literal (see value matching below). A class filter is the special case
 `rdf:type <Class>`; "items assigned to alice" is
 `<assignee> "alice"`. One condition per subscription in the first slice.
 
@@ -145,16 +157,86 @@ read per transaction it walks; it never scans the graph.
   or more, at most one extra batched read per condition per commit.
 - The SSE and WebSocket frames stay byte-identical.
 
-## 6. Fluent-value subscriptions (later slice)
+## 6. Fluent-value subscriptions
 
-Subscribing to a fluent's current value needs a current-value read, which does
-not exist: fluents are a contract (`docs/design/fluents-v1-contract.md`) and a
-structural shape set (loaded since proposal 52; writer gates still open), and
-PR #1136 adds internal APIs only. The slice:
-`{"feed":"fluent","fluent":"<IRI>"}` emits `quipu.fluent` frames `{fluent, value, tx}` whenever the projected current value
-changes, computed in the hub from that fluent's observation records. It starts
-when a fluent projection with a current-value read is active on the served
-store.
+`GET /feed/ws` serves one fluent's projected current value:
+
+```json
+{"op": "subscribe", "sub": "count", "feed": "fluent", "fluent": "<IRI>", "graph": "<IRI>", "since": 713600}
+{"sub": "count", "event": "quipu.fluent", "id": "713612", "data": "{\"fluent\":\"<IRI>\",\"value\":[{\"Integer\":5}],\"tx\":713612}"}
+```
+
+A `quipu.fluent` frame `{fluent, value, tx}` is sent only at a transaction
+that changed the projected value. `value` is the projection's value set, as
+`GET /fluent/current` reports `current.values`, or `null` before the
+projection has an input. An append that leaves the projection unchanged (a
+`sum` increment of zero, a `latest` repeat, a `max` below the maximum) sends
+nothing. The value after a transaction is the projection of the observations
+committed through it (`Store::fluent_changes`, `src/fluent/transport.rs`):
+observations are append-only, so the value is the same however the walk is
+split across reads and reconnects. Without `since` the subscription replays
+every change from the beginning; to start from now, pass the `snapshot_tx` of
+`GET /fluent/current`.
+
+The feed is the change feed's cursor (`src/server/feed_fluent.rs`), so it
+keeps that cursor's contract:
+
+- **Per-graph authorization.** `graph` is required. A graph-scoped caller is
+  admitted per graph at subscribe time and rechecked before every frame
+  (`src/server/feed_gate.rs`;
+  [event push, section 0](event-push.md#0-what-shipped-and-what-is-historical)).
+  A revoked grant ends the subscription before its next frame, with the cursor
+  at the last delivered change.
+- **Resume.** The id is the transaction of the change. Subscribing again with
+  `since` set to the last applied id loses nothing and repeats nothing.
+- **Shared reader and bounded fan-out.** The subscription waits on the hub's
+  head after validating the graph and fluent IRI on its first read.
+  On each commit the hub's ring answers whether the commit wrote to the
+  subscription's graph; a commit to another graph costs no store read. A
+  commit to the fluent's graph costs one read of that graph's fluent registry
+  and log per subscription. Replay sorts the relevant observations once per
+  snapshot and carries projection state across pages of up to 256 input
+  transactions. Each read stops at the first change so the feed validates
+  and delivers one frame before projecting the next. An oversized value ends
+  the subscription with `quipu.error` and leaves the last delivered id intact.
+  The subscription counts against the WebSocket's limits of 32 per connection and
+  1,024 per process.
+
+A fluent subscription takes no change or event filter (`types`, `group`,
+`predicate`, `subject`, `member`) and is refused without `fluent` and
+`graph`. An unknown graph ends the subscription with a `quipu.error`. A
+fluent is declared by its first observation, so a subscription to a fluent
+with no observation yet sends nothing until its first value, where
+`GET /fluent/current` refuses it. No SSE route streams fluent values. Building this feed does not
+activate fluents on any deployment: a store serves it only once it has loaded
+the fluent shapes and declares the fluent's binding.
+
+### Remaining deltas, ranked
+
+The deltas between these designs (this document,
+[event push](event-push.md), [the fluent adapter](fluent-transport.md) and
+[the fluent contract](fluents-v1-contract.md)) and the source, most needed
+first:
+
+1. **Admit graph-scoped credentials to the feed routes.** This is deferred
+   and needs a ruling. The cursor enforces per-graph authorization, but
+   scoped replication credentials are refused on the feed routes, and the
+   scoped tenant-read profile refuses them as well. The ruling must choose the
+   credential class, the grant operation (the cursor uses `replicate`) and
+   whether ROOT can be named. A scoped push consumer needs this first.
+2. **Shared fluent projections.** Each fluent subscription reads its graph's
+   registry and log on a commit to that graph. Subscriptions to the same
+   fluent could share one projection in the hub. No consumer needs this yet.
+3. **A shared reader for the event feed.** This is historical: event streams
+   page the store per stream
+   ([event push, section 0](event-push.md#0-what-shipped-and-what-is-historical)).
+   No work is scheduled.
+4. **Fluent valid-time reads and retention.** These gates belong to the
+   [fluent contract](fluents-v1-contract.md#activation-and-implementation-gates):
+   valid-time selection has no served reader, and retention has no
+   disposition.
+5. **Configurable WebSocket limits.** The limits are fixed constants, and no
+   consumer has asked to change them.
 
 ## 7. Change to the local-sync non-goal
 

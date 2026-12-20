@@ -48,8 +48,9 @@ in `?` is optional. Templates supply the RDF/SPARQL delimiters around exact
 must be declared, and every declared input must occur in the template.
 Syntax probes are stand-ins, never execution defaults. Example values are
 strings; examples must cover required inputs and contain no undeclared inputs.
-Example value types and actual rendered examples are checked by runtime
-verification, not this syntax-only lint.
+Example value types and actual rendered examples are not checked by this
+syntax-only lint. Checking them needs a runtime verifier that executes the
+examples; no such verifier exists yet, so passing lint says nothing about them.
 
 A question has exactly one of `query` or `query_ref`. A reference must resolve
 exactly once in the pendant's stored-query member. SELECT declares exactly its
@@ -65,8 +66,9 @@ Turtle or as SPARQL Update containing only nonempty INSERT DATA operations.
 Lint checks their syntax; it does not grant authority or commit them.
 
 Both block kinds accept `retired = true`. Retirement retains the definition.
-An empty contract can pass syntax lint; a later execution verifier must report
-that nothing was checked rather than count that as runtime success.
+An empty contract can pass syntax lint. When an execution verifier is built, it
+must report that nothing was checked rather than count an empty run as runtime
+success; until then there is no runtime verdict at all.
 
 The Rust `quipu::competency` API provides `parse`, `load` and `Contract::compile`.
 Compilation returns deterministic `queries.ttl` and `commands.ttl` strings,
@@ -75,7 +77,14 @@ examples, expectations, target links and retirement state. Questions extend
 the existing `StoredQuery` RDF vocabulary. Optional parameters retain their
 optional flag without an invented default.
 
-This authoring slice does not yet wire these members into share/import,
-register generated tools, or execute commands. Its extended typed parameter
-vocabulary requires a competency-aware consumer; it must not be registered
-through the legacy stored-query loader as though runtime support were present.
+Shares can carry a contract: `quipu share --competency <competency.toml>` seals
+the exact authoring bytes together with the compiled `queries.ttl` and
+`commands.ttl`, and the share identity includes all three digests
+(`src/competency/carriage.rs`). Import verifies the seals and recompiles before
+projecting anything; tampered or mismatched members are refused. See
+[Competency contract carriage](cli-sharing.md#competency-contract-carriage).
+
+Carrying a contract is transport, not registration. Nothing registers generated
+tools or executes commands. The extended typed parameter vocabulary requires a
+competency-aware consumer; it must not be registered through the legacy
+stored-query loader as though runtime support were present.

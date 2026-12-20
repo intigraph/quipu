@@ -28,6 +28,8 @@ struct Credential {
     principal: String,
     audience: String,
     token_sha256: String,
+    #[serde(default, deserialize_with = "present")]
+    grant: Option<PredicateGrant>,
 }
 
 /// A validated immutable snapshot. A caller can replace its active registry only
@@ -43,6 +45,15 @@ impl CredentialRegistry {
     /// diagnostic. Issuance checks the principal against the operator's graph;
     /// loading checks syntax only and does not make a network request.
     pub fn parse(bytes: &[u8], audience: &str) -> Result<Self, &'static str> {
+        Self::parse_registry(bytes, audience, false)
+    }
+
+    /// Parse the dedicated writer registry, allowing predicate-bound credentials.
+    pub fn parse_scoped(bytes: &[u8], audience: &str) -> Result<Self, &'static str> {
+        Self::parse_registry(bytes, audience, true)
+    }
+
+    fn parse_registry(bytes: &[u8], audience: &str, scoped: bool) -> Result<Self, &'static str> {
         if bytes.len() > 1024 * 1024 {
             return Err("credential registry exceeds one MiB");
         }
@@ -57,6 +68,11 @@ impl CredentialRegistry {
         let mut ids = HashSet::new();
         let mut hashes = HashSet::new();
         for c in &file.credentials {
+            if let Some(grant) = &c.grant
+                && (!scoped || !grant.valid())
+            {
+                return Err("invalid or misplaced predicate grant");
+            }
             if c.credential_id.is_empty()
                 || c.credential_id.len() > 128
                 || !c
@@ -118,10 +134,20 @@ impl CredentialRegistry {
         matched
     }
 
-    /// Whether any entry names exactly this principal IRI.
+    pub(crate) fn predicate_grant(&self, id: &str) -> Option<&PredicateGrant> {
+        self.credentials
+            .iter()
+            .find(|c| c.credential_id == id)?
+            .grant
+            .as_ref()
+    }
+
+    /// Whether an ordinary credential names this principal for graph enrollment.
     #[must_use]
     pub fn lists_principal(&self, principal: &str) -> bool {
-        self.credentials.iter().any(|c| c.principal == principal)
+        self.credentials
+            .iter()
+            .any(|c| c.grant.is_none() && c.principal == principal)
     }
 
     #[must_use]
@@ -134,6 +160,15 @@ impl CredentialRegistry {
         self.credentials.is_empty()
     }
 
+    /// The first principal IRI that both registries list, if any.
+    #[must_use]
+    pub fn shared_principal(&self, other: &Self) -> Option<&str> {
+        self.credentials
+            .iter()
+            .map(|c| c.principal.as_str())
+            .find(|principal| other.lists_principal(principal))
+    }
+
     /// A restricted verifier must not also appear in a more privileged registry.
     #[must_use]
     pub fn overlaps(&self, other: &Self) -> bool {
@@ -143,6 +178,53 @@ impl CredentialRegistry {
                 .iter()
                 .any(|b| a.token_sha256 == b.token_sha256 || a.credential_id == b.credential_id)
         })
+    }
+}
+
+// Explicit null must never select the default credential or class scope.
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+/// A credential-local grant, accepted only in the scoped writer registry.
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PredicateGrant {
+    kind: GrantKind,
+    pub(crate) predicate: String,
+    pub(crate) subject_classes: Vec<String>,
+    #[serde(default, deserialize_with = "present")]
+    pub(crate) class_graph: Option<String>,
+    pub(crate) datatype: Datatype,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+enum GrantKind {
+    #[serde(rename = "predicate-cas")]
+    PredicateCas,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+pub(crate) enum Datatype {
+    #[serde(rename = "http://www.w3.org/2001/XMLSchema#dateTime")]
+    DateTime,
+    #[serde(rename = "http://www.w3.org/2001/XMLSchema#string")]
+    String,
+}
+
+impl PredicateGrant {
+    fn valid(&self) -> bool {
+        let iri = |s: &String| s.len() <= 2048 && oxrdf::NamedNode::new(s).is_ok();
+        iri(&self.predicate)
+            && self.predicate != crate::namespace::RDF_TYPE
+            && (1..=64).contains(&self.subject_classes.len())
+            && self
+                .class_graph
+                .as_ref()
+                .is_none_or(|g| iri(g) && g != crate::schema::ROOT_GRAPH_IRI)
+            && self.subject_classes.iter().all(iri)
     }
 }
 

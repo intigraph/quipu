@@ -103,3 +103,63 @@ fn scope_measures_a_file_store_without_changing_it() {
     assert!(!missing.status.success());
     assert!(!absent.exists(), "a read-only scope created a store");
 }
+
+/// A singleton given twice is refused before the store opens, whichever
+/// occurrence is malformed and in either order. The store path is absent, so
+/// reaching the open would print an open error instead of the refusal.
+#[test]
+fn singleton_options_are_validated_before_the_store_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let absent = dir.path().join("absent.db");
+    let base = [
+        "--source-store-id",
+        "demo",
+        "--graph",
+        "urn:demo",
+        "--max-vm-steps",
+        "1000",
+        "--deadline-ms",
+        "1000",
+    ];
+    let refused = |extra: &[&str], needle: &str| {
+        let args: Vec<&str> = base.iter().chain(extra).copied().collect();
+        let out = run(dir.path(), &absent, &args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{extra:?}: {stderr}");
+        assert!(stderr.contains(needle), "{extra:?}: {stderr}");
+        assert!(!stderr.contains("opening store"), "{extra:?}: {stderr}");
+        assert!(!absent.exists(), "{extra:?} created a store");
+    };
+    refused(&["--tx", "1", "--tx", "abc"], "\"abc\"");
+    refused(&["--tx", "abc", "--tx", "1"], "\"abc\"");
+    refused(&["--tx", "1", "--tx", "2"], "--tx given more than once");
+    refused(&["--tx", "1", "--tx", "1"], "--tx given more than once");
+    refused(&["--tx", "1", "--tx"], "--tx requires a value");
+    refused(
+        &["--deadline-ms", "5"],
+        "--deadline-ms given more than once",
+    );
+    refused(&["--source-store-id", "other"], "\"other\"");
+
+    refused(&["--tx"], "--tx requires a value");
+    for value in ["+1", "-1", "abc", "", "１", " 1", "9223372036854775808"] {
+        refused(&["--tx", value], "--tx must be a transaction number");
+    }
+
+    // A single valid --tx, repeated --graph and an omitted --tx are unchanged:
+    // they pass argument checks and stop only at the absent store.
+    for extra in [
+        &["--tx", "7"][..],
+        &["--tx", "0"],
+        &["--tx", "9223372036854775807"],
+        &["--graph", "urn:other"],
+        &[],
+    ] {
+        let args: Vec<&str> = base.iter().chain(extra).copied().collect();
+        let out = run(dir.path(), &absent, &args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{extra:?}: {stderr}");
+        assert!(stderr.contains("opening store"), "{extra:?}: {stderr}");
+        assert!(!absent.exists(), "{extra:?} created a store");
+    }
+}

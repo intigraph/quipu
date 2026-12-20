@@ -6,10 +6,18 @@ graph writes. Both are read-only SSE endpoints. Changes use transaction IDs;
 events use event offsets. Never submit a transaction ID to `/events/commit`.
 
 Pass a nonnegative `since`, or `Last-Event-ID`. If both are supplied they must
-agree. Each `quipu.events` or `quipu.changes` frame contains the corresponding
-ordinary feed response as JSON; its SSE ID is the delivered page cursor.
+agree. Each `quipu.events` or `quipu.changes` frame contains one page shaped
+like the corresponding ordinary feed response, as JSON; its SSE ID is the
+delivered page cursor.
 Delivery does not acknowledge a consumer. Persist the applied data and cursor
 atomically, and reconnect from that durable cursor after any failure.
+The reconnected stream starts after that cursor. It delivers everything
+committed meanwhile once and repeats nothing.
+
+The stream cursor authorizes each subscription per graph. Central readers
+read every graph. A graph-scoped caller must name one granted graph, and its
+grant is rechecked before every frame. Graph-scoped credentials are not
+admitted to these routes today (design: `docs/design/event-push.md` §0).
 
 SQLite commit hooks supply wake hints only. The stream crosses the writer
 barrier and reads the committed feed before delivery; a rolled-back savepoint
@@ -19,13 +27,35 @@ backstop also checks for external writers. Fifteen-second heartbeat comments
 perform no database reads.
 
 There are at most 64 active streams and one transaction/event per read page.
-Frames larger than 1 MiB terminate with an error event without acknowledging a
-cursor. This is an output budget, not a bound on the memory needed to read one
-large transaction. Consumers must refuse incomplete frames and retain the
+Frames are limited to 1 MiB. A change transaction too large for one frame is
+streamed in pieces: a `quipu.changes.begin` frame, one or more
+`quipu.changes.part` frames, and a `quipu.changes.commit` frame that carries
+the cursor and the same `source` (store and log epoch) as a whole page. Only the
+commit frame advances the cursor and carries an SSE ID, so a reconnect never resumes inside a
+transaction; the commit's `digest` is SHA-256 over the parts' `data` in order,
+and each part's `digest_before` covers the parts before it. Reassemble every part and apply the
+transaction before you durably store that cursor. A single record larger than a
+frame cannot be split: the stream ends with `quipu.changes.tx_too_large` and the
+cursor is not advanced. The frame limit is an output budget, not a bound on the
+memory needed to read one large transaction. Consumers must refuse incomplete frames and retain the
 last applied cursor on errors, with bounded reconnect backoff. Event filters
-use `types` and `group`; transaction filters use `graph`, `predicate`,
-`subject` and `member` (design: `docs/design/stream-filters.md`). Combining unrelated
-filter kinds is refused.
+use `types`, `group` and `graph` (one registered committed named graph);
+transaction filters use `graph`, `predicate`, `subject` and `member` (design:
+`docs/design/stream-filters.md`). Combining unrelated filter kinds is refused.
+
+`GET /feed/ws` carries the same two feeds as subscriptions on one WebSocket;
+its frames are the SSE frames byte for byte. Change streams, on either
+transport, are served from one shared reader per process once their first page
+is read from the store: the reader reads each new transaction once and every
+change subscriber filters it in memory, falling back to its own store pages
+only when it is behind that reader's bounded ring. Event streams are not
+shared: each reads its own pages. A `{"feed":"fluent"}` WebSocket
+subscription sends one fluent's projected value only when a transaction changes
+it, waking on the same shared reader; a commit to another graph costs it no
+store read. No SSE route streams fluent values. The limits (64 streams, 32
+subscriptions per WebSocket, 1,024 per process, 64 `member` conditions) are
+fixed in the server, not configuration. See the
+[REST reference](../reference/rest-api.md#get-feedws).
 
 Streaming is a source capability. Enabling a consumer, replaying production
 history, changing subscriptions or claiming scheduled acceptance requires its

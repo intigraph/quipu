@@ -4,9 +4,13 @@ use serde::Deserialize;
 use serde_json::Value;
 
 #[cfg(feature = "owl")]
+mod rank;
+#[cfg(feature = "owl")]
 mod schema;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "owl")]
+mod walk;
 
 /// Presence, including explicit null, selects the strict parser before fallback.
 pub fn requested(input: &Value) -> bool {
@@ -221,11 +225,12 @@ pub fn prepare(
 }
 
 impl Plan {
-    /// No global ranking or lexical fallback while the scoped ranker is unavailable.
+    /// Rank the pinned neighborhood without global fallback.
     pub fn execute(self, store: &Store) -> Result<Value> {
-        self.with_snapshot(store, |_store, _snapshot| {
-            Err(invalid("scoped ranking unavailable"))
-        })
+        #[cfg(feature = "owl")]
+        return self.with_snapshot(store, walk::diagnostics);
+        #[cfg(not(feature = "owl"))]
+        self.with_snapshot(store, |_, _| Err(invalid("requires the owl build feature")))
     }
 
     fn with_snapshot<T>(
@@ -254,9 +259,9 @@ impl Plan {
             let bytes = i64::try_from(std::mem::size_of_val(self.vector.as_slice()))
                 .map_err(|_| invalid("embedding too large"))?;
             let compatible: bool = store.conn.query_row(
-                "SELECT coalesce(min(typeof(embedding)='blob' AND length(embedding)=?1),0) FROM vectors WHERE
+                "SELECT EXISTS(SELECT 1 FROM vectors WHERE typeof(embedding)='blob' AND length(embedding)=?1 AND
                 ((?2 IS NULL AND valid_to IS NULL) OR
-                (valid_from <= ?2 AND (valid_to IS NULL OR valid_to > ?2)))",
+                (valid_from <= ?2 AND (valid_to IS NULL OR valid_to > ?2))))",
                 rusqlite::params![bytes, valid_at],
                 |row| row.get(0),
             )?;

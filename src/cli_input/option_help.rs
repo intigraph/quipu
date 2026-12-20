@@ -1,6 +1,9 @@
 //! Per-option descriptions shared by admission help, the book and man pages.
 
 pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
+    if path.starts_with("pilot ") {
+        return pilot_option(path, name);
+    }
     if path.starts_with("mini ") {
         return match name {
             "owner" => Some("Required opaque key in the protected local owner map"),
@@ -49,9 +52,23 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         }
         ("asof-rdf", "scratch") => Some("Empty canonical private directory matching SQLITE_TMPDIR"),
         ("db respace", "into") => Some("New integer namespace space number"),
+        ("import promote", "into") => {
+            Some("Named graph to move the staged subjects into instead of ROOT")
+        }
+        ("import promote", "retire-from") => {
+            Some("With --into: retract the moved subjects' facts from this graph")
+        }
+        ("import promote", "dry-run") => {
+            Some("With --into: report the move's counts and write nothing")
+        }
         ("db attach", "list") => Some("List mounted read-only databases"),
         ("render", "path") => Some("Relative output path template"),
-        ("changes", "from") => Some("First transaction to include"),
+        ("changes", "from") => {
+            Some("Exclusive cursor: serve transactions after this id (pass back next_tx)")
+        }
+        ("changes", "limit") => {
+            Some("Maximum transactions per page, clamped to 1..=10000 (default 100)")
+        }
         ("audit", "from") => Some("Base Git revision for the audit"),
         ("audit", "to") => Some("Tip Git revision for the audit"),
         ("migrate-vectors", "from") => Some("Source vector backend"),
@@ -59,6 +76,12 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         ("project", "from") => Some("Start entity IRI for shortest-path projection"),
         ("project", "to") => Some("Destination entity IRI for shortest-path projection"),
         ("share", "project") => Some("Export this repository's project graph to .quipu/graph"),
+        ("share", "require-profile") => Some(
+            "Exact recipient shapes registry reference to require; needs --require-profile-sha256",
+        ),
+        ("share", "require-profile-sha256") => Some(
+            "Lowercase sha256:<64 hex> of the reviewed profile Turtle bytes; needs --require-profile",
+        ),
         ("prime", "full") => Some("Print the full agent primer"),
         ("databook export", "id") => Some("DataBook IRI written to its frontmatter"),
         ("databook export", "title") => Some("DataBook title written to its frontmatter"),
@@ -85,6 +108,21 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         }
         ("propose accept", "reason") => {
             Some("Why an over-threshold plan is accepted; recorded with the decision")
+        }
+        ("merge" | "fork promote", "propose") => {
+            Some("With --emit-decisions only: also fill a proposal per row; refused alone")
+        }
+        ("merge" | "fork promote", "dry-run") => {
+            Some("With --decisions only: preview applying the decisions; refused alone")
+        }
+        ("merge" | "fork promote", "reviewer") => {
+            Some("With --decisions only: identity reviewing the decided rows")
+        }
+        ("merge", "slot-scoped") => {
+            Some("With --emit-decisions only: emit slot-scoped (v2) decision rows; refused alone")
+        }
+        ("fork promote", "actor") => {
+            Some("With --decisions only: actor recorded in the promotion's provenance")
         }
         _ => common(name),
     }
@@ -138,10 +176,12 @@ fn common(name: &str) -> Option<&'static str> {
         "credential-id" => "Base64url-encoded WebAuthn credential ID",
         "damping" => "PageRank damping factor",
         "data" => "RDF data file to validate",
-        "dead-end" => "Dead-end trajectory to include in the policy draft",
+        "dead-end" => "Step to mark as a dead end in the drafted path grammar",
         "deadline-ms" => "Acquisition query deadline in milliseconds",
         "decay" => "Search recency decay factor",
-        "decided-by" => "Identity recording the alignment decision",
+        "decided-by" => {
+            "Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)"
+        }
         "decisions" => "Conflict decisions file",
         "declaration" => "Composition declaration file",
         "declare-count" => "Expected ingest triple count",
@@ -231,7 +271,7 @@ fn common(name: &str) -> Option<&'static str> {
         "primary-url" => "Primary server URL used by a read-only MCP follower",
         "project" => "Use this repository's project graph or project-local hooks",
         "propose" => "Produce a merge proposal without applying it",
-        "proposer" => "Identity proposing an alignment",
+        "proposer" => "Identity submitting the schema-change proposal",
         "public-key" => "Verifier public key",
         "queries" => "Stored queries to include",
         "query" => "Query used for rendering",
@@ -239,7 +279,7 @@ fn common(name: &str) -> Option<&'static str> {
         "questions" => "Number of suggested questions in the report",
         "public" => "Read public operational SLO history without opening the graph",
         "prometheus" => "Prometheus base URL for a public SLO report (no credentials in URL)",
-        "rationale" => "Reason for the alignment decision",
+        "rationale" => "Reason recorded with the schema-change proposal",
         "reactive" => "Use the reactive reasoner",
         "read-only" => "Serve MCP in read-only mode",
         "reason" => "Reason recorded for the operation",
@@ -294,6 +334,61 @@ fn common(name: &str) -> Option<&'static str> {
         "via" => "Predicate or path used for traversal",
         "with-vectors" => "Include embedding vectors in the pack",
         "yupana" => "Yupana executable used for the audit",
+        _ => return None,
+    })
+}
+
+/// Pilot flags, from each verb's exact allow-list in `src/cli_pilot*.rs`.
+fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
+    Some(match (path, name) {
+        (_, "execute") => "Write; without it the verb is a read-only dry run",
+        ("pilot enroll", "db") => "Store file to enroll",
+        (_, "db") => "Legacy store file",
+        ("pilot fence", "verify") => "Verify the existing fence read-only instead of writing one",
+        ("pilot set-prepare" | "pilot set-reverse" | "pilot set-admit", "graph") => {
+            "Exact member graph IRI"
+        }
+        (_, "graph") => "Exact routed graph IRI",
+        (_, "revision") => "Catalog revision the fence or reversal is bound to",
+        (_, "generation") => "Owner generation the fence or reversal is bound to",
+        (_, "tag") => "Snapshot tag, written snapshot:KEY",
+        ("pilot export-slice", "out") => "New slice file; an existing file is never overwritten",
+        (_, "owner-file") => "Owner store file",
+        ("pilot import-slice", "in") => "Slice file written by export-slice",
+        ("pilot import-slice", "into") => {
+            "Graph IRI to land the slice in; given together with --legacy-db"
+        }
+        (_, "legacy-db") => "Legacy store file",
+        (_, "at") => "RFC 3339 transaction timestamp",
+        ("pilot catalog", "validate") => "Catalog file to validate read-only",
+        ("pilot catalog", "write") => "New catalog file to write; never overwritten",
+        ("pilot catalog", "from") => "Catalog JSON input for --write",
+        ("pilot set-status", "graph-set") => {
+            "Optional planning catalog; refuses when the recorded set changed"
+        }
+        ("pilot set-reverse", "graph-set") => "Current graph-set catalog",
+        (_, "graph-set") => "Graph-set planning catalog",
+        (_, "catalog") => "Live graph catalog file",
+        (_, "next-catalog") => "Next graph catalog file",
+        (_, "set-journal") => "Graph-set journal file",
+        (_, "journal") => "Journal file",
+        (_, "publish-catalog") => "Catalog file published at cutover",
+        (_, "legacy-inventory") => "Legacy inventory file",
+        (_, "owner-inventory") => "Owner inventory file",
+        (_, "members") => "Member list file",
+        (_, "witness-config") => "Witness configuration file; credentials live in its 0600 file",
+        (_, "legacy-witness-config") => "Legacy witness configuration file",
+        (_, "owner-witness-config") => "Owner witness configuration file",
+        (_, "identity-registry") => "Credential registry that verifies the principals",
+        (_, "unit") => "Enrollment unit; full-store",
+        (_, "principal") => "Owner principal to enroll",
+        (_, "root-principal") => "Root principal authorizing retirement",
+        (_, "operator") => "Operator principal performing retirement",
+        (_, "abort") => "Abort the interrupted prepare instead of completing it",
+        ("pilot read-policy", "file") => "Absolute policy file in a private owner directory",
+        ("pilot read-policy", "owner") => "Owner IRI the policy belongs to",
+        ("pilot read-policy", "grant-file") => "Protected absolute 0600 read-grant JSON file",
+        ("pilot read-policy", "source") => "Provenance source recorded with the grant",
         _ => return None,
     })
 }
