@@ -222,20 +222,7 @@ async fn main() {
     // base::apply_identity_policies for why both must precede the first write.
     base::apply_identity_policies(&mut store, &config);
 
-    // Apply search/limit guardrails so callers can't request unbounded result
-    // sets or scan the whole fact log (hq-gkd).
-    if is_replica {
-        replica::apply_search(&mut store, &config.search).unwrap_or_else(|e| {
-            eprintln!("error configuring replica search: {e}");
-            std::process::exit(1);
-        });
-    } else {
-        base::apply_search(&mut store, &config.search);
-        if config.server.relay.is_some() {
-            // Shard readers cannot share the snapshot proving relay coverage.
-            store.search_config_mut().parallel = false;
-        }
-    }
+    base::apply_server_search(&mut store, &config);
     // quipu #68: the floors and their consumer land together — a settable knob
     // that nothing reads is the bug config.rs guards against.
     store.labels_config_mut().clone_from(&config.label_floors);
