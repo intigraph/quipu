@@ -26,11 +26,17 @@ entity already exists and returns hints to the caller.
 
 ## How it works
 
-On episode ingest, if resolution is enabled (whether direct fact inserts run the
-resolver is not established by this page's evidence):
+When episode resolution is enabled, the resolver first checks the node's
+own IRI for current facts in ROOT or the write's target graph. If it finds
+any, it skips similarity search and returns that IRI as the sole candidate
+with score `1.0` and `matched_on: "exact_iri"`. An attached layer or an
+unrelated named graph alone cannot trigger this shortcut
+(`src/resolution/reused.rs`).
+
+For each remaining node, the resolver runs these steps:
 
 1. **Embedding similarity**: The entity's name and properties are embedded and
-   compared against the existing vector index (LanceDB or SQLite). Matches above
+   compared against the existing vector index (LanceDB or SQLite). Matches at or above
    the configured threshold are returned as candidates.
 
 2. **Canonical name matching**: The entity's name is compared against all existing
@@ -236,13 +242,21 @@ The `matched_on` field explains how the match was found:
 
 | Value | Meaning |
 |-------|---------|
+| `exact_iri` | The node already has current facts at its own IRI in the write dataset |
 | `canonical_name:exact` | Exact case-insensitive label match |
 | `canonical_name:jaro_winkler:0.92` | Jaro-Winkler string similarity |
 | `embedding:0.91` | Vector embedding cosine similarity |
 
 ## Worked example
 
-An agent ingests an episode about infrastructure:
+Start with an empty store, base namespace `https://example.org/ns/` and the
+advisory configuration above. Load this single triple in ROOT via `POST /knot`:
+
+```turtle
+<https://example.org/people/Alice> <http://www.w3.org/2000/01/rdf-schema#label> "alice_smith" .
+```
+
+Then send this body to `POST /episode`:
 
 ```json
 {
@@ -253,20 +267,26 @@ An agent ingests an episode about infrastructure:
 }
 ```
 
-The resolver finds an existing entity `Alice` with label "Alice" and similar
-properties. In advisory mode, the response includes:
+The label matches exactly, even without embeddings. The new node has a
+different IRI, so the write succeeds with a hint. The transaction ID depends
+on the store. Four activity statements and four node statements give this
+response on a fresh store:
 
 ```json
 {
-  "tx_id": 42,
-  "count": 3,
+  "tx_id": 2,
+  "count": 8,
   "outcome": "created",
   "episode": "infra-audit",
   "resolution_hints": [
     {
       "node": "alice_smith",
       "candidates": [
-        {"iri": "http://.../Alice", "score": 0.91, "matched_on": "embedding:0.91"}
+        {
+          "iri": "https://example.org/people/Alice",
+          "score": 1.0,
+          "matched_on": "canonical_name:exact"
+        }
       ]
     }
   ],
@@ -278,7 +298,11 @@ Each hint is an object with `node` and `candidates` (`resolution_hints_json` in
 `src/mcp/mod.rs`), not a `[node, candidates]` tuple; a consumer written for the
 tuple form breaks on the real response.
 
-The agent can then either reuse the existing IRI or keep the new entity.
+Advisory mode has already written `https://example.org/ns/alice_smith`.
+To choose an IRI before writing, call `quipu_resolve_entity` first. A second
+episode with a different name and the same node now gets `exact_iri` for
+the new subject. See [episode retraction](episode-retraction.md#shared-claim-example)
+for what happens when either episode is withdrawn.
 
 Branch on `outcome`, not on `count`. A retry of an identical episode that was
 already recorded returns `"outcome": "unchanged"` with `count: 0`; that is
