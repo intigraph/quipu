@@ -486,3 +486,77 @@ fn promotion_refuses_root_even_with_an_exact_grant_and_archive_mapping() {
     assert!(authenticated(|| promote(&mut p.home.legacy, &archives, &request)).is_err());
     assert_eq!(footprint(&p.home.legacy), before);
 }
+
+#[test]
+fn archive_retirement_rejects_mismatch_and_persists_across_restart() {
+    use crate::store::graph_owner::mini_fork::retire::{self, promotion::*};
+    for stale in [false, true] {
+        let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+        let (mut p, _) = named_pair(dir.path());
+        let home = &mut p.home.legacy;
+        let base = member_journal(home, p.mini.entry().base.local_tx, LEG).unwrap();
+        let proposal = signed(propose(&p.mini, base, identity(8)).unwrap());
+        enroll_graph(home, LEG, &[ONE]);
+        let archives = Archives::from([("synthetic".into(), LEG.into())]);
+        let mut request = Request {
+            proposal: proposal.clone(),
+            action: Action::Apply,
+        };
+        let result = authenticated(|| promote(home, &archives, &request)).unwrap();
+        request.action = Action::Lookup;
+        let public = quipu_signing::public_key_hex(&key());
+        for (signer, graph) in [("other", LEG), ("synthetic", "urn:other")] {
+            assert!(
+                Confirmed::lookup(proposal.clone(), signer, &public, graph, |_| panic!()).is_err()
+            );
+        }
+        let mut wrong = authenticated(|| promote(home, &archives, &request)).unwrap();
+        if let Outcome::Accepted { receipt, .. } = &mut wrong {
+            receipt.operation_id.clear();
+        }
+        assert!(
+            Confirmed::lookup(proposal.clone(), "synthetic", &public, LEG, |_| Ok(wrong)).is_err()
+        );
+        let confirmed = Confirmed::lookup(proposal, "synthetic", &public, LEG, |_| {
+            authenticated(|| promote(home, &archives, &request))
+        })
+        .unwrap();
+        assert_eq!(confirmed.outcome(), &result);
+        if stale {
+            let d = datums(p.mini.store(), &[a("urn:y", MANY, "later", TT)]);
+            p.mini.transact(LEG, &d, TT, Some("writer")).unwrap();
+        }
+        let entry = p.mini.entry().clone();
+        drop(p.mini);
+        let before = footprint(home);
+        let retire =
+            |home: &mut Store| retire_cold_on_legacy(home, &p.path, &entry.name, TT, &confirmed);
+        if stale {
+            assert!(retire(home).is_err());
+            assert!(retire::retirement(home, &entry.name).unwrap().is_none());
+            let mini = MiniQuipu::open_read_only(&p.path, &entry).unwrap();
+            assert!(retire::fenced(mini.store()).unwrap().is_none());
+            continue;
+        }
+        let recorded = retire(home).unwrap();
+        assert_eq!(recorded.last_merge, "promoted");
+        assert_eq!(footprint(home), before);
+        drop(p.home.legacy);
+        let mut reopened =
+            Store::open(p.home._dir.path().join("legacy.db").to_str().unwrap()).unwrap();
+        assert_eq!(receipt(&reopened, &entry.name).unwrap(), Some(result));
+        assert_eq!(retire(&mut reopened).unwrap(), recorded);
+        assert_eq!(footprint(&reopened), before);
+        assert!(
+            retire::verify_receipts(&reopened, &entry.name)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            reopened
+                .conn
+                .execute("DELETE FROM mini_quipu_promotions", [])
+                .is_err()
+        );
+    }
+}
