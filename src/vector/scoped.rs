@@ -6,6 +6,10 @@ use rusqlite::{OptionalExtension, params, params_from_iter, types::Value};
 use super::{VectorMatch, bytes_to_f32_slice, cosine_similarity};
 use crate::{Error, Result, Store};
 
+#[cfg(feature = "owl")]
+#[path = "neighborhood.rs"]
+mod neighborhood;
+
 const MAX_SCOPED_ROWS: usize = 1000;
 
 // Without statistics SQLite can walk every current embedding per IN-list

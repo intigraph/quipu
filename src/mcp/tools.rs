@@ -19,7 +19,7 @@ pub(crate) mod search;
 mod search_anchor;
 mod search_anchor_mix;
 pub(crate) mod search_confidence;
-mod search_fusion;
+pub(crate) mod search_fusion;
 mod search_keyword;
 mod search_ranking;
 mod search_scoped;
