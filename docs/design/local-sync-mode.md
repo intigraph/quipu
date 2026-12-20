@@ -1,19 +1,9 @@
 # Design: Local sync mode — scoped replicas against one master
 
-> **Status (2026-10-16, revision 3 after architecture review): design for
-> review. Nothing here is implemented.**
-> It records the contract to build, the shipped primitives it reuses, and
-> the defects in those primitives that block replication today. Every
-> source claim cites the file at `origin/main` 453845ad; this is a historical
-> source inventory, not an assessment of current runtime capabilities. The store and
-> merge choices marked **OPEN (quipu lead)** are recommendations that still
-> need the quipu lead's ruling.
->
-> **Later status:** much of P0–P3 now has source implementations. §§2–13 are
-> kept as written, with their `453845ad` citations. [§14](#14-current-status)
-> records what has shipped since, which statements are now historical, and
-> which gates remain open. Read §14 before relying on a "today" or "gap"
-> statement above.
+> **Historical design, 2026-10-16, revision 3.** The original inventory and
+> line references describe the review snapshot. §§5, 7 and 8 clarify current
+> wire behavior. See [§14](#14-current-status) for implementation status
+> before treating a design goal as an available service.
 
 ## 1. Goal
 
@@ -329,13 +319,11 @@ whole-graph export per agent.
   from the tail.
 - **The overlay.** A local fork-like graph that holds proposals.
 - **A base journal.** When the overlay is opened, the client freezes an
-  immutable copy of the slice it touches, as of `base_tx`. It is stored as
-  canonical N-Quads that include the graph and valid time, using RDFC-1.0
-  as shares already do (`src/share.rs:493`). RDFC-1.0 canonicalizes quads
-  only, so valid time is bound separately: each quad's canonical N-Quad
-  line is paired with its `valid_from` and `valid_to` (or `open`), the
-  pairs are sorted, and `base_slice_hash` is the SHA-256 over that list.
-  It is not the RDFC-1.0 hash alone.
+  immutable copy of the slice it touches at `base_tx`. Each sorted row holds
+  a canonical N-Triples statement and its valid interval. For the hash,
+  render the statement in its graph (omit the graph term for ROOT), append
+  ` .`, and pair that string with the two times. Hash the compact JSON array
+  of these triples with SHA-256. An open end serializes as JSON `null`.
 
 The base journal is retained until every changeset built on it resolves
 (accepted, refused, or superseded by a rebase). Canonical state advancing,
@@ -343,10 +331,10 @@ or being rebuilt after an epoch change, never touches it. **Local inference**
 writes into a separate derived graph that is never included in a changeset,
 so derived facts are never proposed as assertions.
 
-**Changeset** = ordered N-Quads asserts and retracts with explicit graphs,
-plus `base = {store_id, log_epoch, base_tx, base_slice_hash}`. Optional
-valid-time intervals may be proposed. Transaction time is always the
-master's.
+**Changeset.** The signed body uses the restricted
+[SPARQL Update format](changeset-format.md) for one graph. The master assigns
+transaction time. The client verifier rejects blank nodes, cross-graph edits
+and the `valid_time`, `target_tx` and `base_share` headers.
 
 **Stale bases are explicit refusals, never retargets:**
 
@@ -407,47 +395,32 @@ the client to send `base_slice_hash` plus the master's cached as-of share.
 
 ## 8. Signed changesets
 
-This extends the signing plane (`docs/design/signing-plane.md`) and
-requires the shared signing crate first (S0). Yupana mirrors `signing.rs`
-by doc comment today, and clients would make a third copy.
+The [client implementation](../../src/client_changeset.rs) signs the UTF-8
+message listed in §14.4. The domain and every field end in LF, including the
+last nonce. Use a positive base transaction, a nonzero lowercase UUID-form
+operation ID and a 32-character lowercase hexadecimal nonce. Each hash has
+one `sha256:` prefix followed by 64 lowercase hex digits.
 
-**Envelope `quipu-changeset-v1`.** It is domain-separated and uses the
-canonical `key=value` form of the session attestation
-(`src/session_attestation.rs:513-543`). It binds:
+- `delta_sha256` covers the canonical RDF Patch statement lines, sorted
+  deletes (`D`) then sorted inserts (`A`), each ending in LF.
+- `body_sha256` covers the exact SPARQL Update bytes including headers.
+  Reformatting a header can preserve the statement digest and invalidate
+  the body binding. The body must agree on store, base tx and shapes hash.
 
-- `audience`, the master's `(store_id, log_epoch)`, and `role=client`;
-- `scope_digest`;
-- `base = (store_id, log_epoch, base_tx, base_slice_hash)`;
-- `delta_sha256` over the ordered N-Quads;
-- any valid-time claims;
-- `key_id`, `operation_id` (UUID), `issued_at` and `nonce`.
+**Authority and retry.** [Master admission](client-master-admission.md)
+checks the local grant and signature for new work. It records a protected
+native `ChangesetReceipt` in the same outer transaction as the accepted
+facts. The receipt binds the operation ID and signed-message fingerprint
+to store and epoch, signer, key ID and public key, accepted tx and time,
+verdict and post-state hash. A rollback loses both facts and receipt.
+After a lost reply, resend the original signed proposal. For matching
+lineage and scope the master checks the fingerprint and verifies against
+the recorded public key before returning the prior receipt. Reusing the ID
+with changed signed content fails even if the statement digest matches.
 
-**Client keys** are registered as facts, like `VerifierRegistration`, with
-a write scope of graphs and predicates. Only master-side authority may
-create a registration, through the trust-root gate (S3). **A client never
-registers its own authority.** Trust is a query: the signature is valid,
-the key is registered at the merge transaction, and the key is authorized
-for every touched graph. A valid signature alone is neither authorization
-nor truth.
-
-**Resolver signature.** A changeset that resolves conflicts carries a
-second signature. It binds both parents (`base_tx` and the master tx it
-was resolved against), the hash of the decision records, and the
-validation evidence.
-
-**Receipt.** The accepting transaction writes a `ChangesetReceipt`. It
-links `operation_id` to the accepted tx, the signer and the verdict.
-Contributed facts link to the changeset through that transaction's
-provenance.
-
-**Idempotency.** The same `operation_id` with the same digest returns the
-same receipt, so a lost response is retried and read back safely. The same
-`operation_id` with a different digest is refused.
-
-**Bitemporal trust.** "Trusted when merged" and "trusted today" are
-separate queries over the shipped bitemporal registry (S1). Revocation
-closes the registration's valid time and never rewrites past receipts.
-Keys stay outside the store (signing-plane §4).
+The [resolver artifact](client-resolver-artifact.md) is separate. Atomic
+resolver admission and the original proposal for a queryable bitemporal
+client-key registry remain design goals.
 
 **Clone identity.** `store_id` cannot tell clones apart. Clients therefore
 identify by registered `key_id`, and the master identifies by
@@ -620,8 +593,21 @@ reorder refusal, resume, the challenge protocol, session invalidation on
 restart, UNKNOWN freshness while disconnected, relay upstream proofs and
 shared relay fanout.
 
-A quiet heartbeat proves completeness only, as §5 says. Freshness needs an
-answered challenge.
+On a quiet source a [signed heartbeat](../../src/replicate_heartbeat.rs)
+repeats coverage through the same watermark. It cannot reset the freshness
+clock. During partial shape catch-up an unsequenced keepalive makes **no**
+coverage claim. Without a valid, unexpired challenge response, freshness
+remains UNKNOWN even when the follower has complete coverage through W.
+
+The [whole-store journal](../../src/store_stream/journal.rs) has a separate
+revision cursor. A local writer initializes it explicitly. Serving a snapshot
+or stream never initializes it. `read_revision` takes its own snapshot and
+reads the entire interval `(since, through]` up to the observed head. It
+caps changes at the smaller of the requested count and 100,000, with an
+8 MiB stored-byte budget for table, operation, key and row data. Gaps,
+invalid cursors and over-budget batches refuse without a partial prefix.
+A row update emits delete then put, so revisions do not count source
+transactions or establish freshness.
 
 Signatures authenticate frames. They do not establish a current grant per
 frame, revocation fanout to every replica, or offline leases (§14.5).
@@ -646,7 +632,7 @@ The client library ([client-changeset-library.md](client-changeset-library.md))
 and master admission ([client-master-admission.md](client-master-admission.md))
 implement a frozen base, refusal without partial publication, stale-base
 refusals, retry, receipt rollback, merged SHACL and rebase with a fresh
-identity. The actual wire differs from the informal recipe in §§7–8:
+identity. The wire contract in §§7–8 uses these bindings:
 
 - **Base slice hash.** The base journal holds one graph's rows as canonical
   N-Triples with `valid_from` and an optional `valid_to`. `base_slice_hash` is
