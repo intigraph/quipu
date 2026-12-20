@@ -653,3 +653,34 @@ fn subject_bind_declines_an_actual_project_boundary() {
             .is_none()
     );
 }
+
+#[test]
+fn historical_reverse_optional_matches_scan_and_refuses_partial_keys() {
+    let store = store();
+    let seed = Bindings::default();
+    let ctx = TemporalContext {
+        as_of_tx: Some(store.latest_tx_id().unwrap()),
+        ..Default::default()
+    };
+    let left = where_clause(
+        "SELECT * WHERE { VALUES ?target { <http://example.org/red> <http://example.org/red> <http://example.org/bob> } }",
+    );
+    let right = where_clause(
+        "SELECT * WHERE { { GRAPH <http://example.org/g> { ?source <http://example.org/team> ?target } BIND(0 AS ?edge) } UNION { GRAPH <http://example.org/g> { ?source <http://example.org/other> ?target } BIND(1 AS ?edge) } }",
+    );
+    let (mut rows, vars) = eval_pattern_seeded(&store, &left, &ctx, &seed).unwrap();
+    let (all, _) = eval_pattern_seeded(&store, &right, &ctx, &seed).unwrap();
+    let expected = super::left_join::left_join(&store, &ctx, &rows, &all, None).unwrap();
+    let probe = |input: &[Bindings]| {
+        super::bind_join::try_subject_bind_left_join(
+            &store, &right, None, &ctx, &seed, input, &vars,
+        )
+        .unwrap()
+    };
+    let (actual, _) = probe(&rows).expect("bound object should probe");
+    assert_eq!(actual, expected);
+    assert_eq!(actual.len(), 3);
+    assert!(probe(&vec![rows[0].clone(); 65]).is_none());
+    rows.push(Bindings::default());
+    assert!(probe(&rows).is_none());
+}

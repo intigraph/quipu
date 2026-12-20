@@ -327,6 +327,38 @@ fn subject_bind_vars(
     if left_rows.is_empty() {
         return Ok(Some(vars));
     }
+    // A small historical page may instead bind the object of every
+    // edge. Keep the ordinary leaf (including graph and interval checks)
+    // so stores without the reverse index retain their SQL fallback.
+    if ctx.as_of_tx.is_some() && left_rows.len() <= 64 && !patterns.is_empty() {
+        let mut reverse = true;
+        for triple in &patterns {
+            let (
+                TermPattern::Variable(subject),
+                NamedNodePattern::NamedNode(_),
+                TermPattern::Variable(object),
+            ) = (&triple.subject, &triple.predicate, &triple.object)
+            else {
+                reverse = false;
+                break;
+            };
+            let name = object.as_str();
+            if seed.contains_key(name)
+                || !left_vars.iter().any(|v| v == name)
+                || ["_provider", "_trust", "_freshness"].contains(&name)
+                || left_rows.iter().any(|row| {
+                    row.contains_key(subject.as_str())
+                        || !matches!(row.get(name), Some(crate::Value::Ref(id)) if *id > 0)
+                })
+            {
+                reverse = false;
+                break;
+            }
+        }
+        if reverse {
+            return Ok(Some(vars));
+        }
+    }
     let mut newly_bound_subject = false;
     for pattern in patterns {
         match &pattern.subject {
