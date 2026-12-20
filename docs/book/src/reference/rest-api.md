@@ -2072,8 +2072,22 @@ Type filters apply after traversal. Excluding seeds also excludes their aliases.
 The response reports `no_seeds`, `no_eligible_entities`, `ok` or `partial`.
 Check `reasons` and `first_incomplete_hop` for lexical guards, skipped non-seed
 hubs above 150 edges, the 5,000-node cap or the 50,000-edge scan budget.
-Scoped ranking remains unavailable. Results and context stay empty without
-global fallback or index creation. Omit both keys for legacy search.
+
+Both BM25 and SQLite cosine rank only eligible ROOT entities at the requested
+time. Each branch keeps the best version per entity before taking up to four
+times the requested limit, capped by the server limit and 1,000. BM25 uses
+assertion documents and corpus-wide statistics. Check
+`neighborhood.keyword_bound.seed` and `neighborhood.keyword_bound.ranking`
+for independent document guards. A vector must match the ROOT document at
+that instant. Mixed or marked named owners and unverifiable text are withheld.
+Unavailable vector history fails the request.
+
+Fusion uses reciprocal ranks by default or `fusion="weighted"` for normalized
+scores. Full IRIs break ties. With `explain=true`, inspect `keyword_source`
+and `semantic_source` inside each result's explanation for separate texts,
+versions and source keys. These are ranked candidates only. Until complete
+lineage is available, `context_results` stays empty. Empty neighborhoods never
+fall back to global ranking. Omit both keys for legacy search.
 
 #### Usable context versus ranked candidates
 

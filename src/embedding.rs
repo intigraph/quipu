@@ -126,6 +126,7 @@ pub(crate) fn build_entity_document_in_graph(
         store,
         &text_facts::load(store, entity, Some(graph))?,
         Some(graph),
+        None,
     )
 }
 
@@ -134,13 +135,23 @@ fn text_from_facts(
     facts: &[crate::types::Fact],
     graph: Option<i64>,
 ) -> Result<String> {
-    Ok(document_from_facts(store, facts, graph)?.text)
+    Ok(document_from_facts(store, facts, graph, None)?.text)
+}
+
+#[cfg(feature = "owl")]
+pub(crate) fn root_text_at(store: &Store, entity: i64, at: Option<&str>) -> Result<String> {
+    let Some(time) = at else {
+        return build_entity_text_in_graph(store, entity, 0);
+    };
+    let facts = text_facts::historical_root(store, entity, time)?;
+    Ok(document_from_facts(store, &facts, Some(0), at)?.text)
 }
 
 fn document_from_facts(
     store: &Store,
     facts: &[crate::types::Fact],
     graph: Option<i64>,
+    at: Option<&str>,
 ) -> Result<EntityDocument> {
     if facts.is_empty() {
         return Ok(EntityDocument::default());
@@ -207,7 +218,7 @@ fn document_from_facts(
                     .or_else(|| iri.rsplit_once('#'))
                     .map_or(iri.as_str(), |(_, local)| local);
                 types.push(
-                    location::display_label(store, *type_id, graph, rdfs_label, &excluded)?
+                    location::display_label(store, *type_id, graph, rdfs_label, &excluded, at)?
                         .unwrap_or_else(|| local.to_string()),
                 );
             }
@@ -216,7 +227,7 @@ fn document_from_facts(
         {
             if let Value::Ref(id) = &fact.value
                 && let Some(label) =
-                    location::display_label(store, *id, graph, rdfs_label, &excluded)?
+                    location::display_label(store, *id, graph, rdfs_label, &excluded, at)?
             {
                 locations.insert(label);
             }

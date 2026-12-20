@@ -260,7 +260,7 @@ struct Candidate {
     keyword_rank: Option<usize>,
 }
 
-pub(super) fn fuse(
+pub(crate) fn fuse(
     semantic: &[JsonValue],
     keyword: &[JsonValue],
     options: (f64, &str, f64),
@@ -297,6 +297,7 @@ pub(super) fn fuse(
                 // Winning lexical literal supplies the evidence/snippet, rather
                 // than an unrelated semantic text from another assertion.
                 for key in [
+                    "keyword_source",
                     "text",
                     "snippet",
                     "matched_fields",

@@ -126,7 +126,7 @@ stops being read.
 | `search.request_timeout_ms` | `0` | Request admission budget covering queue and execution time; 0 keeps the separate per-stage limits |
 | `search.episode_request_timeout_ms` | `0` | Admission budget for `/episode` alone; 0 uses `request_timeout_ms` |
 | `search.anchored` | `false` | Graph-anchored search (`anchor` on `/search`); an anchored request is refused while this is off |
-| `search.neighborhood` | `false` | Strict ROOT neighborhood planning |
+| `search.neighborhood` | `false` | Strict ROOT neighborhood traversal and hybrid ranking |
 | `search.structured` | `false` | Explicit structured candidate filters (SQLite backend only) |
 | `search.shard_timeout_ms` | `0` | Multi-shard deadline: 0 uses 80% of remaining request time (30 seconds without a request deadline); positive values set milliseconds. Single-shard searches use only the request budget. |
 | `search.max_search_shards` | `16` | Maximum graph readers per search handle, in 1..64. Excess graphs are named `capacity` in partial coverage. |
