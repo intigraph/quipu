@@ -35,8 +35,21 @@ declaration, its keyed shapes, its A/B gates, its mint-only writer or its
 rollback binding.** Any non-infra scope proposed below must be a *distinct*
 `[[quipu.namespaces]]` entry with a distinct prefix and a non-overlapping base;
 the registry already refuses overlapping bases
-(`docs/design/stable-entity-references.md`). Where a non-infra writer
+([stable entity references](stable-entity-references.md)). Where a non-infra writer
 references an infra entity it reuses the exact infra IRI, never re-derives it.
+
+### Current mint authority
+
+The [scoped writer checks](../../src/writer_scope.rs) already support a
+mint-only grant. For example, a scoped HTTP writer targeting the infrastructure
+graph above needs a matching grant for that graph instance, namespace, base
+and requested type. A valid token and an applied namespace alone are
+insufficient. The [HTTP tests](../../src/server/scoped_writer_mint_tests.rs)
+also show that the same grant cannot authorize a general graph write.
+
+That check applies to a scoped mint. Section 3 proposes a broader rule for
+every write to a subject in an allocation scope. The examples below do not
+configure a running install or establish that any principal is enrolled.
 
 ## 1. Classify every name before changing it
 
@@ -325,8 +338,8 @@ Quipu gaps to close in the implementation item (new code, not configuration):
    and refuses at apply any scope named `legacy-alias` (reserved, section 3.1).
    Option-2 admission additionally applies the subject rules of section 3.2
    (no unscoped first write, server-side UUID recomputation, UUID version
-   check). Today the registry checks types and graphs only; this admission and
-   policy check is new code, and acceptance 4 tests it.
+   check). Namespace selectors and scoped mint grants do not enforce this
+   general subject rule. Acceptance 4 covers the proposed extension.
 
 ## 3. Owner key and scoped allocation
 
