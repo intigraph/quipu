@@ -12,14 +12,17 @@ The CI job starts an empty ephemeral server and publishes both the JSON report a
 server log. No embedding model or external service is required: `/search` receives
 a fixed 384-element vector.
 
-Before starting `quipu-server`, set `[quipu] base_ns` to the namespace in the
+Start with an empty database in a scratch directory. In that directory’s
+`.bobbin/config.toml`, set `[quipu] base_ns` to the namespace in the
 script's `ex:` prefix. See the [configuration reference](../docs/book/src/getting-started/configuration.md)
 for project and global settings. The fixture's Turtle and queries use that
 fixed namespace, while episode writes mint IRIs under `base_ns`. Without
 `base_ns`, the server refuses episode writes. If the namespaces differ, writes
 succeed but inferred-type and point-lookup queries miss the new data.
 
-With the server running, run the test locally.
+Start `quipu-server` in the scratch directory. Run the test from the repository
+root. If the server requires a bearer for writes, supply `--auth-token-file`
+or set `QUIPU_AUTH_TOKEN` (which takes precedence).
 
 ```sh
 scripts/quipu-load-test.py \
