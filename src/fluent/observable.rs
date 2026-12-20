@@ -110,6 +110,18 @@ impl Registry {
         Ok(())
     }
 
+    pub(super) fn inputs(&self, name: &str) -> Result<BTreeMap<String, Policy>> {
+        let mut names = BTreeSet::new();
+        self.visit(name, &mut BTreeSet::new(), &mut names)?;
+        Ok(names
+            .into_iter()
+            .filter_map(|name| {
+                let policy = self.bases.get(&name)?.declaration.policy;
+                Some((name, policy))
+            })
+            .collect())
+    }
+
     fn visit(
         &self,
         name: &str,
@@ -151,7 +163,7 @@ impl Registry {
             .ok_or_else(|| invalid("unknown fluent"))
     }
 
-    fn evaluate(
+    pub(super) fn evaluate(
         &self,
         name: &str,
         log: &Log,

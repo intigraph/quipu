@@ -10,6 +10,13 @@ agree. Each `quipu.events` or `quipu.changes` frame contains the corresponding
 ordinary feed response as JSON; its SSE ID is the delivered page cursor.
 Delivery does not acknowledge a consumer. Persist the applied data and cursor
 atomically, and reconnect from that durable cursor after any failure.
+The reconnected stream starts after that cursor. It delivers everything
+committed meanwhile once and repeats nothing.
+
+The stream cursor authorizes each subscription per graph. Central readers
+read every graph. A graph-scoped caller must name one granted graph, and its
+grant is rechecked before every frame. Graph-scoped credentials are not
+admitted to these routes today (design: `docs/design/event-push.md` §0).
 
 SQLite commit hooks supply wake hints only. The stream crosses the writer
 barrier and reads the committed feed before delivery; a rolled-back savepoint
@@ -23,9 +30,23 @@ Frames larger than 1 MiB terminate with an error event without acknowledging a
 cursor. This is an output budget, not a bound on the memory needed to read one
 large transaction. Consumers must refuse incomplete frames and retain the
 last applied cursor on errors, with bounded reconnect backoff. Event filters
-use `types` and `group`; transaction filters use `graph`, `predicate`,
-`subject` and `member` (design: `docs/design/stream-filters.md`). Combining unrelated
-filter kinds is refused.
+use `types`, `group` and `graph` (one registered committed named graph);
+transaction filters use `graph`, `predicate`, `subject` and `member` (design:
+`docs/design/stream-filters.md`). Combining unrelated filter kinds is refused.
+
+`GET /feed/ws` carries the same two feeds as subscriptions on one WebSocket;
+its frames are the SSE frames byte for byte. Change streams, on either
+transport, are served from one shared reader per process once their first page
+is read from the store: the reader reads each new transaction once and every
+change subscriber filters it in memory, falling back to its own store pages
+only when it is behind that reader's bounded ring. Event streams are not
+shared: each reads its own pages. A `{"feed":"fluent"}` WebSocket
+subscription sends one fluent's projected value only when a transaction changes
+it, waking on the same shared reader; a commit to another graph costs it no
+store read. No SSE route streams fluent values. The limits (64 streams, 32
+subscriptions per WebSocket, 1,024 per process, 64 `member` conditions) are
+fixed in the server, not configuration. See the
+[REST reference](../reference/rest-api.md#get-feedws).
 
 Streaming is a source capability. Enabling a consumer, replaying production
 history, changing subscriptions or claiming scheduled acceptance requires its

@@ -88,6 +88,52 @@ impl Binding {
     }
 }
 
+/// The request's graph-scoped caller, if any, captured so that work outliving
+/// the request scope (a WebSocket's subscriptions) admits against it later.
+#[derive(Clone)]
+pub(crate) struct Scope(Option<Arc<Caller>>);
+
+impl Scope {
+    /// The caller of the request being served; unscoped outside one.
+    pub(crate) fn current() -> Self {
+        Self(CALLER.try_with(Arc::clone).ok())
+    }
+
+    /// Whether the caller holds graph-scoped authority, not central authority.
+    pub(crate) fn is_scoped(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// [`Access::admit`] for this caller.
+    pub(crate) async fn admit(&self, graphs: &[String], context: &[String]) -> Option<Access> {
+        let Some(caller) = self.0.clone() else {
+            return Some(Access(None));
+        };
+        let (scope, context) = quipu::asof_share::scope_lists(graphs, context).ok()?;
+        let access = Access(Some(Arc::new(Binding {
+            caller,
+            graphs: scope.into_iter().chain(context).collect(),
+        })));
+        access.allowed().await.then_some(access)
+    }
+
+    /// A scoped caller authenticated by `header` against `profile`, as the
+    /// replication middleware binds one.
+    #[cfg(test)]
+    pub(crate) fn for_caller(profile: &ScopedReplicationConfig, header: &str) -> Self {
+        let registry = crate::auth::load_registry(&profile.credentials_file).unwrap();
+        let principal = registry.authenticate(Some(header)).unwrap();
+        let identity = ReadIdentity::authenticate_named(&registry, Some(header)).unwrap();
+        Self(Some(Arc::new(Caller {
+            shapes: false,
+            profile: profile.clone(),
+            registry,
+            principal,
+            identity,
+        })))
+    }
+}
+
 /// Unscoped sessions retain the legacy transport rules. A scoped caller
 /// cannot challenge them, even with a valid session identifier.
 #[derive(Clone)]
@@ -95,15 +141,7 @@ pub(crate) struct Access(Option<Arc<Binding>>);
 
 impl Access {
     pub(crate) async fn admit(graphs: &[String], context: &[String]) -> Option<Self> {
-        let Ok(caller) = CALLER.try_with(Arc::clone) else {
-            return Some(Self(None));
-        };
-        let (scope, context) = quipu::asof_share::scope_lists(graphs, context).ok()?;
-        let access = Self(Some(Arc::new(Binding {
-            caller,
-            graphs: scope.into_iter().chain(context).collect(),
-        })));
-        access.allowed().await.then_some(access)
+        Scope::current().admit(graphs, context).await
     }
 
     pub(crate) async fn challenge(&self) -> bool {
