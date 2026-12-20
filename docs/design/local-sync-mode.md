@@ -322,7 +322,8 @@ whole-graph export per agent.
   immutable copy of the slice it touches at `base_tx`. Each sorted row holds
   a canonical N-Triples statement and its valid interval. For the hash,
   render the statement in its graph (omit the graph term for ROOT), append
-  ` .`, and pair that string with the two times. Hash the compact JSON array
+  a space and a period, then pair the string with the two times. Hash the
+  compact JSON array
   of these triples with SHA-256. An open end serializes as JSON `null`.
 
 The base journal is retained until every changeset built on it resolves
@@ -405,7 +406,8 @@ one `sha256:` prefix followed by 64 lowercase hex digits.
   deletes (`D`) then sorted inserts (`A`), each ending in LF.
 - `body_sha256` covers the exact SPARQL Update bytes including headers.
   Reformatting a header can preserve the statement digest and invalidate
-  the body binding. The body must agree on store, base tx and shapes hash.
+  the body binding. The body is limited to 1 MiB and must agree on store,
+  base tx and shapes hash.
 
 **Authority and retry.** [Master admission](client-master-admission.md)
 checks the local grant and signature for new work. It records a protected

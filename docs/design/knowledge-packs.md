@@ -13,7 +13,7 @@
 > as-is.
 
 **Current implementation.** Quipu can produce, verify, attach and unpack
-packs as described in [§1.5](#15-current-pack-format), which corrects the
+packs as described in [§1.5](#15-current-pack-format), which details the
 manifest and content-hash text in §§1.2–1.3. Packs carry whole layers and
 their graph labels. They omit the retrieval-policy block (§3), binary policy
 and deltas.
@@ -98,7 +98,7 @@ snapshot). `quipu pack --verify <file>` recomputes and compares.
   built-in SQLite vector backend in v1** — the Lance/delegate backends have
   no enumerate/scan surface. The manifest records model + dim; attach warns
   on mismatch with the consumer's configured embedder.
-- Shapes are global (`shapes` has no graph linkage), so pack takes explicit
+- Shapes are global (`shapes` has no graph linkage), so pass
   one `--shapes <name>` per selection.
 - `--format turtle` emits the interop bundle instead — `graph.ttl` (via
   `export_rdf_subset`), `shapes.ttl`, `queries.json`, `manifest.json` —
