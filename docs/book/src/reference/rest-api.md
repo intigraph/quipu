@@ -118,8 +118,9 @@ them):
 | `read_pool_size = 8` | 0.43s, **6.40 cores** | 0.80s, **6.80 cores** |
 
 `quipu_store_wait_seconds_total` — time spent acquiring, exported on `/metrics` —
-falls to **0.000s** with the pool on. That is the number to watch: a rising
-`wait` means readers are queueing again.
+fell to **0.000s** with the pool on in this measurement. The counter includes
+writer contention. Check the caller and endpoint before attributing a rise
+to the [reader queue](read-concurrency.md#early-read-shedding).
 
 Wall-clock speedup is smaller than the core count because each query costs more
 CPU when eight run at once (2.6x for a full scan, 1.4x for an index lookup —
