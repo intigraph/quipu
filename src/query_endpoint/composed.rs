@@ -216,6 +216,10 @@ async fn answer_observed(
         None => authenticate(&serving, &headers)?,
     };
     let deadline = Instant::now() + serving.timeout;
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| denied())?;
+    let expiry = central_expiry(started, serving.timeout);
     let accept = headers
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
@@ -238,7 +242,6 @@ async fn answer_observed(
         observation.waiting();
         let result: Result<axum::response::Response, AppError> = (|| {
         let names: Vec<_> = graphs.iter().map(String::as_str).collect();
-        let expiry = quipu::time::epoch_secs() + serving.timeout.as_secs().max(1);
         let mut waiting_for_permit = false;
         let result = loop {
             if Instant::now() >= deadline {
@@ -351,6 +354,14 @@ async fn answer_observed(
         result
     })
     .await
+}
+
+// Central authority expires at the request deadline. Its exclusive epoch
+// bound must cover the last fractional second. The monotonic deadline still
+// gates publication at the exact instant, even within that second.
+fn central_expiry(started: Duration, timeout: Duration) -> u64 {
+    let end = started + timeout;
+    end.as_secs() + u64::from(end.subsec_nanos() != 0)
 }
 
 fn deadline_error(timeout: Duration) -> quipu::Error {

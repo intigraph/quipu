@@ -205,3 +205,28 @@ async fn session_attested_caller_cannot_compose() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[test]
+fn central_expiry_covers_only_the_seconds_touched_by_the_request() {
+    let timeout = Duration::from_secs(10);
+    let start = Duration::from_millis(100_500);
+    let recheck = start + Duration::from_millis(9_640);
+    assert!(recheck.as_secs() < central_expiry(start, timeout));
+    assert_eq!(central_expiry(start, timeout), 111);
+    assert_eq!(central_expiry(Duration::from_secs(100), timeout), 110);
+    assert_eq!(central_expiry(start, Duration::from_millis(500)), 101);
+}
+
+#[tokio::test]
+async fn two_members_join_on_all_three_terms_in_one_owner() {
+    let f = fx_indexed(false, Some(2));
+    let query = json!({"query": "SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } GRAPH <urn:ephemeral> { ?s ?p ?o } }"});
+    let expected = request(f.legacy, query.clone(), "", Some("named_bearer")).await;
+    let actual = request(f.state, query, "", Some("named_bearer")).await;
+    assert_eq!(actual.0, StatusCode::OK);
+    assert_eq!(actual, expected);
+    assert_eq!(
+        serde_json::from_slice::<JsonValue>(&actual.1).unwrap()["count"],
+        1
+    );
+}
