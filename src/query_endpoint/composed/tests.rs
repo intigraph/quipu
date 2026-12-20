@@ -102,17 +102,14 @@ fn fx_configured(
     source.graph_create(GRAPH).unwrap();
     source.graph_create(ITEMS).unwrap();
     source.graph_create("urn:other").unwrap();
-    let mut routed = adopted(&root, "application");
+    let mut routed = adopted(&root, "unspaced");
     routed.graph_create(GRAPH).unwrap();
     write(&mut routed, GRAPH);
     write_data(&mut routed, GRAPH, COMMENTS);
     write_data(&mut routed, ITEMS, "<urn:item> <urn:title> \"Lab item\" .");
     drop(routed);
     let path = root.join("application.db");
-    let tmp = root.join("respaced.db");
-    quipu::store::respace::respace_file(&path, &tmp, 3).unwrap();
-    std::fs::rename(tmp, &path).unwrap();
-    Store::adopt(path.to_str().unwrap()).unwrap();
+    quipu::store::respace::respace_file(&root.join("unspaced.db"), &path, 3).unwrap();
     let mut routed = Store::open(path.to_str().unwrap()).unwrap();
     if history {
         let graph = routed.committed_graph_id(GRAPH).unwrap().unwrap();
