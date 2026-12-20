@@ -91,13 +91,16 @@ identity, graph instance, and validity interval. Ordinary governance, SHACL,
 ownership, and human-attestation protection still apply.
 
 `POST /update` accepts statically named graph targets in INSERT/DELETE data or
-conditional DELETE/INSERT templates. The server collects the request's targets
-itself from the parsed update (1 to 64 graphs; none or more than 64 is
-refused), so a client does not declare them. Every mutation target must be granted,
-including a foreign template whose WHERE would match nothing. One grant must cover the entire nonempty mutation target set. Each write grant
-pins one graph instance, so writes across distinct graphs are refused together
-before evaluation or term interning; separate requests can use separate grants. Default-graph,
-variable-graph, graph-management, and unprovable mutation targets are refused.
+conditional DELETE/INSERT templates. Every mutation target must be granted,
+including a foreign template whose WHERE would match nothing. The HTTP route
+collects the request's static target graphs itself (1 to 64; zero or more than
+64 refuse). Each stored grant pins one graph instance, so a multi-graph request
+is authorized by combining separate grants: every target graph needs its own
+current grant for the same principal, credential and operation, and the
+combined capability expires at the earliest of their expiries. A missing grant
+for any one target refuses the whole request before evaluation or term
+interning. Default-graph, variable-graph, graph-management, and unprovable
+mutation targets are refused.
 This is write authorization; it does not grant or restrict read access.
 
 `POST /episode` and `POST /knot` require an explicit, already registered, granted

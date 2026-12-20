@@ -41,7 +41,9 @@ attest_gateway_max_lifetime_secs = 900
 
 [quipu.events]
 # Event-log retention, in days. Default 30; 0 keeps every event forever.
-# The server deletes older events hourly, in small batches, but never an
+# The first pass starts 10–15 minutes after startup. Hourly passes delete
+# up to 50,000 events in batches of 500, releasing the writer lock between
+# batches. Writer metrics use client "event-retention". Pruning skips any
 # event a registered consumer has not yet committed past, so a lagging
 # consumer's replay is never broken (its backlog stays on disk). Only a
 # consumer that commits a cursor (POST /events/commit, or

@@ -4,6 +4,10 @@ use crate::{Result, Store};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+#[path = "replay.rs"]
+mod replay;
+pub use replay::FluentReplay;
+
 /// An append contains domain data, never caller-selected writer/tx/recording time.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +31,23 @@ pub struct Snapshot {
     pub current: Current,
     pub producing_txs: BTreeSet<u64>,
     pub snapshot_tx: i64,
+}
+
+/// A fluent's projected value: the current values, or `None` before the
+/// projection has any input.
+pub type Projection = Option<BTreeSet<Scalar>>;
+
+/// The transactions after a cursor at which a fluent's projected value
+/// changed, each with the value it changed to.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProjectedChanges {
+    /// `(tx, value)` in transaction order; never two equal values in a row,
+    /// and the first differs from the value at the cursor.
+    pub changes: Vec<(i64, Projection)>,
+    /// Every transaction up to here has been examined; resume the walk after it.
+    pub scanned: i64,
+    /// Whether the walk reached the snapshot head, rather than its budget.
+    pub complete: bool,
 }
 
 fn graph_id(store: &Store, graph: &str) -> Result<i64> {
@@ -84,6 +105,34 @@ impl Store {
             producing_txs,
             snapshot_tx: self.latest_tx_id()?,
         })
+    }
+
+    /// The fluent's projected value changes after transaction `after`,
+    /// examining at most `budget` later input observation
+    /// transactions. Observations are append-only, so the value after a
+    /// transaction is the projection of the events committed through it; an
+    /// append that leaves the projection unchanged yields no change. A prefix
+    /// with no derivable value (no input yet, or a fluent not yet declared)
+    /// projects to `None`. An unknown graph refuses.
+    pub fn fluent_changes(
+        &self,
+        graph: &str,
+        fluent: &str,
+        after: i64,
+        budget: usize,
+    ) -> Result<ProjectedChanges> {
+        self.fluent_replay(graph, fluent, after)?.page(budget)
+    }
+
+    /// Prepare one snapshot for a paged replay, validating the subscription
+    /// even when the cursor is already at the head.
+    pub fn fluent_replay(&self, graph: &str, fluent: &str, after: i64) -> Result<FluentReplay> {
+        let id = graph_id(self, graph)?;
+        writer::iri(fluent)?;
+        let after = u64::try_from(after).map_err(|_| invalid("negative cursor"))?;
+        let head = self.latest_tx_id()?;
+        let (registry, log) = native_registry::load(self, id)?;
+        FluentReplay::new(registry, log, fluent, after, head)
     }
 }
 
