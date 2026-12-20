@@ -1,8 +1,8 @@
 # The In-Memory Read Model
 
-Quipu stores facts in SQLite and answers SPARQL by compiling each triple pattern
-into SQL. The read model is an optional in-memory index over the same facts,
-built so that joins do not have to go back to SQL for every row.
+Quipu stores facts in SQLite. For eligible joins, the evaluator can look
+up current assertions in an in-memory index instead of executing SQL
+for every intermediate row.
 
 It is **on by default** for multi-pattern queries. This page explains what it
 is, what it deliberately cannot answer, and when you might turn it off.

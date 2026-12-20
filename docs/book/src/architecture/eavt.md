@@ -96,11 +96,20 @@ Every fact has two time axes:
 - **Transaction time** (`tx`): when the fact was recorded in the system
 - **Valid time** (`valid_from`, `valid_to`): when the fact was true in the world
 
-This enables:
+For current ROOT assertions use `WHERE g = 0 AND op = 1 AND valid_to IS NULL`.
+To ask what transaction `:cut` knew about valid time `:at`, use both bounds:
 
-- **Current state**: `WHERE op = 1 AND valid_to IS NULL`
-- **Time-travel**: `WHERE tx <= ? AND valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)`
-- **Contradiction detection**: overlapping valid-time intervals on the same entity+attribute
+```sql
+SELECT e, a, v FROM facts
+WHERE g = 0 AND op = 1 AND tx <= :cut
+  AND valid_from <= :at
+  AND (valid_to IS NULL OR valid_to > :at OR retracted_tx > :cut);
+```
+
+The last condition ignores a close recorded after the cut. An explicit
+finite end with no closing transaction still applies. In the
+[CPU example](../concepts/temporal-model.md#the-eavt-fact-log), a query
+about April 4 sees 4 cores at transaction 1 and 8 at transaction 3.
 
 ## Value Encoding
 

@@ -7,18 +7,19 @@
 > `query()`. Exposed as the `quipu_context` MCP tool and the `/context` REST route.
 > Verified by grep.
 
-The context pipeline blends knowledge graph facts with code context,
-producing unified results for agent consumption. It's the integration
-surface between Quipu and Bobbin.
+Quipu returns graph facts and relationships. Bobbin can merge this
+knowledge context with code search results downstream.
 
 ## How It Works
 
 When an agent asks for context about a topic:
 
-1. **Text search** -- SPARQL `FILTER(CONTAINS(...))` on entity IRIs and
-   literal values to find direct hits
-2. **Link expansion** -- follow outgoing and incoming relationships from
-   direct hits to discover related entities
+1. **Text search** — With a vector store attached to the pipeline, try
+   full-text search (BM25) first. Without hits, use SPARQL `CONTAINS` on
+   entity IRIs and literal values. A reference to a matching IRI alone
+   does not make the referring entity a direct hit.
+2. **Link expansion** — Follow incoming and outgoing relationships one
+   hop from direct hits, stopping when the entity budget fills.
 3. **Rank and truncate** -- sort by relevance score, trim to budget
 
 The output is a `KnowledgeContext` shaped for Bobbin to merge with its
@@ -28,22 +29,39 @@ code search results.
 
 ### KnowledgeContext
 
+This example shows an empty result. Check `summary.embeddings` for provider
+configuration and the reported vector count. A count error can also return
+zero. The `quipu_context` tool calls `query`. Semantic hits require the
+hybrid path (`query_hybrid`), even when a provider is configured.
+
 ```json
 {
   "query": "traefik",
-  "entities": [ ... ],
+  "entities": [],
   "summary": {
-    "total_entities": 4,
-    "total_facts": 18,
-    "direct_hits": 1,
-    "linked_additions": 3
+    "total_entities": 0,
+    "total_facts": 0,
+    "direct_hits": 0,
+    "linked_additions": 0,
+    "embeddings": { "configured": false, "embedded_entities": 0 },
+    "truncated": {
+      "entities_shown": 0,
+      "entities_considered": 0,
+      "more_available": false,
+      "entities_with_more_facts": 0
+    }
   }
 }
 ```
 
+Compare `entities_shown` with `entities_considered` to see how many gathered
+candidates survived ranking. If `more_available` is true, expansion stopped
+early and the candidate count is a lower bound. `entities_with_more_facts`
+counts entities whose fact lists were cut short.
+
 ### KnowledgeEntity
 
-Each entity includes its label, types, relevance, and all its facts:
+For a hit, check `facts_capped` before treating its fact list as complete.
 
 ```json
 {
@@ -52,6 +70,8 @@ Each entity includes its label, types, relevance, and all its facts:
   "types": ["http://example.org/WebApplication"],
   "relevance": "Direct",
   "score": 1.0,
+  "source": "knowledge",
+  "facts_capped": true,
   "facts": [
     { "predicate": "http://example.org/runsOn", "value": "http://example.org/kotare", "value_type": "Entity" },
     { "predicate": "http://example.org/port", "value": "443", "value_type": "Literal" }
@@ -63,7 +83,7 @@ Each entity includes its label, types, relevance, and all its facts:
 
 | Relevance | Score | Description |
 |-----------|-------|-------------|
-| Direct | 1.0 | Found via text search match |
+| Direct | varies | Full-text score or substring match on IRI (1.0), label (0.9) or other literal (0.7) |
 | Linked | 0.5 | Discovered by following relationships from direct hits |
 | Semantic | varies | Found via vector similarity search |
 
@@ -74,7 +94,7 @@ Each entity includes its label, types, relevance, and all its facts:
 | `max_entities` | 20 | Maximum entities to return |
 | `max_facts_per_entity` | 20 | Maximum facts per entity |
 | `expand_links` | true | Follow relationships from direct hits |
-| `link_depth` | 1 | How many hops to follow (1 = immediate neighbors) |
+| `link_depth` | 1 | Reserved field. Expansion currently visits immediate neighbors only |
 
 ## MCP Tool
 

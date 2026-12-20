@@ -100,7 +100,7 @@ timeout_ms  = 5000    # optional; default 5000
 # (quipu-fd1). Never read from the remote itself — a remote asserting its own
 # trustworthiness would defeat the trust boundary. All optional; trust needs
 # all three fields (a rank means nothing outside its chain) and a partial
-# declaration is refused at startup and on every federated query.
+# declaration prevents construction of the federated provider.
 trust       = "urn:trust:partner"
 trust_chain = "https://quipu.dev/ontology/defaultTrustChain"
 trust_rank  = 30
@@ -111,6 +111,10 @@ freshness   = "fresh"  # fresh | recomputing | stale
 health-checks every remote (reported on stderr, with each remote's declared
 label — or `undeclared`), so a dead peer, a wrong token, or a missing label
 is visible without waiting for a federated query to be issued.
+
+If the declaration is invalid, the startup check prints `INVALID` and returns
+to server initialization. The server can still start, but a federated query
+cannot build the provider from that configuration.
 
 ## Trust labels at the federation edge
 

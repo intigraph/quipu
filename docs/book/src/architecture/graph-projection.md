@@ -8,7 +8,7 @@
 
 Quipu can materialize its fact store into an in-memory directed graph
 (via [petgraph](https://crates.io/crates/petgraph)) for running graph
-algorithms that aren't expressible in SPARQL.
+algorithms such as strongly connected components and shortest path.
 
 ## How It Works
 

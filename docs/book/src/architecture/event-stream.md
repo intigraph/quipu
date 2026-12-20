@@ -11,8 +11,14 @@ like the corresponding ordinary feed response, as JSON; its SSE ID is the
 delivered page cursor.
 Delivery does not acknowledge a consumer. Persist the applied data and cursor
 atomically, and reconnect from that durable cursor after any failure.
-The reconnected stream starts after that cursor. It delivers everything
-committed meanwhile once and repeats nothing.
+The reconnected stream starts after that cursor. A frame received before a crash can replay
+if the consumer had yet to persist its cursor.
+
+For a change stream with one named `graph`, one `predicate` and no `subject`
+or `member` filter, add `progress=true` to request fresh empty-range proofs.
+A `quipu.changes.progress` frame carries the source, scope, observation time
+(`observed_at`) and an empty `records` list. Its `next_tx` cursor covers only
+that scope. A heartbeat alone gives no such evidence.
 
 The stream cursor authorizes each subscription per graph. Central readers
 read every graph. A graph-scoped caller must name one granted graph, and its
