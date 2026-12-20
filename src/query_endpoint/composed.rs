@@ -244,6 +244,7 @@ async fn answer_observed(
         let names: Vec<_> = graphs.iter().map(String::as_str).collect();
         let mut waiting_for_permit = false;
         let result = loop {
+            quipu::sparql::cancellation::check()?;
             if Instant::now() >= deadline {
                 if waiting_for_permit {
                     return Ok(unavailable_response());

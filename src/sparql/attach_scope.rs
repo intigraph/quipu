@@ -98,6 +98,7 @@ fn names_an_alias(store: &Store, graphs: &[i64], ctx: &TemporalContext) -> Resul
         for &alias in &aliases {
             // Up to MAX_ALIASES probes per graph: honour the query budget
             // between them, as the evaluator does between rows.
+            super::cancellation::check()?;
             if ctx.deadline.is_some_and(|dl| dl.passed()) {
                 return Err(Error::QueryTimeout {
                     elapsed_ms: 0,

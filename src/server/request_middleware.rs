@@ -304,6 +304,13 @@ async fn log_request_tracked_stores(
         ),
     );
     let dispatch = completion.alloc.scope(dispatch);
+    let dispatch = async {
+        if endpoint == "/query" {
+            crate::query_endpoint::disconnect::watch(dispatch).await
+        } else {
+            dispatch.await
+        }
+    };
     let resp = match &completion.episode {
         Some(profile) => EPISODE.scope(profile.clone(), dispatch).await,
         None => match resolve {

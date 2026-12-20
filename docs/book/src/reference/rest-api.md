@@ -3840,6 +3840,13 @@ including zeros. Counters reset on process restart; new declarations after
 budget exhaustion fold into `other`. These labels remain caller declarations,
 not authenticated identities.
 
+The separate, unlabelled `quipu_query_cancellations_total` counter counts
+query workers stopped after HTTP disconnects. Dropping a `/query` request
+signals only its own worker. Local SPARQL reads check the signal during
+SQLite execution and at evaluator checkpoints, even with timeouts disabled.
+A 499 alone does not imply a worker stopped. Time spent in an uninterruptible
+call or waiting for a reader can delay the next checkpoint.
+
 For example, `sum by (agent) (increase(quipu_query_agent_deadline_interrupts_total{client="seeds"}[15m]))`
 attributes worker interrupts to declared agents. Use
 `sum by (agent, outcome) (increase(quipu_http_agent_query_outcomes_total{client="seeds"}[15m]))`
