@@ -190,6 +190,7 @@ fn owners(enroll: [bool; 2]) -> Owners {
         prefixes,
         reads: None,
         central_reads: false,
+        episodes: false,
     };
     Owners {
         _dir: dir,

@@ -501,3 +501,32 @@ supplies its own read policy, registry and budget, and then at
 This is source wiring only. Enabling it on a deployment still requires an
 enrolled owner file, the legacy routed-graph fence, a feature-enabled build and
 the pilot acceptance checks above.
+
+## Opt-in graph-set episode writes
+
+With enrolled graph sets enabled, set `episodes = true` under
+`[quipu.graph_sets]` to route HTTP `/episode` by its single `graph` IRI.
+The default is false. ROOT and unowned graphs keep the legacy path. Once a
+member selects an owner, failure never falls back to legacy. Signed requests
+and files with dependency pins retain the routed writer's refusal rules.
+
+Resolution runs in the ordinary single-phase episode pipeline on the owner
+writer. Label and vector matching see the entire physical owner file,
+including sibling member graphs. They see no legacy or reference graph data.
+Choose membership accordingly. Provenance, snapshot replacement, vocabulary,
+authority, SHACL and refusal auditing use the owner's normal write pipeline.
+Deferred inference uses the served provider outside the writer lock and
+applies vectors back to that owner. An inference error can follow a commit.
+
+Provision the same named SHACL registry on ROOT and each owner before opting
+in. Each request snapshots ROOT's current registry through the legacy read
+pool (writer fallback without a pool). Under the owner lock, the names and
+Turtle bytes must match exactly, ignoring load timestamps. Missing or extra
+shapes and read errors fail closed. Inline shapes retain ordinary semantics.
+This is an admission snapshot, without a distributed lock. Quiesce episode
+traffic during registry changes. Validation data is owner-local, so workloads
+requiring live cross-file facts for validation are excluded.
+
+To stop routing episodes, disable the option and restart. Existing ownership
+fences remain in force. Returning data to legacy requires a separate reverse
+migration.

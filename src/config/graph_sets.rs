@@ -61,6 +61,9 @@ pub struct GraphSetsConfig {
     /// but carries central authority without using the owner policy's grants.
     #[serde(default)]
     pub central_reads: bool,
+    /// Route member graph episodes to their enrolled writer.
+    #[serde(default)]
+    pub episodes: bool,
 }
 
 #[cfg(all(unix, feature = "ownership-witness-s3"))]

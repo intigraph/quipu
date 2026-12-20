@@ -166,6 +166,7 @@ fn restart_enrolled_legacy(lp: &Path, legacy: &IngestPilotConfig, owner: &Ingest
             prefixes: [(GRAPHS[0].to_owned(), owner.prefix.clone())].into(),
             reads: None,
             central_reads: false,
+            episodes: false,
         }),
         ..Default::default()
     };

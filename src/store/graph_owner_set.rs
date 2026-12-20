@@ -54,6 +54,12 @@ pub mod mini_fork;
 #[path = "participant_commit.rs"]
 pub mod participant;
 
+#[cfg(feature = "shacl")]
+#[path = "graph_set_episode.rs"]
+mod episode;
+#[cfg(feature = "shacl")]
+pub use episode::EpisodeContext;
+
 impl GraphSetOwner {
     fn check_hooks(store: &Store) -> Result<()> {
         if store.pending_embed.is_some()
