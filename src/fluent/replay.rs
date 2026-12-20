@@ -276,7 +276,7 @@ mod tests {
             let step = replay.next_change(256).unwrap();
             assert_eq!(step.changes.len(), 1);
             assert_eq!(step.scanned, tx);
-            assert_eq!(replay.applied, tx as usize);
+            assert_eq!(replay.applied, usize::try_from(tx).unwrap());
             assert!(!step.complete);
         }
         let unchanged = replay.next_change(256).unwrap();
