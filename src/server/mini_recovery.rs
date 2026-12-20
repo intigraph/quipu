@@ -40,7 +40,7 @@ pub(super) fn routes() -> Router<SharedStore> {
         .route("/mini/list", post(list))
         .route("/mini/recover", post(acquire))
         .route("/mini/hold", post(hold))
-        .route("/mini/promote", post(promote))
+        .route("/mini/promote", post(promote_mini))
 }
 
 fn denied() -> Response {
@@ -116,7 +116,7 @@ async fn hold(
     .into_response()
 }
 
-async fn promote(
+async fn promote_mini(
     State(store): State<SharedStore>,
     Json(request): Json<quipu::client_changeset::master::promotion::Request>,
 ) -> Response {
