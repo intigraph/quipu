@@ -1,26 +1,24 @@
 # Release PR credential
 
-The release workflows use two credentials. `release-plz release` retains
-`GITHUB_TOKEN`: its output drives the existing artifact and crates publishing
-jobs inside `release.yml`. The daily proposal workflow runs `release-plz release-pr`; its checkout
-and changelog correction use `RELEASE_PLZ_TOKEN`, so the final PR head can
-trigger its required checks. The checkout persists that credential for the
-correction's `git push`; setting only the action environment is insufficient.
+[Scheduled release proposal](../.github/workflows/release-pr-daily.yml)
+requests a run every six hours and accepts manual dispatch. Check Actions
+history for actual runs. The workflow reads proposal state and checks main
+with `GITHUB_TOKEN`. When refresh is needed and CI is ready, it requires
+`RELEASE_PLZ_TOKEN` before checking the measured main SHA and revalidating
+the proposal. The checkout persists this credential for the correction's
+`git push`. The proposal action and correction step also use it so checks can
+run on the final PR head.
+
+[Release](../.github/workflows/release.yml) keeps `GITHUB_TOKEN` for
+`release-plz release`. See the [release runbook](RELEASING.md) for the
+separate artifact, registry and downstream notification requirements.
 
 ## Provision
 
-> **Repository moved (checked 2026-12-19).** The repository is now
-> `intigraph/quipu` (`Cargo.toml` `repository`). The steps below name it. The
-> original setup used the `scbrown` account and `scbrown/quipu`; a fine-grained
-> token can only reach repositories owned by its resource owner, so a token
-> created for that owner cannot reach the current repository.
-> Despite its name, the proposal workflow `release-pr-daily.yml` now runs every
-> six hours and on manual dispatch. It still fails explicitly when
-> `RELEASE_PLZ_TOKEN` is missing.
-
-Create a **fine-grained personal access token** whose resource owner is the
-`intigraph` organization (subject to that organization's token policy and
-approval):
+The original setup targeted `scbrown/quipu`. A token scoped to that owner
+cannot reach [the current repository](../Cargo.toml), `intigraph/quipu`.
+Confirm the organization's current token policy and approval requirements
+before creating a **fine-grained personal access token**.
 
 - Resource owner: `intigraph`.
 - Repository access: **Only select repositories**, select **quipu**.
@@ -35,7 +33,7 @@ Store it as the repository **Actions secret `RELEASE_PLZ_TOKEN`** at
 `intigraph/quipu` → Settings → Secrets and variables → Actions. Enter the value
 there, never in a commit, issue, command argument, or log. A repository secret
 is used because this job has no environment configured. A missing secret
-fails explicitly before the daily workflow can create or update a PR; there is no
+fails explicitly before the proposal workflow can create or update a PR; there is no
 silent fallback to `GITHUB_TOKEN`.
 
 This is the PAT implementation. An App is an alternative, not an additional
@@ -79,24 +77,21 @@ when requested together.
 
 ## Activation and acceptance
 
-Provision the secret before landing this staged change. Keep the required
-checks and contributor approval policy intact. Existing parked release PRs
-are handled by the existing approval automation; do not approve stale runs
-or disable the automation to make an acceptance result look cleaner.
+After provisioning or rotating the secret, observe a scheduled or manual
+proposal run that actually creates or updates a PR. A protected proposal or
+a skipped generation step cannot demonstrate that the credential works.
 
-After the next scheduled daily run creates or updates a release PR:
-
-1. Record the generating Release run and release PR number. Read the PR's
+1. Record the Scheduled release proposal run and PR number. Read the PR's
    current `headRefOid` after changelog correction finishes.
-2. Query branch protection for its current required contexts. At preparation
-   time they are Format, Clippy (default), Clippy (shacl), Test (default),
-   Test (shacl), and Build, with strict checks enabled.
+2. Inspect branch protection and applicable rulesets for main. Record current
+   required checks, approval and queue policy. Workflow job names alone do
+   not establish these requirements.
 3. Read workflow runs and check runs for that exact SHA. All required contexts
    must actually report and finish successfully; zero checks is failure.
    Re-read the PR SHA afterwards and repeat if it changed.
 4. Confirm runs did not conclude `action_required` and did not require a
    manual or automated approval. Correlate their run IDs with the approval
-   automation log; an unparked green run proves the workaround, not this fix.
+   automation log if one is configured; an unparked green run proves the workaround, not this fix.
    A reused bot-authored PR is not proof of new PAT-authored PR creation.
 5. Verify the release operation still uses `GITHUB_TOKEN` and its existing
    inline delivery jobs. Treat later tag/assets, service deployment, and
@@ -107,11 +102,12 @@ Read-only commands (substitute the observed PR and SHA):
 ```bash
 gh pr view PR --repo intigraph/quipu --json author,headRefOid,url
 gh api repos/intigraph/quipu/branches/main/protection/required_status_checks
+gh api repos/intigraph/quipu/rules/branches/main
 gh api --paginate 'repos/intigraph/quipu/actions/runs?head_sha=SHA&per_page=100'
 gh api --paginate 'repos/intigraph/quipu/commits/SHA/check-runs?per_page=100'
 ```
 
-If activation fails, preserve the run IDs and errors. Revert the workflow
-change through the normal reviewed route to restore the earlier credential
-path; the existing approval automation remains the interim recovery. Do not
-weaken required checks or contributor approval policy.
+If a policy read is unavailable, record the requirement as unknown and
+confirm it with a repository administrator. If activation fails, preserve
+run IDs and errors. Check token scope, expiration, approval and secret
+availability before retrying. Keep required checks and approval policy intact.
