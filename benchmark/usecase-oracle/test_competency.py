@@ -2,6 +2,7 @@
 import unittest
 
 from asof_cases import CASE
+from oracle import evaluate
 from competency import check, check_intervals
 
 
@@ -34,8 +35,14 @@ class CompetencyTests(unittest.TestCase):
     def test_extra_facts_and_duplicate_history(self):
         for key, extra in [("current", "unexpected"), ("history", self.capture["history"][0])]:
             bad = self.capture | {key: self.capture[key] + [extra]}
+            self.assertFalse(evaluate(CASE, bad)["facts_match"])
             with self.assertRaises(ValueError):
                 check(CASE, "share", self.envelope | {"capture": bad})
+
+    def test_absent_report_is_only_a_facts_pass(self):
+        result = evaluate(CASE, self.capture | {"report": {}})
+        self.assertTrue(result["facts_match"])
+        self.assertFalse(result["correct"])
 
     def test_interval_boundaries(self):
         def row(start, end):

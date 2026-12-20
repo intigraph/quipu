@@ -1,6 +1,20 @@
 # Use-case oracle (source slice)
 
-## Native temporal adapter (source, awaiting qualification)
+## Native competency checks
+
+From the repository root, run the four scratch-store checks with:
+
+```sh
+cargo build --locked --example merge_native_oracle --features shacl,merge-benchmark
+python3 benchmark/usecase-oracle/competency.py "${CARGO_TARGET_DIR:-target}/debug/examples/merge_native_oracle"
+```
+
+Each PASS covers one path and scenario. The checker exits unsuccessfully on
+an adapter error, missing observation or mismatched answer. See the
+[18 questions and C1–C8 assertion map](../../docs/design/merge-behaviour-coverage.md)
+for the scope of Q1–Q3 and Q6–Q8 and the remaining gaps.
+
+## Native temporal adapter
 
 `examples/merge_native_oracle` accepts a recipe on stdin and runs the actual
 fork-promote path (`"path": "fork-promote"`) or the share-reconnect path
@@ -45,7 +59,7 @@ cargo run --locked --example merge_native_oracle --features shacl \
 Name the capture file anything you like; keep it out of the repository, because
 it records the scratch database's transaction IDs and source tags.
 
-This is a future qualification command, not a result from this revision.
+The command captures one observation for independent scoring.
 The capture contains actual ROOT physical rows, native transaction IDs and
 source tags, current queries and independently executed transaction/valid-time
 queries. `receive` and `decide` are bound from persisted native source tags,
@@ -66,8 +80,9 @@ is left absent, so it cannot silently satisfy an oracle requiring that report.
 Five Rust source controls cover the two C4 receipt pins and earlier valid time,
 an unknown pin, unknown input fields, an undecided conflict with no writes, and
 foreign/unknown receipt bindings.
-They are uncompiled and unrun. Share/pendant adapters, remaining cases, replay
-identity normalization and all benchmark/paper reruns remain open.
+See the [retained fork run](../../docs/demos/native-merge-oracle/README.md)
+for the tested revision. The share adapter now exists. The pendant adapter,
+replay identity normalization and benchmark/paper reruns remain open.
 
 The judge compares explicit fixture expectations with observed current facts and
 history records. It reads no shapes and imports no merge operator. History

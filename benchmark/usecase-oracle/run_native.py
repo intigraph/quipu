@@ -7,7 +7,7 @@ INPUTS only (base/ours/theirs value sets, cardinality, and the named decision),
 runs examples/merge_native_oracle, and scores with oracle.evaluate. Expected
 current/history/transactions are never read when building a recipe.
 """
-import json, subprocess, sys, copy
+import json, subprocess, sys
 ORACLE_DIR, BIN = sys.argv[1], sys.argv[2]
 PATH = sys.argv[4] if len(sys.argv) > 4 else "fork-promote"
 sys.path.insert(0, ORACLE_DIR)
@@ -31,11 +31,9 @@ def judge(case, rec):
         note += f" ({cap['native'].get('error')})"
     res = oracle.evaluate(case, cap["capture"])
     rm = res.get("report_mismatches", {})
-    facts_ok = not any(res.get(k) for k in ("missing_current", "unexpected_current", "missing_history", "unexpected_history")) \
-        and res.get("transactions_match", True) is not False and res.get("as_of_matches", True) is not False
     absent = sorted(k for k, v in rm.items() if not v.get("present", True))
     wrong = {k: v for k, v in rm.items() if v.get("present", True)}
-    if not facts_ok or wrong:
+    if not res["facts_match"] or wrong:
         detail = {k: res.get(k) for k in ("missing_current", "unexpected_current", "missing_history", "unexpected_history") if res.get(k)}
         return "FAIL", f"{note}; {json.dumps(detail)[:400]} wrong_report={json.dumps(wrong)[:300]}", cap
     if absent:
