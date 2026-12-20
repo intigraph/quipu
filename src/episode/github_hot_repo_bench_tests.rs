@@ -220,3 +220,237 @@ fn github_hot_repository_shacl_bench() {
         }
     }
 }
+
+/// Orthogonal queries and history exercise the scan without suggesting
+/// unrelated entities as matches.
+struct ProbeEmbedder;
+
+impl crate::EmbeddingProvider for ProbeEmbedder {
+    fn dimension(&self) -> usize {
+        384
+    }
+    fn embed_text(&self, _: &str) -> crate::Result<Vec<f32>> {
+        let mut vector = vec![0.; self.dimension()];
+        vector[0] = 1.;
+        Ok(vector)
+    }
+}
+
+fn seed_history(store: &crate::Store, extra: usize, members: usize) {
+    let label = store
+        .intern("http://www.w3.org/2000/01/rdf-schema#label")
+        .unwrap();
+    let membership = store.intern(&format!("{NS}inGitHubRepository")).unwrap();
+    let tx = store.latest_tx_id().unwrap();
+    let mut vector = vec![0.; 384];
+    vector[1] = 1.;
+    let bytes = crate::vector::f32_slice_to_bytes(&vector);
+    store.conn.execute_batch("BEGIN").unwrap();
+    let mut fact = store.conn.prepare(
+        "INSERT INTO facts(e,a,v,g,tx,valid_from,op) VALUES(?1,?2,?3,?4,?5,'2026-12-01T00:00:00Z',1)"
+    ).unwrap();
+    let mut embedding = store.conn.prepare(
+        "INSERT INTO vectors(entity_id,text,embedding,valid_from) VALUES(?1,?2,?3,'2026-12-01')"
+    ).unwrap();
+    for i in 0..=extra {
+        let (graph, repo) = if i == 0 {
+            (
+                store.lookup(GRAPH).unwrap().unwrap(),
+                store
+                    .lookup(&format!("{NS}github.R_repo"))
+                    .unwrap()
+                    .unwrap(),
+            )
+        } else {
+            let graph = store.intern(&format!("{GRAPH}/{i}")).unwrap();
+            let repo = store.intern(&format!("{NS}github.R_other_{i}")).unwrap();
+            fact.execute(rusqlite::params![
+                repo,
+                label,
+                Value::Str(format!("other/project-{i}")).to_bytes(),
+                graph,
+                tx
+            ])
+            .unwrap();
+            (graph, repo)
+        };
+        for j in 0..members {
+            let name = format!("history-{i}-{j}");
+            let id = store.intern(&format!("{NS}{name}")).unwrap();
+            for (a, v) in [
+                (label, Value::Str(name.clone())),
+                (membership, Value::Ref(repo)),
+            ] {
+                fact.execute(rusqlite::params![id, a, v.to_bytes(), graph, tx])
+                    .unwrap();
+            }
+            embedding
+                .execute(rusqlite::params![id, name, bytes])
+                .unwrap();
+        }
+    }
+    store.conn.execute_batch("COMMIT").unwrap();
+}
+
+type Triples = Vec<(String, String, String)>;
+
+fn target_facts(store: &crate::Store) -> Triples {
+    let graph = store.lookup(GRAPH).unwrap().unwrap();
+    let mut triples = Vec::new();
+    for fact in store.current_facts_in_graph(graph).unwrap() {
+        let attr = store.resolve(fact.attribute).unwrap();
+        let value = match fact.value {
+            Value::Ref(id) => format!("<{}>", store.resolve(id).unwrap()),
+            _ if attr == "http://www.w3.org/ns/prov#generatedAtTime" => "<clock>".into(),
+            literal => format!("{literal:?}"),
+        };
+        triples.push((store.resolve(fact.entity).unwrap(), attr, value));
+    }
+    triples.sort();
+    triples
+}
+
+fn layout_sample(
+    extra: usize,
+    members: usize,
+    known: bool,
+    invalid: bool,
+    sample: usize,
+) -> (serde_json::Value, Triples) {
+    use crate::episode_profile::{Phase, Request, preparing, writer_window};
+    let (_dir, mut store) = fixture(0);
+    hot_repository(&mut store, members, members);
+    let mut payload = batched_episode(2_000_000, 1);
+    if known {
+        let mut prior = payload.clone();
+        prior["name"] = serde_json::json!("prior");
+        crate::tool_episode(&mut store, &prior).unwrap();
+    }
+    if invalid {
+        payload["nodes"][0]["properties"]["githubRunAttempt"] = serde_json::json!(0);
+    }
+    seed_history(&store, extra, members);
+    store.set_embedding_provider(std::sync::Arc::new(ProbeEmbedder));
+    let config = store.resolution_config_mut();
+    config.enabled = true;
+    config.strict_mode = false;
+    config.cache_labels = false;
+    let initial = target_facts(&store);
+    let count = |sql| {
+        store
+            .conn
+            .query_row(sql, [], |row| row.get::<_, usize>(0))
+            .unwrap()
+    };
+    let facts = count("SELECT count(*) FROM facts WHERE op=1 AND valid_to IS NULL");
+    let labels = count(
+        "SELECT count(*) FROM facts WHERE op=1 AND valid_to IS NULL AND a=(SELECT id FROM terms WHERE iri='http://www.w3.org/2000/01/rdf-schema#label')",
+    );
+    let vectors = count("SELECT count(*) FROM vectors");
+    assert_eq!(vectors, (extra + 1) * members);
+    let client = "github-layout";
+    let before = phase_values(client, "sum");
+    store.take_poststate_profile();
+    let start = Instant::now();
+    let request = Request::new(start);
+    request.enter(Phase::ReaderPreparation);
+    let prepared = preparing(Some(request.clone()), || {
+        crate::tool_episode_prepare(&store, &payload)
+    })
+    .unwrap()
+    .expect("two-phase resolution");
+    let (result, held) = request.writer(|| {
+        let _window = writer_window();
+        let acquired = Instant::now();
+        let result = crate::tool_episode_commit(&mut store, prepared);
+        (result, acquired.elapsed().as_secs_f64())
+    });
+    let wall = request
+        .finish(crate::metrics::metrics(), client, start)
+        .as_secs_f64();
+    let profile = store.take_poststate_profile();
+    let post = (profile.load + profile.split + profile.plan + profile.check).as_secs_f64();
+    let after = phase_values(client, "sum");
+    let phase = |p: Phase| {
+        let seconds = after[p as usize] - before[p as usize];
+        if known && matches!(p, Phase::ReaderLabelIndex | Phase::ReaderVectorMatch) {
+            assert_eq!(seconds, 0.);
+        } else {
+            assert!(seconds > 0., "missing {p:?}");
+        }
+        seconds
+    };
+    let matching = phase(Phase::ReaderMatching);
+    let index = phase(Phase::ReaderLabelIndex);
+    let vector = phase(Phase::ReaderVectorMatch);
+    let revalidate = phase(Phase::Resolution);
+    let reader = phase(Phase::ReaderShacl);
+    let shacl = phase(Phase::ShaclValidation);
+    let final_state = target_facts(&store);
+    let verdict =
+        match result {
+            Ok(mut value) => {
+                assert!(!invalid);
+                assert_eq!(value["outcome"], "created");
+                assert_eq!(value["episode"], payload["name"]);
+                assert!(profile.runs > 0 && post > 0. && profile.check_facts > 0);
+                for node in payload["nodes"].as_array().unwrap() {
+                    let iri = format!("{NS}{}", node["name"].as_str().unwrap());
+                    assert!(final_state.iter().any(|(s, _, _)| s == &iri));
+                    if known {
+                        assert!(value["resolution_hints"].as_array().unwrap().iter().any(
+                            |hint| hint["node"] == node["name"]
+                                && hint["candidates"][0]["iri"] == iri
+                                && hint["candidates"][0]["matched_on"] == "exact_iri"
+                        ));
+                    }
+                }
+                value.as_object_mut().unwrap().remove("tx_id");
+                value
+            }
+            Err(crate::Error::ValidationFailed { mut messages, .. }) => {
+                assert!(invalid && !messages.is_empty());
+                assert_eq!(initial, final_state);
+                messages.sort();
+                serde_json::json!(messages)
+            }
+            Err(error) => panic!("{error}"),
+        };
+    let rss = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status.lines().find_map(|line| {
+                line.strip_prefix("VmHWM:")
+                    .map(str::trim)
+                    .map(str::to_owned)
+            })
+        });
+    println!(
+        "layout sample={sample} extra={extra} members={members} known={known} invalid={invalid} target={} facts={facts} labels={labels} vectors={vectors} matching={matching:.9} index={index:.9} vector={vector:.9} revalidate={revalidate:.9} reader_shacl={reader:.9} post={post:.9} writer_shacl={shacl:.9} hold={held:.9} wall={wall:.9} process_peak={rss:?}",
+        initial.len()
+    );
+    (verdict, final_state)
+}
+
+#[test]
+#[ignore = "explicit paired repository layout benchmark"]
+fn github_repository_layout_bench() {
+    let members = env("LAYOUT_MEMBERS", 32);
+    let extra = env("LAYOUT_EXTRA", 2);
+    let samples = env("EPISODE_SCALE_SAMPLES", 1);
+    assert!((1..=20).contains(&extra) && (1..=100).contains(&samples));
+    assert!((1..=100_000 / (extra + 1)).contains(&members));
+    for sample in 0..samples {
+        for known in [false, true] {
+            for invalid in [false, true] {
+                let order = if sample % 2 == 0 {
+                    [0, extra]
+                } else {
+                    [extra, 0]
+                };
+                let [a, b] = order.map(|n| layout_sample(n, members, known, invalid, sample));
+                assert_eq!(a, b, "sample={sample} known={known} invalid={invalid}");
+            }
+        }
+    }
+}
