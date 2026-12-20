@@ -1,6 +1,7 @@
 //! CLI command handlers for the `quipu` binary.
 
 pub use crate::cli_knot::cmd_knot;
+use crate::cli_tx::tx_option_or_exit;
 
 /// Correct ISO-8601 UTC timestamp (no chrono dependency). Delegates to the
 /// shared proleptic-Gregorian formatter so the CLI write path matches the
@@ -15,39 +16,6 @@ pub fn flag_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.windows(2)
         .find(|w| w[0] == name)
         .map(|w| w[1].as_str())
-}
-
-/// Parse a `--tx` value: a non-negative transaction number in plain decimal.
-///
-/// Junk, a sign, an empty string and an `i64` overflow are all refused, so a
-/// typo cannot silently fall back to reading the current snapshot.
-pub fn parse_tx(value: &str) -> Result<i64, String> {
-    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!(
-            "--tx must be a non-negative transaction number, got {value:?}"
-        ));
-    }
-    value
-        .parse()
-        .map_err(|_| format!("--tx is out of range for a transaction number, got {value:?}"))
-}
-
-/// The `--tx` option of `read`/`query`: absent is `None`; present it must
-/// carry a valid transaction number, or the command exits 2 before opening
-/// the store.
-fn tx_option(args: &[String], usage: &str) -> Option<i64> {
-    let at = args.iter().position(|a| a == "--tx")?;
-    let result = match args.get(at + 1) {
-        Some(value) => parse_tx(value),
-        None => Err("--tx requires a transaction number".to_string()),
-    };
-    match result {
-        Ok(tx) => Some(tx),
-        Err(e) => {
-            eprintln!("error: {e}\n{usage}");
-            std::process::exit(2);
-        }
-    }
 }
 
 /// Resolve a caller-supplied `--timestamp`, falling back to now (quipu #27).
@@ -100,7 +68,7 @@ pub fn cmd_query(args: &[String], db_path: &str) {
     };
 
     let valid_at = flag_value(args, "--valid-at").map(String::from);
-    let as_of_tx = tx_option(args, QUERY_USAGE);
+    let as_of_tx = tx_option_or_exit(args, Some(QUERY_USAGE));
 
     let mut store = crate::cli_open::open_store(db_path);
 
@@ -178,7 +146,7 @@ pub fn cmd_cord(args: &[String], db_path: &str) {
 }
 
 pub fn cmd_unravel(args: &[String], db_path: &str) {
-    let tx = crate::cli_tx::tx_option_or_exit(args, "--tx");
+    let tx = tx_option_or_exit(args, None);
 
     let valid_at = args
         .windows(2)

@@ -5,40 +5,56 @@
 //! error: the caller asked for a specific snapshot, so silently dropping the
 //! value would answer a different question than the one asked.
 
-/// Parse one transaction number, explaining why a value is not one.
-pub fn parse_tx(value: &str) -> Result<i64, String> {
-    if value.is_empty() {
-        return Err("is empty".to_string());
-    }
-    if !value.bytes().all(|b| b.is_ascii_digit()) {
-        return Err("is not a plain non-negative decimal".to_string());
-    }
-    value
-        .parse::<i64>()
-        .map_err(|_| format!("exceeds the largest transaction number {}", i64::MAX))
+#[derive(Debug, PartialEq)]
+enum InvalidTx {
+    Empty,
+    NonDecimal,
+    Overflow,
 }
 
-/// Read `flag` from `args` as a transaction number, if present.
-///
-/// `Ok(None)` when the flag is absent. A flag with no following value, or a
-/// value [`parse_tx`] rejects, is an error naming the flag and the value.
-pub fn tx_option(args: &[String], flag: &str) -> Result<Option<i64>, String> {
-    let Some(pos) = args.iter().position(|a| a == flag) else {
+fn parse_tx(value: &str) -> Result<i64, InvalidTx> {
+    if value.is_empty() {
+        return Err(InvalidTx::Empty);
+    }
+    if !value.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(InvalidTx::NonDecimal);
+    }
+    value.parse().map_err(|_| InvalidTx::Overflow)
+}
+
+/// Keep the query usage diagnostic and unravel's more detailed value errors.
+fn tx_option(args: &[String], query_usage: Option<&str>) -> Result<Option<i64>, String> {
+    let Some(pos) = args.iter().position(|a| a == "--tx") else {
         return Ok(None);
     };
     let Some(value) = args.get(pos + 1) else {
-        return Err(format!("{flag} requires a transaction number"));
+        return Err("--tx requires a transaction number".to_string());
     };
-    parse_tx(value)
-        .map(Some)
-        .map_err(|why| format!("{flag} must be a transaction number; {value:?} {why}"))
+    parse_tx(value).map(Some).map_err(|why| {
+        if query_usage.is_some() {
+            return match why {
+                InvalidTx::Overflow => {
+                    format!("--tx is out of range for a transaction number, got {value:?}")
+                }
+                _ => format!("--tx must be a non-negative transaction number, got {value:?}"),
+            };
+        }
+        let detail = match why {
+            InvalidTx::Empty => "is empty".to_string(),
+            InvalidTx::NonDecimal => "is not a plain non-negative decimal".to_string(),
+            InvalidTx::Overflow => format!("exceeds the largest transaction number {}", i64::MAX),
+        };
+        format!("--tx must be a transaction number; {value:?} {detail}")
+    })
 }
 
-/// [`tx_option`], exiting with status 2 (usage error) and nothing on stdout
-/// when the value is malformed. Call it before opening the store.
-pub fn tx_option_or_exit(args: &[String], flag: &str) -> Option<i64> {
-    tx_option(args, flag).unwrap_or_else(|e| {
+/// Validate before opening the store. Only read/query append a usage line.
+pub fn tx_option_or_exit(args: &[String], query_usage: Option<&str>) -> Option<i64> {
+    tx_option(args, query_usage).unwrap_or_else(|e| {
         eprintln!("error: {e}");
+        if let Some(usage) = query_usage {
+            eprintln!("{usage}");
+        }
         std::process::exit(2);
     })
 }
@@ -76,14 +92,14 @@ mod tests {
 
     #[test]
     fn option_is_absent_present_or_an_error_naming_the_value() {
-        assert_eq!(tx_option(&args(&["unravel"]), "--tx"), Ok(None));
+        assert_eq!(tx_option(&args(&["unravel"]), None), Ok(None));
         assert_eq!(
-            tx_option(&args(&["unravel", "--tx", "7"]), "--tx"),
+            tx_option(&args(&["unravel", "--tx", "7"]), None),
             Ok(Some(7))
         );
-        let junk = tx_option(&args(&["unravel", "--tx", "abc"]), "--tx").unwrap_err();
+        let junk = tx_option(&args(&["unravel", "--tx", "abc"]), None).unwrap_err();
         assert!(junk.contains("--tx") && junk.contains("\"abc\""), "{junk}");
-        let missing = tx_option(&args(&["unravel", "--tx"]), "--tx").unwrap_err();
+        let missing = tx_option(&args(&["unravel", "--tx"]), None).unwrap_err();
         assert!(missing.contains("requires"), "{missing}");
     }
 }

@@ -72,9 +72,15 @@ fn malformed_tx_exits_2_before_the_store_with_or_without_valid_time() {
             );
         }
     }
-    let missing = run(dir.path(), &["unravel", "--valid-at", "2026-01-01", "--tx"]);
-    assert_eq!(missing.status.code(), Some(2), "{missing:?}");
-    assert!(missing.stdout.is_empty(), "{missing:?}");
+    for extra in [&[][..], &["--valid-at", "2026-01-01"][..]] {
+        let mut args = vec!["unravel", "--db", "never.db"];
+        args.extend_from_slice(extra);
+        args.push("--tx");
+        let missing = run(dir.path(), &args);
+        assert_eq!(missing.status.code(), Some(2), "{missing:?}");
+        assert!(missing.stdout.is_empty(), "{missing:?}");
+        assert!(String::from_utf8_lossy(&missing.stderr).contains("--tx requires"));
+    }
     assert!(!dir.path().join("never.db").exists(), "store was opened");
 }
 
