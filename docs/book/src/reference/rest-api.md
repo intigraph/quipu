@@ -1367,7 +1367,8 @@ an inert staged upload is no longer promotable.
 
 ### `POST /cord`
 
-List entities.
+List current entities. Send `{}` to list up to 100 distinct subjects without a
+filter. The limit applies to subjects, and `count` is the number returned.
 
 ```bash
 curl -s localhost:3030/cord -X POST \
@@ -1397,7 +1398,12 @@ time. The response is `{"facts": [{"entity", "predicate", "value",
 
 ### `POST /episode`
 
-Ingest an episode.
+Ingest an episode. The curl examples below show request bodies and omit
+credentials. Follow [Authentication](#authentication) for your server profile.
+For example, in the legacy bearer profile add
+`-H "Authorization: Bearer $QUIPU_AUTH_TOKEN"` to writes. This includes
+`/shapes` even for `list`, `/retract/source` even for preview, and `/reason`.
+Protected reads also require authentication.
 
 With `[quipu.graph_sets] episodes = true`, an exact routed `graph` selects its
 enrolled owner for resolution, provenance and commit. Resolution sees all
@@ -1429,9 +1435,20 @@ A bare node `type` such as `WebApplication` names a class under the store's
 `base_ns`. To name a class in the public Quechua vocabulary instead, prefix it:
 `"type": "quechua:WorkItem"` asserts
 `<https://scbrown.github.io/quechua/ns#WorkItem>`. The prefix changes only the
-class. The node's own IRI is still minted under `base_ns`. Like any other type, a
-Quechua class is refused until a loaded shape sanctions it. No other prefix is
-accepted.
+class. `quechua:` is the only abbreviated class prefix. When loaded shapes
+define a nonempty vocabulary, every class must belong to it. An empty
+vocabulary skips this check. Other validation still applies.
+
+Check `write_contracts` in `GET /version` before using either option below.
+
+- `quipu.episode-addresses/v1` supports an absolute HTTP(S) or URN subject
+  in a node's `iri` and an independent absolute class IRI in `type`. Use the
+  node's `name` in edges. Without `iri`, the store derives the subject from
+  `base_ns` and the name.
+- `quipu.episode-strict-new/v1` supports `"strict_new_entities": true` on
+  this request. Authenticate the principal and set `graph` to an existing
+  local writable committed named graph. The server can refuse a near-duplicate new entity with HTTP 400. Reusing an existing IRI
+  is allowed. This option grants no write access.
 
 Set `"replace_snapshot": true` for producers whose payload is the complete
 current state of an inventory. Facts previously asserted by the same episode
@@ -1441,9 +1458,12 @@ semantics. Reusing a stable episode name is required for replacement.
 
 #### `outcome`: what the ingest DID — branch on this, never on `count`
 
-`/episode` is idempotent. The activity IRI is derived from the episode name and
-stamped with a content hash, so **re-posting identical content is a no-op and
-retrying after a lost response is SAFE**.
+The server checks the activity's current content hash in the destination
+graph. After a lost response, retry the same name and payload in the same
+graph. If the hash still matches, the retry returns `unchanged`. A matching
+activity in ROOT does not deduplicate a write into another graph. Retracting
+the activity permits recreation. If another writer has updated the episode,
+replaying the old payload can update it again.
 
 The response says which of three things happened:
 
@@ -1464,11 +1484,8 @@ callers into the unsafe action.
 So the success check is:
 
 ```bash
-# right: the facts are in the store for all three outcomes
-curl -s .../episode -X POST ... | jq -e '.outcome' >/dev/null
-
-# WRONG: reports a successful idempotent retry as a failure
-curl -s .../episode -X POST ... | jq -e '.count > 0'
+# Check the JSON response saved in response.json
+jq -e '.outcome == "created" or .outcome == "updated" or .outcome == "unchanged"' response.json
 ```
 
 `count > 0` remains a useful *"did this call write anything"* question. It was
@@ -1477,9 +1494,8 @@ first post and the only post were usually the same post.
 
 Two things it does **not** promise, both still on the caller:
 
-- **`outcome` describes THIS episode name.** Re-posting the same knowledge under
-  a *different* name is a new episode and will be `created` — idempotency is
-  keyed on the name plus content hash, not on meaning.
+- **The activity IRI matters.** Changing the name can mint a new activity.
+  Names that sanitize to the same local part address the same activity.
 - **A `200` still is not proof of retrievability.** A node filed under a type
   nobody queries is `created` and unreachable. Ask it back the way a reader
   would.
@@ -1537,22 +1553,29 @@ an explanation of which path to use. It never silently rewrites a predicate.
 | `runs on` (would not round-trip sanitization) | **400** — spaces are not accepted in a bare relation |
 
 The declared prefix set is `KNOWN_PREFIXES` in `src/episode/edge_predicate.rs`, kept
-in lockstep with the `@prefix` block `episode_to_turtle` emits.
+in lockstep with the `@prefix` block `episode_to_turtle` emits in
+`src/episode/mod.rs`. The namespace IRIs come from `src/namespace.rs`.
+The generated `aegis:` binding for bare relations uses the store's `base_ns`.
 
 #### Asserting an alias — entity dedup with `owl:sameAs`
 
 `owl:sameAs` is this graph's alias convention, and `/episode`'s `resolution_hints`
 exist to tell you at ingest time that you are about to split an entity. Acting on that
-hint is a normal `/episode` edge between the two existing nodes. Name them only
-as edge endpoints; do not list them in `nodes`, where every node needs a non-empty
-`type` (an untyped node refuses the whole episode):
+hint means asserting an edge after confirming that both identifiers refer to
+the same entity. If both nodes already exist under the store's base namespace,
+use `"nodes": []` and name them only in `edges` to avoid adding node provenance.
+If you intend to assert the nodes too, supply a nonempty `type` for each.
+One untyped node causes the server to refuse the whole episode.
+
+This example assumes both names denote web applications and the store
+admits `WebApplication` and the alias edge.
 
 ```bash
 curl -s localhost:3030/episode -X POST -H "Content-Type: application/json" \
   -d '{"name": "alias-fix", "source": "agent:example",
-       "nodes": [],
-       "edges": [{"source": "backup-freshness.timer",
-                  "target": "backup-freshness-exporter",
+       "nodes": [{"name": "myapp", "type": "WebApplication"},
+                 {"name": "myapp-v2", "type": "WebApplication"}],
+       "edges": [{"source": "myapp", "target": "myapp-v2",
                   "relation": "owl:sameAs"}]}'
 ```
 
@@ -1561,21 +1584,21 @@ On an episode, `source` is recorded as the transaction's actor; the transaction'
 
 Two rules that are not obvious from the 200:
 
-- **Reuse the existing node names.** A node's IRI is the store's `base_ns` plus its
-  sanitized name: characters other than ASCII letters, digits, `-`, `_` and `.`
-  become `_` (`sanitize_iri_local` in `src/episode/mod.rs`). Names that sanitize
-  to the same local name address the same node; a re-worded name mints a second
-  node, which is how aliases get created rather than resolved. `/search` or
-  `/resolve` first, and copy the name out.
+- **Check the subject IRI first.** Without an explicit `iri`, ordinary names
+  are appended to `base_ns` after replacing characters outside ASCII letters,
+  digits, `-`, `_` and `.` with `_`. Valid relative paths such as `apps/myapp`
+  retain their slashes. Use the stored local name even if the display label
+  differs. A new spelling can create another subject.
 - **`count > 0` proves the write landed, not that a reader can find it.** Follow every
   alias write with the query a reader would actually run:
 
   ```bash
   curl -s localhost:3030/query -X POST -H "Content-Type: application/json" \
-    -d '{"query":"SELECT ?o WHERE { <http://aegis.gastown.local/ontology/backup-freshness.timer> <http://www.w3.org/2002/07/owl#sameAs> ?o }"}'
+    -d '{"query":"PREFIX ex: <http://example.org/> SELECT ?o WHERE { ex:myapp <http://www.w3.org/2002/07/owl#sameAs> ?o }"}'
   ```
 
-  This query assumes the example `base_ns` and ROOT; adjust both for your store. A
+  With `base_ns = http://example.org/` and ROOT, expect `http://example.org/myapp-v2`.
+  Adjust the prefix and dataset for your store. A
   `0` here on a `200` write can mean the fact is present under a different IRI
   (another base namespace, graph or name). Pair it with a control (query a predicate
   you know is populated) before believing an empty result; a zero alone cannot
@@ -1658,14 +1681,16 @@ A supplied `graph` field, including `null` or ROOT's IRI, is refused with HTTP
 - The **entity must already exist** — `/set` on a typo'd IRI must not mint an
   unlabelled orphan node. The predicate may be new.
 - The `value` shape discipline is the same as `/retract`: a bare string is a
-  *literal*; an edge must be `{"iri": "..."}`. A bare IRI-shaped string aimed at a
-  Ref-holding predicate is a loud 400, not a mis-shaped write. `{"str": "..."}`
-  states that a literal is intended and disarms that heuristic.
+  *literal*; an edge must be `{"iri": "..."}`. The server refuses a bare string if the
+  current slot holds references and no strings. It also refuses a bare string
+  containing `://` without whitespace on an empty slot. The guard skips mixed
+  reference/string slots. Use `{"str": "..."}` to request a literal explicitly.
 
 When write validation is enabled, SET validates the replacement against loaded
 SHACL shapes, including the existing subject's types. A tagged IRI does not
 bypass a string datatype constraint. Refusal preserves the previous value.
-Explicit operation shapes remain enforced when persistent validation is off.
+Operation-level shape policy still applies when persistent validation is off.
+The `/set` body has no inline `shapes` field.
 A concurrent change to the complete predicate slot produces a conditional-write
 conflict instead of silently overwriting a value the request did not observe.
 
@@ -1690,7 +1715,8 @@ literal `...` placeholder is not valid Turtle.
 ### Decision deck: `POST /deck/present`, `POST /deck/attest`, `POST /deck/receipt`
 
 A curated decision request is settled by an enrolled human's `WebAuthn`
-assertion. These routes are **off by default**: they answer `403` unless
+assertion. These routes are **off by default**. After authentication and
+request extraction, they answer `403` unless
 `[quipu.server] deck_http = true`. Even then they settle nothing until an
 operator has configured and enabled the store's deck, which no route can do.
 
@@ -1786,9 +1812,13 @@ With `pattern: null` the SHA-256 binds one exact proposal. A pattern instead
 uses a domain-separated policy digest in that field. It declares the exact
 operation-ID and reference positions, a pinned literal request manifest and
 its authoritative revision, and the finite action/choice alternatives. Only
-a 64-character lowercase hex ID and plain string comments (4096 UTF-8 bytes
-maximum) vary. Choose and Later permit an optional comment; Comment requires
-nonblank text. Predicates, datum order, request/item preconditions, destination,
+a 64-character lowercase hex ID and a plain string comment may vary.
+Pattern matching refuses proposals outside 1–64 datums, over 16 expectations
+or over 32,768 bytes when serialized as JSON. Choose and Later permit one
+optional comment. Omit it instead of sending an empty string. Comment requires
+nonblank text. A supplied comment must fit in 4096 UTF-8 bytes. Among ASCII
+control characters below U+0020, only tab, line feed and carriage return are
+allowed. Predicates, datum order, request/item preconditions, destination,
 signer and graph instances remain fixed. All displayed alternatives must be
 present; a grant must not preselect the human's answer. No generic templates
 or arbitrary term masking are supported. The full native challenge, passkey
@@ -1887,12 +1917,13 @@ previews; `apply: true` retracts the planned facts and stamps the transaction so
 as `repair:<ticket>`. Optional fields are `graph` (defaults to ROOT), `timestamp`,
 and `actor`. The graph must be committed; source matching is literal, not a prefix
 or pattern (surrounding whitespace in `source` and `repair` is trimmed). As a
-write route, even preview requires the configured bearer.
+write route, even preview requires write authorization.
 
 **`apply: true` alone is refused (HTTP 400).** Applying is a plan-then-confirm
 handshake: send `expect` with the integer `planned` count from the preview you are
 confirming. A missing `expect`, or one that no longer matches the current plan,
-refuses without writing; re-run the preview and confirm the new count.
+refuses without writing. Run the preview again and confirm the new count.
+A matching count still leaves the plan subject to rejection by SHACL shapes.
 
 ```bash
 curl -s localhost:3030/retract/source -X POST -H "Content-Type: application/json" \
@@ -1937,8 +1968,8 @@ decides that contract:
 | `refuse` | If the retraction would orphan any node's identity, reject the whole operation (400) and change nothing. The safe mode when you do not want to strand entities. |
 | `allow` | Legacy behaviour: retract every currently-active fact the episode wrote, orphaned identity included. |
 
-Regardless of policy the response reports `identity_orphans` (a count) and names
-the affected nodes, so a caller can tell a cleanup from a mutilation.
+Successful responses report `identity_orphans` and list affected nodes in
+`identity_orphan_entities`. A refusal returns an error instead.
 
 The retraction unit is the episode's ingest transaction(s), identified by their
 `source = "episode:{name}"` tag. Identical assertions are deduplicated to one
@@ -1989,8 +2020,8 @@ is reported as `urn:quipu:graph:root`.
 > `http_auth::WRITE_ENDPOINTS`, so it honours read-only mode and the same write
 > credential checks as every other write, including named crew credentials
 > (`crew_credentials_file`) where configured. There is no separate, higher
-> retraction privilege yet: any credential that may write may retract. A
-> dedicated retraction scope remains a design goal.
+> retraction privilege yet. Route-specific grants for other writes do not
+> authorize this endpoint.
 
 ### `POST /resolve`
 
@@ -2078,7 +2109,7 @@ are live.
 
 Run a Datalog ruleset to fixpoint and persist its derivations
 (`source = reasoner:<rule-id>`). A write endpoint — derivations assert and
-retract through the fact log — so it is bearer-gated like `/episode`.
+retract through the fact log — so it requires write authorization.
 
 Derivations land in the target graph's **companion inferred graph**
 (`<graph>#inferred`; ROOT's is `urn:quipu:graph:root#inferred`, quipu-0b6).
@@ -2092,7 +2123,7 @@ external writes to a companion graph are refused.
 Body fields, all optional: `rules` (inline rule Turtle; absent, the stored
 combined shapes are used), `prefix` (default IRI prefix for unqualified
 predicate names; defaults to the store's `base_ns`), `graph` (a named-graph IRI
-— premises and derivations both scope to it; absent means ROOT), `timestamp`
+for premises, default ROOT, with results in its companion), `timestamp`
 (valid-from for derived facts; defaults to now). The request fails with an
 error when there are no rules (none inline and none stored), when the rules fail
 to parse or contain no `a rule:Rule` subject, or when `graph` names an unknown
@@ -2103,15 +2134,23 @@ graph.
 curl -s localhost:3030/reason -X POST \
   -H "Content-Type: application/json" -d '{}'
 
-# Evaluate an inline ruleset against a named graph. RULES must hold complete
-# rule Turtle (see the reasoner reference); "..." is not valid Turtle.
-jq -n --rawfile rules rules.ttl \
-  '{rules: $rules, graph: "http://example.org/graphs/staging"}' |
-  curl -s localhost:3030/reason -X POST \
-    -H "Content-Type: application/json" --data-binary @-
-# {"rules":2,"strata_run":1,"asserted":14,"retracted":0,
-#  "per_rule":[{"rule":"R1","asserted":14},{"rule":"R2","asserted":0}]}
+# In an existing staging graph, derive h(x,y) from p(x,y).
+curl -s localhost:3030/reason -X POST \
+  -H "Content-Type: application/json" \
+  -d '{
+    "graph": "http://example.org/graphs/staging",
+    "prefix": "http://example.org/",
+    "rules": "@prefix rule: <http://quipu.local/rule#> .\n<http://example.org/r1> a rule:Rule ; rule:id \"R1\" ; rule:head \"h(?x, ?y)\" ; rule:body \"p(?x, ?y)\" ."
+  }'
+# With one matching premise and no prior derivation
+# {"rules":1,"strata_run":1,"asserted":1,"retracted":0,
+#  "per_rule":[{"rule":"R1","asserted":1}]}
 ```
+
+The Turtle declaration binds `rule:` for the rule document. The JSON `prefix`
+expands `p` and `h` inside the rule strings. To read both premises and results,
+include `FROM <http://example.org/graphs/staging>` and
+`FROM <http://example.org/graphs/staging#inferred>` in the same query.
 
 ### `POST /explain`
 
