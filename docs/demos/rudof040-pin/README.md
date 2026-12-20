@@ -10,7 +10,8 @@
 > SHACL-filtered library tests (257 passed, 1 ignored) and the
 > `quipu-shacl-conformance` unit tests (12) pass, and
 > `cargo package --locked --no-verify` succeeds. CI now runs that packaging
-> check on every pull request.
+> check on non-draft pull requests when classification succeeds and
+> selects the check job (`ci_check=true`).
 
 The SHACL engine and both direct RDF dependencies use upstream tag `0.3.40`,
 revision `c39aceb8d84c1c459d15f1865370dfea96fcebfb`. A matching `shacl` package

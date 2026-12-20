@@ -6,7 +6,21 @@ This delta recording replays the genuine independent measurement from candidate 
 
 A separate matched Linux process-peak measurement used the same 74,492-byte query under 512 MiB / zero swap / one CPU / 20 seconds: refusal, peak delta 9,992 KiB. These private measurements do not establish installed behavior or concurrent-service memory bounds.
 
-Later change (checked against `main`, 2026-12-19): on native builds, an ORDER BY over more than 4,096 rows, or with more than 65,536 key entries, no longer refuses at those limits. It sorts through private on-disk runs instead (`src/sparql/order.rs`, `src/sparql/order/spill.rs`). Each run holds at most a quarter of the in-memory budget (16,384 entries, 2 MiB), with at most 128 runs and 256 MiB written. Exceeding those refuses with `ORDER BY retained key budget or native spill quota exceeded`. The in-memory 65,536-entry / 8 MiB budget above still governs smaller sorts and every WebAssembly sort. This recording's fixture (2,000 rows, four keys each) stays on the in-memory path and still refuses. The recording itself is unchanged.
+## Replaying against newer source
+
+The native [full sorter](../../../../src/sparql/order.rs) switches to
+[private spill runs](../../../../src/sparql/order/spill.rs) above 4,096 rows
+or above 65,536 entries (rows × ORDER expressions). Equality alone does
+not trigger spill. Eligible LIMIT queries can instead use a
+[bounded top-k heap](../../../../src/sparql/order/top.rs). See the
+[70,000-row spill demo](../../order-spill-demo/README.md) for a full sort.
+
+Each run has budgets of 16,384 entries and 2 MiB, with a 1 MiB record
+limit, at most 128 runs and 256 MiB of writes. Exceeding these quotas
+returns `ORDER BY retained key budget or native spill quota exceeded`.
+Smaller full sorts and WebAssembly full sorts retain the in-memory limits.
+The recorded fixture has only 8,000 entries across 2,000 rows. It still
+exceeds the byte budget in memory and refuses without spilling.
 
 [Recorded output](output.log) · [Timing](timing.log) · [Retained before](before.txt)
 
