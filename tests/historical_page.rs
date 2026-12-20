@@ -365,3 +365,37 @@ fn shadowed_members_and_sources() {
         .unwrap();
     assert_eq!(bytes(&index.page(0, 3).unwrap()), bytes(&plain));
 }
+
+#[test]
+fn ordinary_pins_follow_changes_in_both_directions() {
+    let (store, ctx) = fixture(200);
+    let query = &queries()[0];
+    let head = TemporalContext {
+        as_of_tx: Some(store.latest_tx_id().unwrap()),
+        ..Default::default()
+    };
+    let old = TemporalContext {
+        as_of_tx: ctx.as_of_tx,
+        ..Default::default()
+    };
+    let before = query_temporal(&store, query, &old).unwrap();
+    let after = query_temporal(&store, query, &head).unwrap();
+    assert!(store.install_historical_page(query).unwrap());
+    for (pin, expected) in [(&old, &before), (&head, &after), (&old, &before)] {
+        let actual = query_temporal(&store, query, pin).unwrap();
+        assert_eq!(bytes(&actual), bytes(expected));
+    }
+    assert_eq!(store.historical_page_hits(), 3);
+    let excluded = TemporalContext {
+        named_dataset: Some(vec![]),
+        ..old
+    };
+    assert_eq!(
+        query_temporal(&store, query, &excluded)
+            .unwrap()
+            .rows()
+            .len(),
+        1
+    );
+    assert_eq!(store.historical_page_hits(), 3);
+}

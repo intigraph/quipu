@@ -298,6 +298,7 @@ pub struct Store {
     /// history; see [`crate::compact::PrefixMap::from_store`].
     pub(crate) prefix_cache: std::cell::RefCell<Option<crate::compact::PrefixCache>>,
     /// Replication shape revision memo; see `crate::replicate_shapes::revision`.
+    pub(crate) page_index: std::cell::RefCell<Option<crate::sparql::historical_page::maintained::Index>>,
     pub(crate) shapes_revision: std::cell::RefCell<Option<ShapesRevisionMemo>>,
     /// OWL write-time constraint policy (aegis-bmqup).
     pub(crate) owl_config: OwlConfig,

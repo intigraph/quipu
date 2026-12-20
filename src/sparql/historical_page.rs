@@ -12,6 +12,8 @@ use spargebra::{
 };
 use std::collections::HashSet;
 
+pub(crate) mod maintained;
+mod plan;
 type Row = Vec<Option<GroundTerm>>;
 
 /// A covering prefix of a pinned ordered relation. The parent query still
