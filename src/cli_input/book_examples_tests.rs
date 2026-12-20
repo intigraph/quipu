@@ -14,7 +14,7 @@ struct Example {
 }
 
 /// None means another physical line is needed to finish a quoted argument
-/// or backslash continuation. Ignore shell comments and output redirection.
+/// or backslash continuation. Ignore shell comments and downstream pipes.
 fn words(line: &str) -> Option<Vec<String>> {
     let (mut out, mut word, mut quote, mut started) = (Vec::new(), String::new(), None, false);
     let mut chars = line.chars().peekable();
@@ -32,7 +32,7 @@ fn words(line: &str) -> Option<Vec<String>> {
             (None, '\'' | '"') => (quote, started) = (Some(c), true),
             (None, '[' | ']') => {} // optional synopsis arguments
             (None, '#') if !started => break,
-            (None, '|' | '>') if !started => break,
+            (None, '|') if !started => break,
             (None, c) if c.is_whitespace() => {
                 if started {
                     out.push(std::mem::take(&mut word));
@@ -98,6 +98,9 @@ fn examples(page: &str) -> Vec<Example> {
             if !direct {
                 continue;
             }
+            if let Some(i) = args.iter().position(|a| a == ">") {
+                args.drain(i..=i + 1);
+            }
             if let Some(i) = args.iter().position(|a| a == "<(quipu") {
                 let mut inner = args.split_off(i);
                 inner[0] = "quipu".into();
@@ -113,22 +116,40 @@ fn examples(page: &str) -> Vec<Example> {
 
 fn admit(example: &Example, page: &str) -> Result<(), String> {
     let args = &example.args;
-    if let Action::Help(_) = check(args)? {
-        return Err("unexpected help".into());
+    match check(args) {
+        Ok(Action::Run) => {}
+        Ok(Action::Help(_)) => return Err("unexpected help".into()),
+        // Reduced builds still check pilot options and reject extra operands
+        // before the feature gate. Accept only that exact refusal for a leaf.
+        Err(error) => {
+            let feature = super::catalogue::PILOT_FEATURE;
+            if !super::built(feature)
+                && args.get(1).is_some_and(|a| a == "pilot")
+                && args.get(2).is_some_and(|verb| {
+                    error
+                        == format!(
+                            "pilot {verb} requires a Unix build with the {feature} cargo feature"
+                        )
+                })
+            {
+                return Ok(());
+            }
+            return Err(error);
+        }
     }
     match args[1].as_str() {
         "knot" if args.get(2).is_some_and(|a| a == "-") => {
             return Err("knot reads a file path, '-' is not stdin".into());
         }
-        "reason" if args.iter().any(|a| a == "--reactive") => {
-            if !page
-                .lines()
-                .skip(example.line)
-                .take(12)
-                .any(|s| s.contains("process"))
-            {
-                return Err("--reactive must be explained as process-local".into());
-            }
+        "reason"
+            if args.iter().any(|a| a == "--reactive")
+                && !page
+                    .lines()
+                    .skip(example.line)
+                    .take(12)
+                    .any(|s| s.contains("process")) =>
+        {
+            return Err("--reactive must be explained as process-local".into());
         }
         _ => {}
     }
@@ -177,6 +198,7 @@ fn refused_spellings_are_refused() {
         "quipu shapes load --name homelab --file h.ttl --db h.db",
         "quipu shapes remove --name old-shapes",
         "quipu read 'SELECT *\nWHERE { ?s ?p ?o }' --refused-book-option",
+        "quipu pilot set-status --refused-book-option",
         "quipu knot -",
         "quipu reason --rules rules.ttl --reactive",
     ] {
