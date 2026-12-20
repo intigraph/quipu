@@ -4808,11 +4808,15 @@ polling. Declare an entity's deadline with one ROOT fact:
 
 Record progress by replacing that fact with a later instant, for example the
 last activity plus 48 hours. A writable primary checks once a minute. When the
-instant in a current `quipu:expiresAt` fact has passed, it appends one
-`entity.lapsed` event: `subject` is the entity, and the payload is
-`{predicate, expires_at, fact_tx}`. A deadline replaced before it passes never
-fires. A replacement deadline that later passes fires again, because it is a
-new fact.
+sweep finds a current `quipu:expiresAt` fact at or past its deadline, it
+appends an `entity.lapsed` event with the entity as `subject`. Replacing a
+deadline before the sweep finds it cancels that alert. The replacement is a
+new fact and can fire separately.
+
+The payload contains `event_id`, `predicate`, `expires_at` and `fact_tx`.
+Use `payload.event_id` to deduplicate replays. Quipu generates this UUIDv4
+once when it records the event. Several deadlines can share the same
+asserting transaction (`fact_tx`) and still have distinct event IDs.
 
 Each fact fires at most once. The `lapse_marks` table records which facts
 fired, in the same savepoint as the event, so restarts, repeated checks and
@@ -4827,9 +4831,12 @@ that has not fired, including future and unparseable ones, so its cost grows
 with the number of those. Configured
 read-only primaries and replicas never check.
 
-Subscribe with `GET /events?types=entity.lapsed` or a push subscription on
-`entity.lapsed`. The event says the deadline passed. The reactor decides what
-to do about it: alert an owner, or recruit someone to finish or close the work.
+Read a page with `GET /events?types=entity.lapsed` or create a push
+subscription on `entity.lapsed`. For continuous delivery from ROOT, open
+`GET /events/stream?types=entity.lapsed&since=0&require_history=true`.
+On reconnect, replace `0` with the last fully processed page’s `next_offset`.
+If the stream reports lost history, follow the
+[recovery procedure](#get-events) before advancing the checkpoint.
 
 ### Admitted debt events (`shacl.debt_admitted`)
 
