@@ -14,7 +14,7 @@ mod composed_absence;
 pub mod dataset_plan;
 pub mod exists;
 pub mod filter;
-mod filter_drive;
+pub(crate) mod filter_drive;
 mod filter_join;
 pub mod filter_pushdown;
 #[cfg(test)]

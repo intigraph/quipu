@@ -89,6 +89,11 @@ fn fixture() -> Fixture {
     let b = create(&root, "b.db", 4, &[B_DRAFT], false);
     let state = root.join("state");
     std::fs::create_dir(&state).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let mut relay_set = set("relay", "relay", &relay, &[RELAY_GRAPH]);
     relay_set["upstream_store_id"] = json!(UPSTREAM);
     relay_set["upstream_log_epoch"] = json!("e1");
@@ -512,3 +517,6 @@ mod s3;
 #[cfg(all(feature = "server", unix))]
 mod serve;
 mod shapes;
+
+#[cfg(unix)]
+mod state;

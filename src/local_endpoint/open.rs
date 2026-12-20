@@ -42,9 +42,7 @@ impl LocalEndpoint {
     /// [`Error::PolicyDenied`] naming the first violated invariant.
     pub fn open(manifest: LocalManifest) -> Result<Self> {
         let catalog = manifest.validate()?;
-        if !manifest.state_dir.is_dir() {
-            return Err(refused("state_dir must be an existing directory"));
-        }
+        super::state::directory(&manifest.state_dir)?;
         let mut writers = BTreeMap::new();
         let mut spaces = BTreeMap::new();
         let mut claimed = BTreeSet::new();

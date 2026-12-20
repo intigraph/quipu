@@ -169,13 +169,45 @@ fn within(v: &Variable, graphs: &[NamedNode]) -> Expression {
     Expression::In(Box::new(Expression::Variable(v.clone())), graphs)
 }
 
-/// True when the text form shows a construct this rewrite cannot attribute.
-/// A literal that merely contains one of these words only costs exactness.
-fn opaque(text: &str) -> bool {
-    let upper = text.to_ascii_uppercase();
-    ["EXISTS", "GRAPH", "SERVICE"]
-        .iter()
-        .any(|w| upper.contains(w))
+// The companion evaluates expressions again, even in branches whose result
+// is absent from the projection. Use the engine's recursive stability check.
+fn stable(expr: &Expression) -> bool {
+    crate::sparql::filter_drive::stable_vars(expr, &mut Default::default())
+}
+
+// GRAPH interiors and the right of MINUS are copied without rewriting.
+// Inspect them too, refusing any opaque plan or nested graph scope.
+fn repeatable(p: &GraphPattern, allow_graph: bool) -> bool {
+    use GraphPattern as G;
+    let check = |p: &GraphPattern| repeatable(p, allow_graph);
+    match p {
+        G::Bgp { .. } | G::Values { .. } => true,
+        G::Graph { inner, .. } if allow_graph => repeatable(inner, false),
+        G::Join { left, right } | G::Union { left, right } | G::Minus { left, right } => {
+            check(left) && check(right)
+        }
+        G::LeftJoin {
+            left,
+            right,
+            expression,
+        } => expression.as_ref().is_none_or(stable) && check(left) && check(right),
+        G::Filter { inner, expr }
+        | G::Extend {
+            inner,
+            expression: expr,
+            ..
+        } => stable(expr) && check(inner),
+        G::Project { inner, .. } | G::Distinct { inner } | G::Reduced { inner } => check(inner),
+        G::OrderBy { inner, expression } => stable_order(expression) && check(inner),
+        _ => false,
+    }
+}
+
+fn stable_order(order: &[spargebra::algebra::OrderExpression]) -> bool {
+    use spargebra::algebra::OrderExpression::{Asc, Desc};
+    order.iter().all(|e| match e {
+        Asc(expr) | Desc(expr) => stable(expr),
+    })
 }
 
 impl Rewrite<'_> {
@@ -221,7 +253,7 @@ impl Rewrite<'_> {
                 out
             }
             G::Graph { name, inner } => {
-                if opaque(&inner.to_string()) {
+                if !repeatable(inner, false) {
                     return None;
                 }
                 let mut graph = p.clone();
@@ -256,7 +288,7 @@ impl Rewrite<'_> {
                 right,
                 expression,
             } => {
-                if expression.as_ref().is_some_and(|e| opaque(&e.to_string())) {
+                if expression.as_ref().is_some_and(|e| !stable(e)) {
                     return None;
                 }
                 G::LeftJoin {
@@ -265,7 +297,7 @@ impl Rewrite<'_> {
                     expression: expression.clone(),
                 }
             }
-            G::Filter { expr, inner } if !opaque(&expr.to_string()) => G::Filter {
+            G::Filter { expr, inner } if stable(expr) => G::Filter {
                 expr: expr.clone(),
                 inner: self.sub(inner)?,
             },
@@ -273,19 +305,19 @@ impl Rewrite<'_> {
                 inner,
                 variable,
                 expression,
-            } if !opaque(&expression.to_string()) => G::Extend {
+            } if stable(expression) => G::Extend {
                 inner: self.sub(inner)?,
                 variable: variable.clone(),
                 expression: expression.clone(),
             },
             // A widened named dataset could let the unchanged right side
             // remove only some derivations of the same projected row.
-            G::Minus { left, right } if !self.widened => G::Minus {
+            G::Minus { left, right } if !self.widened && repeatable(right, true) => G::Minus {
                 left: self.sub(left)?,
                 right: right.clone(),
             },
             G::Values { .. } => p.clone(),
-            G::OrderBy { inner, expression } => G::OrderBy {
+            G::OrderBy { inner, expression } if stable_order(expression) => G::OrderBy {
                 inner: self.sub(inner)?,
                 expression: expression.clone(),
             },

@@ -149,22 +149,29 @@ impl LocalEndpoint {
             .map(|s| Attachment::read_only(&s.alias(), &s.path.to_string_lossy()))
             .collect();
         let path = self.composition_path(principal);
-        let path = path.to_string_lossy().into_owned();
+        let file = path
+            .to_str()
+            .ok_or_else(|| Error::Store("invalid composition path".into()))?;
         {
             let mut writers = self.compositions.lock();
+            let exists = super::state::existing(&path)?;
             let writer = match writers.entry(principal.to_owned()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    let writer = if std::path::Path::new(&path).exists() {
-                        Store::open(&path)?
+                    let writer = if exists {
+                        Store::open(file)?
                     } else {
-                        Store::create_in_space(&path, self.composition_space())?
+                        Store::create_in_space(file, self.composition_space())?
                     };
                     // This connection only registers graphs and interns shared terms.
                     attach::attach_all(&writer.conn, &mounts)?;
                     entry.insert(writer)
                 }
             };
+            #[cfg(unix)]
+            if !Store::main_file_unchanged(&writer.conn) {
+                return Err(Error::Store("composition file moved".into()));
+            }
             let tx = writer.conn.unchecked_transaction()?;
             verify(writer)?;
             attach::verify_attached_schema(&writer.conn, &mounts, writer.local_term_space()?)?;
@@ -173,7 +180,10 @@ impl LocalEndpoint {
             tx.commit()?;
         }
         before_snapshot();
-        Store::open_checked_reader(&path, &mounts, |reader| {
+        if !super::state::existing(&path)? {
+            return Err(Error::Store("composition file missing".into()));
+        }
+        Store::open_checked_reader(file, &mounts, |reader| {
             // Keep this request's snapshot through alias construction and query
             // evaluation. Dropping the private reader ends the read transaction.
             reader.conn.execute_batch("BEGIN DEFERRED")?;
@@ -191,7 +201,7 @@ impl LocalEndpoint {
 
     /// One private composition file per principal and generation. The name is
     /// a digest, never derived from a graph IRI or a caller-chosen path.
-    fn composition_path(&self, principal: &str) -> std::path::PathBuf {
+    pub(super) fn composition_path(&self, principal: &str) -> std::path::PathBuf {
         let digest = hex::encode(Sha256::digest(principal.as_bytes()));
         self.manifest.state_dir.join(format!(
             "compose-{}-g{}.db",

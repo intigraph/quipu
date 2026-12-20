@@ -161,3 +161,29 @@ fn minus_cannot_see_default_graph_blockers_in_the_named_dataset() {
         assert_eq!(body["row_graphs"], json!([[A_DRAFT, A_WORK, RELAY_GRAPH]]));
     }
 }
+
+#[test]
+fn volatile_branches_never_claim_exact_provenance() {
+    let (_f, e) = populated();
+    for (clause, expected) in [
+        ("FILTER(IF(true, RAND() < 0.5, false))", "dataset"),
+        ("BIND(CONCAT(STRUUID(), 'x') AS ?hidden)", "dataset"),
+        (
+            "OPTIONAL { ?s <urn:example:title> ?t FILTER(!(RAND() > 0.5)) }",
+            "dataset",
+        ),
+        ("FILTER(STRLEN(STR(?n)) > 0)", "exact"),
+        ("BIND(CONCAT(STR(?n), 'RAND()') AS ?hidden)", "exact"),
+    ] {
+        let body = query(
+            &e,
+            &format!(
+                "SELECT DISTINCT ?key FROM <{RELAY_GRAPH}> FROM <{A_DRAFT}> WHERE {{ \
+             {{ ?s <{EX}title> ?title }} UNION {{ ?s <{EX}draftNote> ?n . {clause} }} \
+             BIND('constant' AS ?key) }}"
+            ),
+        );
+        assert_eq!(body["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(body["graph_provenance"], expected, "{clause}: {body}");
+    }
+}

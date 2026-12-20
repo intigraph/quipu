@@ -261,6 +261,12 @@ listener; no supervisor starts it yet.
   standalone no-export pin. Cached writers verify that the configured path
   still names the open file before execution and again before commit or
   keyword result release. A moved or unverifiable file fails closed.
+- **Composition storage.** Provision `state_dir` as a private directory under
+  trusted parents that other accounts cannot replace. On Unix use mode 0700
+  and the endpoint account as owner. Existing databases, SQLite sidecars and
+  leases must be regular, singly linked files owned by that account with no
+  group or other access (0600). On Windows restrict access with the directory
+  ACL. Links are refused. The endpoint rechecks storage on reuse and restart.
 - **Reads.** Each principal gets a private composition file that attaches,
   read-only, only the sets it holds grants on. A probe for another tenant's
   graph therefore gets the same answer as a probe for a graph that does not
@@ -344,6 +350,8 @@ listener; no supervisor starts it yet.
   sub-selects and `GRAPH ?g` bounded by `FROM NAMED` are attributed.
   If the companion adds default graphs to the named graphs, `MINUS` falls
   back to `dataset` because its right side could remove valid derivations.
+  Volatile expressions such as `RAND()`, `UUID()` or `NOW()` also force
+  `dataset`, since the companion could see different matches.
   Property paths, aggregates, nested limits, `EXISTS`, nested `GRAPH`,
   CONSTRUCT, a truncated companion or any row without a matching derivation
   keep the whole admitted dataset (`dataset`), a conservative superset for
