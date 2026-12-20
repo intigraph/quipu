@@ -120,6 +120,9 @@ From `test-fixtures/test-episodes.json`, timestamps spanning 2026-01 to 2026-04:
 
 ## Key APIs
 
+Shorthand for the calls the seed binary makes, not exact signatures; see
+`src/bin/seed_fixtures.rs` for the actual invocations and argument lists.
+
 ```rust
 Store::open(path)                                          // file-backed store
 ingest_rdf(store, reader, RdfFormat::Turtle, None, ts, actor, source)
@@ -144,11 +147,23 @@ store.load_shapes(name, turtle, timestamp)                 // embed shapes
 
 ## Verification
 
-The seed binary prints a summary and asserts:
+Run it with `just seed` (`cargo run --bin seed-fixtures --features dev-tools`).
+With no argument it reads the base namespace from the project's Quipu config;
+`just seed --base-ns <IRI>` overrides it. The checked-in fixture assets use the
+default namespace, and the seed binary substitutes the chosen namespace into
+them; a unit test in `src/bin/seed_fixtures.rs` checks that the substitution is
+the identity for the default namespace and removes it for another one.
 
-- 50+ entities created
-- korimako has 8+ edges (dense hub)
-- korimako status history has 5 entries (3 asserts + 2 retracts)
-- 7+ episode transactions
-- Shapes loaded successfully
-- `quipu-server --db test-fixtures/test-store.db` starts and serves all endpoints
+The seed binary prints a summary and asserts lower bounds, not exact counts:
+
+- at least 50 distinct subjects (`COUNT(DISTINCT ?s)`)
+- korimako has at least 8 edges, outgoing references plus incoming triples
+- korimako `status` attribute history has at least 5 rows (the seed writes
+  3 asserts and 2 retracts, but the check is `>= 5`)
+- at least 7 `prov:Activity` subjects; this counts episode activity nodes, not
+  distinct transactions
+- the shape registry is not empty
+
+Serving the store (`just serve-fixtures`, which runs
+`quipu-server --db test-fixtures/test-store.db`) is a separate manual check;
+the seed binary does not start a server or exercise any endpoint.

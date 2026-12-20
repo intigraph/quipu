@@ -104,8 +104,10 @@ active dataset:
   Without `FROM NAMED`, registered companion inferred graphs are excluded,
   alongside ROOT and the label meta-graph. Registry coverage does not opt a
   query into derived facts. Use an explicit `GRAPH <g#inferred>` or
-  `FROM NAMED <g#inferred>` to read that companion. Fragment-bearing premise
-  IRIs use the reserved `-inferred` suffix instead. This exclusion must land
+  `FROM NAMED <g#inferred>` to read that companion. For a premise IRI that
+  already carries a fragment, the companion is the premise IRI with
+  `-inferred` appended (for example `<urn:x#a>` → `<urn:x#a-inferred>`), not
+  `#inferred`. This exclusion must land
   before companion registration; it does not itself register or relabel graphs.
 - **`FROM` / `FROM NAMED`** — select the active dataset, as in §4.
 - **`graph` query param** (`POST /query` / `quipu_query`) — a convenience that
@@ -262,9 +264,18 @@ decision is therefore about the **write gate**, not the validator:
 
 ### 7.3 Reasoner rule scope
 
-- A ruleset **ranges over exactly one graph and writes conclusions back into
-  that same graph.** Cross-graph derivation is refused for the §6.2 reason: a
-  conclusion derived from overlay premises does not belong to ROOT.
+- A ruleset **ranges over exactly one premise graph.** Cross-graph derivation
+  is refused for the §6.2 reason: a conclusion derived from overlay premises
+  does not belong to ROOT.
+- *Superseded target (rechecked at `b54b2b4`).* This section originally wrote
+  conclusions back into the premise graph. Since the entailment-regime
+  placement change, `evaluate_in_graph` reads the premise graph `<g>` plus its
+  companion and writes every conclusion to the companion `<g>#inferred` (or
+  `<g>-inferred` when `<g>` already carries a fragment; ROOT's companion is
+  `urn:quipu:graph:root#inferred`), never beside its premises
+  (`src/reasoner/evaluate.rs`, `src/store/inferred.rs`). External writes to a
+  companion are refused. Query `FROM <g> FROM <g#inferred>` to read premises
+  and conclusions together.
 - `evaluate(store, ruleset, timestamp)` gains a graph parameter defaulting to
   ROOT, so existing callers are unchanged.
 - Derived facts stay tagged `reasoner:<rule-id>` as today; the graph is the
@@ -279,6 +290,7 @@ decision is therefore about the **write gate**, not the validator:
 - [x] Time travel and contradiction detection are ROOT-scoped (#56)
 - [x] Overlay compose still sees the overlay (regression guard, #56)
 - [x] A ruleset run against a branch writes its conclusions into that branch
+      (now that branch's companion inferred graph; see §7.3)
 - [x] A named-graph write carrying a laxer inline shape cannot replace or relax
       the ROOT-loaded enforcing shapes
 

@@ -88,6 +88,8 @@ fn every_command_and_nested_help_is_store_and_config_free() {
                         && !help.contains(".bobbin/quipu/quipu.db"),
                     "{args:?}: {help}"
                 );
+            } else if path == "fluent" || path.starts_with("fluent ") {
+                assert_fluent_help(&args, &help);
             } else if is_pilot(&path) {
                 // Feature-gated: help names the feature whether or not it is built.
                 assert!(
@@ -124,6 +126,9 @@ fn every_command_and_nested_help_is_store_and_config_free() {
         let output = run(root, &args);
         assert!(output.status.success(), "{args:?}: {output:?}");
         assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
+        if path == "fluent" || path.starts_with("fluent ") {
+            assert_fluent_help(&args, &String::from_utf8(output.stdout).unwrap());
+        }
         assert_eq!(snapshot(root), before, "{args:?} changed files");
     }
     for args in [
@@ -464,4 +469,45 @@ fn help_describes_options_in_their_command_context() {
         assert!(help.contains(expected), "{args:?}: {help}");
     }
     assert_eq!(snapshot(dir.path()), before);
+}
+
+fn assert_fluent_help(args: &[&str], help: &str) {
+    assert!(
+        help.contains("HTTP only: --server <URL> is required"),
+        "{args:?}: {help}"
+    );
+    assert!(help.contains("--db is refused"), "{args:?}: {help}");
+    assert!(
+        help.contains("Requires the remote feature"),
+        "{args:?}: {help}"
+    );
+    assert!(!help.contains("Local store:"), "{args:?}: {help}");
+}
+
+#[test]
+fn fluent_help_states_http_scope_in_every_help_form() {
+    let dir = sandbox();
+    let root = dir.path();
+    let before = snapshot(root);
+    for path in ["fluent", "fluent append", "fluent current"] {
+        let words: Vec<_> = path.split_whitespace().collect();
+        let forms = [
+            [words.as_slice(), &["-h"]].concat(),
+            [words.as_slice(), &["--help"]].concat(),
+            [&["help"], words.as_slice()].concat(),
+        ];
+        for args in forms {
+            let output = run(root, &args);
+            assert!(output.status.success(), "{args:?}: {output:?}");
+            assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
+            let help = String::from_utf8(output.stdout).unwrap();
+            assert_fluent_help(&args, &help);
+            assert!(!help.contains("no --remote flag"), "{args:?}: {help}");
+            assert_eq!(snapshot(root), before, "{args:?} changed files");
+        }
+    }
+    let output = run(root, &["--help"]);
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.contains(".bobbin/quipu/quipu.db"), "{help}");
+    assert!(help.contains("fluent is the exception"), "{help}");
 }

@@ -19,8 +19,10 @@ measurement behind the default.
 
 Size it to cores and to the read mix: each reader is one connection with its
 own page cache, and concurrent scans contend for memory bandwidth. Watch
-`quipu_store_wait_seconds_total` on `/metrics`: rising wait means readers are
-queueing. `read_pool_size = 0` makes every read serialise behind the writer
+`quipu_store_wait_seconds_total` on `/metrics`: rising wait means callers are
+queueing for the store. The counter is per caller and endpoint and includes
+time spent waiting behind the writer, so it is a saturation signal, not a
+reader-queue measurement by itself. `read_pool_size = 0` makes every read serialise behind the writer
 (the rollback).
 
 ### Cooperative heavy reads
@@ -47,12 +49,18 @@ Quipu refuses `read_processes > 0` without `memory_budget_mib`.
 
 What changes when workers are on, and why it is not a free capacity upgrade:
 
-- The primary forwards **every read endpoint** (`/query`, `/search`,
-  `/search_query`, `/unified_search`, `/hybrid_search`, …) to the workers. It
-  no longer answers them from its own read pool.
+- The primary forwards a fixed list of bounded read endpoints to the workers:
+  `GET`/`POST`/`HEAD` on `/query`, `/search`, `/search_query`,
+  `/unified_search`, `/hybrid_search`, `/search_nodes`, `/search_facts`,
+  `/search/nodes`, `/ask`, `/resolve`, `/graphs`, `/entity`, `/fragments` and
+  `/reconcile`. It no longer answers those from its own read pool. Every other
+  route, including `/stats`, streams, exports, `/health`, `/metrics` and
+  writes, stays on the primary.
 - Each worker takes **one forwarded ordinary request at a time**. With heavy
-  reads enabled, worker 0 also carries the single service-wide owner-rows
-  executor (`K` is never multiplied by the worker count).
+  reads enabled, a `/query` that declares one of the configured
+  `heavy_read_operations` labels runs on worker 0's separate heavy lane, which
+  admits at most `K` such requests service-wide (`K` is never multiplied by the
+  worker count).
 - A read that finds no free worker slot is refused at once with
   `all read processes are busy` (HTTP 503). It does not queue, and it does not
   fall back to the primary.
@@ -96,9 +104,12 @@ then answers 408 with no retry hint. On, a read that is not admitted within
 runs** with HTTP 429, a `Retry-After` header, and a JSON body:
 
 ```json
-{"code": "read_not_started", "read_started": false, "class": "normal",
- "reason": "wait_exceeded", "waited_ms": 1500, "retry_after_s": 2}
+{"error": "…", "code": "read_not_started", "read_started": false,
+ "class": "normal", "reason": "wait_exceeded", "waited_ms": 1500,
+ "retry_after_s": 2}
 ```
+
+`error` carries the human-readable refusal text.
 
 A shed read never touched the store, so it is always safe to retry after the
 indicated delay. A deadline that expires after execution has started still
@@ -127,8 +138,11 @@ Rollback: set `read_admission_wait_ms = 0` and restart.
 `[quipu.server] query_singleflight = true` opts into per-process sharing of
 overlapping identical local `/query` reads. It defaults to false. Complete
 input, scope, representation, authority and a live database generation fence
-separate flights; completed results are never cached. Flights, followers and
-shared response bytes are bounded, and each follower keeps its own wait budget.
+separate flights; completed results are never cached. At most 32 flights run
+at once, each with at most 16 followers; a request beyond either bound takes
+the ordinary path. A response larger than 1 MiB, or one that is not a success,
+is returned to its leader and not shared. Each follower keeps its own wait
+budget.
 Remote/non-deterministic queries use the ordinary path. Mounted and frozen-pack
 stores may share reads only when every source generation and evaluation snapshot
 is proven. An unavailable source, changed mount registry or replaced file bypasses
@@ -153,7 +167,7 @@ follows an upstream and serves its own children. These add read capacity on
 | `read_pool_size` | `4` | In-process read-only connections; `0` serialises reads behind the writer |
 | `reserve_point_reads` | `false` | Reserve one reader for bounded ground point-ASK requests (needs at least 2 readers) |
 | `query_singleflight` | `false` | Share only overlapping identical local reads; no completed-result cache |
-| `heavy_read_operations` | `[]` | Cooperative cap; currently accepts only `["owner-rows"]` |
+| `heavy_read_operations` | `[]` | Declared `X-Quipu-Operation` labels to cap; each `[a-z][a-z0-9._-]{0,63}`, listed once |
 | `heavy_read_permits` | `1` | Max concurrent declared heavy reads; `0 < K < ordinary readers` |
 | `read_admission_wait_ms` | `0` | Shed reads not admitted within this many ms with 429 + `Retry-After`; `0` = off |
 | `read_background_reserve` | `1` | Permits a `background` read leaves free for normal reads |
@@ -169,7 +183,7 @@ follows an upstream and serves its own children. These add read capacity on
 - Reads queue (`quipu_store_wait_seconds_total` rising, 408s with
   `request deadline exceeded`): look at the callers first, then raise
   `read_pool_size` within cores and memory.
-- Owner-row reads queue behind each other: consider `heavy_read_permits`.
+- Declared heavy reads queue behind each other: consider `heavy_read_permits`.
 - Read work must not share memory with the writer: read processes, sized to
   peak concurrency, under one `memory_budget_mib`.
 - Reads needed on another host or during primary downtime: a replica.

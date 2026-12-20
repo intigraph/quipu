@@ -1,6 +1,9 @@
 # Repository pendant source
 
-Receiver import decisions are retained privately before admission is evaluated.
+Receiver import decisions are evaluated, then retained privately, then acted
+on: `scripts/repository_receiver_decision.py` computes the admission reasons
+first, writes the private receipt (including those reasons), and only then
+raises the refusal. A refused import therefore always leaves its receipt.
 Response size does not change admission. Responses larger than 1 MiB keep a
 compact decision and, when gzip fits within 1 MiB, the complete response as
 `response_gzip_base64` in the private receipt. Otherwise
@@ -87,8 +90,9 @@ record may produce derived identity through the engine's existing apply path.
 The current source profile deliberately does not import arbitrary nonempty
 mapping data until an actual curated artifact and its transport are reviewed.
 
-The copied release workflow verifies the three public assets only after the
-ordinary release finishes. The managed trusted host runs this repository's own
+The copied release workflow runs this job after the `release-plz` and
+`artifacts` jobs (it requires `artifacts` to succeed), not after the whole
+release workflow finishes, and then verifies the three public assets. The managed trusted host runs this repository's own
 publisher, keeps its publication policy private, pins both native engine
 executables and the indexer, and refuses retained uncertain upload outcomes.
 Default configuration still publishes only the existing Quipu corpus. Enabling

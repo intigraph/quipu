@@ -259,6 +259,9 @@ share graph hash mismatch: manifest=… actual=…
 `import delta` verifies the full parent and the delta's lineage, hashes and
 restricted `DELETE DATA` / `INSERT DATA` operations, materializes the declared
 result, then sends that result through the same verified in-memory import path.
+It is transient: it opens no local database and persists nothing. It refuses
+`--db` and `--destination` as invalid arguments before reading either share,
+rather than accepting a store or audience it would never apply.
 
 Loaded local shapes determine admission. Their explicit
 `quipu:onViolation "emit"` diagnostics are advisory; reject-policy Violations

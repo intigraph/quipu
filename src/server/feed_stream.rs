@@ -11,10 +11,7 @@ use axum::{
     Router,
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
-    response::{
-        IntoResponse, Response, Sse,
-        sse::{Event, KeepAlive},
-    },
+    response::{IntoResponse, Response, Sse, sse::KeepAlive},
     routing::get,
 };
 use futures::stream::unfold;
@@ -30,12 +27,20 @@ use super::{
     feed,
 };
 
+#[path = "feed_fluent.rs"]
+mod feed_fluent;
+#[path = "feed_frame.rs"]
+mod feed_frame;
+#[path = "feed_gate.rs"]
+mod feed_gate;
 #[path = "feed_hub.rs"]
 pub(crate) mod feed_hub;
 #[path = "feed_progress.rs"]
 mod feed_progress;
 #[path = "feed_ws.rs"]
 pub(crate) mod feed_ws;
+pub(crate) use feed_fluent::FluentFeed;
+pub(crate) use feed_frame::{FeedFrame, chunk_transaction};
 pub(crate) use feed_progress::scope_ok;
 
 /// The change and event feeds, as server-sent events and over one WebSocket.
@@ -121,6 +126,12 @@ pub(crate) struct Cursor {
     progress_lease: Option<feed_hub::ProgressLease>,
     progress_source: Option<Value>,
     progress_observed: f64,
+    /// A graph-scoped caller's grant, rechecked before every frame.
+    gate: Option<crate::auth::replication_access::Access>,
+    /// The last id delivered, where a revoked subscription leaves its cursor.
+    delivered: i64,
+    /// A fluent-value subscription (`feed_fluent`) instead of a page feed.
+    pub(crate) fluent: Option<FluentFeed>,
     _slot: Option<OwnedSemaphorePermit>,
 }
 
@@ -129,7 +140,7 @@ pub(crate) async fn events_stream(
     headers: HeaderMap,
     params: Query<Params>,
 ) -> Response {
-    stream(state.0, &headers, params.0, false)
+    stream(state.0, &headers, params.0, false).await
 }
 
 pub(crate) async fn changes_stream(
@@ -137,10 +148,26 @@ pub(crate) async fn changes_stream(
     headers: HeaderMap,
     params: Query<Params>,
 ) -> Response {
-    stream(state.0, &headers, params.0, true)
+    stream(state.0, &headers, params.0, true).await
 }
 
-fn stream(store: SharedStore, headers: &HeaderMap, params: Params, changes: bool) -> Response {
+async fn stream(
+    store: SharedStore,
+    headers: &HeaderMap,
+    params: Params,
+    changes: bool,
+) -> Response {
+    let scope = crate::auth::replication_access::Scope::current();
+    scoped_stream(store, headers, params, changes, &scope).await
+}
+
+async fn scoped_stream(
+    store: SharedStore,
+    headers: &HeaderMap,
+    params: Params,
+    changes: bool,
+    scope: &crate::auth::replication_access::Scope,
+) -> Response {
     let Ok(last) = headers.get("last-event-id").map(|v| v.to_str()).transpose() else {
         return (StatusCode::BAD_REQUEST, "invalid Last-Event-ID").into_response();
     };
@@ -168,6 +195,9 @@ fn stream(store: SharedStore, headers: &HeaderMap, params: Params, changes: bool
     };
     let mut cursor = Cursor::open(store, offset, params, changes, Some(slot));
     cursor.member = member;
+    if let Err(message) = cursor.authorize(scope).await {
+        return (StatusCode::FORBIDDEN, message).into_response();
+    }
     let output = unfold(cursor, |mut cursor| async move {
         let frame = cursor.next_frame().await?;
         Some((Ok::<_, Infallible>(frame.into_sse()), cursor))
@@ -207,6 +237,9 @@ impl Cursor {
             progress_lease: None,
             progress_source: None,
             progress_observed: 0.0,
+            gate: None,
+            delivered: offset,
+            fluent: None,
             _slot: slot,
         }
     }
@@ -216,14 +249,16 @@ impl Cursor {
         self.offset
     }
 
-    /// The next frame for this subscription, transport-independent; `None`
-    /// once it has ended (after its last error frame).
-    pub(crate) async fn next_frame(&mut self) -> Option<FeedFrame> {
+    /// [`Cursor::next_frame`] before the subscription's grant recheck.
+    async fn next_ungated(&mut self) -> Option<FeedFrame> {
         if let Some(frame) = self.pending.pop_front() {
             return Some(frame);
         }
         if self.terminal {
             return None;
+        }
+        if self.fluent.is_some() {
+            return self.next_fluent().await;
         }
         loop {
             if self.wait
@@ -465,128 +500,6 @@ pub(crate) fn stream_slot() -> Option<OwnedSemaphorePermit> {
         .ok()
 }
 
-/// One feed frame, independent of transport: the event name, the cursor id
-/// it acknowledges (if any) and its data, byte-for-byte as sent. SSE builds an
-/// `Event` from it only at the edge, so another transport can send the same
-/// frames and digests unchanged.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FeedFrame {
-    pub(crate) event: &'static str,
-    pub(crate) id: Option<i64>,
-    pub(crate) data: String,
-}
-
-impl FeedFrame {
-    /// A `quipu.error` frame: the subscription ends after it.
-    pub(crate) fn error(message: &str) -> Self {
-        Self {
-            event: "quipu.error",
-            id: None,
-            data: message.to_string(),
-        }
-    }
-
-    pub(crate) fn into_sse(self) -> Event {
-        let event = Event::default().event(self.event);
-        let event = match self.id {
-            Some(id) => event.id(id.to_string()),
-            None => event,
-        };
-        event.data(self.data)
-    }
-}
-
-/// Split one change page (a single transaction) that exceeds the frame budget
-/// into `quipu.changes.begin`, numbered `quipu.changes.part` frames and a
-/// `quipu.changes.commit` barrier (local-sync-mode.md §6, F6).
-///
-/// Only the barrier carries the SSE id, so `Last-Event-ID` never lands inside a
-/// transaction: a consumer that disconnects mid-transaction resumes from the
-/// previous one and replays this transaction from its first part. `digest` is
-/// SHA-256 over the concatenated `data` of every part, in order, exactly as
-/// sent. Each part's `digest_before` is the same hash over the parts before it,
-/// so a consumer can check the stream as it arrives without a part hashing
-/// itself.
-/// Before this, an oversized transaction ended the stream without advancing
-/// the cursor, and every reconnect hit the same dead end.
-///
-/// A single record larger than a frame cannot be split; it is refused with
-/// `quipu.changes.tx_too_large` and the cursor is not advanced.
-pub(crate) fn chunk_transaction(page: &Value, next: i64) -> Result<VecDeque<FeedFrame>, FeedFrame> {
-    let records = page
-        .get("records")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut builder = quipu::feed_parts::PartBuilder::new(next);
-    let mut parts = Vec::new();
-    for record in records {
-        match builder.push(&record) {
-            Ok(closed) => parts.extend(closed),
-            Err(quipu::feed_parts::RecordTooLarge) => {
-                return Err(FeedFrame {
-                    event: "quipu.changes.tx_too_large",
-                    id: None,
-                    data: json!({
-                        "source_tx": next,
-                        "reason": "one record exceeds the transport frame budget; cursor not advanced",
-                    })
-                    .to_string(),
-                });
-            }
-        }
-    }
-    let (last, summary) = builder.finish();
-    parts.extend(last);
-    let digest = summary.digest;
-    let mut frames = VecDeque::new();
-    let mut commit = json!({
-        "source_tx": next,
-        "parts": summary.parts,
-        "records": summary.records,
-        "digest": digest,
-    });
-    // `source` names the store and log epoch, so a follower can epoch-check a
-    // chunked transaction exactly as it checks a whole page (F5).
-    for key in [
-        "since",
-        "next_tx",
-        "watermark_tx",
-        "watermark_timestamp",
-        "capture",
-        "source",
-    ] {
-        commit[key] = page.get(key).cloned().unwrap_or(Value::Null);
-    }
-    frames.push_back(FeedFrame {
-        event: "quipu.changes.begin",
-        id: None,
-        data: json!({
-            "source_tx": next,
-            "parts": summary.parts,
-            "records": summary.records,
-            "bytes": summary.bytes,
-            "digest": digest,
-            "since": page.get("since").cloned().unwrap_or(Value::Null),
-            "source": page.get("source").cloned().unwrap_or(Value::Null),
-        })
-        .to_string(),
-    });
-    for part in parts {
-        frames.push_back(FeedFrame {
-            event: "quipu.changes.part",
-            id: None,
-            data: part,
-        });
-    }
-    frames.push_back(FeedFrame {
-        event: "quipu.changes.commit",
-        id: Some(next),
-        data: commit.to_string(),
-    });
-    Ok(frames)
-}
-
 fn headers_for_feed() -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert("x-quipu-client", "event-stream".parse().unwrap());
@@ -604,3 +517,6 @@ mod boundary_tests;
 #[cfg(test)]
 #[path = "feed_history_tests.rs"]
 mod history_tests;
+#[cfg(test)]
+#[path = "feed_resume_tests.rs"]
+mod resume_tests;

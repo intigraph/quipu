@@ -233,6 +233,154 @@ fn one_transaction_with_several_deadlines_fires_each_fact_once() {
     assert_eq!(marks, 3);
 }
 
+const START: &str = "2026-12-17T10:00:00Z";
+const DUE: &str = "2026-12-19T10:00:00Z";
+
+#[test]
+fn concurrent_expiry_change_invalidates_the_sweep_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lapse.db");
+    let mut store = Store::open(path.to_str().unwrap()).unwrap();
+    set_deadline(&mut store, STALE, DUE, START);
+
+    // Close the fact from another WAL writer while the sweep reads it.
+    // A stale read snapshot cannot be upgraded to write the lapse mark.
+    let writer = rusqlite::Connection::open(path).unwrap();
+    store
+        .conn
+        .create_scalar_function(
+            "close_fact",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+            move |ctx| {
+                let changed = writer.execute(
+                    "UPDATE facts SET valid_to = ?1 WHERE tx = ?2 AND valid_to IS NULL",
+                    params![DUE, ctx.get::<i64>(0)?],
+                )?;
+                Ok(changed == 1)
+            },
+        )
+        .unwrap();
+    store
+        .conn
+        .execute_batch(
+            "CREATE TEMP VIEW facts AS SELECT * FROM main.facts WHERE close_fact(tx) = 1",
+        )
+        .unwrap();
+
+    let result = store.emit_lapses(DUE, 1);
+    store.conn.execute_batch("DROP VIEW temp.facts").unwrap();
+    assert!(store.conn.is_autocommit());
+    assert!(
+        matches!(&result, Err(crate::Error::Sqlite(e))
+            if e.sqlite_extended_error_code() == Some(rusqlite::ffi::SQLITE_BUSY_SNAPSHOT)),
+        "expected stale snapshot refusal, got {result:?}"
+    );
+    assert_eq!(store.emit_lapses(DUE, 1).unwrap().emitted, 0);
+    assert!(lapses(&store).is_empty());
+}
+
+#[test]
+fn failed_mark_update_rolls_back_and_retry_replays_once_after_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("retry.db");
+    let path = path.to_str().unwrap();
+    let mut store = Store::open(path).unwrap();
+    set_deadline(&mut store, STALE, DUE, START);
+    let fact_tx = store.latest_tx_id().unwrap();
+    store
+        .conn
+        .execute_batch(
+            "CREATE TEMP TRIGGER fail_offset BEFORE UPDATE OF event_offset ON lapse_marks
+         BEGIN SELECT RAISE(ABORT, 'offset fault'); END;",
+        )
+        .unwrap();
+    let error = store.emit_lapses(DUE, 1).unwrap_err();
+    assert!(error.to_string().contains("offset fault"));
+    assert!(store.conn.is_autocommit());
+    assert!(lapses(&store).is_empty());
+    store
+        .conn
+        .execute_batch("DROP TRIGGER fail_offset")
+        .unwrap();
+    assert_eq!(store.emit_lapses(DUE, 1).unwrap().emitted, 1);
+    let types = [LAPSE_EVENT.to_string()];
+    let events = store.events_after(0, 10, Some(&types), None).unwrap();
+    assert_eq!(events.len(), 1);
+    let payload: serde_json::Value = serde_json::from_str(&events[0].payload).unwrap();
+    assert_eq!(payload["fact_tx"], fact_tx);
+    drop(store);
+
+    let reopened = Store::open(path).unwrap();
+    assert_eq!(reopened.emit_lapses(DUE, 1).unwrap().emitted, 0);
+    assert!(reopened.conn.is_autocommit());
+    let replay = reopened.events_after(0, 10, Some(&types), None).unwrap();
+    assert_eq!(replay.len(), 1);
+    assert_eq!(replay[0].offset, events[0].offset);
+    assert_eq!(replay[0].payload, events[0].payload);
+}
+
+#[test]
+fn selection_failure_and_empty_sweep_leave_the_callers_transaction_intact() {
+    let mut store = Store::open_in_memory().unwrap();
+    set_deadline(&mut store, STALE, DUE, START);
+    store
+        .conn
+        .execute_batch("CREATE TEMP VIEW facts AS SELECT 1")
+        .unwrap();
+    assert!(store.emit_lapses(DUE, 1).is_err());
+    assert!(store.conn.is_autocommit());
+
+    store.conn.execute_batch("BEGIN").unwrap();
+    assert!(store.emit_lapses(DUE, 1).is_err());
+    assert!(!store.conn.is_autocommit());
+    store.conn.execute_batch("DROP VIEW temp.facts").unwrap();
+    assert_eq!(store.emit_lapses(START, 1).unwrap().emitted, 0);
+    assert_eq!(store.emit_lapses(DUE, 1).unwrap().emitted, 1);
+    store.conn.execute_batch("ROLLBACK").unwrap();
+    assert!(lapses(&store).is_empty());
+}
+
+#[test]
+fn ownership_refusal_precedes_selection_but_zero_limit_remains_a_noop() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("owned.db");
+    let p = path.to_str().unwrap();
+    drop(Store::open(p).unwrap());
+    Store::adopt(p).unwrap();
+    let mut store = Store::open(p).unwrap();
+    set_deadline(&mut store, STALE, DUE, START);
+    std::fs::remove_file(path.with_extension("db.ownership.json")).unwrap();
+    assert_eq!(store.emit_lapses(DUE, 0).unwrap(), LapseSweep::default());
+    assert!(store.emit_lapses(DUE, 1).is_err());
+    assert!(store.conn.is_autocommit());
+}
+
+#[test]
+fn deferred_constraint_failure_at_release_does_not_leave_a_transaction() {
+    let mut store = Store::open_in_memory().unwrap();
+    set_deadline(&mut store, STALE, DUE, START);
+    store
+        .conn
+        .execute_batch(
+            "PRAGMA foreign_keys = ON;
+         CREATE TEMP TABLE parent(id INTEGER PRIMARY KEY);
+         CREATE TEMP TABLE child(id INTEGER REFERENCES parent DEFERRABLE INITIALLY DEFERRED);
+         CREATE TEMP TRIGGER fail_commit AFTER INSERT ON lapse_marks
+         BEGIN INSERT INTO child VALUES (1); END;",
+        )
+        .unwrap();
+    let error = store.emit_lapses(DUE, 1).unwrap_err();
+    assert!(error.to_string().contains("FOREIGN KEY"));
+    assert!(store.conn.is_autocommit());
+    assert!(lapses(&store).is_empty());
+    store
+        .conn
+        .execute_batch("DROP TRIGGER fail_commit")
+        .unwrap();
+    assert_eq!(store.emit_lapses(DUE, 1).unwrap().emitted, 1);
+}
+
 /// Each lapse carries its own event id beside `fact_tx`, so two lapses from
 /// one transaction stay distinct, and the id is stable on every re-read.
 #[test]

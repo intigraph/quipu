@@ -13,11 +13,16 @@ from quipu_client import QuipuClient, QuipuError
 
 q = QuipuClient("http://localhost:3030", token="secret-for-writes")
 
-q.health()                    # {"status": "ok"} — reads need no token
+q.health()                    # {"status": "ok"} — reads send no token
 res = q.episode("deploy-v2", nodes=[{"name": "myapp", "type": "WebApplication"}])
 res.outcome                   # "created" | "updated" | "unchanged" — branch on
                               # this, never on count (an idempotent retry is
                               # "unchanged" and that is success)
+
+# The client sends the bearer token on writes only. Against a server with
+# bearer read auth enabled (read_auth = "bearer"), every read except the
+# configured /health or /version exemptions is refused with 401; this client
+# does not yet authenticate reads.
 
 try:
     q.knot("@prefix ex: <http://example.org/> . ex:a ex:b 42 .")

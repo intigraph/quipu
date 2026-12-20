@@ -108,6 +108,10 @@ pub(crate) fn query_configured_service_with_deadline(
     // A pointer's consent names one exact URL, not its neighbours or redirects.
     let requested = if pointer { endpoint } else { trimmed };
     let label = remote.declared_label()?;
+    // Configured `[quipu.labels]` floors gate SERVICE exactly as they gate
+    // `federated: true`, and before any request: a remote below the floor
+    // receives nothing. No floor configured is a no-op.
+    super::check_member_floor(store.labels_config(), &remote.name, &label)?;
     let configured_timeout = std::time::Duration::from_millis(remote.timeout_ms.unwrap_or(5000));
     let mut agent = ureq::AgentBuilder::new();
     if pointer {
@@ -500,3 +504,7 @@ mod tests {
         assert_eq!(plain.variables(), configured.variables());
     }
 }
+
+#[cfg(test)]
+#[path = "service_disclosure_tests.rs"]
+mod disclosure_tests;

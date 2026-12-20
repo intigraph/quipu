@@ -6,6 +6,8 @@ Questions the graph must answer after a merge, per use case of
 [docs/design/merge-behaviour.md](../design/merge-behaviour.md) (aegis-karb.1).
 Format: camayoc `scripts/competency.py` (a `##` section, numbered items,
 `<parameters>` in angle brackets). None of them reads the shapes graph.
+Which fixtures cover each question today, and which are not yet answerable,
+is in [merge-behaviour-coverage.md](../design/merge-behaviour-coverage.md).
 
 ## Any merge
 

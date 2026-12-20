@@ -385,6 +385,7 @@ impl Store {
         Self::migrate_graph_events(&conn)?;
         // After INIT_SQL creates `events`: the trigger is on that table.
         Self::migrate_event_prune_floor(&conn)?;
+        super::events_retention::migrate_event_instant_index(&conn)?;
         // AFTER migrate_named_graphs: the fork registry references graphs(g).
         Self::migrate_forks(&conn)?;
         Self::migrate_frozen_packs(&conn)?;
@@ -607,6 +608,7 @@ impl Store {
             owl_cache_source: None,
             current_g_index: std::cell::Cell::new(None),
             prefix_cache: std::cell::RefCell::new(None),
+            shapes_revision: std::cell::RefCell::new(None),
             owl_config: OwlConfig::default(),
             #[cfg(feature = "owl")]
             owl_cache: None,

@@ -35,12 +35,26 @@ minimum, and like every floor it is **not access control**.
 
 ## Deep freeze
 
+Deep freeze is native only; the wasm32 build refuses it. It applies to a
+registered, `committed`-class graph that this store owns. Freeze refuses
+ROOT, the label meta-graph `urn:quipu:graph:meta`, overlay and other
+non-committed graph classes, a graph contributed by an attachment, and a
+graph that is already frozen.
+
 `quipu graph freeze <iri>` relocates a whole graph's **full history** —
 retracted rows and transactions included — into a read-only archive pack,
 verifies the copy by content hash, deletes the local rows, and re-attaches
 the pack. The graph keeps its IRI and stays queryable; its durability
 genuinely becomes `backed`. Writes to it are refused, naming
 `quipu graph thaw`.
+
+Freeze admits a registered committed graph. It refuses ROOT, the label
+meta-graph, overlay-class graphs, graphs contributed by an attachment,
+already-frozen graphs and any graph whose declared kind is `identity`. The
+refusal applies to the CLI, the `quipu_graph_freeze` MCP tool and the HTTP
+route alike, and changes nothing. Declaring `operational` is the intended
+posture for a freeze candidate, but it is not required: a graph with another
+kind, or with no declared kind, can still be frozen.
 
 Compose frozen graphs back in, explicitly (silence never widens):
 

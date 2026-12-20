@@ -22,7 +22,7 @@ pub(crate) fn acquisition_routes() -> axum::Router<SharedStore> {
         .route("/share/asof", axum::routing::post(asof::share_asof))
         .route(
             "/replicate/stream",
-            axum::routing::post(replicate_stream::stream),
+            axum::routing::post(replicate_stream::http_stream),
         )
         .route(
             "/replicate/challenge",

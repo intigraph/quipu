@@ -13,7 +13,10 @@ use quipu::{
 };
 use std::{collections::BTreeSet, sync::Arc};
 
+use quipu::http_auth::BearerPolicy;
+
 struct Caller {
+    shapes: bool,
     profile: ScopedReplicationConfig,
     registry: CredentialRegistry,
     principal: CrewPrincipal,
@@ -25,17 +28,20 @@ tokio::task_local! {
 }
 
 pub(super) async fn run(
-    profile: &ScopedReplicationConfig,
-    registry: &CredentialRegistry,
+    policy: &BearerPolicy,
     header: Option<&str>,
     principal: CrewPrincipal,
     req: Request,
     next: Next,
 ) -> Response {
+    let Some((profile, registry)) = policy.scoped_replication() else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
     let Ok(identity) = ReadIdentity::authenticate_named(registry, header) else {
         return StatusCode::FORBIDDEN.into_response();
     };
     let caller = Arc::new(Caller {
+        shapes: policy.allows_scoped_shapes(),
         profile: profile.clone(),
         registry: registry.clone(),
         principal: principal.clone(),
@@ -82,6 +88,52 @@ impl Binding {
     }
 }
 
+/// The request's graph-scoped caller, if any, captured so that work outliving
+/// the request scope (a WebSocket's subscriptions) admits against it later.
+#[derive(Clone)]
+pub(crate) struct Scope(Option<Arc<Caller>>);
+
+impl Scope {
+    /// The caller of the request being served; unscoped outside one.
+    pub(crate) fn current() -> Self {
+        Self(CALLER.try_with(Arc::clone).ok())
+    }
+
+    /// Whether the caller holds graph-scoped authority, not central authority.
+    pub(crate) fn is_scoped(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// [`Access::admit`] for this caller.
+    pub(crate) async fn admit(&self, graphs: &[String], context: &[String]) -> Option<Access> {
+        let Some(caller) = self.0.clone() else {
+            return Some(Access(None));
+        };
+        let (scope, context) = quipu::asof_share::scope_lists(graphs, context).ok()?;
+        let access = Access(Some(Arc::new(Binding {
+            caller,
+            graphs: scope.into_iter().chain(context).collect(),
+        })));
+        access.allowed().await.then_some(access)
+    }
+
+    /// A scoped caller authenticated by `header` against `profile`, as the
+    /// replication middleware binds one.
+    #[cfg(test)]
+    pub(crate) fn for_caller(profile: &ScopedReplicationConfig, header: &str) -> Self {
+        let registry = crate::auth::load_registry(&profile.credentials_file).unwrap();
+        let principal = registry.authenticate(Some(header)).unwrap();
+        let identity = ReadIdentity::authenticate_named(&registry, Some(header)).unwrap();
+        Self(Some(Arc::new(Caller {
+            shapes: false,
+            profile: profile.clone(),
+            registry,
+            principal,
+            identity,
+        })))
+    }
+}
+
 /// Unscoped sessions retain the legacy transport rules. A scoped caller
 /// cannot challenge them, even with a valid session identifier.
 #[derive(Clone)]
@@ -89,15 +141,7 @@ pub(crate) struct Access(Option<Arc<Binding>>);
 
 impl Access {
     pub(crate) async fn admit(graphs: &[String], context: &[String]) -> Option<Self> {
-        let Ok(caller) = CALLER.try_with(Arc::clone) else {
-            return Some(Self(None));
-        };
-        let (scope, context) = quipu::asof_share::scope_lists(graphs, context).ok()?;
-        let access = Self(Some(Arc::new(Binding {
-            caller,
-            graphs: scope.into_iter().chain(context).collect(),
-        })));
-        access.allowed().await.then_some(access)
+        Scope::current().admit(graphs, context).await
     }
 
     pub(crate) async fn challenge(&self) -> bool {
@@ -106,12 +150,17 @@ impl Access {
             (Some(binding), Ok(caller))
                 if caller.principal == binding.caller.principal
                     && caller.registry == binding.caller.registry
+                    && caller.shapes == binding.caller.shapes
                     && caller.profile == binding.caller.profile =>
             {
                 self.allowed().await
             }
             _ => false,
         }
+    }
+
+    pub(crate) fn allows_shapes(&self) -> bool {
+        self.0.as_ref().is_none_or(|b| b.caller.shapes)
     }
 
     pub(crate) fn check(&self) -> bool {
