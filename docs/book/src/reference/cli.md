@@ -463,12 +463,14 @@ quipu audit trace.jsonl --json --db my.db
 **Exit code `1` when the trace contradicts the spec, `0` otherwise** — so a CI
 job can gate on it without parsing anything.
 
-Before any pass runs, `quipu audit` (every form below) requires a usable
-`[quipu] base_ns` in the configuration, and exits `2` without one. It takes no
-`--base-ns` flag, even though the refusal message suggests one. A
-missing trace argument, an unreadable trace file or a store error also exits `1`,
-so `1` alone does not tell a contradiction from a failed run; read the summary
-or stderr to tell them apart.
+All `quipu audit` commands except [`quipu audit tree`](#quipu-audit-tree-tracejsonl)
+require a usable `[quipu] base_ns` in the configuration and exit `2` without one.
+The `tree` command reads only the trace file. The audit commands take no
+`--base-ns` flag, even though the refusal message suggests one.
+
+With a valid namespace, `quipu audit <trace.jsonl>` also exits `1` for a missing
+trace argument, an unreadable trace file or a store error. Read the summary or
+stderr to distinguish a contradiction from a failed run.
 
 Four passes run over every record: **coverage** (is every constraint the trace
 cites actually in Σ, and does every refusal name one), **placement** (was each
