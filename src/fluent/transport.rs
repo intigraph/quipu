@@ -4,6 +4,10 @@ use crate::{Result, Store};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+#[path = "replay.rs"]
+mod replay;
+pub use replay::FluentReplay;
+
 /// An append contains domain data, never caller-selected writer/tx/recording time.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -104,7 +108,7 @@ impl Store {
     }
 
     /// The fluent's projected value changes after transaction `after`,
-    /// examining at most `budget` of the graph's later observation
+    /// examining at most `budget` later input observation
     /// transactions. Observations are append-only, so the value after a
     /// transaction is the projection of the events committed through it; an
     /// append that leaves the projection unchanged yields no change. A prefix
@@ -117,43 +121,18 @@ impl Store {
         after: i64,
         budget: usize,
     ) -> Result<ProjectedChanges> {
+        self.fluent_replay(graph, fluent, after)?.page(budget)
+    }
+
+    /// Prepare one snapshot for a paged replay, validating the subscription
+    /// even when the cursor is already at the head.
+    pub fn fluent_replay(&self, graph: &str, fluent: &str, after: i64) -> Result<FluentReplay> {
         let id = graph_id(self, graph)?;
         writer::iri(fluent)?;
-        let head = self.latest_tx_id()?;
-        // A fluent is declared by its first observation; before that it has
-        // no value and no candidate transaction.
-        let (registry, log) = native_registry::load(self, id)?;
-        let at = |tx: u64| -> Projection {
-            registry
-                .current(fluent, &log.through(tx))
-                .ok()
-                .map(|current| current.values)
-        };
         let after = u64::try_from(after).map_err(|_| invalid("negative cursor"))?;
-        let mut last = at(after);
-        let mut changes = Vec::new();
-        let candidates = log.txs_after(after);
-        let complete = candidates.len() <= budget;
-        let mut scanned = after;
-        for tx in candidates.into_iter().take(budget) {
-            scanned = tx;
-            let value = at(tx);
-            if value != last {
-                let tx = i64::try_from(tx).map_err(|_| invalid("transaction out of range"))?;
-                changes.push((tx, value.clone()));
-                last = value;
-            }
-        }
-        let scanned = if complete {
-            head
-        } else {
-            i64::try_from(scanned).map_err(|_| invalid("transaction out of range"))?
-        };
-        Ok(ProjectedChanges {
-            changes,
-            scanned,
-            complete,
-        })
+        let head = self.latest_tx_id()?;
+        let (registry, log) = native_registry::load(self, id)?;
+        FluentReplay::new(registry, log, fluent, after, head)
     }
 }
 

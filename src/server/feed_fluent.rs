@@ -24,8 +24,7 @@ use tokio::sync::watch;
 
 use super::{Cursor, FeedFrame, SharedStore, blocking, feed_hub::Hub, validate_frame};
 
-/// Observation transactions one store read examines; a longer history is
-/// walked over several reads.
+/// Input transactions per page of a snapshot.
 const BUDGET: usize = 256;
 
 pub(crate) struct FluentFeed {
@@ -37,6 +36,7 @@ pub(crate) struct FluentFeed {
     /// Every transaction through here has been examined.
     scanned: i64,
     wait: bool,
+    replay: Option<Box<quipu::fluent::transport::FluentReplay>>,
 }
 
 impl FluentFeed {
@@ -56,6 +56,7 @@ impl FluentFeed {
             head,
             scanned: 0,
             wait: false,
+            replay: None,
         }
     }
 }
@@ -71,21 +72,37 @@ impl Cursor {
                 feed.head.borrow_and_update();
             }
             let from = self.offset.max(feed.scanned);
-            if let Some((false, head)) = feed.hub.touches(&feed.label, from) {
-                // Nothing after the cursor wrote to this graph.
+            // Only a completed store read validates the graph and IRI.
+            // Never skip admission or an unfinished snapshot via the ring.
+            if feed.wait
+                && let Some((false, head)) = feed.hub.touches(&feed.label, from)
+            {
                 feed.scanned = feed.scanned.max(head);
-                feed.wait = true;
                 continue;
             }
-            feed.hub.fluent_reads.fetch_add(1, Ordering::Relaxed);
+            feed.wait = false;
+            let replay = feed.replay.take();
+            let hub = feed.hub.clone();
             let store = self.store.clone();
             let fluent = feed.iri.clone();
             let graph = graph.clone();
-            let read =
-                blocking(move || Ok(store.read().fluent_changes(&graph, &fluent, from, BUDGET)))
-                    .await;
-            let walked = match read {
-                Ok(Ok(walked)) => walked,
+            let read = blocking(move || {
+                let page = || -> quipu::Result<_> {
+                    let mut replay = match replay {
+                        Some(replay) => replay,
+                        None => {
+                            hub.fluent_reads.fetch_add(1, Ordering::Relaxed);
+                            Box::new(store.read().fluent_replay(&graph, &fluent, from)?)
+                        }
+                    };
+                    let walked = replay.page(BUDGET)?;
+                    Ok((walked, replay))
+                };
+                Ok(page())
+            })
+            .await;
+            let (walked, replay) = match read {
+                Ok(Ok(page)) => page,
                 Ok(Err(error)) => {
                     self.terminal = true;
                     return Some(FeedFrame::error(&format!("fluent read refused: {error}")));
@@ -98,7 +115,7 @@ impl Cursor {
                 }
             };
             feed.scanned = feed.scanned.max(walked.scanned);
-            // A walk cut short by its budget reads on before it waits.
+            feed.replay = (!walked.complete).then_some(replay);
             feed.wait = walked.complete;
             for (tx, value) in walked.changes {
                 let data = json!({"fluent": feed.iri, "value": value, "tx": tx}).to_string();

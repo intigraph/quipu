@@ -195,6 +195,27 @@ async fn a_fluent_without_observations_waits_and_an_unknown_graph_ends() {
     assert_eq!(unknown.next_frame().await, None);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn warm_ring_at_head_does_not_hide_invalid_subscriptions() {
+    let store = shared();
+    let hub = Hub::of(&store);
+    let head = store.read().latest_tx_id().unwrap();
+    let mut watch = hub.watch();
+    tokio::time::timeout(Duration::from_secs(5), watch.wait_for(|tx| *tx == head))
+        .await
+        .unwrap()
+        .unwrap();
+    for (graph, fluent) in [("urn:graph:none", COUNT), (ROOT, "bad iri")] {
+        let label = if graph == ROOT { "ROOT" } else { graph };
+        assert_eq!(hub.touches(label, head), Some((false, head)));
+        let mut sub = cursor(&store, head, graph, fluent);
+        let refused = frame(&mut sub).await;
+        assert_eq!(refused.event, "quipu.error");
+        assert!(refused.data.starts_with("fluent read refused"));
+        assert_eq!(sub.next_frame().await, None);
+    }
+}
+
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 

@@ -190,11 +190,13 @@ keeps that cursor's contract:
 - **Resume.** The id is the transaction of the change. Subscribing again with
   `since` set to the last applied id loses nothing and repeats nothing.
 - **Shared reader and bounded fan-out.** The subscription waits on the hub's
-  head. On each commit the hub's ring answers whether the commit wrote to the
+  head after validating the graph and fluent IRI on its first read.
+  On each commit the hub's ring answers whether the commit wrote to the
   subscription's graph; a commit to another graph costs no store read. A
   commit to the fluent's graph costs one read of that graph's fluent registry
-  and log per subscription. A read examines at most 256 observation
-  transactions, and a longer history is walked over several reads. The
+  and log per subscription. Replay sorts the relevant observations once per
+  snapshot and carries projection state across pages of up to 256 input
+  transactions. The
   subscription counts against the WebSocket's limits of 32 per connection and
   1,024 per process.
 

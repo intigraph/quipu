@@ -147,28 +147,6 @@ impl Log {
         observations
     }
 
-    /// The events committed at or before transaction `tx`: the log as it
-    /// stood after that transaction, since events are never removed.
-    pub(crate) fn through(&self, tx: u64) -> Self {
-        Self {
-            events: self
-                .events
-                .iter()
-                .filter(|(_, o)| o.order.tx <= tx)
-                .map(|(id, o)| (id.clone(), o.clone()))
-                .collect(),
-        }
-    }
-
-    /// The distinct transactions of this log's events after `tx`, ascending.
-    pub(crate) fn txs_after(&self, tx: u64) -> BTreeSet<u64> {
-        self.events
-            .values()
-            .map(|o| o.order.tx)
-            .filter(|t| *t > tx)
-            .collect()
-    }
-
     /// Derive current state without retracting any event.
     pub fn current(&self, fluent: &str, policy: Policy) -> Result<Option<Current>> {
         reduce(&self.observations(fluent), policy)
