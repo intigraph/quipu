@@ -188,14 +188,7 @@ async fn main() {
         eprintln!("error opening store {db_path}: {e}");
         std::process::exit(1);
     });
-    if let Some(allocation) = memory_allocation {
-        store
-            .apply_memory_allocation(allocation)
-            .unwrap_or_else(|error| {
-                eprintln!("cannot apply memory allocation: {error}");
-                std::process::exit(1)
-            });
-    }
+    process_pool::apply_startup_allocation(&store, memory_allocation);
 
     // quipu-lv7: `vector.backend` selects the store's vector backend in-binary.
     // It refuses when this build cannot construct the configured one rather

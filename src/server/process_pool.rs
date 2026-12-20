@@ -397,15 +397,25 @@ mod tests;
 pub(crate) fn startup_allocation(
     config: &QuipuConfig,
     args: &[String],
-) -> Option<quipu::memory_budget::MemoryAllocation> {
-    let allocation = quipu::memory_budget::MemoryAllocation::for_server(&config.server)
-        .unwrap_or_else(|error| {
-            eprintln!("invalid memory budget: {error}");
-            std::process::exit(1)
-        });
+) -> Option<MemoryAllocation> {
+    let allocation = MemoryAllocation::for_server(&config.server).unwrap_or_else(|error| {
+        eprintln!("invalid memory budget: {error}");
+        std::process::exit(1)
+    });
     validate(config, args).unwrap_or_else(|error| {
         eprintln!("invalid read process configuration: {error}");
         std::process::exit(1)
     });
     allocation
+}
+
+pub(crate) fn apply_startup_allocation(store: &quipu::Store, allocation: Option<MemoryAllocation>) {
+    if let Some(allocation) = allocation {
+        store
+            .apply_memory_allocation(allocation)
+            .unwrap_or_else(|error| {
+                eprintln!("cannot apply memory allocation: {error}");
+                std::process::exit(1)
+            });
+    }
 }
