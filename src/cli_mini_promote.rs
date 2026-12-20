@@ -93,7 +93,7 @@ fn transport(
         .redirects(0)
         .timeout(Duration::from_secs(60))
         .build();
-    Ok(move |proposal, action| {
+    Ok(move |proposal: &SignedChangeSet, action: Action| {
         let unknown = |_| quipu::Error::Store("promotion transport unknown".into());
         let response = agent
             .post(url.as_str())
