@@ -108,7 +108,7 @@ fn scope_measures_a_file_store_without_changing_it() {
 /// occurrence is malformed and in either order. The store path is absent, so
 /// reaching the open would print an open error instead of the refusal.
 #[test]
-fn repeated_singletons_are_refused_before_the_store_opens() {
+fn singleton_options_are_validated_before_the_store_opens() {
     let dir = tempfile::tempdir().unwrap();
     let absent = dir.path().join("absent.db");
     let base = [
@@ -141,9 +141,20 @@ fn repeated_singletons_are_refused_before_the_store_opens() {
     );
     refused(&["--source-store-id", "other"], "\"other\"");
 
+    refused(&["--tx"], "--tx requires a value");
+    for value in ["+1", "-1", "abc", "", "１", " 1", "9223372036854775808"] {
+        refused(&["--tx", value], "--tx must be a transaction number");
+    }
+
     // A single valid --tx, repeated --graph and an omitted --tx are unchanged:
     // they pass argument checks and stop only at the absent store.
-    for extra in [&["--tx", "7"][..], &["--graph", "urn:other"][..], &[][..]] {
+    for extra in [
+        &["--tx", "7"][..],
+        &["--tx", "0"],
+        &["--tx", "9223372036854775807"],
+        &["--graph", "urn:other"],
+        &[],
+    ] {
         let args: Vec<&str> = base.iter().chain(extra).copied().collect();
         let out = run(dir.path(), &absent, &args);
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -151,10 +162,4 @@ fn repeated_singletons_are_refused_before_the_store_opens() {
         assert!(stderr.contains("opening store"), "{extra:?}: {stderr}");
         assert!(!absent.exists(), "{extra:?} created a store");
     }
-
-    // A single malformed --tx keeps its existing refusal.
-    let args: Vec<&str> = base.iter().chain(&["--tx", "abc"]).copied().collect();
-    let out = run(dir.path(), &absent, &args);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("non-negative integer"));
 }

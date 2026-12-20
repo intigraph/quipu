@@ -47,7 +47,7 @@ fn required(args: &[String], flag: &str) -> u64 {
     })
 }
 
-/// `quipu acquire scope ...`: prints one measurement as JSON, or exits 1.
+/// `quipu acquire scope ...`: prints one measurement as JSON.
 pub fn cmd_acquire(args: &[String], db_path: &str) {
     if args.get(2).map(String::as_str) != Some("scope") {
         eprintln!("{USAGE}");
@@ -76,12 +76,7 @@ pub fn cmd_acquire(args: &[String], db_path: &str) {
             graphs.push(iri.clone());
         }
     }
-    let tx = number(args, "--tx").map(|tx| {
-        i64::try_from(tx).unwrap_or_else(|_| {
-            eprintln!("--tx is out of range");
-            std::process::exit(1);
-        })
-    });
+    let tx = crate::cli_tx::tx_option_or_exit(args, None);
     let request = quipu::acquisition::scope::Request {
         source_store_id: source_store_id.to_string(),
         graphs,

@@ -211,6 +211,12 @@ aborts the whole run with the phase that was running and no partial result.
 whether or not each value is well formed, exits 2 naming the values given,
 before the store is opened. Omitting `--tx` measures present state.
 
+**Compatibility change.** A single `--tx` requires one or more ASCII digits
+in the range `0` through `9223372036854775807`. The CLI no longer accepts
+a leading plus sign such as `+1`. Malformed or overflowing values now exit 2
+instead of 1. A missing value also exits 2. In each case the CLI reports
+the error before opening the store.
+
 The store is opened read-only with no migration, and a missing store is never
 created. The measurement returns counts only, never fact content. Running it
 against a production store or a copy of one is a read-cost decision for that
