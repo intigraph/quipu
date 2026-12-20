@@ -353,3 +353,39 @@ fn ambiguous_or_nonlocal_plans_stay_ordinary() {
         assert!(!store.install_historical_page(&unsupported).unwrap());
     }
 }
+
+#[test]
+fn grouped_page_uses_requested_pin_without_registration() {
+    let (store, old) = fixture(200);
+    let query = &page::page_queries(true)[0];
+    let mut head = old.clone();
+    head.as_of_tx = Some(store.latest_tx_id().unwrap());
+    let excluded = TemporalContext {
+        named_dataset: Some(vec![]),
+        ..old.clone()
+    };
+    assert_eq!(
+        query_temporal(&store, query, &excluded)
+            .unwrap()
+            .rows()
+            .len(),
+        1
+    );
+    assert_eq!(store.historical_page_hits(), 0);
+    let first = query_temporal(&store, query, &old).unwrap();
+    check(&store, 200, &first);
+    for (i, pin) in [&old, &head, &old].into_iter().enumerate() {
+        let control = query_temporal(&store, &format!("{query} # control"), pin).unwrap();
+        let result = query_temporal(&store, query, pin).unwrap();
+        assert_eq!(bytes(&control), bytes(&result));
+        assert_eq!(store.historical_page_hits(), i as u64 + 2);
+    }
+    assert_eq!(
+        query_temporal(&store, query, &excluded)
+            .unwrap()
+            .rows()
+            .len(),
+        1
+    );
+    assert_eq!(store.historical_page_hits(), 4);
+}

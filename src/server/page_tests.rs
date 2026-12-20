@@ -45,16 +45,16 @@ async fn read(handle: &crate::SharedStore, query: &str, tx: i64) -> Vec<u8> {
 #[tokio::test]
 async fn indexed_page_http() {
     let (store, ctx) = page::fixture(200);
-    let query = &page::queries()[0];
+    let query = &page::page_queries(true)[0];
     store
         .attestation_register(&super::test_identity().1)
         .unwrap();
     let handle = Arc::new(crate::StoreHandle::writer_only(store));
     let pin = ctx.as_of_tx.unwrap();
     let expected = read(&handle, query, pin).await;
-    assert!(handle.read().install_historical_page(query).unwrap());
-    assert_eq!(expected, read(&handle, query, pin).await);
     assert_eq!(handle.read().historical_page_hits(), 1);
+    assert_eq!(expected, read(&handle, query, pin).await);
+    assert_eq!(handle.read().historical_page_hits(), 2);
 }
 
 #[tokio::test]

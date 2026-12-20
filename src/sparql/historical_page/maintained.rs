@@ -1,4 +1,4 @@
-//! A single operator-selected view per connection. The indexed transaction
+//! A single lazy or operator-selected view per connection. The indexed transaction
 //! can move either way. Read the change interval and replace whole subject
 //! partitions from the requested SQLite snapshot, never invert an assertion.
 use super::{
@@ -209,6 +209,28 @@ impl Plan {
 }
 
 impl Index {
+    fn build(
+        store: &Store,
+        text: &str,
+        ctx: &TemporalContext,
+        tx: i64,
+        mut plan: Plan,
+    ) -> Option<Self> {
+        plan.freeze_lookups(store, ctx)?;
+        let mut data = Data::default();
+        for (id, row) in plan.project(store, ctx, None)? {
+            data.insert(id, row)?;
+        }
+        Some(Index {
+            text: text.into(),
+            tx,
+            plan,
+            data,
+            row_cap: ctx.row_cap,
+            hits: 0,
+        })
+    }
+
     fn advance(&mut self, store: &Store, ctx: &TemporalContext, tx: i64) -> Option<()> {
         if tx == self.tx {
             return Some(());
@@ -323,20 +345,7 @@ impl Store {
                     else {
                         return None;
                     };
-                    let mut plan = Plan::parse(pattern)?;
-                    plan.freeze_lookups(self, ctx)?;
-                    let mut data = Data::default();
-                    for (id, row) in plan.project(self, ctx, None)? {
-                        data.insert(id, row)?;
-                    }
-                    Some(Index {
-                        text: text.into(),
-                        tx,
-                        plan,
-                        data,
-                        row_cap: ctx.row_cap,
-                        hits: 0,
-                    })
+                    Index::build(self, text, ctx, tx, Plan::parse(pattern)?)
                 })())
             })
         })??;
@@ -379,18 +388,41 @@ pub(crate) fn rewrite(store: &Store, text: &str, ctx: &TemporalContext, parsed: 
     let Ok(mut slot) = store.page_index.try_borrow_mut() else {
         return;
     };
-    let Some(index) = slot.as_mut() else { return };
-    // Caller-owned writes might roll back and reuse the transaction ID.
-    // Likewise a future cut cannot stand for data yet to be committed.
-    if index.text.trim_end() != text.trim_end()
-        || index.row_cap != ctx.row_cap
-        || tx <= 0
-        || !matches!(store.latest_tx_id(),Ok(head) if tx<=head && index.tx<=head)
+    if tx <= 0 || text.len() > 65536 {
+        return;
+    }
+    // Other requests cannot evict a working projection, including one
+    // selected explicitly at startup.
+    let plan = match slot.as_ref() {
+        Some(i) if i.text.trim_end() != text.trim_end() || i.row_cap != ctx.row_cap => return,
+        Some(_) => None,
+        None => {
+            let Some(plan) = Plan::parse(pattern) else {
+                return;
+            };
+            Some(plan)
+        }
+    };
+    // Pin SQLite before checking transaction state. Caller-owned writes
+    // might roll back and reuse the transaction ID.
+    let Ok(head) = store.latest_tx_id() else {
+        return;
+    };
+    if tx > head
         || !matches!(
             store.conn.transaction_state(Some(rusqlite::MAIN_DB)),
             Ok(rusqlite::TransactionState::Read)
         )
     {
+        return;
+    }
+    if let Some(plan) = plan {
+        // Build at the requested cut under the original query budget.
+        *slot = Index::build(store, text, ctx, tx, plan);
+    }
+    let Some(index) = slot.as_mut() else { return };
+    if index.tx > head {
+        *slot = None;
         return;
     }
     let mut candidate = pattern.clone();

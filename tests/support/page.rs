@@ -1,26 +1,45 @@
 use quipu::{Datum, Op, Store, TemporalContext, Value};
 pub fn queries() -> [String; 4] {
-    let visible = r#"?s a <urn:Record> .
+    page_queries(false)
+}
+
+pub fn page_queries(grouped: bool) -> [String; 4] {
+    let (visible, group, join) = if grouped {
+        (
+            r#"{ ?s a <urn:Record> BIND(1 AS ?present) }
+        UNION { ?s <urn:code> ?ident FILTER(isLiteral(?ident) && sameTerm(?ident,STR(?ident))) }
+        UNION { ?s <urn:state> ?hidden FILTER(sameTerm(?hidden,"archived") || sameTerm(?hidden,"removed")) }
+        UNION { ?s <urn:class> ?kind FILTER(sameTerm(?kind,"private")) }"#,
+            "GROUP BY ?s HAVING(COUNT(?ident)>0 && COUNT(?present)>0 && COUNT(?hidden)=0 && COUNT(?kind)=0)",
+            "UNION",
+        )
+    } else {
+        (
+            r#"?s a <urn:Record> .
         MINUS { ?s <urn:state> "archived" } MINUS { ?s <urn:state> "paused" }
         MINUS { ?s <urn:state> "removed" } MINUS { ?s <urn:class> "private" }
         MINUS { ?s <urn:class> "draft" }
-        ?s <urn:code> ?ident FILTER(isLiteral(?ident) && sameTerm(?ident,STR(?ident)))"#;
+        ?s <urn:code> ?ident FILTER(isLiteral(?ident) && sameTerm(?ident,STR(?ident)))"#,
+            "GROUP BY ?s",
+            "OPTIONAL",
+        )
+    };
     let effective = |body: String| {
         format!(
             "{{ GRAPH <urn:a> {{ {body} }} MINUS {{ GRAPH <urn:b> {{ ?shadow a <urn:Record> ; <urn:code> ?id }} }} }} UNION {{ GRAPH <urn:b> {{ {body} }} }}"
         )
     };
     let members = effective(format!(
-        "SELECT ?s (SAMPLE(?ident) AS ?id) WHERE {{ {visible} }} GROUP BY ?s"
+        "SELECT ?s (SAMPLE(?ident) AS ?id) WHERE {{ {visible} }} {group}"
     ));
     let total = format!("SELECT (COUNT(DISTINCT ?id) AS ?total) WHERE {{ {members} }}");
     let ordered = effective(format!(
         r#"{{ SELECT ?s (SAMPLE(?ident) AS ?id) (MIN(?raw) AS ?rank) (MIN(?time) AS ?stamp)
         (COUNT(?raw) AS ?ranks) (COUNT(?time) AS ?stamps) WHERE {{
         {visible}
-        OPTIONAL {{ ?s <urn:rank> ?raw FILTER(sameTerm(?raw - ?raw,0) && sameTerm(?raw,?raw + 0) && ?raw >= 0 && ?raw <= 9223372036854775807 && ?raw <= 255) }}
-        OPTIONAL {{ ?s <urn:time> ?time FILTER(isLiteral(?time)) }}
-        }} GROUP BY ?s }}
+        {join} {{ ?s <urn:rank> ?raw FILTER(sameTerm(?raw - ?raw,0) && sameTerm(?raw,?raw + 0) && ?raw >= 0 && ?raw <= 9223372036854775807 && ?raw <= 255) }}
+        {join} {{ ?s <urn:time> ?time FILTER(isLiteral(?time)) }}
+        }} {group} }}
         BIND(IF(?ranks > 0, ?rank, 2) AS ?priority)
         BIND(IF(?stamps > 0, STR(?stamp), "") AS ?created)"#
     ));
