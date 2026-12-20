@@ -83,7 +83,7 @@ about distribution.
 
 **Comments field** — suggested:
 
-    19 pages. Artifact, benchmark and replay corpus at
+    20 pages. Artifact, benchmark and replay corpus at
     https://github.com/intigraph/quipu ; every table names the command that
     regenerates it.
 
@@ -113,8 +113,9 @@ takes one or the other.
 
 ## 4. Verification state at hand-off
 
-The current source rebuilds with `just paper-merge`. The plain-text abstract
-matches the rebuilt PDF, with no unresolved references or citations. The full
+On 2026-12-20, `pdfinfo docs/paper-merge/main.pdf` reported 20 pages for
+the tracked PDF. The table below records the earlier 19-page build.
+Rebuild with `just paper-merge` and repeat the checks before submission. The full
 `scripts/arxiv-scrub-gate.sh` checks its declared artifact components and proves
 the identifier and corpus-reversibility controls.
 

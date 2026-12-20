@@ -101,14 +101,25 @@ write path compares only against the **oldest** current row
 starts later than the new one but another earlier row covers it, the script
 moves a row that the write path would have kept in `facts`.
 
-Before any go-ahead: check that every candidate's `valid_from` uses the
-uniform `Z` spelling, compare script and write-path results on mixed-order
-cases, and rehearse the reverse statement below on a copy.
+For example, take three open assertions of the same value in the same
+graph. In transaction order their start dates are January 3, January 1
+and January 2 of the same year. The script can compact the third assertion
+against the second. The writer checks the first and keeps the third as a
+separate fact.
+
+Before approval, verify uniform UTC formatting and precision for both sides
+of every comparison. Check mixed-order cases on a copy and rehearse the
+reverse conversion below.
 
 Rollback of the code change is a revert of its merge. After a revert, a
 co-owner is invisible to the reverted code, so it behaves as the former
-releases did for producers whose re-assertion was skipped. Run the reverse
-statement first to restore the former layout exactly:
+releases did for producers whose re-assertion was skipped.
+
+To materialize live and retracted owners for the old reader, stop the
+writer and run both statements in one transaction before reverting. This
+conversion discards lapsed owners and skips conflicting inserts. Inspect
+conflicts before clearing the table. Use the backup for exact restoration
+to the pre-compaction state.
 
 ```sql
 -- Lapsed co-owners (open, but no earlier current row) are dropped, not revived.
@@ -123,4 +134,4 @@ DELETE FROM claim_owners;
 
 ## Measurements
 
-See "Re-sent unchanged values" in `episode-phase-metrics.md`.
+See [Re-sent unchanged values](episode-phase-metrics.md#re-sent-unchanged-values).

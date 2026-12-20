@@ -110,9 +110,10 @@ Constrained by the novelty ruling, and the constraint is not cosmetic:
 ## October research update
 
 [ARM-E-F-RESULTS.md](ARM-E-F-RESULTS.md) is the generated schema-evolution
-results note. At that update the paper built to 17 pages; the tracked
-`main.pdf` is now 19 pages (`pdfinfo`, 2026-12-19). It includes the datatype conflict
-detector miss caught by
-post-merge validation. Regenerate it with `just bench merge-note`; its counts
+results note. At that update the paper built to 17 pages. The tracked
+`main.pdf` measured 19 pages on 2026-12-19 and 20 pages on 2026-12-20
+(`pdfinfo docs/paper-merge/main.pdf` from the repository root). The note
+includes the datatype conflict detector miss caught by post-merge validation.
+Regenerate it with `just bench merge-note`; its counts
 come from the published shape fixtures and results. The submission abstract
 matches the paper source and rebuilt PDF.
