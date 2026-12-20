@@ -1,28 +1,35 @@
 //! Exercise the ordinary POST route without a socket, daemon or network.
 #[path = "../../tests/support/page.rs"]
 mod page;
-use axum::{
-    Router,
-    body::{Body, to_bytes},
-    http::Request,
-};
+use axum::{Router, body::to_bytes};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Instant};
 use tower::ServiceExt;
 
 async fn read(handle: &crate::SharedStore, query: &str, tx: i64) -> Vec<u8> {
+    static NONCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let (key, binding) = super::test_identity();
+
+    let nonce = NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let request = super::signed_body(
+        &key,
+        &binding,
+        &format!("{nonce:032x}"),
+        "/query",
+        &[],
+        json!({"query":query,"tx":tx}).to_string(),
+    );
+    let verify = handle.clone();
     let response = Router::new()
         .merge(crate::query_endpoint::routes())
         .with_state(handle.clone())
+        .layer(axum::middleware::from_fn(move |req, next| {
+            super::super::handle(verify.clone(), false, req, next)
+        }))
         .layer(axum::middleware::from_fn(
             crate::request_middleware::log_request,
         ))
-        .oneshot(
-            Request::post("/query")
-                .header("content-type", "application/json")
-                .body(Body::from(json!({"query":query,"tx":tx}).to_string()))
-                .unwrap(),
-        )
+        .oneshot(request)
         .await
         .unwrap();
     let status = response.status();
@@ -39,6 +46,9 @@ async fn read(handle: &crate::SharedStore, query: &str, tx: i64) -> Vec<u8> {
 async fn indexed_page_http() {
     let (store, ctx) = page::fixture(200);
     let query = &page::queries()[0];
+    store
+        .attestation_register(&super::test_identity().1)
+        .unwrap();
     let handle = Arc::new(crate::StoreHandle::writer_only(store));
     let pin = ctx.as_of_tx.unwrap();
     let expected = read(&handle, query, pin).await;
@@ -64,6 +74,9 @@ async fn indexed_page_scale() {
         let start = Instant::now();
         let (mut store, ctx) = page::build(n, term);
         eprintln!("setup n={n} elapsed={:?}", start.elapsed());
+        store
+            .attestation_register(&super::test_identity().1)
+            .unwrap();
         store.enable_statement_profile();
         store.search_config_mut().query_timeout_ms = 120000;
         let mut handle = crate::StoreHandle::writer_only(store);
@@ -92,6 +105,11 @@ async fn indexed_page_scale() {
                             .zip(if i == 0 { [15, 45, 75] } else { [45, 75, 105] })
                     {
                         assert_eq!(block[0]["s"], format!("urn:r{id}"));
+                        let expected_count = *n / 100;
+                        assert_eq!(
+                            block[0]["n"].to_string().trim_matches('"'),
+                            expected_count.to_string()
+                        );
                     }
                     expected.push(result);
                 } else {
@@ -102,7 +120,9 @@ async fn indexed_page_scale() {
     }
     for (n, h, _, _) in &cases {
         let start = Instant::now();
+        let span = crate::query_usage::request_alloc::Span::begin(None);
         assert!(h.read().install_historical_page(&query).unwrap());
+        eprintln!("build peak={:?}", span.usage().map(|u| u.peak_alloc_bytes));
         eprintln!("index n={n} elapsed={:?}", start.elapsed());
     }
     for round in 0..3 {
@@ -117,5 +137,34 @@ async fn indexed_page_scale() {
                 }
             }
         }
+    }
+
+    for (n, h, _, _) in &cases {
+        let mut writer = h.lock();
+        let graph = writer.lookup(&term("urn:a")).unwrap().unwrap();
+        let date = "2025-03-01T00:00:00Z";
+        let change = quipu::Datum {
+            entity: writer.lookup("urn:r145").unwrap().unwrap(),
+            attribute: writer.lookup(&term("urn:e0")).unwrap().unwrap(),
+            value: quipu::Value::Ref(writer.lookup("urn:r45").unwrap().unwrap()),
+            op: quipu::Op::Retract,
+            valid_from: date.into(),
+            valid_to: None,
+        };
+        let start = Instant::now();
+        let pin = writer
+            .transact_to_graph(&[change], date, None, None, graph)
+            .unwrap();
+        eprintln!("write n={n} elapsed={:?}", start.elapsed());
+        drop(writer);
+        let hits = h.read().historical_page_hits();
+        let result = read(h, &query, pin).await;
+        assert_eq!(h.read().historical_page_hits(), hits + 1);
+        let parsed: Value = serde_json::from_slice(&result).unwrap();
+        assert_eq!(
+            parsed["rows"][1]["n"].to_string().trim_matches('"'),
+            (*n / 100 - 1).to_string()
+        );
+        assert_eq!(result, read(h, &format!("{query} # control"), pin).await);
     }
 }

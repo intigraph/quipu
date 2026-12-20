@@ -54,7 +54,9 @@ pub(crate) fn open_pool(
             Ok(text) => {
                 let install = |reader: &quipu::Store| {
                     let started = std::time::Instant::now();
-                    let indexed = reader.install_historical_page(&text).unwrap_or(false);
+                    let indexed = reader
+                        .install_historical_page(text.trim_end())
+                        .unwrap_or(false);
                     eprintln!(
                         "historical page indexed={indexed} setup={:?}",
                         started.elapsed()

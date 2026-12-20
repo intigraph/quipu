@@ -362,7 +362,7 @@ pub(crate) fn rewrite(store: &Store, text: &str, ctx: &TemporalContext, parsed: 
     else {
         return;
     };
-    if ctx.graph != Default::default()
+    if ctx.graph != super::super::GraphScope::default()
         || ctx.named_dataset.is_some()
         || ctx.graph_candidates.is_some()
         || ctx.row_limit.is_some()
@@ -379,7 +379,17 @@ pub(crate) fn rewrite(store: &Store, text: &str, ctx: &TemporalContext, parsed: 
         return;
     };
     let Some(index) = slot.as_mut() else { return };
-    if index.text != text || index.row_cap != ctx.row_cap {
+    // Caller-owned writes might roll back and reuse the transaction ID.
+    // Likewise a future cut cannot stand for data yet to be committed.
+    if index.text.trim_end() != text.trim_end()
+        || index.row_cap != ctx.row_cap
+        || tx <= 0
+        || !matches!(store.latest_tx_id(),Ok(head) if tx<=head && index.tx<=head)
+        || !matches!(
+            store.conn.transaction_state(Some(rusqlite::MAIN_DB)),
+            Ok(rusqlite::TransactionState::Read)
+        )
+    {
         return;
     }
     let mut candidate = pattern.clone();

@@ -257,3 +257,72 @@ fn ordinary_pins_follow_changes_in_both_directions() {
     );
     assert_eq!(store.historical_page_hits(), 3);
 }
+
+#[test]
+fn edge_retraction_promotion_and_overlay_fallback() {
+    let (mut store, _) = fixture(200);
+    let query = &queries()[0];
+    let mut ctx = TemporalContext::default();
+    let g = store.lookup("urn:a").unwrap().unwrap();
+    let overlay = store.lookup("urn:b").unwrap().unwrap();
+    let date = "2025-03-01T00:00:00Z";
+    let source = store.lookup("urn:r145").unwrap().unwrap();
+    let change = |attr: &str, value, op| Datum {
+        entity: source,
+        attribute: store.lookup(attr).unwrap().unwrap(),
+        value,
+        valid_from: date.into(),
+        valid_to: None,
+        op,
+    };
+    let target = store.lookup("urn:r45").unwrap().unwrap();
+    let retract = change("urn:e0", Value::Ref(target), Op::Retract);
+    let old_rank = change("urn:rank", Value::Int(1), Op::Retract);
+    let new_rank = change("urn:rank", Value::Int(0), Op::Assert);
+    let shadow = [
+        change(
+            "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+            Value::Ref(store.lookup("urn:Record").unwrap().unwrap()),
+            Op::Assert,
+        ),
+        change("urn:code", Value::Str("00000045".into()), Op::Assert),
+        change("urn:state", Value::Str("archived".into()), Op::Assert),
+    ];
+    assert!(store.install_historical_page(query).unwrap());
+    for (i, (graph, changes)) in [
+        (g, vec![retract]),
+        (g, vec![old_rank, new_rank]),
+        (overlay, shadow.to_vec()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ctx.as_of_tx = Some(
+            store
+                .transact_to_graph(&changes, date, None, None, graph)
+                .unwrap(),
+        );
+        let expected = query_temporal(&store, &format!("{query} # control"), &ctx).unwrap();
+        let actual = query_temporal(&store, query, &ctx).unwrap();
+        assert_eq!(bytes(&expected), bytes(&actual));
+        assert_eq!(store.historical_page_hits(), [1, 2, 0][i]);
+        if i == 0 {
+            assert_eq!(actual.rows()[1]["n"], Value::Int(1));
+        }
+    }
+}
+
+#[test]
+fn ambiguous_or_nonlocal_plans_stay_ordinary() {
+    let (store, _) = fixture(200);
+    let q = &queries()[0];
+    for unsupported in [
+        q.replace("?priority ?created ?id LIMIT", "?priority LIMIT"),
+        q.replace("COALESCE(?source, ?target)", "COALESCE(?target, ?source)"),
+        q.replace("LIMIT 3", "LIMIT 65"),
+        q.replace("LIMIT 3", "LIMIT 3 OFFSET 1"),
+        q.replace("ORDER BY ?priority", "ORDER BY RAND()"),
+    ] {
+        assert!(!store.install_historical_page(&unsupported).unwrap());
+    }
+}

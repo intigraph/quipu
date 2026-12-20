@@ -92,6 +92,7 @@ pub fn build(n: usize, term: impl Fn(&str) -> String) -> (Store, TemporalContext
         valid_to: None,
         op,
     };
+    let auxiliary = store.graph_create("urn:auxiliary").unwrap();
     let mut pin = 0;
     for start in (0..n).step_by(2000) {
         let range = start..(start + 2000).min(n);
@@ -99,6 +100,9 @@ pub fn build(n: usize, term: impl Fn(&str) -> String) -> (Store, TemporalContext
             .clone()
             .map(|i| datum(i, 2, Value::Str(term("removed")), Op::Assert))
             .collect();
+        store
+            .transact_to_graph(&stale, date, None, None, auxiliary)
+            .unwrap();
         store
             .transact_to_graph(&stale, date, None, None, g)
             .unwrap();

@@ -197,7 +197,7 @@ fn edge_body(
 ) -> Option<Variable> {
     let mut cursor = p;
     let mut owners = vec![];
-    let mut aliases = vec![];
+
     loop {
         match cursor {
             P::LeftJoin {
@@ -211,7 +211,7 @@ fn edge_body(
                 }
                 let s = source?;
                 for owner in owners {
-                    if owner != s && !aliases.contains(&(owner, s.clone())) {
+                    if owner != s {
                         return None;
                     }
                 }
@@ -231,7 +231,11 @@ fn edge_body(
                 if let E::Coalesce(args) = expression
                     && let Some(E::Variable(first)) = args.first()
                 {
-                    aliases.push((variable.clone(), first.clone()));
+                    for owner in &mut owners {
+                        if owner == variable {
+                            *owner = first.clone();
+                        }
+                    }
                 }
                 cursor = inner;
             }
