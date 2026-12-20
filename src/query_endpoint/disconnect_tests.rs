@@ -17,6 +17,15 @@ fn counter(name: &str) -> u64 {
         .unwrap_or(0)
 }
 
+// Disjoint literals exercise the nested join without materializing a product.
+fn disjoint_join(rows: usize) -> String {
+    format!(
+        "SELECT ?x WHERE {{ VALUES ?x {{ {} }} VALUES ?x {{ {} }} }}",
+        "1 ".repeat(rows),
+        "2 ".repeat(rows)
+    )
+}
+
 #[tokio::test]
 async fn disconnected_http_query_releases_only_its_reader() {
     let (_dir, handle) = crate::tests::pooled_handle(2);
@@ -31,12 +40,7 @@ async fn disconnected_http_query_releases_only_its_reader() {
     let addr = listener.local_addr().unwrap();
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let mut socket = TcpStream::connect(addr).await.unwrap();
-    // Disjoint literals exercise the nested join without materializing a product.
-    let query = format!(
-        "SELECT ?x WHERE {{ VALUES ?x {{ {} }} VALUES ?x {{ {} }} }}",
-        "1 ".repeat(12000),
-        "2 ".repeat(12000)
-    );
+    let query = disjoint_join(12_000);
     let body = json!({"query":query}).to_string();
     let request = format!(
         "POST /query HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
@@ -67,10 +71,7 @@ async fn disconnected_http_query_releases_only_its_reader() {
     let sibling = tokio::spawn(crate::query(
         axum::extract::State(shared.clone()),
         Default::default(),
-        axum::Json(
-            json!({"query":format!("SELECT ?x WHERE {{ VALUES ?x {{ {} }} VALUES ?x {{ {} }} }}",
-        "1 ".repeat(400), "2 ".repeat(400))}),
-        ),
+        axum::Json(json!({"query":disjoint_join(400)})),
     ));
     tokio::time::timeout(Duration::from_secs(5), async {
         while !readers[1].is_locked() {

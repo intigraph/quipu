@@ -65,7 +65,7 @@ pub(super) fn interrupt() -> bool {
     })
 }
 
-/// Poll at a read checkpoint outside SQLite.
+/// Poll at a read checkpoint outside `SQLite`.
 pub fn check() -> crate::error::Result<()> {
     if interrupt() {
         return Err(crate::Error::Store("query cancelled".into()));
@@ -83,8 +83,11 @@ mod tests {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         let sum = || {
             conn.query_row(
-            "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000) SELECT sum(x) FROM n",
-            [], |row| row.get::<_, i64>(0))
+                "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000)
+                 SELECT sum(x) FROM n",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
         };
         let signal = Cancellation::default();
         signal.clone().scope(|| {

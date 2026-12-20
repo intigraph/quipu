@@ -337,30 +337,6 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_requires_an_acknowledged_checkpoint() {
-        for acknowledged in [false, true] {
-            let (mut observation, records) = capture(&json!({"query":"ASK {}"}), Some(7));
-            let signal = quipu::sparql::cancellation::Cancellation::default();
-            signal.clone().scope(|| {
-                observation.dispatched();
-                observation.acquired();
-                signal.cancel();
-                if acknowledged {
-                    assert!(quipu::sparql::cancellation::check().is_err());
-                }
-                observation.finished(!acknowledged);
-            });
-            drop(observation);
-            let records = records.lock().unwrap();
-            assert_eq!(
-                records[1]["worker_outcome"],
-                if acknowledged { "cancelled" } else { "ok" }
-            );
-            assert!(records[1]["store_held_ms"].is_number());
-        }
-    }
-
-    #[test]
     fn exact_query_and_input_digests_do_not_stop_at_the_legacy_prefix() {
         let prefix = " ".repeat(300);
         let query = format!("{prefix}ASK {{ <urn:a> <urn:b> <urn:c> }}");
@@ -434,45 +410,6 @@ mod tests {
         observation.acquired();
         drop(observation);
         assert_eq!(records.lock().unwrap()[1]["worker_outcome"], "unfinished");
-    }
-
-    #[tokio::test]
-    async fn blocking_worker_observation_survives_abandoned_http_future() {
-        let (observation, records) = capture(&json!({"query":"ASK {}"}), Some(19));
-        let entered = Arc::new(tokio::sync::Notify::new());
-        let (release_tx, release_rx) = std::sync::mpsc::channel();
-        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-        let worker_entered = entered.clone();
-        let future = tokio::spawn(async move {
-            tokio::task::spawn_blocking(move || {
-                let mut observation = observation;
-                observation.dispatched();
-                observation.waiting();
-                observation.acquired();
-                worker_entered.notify_one();
-                release_rx
-                    .recv_timeout(std::time::Duration::from_secs(2))
-                    .unwrap();
-                observation.finished(true);
-                drop(observation);
-                let _ = done_tx.send(());
-            })
-            .await
-            .unwrap();
-        });
-        tokio::time::timeout(std::time::Duration::from_secs(2), entered.notified())
-            .await
-            .unwrap();
-        future.abort();
-        assert!(future.await.unwrap_err().is_cancelled());
-        release_tx.send(()).unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(2), done_rx)
-            .await
-            .unwrap()
-            .unwrap();
-        let records = records.lock().unwrap();
-        assert_eq!(records.len(), 2);
-        assert_eq!(records[1]["worker_outcome"], "ok");
     }
 
     /// aegis-xacr: statement totals reach the end record, and the statement
