@@ -46,6 +46,15 @@ memory_mib = 64
 
 #[test]
 fn authenticated_cutover_keeps_dry_run_read_only_and_requires_fresh_routed_restart() {
+    exercise(false);
+}
+
+#[test]
+fn three_member_witnessed_round_trip_and_retirement_recovery() {
+    exercise(true);
+}
+
+fn exercise(round_trip: bool) {
     let Lab {
         dir,
         legacy,
@@ -142,7 +151,85 @@ fn authenticated_cutover_keeps_dry_run_read_only_and_requires_fresh_routed_resta
         [&lp, &op, &jp, &cp].map(|p| std::fs::read(p).unwrap())
     );
     std::fs::write(&oi, inventory).unwrap();
-    restart_enrolled_legacy(&lp, &lc, &oc);
+    if !round_trip {
+        return restart_enrolled_legacy(&lp, &lc, &oc);
+    }
+    use crate::graph_catalog::GraphSetCatalog;
+    use crate::store::{PilotRetire, SetRetirement, set_reverse};
+    let mut doc: serde_json::Value = serde_json::from_slice(&catalog).unwrap();
+    doc["revision"] = json!(4);
+    doc["sets"] = json!([]);
+    doc["legacy"]["graphs"] = json!([
+        crate::schema::ROOT_GRAPH_IRI,
+        OTHER,
+        GRAPHS[0],
+        GRAPHS[1],
+        GRAPHS[2]
+    ]);
+    let next = serde_json::to_vec(&doc).unwrap();
+    let routed = GraphSetCatalog::from_json(&catalog).unwrap();
+    let successor = GraphSetCatalog::from_json(&next).unwrap();
+    let authority = dir.path().join("owner.journal");
+    let retire = |execute| {
+        retire_reversed_set(
+            &oc,
+            &PilotRetire {
+                journal: &authority,
+                legacy_db: &lp,
+                owner_db: &op,
+                current: routed.physical(),
+                next: successor.physical(),
+                root_principal: "urn:test:root",
+                operator: "urn:test:operator",
+                execute,
+            },
+            SetRetirement {
+                current: &catalog,
+                next: &next,
+            },
+            &jp,
+            &cp,
+        )
+    };
+    let status = || coordinator_status(&op, &catalog, &jp).unwrap();
+    assert_eq!(status()["members"][0]["last"]["step"], "Published");
+    assert!(retire(true).is_err());
+    let reverse = set_reverse::Request {
+        graph_set: &catalog,
+        next_catalog: &next,
+        graph: GRAPHS[0],
+        journal: &jp,
+        catalog: &cp,
+        execute: true,
+    };
+    let result = set_reverse::reverse_pilot_set(&oc, Some(&lc), &lp, &op, &reverse).unwrap();
+    assert!(result.catalog_published);
+    assert_eq!(result.members.len(), 3);
+    let reversed = std::fs::read(&jp).unwrap();
+    std::fs::write(&cp, &catalog).unwrap();
+    assert!(retire(true).is_err());
+    std::fs::write(&cp, &next).unwrap();
+    assert_eq!(retire(false).unwrap()["mode"], "dry-run");
+    assert_eq!(std::fs::read(&jp).unwrap(), reversed);
+    let receipt = retire(true).unwrap();
+    assert_eq!(receipt["receipt"]["journal_state"], "RETIRED");
+    let complete = std::fs::read(&jp).unwrap();
+    for n in 0..=3 {
+        // Simulate loss of acknowledgement after witness completion and
+        // after each durable coordinator append.
+        let len = reversed.len()
+            + complete[reversed.len()..]
+                .split_inclusive(|b| *b == b'\n')
+                .take(n)
+                .map(<[u8]>::len)
+                .sum::<usize>();
+        std::fs::write(&jp, &complete[..len]).unwrap();
+        assert_eq!(retire(true).unwrap(), receipt);
+        let final_status = status();
+        let members = final_status["members"].as_array().unwrap();
+        assert_eq!(members.len(), 3);
+        assert!(members.iter().all(|m| m["last"]["step"] == "Retired"));
+    }
 }
 
 fn restart_enrolled_legacy(lp: &Path, legacy: &IngestPilotConfig, owner: &IngestPilotConfig) {

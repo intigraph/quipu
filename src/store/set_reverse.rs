@@ -337,7 +337,7 @@ impl Store {
     }
 }
 
-fn catalog_bytes(path: &Path) -> Result<Vec<u8>> {
+pub(super) fn catalog_bytes(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let file = std::fs::OpenOptions::new()

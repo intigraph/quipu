@@ -4,8 +4,11 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+#[path = "set_coordinator.rs"]
+mod coordinator;
 #[path = "set_cutover_io.rs"]
 mod io;
+pub use coordinator::{coordinator_status, retire_reversed_set};
 #[path = "set_cutover_journal.rs"]
 pub(crate) mod journal;
 pub(crate) use io::open_legacy;
