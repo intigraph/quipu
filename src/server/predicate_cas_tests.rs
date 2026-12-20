@@ -1,6 +1,6 @@
 use super::*;
 use crate::auth_guard::{Config, layer};
-use axum::{Router, body::Body, http::Request, routing::post};
+use axum::{body::Body, http::Request};
 use quipu::{
     Datum, Op, Store, crew_credentials::CredentialRegistry, http_auth::BearerPolicy,
     store::lapse::EXPIRES_AT,
@@ -45,9 +45,7 @@ fn configured_app(config: &Value) -> (Router, SharedStore) {
             CredentialRegistry::parse_scoped(config.to_string().as_bytes(), "quipu").unwrap(),
         )
         .unwrap();
-    let routes = Router::new()
-        .route("/current", post(current))
-        .route("/predicate/cas", post(cas))
+    let routes = routes()
         .fallback(|| async { "unexpected access" })
         .with_state(shared.clone());
     (

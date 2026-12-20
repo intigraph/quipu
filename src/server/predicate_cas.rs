@@ -1,27 +1,34 @@
 //! Only the credential adapter can install a verified predicate grant.
 use super::{SharedStore, admission::write_blocking, base::AppError};
-use axum::{Extension, Json, extract::State};
+use axum::{Extension, Json, Router, extract::State, routing::post};
 use quipu::crew_credentials::{CrewPrincipal, PredicateGrant};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub(super) fn routes() -> Router<SharedStore> {
+    Router::new()
+        .route("/current", post(current))
+        .route("/predicate/cas", post(cas))
+        .route("/set", post(super::set_predicate))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Current {
+struct Current {
     subject: String,
     predicate: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Cas {
+struct Cas {
     subject: String,
     predicate: String,
     expected: Value,
     value: Value,
 }
 
-pub(super) async fn current(
+async fn current(
     State(store): State<SharedStore>,
     Extension(grant): Extension<PredicateGrant>,
     Json(input): Json<Current>,
@@ -36,7 +43,7 @@ pub(super) async fn current(
     .await
 }
 
-pub(super) async fn cas(
+async fn cas(
     State(store): State<SharedStore>,
     Extension(grant): Extension<PredicateGrant>,
     Extension(principal): Extension<CrewPrincipal>,
