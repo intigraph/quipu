@@ -68,8 +68,13 @@ and stage the other pendant files with `git add pendant`, then commit and run
 itself never stages or commits. It can also run directly as
 `quipu git-mergetool pendant/export.nt --by reviewer`.
 
-This is pendant tooling, not an arbitrary Turtle or JSON-LD file merger.
-DataBook documents are not accepted by this pendant command.
+The same tool accepts a repository-relative `.databook.md` path declared with
+`merge=quipu-databook` in `.gitattributes`. For example, after `quipu git-merge`
+leaves pending choices, run `quipu git-mergetool people.databook.md --by reviewer`.
+Use the graph-qualified row IDs it displays, such as `graph:0/conflict:0`.
+Review and stage both the document and its `.decisions.json` sidecar. See
+[Merge declared DataBooks in Git](../reference/cli-sharing.md#merge-declared-databooks-in-git)
+for setup and verification. Arbitrary Turtle and JSON-LD files are unsupported.
 
 ## What the user sees
 
