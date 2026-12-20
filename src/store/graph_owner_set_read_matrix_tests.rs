@@ -875,3 +875,6 @@ mod cut;
 
 #[path = "composition_root_tests.rs"]
 mod root_cut;
+
+#[path = "composition_alias_tests.rs"]
+mod bounded_alias;

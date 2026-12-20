@@ -331,6 +331,10 @@ impl Store {
         {
             return Ok(canonical);
         }
+        // The view already queried every dictionary in this pinned snapshot.
+        if self.alias_view {
+            return Ok(id);
+        }
         // The startup table cannot contain terms interned after this connection
         // opened. Resolve a miss against the current dictionary snapshot using
         // the remote primary key and local unique IRI index. Do not memoize a

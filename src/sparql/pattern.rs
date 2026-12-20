@@ -218,7 +218,7 @@ fn eval_pattern_seeded_inner(
                 }
                 Some(len)
                     if limit_pushdown_safe(inner)
-                        || super::limited_scan::named_presence(inner, ctx, seed) =>
+                        || super::limited_scan::eligible(inner, ctx, seed) =>
                 {
                     capped = TemporalContext {
                         row_limit: Some(start.saturating_add(*len)),
