@@ -1,3 +1,4 @@
+//! Regression tests for SPARQL prefixed names with multiple interior dots.
 use oxrdfio::RdfFormat;
 use quipu::{
     rdf::ingest_rdf, sparql::query, sparql_structure::parse_update, store::Store, types::Value,
@@ -9,7 +10,7 @@ fn fixture() -> Store {
     let mut store = Store::open_in_memory().unwrap();
     ingest_rdf(
         &mut store,
-        b"<http://example.org/note> <http://example.org/ns#about> <http://example.org/item-abc.36.3> .",
+        b"<http://example.org/note> <http://example.org/ns#about> <http://example.org/item-abc.36.3> .".as_slice(),
         RdfFormat::Turtle,
         None,
         "2026-01-01T00:00:00Z",
