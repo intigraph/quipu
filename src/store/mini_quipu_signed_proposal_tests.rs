@@ -449,3 +449,19 @@ fn promotion_conflict_holds_even_clean_slots_and_creates_no_receipt() {
     assert_eq!(footprint(home), before);
     assert!(current_in(home, g, "urn:y", MANY).is_empty());
 }
+
+#[test]
+fn promotion_refuses_root_even_with_an_exact_grant_and_archive_mapping() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (mut p, _, _) = fixture(dir.path());
+    enroll(&mut p.home.legacy);
+    let proposal = signed(propose(&p.mini, base(&p), identity(7)).unwrap());
+    let request = Request {
+        proposal,
+        action: Action::Apply,
+    };
+    let before = footprint(&p.home.legacy);
+    let archives = Archives::from([("synthetic".into(), "ROOT".into())]);
+    assert!(authenticated(|| promote(&mut p.home.legacy, &archives, &request)).is_err());
+    assert_eq!(footprint(&p.home.legacy), before);
+}

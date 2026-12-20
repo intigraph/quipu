@@ -32,6 +32,30 @@ mod producer;
 #[cfg(unix)]
 pub use producer::{MiniProposal, fork_id, propose};
 
+/// Local cursor signed together with the fork ID, cut and delta.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrozenHead {
+    /// Registered name at home.
+    pub name: String,
+    /// Local mini epoch.
+    pub log_epoch: String,
+    /// Frozen local transaction.
+    pub tx: i64,
+}
+
+/// Extract the cursor from a verified mini proposal.
+pub fn frozen_head(proposal: &SignedChangeSet) -> Result<FrozenHead> {
+    proposal
+        .body
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("# mini-head: "))
+        .and_then(|value| serde_json::from_str::<FrozenHead>(value).ok())
+        .filter(|head| head.tx > 0)
+        .ok_or_else(|| refuse("missing frozen mini head"))
+}
+
 /// The changeset header key carrying the scrubbed writer declarations.
 pub const CARRIED_HEADER: &str = "carried-declarations";
 

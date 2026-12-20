@@ -46,6 +46,8 @@ fn default_base_row_budget() -> usize {
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub(super) enum OwnerConfiguration {
+    #[cfg(feature = "remote")]
+    Remote(super::promote::Remote),
     Bound(Box<Configuration>),
     Unbound(UnboundConfiguration),
 }
@@ -102,24 +104,29 @@ impl OwnerConfiguration {
         let selected: Self = serde_json::from_value(value).map_err(|_| Failure::configuration())?;
         match &selected {
             Self::Bound(c) => c.validate()?,
-            Self::Unbound(c) => {
-                if c.mini_directory.canonicalize().ok().as_ref() != Some(&c.mini_directory)
-                    || oxrdf::NamedNode::new(&c.graph).is_err()
-                {
-                    return Err(Failure::configuration());
-                }
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let meta = std::fs::symlink_metadata(&c.mini_directory)
-                        .map_err(|_| Failure::configuration())?;
-                    if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
-                        return Err(Failure::configuration());
-                    }
-                }
-            }
+            #[cfg(feature = "remote")]
+            Self::Remote(c) => Self::validate_directory(&c.mini_directory, &c.graph)?,
+            Self::Unbound(c) => Self::validate_directory(&c.mini_directory, &c.graph)?,
         }
         Ok(selected)
+    }
+
+    fn validate_directory(directory: &Path, graph: &str) -> Result<(), Failure> {
+        if directory.canonicalize().ok().as_deref() != Some(directory)
+            || oxrdf::NamedNode::new(graph).is_err()
+        {
+            return Err(Failure::configuration());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let meta =
+                std::fs::symlink_metadata(directory).map_err(|_| Failure::configuration())?;
+            if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
+                return Err(Failure::configuration());
+            }
+        }
+        Ok(())
     }
 }
 

@@ -121,6 +121,19 @@ pub(super) fn defs() -> Vec<JsonValue> {
             }
         }),
         serde_json::json!({
+            "name": "quipu_mini_promote",
+            "description": "Reconcile or atomically promote a signed frozen mini head to the authenticated principal's configured archive. Lookup before applying or retrying.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type":"string", "enum":["lookup","apply"], "description":"Apply only after an absent lookup for the same proposal."},
+                    "proposal": {"type":"object", "description":"Frozen signed mini changeset with envelope, body and signature."}
+                },
+                "required": ["action","proposal"],
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
             "name": "quipu_merge_apply",
             "description": "WRITE. Finish a share merge (incoming + base) or fork promotion (fork) under one writer reservation, with ordered receive/decide transactions recording reviewer and decisions hash. Convergent continue writes no slot operations. Refuses undecided or stale inputs, invalid RDF values, invalid explicit cardinality decisions or failed validation. Applying the same decisions again reports already-applied and writes nothing.",
             "inputSchema": {

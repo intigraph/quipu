@@ -74,7 +74,13 @@ pub fn propose(
     overlay.replace(current.rows().iter().map(|row| row.triple.clone()))?;
     let carried = carriage(mini.store(), graph_id(mini.store(), member)?, &overlay)?;
     let mut frozen = overlay.prepare(identity)?;
-    frozen.body.insert_str(0, &format!("# mini-head: {head}\n"));
+    let pin = super::FrozenHead {
+        name: entry.name.clone(),
+        log_epoch: entry.log_epoch.clone(),
+        tx: head,
+    };
+    let json = serde_json::to_string(&pin).map_err(|_| refuse("invalid mini head"))?;
+    frozen.body.insert_str(0, &format!("# mini-head: {json}\n"));
     let prepared = attach(frozen, &carried)?;
     Ok(MiniProposal { prepared, carried })
 }

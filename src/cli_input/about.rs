@@ -104,7 +104,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("mini retire", "Fence and retire a mini with an explicit reason; never delete its file"),
     ("mini refresh", "Refresh a mini from its home feed behind a persistent writer fence"),
     ("mini bind", "Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing"),
-    ("mini promote", "Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing"),
+    ("mini promote", "Promote a signed frozen mini head to the authenticated archive and verify the receipt"),
     ("mini release", "Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing"),
     ("pilot", "File-level operator verbs for the per-graph ingest pilot; dry run unless --execute"),
     ("pilot fence", "Fence a routed graph in the legacy store, or verify an existing fence"),

@@ -1,11 +1,16 @@
 //! Authenticated archive promotion and reconciliation of a frozen proposal.
-use super::{
-    ChangesetReceipt, SignedChangeSet, admit_reserved, grants, graph_base_journal, receipts,
-};
+use super::{ChangesetReceipt, SignedChangeSet};
+#[cfg(unix)]
+use super::{admit_reserved, grants, graph_base_journal, receipts};
+use crate::Result;
 use crate::changeset::ChangeSet;
-use crate::client_changeset::{digest, mini, refuse};
+use crate::client_changeset::refuse;
 use crate::share_merge::{Graph, by_slot, core};
-use crate::{Result, Store};
+#[cfg(unix)]
+use crate::{
+    Store,
+    client_changeset::{digest, mini},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -103,6 +108,7 @@ pub(super) fn conflicts(plan: &core::Plan, base: &Graph, ours: &Graph, theirs: &
 pub type Archives = BTreeMap<String, String>;
 
 /// Reauthenticate even on receipt lookup. No ROOT or generic overlay admission.
+#[cfg(unix)]
 pub fn promote(store: &mut Store, archives: &Archives, request: &Request) -> Result<Outcome> {
     crate::transaction_auth::refuse_if_refused()?;
     crate::merge_ingress::require_remote_identity()?;
@@ -115,17 +121,6 @@ pub fn promote(store: &mut Store, archives: &Archives, request: &Request) -> Res
         || archives.get(&identity.principal) != Some(&e.graph)
         || e.graph == "ROOT"
         || !grants::exact_graph(&e.graph)
-        || !e
-            .fork_id
-            .strip_prefix("urn:quipu:mini:")
-            .is_some_and(|s| !s.is_empty())
-        || !proposal
-            .body
-            .lines()
-            .next()
-            .and_then(|l| l.strip_prefix("# mini-head: "))
-            .and_then(|s| s.parse::<i64>().ok())
-            .is_some_and(|tx| tx > 0)
     {
         return Err(refuse("expected authorized frozen archive mini"));
     }
@@ -141,6 +136,19 @@ pub fn promote(store: &mut Store, archives: &Archives, request: &Request) -> Res
         proposal.verify(&key)?;
         if mini::carried(proposal)?.is_none() || cs.is_empty() {
             return Err(refuse("missing mini carriage or changes"));
+        }
+        let pin = mini::frozen_head(proposal)?;
+        let entry = crate::store::graph_owner::mini_fork::mini_fork_entry(store, &pin.name)?
+            .ok_or_else(|| refuse("unregistered mini"))?;
+        if e.fork_id != format!("urn:quipu:mini:{}", entry.store_id)
+            || pin.log_epoch != entry.log_epoch
+            || entry.writable.as_slice() != std::slice::from_ref(&e.graph)
+            || entry.base.store_id != e.store_id
+            || entry.base.log_epoch != e.log_epoch
+            || entry.base.local_tx != e.base_tx
+            || entry.shapes_hash != e.shapes_hash
+        {
+            return Err(refuse("proposal does not match registered cut"));
         }
         let result = match request.action {
             Action::Lookup => match receipts::lookup(store, &e.operation_id)? {
