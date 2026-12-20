@@ -91,6 +91,13 @@ impl PredicateGrant {
         if self.predicate != predicate || oxrdf::NamedNode::new(subject).is_err() {
             return Err(denied());
         }
+        // A missing predicate must belong to the same snapshot as eligibility,
+        // even for a no-op CAS that returns before taking a writer reservation.
+        let _snapshot = if store.conn.is_autocommit() {
+            Some(store.conn.unchecked_transaction()?)
+        } else {
+            None
+        };
         let entity = store.lookup(subject)?.ok_or_else(denied)?;
         Ok((entity, self.head(store, entity, store.lookup(predicate)?)?))
     }
@@ -164,3 +171,6 @@ impl PredicateGrant {
         Ok(value.map(|_| tx))
     }
 }
+
+#[cfg(test)]
+mod tests;
