@@ -224,6 +224,9 @@ labelled, governed, and handed to another agent. Managed via the
 `quipu_datasets` MCP tool or `POST /datasets` (create / list / show /
 remove).
 
+Register both member graphs (`http://example.org/graphs/a` and
+`http://example.org/graphs/b`) before creating this dataset.
+
 ```bash
 curl -s localhost:3030/datasets -X POST \
   -H "Content-Type: application/json" \

@@ -21,7 +21,7 @@ Conventioned values (the space is lexically open — `[a-z][a-z0-9-]*`):
   a window never strands the keys that verify its signatures;
 - `archive` — frozen read-only history; set by the freeze operation.
 
-Declare it like any label:
+Register the graph first, then declare its kind with a label write.
 
 ```bash
 curl -s localhost:3030/graph/label -X POST -H "Content-Type: application/json" \
@@ -29,17 +29,31 @@ curl -s localhost:3030/graph/label -X POST -H "Content-Type: application/json" \
        "timestamp": "2026-08-24T00:00:00Z"}'
 ```
 
-`[quipu.labels] deny_data_kinds = ["archive"]` refuses queries that
-implicitly compose the named kinds — a blocklist (undeclared passes), not a
-minimum, and like every floor it is **not access control**.
+### Selecting graphs by kind
+
+On `POST /query`, `include_kinds` adds matching graphs to the request's
+default graph set. For example, this query reads ROOT **and** graphs
+labelled `operational`.
+
+```json
+{
+  "query": "SELECT ?s WHERE { ?s ?p ?o } LIMIT 10",
+  "include_kinds": ["operational"]
+}
+```
+
+Omitting the list or sending `[]` leaves the scope unchanged. A SPARQL
+`FROM` clause overrides the request scope. To read just the August window,
+use `FROM <urn:app:runs/2026-08>`. A nonempty list conflicts with a pinned
+`fork` and the request fails.
+
+The [label floor](graph-labels.md#label-floors) `deny_data_kinds = ["archive"]`
+refuses the whole query if a checked member declares `archive`, even when
+the caller requested that kind explicitly.
 
 ## Deep freeze
 
-Deep freeze is native only; the wasm32 build refuses it. It applies to a
-registered, `committed`-class graph that this store owns. Freeze refuses
-ROOT, the label meta-graph `urn:quipu:graph:meta`, overlay and other
-non-committed graph classes, a graph contributed by an attachment, and a
-graph that is already frozen.
+Deep freeze requires a native build.
 
 `quipu graph freeze <iri>` relocates a whole graph's **full history** —
 retracted rows and transactions included — into a read-only archive pack,
@@ -48,9 +62,9 @@ the pack. The graph keeps its IRI and stays queryable; its durability
 genuinely becomes `backed`. Writes to it are refused, naming
 `quipu graph thaw`.
 
-Freeze admits a registered committed graph. It refuses ROOT, the label
-meta-graph, overlay-class graphs, graphs contributed by an attachment,
-already-frozen graphs and any graph whose declared kind is `identity`. The
+Only registered, locally owned, committed graphs qualify. Freeze refuses
+ROOT, the label meta-graph `urn:quipu:graph:meta`, overlays, attached or
+already frozen graphs and graphs whose declared kind is `identity`. The
 refusal applies to the CLI, the `quipu_graph_freeze` MCP tool and the HTTP
 route alike, and changes nothing. Declaring `operational` is the intended
 posture for a freeze candidate, but it is not required: a graph with another
@@ -72,9 +86,11 @@ is closed, never deleted.
 
 ### Freezing and semantic search
 
-**Freezing costs the freezing store nothing here.** Freeze deletes the graph's
-fact rows; it never touches the `vectors` table, so the embeddings of a frozen
-graph's entities stay in place and semantic search answers as it did before.
+Freeze removes local fact rows and leaves the local `vectors` table intact.
+[Scoped search](named-graphs.md) still checks entity membership in the
+selected graphs. A retained embedding alone cannot establish that its
+entity belongs in a result. Check the search scope separately from the
+SPARQL archive options above.
 
 **The archive carries them too.** A freeze pack holds embeddings for the
 graph's own subjects, re-keyed by IRI, and both `quipu graph thaw` and
@@ -95,4 +111,4 @@ Two limits worth knowing:
   first.
 - **An attached archive's embeddings are not searched from the pack.** Vector
   search reads the local store only, deliberately — one index per question.
-  Nothing is lost by it, because the local rows were never removed.
+  Attaching a pack alone does not install its vectors in that index.
