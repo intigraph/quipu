@@ -114,8 +114,31 @@ pub(super) fn named_presence(
     }
 }
 
+/// A constant GRAPH only changes the leaf's scope. Keep the existing
+/// type-expansion path and reject graph variables and nested operators.
+fn named_leaf(pattern: &GraphPattern) -> bool {
+    let GraphPattern::Project { inner, .. } = pattern else {
+        return false;
+    };
+    let GraphPattern::Graph {
+        name: NamedNodePattern::NamedNode(_),
+        inner,
+    } = inner.as_ref()
+    else {
+        return false;
+    };
+    let GraphPattern::Bgp { patterns } = inner.as_ref() else {
+        return false;
+    };
+    single_independent_leaf(inner)
+        && !matches!(&patterns[0].predicate, NamedNodePattern::NamedNode(p) if p.as_str() == crate::namespace::RDF_TYPE)
+}
+
 pub(super) fn eligible(pattern: &GraphPattern, ctx: &TemporalContext, seed: &Bindings) -> bool {
-    current(ctx, seed) && (single_independent_leaf(pattern) || named_presence(pattern, ctx, seed))
+    current(ctx, seed)
+        && (single_independent_leaf(pattern)
+            || named_leaf(pattern)
+            || named_presence(pattern, ctx, seed))
 }
 
 /// Evaluation is synchronous. Restore nested scopes on both errors and unwind.

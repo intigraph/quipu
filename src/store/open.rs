@@ -630,6 +630,7 @@ impl Store {
             defer_auto_embed: false,
             pending_embed: None,
             attachments: Vec::new(),
+            alias_view: false,
             pack_manifests: Vec::new(),
             acquisition_anchors: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             acquisition_incarnation: crate::acquisition::composed::new_incarnation(),

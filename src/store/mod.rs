@@ -401,6 +401,8 @@ pub struct Store {
     /// every store that did not ask for attachments, which is the default and
     /// must stay indistinguishable from before the feature existed.
     pub(crate) attachments: Vec<attach::Attachment>,
+    /// The pinned composition exposes aliases by indexed lookup, without a startup table.
+    pub(crate) alias_view: bool,
     /// Manifests surfaced from attached knowledge packs (quipu #82).
     pub(crate) pack_manifests: Vec<(String, crate::pack::Manifest)>,
     /// First observed topology per bounded acquisition scope. Never inferred
