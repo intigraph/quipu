@@ -2070,8 +2070,7 @@ fn readme_mcp_tool_counts_match_the_manifest() {
     // The README stated the MCP tool count four times and two of them had drifted
     // (22 vs the real 25) — the number an integrator uses to check their client
     // loaded the full manifest. Pin EVERY count mention to tool_definitions() so
-    // they cannot disagree again. Runs on the default (no-owl) build, where the
-    // primary count is 25 and the parenthetical is "(N with owl)" = 26.
+    // they cannot disagree again. This test runs without owl.
     let base = tool_definitions().len();
     let with_owl = base + 2; // quipu_load_ontology + quipu_explain are the owl-gated tools.
     // The README and the book page its long form moved to (aegis-exvvic): every
@@ -2081,13 +2080,12 @@ fn readme_mcp_tool_counts_match_the_manifest() {
         + "\n"
         + &std::fs::read_to_string(root.join("docs/book/src/why-quipu.md")).unwrap();
 
-    // "(<N> tools)" — the architecture diagram.
-    for cap in counts_before(&readme, " tools)") {
-        assert_eq!(
-            cap, base,
-            "README '({cap} tools)' disagrees with the {base}-tool manifest"
-        );
-    }
+    // The architecture diagram explicitly shows the default build with owl.
+    assert_eq!(
+        counts_before(&readme, " tools)"),
+        [with_owl],
+        "architecture diagram must show the {with_owl}-tool owl manifest"
+    );
     // "<N> MCP tools" — prose mentions.
     for cap in counts_before(&readme, " MCP tools") {
         assert_eq!(
