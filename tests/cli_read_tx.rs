@@ -106,9 +106,39 @@ fn a_malformed_tx_is_refused_with_usage_and_no_result() {
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--tx requires"));
+}
 
-    // The `query` alias shares the same refusal.
-    let output = run(root, &["query", QUERY, "--db", "t.db", "--tx", "abc"]);
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
+#[test]
+fn both_query_names_validate_tx_before_opening_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    for command in ["read", "query"] {
+        for (value, message) in [
+            (
+                Some("abc"),
+                "--tx must be a non-negative transaction number",
+            ),
+            (Some("9223372036854775808"), "--tx is out of range"),
+            (None, "--tx requires a transaction number"),
+        ] {
+            let mut args = vec![
+                command,
+                QUERY,
+                "--db",
+                "never.db",
+                "--valid-at",
+                "2026-01-01",
+                "--tx",
+            ];
+            args.extend(value);
+            let out = run(dir.path(), &args);
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+            assert!(out.stdout.is_empty());
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                stderr.contains(message) && stderr.contains("usage: quipu query"),
+                "{stderr}"
+            );
+            assert!(!dir.path().join("never.db").exists());
+        }
+    }
 }
