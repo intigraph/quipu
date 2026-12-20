@@ -187,13 +187,6 @@ fn compact_graph_names_cannot_shadow_another_absolute_iri() {
     const FULL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
     let mut store = Store::open_in_memory().unwrap();
     let time = "2026-12-19T00:00:00Z";
-    store
-        .load_shapes(
-            "prefix",
-            "@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .",
-            time,
-        )
-        .unwrap();
     for (graph, title) in [(FULL, "first"), ("rdf:type", "second"), (A_WORK, "third")] {
         crate::tool_graph_create(&store, &json!({"graph":graph})).unwrap();
         crate::tool_knot(
@@ -203,6 +196,14 @@ fn compact_graph_names_cannot_shadow_another_absolute_iri() {
         )
         .unwrap();
     }
+    // Only queries need the prefix. Loading shapes before writes requires SHACL.
+    store
+        .load_shapes(
+            "prefix",
+            "@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .",
+            time,
+        )
+        .unwrap();
     for verbose in [false, true] {
         for other in ["rdf:type", A_WORK] {
             let input = json!({"verbose": verbose, "query": format!("SELECT ?t FROM <{FULL}> FROM <{other}> WHERE {{ ?s <{EX}title> ?t }}")});
