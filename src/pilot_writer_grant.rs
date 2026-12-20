@@ -118,7 +118,7 @@ pub fn initialize(
     // with the server's scoped-writer auth: it is delivered 0640 root:<service>,
     // so the service reads it through its group. Refuse group/other WRITE only.
     let bytes = crate::config::ingest_pilot::read_protected(registry_path, 1024 * 1024, false)?;
-    let registry = crate::crew_credentials::CredentialRegistry::parse(&bytes, "quipu")
+    let registry = crate::crew_credentials::CredentialRegistry::parse_scoped(&bytes, "quipu")
         .map_err(|_| refuse())?;
     let raw: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| refuse())?;
     let rows = raw["credentials"].as_array().ok_or_else(refuse)?;
@@ -138,6 +138,7 @@ pub fn initialize(
         })
         .count();
     if registry.is_empty()
+        || registry.predicate_grant(&grant.credential_id).is_some()
         || registry.len() != rows.len()
         || by_id != 1
         || by_principal != 1

@@ -84,6 +84,8 @@ mod parse_guard_tests;
 mod patch;
 #[path = "server/point_reads.rs"]
 mod point_reads;
+#[path = "server/predicate_cas.rs"]
+mod predicate_cas;
 #[path = "server/process_pool.rs"]
 mod process_pool;
 #[path = "server/projections.rs"]
@@ -581,7 +583,7 @@ fn api_routes() -> Router<SharedStore> {
         .merge(deck::routes())
         .merge(attest::routes())
         .route("/retract", post(retract))
-        .route("/set", post(set_predicate))
+        .merge(predicate_cas::routes())
         .route("/episode/retract", post(retract_episode))
         .route("/retract/source", post(retract_source))
         .route("/shapes", post(shapes))

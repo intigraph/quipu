@@ -1490,6 +1490,38 @@ accept a caller-supplied `source`; without one they derive `<endpoint>:<actor>`
 (for example `set:agent-wu`), or `<endpoint>:anonymous` when no actor is given
 (`src/store/source_tag.rs`). Pass `actor` and `source`.
 
+### `POST /current` and `POST /predicate/cas`
+
+Both require a dedicated [predicate grant](scoped-writers.md#conditional-writes-to-one-root-predicate).
+The grant selects where to check explicit subject types (`class_graph`,
+default ROOT). The value and its transaction always come from ROOT.
+Send the subject and predicate IRIs to `POST /current`.
+
+```json
+{"subject":"https://example.org/lease/1","predicate":"https://quipu.dev/ontology/expiresAt"}
+```
+
+The response is JSON `null` for absence or an object such as
+`{"value":"2030-01-01T00:00:00Z","fact_tx":42}`. Send that transaction
+number to `POST /predicate/cas` to replace the literal conditionally.
+
+```json
+{
+  "subject": "https://example.org/lease/1",
+  "predicate": "https://quipu.dev/ontology/expiresAt",
+  "expected": 42,
+  "value": "2031-01-01T00:00:00Z"
+}
+```
+
+Use `"expected":"absent"` to create only if missing. A JSON string supplies
+the lexical form of the configured datatype. Send `"value":null` to clear.
+Success returns `{"fact_tx":43}` with the resulting assertion transaction,
+or `{"fact_tx":null}` after clearing. An unchanged value keeps its transaction.
+A stale transaction, failed absence check or multiple active assertions
+returns HTTP 409. Read again before deciding whether to retry. A predicate,
+class or stored datatype outside the grant returns HTTP 403.
+
 ### `POST /set`
 
 Atomic single-call supersede: set `(entity, predicate)` to exactly `value` in ONE

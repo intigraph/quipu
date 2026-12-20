@@ -53,6 +53,9 @@
   "/cord": [
     "post"
   ],
+  "/current": [
+    "post"
+  ],
   "/datalinks.js": [
     "get"
   ],
@@ -271,6 +274,9 @@
     "post"
   ],
   "/policy/check": [
+    "post"
+  ],
+  "/predicate/cas": [
     "post"
   ],
   "/preview/{iri}": [

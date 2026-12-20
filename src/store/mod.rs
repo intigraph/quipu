@@ -185,6 +185,7 @@ mod claim_batch;
 pub(crate) mod claim_owners;
 #[cfg(feature = "owl")]
 mod ontology_window;
+mod predicate_cas;
 mod query_snapshot;
 mod registry;
 pub mod registry_list;

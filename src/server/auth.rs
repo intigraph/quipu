@@ -174,13 +174,10 @@ use replication_profile::replication_policy;
 pub(crate) fn load_registry(
     path: &str,
 ) -> Result<quipu::crew_credentials::CredentialRegistry, &'static str> {
-    use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|_| "cannot open registry file")?;
-    let mut bytes = Vec::new();
-    file.take(1024 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "cannot read registry file")?;
-    quipu::crew_credentials::CredentialRegistry::parse(&bytes, "quipu")
+    quipu::crew_credentials::CredentialRegistry::parse(
+        &scoped_writer_auth::registry_bytes(path)?,
+        "quipu",
+    )
 }
 
 pub(super) async fn run_authorized(
@@ -192,6 +189,11 @@ pub(super) async fn run_authorized(
 ) -> axum::response::Response {
     if let Some(principal) = policy.attest_gateway_principal(header) {
         return attest_gateway_auth::run(req, next, principal).await;
+    }
+    if let Some((principal, grant)) = policy.predicate_cas(header) {
+        let mut req = req;
+        req.extensions_mut().insert(grant.clone());
+        return run_named_class(req, next, principal, "predicate-cas").await;
     }
     if let Some(principal) = policy.scoped_writer_principal(header) {
         return scoped_writer_auth::run_scoped(req, next, principal).await;

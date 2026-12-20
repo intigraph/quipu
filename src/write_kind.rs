@@ -101,7 +101,7 @@ impl WriteKind {
             "/knot/promote" | "/knot/cancel" | "/import/promote" => Self::Promote,
             "/import" | "/merge/apply" => Self::Import,
             "/cas" | "/update" | "/update/seal" | "/patch" => Self::Update,
-            "/set" | "/entity_ref" => Self::Set,
+            "/predicate/cas" | "/set" | "/entity_ref" => Self::Set,
             "/retract" | "/retract/source" => Self::Retract,
             "/propose" | "/proposal/accept" | "/proposal/reject" => Self::Proposal,
             "/overlay/write" | "/overlay/create" => Self::Overlay,
