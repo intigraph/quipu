@@ -28,47 +28,28 @@ facts nor depend on the homelab store.
 
 ## Wire form and identity
 
-> **Current source differs from this section.** Checked against current `main`
-> (`src/share_transport.rs`, `src/share.rs`), a share requires
-> `manifest.json`, `export.nt` and `shapes.ttl`. `queries.ttl` and the
-> alignments member are optional, and the manifest says whether they must be
-> present. The manifest is JSON, and import reads only that JSON manifest.
-> `manifest.ttl`, `payload.nq`, RDFC-1.0 payload identity and the
-> `urn:sha256:` manifest identity below are the target design, not the current
-> wire form. The producer also writes a `manifest.ttl` view derived from the
-> JSON manifest, and can write an optional `export.ttl` view. Import reads
-> neither, so neither is an import authority. Optional stored queries and parent-bound, hash-checked
-> delta shares (below) are implemented as described.
+A full share requires `manifest.json`, `export.nt` and `shapes.ttl`.
+[Transport](../../src/share_transport.rs) reads the JSON manifest. Optional
+members include `queries.ttl`, `alignments.ttl` and the competency pair
+`competency.toml` and `commands.ttl`. The producer also writes a derived
+`manifest.ttl` and can render `export.ttl` with `--turtle`. Neither view
+supplies import data or determines identity.
 
-A full share contains `manifest.ttl`, `payload.nq`, and `shapes.ttl`, plus
-`queries.ttl` when it carries stored queries (see [Stored queries](#stored-queries-queriesttl)). A release
-asset is those files in a deterministic POSIX tar archive named `*.pendant`; a
-served directory exposes the same files individually. Archive entry order,
-paths, modes, owners, and timestamps are normalized, but archive bytes do not
-define identity.
+[Share creation](../../src/share.rs) uses two distinct hashes.
 
-`payload.nq` is an RDF dataset serialized as canonical N-Quads by
-[RDFC-1.0](https://www.w3.org/TR/rdf-canon/). Its SHA-256 digest defines the
-payload identity. This replaces Quipu's ordering-dependent hash of `export.nt`.
-N-Triples remains a derived convenience view only when the scope has no named
-graphs. `shapes.ttl` remains SHACL; its exact UTF-8 bytes have a separate
-SHA-256 checksum because shapes are source text, not part of the shared data
-dataset.
+- For a new RDFC-1.0 share, canonicalize the graph, sort the N-Triples
+  lines and append LF to each line. The empty graph has zero bytes.
+  `graph_hash` covers those bytes. `shapes_hash` covers the exact shape
+  text. Optional source files have their own checksums.
+- To compute `share_id`, serialize the typed manifest through
+  `serde_json::Value`, remove `share_id` and `attestation`, and hash the
+  compact JSON without a trailing LF. The written JSON includes the ID
+  and ends in LF. Both identities use `sha256:` plus lowercase hex.
+  Changing the scope or parent can change the share ID while leaving the
+  graph hash unchanged. Repacking the same files does not change either.
 
-The normative manifest is RDF in Turtle. It describes the share as a
-`dcat:Dataset`, each file as a `dcat:Distribution`, and records media type,
-download URL when known, byte size, and `spdx:checksum`. The share is also a
-`prov:Entity`, linked to its producer and `prov:generatedAtTime`. A child uses
-`prov:wasRevisionOf` for its immediate parent and `prov:wasDerivedFrom` for
-non-immediate ancestry. Quipu-specific scope and transaction-anchor predicates
-remain in its namespace because PROV-O and DCAT have no equivalent. JSON-LD is
-an optional negotiated representation of the same manifest graph, never a
-second manifest.
-
-The share identifier is `urn:sha256:<digest>` of canonicalized manifest RDF
-after omitting the identifier itself and transport-location facts. Consequently
-moving a release asset does not change its identity, while changing payload,
-shapes, lineage, scope, or producer does.
+The original proposal for a canonical N-Quads dataset and a Turtle manifest
+identified by a URN remains an interoperability goal.
 
 ## Stored queries (`queries.ttl`)
 
@@ -122,22 +103,17 @@ query-level diff syntax.
 
 ## Import by reference
 
-`quipu import <URL>` accepts an HTTP(S) directory manifest or a `.pendant` release
-asset. It follows bounded redirects, enforces response and expanded-size limits,
-rejects unsafe archive paths, and keeps fetched bytes in bounded memory; it does
-not create a user-visible download. Before opening a destination store it:
+`quipu import <share-dir|archive|URL>` reads the full share and stages
+validated content separately from ROOT. HTTP(S) requires the `remote`
+feature. URLs and archives default to a transient in-memory store. A local
+directory uses the configured database. Pass `--db <path>` explicitly to
+retain staging from an archive or URL and use local shapes and trust
+bindings. Promotion is a separate `quipu import promote <share-id>` step
+against that database. An embedded attestation cannot register its signer.
 
-1. parses the manifest with an RDF parser and permits only declared files;
-2. verifies every checksum and the self-derived share identifier;
-3. canonicalizes `payload.nq` with RDFC-1.0 and verifies its dataset digest; and
-4. parses SHACL and payload syntax completely.
+### Proposed graph discovery
 
-Only then does it open `Store::open_in_memory()`, import through the existing
-staging/quarantine policy, and return a handle whose lifetime is the command,
-server session, or WASM object that owns it. Dropping the owner drops the store.
-Promotion remains explicit; network origin never grants ROOT admission.
-
-For a graph URL, Quipu adopts the
+The original graph URL proposal uses the
 [SPARQL 1.1 Graph Store HTTP Protocol](https://www.w3.org/TR/sparql11-http-rdf-update/)
 and HTTP content negotiation: a manifest distribution may identify a graph with
 `dcat:accessURL`, and the importer GETs an RDF representation from that graph
@@ -149,24 +125,28 @@ provides a closed, checksum-bound inventory.
 
 ## Delta shares
 
-A delta share substitutes `delta.ru` for `payload.nq`. `delta.ru` is a
-[SPARQL 1.1 Update](https://www.w3.org/TR/sparql11-update/) request containing
-only ground `DELETE DATA` followed by ground `INSERT DATA`; variables, `WHERE`,
-`LOAD`, `SERVICE`, graph-management operations, and relative IRIs are rejected.
-The manifest declares media type `application/sparql-update`, the immediate
-parent share identifier and parent payload digest, plus the resulting payload
-digest. Exact normalized UTF-8 update bytes are checksummed; the delete and
-insert RDF datasets are independently RDFC-canonicalized so semantically equal
-deltas have stable component identities even though SPARQL Update has no
-canonical concrete syntax.
+Create a full parent, change the source graph, then export against that
+parent. Use fresh output directories.
 
-`quipu share --since <parent URL-or-id>` diffs canonical parent and current
-datasets and emits the restricted update. Import resolves the full ancestor,
-verifies every link before mutation, then applies each delta in order inside one
-store transaction. Every link must name the currently materialized parent digest
-and must produce its declared result digest; missing, cyclic, ambiguous, or
-divergent chains fail closed. A modified in-memory store writes a delta by
-default and a full share when explicitly requested.
+```sh
+quipu share --graph urn:example:catalog --output parent
+# After editing the catalog in the same store
+quipu share --graph urn:example:catalog --since parent --output delta
+quipu import delta parent delta
+```
+
+`--since` reads a verifiable full share reference. A bare share ID cannot
+supply the parent graph. `--parent-share` declares lineage only.
+[Delta creation](../../src/share_delta.rs) compares sets of N-Triples
+lines and writes `delta.ru` in the restricted change-set format. Equal
+graphs produce an empty update. The JSON manifest binds `parent_share`,
+`parent_graph_hash`, the exact update bytes via `delta_hash`, the result
+manifest and file names. `delta_id` hashes the manifest with that ID omitted.
+
+[CLI import](../../src/cli_pack.rs) takes one local full parent and one
+local delta directory. It verifies the parent and update, materializes and
+checks the result, then imports into memory. Automatic ancestor resolution
+and persistent application of a chain remain design goals.
 
 LD Patch is not the primary delta syntax: it is a W3C Note rather than the
 SPARQL standard Quipu already parses, and its path expressions add an unrelated
@@ -176,7 +156,7 @@ negotiation without changing the manifest or lineage model.
 
 ## WASM and interoperability gates
 
-Native and WASM use the same parser, canonicalizer, verifier, manifest model,
+The proposed interoperability target requires native and WASM to use the same parser, canonicalizer, verifier, manifest model,
 and delta applier. WASM fetches through the host-provided `fetch` capability and
 owns an in-memory store; it never receives SQLite bytes. URL policy and size
 limits are supplied explicitly by the host so browser and server behavior cannot
@@ -239,7 +219,7 @@ contributor "completing" the format.
 | Log | `events` | serialized; `consumers` and `subscriptions` excluded |
 | **Excluded** | `attestation_bindings`, `attestation_nonces`, `frozen_packs.path`, `snapshot_uploads`, `snapshot_upload_parts` | never carried |
 
-This table lists the original groups. The current exclusion inventory
+This table lists the original groups for text reconstruction. The current exclusion inventory
 (`share_completeness_tests.rs`) is wider. It also never carries client
 changeset grants and master receipts, standalone mini identity and its
 proposal-graph write scope, search graph membership and vector cache state, or
@@ -247,9 +227,12 @@ participant commit journals, intents and member migration boundaries. Each of
 these is either authority or local derived state, and a reconstructed copy
 must not inherit it.
 
-A whole-store `--full` pack restores this declared set. That is a different
-contract from exporting one graph's current facts with `quipu share` or a
-graph pack.
+For internal backups, use `quipu pack --full --destination internal --out backup.db`
+or add `--format text` and give a directory as the output. Binary backups
+retain vectors. Text reconstruction omits them and needs a reproducible
+embedding recipe to regenerate them. Use `quipu restore` to replace a
+store from a full pack. [Graph packs](knowledge-packs.md) and ordinary
+shares transfer current facts.
 
 ### Why the excluded group is excluded
 
@@ -278,20 +261,12 @@ resume someone else's position or aim a new store at another store's endpoints.
 
 ### Store identity
 
-An unpacked reconstruction **mints a new `store_id`** and records the source as
-explicit lineage. Identity is load-bearing in attestation and must not be
-transported, for the same reason as the trust registry.
-
-Recording lineage by *reusing* the source `store_id` would also be inert:
-measured, no code path compares `store_id` at all — not `share_merge`, not
-`share_import`, not `share_delta`. It is minted once per store
-(`store/open.rs:261`) and read in exactly one place, to stamp the manifest. What
-merge and status actually key on is `parent_share`, so lineage needs its own
-declared field rather than a field nothing consults.
-
-Consequence, stated so it is not discovered later: an unpacked reconstruction is
-a **different store that agrees with the original**. `quipu merge` against the
-origin still works, through `parent_share`. Divergence after unpack is a fork.
+The original design proposed minting a new store ID and using
+`parent_share` for lineage. The [current inventory](../../src/share_completeness.rs)
+includes `store_identity` as content. Both [restore paths](../../src/pack_restore.rs)
+adopt the destination with a fresh log epoch. A follower cannot reuse its
+old epoch-bound cursor after restore. Share ancestry and replication
+continuity are separate checks.
 
 ### Size
 

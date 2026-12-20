@@ -63,9 +63,10 @@ redaction, **not anonymization**. Keep journals private. Ordinary process logs
 omit this evidence and caller provenance. Declared provenance is not authenticated
 identity; missing fields remain unknown.
 
-A record whose JSON encoding is 16,384 bytes or more, before its trailing
-newline, is refused and counted as `oversized`. A failed append preserves its possible partial
-tail and stops further appends to that file. Capture metrics distinguish
+The writer accepts up to 16,383 bytes of encoded JSON plus one newline.
+At 16,384 bytes of JSON or more, it counts `oversized` and skips that record.
+A failed append preserves its possible partial tail and stops further appends
+to that file. Capture metrics distinguish
 `written`, `disabled`, `error` and `oversized`; the last-success timestamp is
 absent until a durable append succeeds. Uninitialized capture has no health
 series. Browser/Wasm capture is disabled. Process death before terminal capture
@@ -99,7 +100,9 @@ rescanning all historical events. Unknown state versions and nonempty legacy
 state are refused; never reset state silently to get a healthy snapshot. Restarting,
 re-reading, or encountering an identical duplicate does not recount it. A
 conflicting identity or unknown/malformed record stops that file without
-advancing past the evidence. Partial tails wait for completion. Truncation,
+advancing past the evidence. An unterminated tail of up to 16,384
+bytes waits for completion. If replay reads 16,385 bytes without a newline,
+it reports an error and leaves the cursor before the record. Truncation,
 replacement and missing known files are visible source gaps. File selection
 rotates between bounded runs; directory enumeration refuses coverage beyond
 100,000 entries. Consumer source-file history also has a 100,000-row ceiling;

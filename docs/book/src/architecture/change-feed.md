@@ -5,12 +5,11 @@
 > `src/store/changes.rs` — `changes_after` with the three capture modes —
 > served by `quipu changes` and `GET /changes`.
 
-The append-only fact log has been a change stream all along; the change feed
-gives it a **consumer contract**, modeled on Spanner's change streams but
-adapted to a pull surface. It is fact-level and lossless where the
-[event log](../concepts/governance.md) (`/events`) is semantic and
-taxonomized: use `/events` to hear "an entity changed", use `/changes` to
-mirror exactly which facts did.
+Use the [event log](../concepts/governance.md) (`/events`) for notifications
+that an entity changed. Use `/changes` for individual fact records. To mirror
+retractions exactly, request `old_and_new_values` or `new_row`. The default
+omits the ended value, so a consumer cannot tell which of several values
+of the same attribute to remove.
 
 ## The contract
 
@@ -43,9 +42,8 @@ mirror exactly which facts did.
   `watermark_timestamp` — the newest committed transaction. An empty page
   with an advancing watermark means the store is idle (or your graph scope
   is quiet); a watermark that never moves means check the writer.
-- **Cursors never expire.** Spanner retains change records for 1–30 days;
-  quipu's fact log is permanent, so a consumer can resume from any
-  transaction id it ever held, including 0.
+- **Resume within one history.** Cursors have no time-based expiry. Reuse
+  a saved transaction ID only while both the store ID and log epoch match.
 
 ## Value capture modes
 
@@ -72,7 +70,7 @@ GET /changes?since=42&capture=old_and_new_values&limit=100
 GET /changes?graph=http://example.org/graph/tenant-a
 ```
 
-Both return one page:
+For example, `GET /changes?since=42` uses the default capture mode:
 
 ```json
 {

@@ -321,10 +321,33 @@ tiers, which must not be counted as one another:
    only by disposable controls, as described above.
 4. **Native capture and durable ledger.** Records carry the evidence tier
    `capture-observed` and the preimage gap `preimage-not-materialized`. The
-   separate private ledger is bounded at 64 rows, 4096-byte records and 64 MiB,
-   and has its own replay, missing-capture, quarantine, capacity and crash
-   controls. It has no producer enrollment and no worker, and its cursor is a
-   scan position, not a complete denominator.
+   [private ledger](../../src/store/attested_write/census_observer/native/durable.rs)
+   caps SQLite pages at 64 MiB and each encoded record at 4096 bytes.
+   The 64-row limit applies to a read page, not the lifetime of the ledger.
+
+### Durable receipt window
+
+The [source reader](../../src/store/attested_write/census_observer/native/durable/source.rs)
+opens an independent snapshot bound to store ID and log epoch. It uses
+`attest_receipts_source_order` to scan positive data transactions by
+`(tx, nonce)` strictly after the saved position through the snapshot maximum
+inclusive. It rechecks the retained cursor anchor. Missing history, a
+missing index, lineage drift or invalid receipt evidence stops the read.
+No-data settlements and pre-handoff refusals fall outside this population.
+
+Each read has a five-second deadline, at most 64 supplied captures and
+64 positions including replays. The 4 MiB source budget charges stored
+receipt data and nonce bytes once per distinct nonce, including the anchor.
+A nonce may occupy at most 1024 bytes. The source snapshot closes before
+the sink commits records, gaps, totals and cursor together. A failed commit
+leaves captures with the caller. Acknowledge only through the persisted
+position.
+
+A verified receipt without a capture is `ambiguous-missing-capture`. A
+matched capture remains `unclassified`. The [classification adapter](../../src/store/attested_write/census_observer/native/durable/classification.rs)
+requires a separate witness for the retained base, reservation, normalized
+sides and applicable mapping. Only disposable controls supply it. A scan
+cursor cannot establish enrollment, complete coverage or lost updates.
 
 No tier establishes live coverage, a production corpus, overhead within a
 threshold, or authority to arm the observer. Live coverage remains unknown.

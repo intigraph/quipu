@@ -10,6 +10,24 @@ PR #1506 (`d4fb772f6`). It changed the input handoff after the measured
 revision. Its effect on reservation time remains unknown. The original
 attempt is spent. No rerun, wider ceiling or live activation is authorized.
 
+## What the receipts establish
+
+The measurements below describe the revisions and disposable workloads
+named in each run. The paired comparison measures capture overhead with
+the source index present in both arms. Keep migration, indexed write cost,
+receipt reads and sink commits separate when interpreting the expanded
+run. Its resource stop leaves qualification incomplete.
+
+The [durable receipt window](shadow-merge-census.md#durable-receipt-window)
+covers retained positive-data receipts only. A 1,064-receipt fixture needs
+at least 17 pages at 64 positions per read. Replays consume page slots.
+The five-second and 4 MiB source limits apply per read, separately from
+the 4096-byte record and 64 MiB sink limits. They provide no bound on
+total fixture disk use, journal growth or live writer overhead. An empty
+page cannot prove complete capture. No production issuer supplies the
+classification witness, and this packet grants no authority to start a
+consumer, enroll a writer or rerun a fixture.
+
 ## Source and qualification
 
 The producer and bounded fixture consumer are prerequisites. Pin the exact

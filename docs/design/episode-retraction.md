@@ -14,9 +14,9 @@
 
 ## One-Line
 
-Retract everything a single episode's ingest contributed — and nothing else — by
-closing the bitemporal `valid_to` of exactly the facts that episode's transaction
-wrote, surfacing the store's existing internal retraction path over HTTP.
+Remove an episode's claims across its owning graphs. A fact stays current
+while another source claims it. The default identity policy can also keep a
+last label or type for a node that other facts still reference.
 
 ## The Motivating Problem
 
@@ -30,39 +30,52 @@ That is dangerous because episodes reuse **real, shared entity IRIs**. A test
 episode that touched `quipu-server` and `kotare` cannot be undone by deleting all
 triples about those entities — that would destroy legitimate graph data.
 
-## The Unit: the Episode's Transaction
+## The unit of retraction is the episode source
 
-Every episode ingest goes through **one** `Store::transact` call stamped
-`source = "episode:{name}"` (`episode::ingest_episode` → `rdf::ingest_rdf`).
-That transaction source is the complete, precise provenance handle:
+A changed episode writes under `episode:{name}` through `transact_to_graph`
+or, for `replace_snapshot`, `transact_snapshot` (`src/episode/write.rs`).
+The optional JSON `source` becomes `prov:wasAssociatedWith` on the activity.
+It does not change the ownership key. An identical retry can return
+`unchanged` without creating another transaction.
 
-- **Complete** — it covers the episode activity node, generated entities, the
-  bare relationship triples (edges), and reified confidence statements. By
-  contrast `prov:wasGeneratedBy` only links *entity nodes*, so it would miss
-  edges and reifications.
-- **Precise** — idempotent assertion (`transact` skips a duplicate active
-  `(e, a, v)`), so a repeated assertion does not create a second fact row. It
-  can still add a **source claim**: when another source asserts a fact that is
-  already active, the store records that source as an additional claim owner
-  (`co_owned_facts` in `src/store/claim_owners.rs`, staged by
-  `src/store/source_claims.rs`). A current fact can therefore have more than one
-  owning source.
+One source can span multiple transactions and graphs. Conversely, one active
+statement in a graph can have several sources. A second source asserting the
+same triple adds a claim without duplicating the current fact. Following
+`prov:wasGeneratedBy` alone misses bare edges and reified statements, and
+looking only at the original transaction misses later owners.
 
-So "retract episode X" = remove episode X's claim from every currently-active
-asserted fact whose owning transaction carried `source = "episode:X"`, or that
-X co-claims (`src/store/episode_retract.rs`, `retract_episode_with_policy`). A fact
-disappears from current reads only when its last claim is removed; a fact that
-another source still claims stays current. The REST regression
-`src/server/source_claims_tests.rs` checks that removing one source leaves an
-identical fact from another source in place, in either order.
+`retract_episode_with_policy` in `src/store/episode_retract.rs` includes
+graphs where the episode is only a co-owner. It selects original and shared
+claims in each graph before applying the identity policy. For snapshot
+replacement, `plan_source_replacement` in `src/store/ops.rs` also includes
+`co_owned_facts`, but has its own label retention rule. It can keep a
+referenced node's old label if the replacement supplies none. A new label
+allows the old one to go, and this rule does not retain types.
 
-### Why this is shared-IRI-safe
+### Shared claim example
 
-Retracting episode X removes only X's own claims. A fact about a shared entity
-(`quipu-server`, `kotare`) that a real episode asserted keeps that episode's
-claim, so it survives, even when X asserted the identical triple too. Re-ingests of the
-same episode create multiple transactions that all share the source tag, so every
-one of the episode's currently-active contributions is caught.
+Repeat the [worked episode](entity-resolution.md#worked-example) with only
+the episode name changed from `infra-audit` to `other`. In ROOT, both now
+claim the label on `https://example.org/ns/alice_smith`. Check it after
+each step with this query:
+
+```sparql
+SELECT ?label WHERE {
+  <https://example.org/ns/alice_smith> <http://www.w3.org/2000/01/rdf-schema#label> ?label
+}
+```
+
+| Step | Current rows | Remaining owners of this label |
+|------|-------------:|--------------------------------|
+| Both episodes ingested | 1 | `infra-audit` and `other` |
+| `POST /episode/retract` with `{"name":"infra-audit"}` | 1 | `other` |
+| `POST /episode/retract` with `{"name":"other"}` | 0 | None |
+
+The first response includes the label in `statements` and counts its claim
+in `retracted`. That count alone cannot tell you how many triples disappeared.
+The seed label on `https://example.org/people/Alice` belongs to a different
+subject and survives both calls. The source-level regression in
+`src/server/source_claims_tests.rs` exercises both removal orders.
 
 ## Mechanism: Logical, Not Physical
 
@@ -75,7 +88,7 @@ the last transaction.
 When the last claim closes, the fact leaves current reads (including `/cord`).
 The original assertion and retraction remain available in history.
 
-Idempotent: a second retraction finds no active facts and is a no-op
+A repeat with no remaining removable claims is a no-op
 (`tx_id == NOOP_TX`, `retracted == 0`). Unknown episodes are likewise no-ops.
 
 ## Identity Is Not Collateral: Ghost Nodes (aegis-arup)

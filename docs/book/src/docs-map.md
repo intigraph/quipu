@@ -1,10 +1,10 @@
 # Docs map
 
-A curated selection of documents in this repository that are not pages of
-this book, with one line on what each is. It is not exhaustive: the repository
-holds several hundred other Markdown files (design notes, runbooks, demos,
-probes and evidence), and those not listed here are found by browsing `docs/`. Design notes record how a feature was decided and may
-describe an earlier state; the book pages are the current description.
+This map highlights selected design notes, papers and operations guides
+outside the book. [Browse the full docs directory](https://github.com/intigraph/quipu/tree/main/docs)
+for more material, including demos, probes and evidence. Design notes preserve
+the reasoning behind decisions and may describe an earlier implementation.
+For current usage, start with the [Quick Start](getting-started/quick-start.md).
 
 ## Design notes
 

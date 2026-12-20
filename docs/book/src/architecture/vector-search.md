@@ -78,8 +78,11 @@ served-endpoint acceptance after deployment.
 
 ## Storing Embeddings
 
+These Rust fragments assume an embedding model `model` and an existing
+term ID `entity_id`. Use the same model for storage and queries.
+
 ```rust
-use quipu::store::Store;
+use quipu::{KnowledgeVectorStore, Store};
 
 let store = Store::open("my.db").unwrap();
 
@@ -115,12 +118,12 @@ Each `VectorMatch` contains:
 
 The `quipu_hybrid_search` tool combines SPARQL filtering with vector ranking:
 
-1. **Extract pushdown filter** -- simple type patterns (`?s a <Type>`) are
-   converted to a filter string for the vector backend
-2. **Vector search with filter** -- LanceDB applies the filter during ANN
-   search; built-in SQLite scores the bounded SPARQL candidate set before top-K
-3. **Cross-filter with SPARQL** -- full SPARQL query runs independently,
-   results intersected for consistency
+1. Run the SPARQL query at the requested valid time to gather a bounded
+   candidate set. A simple type pattern can also supply a backend filter.
+2. SQLite scores scoped candidates before choosing the top K. LanceDB
+   can apply the type filter during vector search.
+3. Intersect the ranked matches with the SPARQL candidates. This can
+   leave fewer than K hits when the backend ranks outside the full scope.
 
 ```json
 {

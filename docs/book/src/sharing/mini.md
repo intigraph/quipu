@@ -116,9 +116,16 @@ Both `register` and `materialize` require an explicit graph set: repeat
 read-through members. A mini copies its writable members only; a reference
 member is recorded and read at home (see
 [Read-through reference members](#read-through-reference-members)).
-Unselected graphs stay at home. A routed owner still
-requires its complete catalog graph set; the legacy owner allows an exact
-subset of its registered graphs.
+
+For a catalog-bound mini, select **1 to 256 distinct graph IRIs** across both
+roles, including at least one writable graph. Use exact IRIs. A graph cannot
+appear twice, even in different roles. All writable graphs must share one home
+file. A routed owner requires its complete catalog graph set as writable
+members. The legacy owner allows a subset of its registered graphs.
+
+The CLI checks each reference against the selected owner's store ID.
+A reference to another owner fails with `unsupported-cross-owner-reference`
+(exit 66). Standalone proposals have no home and cannot use references.
 
 ```sh
 quipu mini register --owner local --name working \
@@ -225,8 +232,8 @@ requires a new fork.
 A changed home log epoch, unavailable
 feed gap or unreplayable record requires a new fork: `refork-required` (exit 45).
 A changed shape pin also requires a new fork. Each refresh admits at most
-262,144 feed records and a conservative 64 MiB encoded bound; larger gaps refuse
-with `refresh-limit` (exit 46), without applying a partial refresh.
+262,144 feed rows across transactions and a conservative 64 MiB encoded bound.
+Larger gaps refuse with `refresh-limit` (exit 46), without applying a partial refresh.
 
 The result's `refresh` object records an intent id, `from`, `through`, and
 `rows_applied`. Rows, local cut and clean-head marker commit atomically. A
@@ -327,10 +334,10 @@ remains, then retry under the same name.
 
 ## History stays at home
 
-A mini holds the active state of each member at its cut, plus its own local
+A catalog-bound mini holds each writable member’s active rows at its cut plus local
 edits. It never copies history, so it cannot answer what was true before the
 cut, or a valid-time question about any instant. Native callers read a member
-through `MiniQuipu::member_rows_as_of(graph, as_of, home)`:
+through `MiniQuipu::member_rows_as_of(graph, as_of, home)`. For writable members:
 
 - A current-state read, or a transaction position at or after the cut, is
   answered locally (`Answered::Local`).
@@ -368,7 +375,7 @@ over a board's primary graph, are answered locally.
 
 ## What a fork costs
 
-`register` and `materialize` copy only the rows of each member that are
+`register` and `materialize` copy only writable members’ rows that are
 active at the cut. They find those rows through the current-fact index and
 read them in table order; they never walk a member's history. The new file
 then holds those rows plus the store's secondary indexes, built once after the
@@ -389,9 +396,8 @@ rows in those graphs, wrote a 6.3 GB mini. Three runs on a shared SATA SSD
 took 290, 416 and 477 seconds. In the fastest run the stages were: home read
 and base journals 73 s, registration 8 s, copy 46 s, index build 52 s, commit
 79 s, copy verification 20 s and completion 10 s. The index build and commit
-grew to 170–181 s and 68–123 s when the disk was busy. A fork of large members
-is I/O-bound. Fork from a quiet home disk, and keep fork-heavy workflows on
-smaller graph sets.
+grew to 170–181 s and 68–123 s when the disk was busy. These timings describe this fixture.
+Measure on your own storage before choosing a graph set or scheduling forks.
 
 `examples/mini_fork_cost.rs` repeats this measurement on a disposable copy of
 a home.

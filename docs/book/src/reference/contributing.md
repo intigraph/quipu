@@ -16,11 +16,16 @@ just lint     # Run clippy
 
 ## Architecture
 
-The core library and its `quipu` and `quipu-server` binaries (plus the
-documentation generator and other targets declared in the root `Cargo.toml`)
-are one Rust crate, `quipu-ai`. The repository also holds separately built
-crates: the Python binding in `bindings/python/` and the signing primitives in
-`crates/quipu-signing/`. The core crate has four central modules:
+The root Cargo package `quipu-ai` builds the `quipu` library and several
+binary targets, including `quipu`, `quipu-server` and `quipu-docgen`.
+Four other packages have their own manifests:
+
+- `bindings/python/` builds the Python binding (`quipu-kg`).
+- `crates/quipu-signing/` provides signing primitives (`quipu-signing`).
+- `wasm/explorer/` builds the book's browser explorer (`quipu-wasm-explorer`).
+- `wasm/harness/` builds the browser test harness (`quipu-wasm-harness`).
+
+Four central modules of the core library are:
 
 - `store` -- SQLite-backed EAVT fact log
 - `rdf` -- RDF data model bridge (oxrdf)

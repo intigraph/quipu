@@ -89,8 +89,9 @@ curl -s localhost:3030/resolve -X POST \
 ```
 
 The response is `has_matches`, `candidates`, and `count`. Optional `top_k` and
-`threshold` default to the `[quipu.resolution]` config, so the probe and the
-ingest path agree by construction.
+`threshold` default to the `[quipu.resolution]` config. A probe lists
+candidates. Typed admission also checks the incoming batch, class compatibility
+and recorded distinctions before allowing a write.
 
 ### Probe timing
 

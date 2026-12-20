@@ -14,13 +14,65 @@ because a copied number rots silently while its source moves on.
 
 | Class | What it measures | Published by | Status |
 |---|---|---|---|
-| [SPARQL 1.1 conformance](conformance.md) | Quipu's query engine against the W3C RDF Tests at a pinned revision | this repository | **published**, re-derivable |
-| [Agent-run branches](agent-branches.md) | questions asked, silent losses and as-of correctness when N scripted agents' forks are promoted; Quipu vs TerminusDB 12.0.8 vs the merge paper's strategies | this repository (`benchmark/agent-branches/`) | **published**, re-derivable |
+| [SPARQL 1.1 conformance](conformance.md) | Quipu's query engine against the W3C RDF Tests at a pinned revision | this repository | [Historical fixtures and release reports](#reading-the-conformance-page-and-badges) |
+| [Agent-run branches](agent-branches.md) | questions asked, silent losses and as-of correctness when N scripted agents' forks are promoted; Quipu vs TerminusDB 12.0.8 vs the merge paper's strategies | this repository (`benchmark/agent-branches/`) | **2026-10-28**, before the promotion fix |
 | [Extraction → ingress](#extraction--ingress-text2kgbench) | a governed RML write of frozen upstream extractions into a disposable Quipu | [Tambo](https://github.com/intigraph/tambo) `0a1b169` | **published**, with the boundary below |
 | [Bulk ingest](#bulk-ingest-watdiv) | Quipu's own load rate for a pinned WatDiv dataset | this repository (`benchmark/public/watdiv_ingest.py`) | **published**, re-derivable |
 | [WatDiv 1M diagnostic](#watdiv-1m-diagnostic-checkpoint) | one-off query latency and process memory on a pinned 1M dataset | this repository (`docs/design/persistence-evidence/watdiv-1m-20260914/`) | **MEASURED, CONTROL-INVALID** — diagnostic only |
 | [Separate-process memory](#separate-process-memory-comparison) | memory residency by phase, Quipu SQLite versus Oxigraph RocksDB | this repository, [published evidence](https://github.com/intigraph/quipu/tree/314642efeb94434831efda1f12cf5a48fd534c6b/docs/design/persistence-evidence/separate-process-1m-20260914/run4) | **published**, limited to the stated memory observations |
 | [Performance](#performance-watdivlubm) | WatDiv / LUBM query latency against Oxigraph | — | **NOT RUN** |
+
+## Reading the conformance page and badges
+
+**Check the revision before quoting a result.** The [conformance page](conformance.md)
+and its eight JSON badges describe the same set of ledgers. Which ledgers you
+see depends on where you read the book.
+
+- **Source and PR previews** use the historical fixtures in
+  [`benchmark/public/results/`](https://github.com/intigraph/quipu/tree/main/benchmark/public/results).
+  The 2026-11-10 SPARQL 1.1 evaluation used Quipu 0.17.0 (`cd86223b`)
+  and W3C rdf-tests `369a90d1`. The seven class rows total **431/468**
+  (431 passed, one failed, 36 unsupported). This sum checks the accounting.
+  It excludes the separately reported SPARQL 1.0, RDF syntax and SHACL suites.
+- **The public book** stages the latest release's `conformance-report.tar.gz`
+  after verifying its checksum and release tag. Look for *Release measurement
+  provenance* on the page for the tag, revision and CI run. Missing release
+  assets hold publication, so the live site can still show an earlier release.
+
+Each badge covers one class. In the historical run, [query evaluation](badges/sparql11-query-evaluation.json)
+passed 167/168 approved cases. Another 57 proposed or unclassified cases
+were outside that denominator. Query syntax passed 86/86, but the runner
+skipped update syntax. Federation passed 6/7 because policy refused variable
+endpoints. The [SHACL Core badge](badges/shacl-core.json) covers 98/98 Core
+cases, excluding SHACL-SPARQL and the separate write-path tests. Neither a
+green badge nor the arithmetic total establishes full standards conformance.
+
+### What a skipped case tells you
+
+The historical [RDF syntax](conformance.md#rdf-syntax) and
+[SPARQL 1.2](conformance.md#sparql-12-query-tests) tables record the runner's
+limits at measurement time. The runner enumerated RDF 1.2 cases without
+executing them and ran only six of 269 SPARQL 1.2 cases. Counting every
+rejection as a negative-syntax pass would reward a parser for rejecting
+the entire language.
+
+Today the default `full` bundle includes `shacl`, which enables RDF 1.2 and
+SPARQL 1.2 parser features. The RDF loader accepts triple terms in that build
+and supports N-Quads and TriG inputs despite the historical unsupported rows.
+Parser support alone says nothing about how many suite cases would pass.
+Keep the original counts until a new run measures those cases.
+
+### Checking the evidence
+
+Run `just conformance-check` to check the committed fixtures and renderer
+locally. To check only that the page and badges match the ledgers, run
+`python3 benchmark/public/conformance_report.py --check --arm content`.
+Neither command measures a new Quipu binary. For a fresh run,
+[`derive_expected.py`](https://github.com/intigraph/quipu/blob/main/benchmark/public/derive_expected.py)
+runs the pinned suites and compares individual outcomes with
+`benchmark/public/expected-results.json`. CI retains the measurements in
+its conformance run artifact. See the [runner documentation](https://github.com/intigraph/quipu/blob/main/benchmark/public/README.md)
+for the release process.
 
 ## Extraction → ingress (Text2KGBench)
 
@@ -281,9 +333,8 @@ completed in 26.789 s over 22 transactions, producing a 338,128,896-byte databas
 
 ## Performance (WatDiv/LUBM)
 
-**NOT RUN.** No WatDiv or LUBM **query latency** figures exist against Oxigraph or
-anything else, and none should be quoted from anywhere until a pinned runner produces
-them here. The bulk-ingest section above is a different class and is not a substitute:
+**NOT RUN.** This section has no controlled WatDiv or LUBM **query latency**
+comparison against Oxigraph. The bulk-ingest section above is a different class and is not a substitute:
 a load rate says nothing about how fast either engine answers a query.
 
 This row exists so the absence is visible. The rule for this section is that a
@@ -322,11 +373,10 @@ quietly drop one:
 
 1. **Classes stay separately scored.** Never blended into one compliance
    percentage.
-2. **Every number comes from a version-pinned, checked-in runner** that exits
-   non-zero on regression. `just conformance-check` enforces this for the
-   conformance page: the committed ledger and the rendered page must agree.
-3. **Unsupported and unrun cases stay in the denominator**, each with a named
-   reason. NOT RUN is published as NOT RUN.
+2. **Quote the run with its revision and conditions.** A rerun on another
+   release measures that release. Preserve the earlier evidence separately.
+3. **Account for unsupported and unrun cases.** State which cases enter each
+   denominator and explain exclusions. Publish unrun classes as NOT RUN.
 4. **Cross-repository results are indexed and linked, never copied.** A copy is a
    number with no owner: it cannot be re-derived from the page that shows it, and
    it goes stale without anyone editing it.

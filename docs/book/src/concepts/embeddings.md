@@ -264,15 +264,13 @@ Read it as:
 | `configured` | `embedded_entities` | Meaning |
 |--------------|---------------------|---------|
 | `false` | `0` | No provider. Configure `[quipu.embedding]`. |
-| `true` | `0` | Provider attached, store never embedded. Run a backfill. |
-| `true` | `> 0` | Semantic retrieval is live for the embedded entities. |
+| `true` | `0` | Check for a counting error or an empty index before backfilling. |
+| `true` | `> 0` | The store has embeddings. Coverage of this query's scope is unknown. |
 
-That last row is the point of the field: without it, an empty `entities` list
-means either "nothing matched" or "this was never going to work", and the two
-are indistinguishable from the response alone. A positive count still does not
-certify coverage: entities written before the provider loaded may be unembedded,
-and an error while counting can be reported as `0`. Treat an empty result as
-"no match among embedded entities", not as proof that nothing matches.
+Entities written before the provider loaded may still lack embeddings.
+Check the retrieval mode and graph scope before interpreting an empty
+result. Even a positive count cannot establish that every eligible entity
+was searched.
 
 ## What degrades without a provider
 

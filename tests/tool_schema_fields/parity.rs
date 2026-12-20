@@ -12,6 +12,10 @@ pub(super) fn handler(name: &str) -> Option<(&'static str, Option<(&'static str,
             "import_share",
             Some(("src/share_import.rs", "ShareImportRequest")),
         ),
+        "quipu_mini_promote" => (
+            "promote_mini",
+            Some(("src/client_changeset/master/promotion.rs", "Request")),
+        ),
         "quipu_import_promote" => (
             "promote_import",
             Some(("src/share_import.rs", "PromoteImportRequest")),

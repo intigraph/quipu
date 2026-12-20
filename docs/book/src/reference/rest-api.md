@@ -31,6 +31,12 @@ there; resolution returns a descriptor without fetching the resolver.
 
 ## Queued write timeouts
 
+Under `[quipu.search]`, `request_timeout_ms` covers queueing and execution
+for handlers using request admission. Its default of `0` disables this budget.
+For `/episode`, `episode_request_timeout_ms` overrides it when positive and
+inherits it at the default of `0`. The separate `query_timeout_ms` clock starts
+at query evaluation.
+
 When a request budget expires before a tool write starts, the server returns
 HTTP **503**, `Retry-After: 1`, and a JSON error with `code: "write_not_started"`,
 `write_started: false`, and `waited_ms`. This covers write admission and the
@@ -47,11 +53,16 @@ protocol handlers that bypass tool-write admission.
 
 ## Shed reads
 
-When `[quipu.server] read_admission_wait_ms` is positive, a read that cannot
-be admitted in time returns HTTP **429** with `Retry-After` and
+Under `[quipu.server]`, `read_admission_wait_ms` defaults to `0` (early
+shedding off). A positive value limits the wait for ordinary read admission
+to the smaller of that interval and any remaining request budget. A read
+that misses this deadline returns HTTP **429** with `Retry-After` and
 `code: "read_not_started"`, `read_started: false`. The read did not run, so
 retry after the indicated delay. Send `X-Quipu-Priority: background` on
-non-critical reads to be refused first instead of queueing. See
+non-critical reads. With shedding enabled they never queue and must leave
+`read_background_reserve` permits free (default `1`). With one admission permit
+and the default reserve, every background read is shed while this mode is on.
+See
 [Read concurrency](read-concurrency.md#early-read-shedding).
 
 ## Unrecognized request fields
@@ -79,14 +90,41 @@ those surfaces is not evidence that every supplied field was used.
 
 ## Starting the Server
 
+The `quipu-server` binary requires the `shacl`, `onnx` and `server` features.
+For ordinary HTTP startup it reads `[quipu]` from the first file found,
+checking `.bobbin/config.toml` in the working directory before
+`$HOME/.config/bobbin/config.toml`. An unreadable or invalid file stops startup.
+If neither exists, the server uses built-in defaults. Command-line overrides
+apply after loading the file.
+
 ```bash
-quipu-server --db my.db --bind 0.0.0.0:3030
+quipu-server --db my.db --bind 127.0.0.1:3030
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--db <path>` | Store database path (default: `.bobbin/quipu/quipu.db`) |
 | `--bind <addr>` | Bind address (default: `127.0.0.1:3030`) |
+
+To validate a candidate file, run `quipu-server --check-config path/to/config.toml`
+on its own. This checks configuration and credentials without opening the
+store or binding a listener. It does not select a file for subsequent starts.
+
+`--read-only` selects a SQLite replica. Supply its primary HTTP(S) URL via
+`--primary-url` or `[quipu.server.replica] primary_url`. The flag preserves
+the configured `expected_store_id` used by [replica readiness](#get-replicaready).
+Setting `[quipu.server] read_only = true` alone disables ordinary writes
+without selecting replica mode.
+
+### Scoped current reads
+
+The optional [scoped read profile](scoped-reads.md) runs a dedicated read-only
+HTTP service. Its route list takes precedence over the endpoint descriptions
+below. It serves POST `/query`, `/export` and `/acquire` and GET `/graphs` under
+a verified identity and read grant. Public GET/HEAD `/health` and `/version`
+return fixed metadata (GET body `{"service":"quipu","profile":"scoped-current/v1"}`).
+Other routes, including `/stats` and `/replica/ready`, are denied. Invalid
+profiles refuse startup and there is no fallback to unrestricted handlers.
 
 ## `GET /.well-known/void`
 
@@ -98,14 +136,15 @@ features. Quipu's share `manifest.json` remains the integrity contract.
 
 ## Read Concurrency
 
-Reads are served from a pool of read-only connections; writes keep the single
+Ordinary reads use a pool of read-only connections by default. Writes keep the single
 FIFO-fair writer connection. WAL already permits N concurrent readers alongside
 one writer — before the pool, every read took the writer's mutex, so that
 capability was present and unused.
 
 ```toml
 [quipu.server]
-read_pool_size = 4    # 0 disables the pool; every read then serialises
+read_pool_size = 4    # default, 0 disables the pool
+read_processes = 0    # default, no reader processes
 ```
 
 MEASURED on a 160k-fact store, same binary, pool the only variable (`server-CPU`
@@ -118,8 +157,9 @@ them):
 | `read_pool_size = 8` | 0.43s, **6.40 cores** | 0.80s, **6.80 cores** |
 
 `quipu_store_wait_seconds_total` — time spent acquiring, exported on `/metrics` —
-falls to **0.000s** with the pool on. That is the number to watch: a rising
-`wait` means readers are queueing again.
+fell to **0.000s** with the pool on in this measurement. The counter includes
+writer contention. Check the caller and endpoint before attributing a rise
+to the [reader queue](read-concurrency.md#early-read-shedding).
 
 Wall-clock speedup is smaller than the core count because each query costs more
 CPU when eight run at once (2.6x for a full scan, 1.4x for an index lookup —
@@ -138,8 +178,13 @@ Three cases where the pool disables itself, all announced on stderr at startup:
 - **configured attachments** — a plain read-only open does not mount them, so
   reads use the composed writer connection.
 
-A read-process profile (`read_processes > 0`) also changes how many pooled
-readers the primary opens. `read_pool_size = 0` is the rollback. It is startup
+If opening a reader fails, the server warns and stops opening more. It sets
+aside one successful connection, if available, for replication. Ordinary read
+admission gets one permit per ordinary reader, with a minimum of one.
+With [reader processes](read-concurrency.md#read-processes-opt-in-isolation)
+enabled, the primary opens no local pool. It still handles `/stats` itself.
+
+`read_pool_size = 0` is the rollback. It is startup
 configuration: edit the config and restart the server (no rebuild or redeploy),
 but a running server does not pick it up live.
 
@@ -487,16 +532,19 @@ for example as a failover router's fallback check. It reads only the
 follower's own records and never asks the primary, so it keeps answering
 while the primary is down.
 
-- `200` with `{"ready": true, "lineage", "source_tx", "caught_up_at"}` when
+- `200` with `ready: true`, `lineage`, `source_tx` and `caught_up_at` when
   the follower was built by `quipu follow`, holds the configured
   `server.replica.expected_store_id`, and its bootstrap reached the primary's
   watermark at least once on its current lineage.
-- `503` with `{"ready": false, "reason"}` otherwise: no expected store
+- `503` with `ready: false` and a `reason` otherwise: no expected store
   configured, not an applier-built follower, another lineage, a bootstrap
   still in progress, a follower the applier stopped, or a lineage that ended
   (an epoch change at the source). The last two need a rebuild.
 - On a server that is not a replica: `503` with `reason: "not a replica"`.
 
+`lineage` identifies the source store. `source_tx` is the last fully applied
+source transaction. `caught_up_at` records the **first** catch-up on this
+lineage, so it cannot tell you how far behind the follower is now.
 Follower readiness is independent of lag. Scoped relays also check freshness.
 
 #### Scoped relay reads
@@ -646,15 +694,16 @@ be established; metrics `quipu_replica_source_tx` and
 
 ### `GET /health`
 
-Health check.
+For [scoped current reads](#scoped-current-reads), use the fixed response above.
 
 ```bash
 curl localhost:3030/health
 ```
 
-Response: `{"status": "ok"}`. The handler touches no store, so it reports
-liveness, not readiness; use `GET /replica/ready` on a follower and `GET /version`
-for the running build.
+The ordinary handler returns HTTP 200 with `{"status": "ok"}` without
+accessing the store. A successful probe establishes liveness. Check
+[replica readiness](#get-replicaready) before routing reads to a follower
+and use `GET /version` for the running build.
 
 With reader processes enabled (`read_processes > 0`), the primary checks every
 configured worker first (`src/server/process_pool.rs`). If any worker is gone it
@@ -690,7 +739,7 @@ Store statistics, and the store id that signed writes bind to (quipu-write-v2).
 curl localhost:3030/stats
 ```
 
-Response:
+This example omits the [write refusal counters](write-refusals.md).
 
 ```json
 {"facts": 1234, "root_live_triples": 1234, "entities": 56, "predicates": 12,
@@ -706,13 +755,18 @@ assertions and equivalent value encodings by `(subject, predicate, term_key)`.
 named graphs are excluded. Entities and predicates are distinct members of that
 same visible triple population. The MCP `quipu_stats` transport uses this route.
 
-`store_id` is always current. Counts use a pooled read connection when the
-server has one. With no ordinary pooled readers (for example a read pool of
-size 0), the request falls back to the writer connection, as every other
-`read()` caller does (`src/server/handle.rs`: `read`). They are cached until a write changes the transaction generation, with aggregate
-recomputation spaced at least five minutes apart. `counts_as_of_tx` identifies
-the cached generation. `counts_stale` is true when a newer generation exists,
-including during that minimum interval or another request's recomputation.
+Even a cache hit goes through ordinary read admission before checking out a
+connection. If all ordinary readers are busy, checkout waits for a reader.
+Only an **empty** ordinary pool (for example, `read_pool_size = 0`) sends the
+read through the shared writer connection.
+
+Each request reads `store_id` and the current transaction generation from the
+store. File copies share the same ID. The response also includes process-local
+`write_refusals` counters. Only the aggregate counts are cached.
+`counts_as_of_tx` records the generation counted. If it still matches, the
+server reuses those counts regardless of age. After a write, it can return
+the previous counts with `counts_stale: true` during the five-minute minimum
+refresh interval or while another request recomputes them.
 
 The metrics endpoint counts a different unit: physical live ROOT assertion
 rows. Repeated assertions count separately there. For one unchanged snapshot,

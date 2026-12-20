@@ -21,8 +21,8 @@ store_path = ".bobbin/quipu/quipu.db"
 base_ns = "http://example.org/kb/"
 
 [quipu.server]
-# Parsed for compatibility but not read: `quipu-server` serves whenever it is
-# started, and the `quipu` CLI never starts a server. Leave it unset.
+# Compatibility only. Launch quipu-server to listen for HTTP requests.
+# Setting this to false does not disable the listener.
 # enabled = false
 # Bind address
 bind = "127.0.0.1:3030"
@@ -80,7 +80,7 @@ stops being read.
 | `base_ns` | unset | Base namespace for the names a store mints: an absolute IRI ending in `/` or `#`. **Required** for any write that mints a name (episodes); there is no default, and such writes are refused until it is set. Set it before the first write and never change it on an existing store. `--base-ns` overrides per CLI call. |
 | `code_base` | unset | Base of code-entity IRIs (`{code_base}{repo}/{path}`), which the import reconciler (`quipu::reconcile`) reads; the code vocabulary (`imports`, `name`, `language`, `definedIn`) is read under `base_ns`. No default: reconciliation is refused until it is set. Set it to the scheme your code producer actually mints, and never change it on an existing store. |
 | `vocabulary_map` | unset | Path to a Turtle file of `owl:equivalentProperty` / `owl:equivalentClass` statements. For each term Quipu would mint under `base_ns` (the subject), the object IRI is written instead. Vocabulary packs ship their own map; Quipu names none. Individuals keep `base_ns`. Configure a map only once readers see the mapped IRIs. A map that cannot be read stops startup. |
-| `server.enabled` | `false` | Accepted but has no effect: no code reads it. `quipu-server` serves whenever it is started, and the `quipu` CLI never starts a server. |
+| `server.enabled` | `false` | Parsed for compatibility. Neither value starts or stops HTTP serving. Launch `quipu-server` for HTTP. [`quipu mcp`](agent-setup.md#local-stdio-mcp) runs the companion over stdio. |
 | `server.bind` | `127.0.0.1:3030` | Server bind address |
 | `server.auth_token` | unset | Bearer token required on write endpoints when set |
 | `server.previous_auth_token` | unset | Previous write bearer accepted temporarily during rotation; requires `server.auth_token` and a positive grace duration |
@@ -732,13 +732,14 @@ Move existing embeddings across with
 
 ## Configuration coverage
 
-Every documented key above is read by the shipped binaries except
-`server.enabled`, which is parsed for compatibility and has no effect. Parsing a
-key is not the same as activating it: several keys only matter in builds with a
-particular feature or when another key enables them, as their rows say.
-Unknown keys are accepted and ignored. `unwired_warnings()` warns only when
-`ingest_pilot.enabled` is set in a build that cannot start the pilot, so a
-misspelled or otherwise inert key produces no warning.
+Some settings depend on build features or other options. For example,
+`owl.reactive_materialize` needs both `owl` and `reactive-reasoner`.
+`unwired_warnings()` warns about an enabled ingest pilot on an unsupported
+build. It does not flag `server.enabled` or check spelling.
+
+The server ignores many unknown keys, but rejects misplaced or misspelled
+scoped-read settings that resemble the protected profile. Put that profile
+under [`[quipu.server.scoped_reads]`](../reference/scoped-reads.md).
 
 ## Priority Order
 
@@ -753,8 +754,9 @@ Config files are not merged: the first file that loads supplies every
 configured key, and the rest come from the built-in defaults. The two binaries
 treat a bad file differently. `quipu-server` parses strictly and refuses to
 start when the selected file is unreadable or invalid. The `quipu` CLI parses
-permissively: a project file that does not parse, or has no `[quipu]` section,
-is skipped in favour of the global file, and then the defaults.
+permissively and skips an unreadable or invalid project file in favour of the
+global file, then the defaults. A valid project file without a `[quipu]`
+section supplies built-in defaults in both cases and stops the search.
 
 ## CLI Overrides
 
@@ -994,6 +996,26 @@ not activate, a non-loopback address or an existing socket path each refuse
 startup before anything is served. The credential file holds SHA-256 token
 digests, never tokens. Every request needs exactly one bearer token, and on
 the socket the peer UID must match the credential.
+
+Use a JSON array for `tokens.json`. This template permits only socket
+access. Replace the placeholder with 64 lowercase hexadecimal digits
+and set `uid` to the connecting user's numeric UID.
+
+```json
+[
+  {
+    "principal": "https://example.org/agents/curator",
+    "token_sha256": "<sha256-of-bearer-token>",
+    "uid": 1000,
+    "loopback": false
+  }
+]
+```
+
+Each entry needs a nonempty principal and a unique token digest. Omitting
+`uid` requires `"loopback": true`. Enabling the TCP listener alone grants
+no credential access to it. The local loader rejects extra fields such as
+`credential_id` and `audience` from the server's named credential registry.
 
 ## Private bounded query specimen
 

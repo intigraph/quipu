@@ -32,9 +32,9 @@ version and SHA, tape, renderer, fixture and generated-asset hashes are bound
 there. `graph.provenance.json` binds both graphs to that manifest and its exact rows.
 `cat` is recorded with `version_args` of `/dev/null`, because BSD `cat` has no version flag.
 
-This vendors the byte-identical shared Tambo terminal recorder at
-`docs/demos/terminal-harness/render.py`; its origin commit and SHA are recorded
-in `terminal/harness-origin.json`. Future changes should come from that shared
+The local [recorder](terminal/render.py) is a byte-for-byte copy of Tambo's
+`docs/demos/terminal-harness/render.py`. The [origin record](terminal/harness-origin.json)
+pins the upstream commit and file checksum. Future changes should come from that shared
 source. It uses Python's standard library, an isolated HOME and an explicit
 `.terminal-demo-sandbox` marker. It is a recorder, not an OS security sandbox;
 review tapes before executing them. Every visible frame is leak checked, wraps

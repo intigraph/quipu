@@ -9,14 +9,13 @@
 > `src/sparql/property_path.rs` (Reverse/Sequence/Alternative/ZeroOrMore/OneOrMore) —
 > the table row below is now corrected.
 
-Quipu includes a custom SPARQL evaluator that compiles queries directly
-against the SQLite fact log. No separate triple store or graph database
-is needed.
+Quipu evaluates SPARQL against the SQLite fact log. Eligible joins can
+use the [in-memory read model](read-model.md) for current facts in one graph.
 
 ## How It Works
 
 1. **Parse**: SPARQL string -> AST via [spargebra](https://crates.io/crates/spargebra)
-2. **Evaluate**: Walk the AST, executing each graph pattern against SQLite
+2. **Evaluate**: Walk the AST and choose eligible read paths for each operation
 3. **Return**: Variable bindings as `Bindings` rows: a `HashMap<String, Value>` keyed by
    variable name, with quipu's own hasher (`BindingsHasher`). Build rows with
    `Bindings::default()` or `Bindings::from_iter`; iteration order is unspecified.
@@ -48,12 +47,15 @@ for row in result.rows() {
 
 | Form | Description | Example |
 |------|-------------|---------|
-| SELECT | Return variable bindings | `SELECT ?s ?p ?o WHERE { ... }` |
-| ASK | Boolean existence check | `ASK { ?s a ex:Person }` |
-| CONSTRUCT | Build new triples | `CONSTRUCT { ?s a ex:Result } WHERE { ... }` |
+| SELECT | Return variable bindings | `SELECT ?s ?p ?o WHERE { ?s ?p ?o }` |
+| ASK | Boolean existence check | `PREFIX ex: <http://example.org/> ASK { ?s a ex:Person }` |
+| CONSTRUCT | Build new triples | `PREFIX ex: <http://example.org/> CONSTRUCT { ?s a ex:Result } WHERE { ?s a ex:Person }` |
 | DESCRIBE | Return all facts about an entity | `DESCRIBE <http://example.org/alice>` |
 
 ## Supported Features
+
+The following tables show query fragments. The `...` marks omitted patterns,
+and `ex:` stands for `http://example.org/`.
 
 ### Graph Patterns
 
@@ -119,15 +121,26 @@ existing type-error behavior; this optimization does not change query budgets.
 
 ### RDFS Inference
 
-Quipu supports RDFS subclass inference for `rdf:type` queries. If you define:
+A fixed class in an `rdf:type` pattern expands to its subclasses in the
+plain ROOT default graph. Explicit RDFS entailment keeps this expansion
+when the composed default includes ROOT. A named graph or a `FROM` dataset
+that excludes ROOT does not inherit the ROOT hierarchy.
+
+Load these triples into ROOT:
 
 ```turtle
+@prefix ex: <http://example.org/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 ex:Engineer rdfs:subClassOf ex:Person .
 ex:alice a ex:Engineer .
 ```
 
-Then `SELECT ?s WHERE { ?s a ex:Person }` will return `ex:alice` through
-transitive subclass reasoning.
+The query returns `ex:alice` through transitive subclass reasoning:
+
+```sparql
+PREFIX ex: <http://example.org/>
+SELECT ?s WHERE { ?s a ex:Person }
+```
 
 ## Temporal Awareness
 
