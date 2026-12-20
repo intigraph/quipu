@@ -109,7 +109,7 @@ point. `--destination internal` is the single explicit way to say so:
 quipu share --output pendant/today --destination internal
 ```
 
-It does three things, and the third is what makes the first two safe:
+The internal destination changes how Quipu checks and labels the share.
 
 1. **Skips the outward scrub entirely.** Not a per-pattern exception, not an
    allowlist — the internal-identifier check does not run. Namespace
@@ -136,8 +136,7 @@ producer identity separately. `quipu import` of a stamped share needs no flag. I
 prints `internal share: unscrubbed identifiers, kept internal`, and records
 `"destination": "internal"` on the import result and on the staged review
 record. On re-export, every outward `quipu share` runs the outward scrub over
-its whole payload,
-whatever the data's origin, and refuses on a match.
+its whole payload, whatever the data's origin, and refuses on a match.
 
 A store that must never hold unscrubbed internal identifiers says so once in
 config, and then refuses every stamped share before anything is staged:
@@ -162,6 +161,13 @@ produce a small delta; a large insertion or deletion can still exceed the limit.
 The producer still materializes the full result internally, so this transport
 limit is not a memory bound. Use `--parent-share` to record an identity without
 computing a delta.
+
+For example, to send changes since a full share in `pendant/yesterday`,
+choose a fresh output directory and keep the parent for the receiver.
+
+```sh
+quipu share --since pendant/yesterday --output pendant/changes
+```
 
 `--parent-share` is what makes `quipu merge` possible later. A share without a
 parent cannot be three-way merged — `merge` refuses with *"incoming share has no
@@ -283,7 +289,7 @@ diagnostics and `advisory_results`. An emit-only Violation can therefore produce
 `conforms: false` with `blocking: false`. Vocabulary, integrity, trust and explicit
 promotion requirements still apply.
 
-### Review staged imports
+### Review quarantined imports
 
 Use the database where the share was staged. A transient import leaves no
 review to revisit.
@@ -296,7 +302,9 @@ quipu import review expired <share-id> --actor <id> --reason <text> [--db <path>
 quipu import review reopen <share-id> --actor <id> --reason <text> [--db <path>]
 ```
 
-Use `pending` to inspect the queue. While `has_more` is true, pass
+Use `pending` to list quarantined shares. Reviews in the `staged` or
+`promoted` state are excluded and cannot be closed or reopened with these
+commands. While `has_more` is true, pass
 `next_share_id` to `--after`. The page size defaults to 100 and is clamped to
 1–1,000. `notify` returns the same page and **writes** an `import.review_due`
 event for each eligible review that has not already been notified under the
@@ -412,7 +420,8 @@ Locates the common base through `parent_share`, merges shape-aware (SHACL
 cardinalities decide what is a conflict), and **on conflict writes nothing and
 reports the decision needed** rather than guessing: no transaction (`tx_id` is
 null), zero applied counts, the local values unchanged. A plain conflicted merge
-does not install the base or persist decisions; use `--emit-decisions` for that.
+does not install the base or persist decisions. Use `--emit-decisions` to
+save the decision rows to a file.
 The Git pendant merge driver is a separate path, described below.
 
 | Exit | Meaning |
@@ -441,8 +450,9 @@ merge in their place. `quipu fork promote` applies the same rule to
 `--propose`, `--dry-run`, `--reviewer` and `--actor`. There is no stand-alone
 preview of a plain merge; emit decisions to see what it would hold.
 
-1. **Emit.** `--emit-decisions` writes one row per conflict to a JSON file and
-   changes nothing. Each row has the slot (`subject`, `predicate`,
+1. **Emit.** `--emit-decisions` writes one row per conflict without applying
+   the merge. Choose a fresh path because it overwrites an existing file.
+   Each row has the slot (`subject`, `predicate`,
    `max_count`), the `base` / `ours` / `theirs` values, and each side's
    provenance: ROOT's current facts with their `valid_from`, transaction, actor
    and source; the incoming and base shares' id, `created_at`, producer store
