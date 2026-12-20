@@ -25,7 +25,7 @@ exits 1; a checked, clean share exits 0. `--no-shapes` does not bypass this chec
 quipu share --output <dir> [--graph IRI|--group-id ID|--construct QUERY]
             [--shapes NAME]... [--no-shapes] [--queries NAME]... [--no-queries]
             [--competency competency.toml] [--parent-share ID] [--since <parent-reference>] [--turtle]
-            [--pointers <file.toml>] [--destination internal]
+            [--pointers <file.toml>] [--pack-dir <path>] [--destination internal]
 ```
 
 Writes a deterministic, git-native share into `<dir>`: RDFC-1.0 canonical
@@ -47,6 +47,8 @@ when there are any), and JSON plus PROV-O/DCAT/SPDX Turtle manifests.
 | `--parent-share <ID>` | record lineage: the share this one descends from |
 | `--since <reference>` | emit a parent-bound SPARQL Update delta instead of a full share; the parent may be a directory, archive or URL, not a `share_id` |
 | `--turtle` | additionally write a Turtle view for humans |
+| `--pack-dir <path>` | record the repository pack directory in the manifest (default `pendant`). Use `--output` to choose where the files are written. |
+| `--require-profile` and `--require-profile-sha256` | supply both the registry reference and the digest of the reviewed Turtle bytes, or omit both. See [Required recipient profile](cli.md#required-recipient-profile-for-project-bundles). |
 | `--pointers <FILE>` | name graphs this share does not carry: a TOML file of `[[pointer]]` entries, `kind = "endpoint"` (a live graph reached by federation) or `kind = "pack"` (a pinned pack fetched on first use) — see [Endpoint pointers](../sharing/index.md#endpoint-pointers-and-tambo-consent) |
 | `--destination internal` | skip the outward scrub and stamp the manifest `destination: internal`. LAN-internal destinations only — see below |
 
@@ -107,7 +109,7 @@ point. `--destination internal` is the single explicit way to say so:
 quipu share --output pendant/today --destination internal
 ```
 
-It does three things, and the third is what makes the first two safe:
+The internal destination changes how Quipu checks and labels the share.
 
 1. **Skips the outward scrub entirely.** Not a per-pattern exception, not an
    allowlist — the internal-identifier check does not run. Namespace
@@ -128,14 +130,13 @@ nothing is scrubbed, including every share produced over HTTP: `POST /share`
 cannot select a destination, because a caller who could would be turning the
 guard off on a server they do not own.
 
-**What the marker buys you downstream.** The receiver reads the stamp from the
-verified manifest; the stamp is inside the share's hash, so it cannot be forged
-or stripped in transit. `quipu import` of a stamped share needs no flag. It
+**What the marker buys you downstream.** Verification detects a changed
+stamp against the original share ID. A sender can recompute an ID, so verify
+producer identity separately. `quipu import` of a stamped share needs no flag. It
 prints `internal share: unscrubbed identifiers, kept internal`, and records
 `"destination": "internal"` on the import result and on the staged review
-record. The internal data cannot leave in someone else's outward share, because
-every outward `quipu share` runs the outward scrub over its whole payload,
-whatever the data's origin, and refuses on a match.
+record. On re-export, every outward `quipu share` runs the outward scrub over
+its whole payload, whatever the data's origin, and refuses on a match.
 
 A store that must never hold unscrubbed internal identifiers says so once in
 config, and then refuses every stamped share before anything is staged:
@@ -160,6 +161,13 @@ produce a small delta; a large insertion or deletion can still exceed the limit.
 The producer still materializes the full result internally, so this transport
 limit is not a memory bound. Use `--parent-share` to record an identity without
 computing a delta.
+
+For example, to send changes since a full share in `pendant/yesterday`,
+choose a fresh output directory and keep the parent for the receiver.
+
+```sh
+quipu share --since pendant/yesterday --output pendant/changes
+```
 
 `--parent-share` is what makes `quipu merge` possible later. A share without a
 parent cannot be three-way merged — `merge` refuses with *"incoming share has no
@@ -281,6 +289,31 @@ diagnostics and `advisory_results`. An emit-only Violation can therefore produce
 `conforms: false` with `blocking: false`. Vocabulary, integrity, trust and explicit
 promotion requirements still apply.
 
+### Review quarantined imports
+
+Use the database where the share was staged. A transient import leaves no
+review to revisit.
+
+```text
+quipu import review pending [--after <share-id>] [--limit <n>] [--db <path>]
+quipu import review notify --age-seconds <n> --route <route> [--after <share-id>] [--limit <n>] [--db <path>]
+quipu import review rejected <share-id> --actor <id> --reason <text> [--db <path>]
+quipu import review expired <share-id> --actor <id> --reason <text> [--db <path>]
+quipu import review reopen <share-id> --actor <id> --reason <text> [--db <path>]
+```
+
+Use `pending` to list quarantined shares. Reviews in the `staged` or
+`promoted` state are excluded and cannot be closed or reopened with these
+commands. While `has_more` is true, pass
+`next_share_id` to `--after`. The page size defaults to 100 and is clamped to
+1–1,000. `notify` returns the same page and **writes** an `import.review_due`
+event for each eligible review that has not already been notified under the
+current policy. Supply a positive age in seconds and a nonempty route.
+
+`rejected` and `expired` close a review and retain the staged bytes. Use
+`reopen` to return a closed review to consideration before retrying import or
+promotion. Reopening alone admits no facts.
+
 ## `quipu import promote` — admit a staged share into ROOT
 
 ```text
@@ -387,7 +420,8 @@ Locates the common base through `parent_share`, merges shape-aware (SHACL
 cardinalities decide what is a conflict), and **on conflict writes nothing and
 reports the decision needed** rather than guessing: no transaction (`tx_id` is
 null), zero applied counts, the local values unchanged. A plain conflicted merge
-does not install the base or persist decisions; use `--emit-decisions` for that.
+does not install the base or persist decisions. Use `--emit-decisions` to
+save the decision rows to a file.
 The Git pendant merge driver is a separate path, described below.
 
 | Exit | Meaning |
@@ -416,8 +450,9 @@ merge in their place. `quipu fork promote` applies the same rule to
 `--propose`, `--dry-run`, `--reviewer` and `--actor`. There is no stand-alone
 preview of a plain merge; emit decisions to see what it would hold.
 
-1. **Emit.** `--emit-decisions` writes one row per conflict to a JSON file and
-   changes nothing. Each row has the slot (`subject`, `predicate`,
+1. **Emit.** `--emit-decisions` writes one row per conflict without applying
+   the merge. Choose a fresh path because it overwrites an existing file.
+   Each row has the slot (`subject`, `predicate`,
    `max_count`), the `base` / `ours` / `theirs` values, and each side's
    provenance: ROOT's current facts with their `valid_from`, transaction, actor
    and source; the incoming and base shares' id, `created_at`, producer store
@@ -472,11 +507,14 @@ Plain `quipu merge` without these flags behaves as before.
 
 ```text
 quipu merge show <decisions.json> [--format text|md|json]
-quipu merge resolve <decisions.json> <row> --choose ours|theirs|base|both|value|defer [--value <term>]... --by <who>
+quipu merge resolve <decisions.json> <row> --choose continue|ours|theirs|base|both|value|defer [--value <term>]... --by <who>
 ```
 
-Both read and edit a decisions file of either merge kind (a share merge or
-a fork promotion) and touch no store. `show` prints the standard layout: one
+Both commands work on a decisions file without opening the store. Only
+`resolve` edits the file. Use the choices shown for the row. When both sides
+converge on the same change, `continue` accepts that shared result.
+
+`show` prints the standard layout: one
 block per conflict with the entity and field by label, the rule, base, ours
 and theirs with who changed each and when, the suggestion, and the numbered
 choices, then the exact next command. `--format md` is the same layout for
@@ -491,7 +529,7 @@ decisions file a second time reports `already-applied` and writes nothing.
 ## `quipu pack` / `quipu unpack` — legacy SQLite compatibility
 
 ```text
-quipu pack <graph-iri> --out <file.pendant.db> [--name N] [--version V] [--space N]
+quipu pack [<graph-iri>] --out <file.pendant.db> [--name N] [--version V] [--space N]
            [--shapes S]... [--queries Q]... [--with-vectors] [--format turtle]
 quipu pack --verify <file.pendant.db>
 quipu unpack <file.pendant.db> [--into <graph-iri>] [--db <path>]
@@ -508,7 +546,9 @@ quipu unpack <file.pendant.db> [--into <graph-iri>] [--db <path>]
 | `--format turtle` | carry the payload as Turtle |
 | `--into <graph-iri>` | unpack into a named graph |
 
-`--verify` answers whether a legacy SQLite pack is intact before loading it.
+Omit the graph IRI to pack ROOT. For example, `quipu pack --out root.pendant.db`
+packs ROOT from the configured store. `quipu pack --verify <file>` checks both
+legacy SQLite packs and binary full packs. It takes a file, not a text directory.
 New repository and release workflows use `share` and `import`; they do not
 publish `.pendant.db` files.
 
@@ -521,7 +561,8 @@ valid_to, op, retracted_tx` — so history, including what was retracted, travel
 with it.
 
 ```text
-quipu pack --full [--format text] --destination internal --out <path> [--db <path>]
+quipu pack --full [--format text [--allow-missing-embedding-recipe]]
+                  --destination internal --out <path> [--db <path>]
 quipu restore <file.pendant | text-pack-dir> [--force] [--db <path>]
 ```
 
@@ -536,15 +577,13 @@ is left behind. A full pack carries the event log and every operational table
 that is not explicitly excluded, so publishing one is the operator's decision
 rather than something this command may acquire by convenience.
 
-`--format text` does **not** transport the declared *regenerated* set. Today that
-is `vectors`: embeddings are derived data, roughly 2.2 GB of floats at homelab
-scale, and `quote()` renders a BLOB as `X'<hex>'` — so inlining them would
-produce a 4–5 GB "git-friendly" artifact, which is not one. The manifest instead
-records what was left out, how many rows it was, and the recipe to rebuild it
-(embedding model name, its SHA-256, and the dimension), and `restore` prints a
-`REGENERATE:` line naming them. A restore from a text pack is therefore complete
-in facts, history and provenance, and **not** complete in derived data until
-those are rebuilt — which is why it says so rather than reporting plain success.
+Text packs omit derived `vectors`. The manifest records the omitted row
+count and the embedding recipe (model, SHA-256 and dimension). When vectors
+exist and Quipu cannot record the recipe, packing fails. Check the configured
+model and its file before retrying. Use `--allow-missing-embedding-recipe`
+only if you can rebuild independently. It allows a warning and a null recipe.
+After restore, follow the `REGENERATE:` diagnostics and rebuild omitted vectors
+before relying on vector search.
 
 The binary `--full` pack still transports vectors: a backup that forces a
 re-embed on restore is a poor backup. The two whole-store packs therefore carry
@@ -575,15 +614,19 @@ Asserts Turtle into the store, validated against shapes. In the sharing context
 this is how `owl:sameAs` between two stores' IRIs gets written — identity is a
 fact in the graph, visible and retractable, not a string-matching heuristic.
 
-`quipu load` is an alias for `knot`.
+For a Turtle file, `quipu load` aliases `knot`. A directory invokes the
+[project graph loader](#the-project-graph-quipu-share---project-and-quipu-load).
 
 ## Archives
 
 ```text
 quipu graph freeze <iri> [--out <dir>] [--actor <who>] [--db <path>]
 quipu graph thaw <iri> [--actor <who>] [--db <path>]
-quipu graph list [--kind <token>] [--frozen] [--db <path>]
+quipu graph list [--graph <iri>] [--kind <token>] [--frozen] [--json] [--db <path>]
 ```
+
+Use `--json` for machine-readable results. Selecting a graph with `--graph`
+also selects JSON output.
 
 Deep freeze produces read-only, full-history graphs. See
 [Graph Kinds & Deep Freeze](../concepts/graph-kinds.md).
@@ -610,6 +653,9 @@ quipu share --output <dir> ... --attest \
   --attest-issued-at <epoch> --attest-nonce <32 hex chars> \
   [--attest-key <path>] [--attest-ttl <secs>]
 ```
+
+`--attest-ttl` defaults to 3,600 seconds both when omitted and when the value
+cannot be parsed as an unsigned 64-bit integer. Check the expiry before sharing.
 
 `--attest-issued-at` is required rather than defaulted to the wall clock: two runs
 over one pinned dataset must produce the same signed bytes, or the share is not
@@ -683,12 +729,13 @@ when that test was written, `--help` documented `share`, `status`, `merge` and
 `unpack` but **not `import`**, so a page-versus-help check would have passed while
 the verb that receives a share stayed undiscoverable.
 
-Every long flag `--help` advertises for a sharing verb must appear on this page,
-in the section whose heading names that command (`quipu <verb>` or `qp <verb>`).
-A flag documented only under another command does not count. The test matches
-both command names, because `--help` spells commands `qp` and this page spells
-them `quipu`. It also fails when it compares too few flags, so the check cannot
-pass by comparing nothing.
+The flag check reads source text for `share`, `import`, `status`, `merge`,
+`pack`, `unpack`, `knot`, `git-merge`, `merge-driver`, `pendant-resolve`,
+`pendant-check` and `diff-textconv`. It looks for advertised long flags in
+sections headed by `quipu <verb>` or `qp <verb>`, including subsections.
+It checks help against the page in that direction only. A mention in prose
+can satisfy the check. It neither executes examples nor verifies which
+subcommands accept a flag or which combinations write to the store.
 
 ## `quipu share diff` — what changed between two packs
 
@@ -756,8 +803,10 @@ The report a reviewer reads when a pull request changes a pack. When `<old>`
 and `<new>` are pack directories, each side's `shapes.ttl` and the new side's
 `decisions.json` are picked up from the directory; the flags name them
 explicitly otherwise. The repository's `pendant review` workflow
-(`.github/workflows/pendant-review.yml`) runs it for every pack a pull request
-touches and publishes the result as the check's job summary.
+(`.github/workflows/pendant-review.yml`) filters pull requests by path,
+including `.nt`, `.nq`, manifests, shapes, decisions and selected tooling files.
+The review job runs when the release workflow classifies the change as
+`heavy`. It publishes results in the job summary.
 
 ### Reading the PR report
 
@@ -800,25 +849,23 @@ validation is claimed for a proven deletion. Blank-node labels are collapsed whe
 pendant review: 1 entity changed (1 changed, 0 added, 0 removed facts); SHACL 0 introduced; no merge decisions; 0 alias candidates
 ```
 
-`--format json` carries the same structure (`diff`, `shacl`, `decisions`,
-`alias_candidates`, `summary`). With `--fail-on-introduced` the exit status is
-3 when at least one violation is introduced; the report is printed in full
-first.
+JSON includes `diff`, `shacl`, `decisions`, `alias_candidates`, `summary` and
+[`neighborhood`](#beforeafter-graph-review). With `--fail-on-introduced`, the
+command prints the report and exits 3 for an introduced violation.
 
-The check is **red only** when a pack introduces a SHACL violation or its report
-cannot be computed. Everything else is information for the reviewer. A pack, for
-the workflow, is a directory holding `export.nt` or `payload.nq` together with
-`manifest.json` or `manifest.ttl`; the two versions compared are the merge-base
-version and the pull request head. The workflow runs with a read-only token. It
-can also keep one sticky PR comment up to date, but only when the repository
-variable `PENDANT_REVIEW_COMMENT` is `true`: that job needs `pull-requests: write`,
-and granting it is a security-posture decision, so it is off by default.
-Installations that opted in under the old variable name must explicitly set
-the new variable to keep posting comments; the old variable no longer enables it.
+The workflow compares the merge base with the PR head. It looks for a
+directory containing `export.nt` or `payload.nq` and either `manifest.json` or
+`manifest.ttl` on at least one side. Introduced violations, incomplete
+surviving packs and report errors can fail review. Builds, tests and workflow
+checks can also fail independently of the report.
 
-High-stakes (class-B) DecisionRecords are not settled by approving the pull
-request. They are resolved through the hardware-signed human verdict tracked as
-aegis-kzt0ql.9; the report only shows them.
+The review job uses read-only permissions. A separate job with
+`pull-requests: write` can update a sticky comment only for a same-repository
+PR by the author allowed in the workflow, with `PENDANT_REVIEW_COMMENT` set to
+`true`. Enabling it leaves outside authors excluded.
+
+The report displays class-B DecisionRecords. PR approval does not supply a
+hardware-signed human verdict.
 
 ## `quipu diff-textconv` — readable `git diff` for pack files
 
@@ -851,8 +898,8 @@ git config diff.quipu.textconv "quipu diff-textconv"
 Without the `git config` line the attribute is inert and Git diffs raw lines.
 `git diff --no-textconv` shows the raw form on demand. A file that does not
 parse (a working copy with merge conflict markers, say) is printed unchanged,
-so `git diff` never fails on it. Textconv affects display only: merges, hashes
-and `pendant-check` still operate on the canonical bytes.
+provided the file is readable. A read error exits 1. Textconv affects display
+only. Merges, hashes and `pendant-check` still use the canonical bytes.
 
 ## Git transport: driver, decisions, and CI
 
@@ -967,24 +1014,15 @@ still fails. Push/nightly runs validate the committed packs too; a squash commit
 alone cannot reconstruct the original branch pair, so the PR check remains
 load-bearing. Keep the SHACL test check required in branch protection.
 
-**Known gap: an administrator bypasses the gate.** The replay that can actually
-fail is the PR check. On a `push` event the final replay is trivially
-`(base, ours, theirs) = (before, before, result)`: a fast-forward of the previous
-tip, so it re-validates the committed packs but cannot reconstruct a merge
-that happened elsewhere. This repository's `main` protection uses strict status
-checks, so a squash merge's tree equals the synthetic merge commit the PR check
-tested. It does **not** enforce protection for administrators, so an admin's
-direct push, or an admin merge that skips pending or failing checks, lands a
-pendant that no merge replay has verified. Treat an admin bypass as unverified and
-run `quipu pendant-check` on the original base/ours/theirs yourself, or enable
-"include administrators" if that gap is unacceptable.
+On `merge_group`, the script requires the queue head and checks the range
+from the group base to that head. On push it uses the previous tip and
+the new head. Both paths replay two-parent merges in the range, but the final
+fast-forward comparison cannot recover parents lost to a squash. If review
+was bypassed, run `quipu pendant-check` on the original inputs. Check actual
+branch protection and bypass permissions in the repository settings.
 
-Measured on the repository's real Datalinks pendant, replacing the same functional
-value on both branches produces a **text conflict**, not a clean double. Git
-writes three marker lines into the RDF. Separate new IRIs with identical labels
-merge cleanly without an identity decision; disjoint additions merge cleanly and
-correctly. `tests/git_pendant_merge.rs` exercises those cases, decision resolution,
-and the driver-absent CI refusals using actual Git repositories.
+`tests/git_pendant_merge.rs` exercises text conflicts, disjoint additions,
+decision resolution and driver-absent CI refusals in actual Git repositories.
 
 ## Carry alignment evidence
 
