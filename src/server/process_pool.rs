@@ -409,3 +409,17 @@ pub(crate) fn startup_allocation(
     });
     allocation
 }
+
+pub(crate) fn apply_startup_allocation(
+    store: &mut quipu::Store,
+    memory_allocation: Option<MemoryAllocation>,
+) {
+    if let Some(allocation) = memory_allocation {
+        store
+            .apply_memory_allocation(allocation)
+            .unwrap_or_else(|error| {
+                eprintln!("cannot apply memory allocation: {error}");
+                std::process::exit(1)
+            });
+    }
+}
