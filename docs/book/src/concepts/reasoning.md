@@ -70,7 +70,11 @@ true).
 Rules in Quipu are written in Turtle files using a simple vocabulary:
 
 ```turtle
+@prefix ex: <http://example.org/> .
+@prefix rule: <http://quipu.local/rule#> .
+
 ex:runs_on_transitive a rule:Rule ;
+    rule:prefix "http://example.org/" ;
     rule:id "runs_on_transitive" ;
     rule:head "runsOn(?svc, ?host)" ;
     rule:body "runsOn(?svc, ?container), runsOn(?container, ?host)" .
@@ -113,7 +117,7 @@ newly-derived facts from the previous round to avoid redundant work.
 What the stratifier *won't* allow is a **negation cycle** — rule A negates
 a predicate that rule B produces, and rule B negates something rule A
 produces. This would make evaluation non-deterministic, so the reasoner
-rejects it at load time with an error naming the offending predicates.
+rejects it during stratification with an error naming the offending predicates.
 
 ## The Evaluation Cycle
 
@@ -125,10 +129,9 @@ Each time the reasoner runs, it performs a full **re-derive-and-diff**:
 4. **Diff** each rule's new derivations against its old ones
 5. **Write** asserts for new facts, retracts for stale ones
 
-Step 4 is the key insight. Rather than tracking which base facts changed and
-propagating deltas (truth maintenance), the reasoner re-derives everything
-and compares. At the target scale of ~50K facts, this is fast enough to
-complete in milliseconds and dramatically simpler to get correct.
+The diff lets the reasoner retract conclusions that no longer follow from
+the current premises. A second run with unchanged inputs should produce
+no new assertions or retractions.
 
 Every derived fact is written through `Store::transact_to_graph()` into the
 premise graph's companion, one transaction per rule, with actor `reasoner`
@@ -137,10 +140,12 @@ You can always tell which rule produced a fact and when.
 
 ## Reactive Evaluation
 
-Running `quipu reason` manually works, but you'd have to remember to run it
-after every change. **Reactive evaluation** automates this: the reasoner
-registers as a `TransactObserver` on the store and fires automatically after
-every commit.
+The default Cargo feature `full` includes `reactive-reasoner`. To keep
+derivations current, a long-lived store needs a registered observer and
+loaded rules. A writable `quipu serve` registers the observer and reads rules
+from the shapes table. Library callers [register it themselves](../reference/reasoner.md#reactive-evaluation).
+The CLI runs once. Even with `quipu reason --reactive`, its observer lasts
+only until the command exits.
 
 When a transaction lands, the reactive reasoner:
 
@@ -167,14 +172,18 @@ Sometimes you want to explore hypothetical changes without committing them.
 The `speculate()` API does exactly this:
 
 ```rust
-let answer = store.speculate(&hypothetical_datums, timestamp, |store| {
-    // Inside here, the store contains the hypothetical facts.
-    // A registered reactive reasoner has already re-derived from them;
-    // read the results with a query or a fact read.
-    store.current_facts()
+let answer = store.speculate(&hypothetical_datums, timestamp, |view| {
+    quipu::sparql::query(view, "
+        ASK FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred>
+        { <http://example.org/traefik> <http://example.org/runsOn>
+          <http://example.org/korimako> }
+    ")
 })?;
-// Here the hypothetical facts are gone — the store is unchanged.
 ```
+
+This asks whether the path still holds after a hypothetical ROOT write.
+The query includes the companion so it can see the transitive edge.
+A call to `view.current_facts()` would read only ROOT.
 
 The closure gets a read-only `&Store`, so it cannot call `evaluate` (which
 needs `&mut Store`). Re-derivation inside the fork comes from a registered
@@ -201,8 +210,8 @@ Every derived fact traces back to its source through its transaction:
 
 SPARQL cannot filter on `source`: no pattern binds it, so a
 `FILTER(STRSTARTS(STR(?source), "reasoner:"))` over an unbound variable
-matches nothing. To list derived facts, read the companion graph, where
-everything is derived:
+matches nothing. To list derived facts, read the companion graph, which
+also contains bookkeeping such as freshness metadata:
 
 ```sparql
 SELECT ?entity ?attr ?value

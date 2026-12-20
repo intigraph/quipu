@@ -1,7 +1,7 @@
 # OWL Ontology Layer
 
-Quipu supports OWL 2 RL reasoning through a built-in ontology engine. OWL
-ontologies define class hierarchies, property characteristics, and constraints
+Quipu implements a subset of OWL 2 RL and RDFS. The table below lists the
+supported axioms. Ontologies define class hierarchies, property characteristics, and constraints
 that Quipu uses to materialize inferred facts and, because
 `owl.validate_on_write` defaults to `true`, enforces at write time.
 
@@ -20,16 +20,19 @@ Or via the MCP `quipu_load_ontology` tool:
 {
   "action": "load",
   "name": "aegis-ontology",
-  "turtle": "@prefix owl: <http://www.w3.org/2002/07/owl#> ...",
+  "turtle": "@prefix ex: <http://example.org/> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . ex:Dog rdfs:subClassOf ex:Animal .",
   "timestamp": "2026-04-13T00:00:00Z"
 }
 ```
 
-On load, Quipu:
+By default, both load paths perform three steps.
 
 1. Parses the Turtle and extracts OWL/RDFS axioms
 2. Persists the ontology in SQLite (like SHACL shapes)
 3. Materializes entailments into the fact log
+
+To run a fresh pass over all loaded ontologies after adding data,
+call the same tool with `{"action": "materialize", "timestamp": "2026-04-13T00:01:00Z"}`.
 
 ## Supported Axioms
 
@@ -61,6 +64,9 @@ between individuals is asserted as ordinary data (the `quipu align` verbs and
 assert it about two things, and materialization picks it up:
 
 ```turtle
+@prefix ex: <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
 ex:dolt owl:sameAs ex:doltLan .
 ex:dolt ex:hosts   ex:beads .
 ```
@@ -81,6 +87,10 @@ identity itself is closed both ways and through chains: with `a sameAs b` and
 
 ## Materialization
 
+A full OWL pass reads ROOT and its companion. Unlike
+[graph-scoped Datalog evaluation](../reference/reasoner.md#evaluation),
+it takes no premise graph argument.
+
 Materialized facts are written with `source = "owl:materialize"` into ROOT's
 **companion inferred graph** (`urn:quipu:graph:root#inferred`, quipu-0b6) —
 quarantined by placement, composed back in with
@@ -93,15 +103,22 @@ until one derives nothing new. Each pass derives only facts not already present,
 so re-running
 materialization at fixpoint is a no-op and the report counts stay honest.
 
-Materialization can also stay **live**: with `[quipu.owl]
-reactive_materialize = true` (requires the `owl` and `reactive-reasoner`
-features — release `full` builds have both), the server re-runs
-materialization whenever a committed write touches vocabulary the loaded
-ontologies mention, so the closure extends as members arrive instead of going
-stale after load. This setting defaults to true; set it to false to disable
-the per-write materialization cost.
+The default `full` build includes both `owl` and `reactive-reasoner`.
+On a writable server, the following default setting enables the OWL observer
+independently of the Datalog rules in the shapes table.
 
-Load the hierarchy as an ontology and assert the instance as data:
+```toml
+[quipu.owl]
+reactive_materialize = true
+```
+
+With an ontology loaded, relevant writes can extend the closure. The
+observer seeds the next pass with assertions from the write. Retracting
+a premise alone does not withdraw its old OWL conclusions. Setting
+`reactive_materialize = false` disables the observer and leaves explicit
+materialization available.
+
+For example, save this hierarchy as `ontology.ttl`.
 
 ```turtle
 # ontology (quipu ontology load)
@@ -113,6 +130,9 @@ ex:Dog    a owl:Class ; rdfs:subClassOf ex:Mammal .
 ex:Mammal a owl:Class ; rdfs:subClassOf ex:Animal .
 ex:Animal a owl:Class .
 ```
+
+Assert the following data in ROOT, then run the CLI load command above
+to materialize the hierarchy over that data.
 
 ```turtle
 # data, asserted in ROOT
@@ -133,8 +153,8 @@ premises. A plain `ASK` over ROOT does not read the companion. It can still
 return true, though, through a different mechanism: if the `rdfs:subClassOf`
 triples are also asserted as ROOT data, query-time RDFS type expansion
 answers a constant `?s a <Class>` pattern over ROOT from that hierarchy. So
-a plain `ASK` is false only when the hierarchy exists solely in the loaded
-ontology.
+with only the single data triple above and the hierarchy confined to the
+ontology, the plain `ASK` returns false.
 
 ## Write-Time Validation
 
@@ -168,8 +188,8 @@ feature set, which is a default feature, so a default build includes it. Only
 a build made with `--no-default-features` needs it named explicitly:
 
 ```bash
-cargo build --no-default-features --features owl
-cargo test --no-default-features --features owl
+cargo build --lib --no-default-features --features owl
+cargo build --bin quipu --no-default-features --features shacl,owl
 ```
 
-The `shacl` feature continues to work independently.
+The CLI binary requires `shacl`. The library can use `owl` independently.
