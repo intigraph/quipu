@@ -57,6 +57,7 @@ fn three_member_witnessed_round_trip_and_retirement_recovery() {
     exercise(Stop::Retire);
 }
 
+#[derive(Clone, Copy)]
 enum Stop {
     Restart,
     Reverse,
