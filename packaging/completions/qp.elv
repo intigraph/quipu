@@ -1441,7 +1441,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand retire 'Fence and retire a mini with an explicit reason; never delete its file'
             cand refresh 'Refresh a mini from its home feed behind a persistent writer fence'
             cand bind 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
-            cand promote 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+            cand promote 'Promote a signed frozen mini head to the authenticated archive and verify the receipt'
             cand release 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
         }
         &'qp;mini;register'= {
@@ -1525,7 +1525,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --owner 'Required opaque key in the protected local owner map'
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
-            cand --reason 'Required final-merge or abandoned retirement reason'
+            cand --reason 'Required final-merge, promoted or abandoned retirement reason'
             cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand -h 'Print help'
             cand --help 'Print help'

@@ -2195,7 +2195,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
 '*--name=[Required confined fork name]:VALUE:_default' \
 '*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
-'*--reason=[Required final-merge or abandoned retirement reason]:VALUE:_default' \
+'*--reason=[Required final-merge, promoted or abandoned retirement reason]:VALUE:_default' \
 '*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -3406,7 +3406,7 @@ _quipu__subcmd__mini_commands() {
 'retire:Fence and retire a mini with an explicit reason; never delete its file' \
 'refresh:Refresh a mini from its home feed behind a persistent writer fence' \
 'bind:Reserved verb\: parsed, then always refused as unsupported-mini-operation; writes nothing' \
-'promote:Reserved verb\: parsed, then always refused as unsupported-mini-operation; writes nothing' \
+'promote:Promote a signed frozen mini head to the authenticated archive and verify the receipt' \
 'release:Reserved verb\: parsed, then always refused as unsupported-mini-operation; writes nothing' \
     )
     _describe -t commands 'quipu mini commands' commands "$@"

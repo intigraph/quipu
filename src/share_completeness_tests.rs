@@ -252,6 +252,14 @@ fn graph_membership_is_local_derived_state() {
 }
 
 #[test]
+fn promotion_receipts_stay_with_the_original_home() {
+    let table = "mini_quipu_promotions";
+    assert_eq!(disposition(table), Some(Disposition::Excluded));
+    assert!(!carried().contains(&table));
+    assert!(crate::pack_full::excluded().contains(&table));
+}
+
+#[test]
 fn standalone_mini_identity_and_write_scope_are_never_carried() {
     for table in ["mini_quipu_unbound", "mini_quipu_proposal_graphs"] {
         assert_eq!(disposition(table), Some(Disposition::Excluded), "{table}");

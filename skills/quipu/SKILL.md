@@ -460,6 +460,10 @@ Run `quipu help <command>` for the exact syntax of any command.
 - Give writes a timestamp and a source you can point back to.
 - Schema changes go through proposals (`quipu propose submit`, `quipu_propose_schema_change`), not direct shape edits.
 
+For a frozen signed archive mini, use `quipu mini promote --owner KEY --name NAME`
+or `quipu_mini_promote`. Look up the same signed proposal before any resend.
+Only an explicit absent result permits applying it. ROOT is excluded.
+
 #### Reconciling a failed merge
 
 A share merge, fork promotion or Git pendant merge that hits a conflict writes nothing and holds the slot.

@@ -9,8 +9,8 @@ Check `tools/list` on the connected server for its actual input schemas.
 An optional field can become mandatory in combination with another field.
 The handler also checks permissions, configuration and store state.
 
-The registry (`tool_definitions()`) exposes **85 tools** without `owl`, or
-**87** with `owl`, which the default Cargo build enables. This feature adds
+The registry (`tool_definitions()`) exposes **86 tools** without `owl`, or
+**88** with `owl`, which the default Cargo build enables. This feature adds
 `quipu_load_ontology` and `quipu_explain`.
 (The counts are pinned by tests in `src/mcp/tests.rs`, which also check this
 page and the README against the manifest.)
@@ -179,6 +179,14 @@ that fork (CLI: `quipu fork promote <name> --emit-decisions <file> [--propose]`)
 `present: true` returns `{decisions, presentation, view}`: the standard markdown
 to show the user unchanged, and its JSON form (see
 [Reconciling a failed merge](../sharing/reconcile.md)).
+
+### `quipu_mini_promote`
+
+Submit an inline signed `proposal` to the authenticated home. Set `action` to
+`lookup` before sending `apply`. Only an explicit `absent` permits an apply.
+Use the identical proposal on every lookup, including after a timeout.
+The guarded [archive promotion](../sharing/mini.md#promote-a-frozen-head)
+route requires a current grant even to recover a receipt.
 
 ### `quipu_merge_apply`
 

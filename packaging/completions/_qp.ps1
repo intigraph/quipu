@@ -1619,7 +1619,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('retire', 'retire', [CompletionResultType]::ParameterValue, 'Fence and retire a mini with an explicit reason; never delete its file')
             [CompletionResult]::new('refresh', 'refresh', [CompletionResultType]::ParameterValue, 'Refresh a mini from its home feed behind a persistent writer fence')
             [CompletionResult]::new('bind', 'bind', [CompletionResultType]::ParameterValue, 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing')
-            [CompletionResult]::new('promote', 'promote', [CompletionResultType]::ParameterValue, 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing')
+            [CompletionResult]::new('promote', 'promote', [CompletionResultType]::ParameterValue, 'Promote a signed frozen mini head to the authenticated archive and verify the receipt')
             [CompletionResult]::new('release', 'release', [CompletionResultType]::ParameterValue, 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing')
             break
         }
@@ -1713,7 +1713,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
             [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
             [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
-            [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Required final-merge or abandoned retirement reason')
+            [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Required final-merge, promoted or abandoned retirement reason')
             [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')

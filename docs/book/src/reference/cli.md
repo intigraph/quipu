@@ -1283,7 +1283,10 @@ RFC 3339 `--timestamp`; `register` and `materialize` need `--writable`;
 For a bound owner, `plan` and `merge --decisions` do open the owner's home store:
 they preview the merge and, for `merge`, apply it with the decisions.
 
-`bind`, `promote` and `release` are reserved verbs. They parse, then always
+Use `quipu mini promote --owner KEY --name NAME` with a remote owner to
+[submit a frozen signed head](../sharing/mini.md#promote-a-frozen-head).
+
+`bind` and `release` are reserved verbs. They parse, then always
 refuse with `unsupported-mini-operation` (exit 64) and write nothing; they are
 listed in help and the [command index](cli-commands.md#qp-mini) so the
 completeness claim stays true, not because they do anything yet. See the

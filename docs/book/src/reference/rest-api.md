@@ -4219,6 +4219,15 @@ use central `POST /query` with an explicit dataset and a `tx` object
 The same 65,536-byte SPARQL limit applies, with 400 for an oversized
 owner-pinned query and 403 for an oversized current composed query.
 
+## `POST /mini/promote`
+
+This write route accepts exactly `action` (`lookup` or `apply`) and `proposal`
+(a signed mini changeset). Both operations require a named or attested
+identity, a configured archive and a current scoped grant. The response
+contains `outcome` and, on acceptance, the durable `receipt` and exact
+`inserted` and `deleted` N-Quads. See [archive promotion](../sharing/mini.md#promote-a-frozen-head)
+for conflict handling and retry rules.
+
 ## Share Import and Composition
 
 ### `POST /import`
