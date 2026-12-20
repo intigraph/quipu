@@ -37,11 +37,19 @@ Every block carries `databook:id`, `databook:graph` (data) or
 annotations are written on the lines before the fence, which is the form the
 1.5.0 reference parser treats as canonical. So each fence holds only its
 payload, and a plain Markdown tool can pass it straight to a Turtle parser.
-Two exports are byte-identical, apart from the `timestamp` you pass, only when
-they use the same options and the same `--tx` (or `--valid-at`) cut. Without
-`--tx`, `quipu.tx` records the store's latest transaction, so a write to any
-graph, even one unrelated to the exported graph, changes the document's bytes
-although the graph content and its derived `id` stay the same.
+
+For byte-identical exports, use the same store history, transaction, options
+and timestamp. For example, repeat this command against the same store:
+
+```sh
+quipu databook export --graph https://example.org/people --tx 41 --timestamp 2026-07-13T12:00:00Z
+```
+
+Without `--timestamp`, the CLI uses the current time. Without `--tx`, even
+with a fixed `--valid-at`, the exporter writes the latest transaction into
+both `quipu.tx` and the introductory text. A write to another graph can
+therefore change the document bytes while leaving the Turtle and its
+derived `id` unchanged.
 
 ## `quipu databook import`
 

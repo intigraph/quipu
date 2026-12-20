@@ -1,7 +1,8 @@
 # Write refusal accounting
 
-Quipu counts refused write attempts separately from successful writes and
-validation results. One rejected attempt with several violations contributes
+Quipu counts attempts rejected by instrumented store write gates. An HTTP
+request rejected before reaching the store does not enter this count.
+One rejected attempt with several violations contributes
 one count. Successful writes and hypothetical `speculate` refusals contribute
 none. Existing admission decisions and error responses are unchanged.
 
@@ -14,11 +15,14 @@ preserve that distinction.
 
 Shape identifiers come from structured validation feedback. Missing metadata
 is `unknown`, blank-node shapes are `anonymous`, and several distinct shapes
-are `multiple`. Graph is the destination graph IRI; client uses the existing
-normalized request attribution, falling back to `unattributed`. Each label
-value has control characters removed and is cut to its first 256 characters; a
-value left empty falls back as above, and quotes and backslashes are escaped
-in `/metrics`. At most 1024 series are retained. Nine of them are reserved for
+are `multiple`. Graph is the destination graph IRI. Quipu strips control
+characters from shape and graph labels, keeps the first 256 characters of
+each and uses `unknown` for empty or whitespace-only results. The client
+label uses normalized request attribution, limited to 32 lowercase ASCII
+letters, digits, dots, underscores or hyphens, with `unattributed` as the
+fallback. The metrics endpoint escapes quotes and backslashes.
+
+At most 1024 series are retained. Nine of them are reserved for
 one overflow series per reason, so once 1015 distinct series exist, any new
 combination is counted under its reason with shape, graph and client all set to
 `other`. Counts by reason stay exact.
@@ -42,11 +46,14 @@ This query is an illustration, not a supported alerting contract. Its result is
 an estimate over retained samples, not an audit count. Missing scrape
 history or a missing series is unknown, not evidence of zero refusals.
 
-Each real refusal also uses the existing durable `write.refused` event after
-rollback. Query `GET /events?types=write.refused` for retained audit history;
-event retention can remove old records. Events add `reason_code`, `shape`
+The store attempts to record a `write.refused` event at a pre-write gate
+or after rolling back a rejected write. Query `GET /events?types=write.refused`
+for retained audit history. Old records may expire.
+Events add `reason_code`, `shape`
 (null when unavailable), and normalized `client` to the existing payload.
-Refused datum bodies are never recorded. Event recording remains best effort
+The payload includes the number of refused datums and up to 500 characters
+of free-form reason text. It omits the datum bodies, but the reason can
+still contain sensitive details. Event recording remains best effort
 so an audit failure cannot mask the original refusal. Such failures increment
 `quipu_write_refusal_event_failures_total` and `event_record_failures` in stats;
 the refusal counter still advances.
