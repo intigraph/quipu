@@ -642,13 +642,13 @@ fn freeze_refuses_identity_graphs_and_leaves_them_unchanged() {
     let out_str = out.to_str().unwrap().to_string();
 
     let err = store.freeze_graph(KEYS, &out_str, TS2, None).unwrap_err();
-    assert!(err.to_string().contains("identity"), "{err}");
+    assert!(err.to_string().contains("dataKind is identity"), "{err}");
     let err = crate::mcp::tools::tool_graph_freeze(
         &mut store,
         &serde_json::json!({"graph": KEYS, "out_dir": out_str, "timestamp": TS2}),
     )
     .unwrap_err();
-    assert!(err.to_string().contains("identity"), "{err}");
+    assert!(err.to_string().contains("dataKind is identity"), "{err}");
 
     assert_eq!(store.current_facts_in_graph(keys).unwrap(), before);
     assert_eq!(
