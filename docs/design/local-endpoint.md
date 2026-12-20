@@ -1,6 +1,8 @@
 # One local HTTP endpoint for a relay and writable minis
 
-**Proposed design only.** One listener per host serves the
+**Status: the routing core, its listener and `quipu-server --local-endpoint`
+are implemented; the continuous relay tail is not.** See
+[Implementation status](#implementation-status). One listener per host serves the
 [Quipu HTTP API](../book/src/reference/rest-api.md). A client chooses a
 dataset and an operation. The server chooses the store. A successful local
 write means the mini committed it. Only a home receipt proves publication.
@@ -243,3 +245,143 @@ does not resend local-only operations to a default server.
    companion, mixed results and direct merge entry points. Assert refusal,
    zero outbound bytes and unchanged home state across restart. Qualify local
    semantic search separately when embeddings and coverage proof are available.
+
+## Implementation status
+
+`quipu::local_endpoint` implements the routing core as a library and, with
+the `server` feature, `local_endpoint::listen` serves it over HTTP. The core
+takes an already authenticated local principal and returns a status, a JSON
+body and headers. `quipu-server --local-endpoint <config.toml>` starts the
+listener; no supervisor starts it yet.
+
+- **Catalog.** `LocalManifest` validates the `relay`, `bound_mini` and
+  `standalone` kinds, references and action tables, and rejects an action
+  table on a standalone set. Grants are per principal and exact graph, and a
+  write grant on a relay member is refused. Every set is admitted through
+  `GraphSetCatalog`, which refuses duplicate membership, ROOT and two routes to
+  one file. `LocalEndpoint::open` refuses a missing file, a store identity or
+  epoch that differs from the manifest, an unregistered writable member, a
+  standalone member without its `no-export` pin, and two files that share a
+  term space.
+- **Writes.** `knot` checks identity, the exact target, authority and the
+  catalog route, then the set's kind, before any writer opens. A relay member
+  returns `read_only_graph`. A standalone set commits every validated class
+  and never returns `home_required`. On a bound mini, classes come from the
+  `rdf:type` of every subject. The reserved `untyped` key covers a subject with
+  no type. A `home_required` class returns 403 with `target: "main"`, and an
+  undeclared class or unreadable payload returns `action_not_allowed`. The
+  writer checks the store identity and log epoch against the manifest inside
+  the transaction for both `knot` and `episode`. It also rechecks the
+  standalone no-export pin. Cached writers verify that the configured path
+  still names the open file before execution and again before commit or
+  keyword result release. A moved or unverifiable file fails closed.
+- **Composition storage.** Provision `state_dir` as a private directory under
+  trusted parents that other accounts cannot replace. On Unix use mode 0700
+  and the endpoint account as owner. Existing databases, SQLite sidecars and
+  leases must be regular, singly linked files owned by that account with no
+  group or other access (0600). On Windows restrict access with the directory
+  ACL. Links are refused. The endpoint rechecks storage on reuse and restart.
+- **Reads.** Each principal gets a private composition file that attaches,
+  read-only, only the sets it holds grants on. A probe for another tenant's
+  graph therefore gets the same answer as a probe for a graph that does not
+  exist. `admitted_scope` proves containment before evaluation and returns
+  `scope_not_contained` for an unbounded dataset, `GRAPH ?g` without
+  `FROM NAMED`, or `SERVICE`. IRIs that two attached files share are interned
+  in the composition so joins meet across files. If a newly shared IRI lacks
+  a canonical term on the reader snapshot, the request returns 503
+  `graph_unavailable`. The next request refreshes the vocabulary.
+  Each relay set requires both `upstream_store_id` and `upstream_log_epoch`
+  in the manifest, independent of its local `store_id` and `log_epoch`.
+  Queries and keyword searches report a cursor in the replica headers only
+  when both upstream pins match coverage on the evaluated snapshot. A new
+  upstream epoch requires a new manifest generation. Staleness stays `unknown` because this process holds no
+  freshness proof. `X-Quipu-Min-Source-Tx` gets 400 when malformed or
+  repeated, and 409 `min_source_tx_not_covered` when not covered, including
+  every mini-only read.
+- **Search.** Keyword search runs over exactly one owner's members with a
+  complete scoped index, or returns 503 `index_unknown`. A draft is searched
+  on its writer's connection, so a write is visible as soon as it is
+  acknowledged. Each keyword search verifies the store identity and log
+  epoch on the search snapshot, including on a cached writer connection.
+  A search across owners returns 409 `multiple_owners`.
+  Hybrid, semantic and an omitted mode return 409 `main_fallback_required`
+  with the mode echoed. `retry_allowed` is true only for a selection inside
+  the relay slice.
+
+- **Listener.** `bind_unix` creates an owner-only (0600) socket and refuses
+  an existing path. `serve_loopback` refuses any non-loopback bind. Every
+  request authenticates before routing and fails closed with 401
+  `local_identity_required`. It needs exactly one `Authorization: Bearer`
+  header. On the socket the kernel peer UID must match the credential's UID.
+  On loopback only credentials marked `loopback` count. `LocalAuth` holds
+  SHA-256 token digests only, refuses two credentials sharing a token and
+  redacts them in `Debug`. No credential is logged or echoed. Routes are
+  `GET /version`, `GET /metrics`, `POST /query`, `/search`, `/shapes`,
+  `/knot` and `/episode`. Anything else returns 404 `operation_not_local`.
+- **Starting from the binary.** `quipu-server --local-endpoint <path>` is the
+  only way the binary serves this profile, and it takes no other option. It
+  never opens the main store or binds the main listener. The TOML file names
+  `manifest`, `socket`, `credentials` and an optional `loopback` address, and
+  rejects unknown fields. The manifest and the credential file (a JSON list of
+  principal, `token_sha256`, `uid` and `loopback` entries) must be regular
+  files with no group or other permission bits. An empty credential list, a
+  failed manifest activation, a non-loopback address or an existing socket
+  path refuses startup before anything is served. On SIGINT or SIGTERM both listeners drain active
+  requests. Dropping the listener, cancelling its task, or leaving startup
+  after a bind error also triggers cleanup. Cleanup removes the socket only
+  if the path still names the original device and inode. A socket left by
+  an abrupt process exit must be removed by the
+  supervisor, never replaced by the listener.
+- **Shapes.** `POST /shapes` reads the shapes stored in every set holding a
+  member still granted to the principal, and never opens another tenant's
+  file. `list` (the default) returns each shape set's name, `loaded_at`, the
+  principal's granted `graphs` in that set and a `sha256` pin over its
+  Turtle. `get` adds the Turtle for one `name`; a name only another tenant
+  holds returns the same 404 `shape_not_found` as a name nobody holds.
+  `vocabulary` returns the sanctioned classes of those sets. `load` and
+  `remove` return 403 `home_required` with `target: "main"`, and an unknown
+  action returns 400 `unsupported_action`. A revocation while shapes are read
+  releases nothing from the revoked set.
+- **Episodes.** `episode` uses the `/knot` admission order with the
+  episode's `graph` as the exact target. On a bound mini each node's type,
+  expanded in the manifest's `base_ns`, is classified through the same
+  action table. A governed class returns 403 `home_required` with
+  `target: "main"`. A standalone set commits every validated class.
+- **Revocation fences.** `revoke_grant(principal, graph)` and
+  `revoke_binding(set_id)` take effect at the next check. Admission, the
+  commit check under the writer lock and the release check after a read is
+  evaluated all see the revocation. A write revoked while it waits for the
+  writer commits nothing. A read revoked mid-evaluation releases no rows and
+  answers as a fresh request would. Revocations are monotone within a
+  generation. Restoring access needs a new generation.
+- **Graph IRIs per row.** A query answer carries `graphs`, a `row_graphs`
+  list parallel to `rows` or `triples`, and `graph_provenance`. With one
+  admitted graph each entry is `exact`. With several, a SELECT is attributed
+  exactly: on the same snapshot, a companion query wraps every default-graph
+  triple pattern in `GRAPH ?v` with `?v` held to the default graphs, copies
+  every explicit `GRAPH` into a fresh variable and drops the outer `LIMIT`,
+  `OFFSET` and `DISTINCT`. Each row's entry is the union of the graphs of
+  every derivation with that row's projected bindings, so a relay-to-draft
+  join names both graphs and a row matched wholly in the draft names only
+  the draft. Joins, `UNION`, `OPTIONAL`, `MINUS`, `FILTER`, `BIND`, `VALUES`,
+  sub-selects and `GRAPH ?g` bounded by `FROM NAMED` are attributed.
+  If the companion adds default graphs to the named graphs, `MINUS` falls
+  back to `dataset` because its right side could remove valid derivations.
+  If a compact graph name also identifies another selected graph, both
+  compact and verbose responses use `dataset` to avoid misattribution.
+  Volatile expressions such as `RAND()`, `UUID()` or `NOW()` also force
+  `dataset`, since the companion could see different matches.
+  Property paths, aggregates, nested limits, `EXISTS`, nested `GRAPH`,
+  CONSTRUCT, a truncated companion or any row without a matching derivation
+  keep the whole admitted dataset (`dataset`), a conservative superset for
+  policy and freshness checks. Every search hit names its `graph`, and a hit
+  that cannot be attributed is refused with 503 `provenance_unknown`.
+- **Relay lag.** Each read that sees a relay coverage cursor past the last
+  one seen records the delay from that watermark's source time. `relay_lag()`
+  returns the nearest-rank p95 over the last 4096 samples. `GET /metrics`
+  exposes it as `quipu_local_relay_lag_p95_ms`. A test advances coverage
+  while four readers run joins and checks a p95 under five seconds.
+
+Not yet implemented: exact provenance through aggregates and property
+paths, and the continuous relay tail subscription. The tail waits for the
+feed cursor resume work rather than duplicating it.

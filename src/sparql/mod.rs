@@ -14,7 +14,7 @@ mod composed_absence;
 pub mod dataset_plan;
 pub mod exists;
 pub mod filter;
-mod filter_drive;
+pub(crate) mod filter_drive;
 mod filter_join;
 pub mod filter_pushdown;
 #[cfg(test)]
@@ -39,7 +39,7 @@ pub mod rdfs_closure;
 #[cfg(test)]
 mod rdfs_closure_tests;
 pub(crate) mod root_scope;
-pub use root_scope::check_relay_scope;
+pub use root_scope::{admitted_scope, check_relay_scope};
 mod sparse_bgp;
 mod sql_star;
 pub mod status_pushdown;
