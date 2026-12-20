@@ -53,6 +53,9 @@ rules can live alongside SHACL shapes in the same file.
 An optional `rule:RuleSet` resource sets defaults for all rules in the file:
 
 ```turtle
+@prefix ex: <http://example.org/> .
+@prefix rule: <http://quipu.local/rule#> .
+
 ex:my_rules a rule:RuleSet ;
     rule:defaultPrefix "http://aegis.gastown.local/ontology/" .
 ```
@@ -200,6 +203,8 @@ quipu reason [--rules <file.ttl>] [--reactive] [--db <path>]
 
 ### Output
 
+This sample run evaluates two rules.
+
 ```text
 reasoner: 2 rules across 1 strata — asserted 5, retracted 0
 
@@ -244,10 +249,10 @@ loaded in its shapes table (see [Reactive Evaluation](#reactive-evaluation)).
 use quipu::reasoner::{parse_rules, RuleSet};
 
 let turtle = std::fs::read_to_string("rules.ttl")?;
-let ruleset: RuleSet = parse_rules(&turtle, None)?;
-// Or with a fallback prefix:
-let ruleset = parse_rules(&turtle, Some("http://my.org/"))?;
+let ruleset: RuleSet = parse_rules(&turtle, Some("http://my.org/"))?;
 ```
+
+Pass `None` if the rules supply their own prefixes or use full IRIs.
 
 `RuleSet` contains:
 
@@ -256,6 +261,10 @@ let ruleset = parse_rules(&turtle, Some("http://my.org/"))?;
 - `default_prefix: String` — resolved default prefix
 
 ### Evaluation
+
+With the `ruleset` above, run a one-time evaluation on ROOT. The caller
+needs a mutable store and can use `Result<(), Box<dyn std::error::Error>>`
+to propagate both store and reasoner errors with `?`.
 
 ```rust
 use quipu::reasoner::{evaluate, EvalReport};
@@ -269,6 +278,10 @@ for (rule_id, count) in &report.per_rule {
     println!("  {}: {}", rule_id, count);
 }
 ```
+
+For a named premise graph, use
+`evaluate_in_graph(&mut store, &ruleset, timestamp, graph_id)` with its
+registered graph ID. Both calls write to the selected graph's companion.
 
 `EvalReport` fields:
 
@@ -296,7 +309,8 @@ Use the following sequence for an independently retained raw SQLite artifact:
    A key or completeness assertion supplied by the manifest itself is not
    authority. Missing, expired, ambiguous or mismatched evidence refuses.
 2. Call `raw_history::admit_raw_history` with those verified terms, the exact
-   retained bytes, a `RawHistoryRequest { valid_at, as_of_tx }`, configuration,
+   retained bytes (at most 256 MiB), a `RawHistoryRequest { valid_at, as_of_tx }`,
+   configuration,
    the caller's policy store, and the actual admission time. It verifies the
    digest, SQLite integrity, lineage, real transaction boundaries and graph
    registration, and refuses attachments and active frozen providers. The
@@ -370,8 +384,10 @@ any jurisdiction-specific example as an accepted model result.
 ### Reactive Evaluation
 
 Reactive evaluation requires the `reactive-reasoner` feature. The default
-build includes it through `full`. With `--no-default-features`, enable
-`reactive-reasoner` explicitly.
+build includes it through `full`. For a minimal CLI build use
+`cargo build --bin quipu --no-default-features --features shacl,reactive-reasoner`.
+The CLI requires `shacl` and refuses `--reactive` if built without
+`reactive-reasoner`.
 
 On a writable server, `quipu serve` registers the observer even when the
 shapes table contains no rules. It derives facts only after rules are loaded.
@@ -385,9 +401,8 @@ use std::sync::Arc;
 let observer = Arc::new(ReactiveReasoner::new(ruleset));
 store.add_observer(observer.clone());
 
-// Now any transact() call triggers automatic re-derivation.
+// A change to a rule input triggers re-evaluation.
 store.transact(&new_facts, timestamp, Some("agent"), Some("discovery"))?;
-// Derived facts are already updated.
 
 // Check stats:
 let stats = observer.stats();
@@ -398,7 +413,7 @@ println!("triggers: {}, asserted: {}", stats.triggers, stats.total_asserted);
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `triggers` | `usize` | Number of times the observer fired |
+| `triggers` | `usize` | Successful evaluations of affected rules |
 | `total_asserted` | `usize` | Cumulative assertions across all triggers |
 | `total_retracted` | `usize` | Cumulative retractions across all triggers |
 
@@ -414,12 +429,14 @@ The reactive reasoner:
 ### Speculate
 
 ```rust
-let answer = store.speculate(&hypothetical_datums, timestamp, |store| {
-    // Read-only inspection of the hypothetical state, e.g. a SPARQL query.
-    store.current_facts()
+let root_facts = store.speculate(&hypothetical_datums, timestamp, |view: &Store| {
+    view.current_facts()
 })?;
 // store is unchanged — the hypothetical was rolled back
 ```
+
+Call `speculate` on a mutable store. This example returns ROOT facts only.
+For derived facts, [query the companion inside the closure](../concepts/reasoning.md#speculate-what-if-queries).
 
 The closure receives a shared `&Store` with the hypothetical facts applied,
 and must return `quipu::Result<R>`. When the closure returns, all changes
@@ -428,7 +445,7 @@ are rolled back via `ROLLBACK TO SAVEPOINT`.
 You cannot call `evaluate` inside the closure: it needs `&mut Store` and
 returns the reasoner's own `Result`. Two alternatives work. If a reactive
 reasoner is registered on the store, it fires inside the speculative fork,
-so derived facts are already recomputed when the closure reads them. For a
+so it can update affected rules before the closure runs. For a
 one-off evaluation, run `evaluate` against a disposable copy of the store.
 
 ### Core Types
@@ -586,9 +603,8 @@ arguments. This covers the vast majority of RDF-style relations
 relations directly.
 
 **Full re-derivation.** Each evaluation pass re-derives all facts for every
-rule in the affected strata, then diffs against the old state. This is
-correct and fast at the target scale (~50K facts), but would need
-incremental truth maintenance for much larger workloads.
+rule in the affected strata, then diffs against the old state. The cost
+depends on the size of those strata and the joins in their rules.
 
 **No aggregation.** There's no COUNT, SUM, MIN/MAX in rules. Use SPARQL
 for aggregation over derived facts.
