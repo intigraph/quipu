@@ -60,8 +60,9 @@ hw:korimako  hw:cpuCores  "4"^^xsd:integer .     # literal → a typed number
 
 ## How Quipu Stores Triples
 
-Under the hood, Quipu stores triples as **EAVT facts** in a log that never
-deletes them (ending a fact updates only its closing columns):
+Under the hood, Quipu stores triples as **EAVT facts** in SQLite.
+Ordinary retractions preserve the assertion, update its closing columns
+and append a separate audit row.
 
 | Field | Meaning | Example |
 |-------|---------|---------|
@@ -78,7 +79,7 @@ they were recorded. See [The Temporal Model](temporal-model.md) for details.
 
 Quipu uses the [RDF](https://www.w3.org/RDF/) data model, which means:
 
-- Facts are interoperable with any RDF tool
+- RDF tools can exchange triples in [supported formats](../architecture/rdf.md). Quipu preserves the datatype and spelling of literals such as `"1.50"^^xsd:decimal`
 - You can ingest data in Turtle, N-Triples, JSON-LD, RDF/XML, or TriG
 - You query with SPARQL — the standard RDF query language
 - You validate with SHACL — the standard RDF constraint language

@@ -159,28 +159,27 @@ SQLite or LanceDB vectors as before.
 
 The `quipu_hybrid_search` tool uses a three-phase approach:
 
-**Phase 1 -- Extract pushdown filter.** Simple SPARQL type patterns
+**Phase 1 -- Gather candidates.** Evaluate SPARQL at the requested valid
+time. Simple SPARQL type patterns
 (`?s a <TypeIRI>`) are converted to a SQL filter string like
 `entity_type = 'TypeIRI'`.
 
-**Phase 2 -- Vector search with filter.** The filter is passed to
-`vector_search_filtered()`:
+**Phase 2 -- Vector search with filter.** Backend behavior depends on the search path.
 
-- **LanceDB**: applies the filter during ANN search (`only_if()` clause),
-  so only matching vectors are scanned
+- **LanceDB**: uses `only_if()` to filter results. The query plan determines
+  how many vectors it scans
 - **SQLite**: the built-in backend scores the bounded SPARQL candidate set
   before taking the top K. The trait's generic filtered fallback (used by
   other backends without pushdown) ignores the filter and oversamples by 10x;
   a delegate's default oversamples by 5x
 
-**Phase 3 -- Post-filter by SPARQL candidates.** The full SPARQL query
-executes independently, and vector results are intersected with SPARQL
-results for consistency.
+**Phase 3 -- Post-filter by SPARQL candidates.** Keep vector matches whose
+IRIs occur in the candidate set from phase 1.
 
 ```text
-SPARQL: SELECT ?s WHERE { ?s a <Person> }
+SPARQL: SELECT ?s WHERE { ?s a <http://example.org/Person> }
                 │
-                ├─► Extract type filter: entity_type = 'Person'
+                ├─► Extract type filter: entity_type = 'http://example.org/Person'
                 │
                 ├─► Vector search with pushdown (LanceDB)
                 │       or candidate-scoped scoring (SQLite)

@@ -3,7 +3,7 @@
 > **Implementation status (2026-07-23, kelly):** ✅ **Implemented.** `src/episode/mod.rs`
 > — `ingest_episode`, `ingest_episode_with_resolution`, `ingest_batch`, the `Episode`
 > struct with `group_id`/`shapes`, `prov:Activity`/`prov:wasGeneratedBy` provenance, and
-> edge-`confidence` reification (bare triple when absent; `rdf:Statement` + `quipu:confidence`
+> edge-`confidence` reification (bare triple always, plus `rdf:Statement` and `quipu:confidence`
 > for enum/numeric grades — tested in `src/episode/tests.rs`). SHACL episode + persistent
 > shape gates and the `quipu episode` CLI are wired. Verified by grep + tests.
 
@@ -12,6 +12,10 @@ When an agent observes something -- a deploy, an incident, a configuration
 change -- it packages that knowledge as an episode with typed nodes and edges.
 
 ## Anatomy of an Episode
+
+Use a store with the example classes and properties loaded in the chosen
+base namespace. Writes must also satisfy the target graph's shapes and
+identity rules.
 
 ```json
 {
@@ -63,12 +67,11 @@ empty `nodes`/`edges` payload therefore represents an empty snapshot, and
 readers never observe a retract-then-repost gap.
 
 > **`group_id` is a label, not a partition.** It is recorded as a single
-> `aegis:groupId` literal on the episode's `prov:Activity`; nodes inherit it
-> transitively via `prov:wasGeneratedBy`. All groups share one graph — there is
+> `<base_ns>groupId` literal on the episode's `prov:Activity`; nodes inherit it
+> transitively via `prov:wasGeneratedBy`. Groups can share a graph — there is
 > no isolation boundary, and the `group_ids` filter on search is best-effort.
-> Facts asserted directly via `/knot` (raw Turtle, not through an episode) carry
-> no group at all and are invisible to `group_ids` filtering. Use `group_id` for
-> provenance/organization, not as a multi-tenant security boundary.
+> A direct `/knot` write adds no episode group. A subject may also have
+> episode provenance. Use graph access controls for tenant isolation.
 
 ### Node Fields
 
@@ -118,6 +121,8 @@ the client to refuse the write rather than fall back to legacy addressing.
 > back-compatible.
 >
 > ```sparql
+> PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+> PREFIX quipu: <https://quipu.dev/ontology/>
 > # All edges an agent flagged as merely inferred
 > SELECT ?s ?p ?o WHERE {
 >   ?stmt rdf:subject ?s ; rdf:predicate ?p ; rdf:object ?o ;
@@ -176,14 +181,14 @@ Two edges of that rule:
 
 ## SHACL Validation Gate
 
-Episodes can include a `shapes` field with SHACL constraints. If provided,
-the episode data is validated before writing -- invalid episodes are rejected
-with structured feedback explaining exactly what failed.
+The optional `shapes` field supplies SHACL Turtle. This example uses
+`http://example.org/ns/` as the base namespace and requires a label on
+each web application. Validation failure rejects the episode before writing.
 
 ```json
 {
   "name": "new-service",
-  "shapes": "@prefix sh: ... (SHACL Turtle)",
+  "shapes": "@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . [] a sh:NodeShape ; sh:targetClass <http://example.org/ns/WebApplication> ; sh:property [ sh:path rdfs:label ; sh:minCount 1 ] .",
   "nodes": [{ "name": "myapp", "type": "WebApplication" }]
 }
 ```
@@ -191,11 +196,9 @@ with structured feedback explaining exactly what failed.
 ## CLI Usage
 
 ```bash
-# From file
-quipu episode deploy.json --db my.db
-
-# From stdin (pipe from another tool)
-echo '{"name": "test", "nodes": [...]}' | quipu episode - --db my.db
+# Save the preceding JSON as deploy.json and choose one input method.
+quipu episode deploy.json --base-ns http://example.org/ns/ --db my.db
+quipu episode - --base-ns http://example.org/ns/ --db my.db < deploy.json
 ```
 
 ## Request timing

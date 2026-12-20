@@ -12,16 +12,16 @@ automated versioning and changelog generation.
 
 ## CI Pipeline
 
-Every push to `main`, pull request and combined merge-queue tree runs the seven
-required checks with unchanged names: **Format**, **Clippy (default)**,
-**Clippy (shacl)**, **Test (default)**, **Test (shacl)**, **Build** and
-**Release correctness**. The independent `review/approved` requirement is unchanged.
-Release correctness still requires generated-doc drift, SHACL write-path checks,
-pre-commit controls and the fast conformance expectation controls.
+CI classifies changes using `ci/change-classes.yml`. Draft pull requests
+skip many jobs. For a ready PR, a push to `main` or a merge-queue tree,
+the class determines which jobs must run. Format, Clippy, Test and Build
+have bypass jobs that preserve check names when their work is skipped.
+**Generated docs drift** runs conditionally.
 
-Pendant review, shared signing, installer controls, Markdown lint, changelog
-checks and source/shape invariants remain PR checks. In particular,
-**Generated docs drift** always checks committed completions and man pages.
+**Release correctness** checks the classification and job results with
+`scripts/ci/change-class.py gate`. Missing or skipped required jobs fail
+the gate. An optional job may be skipped, but a failure in a job the gate
+depends on, including Format or Markdown lint, also fails the gate.
 PR runs cancel superseded heads; main and merge-queue verdicts finish.
 
 | Expensive surface | PR coverage | Nightly coverage |
@@ -67,11 +67,13 @@ on nightly rather than during an unrelated PR; fixes retain their PR-local tests
 
 Pushes to `main` trigger the release workflow (`.github/workflows/release.yml`).
 Before release-plz runs, it waits for CI's `Release correctness` check on the
-exact pushed SHA. Formatting and Markdown lint remain visible CI checks but do
-not block release. Publication uses
-[release-plz](https://release-plz.ieni.dev/) after a reviewed release PR merges.
-A separate daily workflow prepares the version and changelog candidate at
-07:00 UTC, so ordinary main merges do not rewrite that review window.
+exact pushed SHA. After a reviewed release PR merges, [release-plz](https://release-plz.ieni.dev/)
+creates the tag and GitHub release. Its `publish = false` setting disables
+crate publication through release-plz. Separate publishing jobs have their
+own controls.
+
+`release-pr-daily.yml` schedules release proposals every six hours
+(00:00, 06:00, 12:00 and 18:00 UTC) and supports manual dispatch.
 The two commands together:
 
 1. Analyze conventional commits since the last release
@@ -107,7 +109,7 @@ Commit messages drive changelog categories:
 git-cliff applies the first matching rule in `cliff.toml` order, so the prefix
 rules above win. A commit whose body mentions `security` lands in **Security**
 only when its subject matched none of those prefixes (for example a `perf:`
-or `style:` commit). `revert` subjects go to **Reverted**.
+or `style:` commit). The `revert` rule follows the security rule.
 
 ### Configuration
 
