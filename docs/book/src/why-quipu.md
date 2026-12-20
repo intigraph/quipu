@@ -311,7 +311,8 @@ The reasoner adds forward-chaining inference over the EAVT fact log:
 
 ## Architecture
 
-The diagram shows the default build with `owl`. Without it, MCP exposes 85 tools.
+The diagram shows a build without `owl`. The default build enables `owl` and
+exposes 87 tools.
 
 ```text
                     ┌──────────────────────────────┐
@@ -322,7 +323,7 @@ The diagram shows the default build with `owl`. Without it, MCP exposes 85 tools
               │                │                │
         ┌─────┴─────┐   ┌─────┴─────┐   ┌──────┴──────┐
         │ MCP Tools  │   │ REST API  │   │  Rust API   │
-        │ (87 tools) │   │ + Web UI  │   │  (crate)    │
+        │ (85 tools) │   │ + Web UI  │   │  (crate)    │
         └─────┬─────┘   └─────┬─────┘   └──────┬──────┘
               └────────────────┼────────────────┘
                                │
