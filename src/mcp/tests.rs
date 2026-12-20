@@ -2027,19 +2027,20 @@ fn test_tool_definitions() {
     // Share-merge conflict resolution (aegis-yavo9c): a read and its writer.
     assert!(names.contains(&"quipu_merge_decisions"));
     assert!(names.contains(&"quipu_merge_apply"));
+    assert!(names.contains(&"quipu_mini_promote"));
     assert!(names.contains(&"quipu_merge_resolve"));
     assert!(names.contains(&"quipu_mapping_propose"));
     assert!(names.contains(&"quipu_mapping_decide"));
     assert!(names.contains(&"quipu_mapping_apply"));
     #[cfg(feature = "owl")]
     {
-        assert_eq!(defs.len(), 87);
+        assert_eq!(defs.len(), 88);
         assert!(names.contains(&"quipu_load_ontology"));
         assert!(names.contains(&"quipu_explain"));
     }
     #[cfg(not(feature = "owl"))]
     {
-        assert_eq!(defs.len(), 85);
+        assert_eq!(defs.len(), 86);
         assert!(!names.contains(&"quipu_load_ontology"));
         assert!(!names.contains(&"quipu_explain"));
     }

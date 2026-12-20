@@ -40,6 +40,7 @@ pub(super) fn routes() -> Router<SharedStore> {
         .route("/mini/list", post(list))
         .route("/mini/recover", post(acquire))
         .route("/mini/hold", post(hold))
+        .route("/mini/promote", post(promote))
 }
 
 fn denied() -> Response {
@@ -110,6 +111,28 @@ async fn hold(
         Ok(Json(
             json!({"schema":"quipu-mini-recovery-hold/v1", "name":input.name}),
         ))
+    })
+    .await
+    .into_response()
+}
+
+async fn promote(
+    State(store): State<SharedStore>,
+    Json(request): Json<quipu::client_changeset::master::promotion::Request>,
+) -> Response {
+    use quipu::client_changeset::master::promotion;
+    let Some(archives) = std::env::var("QUIPU_MINI_ARCHIVES")
+        .ok()
+        .and_then(|value| serde_json::from_str::<promotion::Archives>(&value).ok())
+    else {
+        return denied();
+    };
+    write_blocking(move || {
+        Ok(Json(promotion::promote(
+            &mut store.lock(),
+            &archives,
+            &request,
+        )?))
     })
     .await
     .into_response()

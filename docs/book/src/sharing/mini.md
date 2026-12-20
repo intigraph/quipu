@@ -154,6 +154,65 @@ and mini identity; materialization, base verification and later merge digests
 reuse it. Older entries without this field retain the 10,000 default. The
 standalone local-sync ROOT journal retains its separate default bound.
 
+## Promote a frozen head
+
+A registered mini with one writable archive can send its changes to home.
+The home operator sets `QUIPU_MINI_ARCHIVES` to a JSON map from authenticated
+principal IRI to exact archive IRI, for example
+`{"urn:principal:alice":"urn:archive:alice"}`. The signer must match that
+principal. Home must also have a current governed key registration and a
+`ClientWriteGrant` covering that key, home lineage, graph and every changed
+predicate. A shared bearer alone cannot promote. Neither spelling of ROOT is
+eligible. The route cannot enroll keys or issue grants.
+
+On Unix, freeze the mini using `client_changeset::mini::propose` with the
+home member journal from the registered cut and a fresh `ProposalIdentity`.
+Sign the returned `prepared` value with the existing registered key using
+`prepared.sign(&key)`. Save that `SignedChangeSet` as private JSON beside
+the mini, appending `.promotion.json` to its filename. The signature binds
+the mini name, store, epoch, head transaction, cut, scrubbed declarations
+and delta. Keep those bytes for recovery even if the mini advances.
+
+For the CLI with the `remote` feature, add a dedicated remote owner to
+the private `QUIPU_MINI_OWNERS` file. Replace the example public key with
+the registered Ed25519 public key in hex. Use a private directory and files
+with no group or other access.
+
+```json
+{
+  "version": 1,
+  "owners": {
+    "archive": {
+      "mini_directory": "/srv/minis",
+      "graph": "urn:archive:alice",
+      "home": "https://home.example",
+      "token_file": "/srv/secrets/archive-bearer",
+      "public_key": "<registered public key>"
+    }
+  }
+}
+```
+
+Run `quipu mini promote --owner archive --name findings` to submit
+`findings.db.promotion.json`. The CLI verifies the pinned signature and
+uses HTTPS without redirects. MCP clients send the same signed object
+inline as `proposal` to `quipu_mini_promote`.
+
+1. Look up the operation with `action=lookup`. Only `absent` permits
+   `action=apply`. The CLI performs this check automatically.
+2. Home compares the registered cut with the signed proposal and merges
+   against current data. A conflict returns `base`, `ours` and `theirs`
+   per held slot. No slot commits and no receipt is created. Review the
+   rows before preparing a new proposal. The CLI returns exit 35.
+3. Confirm acceptance by lookup. Home verifies the receipt fingerprint
+   and reconstructs the archive at the accepted transaction to check its
+   hash, every insert and every deletion. The CLI compares the receipt
+   and exact N-Quads with the signed request. The receipt comes from the
+   authenticated home and has no independent offline signature.
+4. If confirmation fails, the CLI reports `UNKNOWN` and exits 75. Preserve
+   the signed file and retry the same command. Never change the operation ID
+   to recover a lost response.
+
 ## Refresh a clean long-lived mini
 
 ```sh

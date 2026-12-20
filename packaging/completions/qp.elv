@@ -1441,7 +1441,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand retire 'Fence and retire a mini with an explicit reason; never delete its file'
             cand refresh 'Refresh a mini from its home feed behind a persistent writer fence'
             cand bind 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
-            cand promote 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+            cand promote 'Promote a signed frozen mini head to the authenticated archive and verify the receipt'
             cand release 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
         }
         &'qp;mini;register'= {

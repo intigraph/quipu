@@ -494,8 +494,8 @@ COMMANDS:
     qp graph list [--kind <token>] [--frozen] [--json] [--db <path>]
     qp graph import <db> --as <iri> [--db <path>]
     qp fork <tx> [--name <n>] | list | diff <a> <b> | drop <n> | promote <n>  [--db <path>]
-    qp mini register|materialize|status|refresh|plan|merge|receipt|retire|recover|hold --owner <key> --name <name>
-    qp mini list --owner <key>   bind|promote|release are reserved and always refused
+    qp mini register|materialize|status|refresh|plan|merge|receipt|retire|recover|hold|promote --owner <key> --name <name>
+    qp mini list --owner <key>   bind|release are reserved and always refused
     qp unpack <file.pendant.db> [--into <graph-iri>] [--db <path>]   MERGES a published pack
     qp restore <file.pendant | text-pack-dir> [--force] [--db <path>]
     qp store status [--db <path>]

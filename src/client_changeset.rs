@@ -1,8 +1,8 @@
 //! Signed offline proposals, without upstream replication or admission authority.
 //!
 //! The portable envelope and overlay build for native and Wasm. Master-side
-//! registration, three-way merge and atomic receipts remain separate work.
-//! # arming: library — no HTTP route or credential enrollment is armed.
+//! registration, three-way merge and atomic receipts are native only.
+//! Remote promotion is restricted to configured named archives.
 
 use std::collections::BTreeSet;
 
