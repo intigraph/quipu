@@ -3495,11 +3495,15 @@ curl localhost:3030/rdf-graph-store?graph=http%3A%2F%2Fexample.org%2Fg \
 ```
 
 Supported request and response syntaxes are Turtle (`text/turtle`) and
-N-Triples (`application/n-triples`). Unsupported request media types return
-415; unsupported response types return 406. `GET`, `HEAD` and `DELETE` of an
-unknown named graph return 404. `PUT` and `POST` to an unknown named graph
-create it and return 201; on an existing graph they return 204, as does a
-successful `DELETE`. `GET` also accepts `&transport=compact-v1` with a named
+N-Triples (`application/n-triples`); `PUT` and `POST` bodies are RDF, not
+JSON. Unsupported request media types return
+415; unsupported response types return 406; unknown named graphs return 404.
+
+The 404 applies only to `GET`, `HEAD` and `DELETE`. Both `PUT` and `POST`
+create a missing named graph and return 201. On an existing graph they return
+204, as does a successful `DELETE`.
+
+`GET` also accepts `&transport=compact-v1` with a named
 graph to return the graph in Quipu's compact transport; any other `transport`
 value, or `compact-v1` with `?default`, is refused with 400.
 
