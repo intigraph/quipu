@@ -4094,52 +4094,58 @@ back to a plain text box. These routes are part of the UI, not the API surface.
 ### `GET|HEAD|PUT|POST|DELETE /rdf-graph-store`
 
 SPARQL 1.1 Graph Store HTTP Protocol using indirect graph identification.
-Select exactly one target with `?graph=<absolute-IRI>` or `?default`. `GET`
-returns the graph in the RDF syntax requested by `Accept`; `HEAD` returns the
-same status and headers without a body. `PUT` replaces the graph, `POST` merges
-the payload, and `DELETE` removes its contents (and a named graph's registry
-entry). Writes use the same bearer-token and read-only enforcement as Quipu's
-native write APIs.
+Select exactly one target with `?graph=<absolute-IRI>` or `?default` (ROOT).
+For valid, authorized RDF requests, the status depends on the method and
+whether the named graph exists.
+
+| Method | Existing graph | Missing named graph |
+|---|---|---|
+| `GET` / `HEAD` | 200, same headers, body only on `GET` | 404 |
+| `PUT` | 204, replace contents | 201, create |
+| `POST` | 204, merge contents | 201, create |
+| `DELETE` | 204, clear contents and unregister a named graph | 404 |
+
+Send RDF with `Content-Type: text/turtle` or `application/n-triples` for
+`PUT` and `POST` (415 for missing or unsupported types). For `GET` and `HEAD`,
+request either type with `Accept` (406 for unsupported types). Turtle wins
+if the header is absent or includes `*/*` or `text/turtle`.
+
+On a disposable local store, set `QUIPU_TOKEN` to an authorized bearer.
+This example **replaces** the example graph, then reads it as N-Triples.
+Writes follow the server's read-only policy.
 
 ```bash
-curl localhost:3030/rdf-graph-store?graph=http%3A%2F%2Fexample.org%2Fg \
-  -X PUT -H 'Content-Type: text/turtle' --data-binary '@graph.ttl'
-curl localhost:3030/rdf-graph-store?graph=http%3A%2F%2Fexample.org%2Fg \
+url='http://localhost:3030/rdf-graph-store?graph=http%3A%2F%2Fexample.org%2Fg'
+curl -i -X PUT "$url" -H "Authorization: Bearer $QUIPU_TOKEN" \
+  -H 'Content-Type: text/turtle' --data-binary '<urn:s> <urn:p> "hello" .'
+curl -i "$url" -H "Authorization: Bearer $QUIPU_TOKEN" \
   -H 'Accept: application/n-triples'
 ```
 
-Supported request and response syntaxes are Turtle (`text/turtle`) and
-N-Triples (`application/n-triples`); `PUT` and `POST` bodies are RDF, not
-JSON. Unsupported request media types return
-415; unsupported response types return 406; unknown named graphs return 404.
-
-The 404 applies only to `GET`, `HEAD` and `DELETE`. Both `PUT` and `POST`
-create a missing named graph and return 201. On an existing graph they return
-204, as does a successful `DELETE`.
-
-`GET` also accepts `&transport=compact-v1` with a named
-graph to return the graph in Quipu's compact transport; any other `transport`
-value, or `compact-v1` with `?default`, is refused with 400.
+For compact transport, append `&transport=compact-v1` to a named graph
+`GET` or `HEAD`. Any other transport value or compact transport with
+`?default` returns 400.
 
 ### `POST /export`
 
-Export deterministic RDF from ROOT, one named graph, one episode provenance
-group, or a SPARQL CONSTRUCT/DESCRIBE result. `graph`, `group_id`, and
-`construct` are mutually exclusive. The handler uses the read pool, so
-serializing a large export does not hold Quipu's writer lock.
+Choose at most one of `graph`, `group_id` and `construct`. Omit all three
+to export ROOT. Send a JSON object. Unknown fields (including `graph_iri`)
+and multiple scope selectors return 400. The handler uses the read pool.
+
+This exports the graph from the preceding example as Turtle.
 
 ```bash
-curl -s localhost:3030/export -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"graph": "http://example.org/graphs/derived", "format": "turtle"}'
+curl -fsS localhost:3030/export -H "Authorization: Bearer $QUIPU_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"graph":"http://example.org/g","format":"turtle"}'
 ```
 
 | Field | Required | Description |
 |---|---|---|
-| `graph` | No | Named-graph IRI (omit for ROOT; unknown IRI → 400) |
+| `graph` | No | Named-graph IRI (unknown IRI → 400) |
 | `group_id` | No | ROOT entities attributed through `prov:wasGeneratedBy` to episodes in this group, plus those episode resources |
 | `construct` | No | SPARQL CONSTRUCT or DESCRIBE query to export |
-| `format` | No | `turtle` (default) or `ntriples` |
+| `format` | No | `turtle` (default, alias `ttl`) or `ntriples` (alias `nt`) |
 
 Returns the RDF document itself with the matching content-type, not JSON.
 N-Triples output is lexically sorted and duplicate-free. Blank-node dataset
@@ -4163,25 +4169,37 @@ memory allocation and is held through the blocking queue. Identity, file
 separation and grants are rechecked after evaluation and before returning
 cut or selection refusals.
 
-```json
-{"query":"ASK {}","graphs":["urn:example:project"],"cut":"qcut1.…"}
+For a first read, omit `cut` and use a named bearer with a grant on the
+selected graph. Save the `Quipu-Composition-Cut` response header.
+
+```bash
+curl -i localhost:3030/graph-sets/query -H "Authorization: Bearer $QUIPU_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"graphs":["urn:example:project"],"query":"ASK { GRAPH <urn:example:project> { ?s ?p ?o } }"}'
 ```
 
-Omit `cut` to read the current published head. All selected graphs must belong
-to one routed owner; a selection that spans owner files returns 409. The
-request body is at most 131,072 bytes and must not carry a URL query string.
-`graphs` lists 1–64 distinct IRIs, `query` is at most 65,536 bytes and `cut`
-at most 16,384 bytes. A request outside these bounds is denied with 403 like
-any unauthorized request, before a cut is parsed. A routed `/update` receipt's `owner.cut` may be supplied
-to read that exact head: success returns the SPARQL result and the
-`Quipu-Composition-Cut` header. A second write makes the old token refuse
-HTTP 409 with `kind: behind-head`, `requested`, and `head`; historical vector
-reads are unavailable. Malformed cuts return 400; foreign lineage or catalog
+The JSON body limit is 131,072 bytes (413 if exceeded). Within that limit,
+the handler returns 403 before parsing the cut for a URL query string,
+anything outside 1–64 distinct graph IRIs (including duplicates), a `query`
+over 65,536 bytes or a `cut` over 16,384 bytes. An authorized selection
+spanning owner files returns 409.
+
+To require the same published head, send the saved token or a routed
+`/update` receipt's `owner.cut` as the JSON string field `cut`. Success
+returns the SPARQL result and the cut header. Once the head advances,
+the old token returns HTTP 409 with `kind: behind-head`, `requested`, and
+`head`. Historical vector reads are unavailable. Malformed cuts return 400; foreign lineage or catalog
 mismatches return 409 with the admission refusal kind. Unauthorized requests
 return 403 without cut details, and unavailable reads return 503 with
 `outcome: UNKNOWN`. Answers and JSON refusals use `Cache-Control: private,
 no-store`. No refusal falls back to legacy storage. Cut tokens are never
 accepted on legacy `/query` by this feature.
+
+For [owner-qualified history](./central-composed-reads.md#owner-qualified-history),
+use central `POST /query` with an explicit dataset and a `tx` object
+(`store_id`, `log_epoch`, `local_tx`). The pin covers one owner only.
+The same 65,536-byte SPARQL limit applies, with 400 for an oversized
+owner-pinned query and 403 for an oversized current composed query.
 
 ## Share Import and Composition
 
@@ -4206,18 +4224,47 @@ response reports `staged`, `quarantined`, or
 resolution candidates, the SHACL report, and promotion blockers. This is an
 authenticated write endpoint.
 
+For a [share bundle](../sharing/index.md) containing only the graph and
+shapes payloads, run this from the bundle directory. `jq --rawfile`
+preserves trailing newlines for verification. Review `resolution` and
+`promotion` before proceeding.
+
+```bash
+jq -n --slurpfile manifest manifest.json --rawfile graph export.nt \
+  --rawfile shapes shapes.ttl \
+  '{manifest:$manifest[0], export_ntriples:$graph, shapes_turtle:$shapes,
+    source:"local-example", accept_exact:false}' |
+  curl -fsS localhost:3030/import -H "Authorization: Bearer $QUIPU_TOKEN" \
+    -H 'Content-Type: application/json' --data-binary @- > import-result.json &&
+  jq '{share_id, outcome, resolution, promotion}' import-result.json
+```
+
 ### `POST /import/promote`
 
-Explicitly copy an eligible staging graph into ROOT. The body is
-`{"share_id":"sha256:...","actor":"optional"}`, with `share_id` taken from the
-`/import` response. Optional `target_graph` promotes into that named graph
-instead, replacing only the staged share's subjects there. With
-`target_graph`, `retire_from` retracts those subjects' facts from the named
-source graph in the same transaction, and `dry_run: true` reports the move
-without writing. The response then also carries `target_graph`, `retired`,
-`replaced` and, for a dry run, `warning`. Quarantined shares have no
-eligible staging graph and are refused. Importing never promotes implicitly.
-Promotion preserves exact-fact ROOT retractions: replaying a snapshot cannot
+Import never promotes implicitly. Use the returned `share_id` only after
+checking `promotion.eligible`. Quarantined shares cannot be promoted.
+Send `share_id` alone to copy the staged facts into ROOT. An optional
+`actor` declares a label.
+
+After import, preview a named graph promotion without writing.
+
+```bash
+jq -e 'select(.promotion.eligible) |
+  {share_id, target_graph:"urn:example:project", dry_run:true}' \
+  import-result.json > preview.json &&
+  curl -fsS localhost:3030/import/promote -H "Authorization: Bearer $QUIPU_TOKEN" \
+    -H 'Content-Type: application/json' --data-binary @preview.json
+```
+
+Review `triples` (assertions) and `replaced` (target facts retracted).
+The preview includes a `warning` only when `replaced` is positive. Omit
+`dry_run` to apply the move. Only staged subjects have their facts replaced
+in `target_graph`. Optional `retire_from` names a different source graph
+from which to retract those subjects' facts atomically with the move.
+Only this option adds the `retired` count. Both `dry_run: true` and
+`retire_from` require `target_graph`.
+
+For ROOT, promotion preserves exact-fact retractions. Replaying a snapshot cannot
 restore a locally removed fact. `suppressed_retractions` reports withheld facts;
 `triples` counts eligible snapshot facts, including already-present duplicates.
 An explicit local reassertion can restore a fact. Source-graph membership remains
