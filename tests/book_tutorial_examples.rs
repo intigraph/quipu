@@ -1,5 +1,5 @@
 //! The rule-builder's counterfactual example runs against the current API.
-//! CLI examples are checked in src/cli_input/book_examples_tests.rs.
+//! CLI examples are checked in `src/cli_input/book_examples_tests.rs`.
 
 #[cfg(feature = "reactive-reasoner")]
 const LAB: &str = r#"
