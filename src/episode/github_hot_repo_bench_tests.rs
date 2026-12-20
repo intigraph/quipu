@@ -339,7 +339,7 @@ fn layout_sample(
     let count = |sql| {
         store
             .conn
-            .query_row(sql, [], |row| row.get::<_, usize>(0))
+            .query_row(sql, [], |row| row.get::<_, i64>(0))
             .unwrap()
     };
     let facts = count("SELECT count(*) FROM facts WHERE op=1 AND valid_to IS NULL");
@@ -347,8 +347,9 @@ fn layout_sample(
         "SELECT count(*) FROM facts WHERE op=1 AND valid_to IS NULL AND a=(SELECT id FROM terms WHERE iri='http://www.w3.org/2000/01/rdf-schema#label')",
     );
     let vectors = count("SELECT count(*) FROM vectors");
-    assert_eq!(vectors, (extra + 1) * members);
+    assert_eq!(vectors, i64::try_from((extra + 1) * members).unwrap());
     let client = "github-layout";
+    let before_count = phase_values(client, "count");
     let before = phase_values(client, "sum");
     store.take_poststate_profile();
     let start = Instant::now();
@@ -371,7 +372,13 @@ fn layout_sample(
     let profile = store.take_poststate_profile();
     let post = (profile.load + profile.split + profile.plan + profile.check).as_secs_f64();
     let after = phase_values(client, "sum");
+    let after_count = phase_values(client, "count");
     let phase = |p: Phase| {
+        assert_eq!(
+            after_count[p as usize] - before_count[p as usize],
+            1.,
+            "missing or concurrent {p:?}"
+        );
         let seconds = after[p as usize] - before[p as usize];
         if known && matches!(p, Phase::ReaderLabelIndex | Phase::ReaderVectorMatch) {
             assert_eq!(seconds, 0.);
@@ -385,7 +392,9 @@ fn layout_sample(
     let vector = phase(Phase::ReaderVectorMatch);
     let revalidate = phase(Phase::Resolution);
     let reader = phase(Phase::ReaderShacl);
+    let check = phase(Phase::ShaclPreparationCheck);
     let shacl = phase(Phase::ShaclValidation);
+    assert!(wall >= held && held > 0.);
     let final_state = target_facts(&store);
     let verdict =
         match result {
@@ -426,7 +435,7 @@ fn layout_sample(
             })
         });
     println!(
-        "layout sample={sample} extra={extra} members={members} known={known} invalid={invalid} target={} facts={facts} labels={labels} vectors={vectors} matching={matching:.9} index={index:.9} vector={vector:.9} revalidate={revalidate:.9} reader_shacl={reader:.9} post={post:.9} writer_shacl={shacl:.9} hold={held:.9} wall={wall:.9} process_peak={rss:?}",
+        "layout sample={sample} extra={extra} members={members} known={known} invalid={invalid} target={} facts={facts} labels={labels} vectors={vectors} matching={matching:.9} index={index:.9} vector={vector:.9} revalidate={revalidate:.9} reader_shacl={reader:.9} check={check:.9} post={post:.9} writer_shacl={shacl:.9} hold={held:.9} wall={wall:.9} process_peak={rss:?}",
         initial.len()
     );
     (verdict, final_state)
