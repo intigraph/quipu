@@ -909,21 +909,35 @@ endpoint requires a scoped writer and an explicit owner policy.
 Execute SPARQL 1.1 Update using either `application/sparql-update` or an
 `application/x-www-form-urlencoded` body containing exactly one `update`
 parameter. The endpoint requires write authentication when a bearer is
-configured. Protocol `using-graph-uri` and `using-named-graph-uri` parameters
-are read from the URL query string only and scope a `DELETE`/`INSERT WHERE`.
-They are inserted before the update's last `WHERE`; an update without one is
-refused. If the update text contains the word `USING` or `WITH` anywhere, the
-protocol parameters are refused with 400. `default-graph-uri` and
-`named-graph-uri` are refused with 400. Every affected graph passes through
-Quipu's normal authority and governance gates, and the request commits
-atomically across graphs.
+configured. Every affected graph passes through Quipu's authority and
+governance gates. All graph changes commit atomically.
 
-With a graph-set router installed (`[quipu.graph_sets]`), an update whose
-graphs all belong to one routed owner runs on that owner, and an update with no
-routed graph runs on the ordinary writer. An update that reaches routed and
-legacy graphs, two owners, the default graph beside a routed graph, or an open
-reach (a variable graph, `USING`, `WITH` or graph management) on a routed graph
-is refused with 409 before evaluation, naming the graphs.
+#### Update datasets and routing
+
+The default graph is ROOT. Use `GRAPH <iri>` to target a named graph. To
+choose the dataset read by a `DELETE`/`INSERT WHERE`, put `using-graph-uri`
+(default) or `using-named-graph-uri` (named) in the URL query string. Repeat
+them for multiple graphs. These parameters select inputs to `WHERE`, leaving
+the write templates unchanged. The server ignores them in form fields and
+rejects the query-only URL parameters `default-graph-uri` and `named-graph-uri`
+with 400.
+
+The server inserts `USING` or `USING NAMED` clauses before the last
+case-insensitive occurrence of `WHERE` in the text. With protocol dataset
+parameters, a missing `WHERE` or a standalone word `USING` or `WITH` anywhere
+in the text returns 400. This check includes comments and string literals.
+
+With a graph-set router installed (`[quipu.graph_sets]`), the server must
+identify a fixed set of graphs before evaluation. Open-ended access such as
+`GRAPH ?g`, `USING` (including protocol dataset parameters), `WITH` or graph
+management returns 409 even if no routed graph is named. For a fixed set,
+the ordinary writer handles requests with no routed graphs. Otherwise all
+reads and writes must belong to one routed owner. Mixing owners or combining
+a routed graph with ROOT or a legacy graph returns 409.
+
+#### Update receipts
+
+For example, insert a triple into ROOT.
 
 ```bash
 curl localhost:3030/update -X POST \
@@ -932,20 +946,27 @@ curl localhost:3030/update -X POST \
   --data 'INSERT DATA { <http://example/s> <http://example/p> "value" }'
 ```
 
-A successful update returns `200` with what it committed:
+If the triple was absent, a successful insert returns `200` with a receipt
+like this one.
 
 ```json
 {"tx": 4182, "asserted": 1, "retracted": 0,
  "graphs": [{"graph": null, "tx": 4182, "asserted": 1, "retracted": 0}]}
 ```
 
-`asserted` and `retracted` count the triples the update changed, so a
-conditional `DELETE`/`INSERT ... WHERE` used as a compare-and-swap (claim if
-unassigned, release if still mine) can tell whether it won without a read-back:
-both zero means the `WHERE` matched nothing, or the update changed nothing, and
-`tx` is `null`. Each graph with changes commits its own transaction (`graph` is
-`null` for the default graph); `tx` is the last of them, usable with `--at` /
-`tx` reads. The SPARQL 1.1 Protocol leaves this body to the implementation.
+`asserted` and `retracted` count net changes across the request. Each changed
+graph has its own transaction ID in `graphs`, with ROOT represented by
+`null`. The top-level `tx` is the last of those IDs. If the triple already
+exists, the receipt is `{"tx":null,"asserted":0,"retracted":0,"graphs":[]}`.
+A conditional update whose `WHERE` matched nothing has the same receipt as
+one that matched but left the data unchanged.
+
+A routed receipt also identifies the owner with `owner.store_id` and
+`owner.log_epoch`. Its `owner.local_tx` equals `tx`, which is local to that
+owner. After a commit, `owner.cut` captures a graph-set head for
+[routed reads](#routed-graph-set-reads-opt-in). Capture can observe later
+writes. If it fails, the receipt includes `cut: null` and `cut_unavailable`.
+The commit still stands.
 
 Attribute a write with the optional `actor` and `source` query parameters (or
 form fields beside `update=`), each at most once, 1–256 characters, no control
@@ -964,22 +985,26 @@ general `/knot` v2 advertisement alone does not establish `/update` support.
 Clients must separately verify their configured composed-read credential and
 graph selection; this capability object grants no authority.
 
-An update whose graphs all belong to ONE enrolled graph-set owner
-(`[quipu.graph_sets]`) may opt in to the same durable completion contract as
-`/knot` v2: send `X-Quipu-Completion-Contract: quipu.knot-completion/v2` and
-exactly one `X-Quipu-Write-Id` (64 lowercase hex characters). Both headers are
-required. An `X-Quipu-Write-Id` sent without the contract header is ignored and
-the update runs with no durable admission; the contract header with no ID, or
-with more than one, is refused with 400. It needs the same named, stable
-authenticated credential. The binding is the write ID, that credential
-(principal, credential ID, authentication class) and the SHA-256 of a JSON
-context `{"update": <processed text>}`, plus `write_membership` when one is
-declared (below). The processed text is the update body prefixed with
-`BASE <http://<Host>/update>`. Routed updates refuse `USING`, so protocol
-`using-graph-uri` parameters never alter it. A write ID on an update that is
-not routed is refused (`400`): the legacy writer keeps no ledger, so it never
-claims durability it does not have. Without the headers `/update` is
-unchanged.
+For a single routed owner, use a named, stable authenticated credential
+and send each of these headers exactly once. Generate a fresh ID of 64
+lowercase hexadecimal characters for each new intent.
+
+```http
+X-Quipu-Completion-Contract: quipu.knot-completion/v2
+X-Quipu-Write-Id: <write-id>
+```
+
+An ID alone is ignored on `/update`, so the write can run without durable
+admission. An unsupported or repeated contract, a contract without exactly
+one ID, or a durable request to the ordinary writer returns 400.
+
+The owner binds the ID to the principal, credential ID, authentication class
+and SHA-256 of a JSON object containing `update` and, if supplied, the
+normalized `write_membership` set. The server starts with the UTF-8 update
+text or the decoded form value, applies URL dataset clauses, then prefixes
+`BASE <http://HOST/update>` and a newline. `HOST` is the request's `Host`
+including any port, defaulting to `localhost`. The resulting text is the
+value of `update` in the binding. Preserve whitespace and the original Host.
 
 Scoped writers must pass graph authorization for the full referenced reach and
 declared mutation membership before an ID consumes ledger capacity. Authorization
@@ -997,31 +1022,40 @@ recorded after the effect. Sending the same ID again never re-runs the update:
 | `committed` (receipt never recorded) | `200` with the status, carrying `commit.tx_id` |
 | `admitted`, `stopped` or `sealed` | `409` with the status |
 
-The same ID with other bytes, or the same bytes from another principal, is one
-`409` refusal (`write ID already used`) that reveals nothing about the original
-and carries no receipt. At 65,536 admissions per owner file a new ID is refused
-before any effect; existing IDs still answer.
+On the same owner, reusing an ID with a different binding returns `409`
+(`write ID already used`) without disclosing the original receipt. At 65,536
+admissions per owner file a new ID is refused before any effect. Existing
+IDs still answer.
 
-`POST /update/status` reads one binding without admitting or running anything.
-`POST /update/seal` fences an `admitted` attempt (UNKNOWN custody, for example
-after a crash before commit) so that no late worker can commit it; the caller
-may then retry the intent with a NEW write ID. A committed or terminal attempt
-cannot be sealed. Both take the original ID and update text, from the same
-credential and Host:
+#### Routed update status and seal
+
+Send the following JSON shape to `POST /update/status` or `POST /update/seal`
+with the original credential and Host. Use the original update text, decoding
+a form value first. Include the same `write_membership` set if declared.
+Omit the server-added `BASE` and the request contract. Both routes rebuild
+the prefix for `/update` and reject unknown JSON fields. Neither reconstructs
+URL dataset clauses. The router refuses such updates before admission.
 
 ```json
 {"write_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
  "update": "INSERT DATA { GRAPH <https://example.test/project/p> { <urn:i> <urn:p> 1 } }"}
 ```
 
-Send the original update body, not a re-based copy; the server adds the same
-`BASE` from the request's Host. Status answers
-`{"contract": "quipu.update-completion/v1", "write_id": ..., "state": ...}`
-with `store_id`, `log_epoch` and, when recorded, `commit.tx_id` and `receipt`.
-A binding this owner does not hold, or an update that is not routed, is
-`unknown` and carries no `store_id` or `log_epoch`; `unknown` is never proof
-that nothing ran. Seal refuses a binding it does not hold, and a committed or
-terminal attempt, with an error rather than a status.
+Status only reads evidence. Its response carries `contract` set to
+`quipu.update-completion/v1`, `write_id` and `state`. A known binding adds
+`store_id` and `log_epoch`, plus `commit.tx_id` and `receipt` when recorded.
+A finished no-op can have a receipt without a commit witness. A missing or
+mismatched binding or an update that does not resolve to a routed owner
+returns `unknown` without store or epoch. This gives no proof of non-execution.
+
+Seal changes only a matching `admitted` attempt to `sealed` and returns its
+status. Once confirmed, a late worker cannot commit that attempt and the
+caller may retry the intent with a **new** ID. If the commit wins the race,
+the attempt is already terminal, or the binding is absent, seal returns an
+error. After an error or lost seal response, check status before deciding
+what to do. An `unknown` response never authorizes a retry.
+
+#### Declaring write membership
 
 With a routed write ID, a form-encoded request may also carry a
 `write_membership` field: a JSON array
@@ -1041,7 +1075,7 @@ seal JSON must carry the same `write_membership` array.
 The receipt then adds `owner.write_authorized` (the bound declaration),
 `owner.dependency_cut` and `owner.dependency_cut_phase: "post_commit"`.
 `owner.write_mutated` echoes the existing `graphs[]` committed mutation deltas, possibly empty on a
-no-op, and form a subset of the authorized membership. The dependency cut covers
+no-op, and forms a subset of the authorized membership. The dependency cut covers
 the referenced reach, including WHERE reads; it is a post-commit observation,
 never a precondition snapshot or write authorization. An unavailable capture
 is null; a client requiring complete custody must preserve indeterminacy.
@@ -1065,10 +1099,10 @@ fork side). Send `Accept: application/rdf-patch` for the
 `application/sparql-update`. Blank nodes are refused: skolemize first. A
 side holding more statements than `server.update_full_copy_max_facts` (default
 250000, the same ceiling `/update` uses for a whole-store copy) is refused with
-`422` and `{"error": "diff_too_large", "side", "statements", "limit",
-"message"}`. The
-sides are counted before either is read; narrow the diff with `graph=` or a
-closer pair of transactions.
+`422`. The JSON response includes `error` set to `diff_too_large`, `side`,
+`statements`, `limit` and `message`. The ceiling applies to each side's
+population before comparison. Even adjacent transactions can exceed it.
+Use `graph=` to scope both sides to a smaller registered graph.
 
 ```bash
 curl 'localhost:3030/diff?from=tx:4180&to=main' -H 'Authorization: Bearer <token>'
@@ -1118,7 +1152,8 @@ always validates applied statements against its own shapes. An
 already-applied patch writes nothing, so it is not revalidated.
 
 ```bash
-curl 'localhost:3030/diff?from=tx:4180&to=main' > change.ru
+curl 'localhost:3030/diff?from=tx:4180&to=main' \
+  -H 'Authorization: Bearer <token>' > change.ru
 curl localhost:3030/patch -X POST -H 'Authorization: Bearer <token>' \
   -H 'Content-Type: application/sparql-update' --data-binary @change.ru
 # {"applied":true,"already_applied":false,"digest":"sha256:9a0e…",
@@ -1261,8 +1296,9 @@ replay a write. Malformed or unreadable evidence is an error, not an empty resul
 A successful native commit and worker completion are separate durable facts.
 A crash between them must preserve `committed` rather than manufacture
 `finished`. An admitted attempt with no commit witness is not evidence that a
-worker can never start. A seal does not erase a committed effect, and no HTTP
-seal operation is exposed by this contract.
+worker can never start. A seal does not erase a committed effect, and there is
+no `/knot/seal` route. The [routed update seal](#routed-update-status-and-seal)
+only applies to the separate `/update` ledger.
 
 The ledger retains at most 65,536 admissions per store and refuses new admission
 at capacity; it does not evict unresolved attempts or automatically forget old
