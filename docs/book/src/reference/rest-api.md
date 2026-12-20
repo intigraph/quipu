@@ -2746,11 +2746,12 @@ curl -s localhost:3030/report -X POST \
 
 ### `GET /graphs`
 
-List registered named graphs with class, source, storage lifecycle, and label
-cache (freshness / durability / trust / policy / kind). Query params: `kind`
-(a `dataKind` token) and `lifecycle` (`frozen`). Also the consumer
-**capability probe** for the graph-kinds surface: a 404 means the store
-predates it — treat that as "cannot tell", never as "no graphs".
+List registered graphs, including ROOT and excluding the metadata graph.
+Each row includes `iri`, local graph ID `g`, `class`, `source`, `creation`,
+`lifecycle` (`"frozen"` or `null`) and cached `labels`. Filter by `kind`
+(a `dataKind` token) or `lifecycle=frozen`. Supply both to require both
+matches. Unknown kinds and lifecycle values are errors. A successful empty
+list is `{"count":0,"graphs":[]}`. A 404 leaves capability unknown.
 
 The optional `graph=<absolute-IRI>` selects one exact registered identity. It
 cannot be combined with `kind` or `lifecycle`. The response retains
@@ -2793,7 +2794,7 @@ from transaction provenance, so it cannot drift from what actually
 committed; omitted rather than faked on graphs with no RML history.
 
 ```bash
-curl -s 'localhost:3030/graphs?kind=operational'
+curl -s 'localhost:3030/graphs?kind=operational&lifecycle=frozen'
 ```
 
 ### `POST /graph/create`
@@ -2847,9 +2848,12 @@ thaw restores it. Both are write endpoints and honor bearer auth.
 
 Freeze takes `graph` and `timestamp`, with optional `actor` and `out_dir`. The
 pack is written to `out_dir`, which defaults to the store file's directory and
-is required for a store without a file path. The response names the `pack`
+is required for a store without a file path. The response includes `graph`, the `pack`
 path, its attachment `alias`, the `content_hash`, and the counts of `facts`,
 `transactions`, `vectors` and `vectors_omitted`.
+
+Thaw takes `graph`, `timestamp` and optional `actor`. It reopens the graph for
+writes and returns `graph`, `facts_restored` and `vectors_restored`.
 
 Runtime freeze and thaw drain active pooled reads, then update the writer and
 every pooled connection before releasing readers. The reserved point reader
@@ -2865,40 +2869,47 @@ curl -s localhost:3030/graph/freeze -X POST -H "Content-Type: application/json" 
 
 ### `POST /graph`
 
-Render-ready node-link projection — the single payload the web UI draws from.
+Build a node-link view from current ROOT facts. The optional `type` field
+filters nodes by type IRI. Set `include_episodes` to `true` to include
+`prov:Activity` nodes. Predicates in the RDF, RDFS and PROV namespaces
+are always excluded from edges.
 
 ```bash
 curl -s localhost:3030/graph -X POST \
   -H "Content-Type: application/json" \
-  -d '{"limit": 250}'
+  -d '{"limit": 2, "edge_budget": 1}'
 ```
 
-Body: optional `limit` (nodes, ranked by degree; default 250, max 2000),
-`edge_budget` (edges kept among the selected nodes; default 4000, max 50000),
-`type` (restrict to one `rdf:type` IRI), `include_episodes` (default `false`).
+The server ranks nodes by degree, breaking ties by IRI, then applies
+`limit` (default 250, capped at 2000). Among edges joining the selected
+nodes, it keeps up to `edge_budget` (default 4000, capped at 50000),
+favoring edges between higher-ranked nodes. Each edge gives the zero-based
+source and target indexes in `nodes`, followed by the predicate's short name.
 
-Abbreviated response (one node and one edge shown; a real `edges` index
-always points into `nodes`):
+For example, two services with reciprocal links have degree two each.
+With the above budget, `edges_of` counts both links and `edges_shown` counts
+the one returned. The node counts `of` and `shown` compare eligible nodes
+with those selected.
 
 ```json
 {
-  "nodes": [{"iri": "…", "label": "kotare", "type": "…/ProxmoxNode", "deg": 8}, "…"],
-  "edges": [[0, 10, "managed_by"], "…"],
-  "types": [{"iri": "…", "label": "SystemdService", "count": 15}],
-  "truncated": {"shown": 250, "of": 1180, "edges_shown": 612, "edges_of": 640},
-  "stats": {"nodes": 250, "edges": 612}
+  "nodes": [
+    {"iri": "https://example.org/a", "label": "A", "type": "https://example.org/Service", "deg": 2},
+    {"iri": "https://example.org/b", "label": "B", "type": "https://example.org/Service", "deg": 2}
+  ],
+  "edges": [[0, 1, "calls"]],
+  "types": [{"iri": "https://example.org/Service", "label": "Service", "count": 2}],
+  "truncated": {"shown": 2, "of": 2, "edges_shown": 1, "edges_of": 2},
+  "stats": {"nodes": 2, "edges": 1}
 }
 ```
 
-`edges` address nodes by **index** into `nodes`, not by IRI — an IRI averages
-~45 bytes and would otherwise repeat at both ends of every edge. `prov:Activity`
-episodes and `rdf`/`rdfs`/`prov` scaffolding predicates are excluded by default
-so the domain graph is not buried in provenance. `truncated` always states what
-was dropped rather than silently capping.
-
 ### `POST /context`
 
-Knowledge context pipeline.
+Supply a string `query` to search IRIs and literal values by text. The
+response contains `query`, `entities` and `summary`. The defaults are
+`max_entities: 20` and `expand_links: true` (one hop), with up to 20 facts
+per entity. This endpoint ignores `ppr_rerank`.
 
 ```bash
 curl -s localhost:3030/context -X POST \
@@ -2906,11 +2917,11 @@ curl -s localhost:3030/context -X POST \
   -d '{"query": "traefik", "max_entities": 10}'
 ```
 
-The `summary` carries an `embeddings` block reporting whether semantic
-retrieval was possible at all, so an empty `entities` list is not ambiguous:
+The `summary.embeddings` object reports provider configuration and vector
+inventory, even for this text search.
 
 ```json
-"embeddings": { "configured": true, "embedded_entities": 2579 }
+{ "configured": true, "embedded_entities": 2579 }
 ```
 
 `configured: false` means no embedding provider is attached.
@@ -2920,38 +2931,38 @@ not embed — run a backfill). It cannot prove the store was never embedded,
 and a failed count is also reported as `0`. A positive count does not
 guarantee that retrieval will find a given entity.
 
-Optional `ppr_rerank` (default `false`) re-orders candidates by Personalized
-PageRank from the direct hits before truncation. See
-[Embeddings and Semantic Search](../concepts/embeddings.md).
-
 ### `POST /unified_search`
 
-Unified knowledge search (text + optional vector); results tagged
-`source="knowledge"` with normalized 0–1 scores. Body: `query`, optional
-`embedding`, `limit`, `expand_links`, `max_facts_per_entity`.
+Supply a string `query` and optionally an `embedding` array. Without an
+explicit vector the server embeds the query if a provider is available.
+It combines text and vector search when it has a vector and otherwise
+uses text search. The response includes `results`, `count` and `summary`.
+Results carry `source: "knowledge"`, a normalized score and `facts_capped`.
+
+The configured `limit` defaults to 10 and is clamped to at least 1 and at
+most the configured maximum (normally 1000). Other defaults are
+`expand_links: true`, `max_facts_per_entity: 10` and `ppr_rerank: false`.
+Enable `ppr_rerank` to rank candidates by Personalized PageRank from the
+direct hits before truncation. See
+[Embeddings and Semantic Search](../concepts/embeddings.md).
 
 ### `POST /ask`
 
-Run a curated, parameterized named query by name (see `quipu_ask` in the
-[MCP tools reference](./mcp-tools.md)). Body: `name` (omit or `"list"` to list
-the catalog), optional `params` map, and optional `graph`. Parameters are
-validated and escaped by type. `graph` names a registered named graph, a
-dataset or ROOT, and replaces a stored query's dataset default. An unknown
-`graph`, or a `graphs`, `fork` or `include_kinds` selector, is refused with
-`400` and no other scope is used in its place. Response: `query`, resolved `sparql`, `columns`, `rows`, `count`, and
-boolean `truncated`. Named queries return their complete evaluated result, so
-`truncated` is `false`, including empty results and catalog responses. A
-template's `LIMIT` defines its selection; `false` does not promise complete
-dataset coverage. Unlike `/query`, `/ask` does not apply `max_sparql_rows` to
-the response. Consumers must still enforce their own byte and row budgets.
+Omit `name` or send `{"name":"list"}` to discover the catalog. The response
+contains `queries`, `usage` and `truncated: false`. See also `quipu_ask` in the
+[MCP tools reference](./mcp-tools.md).
 
-Send only `name` and `params`. `graph` is not a supported selector on `/ask`.
-The body reaches the named-query runner unchanged, and the runner checks only
-whether a `graph` key is present; it never uses its value. A stored query with
-a `dataset` normally runs over that dataset's member graphs, but any `graph` key,
-even `null`, skips that expansion and runs the query in the ordinary default
-context instead. Supplying `graph` therefore does not select or isolate a graph
-and can change the answer of a dataset-scoped query.
+To run a query, supply its `name` and optional `params` map. The server
+validates and escapes parameters by type. Omitting `graph` or sending
+`graph: null` keeps the stored dataset default, or ROOT when there is none.
+To replace that default, supply one registered graph IRI, dataset IRI or
+`urn:quipu:graph:root` in `graph`. An invalid or unknown graph or a non-null
+`graphs`, `fork` or `include_kinds` selector returns HTTP 400 without fallback.
+
+The result includes `query`, resolved `sparql`, `columns`, `rows`, `count` and
+`truncated: false`. The response includes all evaluated rows, even when
+the count exceeds `max_sparql_rows`. A template's `LIMIT` still constrains
+selection. Consumers must enforce their own byte and row budgets.
 
 ```bash
 curl -s localhost:3030/ask -X POST -H "Content-Type: application/json" \
@@ -3086,7 +3097,7 @@ folding), and a presence column cannot also be a time column.
 curl -s localhost:3030/projections -X POST -H "Content-Type: application/json" \
   -d '{"name":"board","graph":"http://example.org/board","key_in":["open"],"group_by":"priority"}'
 
-# Open items assigned to one person at priority 1 or 2, grouped by status
+# Items assigned to one person at priority 1 or 2, grouped by status
 curl -s localhost:3030/projections -X POST -H "Content-Type: application/json" \
   -d '{"name":"board","where":{"assignee":["alice"],"priority":[1,2]},"group_by":"key"}'
 
@@ -3193,16 +3204,24 @@ is a data-migration program run when the proposal is accepted; see
 ### `POST /proposals`
 
 List schema-evolution proposals. Body: optional `status`
-(`pending`/`accepted`/`rejected`).
+(`pending`/`accepted`/`rejected`). Returns `proposals` and `count`. Set
+`plan: true` to preview the effect of each pending proposal. Otherwise
+`plan` is null, as it is for decided proposals. Both listing and acceptance
+accept `risk_threshold` (integer 0–100, default 40 unless configured by
+`QUIPU_PROPOSAL_RISK_THRESHOLD`).
 
 ### `POST /proposal/accept`
 
-Accept a pending proposal. Body: `id`, `decided_by` (required), optional
-`note`, `timestamp`. A proposal carrying a migration runs it in the same
-transaction and the response adds `migration_source` and `migration_tx`.
-With `"dry_run": true` (and optional `limit`, default 50, capped at 1000)
-nothing is accepted and the response is the dry-run report. A dry run is
-handled before `decided_by` is checked, so it does not need one.
+Preview with `{"id":1,"dry_run":true}` to receive a dry-run report without
+accepting the proposal. The optional `limit` defaults to 50 and caps at
+1000. A preview requires no `decided_by`.
+
+To accept a pending proposal, supply `id` and `decided_by`, with optional
+`note` and `timestamp`. A score above `risk_threshold` or an undetermined
+plan leaves the proposal pending unless you send `accept_risk: true` with
+a nonblank `risk_reason`. The decision note records the override. A proposal
+carrying a migration runs it in the same transaction and the response adds
+`migration_source` and `migration_tx`.
 
 If another loaded shape set has byte-identical Turtle, acceptance and dry
 run return its name in `reused_set`. Acceptance records the name in the
@@ -3219,12 +3238,11 @@ Reject a pending proposal. Body: `id`, `decided_by` and `note` (all required;
 
 Without an explicit graph, return retained **ROOT-only** fact history for an entity.
 An empty ROOT result says nothing about that entity's named-graph history.
-The body field is
-**`iri`**, not `entity` — `{"entity": ...}` returns
-`{"error": "missing 'iri' parameter"}`. In this ROOT form `iri` is the only
-accepted key: any other key except `graph` is refused, because scoped history
-needs `graph` and `source_store_id`. An IRI the store has never interned
-returns an error containing `entity not found: <iri>`, not an empty history.
+Send only `iri` as a string. Sending `entity` instead yields an error
+containing `missing 'iri' parameter`. An unknown term yields
+`entity not found: <iri>`. Extra keys such as `source_store_id` alone
+are refused. Any `graph` key selects qualified history, where a null
+graph or missing source identity is an error.
 
 ```bash
 curl -s localhost:3030/entity_history -X POST -H "Content-Type: application/json" \
@@ -3239,8 +3257,9 @@ that local file. A bare transaction ID is not a composed or cross-store pin.
 #### Qualified retained MAIN history
 
 First require `quipu-entity-history/main-v1` in `/version.read_contracts`.
-Supply `iri`, `graph`, and the expected `source_store_id` from trusted MAIN
-metadata. A graph is mandatory: wrong identities, missing registration,
+Supply absolute subject and graph IRIs and the expected `source_store_id`
+from trusted MAIN metadata. Replace the placeholder below with that persistent
+store identity. Unknown fields, wrong identities, missing registration,
 datasets, overlays, frozen graphs and ambiguous composed term aliases refuse;
 they never fall back to ROOT or reinterpret another provider's IDs.
 
