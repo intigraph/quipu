@@ -80,6 +80,8 @@ mod graph_filter;
 mod graph_filter_tests;
 mod graph_membership;
 mod group;
+pub(crate) mod historical_page;
+pub use historical_page::HistoricalPageIndex;
 mod join;
 #[cfg(test)]
 mod left_bind_join_tests;

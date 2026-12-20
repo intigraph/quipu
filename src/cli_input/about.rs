@@ -45,7 +45,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("model", "Manage the pinned default embedding model"),
     ("model install", "Download and verify the default embedding model and tokenizer"),
     ("model backfill", "Embed one bounded batch of existing ROOT subjects"),
-    ("search-index", "Report, backfill or drop the search indexes"),
+    ("search-index", "Report, backfill or drop a search index. Use explicit status with --kind"),
     ("doctor", "Report graph-label drift or search backend readiness"),
     ("pack", "Export a graph, or the whole store, as a pack; or verify a pack"),
     ("unpack", "Merge a published pack into a local graph"),
@@ -138,7 +138,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("ontology load", "Load an OWL ontology and materialize its entailments"),
     ("ontology remove", "Remove a loaded OWL ontology"),
     ("search-index status", "Report the state of a search index"),
-    ("search-index backfill", "Backfill a search index in batches"),
+    ("search-index backfill", "Backfill one batch per invocation. Paused during UTC minutes 10 through 20 inclusive"),
     ("search-index drop", "Drop a search index"),
     ("doctor labels", "Report graph-label drift and recommended floors"),
     ("doctor search", "Report search backend readiness and remedies"),
@@ -162,7 +162,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("gate shadow", "Judge a candidate policy set over recorded history on a quiescent copy"),
     ("path cone", "Compute the provenance cone of a trajectory"),
     ("path backtest", "Backtest a pruned trajectory over recorded history"),
-    ("path draft", "Draft a golden-path policy from a trajectory as Turtle for review"),
+    ("path draft", "Print a golden-path grammar as Turtle without writing to the store"),
     ("align propose", "Propose scored alignments between two named graphs as an SSSOM set"),
     ("align decide", "Apply reviewer accept and negate decisions to a mapping set"),
     ("align apply", "Materialize decided alignments into a derived alignment graph"),
@@ -226,7 +226,7 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("audit inheritance", "Check whether inherited constraints stopped applying under delegation"),
     ("audit quarantine", "List refused-attempt evidence behind verdicts"),
     ("audit quarantine list", "List refused-attempt evidence, optionally for one verdict"),
-    ("audit quarantine purge", "Purge quarantined evidence by graph, age or all"),
+    ("audit quarantine purge", "Erase sealed attempts by graph or age. An unscoped purge requires --all"),
 ];
 
 /// The description of a command path such as `knot` or `shapes load`.

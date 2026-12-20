@@ -180,12 +180,12 @@ _arguments "${_arguments_options[@]}" : \
 (ingest)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--graph=[Explicit graph IRI for this operation]:VALUE:_default' \
-'*--timestamp=[Valid-time timestamp for the operation]:VALUE:_default' \
-'*--declare-count=[Expected ingest triple count]:VALUE:_default' \
-'*--declare-sha256=[Expected input SHA-256 digest]:VALUE:_default' \
-'*--format=[Output or input format for this operation]:VALUE:_default' \
-'*--chunk=[Maximum triples per ingest chunk]:VALUE:_default' \
+'*--graph=[Required destination graph IRI]:VALUE:_default' \
+'*--timestamp=[Required fixed ISO 8601 timestamp]:VALUE:_default' \
+'*--declare-count=[Expected triple count (required)]:VALUE:_default' \
+'*--declare-sha256=[Input SHA-256 digest (required)]:VALUE:_default' \
+'*--format=[Input format\: nt (default), ttl or nq]:VALUE:_default' \
+'*--chunk=[Maximum triples per ingest chunk (default 50000)]:VALUE:_default' \
 '*--base-iri=[Base IRI for relative RDF references]:VALUE:_default' \
 '*--actor=[Actor recorded in operation provenance]:VALUE:_default' \
 '*--source=[Source identifier recorded in provenance]:VALUE:_default' \
@@ -696,7 +696,7 @@ esac
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--kind=[Index or graph kind to select]:VALUE:_default' \
-'*--batch-size=[Number of entries per indexing batch]:VALUE:_default' \
+'*--batch-size=[Entries per backfill batch (default 500)]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ":: :_quipu__subcmd__search-index_commands" \
@@ -721,7 +721,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--kind=[Index or graph kind to select]:VALUE:_default' \
-'*--batch-size=[Number of entries per indexing batch]:VALUE:_default' \
+'*--batch-size=[Entries per backfill batch (default 500)]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -1071,9 +1071,9 @@ _arguments "${_arguments_options[@]}" : \
 (changes)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--from=[Exclusive cursor\: serve transactions after this id (pass back next_tx)]:VALUE:_default' \
+'*--from=[Exclusive cursor (default 0). Pass next_tx as --from to resume]:VALUE:_default' \
 '*--capture=[Change-feed row capture mode]:VALUE:_default' \
-'*--limit=[Maximum transactions per page, clamped to 1..=10000 (default 100)]:VALUE:_default' \
+'*--limit=[Whole transactions per page (default 100, clamped to 1..=10000)]:VALUE:_default' \
 '*--graph=[Explicit graph IRI for this operation]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1453,13 +1453,13 @@ _arguments "${_arguments_options[@]}" : \
 (draft)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--name=[Name of the generated object]:VALUE:_default' \
-'*--label=[Human-readable label for the draft]:VALUE:_default' \
+'*--name=[Required local name for the grammar]:VALUE:_default' \
+'*--label=[Required human-readable label for the grammar]:VALUE:_default' \
 '*--via=[Predicate or path used for traversal]:VALUE:_default' \
-'*--omit=[Trajectory step to omit in a counterfactual]:VALUE:_default' \
-'*--by=[Identity recording a resolution]:VALUE:_default' \
+'*--omit=[Step IRI to omit. Supply one --by per omission, in order]:VALUE:_default' \
+'*--by=[Decision IRI authorizing the corresponding --omit]:VALUE:_default' \
 '*--dead-end=[Step to mark as a dead end in the drafted path grammar]:VALUE:_default' \
-'--json[Print machine-readable JSON]' \
+'--json[Print a JSON report with the draft in the turtle field]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':arg-trajectory-IRI:_default' \
@@ -2100,7 +2100,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
 '*--name=[Required confined fork name]:VALUE:_default' \
 '*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
-'*--writable=[Exact writable graph IRI; repeatable]:VALUE:_default' \
+'*--writable=[Required writable graph IRI. Repeat for additional graphs]:VALUE:_default' \
 '*--reference=[Exact same-owner reference graph IRI; repeatable]:VALUE:_default' \
 '*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
 '*--base-row-budget=[Maximum transaction-visible rows per member; overrides owner configuration (default 10000)]:VALUE:_default' \
@@ -2113,7 +2113,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
 '*--name=[Required confined fork name]:VALUE:_default' \
 '*--mini=[One relative filename under the configured private mini directory]:VALUE:_default' \
-'*--writable=[Exact writable graph IRI; repeatable]:VALUE:_default' \
+'*--writable=[Required writable graph IRI. Repeat for additional graphs]:VALUE:_default' \
 '*--reference=[Exact same-owner reference graph IRI; repeatable]:VALUE:_default' \
 '*--timestamp=[Required RFC 3339 timestamp; keep identical for plan and merge]:VALUE:_default' \
 '*--base-row-budget=[Maximum transaction-visible rows per member; overrides owner configuration (default 10000)]:VALUE:_default' \
@@ -2182,8 +2182,8 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '*--owner=[Required opaque key in the protected local owner map]:VALUE:_default' \
 '*--name=[Required confined fork name]:VALUE:_default' \
-'*--merge-id=[Exact native merge ID; exclusive with incoming]:VALUE:_default' \
-'*--incoming=[Frozen STORE@EPOCH#TX cursor; exclusive with merge-id]:VALUE:_default' \
+'*--merge-id=[Supply either the exact native merge ID or --incoming]:VALUE:_default' \
+'*--incoming=[Supply either a frozen STORE@EPOCH#TX cursor or --merge-id]:VALUE:_default' \
 '*--mode=[atomic (default), partial-entity or partial-slot]:VALUE:_default' \
 '*--decisions=[Portable JSON decisions bound to plan_digest (merge or incoming receipt)]:VALUE:_default' \
 '-h[Print help]' \
@@ -2399,10 +2399,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--graph=[Explicit graph IRI for this operation]:VALUE:_default' \
-'*--before=[Purge entries older than this timestamp]:VALUE:_default' \
-'*--older-than=[Minimum age for quarantine purging]:VALUE:_default' \
-'--all[Select all retained quarantine entries]' \
-'--json[Print machine-readable JSON]' \
+'*--before=[Purge entries older than this timestamp. Overrides --older-than]:VALUE:_default' \
+'*--older-than=[Purge entries older than this many days]:VALUE:_default' \
+'--all[Allow an unscoped purge. Graph and age filters still apply]' \
+'--json[Report the purge count, time, scope and retained evidence in JSON]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -2681,7 +2681,7 @@ _quipu_commands() {
 'prime:Print the agent primer and a bounded, read-only summary of the store' \
 'search:Search entities by keyword, vector or hybrid ranking' \
 'model:Manage the pinned default embedding model' \
-'search-index:Report, backfill or drop the search indexes' \
+'search-index:Report, backfill or drop a search index. Use explicit status with --kind' \
 'doctor:Report graph-label drift or search backend readiness' \
 'pack:Export a graph, or the whole store, as a pack; or verify a pack' \
 'unpack:Merge a published pack into a local graph' \
@@ -2852,7 +2852,7 @@ _quipu__subcmd__audit__subcmd__namespace_commands() {
 _quipu__subcmd__audit__subcmd__quarantine_commands() {
     local commands; commands=(
 'list:List refused-attempt evidence, optionally for one verdict' \
-'purge:Purge quarantined evidence by graph, age or all' \
+'purge:Erase sealed attempts by graph or age. An unscoped purge requires --all' \
     )
     _describe -t commands 'quipu audit quarantine commands' commands "$@"
 }
@@ -3563,7 +3563,7 @@ _quipu__subcmd__path_commands() {
     local commands; commands=(
 'cone:Compute the provenance cone of a trajectory' \
 'backtest:Backtest a pruned trajectory over recorded history' \
-'draft:Draft a golden-path policy from a trajectory as Turtle for review' \
+'draft:Print a golden-path grammar as Turtle without writing to the store' \
     )
     _describe -t commands 'quipu path commands' commands "$@"
 }
@@ -3812,7 +3812,7 @@ _quipu__subcmd__search_commands() {
 _quipu__subcmd__search-index_commands() {
     local commands; commands=(
 'status:Report the state of a search index' \
-'backfill:Backfill a search index in batches' \
+'backfill:Backfill one batch per invocation. Paused during UTC minutes 10 through 20 inclusive' \
 'drop:Drop a search index' \
     )
     _describe -t commands 'quipu search-index commands' commands "$@"

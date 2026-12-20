@@ -48,6 +48,18 @@ pub(super) fn after_union_left() {
 }
 
 fn query_temporal_inner(store: &Store, sparql: &str, ctx: &TemporalContext) -> Result<QueryResult> {
+    with_query(store, sparql, ctx, |mut parsed, scoped, ctx| {
+        historical_page::maintained::rewrite(store, sparql, scoped, &mut parsed);
+        eval_parsed(store, parsed, ctx)
+    })
+}
+
+pub(super) fn with_query<T>(
+    store: &Store,
+    sparql: &str,
+    ctx: &TemporalContext,
+    evaluate: impl FnOnce(Query, &TemporalContext, &TemporalContext) -> Result<T>,
+) -> Result<T> {
     if ctx.as_of_tx.is_some() && !store.attachments().is_empty() {
         return Err(Error::Store(
             "as_of_tx is refused for a store with attached databases: transaction IDs are \
@@ -128,7 +140,7 @@ fn query_temporal_inner(store: &Store, sparql: &str, ctx: &TemporalContext) -> R
         let scoped = apply_dataset(store, dataset, &ctx)?;
         let composes = attach_scope::composes(store, &parsed, &scoped.graph, &ctx)?;
         let _composition = store.scope_composition(composes);
-        eval_parsed(store, parsed, &ctx)
+        evaluate(parsed, &scoped, &ctx)
     });
     match result {
         // Any failure past the deadline is reported as the timeout it is: the
