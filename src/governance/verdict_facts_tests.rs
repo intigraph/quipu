@@ -252,8 +252,8 @@ fn a_verdict_is_signed_and_bound_to_its_evidence() {
     store.transact(&good, TS, None, None).unwrap();
 
     let q = format!(
-        "PREFIX a: <{DEFAULT_BASE_NS}> SELECT ?s ?h ?v ?t WHERE \
-         {{ ?x a a:Verdict ; a:signature ?s ; a:evidenceHash ?h ; a:verifier ?v ; a:tier ?t }}"
+        "PREFIX a: <{DEFAULT_BASE_NS}> SELECT ?s ?h ?v ?t ?tx WHERE \
+         {{ ?x a a:Verdict ; a:signature ?s ; a:evidenceHash ?h ; a:verifier ?v ; a:tier ?t . OPTIONAL {{ ?x a:gatedTx ?tx }} }}"
     );
     let QueryResult::Select { rows, .. } = sparql::query(&store, &q).unwrap() else {
         panic!("select");
@@ -268,6 +268,8 @@ fn a_verdict_is_signed_and_bound_to_its_evidence() {
     assert_eq!(field("v"), "quipu");
     // The gate reads the COMMITTED graph, so `committed` is what it can claim.
     assert_eq!(field("t"), "committed");
+    // The native producer signs evidence without a transaction link.
+    assert!(!rows[0].contains_key("tx"));
 }
 
 #[test]
