@@ -697,3 +697,23 @@ sums shape loading, splitting, planning and checking inside writer validation.
 Do not add it again. A preflight refusal skips post-state validation.
 The fixture checks one histogram observation per phase, positive elapsed
 time on required paths and zero label and vector time for exact reuse.
+
+### Smoke observations
+
+One unoptimized run of the command above, in milliseconds. The initial
+target contained 143 triples for new identities and 172 for known identities.
+The process high-water mark reached 84,200 KiB. The first row includes
+cold process costs. These individual observations verify instrumentation
+and parity only. They cannot establish a speedup, tail latency or a memory
+budget for multiple owners.
+
+| IDs | Verdict | Repos | Facts | Labels | Vectors | Match | Index | Vector | Revalidate | Reader SHACL | Check | Post | Writer SHACL | Hold | Wall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| New | Create | 1 | 143 | 35 | 32 | 0.197 | 0.076 | 0.700 | 0.026 | 39.913 | 0.061 | 9.625 | 9.632 | 65.809 | 108.958 |
+| New | Create | 3 | 273 | 101 | 96 | 0.394 | 0.117 | 1.872 | 0.039 | 5.644 | 0.111 | 5.018 | 5.025 | 48.545 | 58.910 |
+| New | Reject | 1 | 143 | 35 | 32 | 0.178 | 0.068 | 0.719 | 0.024 | 10.603 | 0.064 | 0.000 | 2.454 | 2.771 | 16.672 |
+| New | Reject | 3 | 273 | 101 | 96 | 0.307 | 0.140 | 1.833 | 0.030 | 12.792 | 0.067 | 0.000 | 5.290 | 5.634 | 23.463 |
+| Known | Create | 1 | 172 | 38 | 32 | 0.106 | 0.000 | 0.000 | 0.022 | 3.546 | 0.055 | 4.270 | 4.275 | 52.490 | 58.438 |
+| Known | Create | 3 | 302 | 104 | 96 | 0.112 | 0.000 | 0.000 | 0.036 | 4.058 | 0.085 | 4.587 | 4.593 | 40.970 | 47.530 |
+| Known | Reject | 1 | 172 | 38 | 32 | 0.105 | 0.000 | 0.000 | 0.026 | 28.872 | 0.055 | 0.000 | 4.966 | 5.268 | 36.517 |
+| Known | Reject | 3 | 302 | 104 | 96 | 0.113 | 0.000 | 0.000 | 0.040 | 34.739 | 0.112 | 0.000 | 2.660 | 3.170 | 40.328 |
