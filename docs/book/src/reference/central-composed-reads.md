@@ -17,6 +17,11 @@ grants. Anonymous, scoped writer and attested identities cannot compose.
 The central credential registry is read again before publication; revocation
 discards the buffered answer and returns 403.
 
+For current reads, `timeout_secs` covers the whole request across all selected
+members. Crossing a wall-clock second during the final fraction of that budget
+does not expire the request early. The server checks the monotonic deadline
+before publishing the result.
+
 Use explicit `GRAPH <iri>`, `FROM`, or `FROM NAMED` clauses to select routed
 graphs. The implicit default graph stays ROOT. A query that selects only legacy
 graphs takes the existing path. With routed members configured, `GRAPH ?g`
