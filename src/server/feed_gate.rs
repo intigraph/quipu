@@ -38,6 +38,10 @@ impl Cursor {
         let Some(graph) = self.params.graph.clone() else {
             return Err(UNSCOPED);
         };
+        // A replication cut may explicitly include ROOT. Feeds never may.
+        if matches!(graph.as_str(), "ROOT" | quipu::schema::ROOT_GRAPH_IRI) {
+            return Err(DENIED);
+        }
         let access = scope.admit(&[graph], &[]).await.ok_or(DENIED)?;
         self.gate = Some(access);
         Ok(())
@@ -48,8 +52,7 @@ impl Cursor {
     /// grant is rechecked before each frame leaves.
     pub(crate) async fn next_frame(&mut self) -> Option<FeedFrame> {
         let frame = self.next_ungated().await?;
-        if frame.event != "quipu.error"
-            && let Some(gate) = &self.gate
+        if let Some(gate) = &self.gate
             && !gate.allowed().await
         {
             self.terminal = true;

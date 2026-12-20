@@ -54,11 +54,16 @@ pub fn authorize_http_bearers(
     // A presented replication credential cannot fall through to an open-read,
     // shared-write or ordinary named-write policy on any other operation.
     if policy.replication_principal(auth_header).is_some() {
-        let allowed = method == "POST"
+        let transport = method == "POST"
             && matches!(
                 path,
                 "/share/asof" | "/replicate/stream" | "/replicate/challenge"
             );
+        // Only scoped callers bind a live policy for the feed cursor.
+        let feed = method == "GET"
+            && matches!(path, "/events/stream" | "/changes/stream" | "/feed/ws")
+            && policy.scoped_replication_principal(auth_header).is_some();
+        let allowed = transport || feed;
         return Authorization {
             decision: if read_only {
                 AccessDecision::ReadOnly
