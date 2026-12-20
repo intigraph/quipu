@@ -1,6 +1,6 @@
 # Design: WebAssembly Support — running Quipu without a server
 
-> **Browser engine update:** The explorer now compiles SHACL, OWL and reactive
+> **Browser engine update (2026-12-20).** The explorer now compiles SHACL, OWL and reactive
 > Datalog by default. It validates imports and local writes and exposes real
 > validation reports. Semantic search uses a lazy, self-hosted JavaScript ONNX
 > backend; browser federation uses fetch. Section 7 describes this implementation.
@@ -30,6 +30,14 @@
 >
 > **Depends on [in-memory-read-model.md](in-memory-read-model.md).** The query
 > architecture is decided there; this document is downstream of it.
+
+**August 2026 porting notes.** The summary and §§1–5 below preserve the
+original blockers, distribution proposal and measurements. The measured
+sizes and device ceilings describe those builds. For the browser build,
+[CI](../../.github/workflows/ci.yml) checks `wasm32-unknown-unknown`.
+The edge/WASI case is a proposed use, without a support claim for
+`wasm32-wasip1`. Native `server` enables `remote`, which can also be selected
+independently (see [Cargo features](../../Cargo.toml)).
 
 **Summary:** Quipu's graph core is already wasm-clean — the whole
 Oxigraph-family stack, `ring`, `petgraph`, `datafrog` and `regex` compile for
@@ -96,8 +104,9 @@ graphs(g, class, parent_branch, created_at)             -- named-graph registry
   schema lookup.
 - `g` is the named graph; `0` is ROOT. Term ids are rowids so they are always
   ≥ 1 and never collide with the sentinel.
-- Four index permutations (`idx_eavt`, `idx_aevt`, `idx_vaet`, `idx_tx`) plus
-  `idx_geav` from the named-graph migration.
+- At the start of the port, four index permutations (`idx_eavt`, `idx_aevt`, `idx_vaet`, `idx_tx`) plus
+  `idx_geav` from the named-graph migration. The [current schema](../../src/schema.rs)
+  drops `idx_eavt` (see the measurement in §5).
 
 SPARQL evaluation: `spargebra` parses to algebra → `src/sparql/pattern.rs` walks
 the algebra → each leaf triple pattern is compiled by `src/sparql/triple.rs` into
@@ -476,14 +485,38 @@ Round trip: browser → OPFS → serialize → download → `quipu attach` — a
 reverse, a native `.db`'s bytes opening in a tab. No exporter to write, no
 format divergence.
 
+For local replicas, [the browser bindings](../../wasm/explorer/src/engine.rs)
+now pair `db.replicaExportSnapshot(expected, maxBytes)` with
+`Database.replicaOpenSnapshot(bytes, receipt, expected, maxBytes)`.
+The expected identity is JSON with `store_id`, `log_epoch` and `scope`.
+The [snapshot contract](../../src/bindings/snapshot.rs) requires a positive
+limit up to 64 MiB. Reopening preserves the cursor but leaves freshness
+unknown until catch-up.
+
 ## 7. Browser engine features
 
-The explorer's default features enable SHACL, OWL and reactive Datalog.
+The [explorer crate](../../wasm/explorer/Cargo.toml) disables Quipu's default
+features and enables SHACL, OWL and reactive Datalog through its own defaults.
 `rudof_rdf`, `rudof_iri` and `shacl` are pinned to exactly 0.3.42 in the root
 `Cargo.toml`, with their default networking features disabled. The browser uses the native SHACL validator on import and
 enables validation on writes after adopting the pack's shapes.
-`loadReport().shacl_compiled` retains its existing meaning;
-`explorerVersion().compiled_features` reports each compiled engine feature.
+The [JavaScript bindings](../../wasm/explorer/src/lib.rs) accept pendant
+archive bytes, a source and a timestamp. After module initialization, use
+the returned explorer instance to read the import report. Both report
+methods below return JSON strings.
+
+```js
+const explorer = Explorer.loadPendant(bytes, source, timestamp);
+const report = JSON.parse(explorer.loadReport());
+const features = JSON.parse(explorerVersion()).compiled_features;
+```
+
+`Explorer.loadPendantWithProgress(bytes, source, timestamp, callback)`
+adds progress notifications. `loadQpack` is a deprecated alias for
+`loadPendant`. The `report.shacl_compiled` and `features` flags describe
+compiled capabilities. They cannot establish that a particular import
+passed validation, a model loaded or a remote server was reachable.
+
 `validateShapes(shapesTurtle, dataTurtle)` returns native validation feedback,
 including individual results. Rejected writes preserve Error.message and add
 `error.validation` with violation counts and messages. Vocabulary admission
