@@ -650,8 +650,10 @@ unchanged.
 - `X-Quipu-Min-Source-Tx` is checked as for `/query`: 400 for a duplicate or
   malformed value, 409 with `reason` set to `min_source_tx_not_covered` and
   the held `source_tx` when the snapshot does not cover it.
-- A missing bootstrap, a disabled, absent or incomplete keyword index, or a
-  store with attachments returns 503 with `reason` set to `index_unknown`. A
+- A missing bootstrap cursor, parallel search enabled, attached stores or an
+  unavailable scoped keyword index (disabled, absent or incomplete) return
+  503 with `reason` set to `index_unknown`. Set `[quipu.search] parallel = false`
+  for relay keyword reads. A
   relay whose lineage stopped returns 503 with `reason` set to `rebuild`.
 - Every response, including refusals, carries `X-Quipu-Replica-Source-Tx`,
   `X-Quipu-Replica-Source-Time` and `X-Quipu-Relay-Staleness-Ms`, as for
@@ -2220,7 +2222,16 @@ fall back to global ranking. Omit both keys for legacy search.
 
 #### Usable context versus ranked candidates
 
-Every successful response also carries the `quipu-context/v1` contract:
+Check the response contract before interpreting `results`. Plain text searches
+with no explicit mode can return `retrieval.contract = "quipu-lexical-results/v1"`,
+for example when there is no embedding provider. This degraded response can
+contain indexed keyword hits or literal matches. Native MCP validates and
+returns these rows separately. Lexical rows have `evidence_mode: "lexical"`
+and omit `similarity`. In mixed responses, semantic rows must pass admission
+under `semantic_context`. Consumers that only understand semantic context
+must treat this contract as **UNKNOWN**.
+
+For `quipu-context/v1`, a refusal to admit ranked candidates looks like this:
 
 ```json
 {
@@ -2245,7 +2256,7 @@ Consumer validation requires a finite declared floor in `[0.52, 1]` before
 accepting either CONTEXT or NO CONTEXT. A lower, missing or malformed floor
 is UNKNOWN in these consumers, even when the server reports no context.
 
-Hybrid results use the explicit `context.admission: "hybrid-ranked-terms/v1"`
+Within a single ranking, hybrid results use the explicit `context.admission: "hybrid-ranked-terms/v1"`
 rule. An admitted row must have `ranking_reason: "hybrid"`, a finite fused
 `score` in `(0, 1]`, and `fusion_rank` from 1 through 20. It must also cover the
 query subject, every required identifier and the existing distinct-term
@@ -2272,8 +2283,8 @@ For example, if the top hit is semantic and has `shard_rank: 1` but lacks
 `invalid_parallel_rank_or_evidence`. No merged score can supply the missing
 cosine. The subject, identifier and term-coverage checks still apply.
 
-Keyword-only results (`ranking: "keyword"`, for example `"mode": "keyword"`)
-use `context.admission: "keyword-ranked-terms/v1"` instead of reporting
+For `quipu-context/v1` without a shard merge, keyword results
+(`ranking: "keyword"`) use `context.admission: "keyword-ranked-terms/v1"` instead of reporting
 `similarity_unavailable`. An admitted row must have `ranking_reason:
 "keyword"`, a finite non-negative BM25-derived `score`, and `keyword_rank`
 from 1 through 20 (every keyword result now carries its 1-based
@@ -2287,9 +2298,8 @@ paraphrase.
 to the semantic leg before fusion, and the keyword leg retains its BM25 scale.
 In automatic mode, content requests use hybrid only when hybrid is enabled,
 the keyword index is complete and a vector input/provider is available.
-Explicit modes retain their backend gates; configuring hybrid as the default
-also accepts content requests. This does not activate hybrid or backfill an
-existing store automatically.
+Select ROOT explicitly for content ranking on stores whose default includes
+named graphs. A keyword-only request rejects `ranking: "content"`.
 
 `results`, `count`, ranking scores, ordering, scope and temporal provenance remain
 unchanged diagnostic search output. They are **not** evidence that an answer
@@ -2297,9 +2307,8 @@ exists. Context consumers must render **NO CONTEXT** when
 `insufficient_context` is true and must not inject diagnostic candidate text.
 When it is false, consume only `context_results`. A missing or unknown contract,
 transport error or malformed response is **UNKNOWN**, never an empty successful
-search. This contract does not change storage, ranking or graph isolation. Native MCP
-renders only this admitted-context view: its `results` and `count` describe the
-admitted rows and omit diagnostic neighbors. Unsupported context responses are
+search. This contract does not change storage, ranking or graph isolation. For this contract, native MCP
+limits `results` and `count` to admitted rows. Unsupported context responses are
 MCP errors marked UNKNOWN. REST retains the diagnostic candidate view.
 
 Pure semantic admission requires the top candidate's raw `similarity` to
@@ -2330,15 +2339,21 @@ semantic rule, a row without a finite raw cosine also refuses
 scores never substitute for cosine there. Rows on a ranked rule fail with
 `invalid_fused_rank_or_score`, `invalid_keyword_rank_or_score` or
 `invalid_parallel_rank_or_evidence` when their rank or score evidence is
-malformed or out of range. Empty candidates produce `no_candidates`; all candidates below the floor
-produce `no_result_above_floor`. A below-floor top hit with another above-floor
-candidate produces `top_result_below_floor`. Other reasons include
+malformed or out of range. With usable query terms, empty results
+produce `no_candidates`. Under semantic admission, if every candidate falls
+below the floor the reason is `no_result_above_floor`. If the top hit falls below
+the floor but a later hit reaches it, the reason is
+`top_result_below_floor`. Other reasons include
 `similarity_unavailable`, `query_terms_unavailable`, `query_too_long`,
 `subject_not_covered`, `identifier_not_covered`, and `insufficient_term_coverage`.
 Queries over 4096 UTF-8 bytes cannot supply usable context under this contract.
 
-Vector similarity search. Body: `embedding` (or `query`), optional `limit`,
-`valid_at`, `ranking`, and best-effort scoping by `group_ids` / `entity_type`.
+#### Search inputs and defaults
+
+Send `query` text or a complete `embedding` vector. Optional fields include
+`limit`, `valid_at`, `ranking`, `group_ids` and `entity_type`. To use the server's
+automatic selection, omit `mode`. The request accepts only `semantic`,
+`keyword` or `hybrid`. The value `auto` belongs in server configuration.
 Plain `mode: "keyword"` also accepts `fields`, a nonempty list chosen from
 `title` (alias `label`) and `description`. Title includes `rdfs:label`,
 `skos:prefLabel`, `schema:name` and Dublin Core title. Description includes
@@ -2369,7 +2384,7 @@ even when fewer entities were returned than `limit`. Hybrid responses
 carry the same object when their lexical leg was bounded:
 
 ```json
-"keyword_bound": {"max_ranked_documents": 100000, "ranked_fields": "title", "ranked_documents": 81932}
+{"keyword_bound": {"max_ranked_documents": 100000, "ranked_fields": "title", "ranked_documents": 81932}}
 ```
 
 `ranked_fields` is `"title"` or `"none"`. A query below the ceiling ranks
@@ -2388,13 +2403,15 @@ omitted mode follows `[quipu.search] mode`, which defaults to `"auto"`: hybrid
 for text queries when an embedding provider or query embedding is present and the
 enabled keyword index is complete. No `ranking` override is needed. If hybrid is
 disabled or the keyword index is unavailable, auto selects semantic when embeddings
-are available, keyword otherwise. Embedding-only requests select semantic.
+are available. Embedding-only requests select semantic under auto.
 Explicit `mode: "semantic"` always requires embeddings; it never falls back.
-An omitted `limit` uses `[quipu.search] default_limit` (10). Requests above
-`max_limit` (1000) are refused. Vector candidates are oversampled by
-`oversample_factor` (10) before scoping and ranking.
-Automatic keyword responses include `search_mode: "keyword"` and
-`mode_reason: "no_embedding_provider"`. Explicit configured modes remain authoritative.
+Ordinary searches use `[quipu.search] default_limit` (10) when `limit` is absent
+and clamp unsigned limits to 1 through `max_limit` (1000 by default). The
+default vector `oversample_factor` is 10.
+Without embeddings, when auto selects the ready keyword index, responses include `search_mode: "keyword"` and
+`mode_reason: "no_embedding_provider"`. If neither a provider nor a
+ready index is available, a plain text search can fall back to literal
+matching. Explicit `mode: "keyword"` requires a ready index.
 
 Select one registered graph with `graph: "<IRI>"`, several with
 `graphs: ["<IRI>", "<IRI>"]`, or ROOT plus all named graphs with
@@ -2437,8 +2454,9 @@ unscoped search.
 
 Ordinary file-backed SQLite searches run one independent read-only search per
 selected graph. Registered attachments are searched in their own database files.
-REST `/search` and native MCP `quipu_search` share this path; clients using
-`/search` receive the same ranked results and coverage.
+REST `/search` and native MCP `quipu_search` share this path; REST retains
+the ranked candidates and coverage. MCP projects the applicable response
+contract described [above](#usable-context-versus-ranked-candidates).
 
 ```toml
 [quipu.search]
@@ -2454,8 +2472,7 @@ Coverage adds `search_scope.execution = "parallel-graphs/v1"`, `partial`, and
 shard produces an HTTP 200 partial answer when at least one shard completes.
 If none completes, search returns an explicit timeout error (HTTP 408).
 A partial keyword answer reports `complete: false`, so a request with
-`require_complete: true` refuses it rather than returning HTTP 200. Native MCP
-uses the same retrieval but returns only admitted context rows.
+`require_complete: true` refuses it rather than returning HTTP 200.
 Single-shard scopes ignore the shard deadline and use the overall request budget.
 The automatic multi-shard deadline uses 80% of remaining request time, or
 30 seconds without a request deadline. Missing results under partial coverage do not establish
@@ -2513,8 +2530,8 @@ is reconstructed; it is not exported as factual content.
 #### Hybrid fusion
 
 Hybrid is enabled by default: `[quipu.search] hybrid = true`, `mode = "auto"`,
-`alpha = 0.5`, `fusion = "rrf"` and `rrf_k = 60`. It still needs a ready
-keyword index. Request `mode: "hybrid"`, `alpha` in `[0,1]`,
+`alpha = 0.5`, `fusion = "rrf"` and `rrf_k = 60`. Intermediate weights need a ready
+keyword index and a query vector or provider. Request `mode: "hybrid"`, `alpha` in `[0,1]`,
 `fusion: "weighted" | "rrf"`, and positive `rrf_k`, or let `auto` choose it.
 Alpha is the semantic contribution: `alpha: 1` returns the existing semantic
 response exactly, without accessing the lexical index; `alpha: 0` returns the
@@ -2536,8 +2553,8 @@ weights use semantic type inference for both branches (`infer_types: true`);
 asserted-only hybrid type scopes are refused until both branches support them.
 Content reranking (`ranking: "content"`) is composed with intermediate fusion:
 it demotes the semantic leg before fusion, and the keyword leg keeps its BM25
-scale. Anchor ranking is not accepted at intermediate weights. Graph anchors
-compose with semantic, keyword and hybrid ranking when `anchored = true`.
+scale. With `anchored = true`, the [anchor step](#anchored-search) can rerank
+semantic, keyword or fused results after text scoring.
 Intermediate weights require query text; an optional embedding supplies the
 semantic branch. Endpoints retain their pure modes' input requirements and
 restrictions (keyword rejects embeddings; semantic permits an embedding without
@@ -2627,10 +2644,11 @@ result limit. A `Section`, `Chunk`, or `CodeSymbol` with no explanatory comment
 or content beyond its label/name is demoted: positive cosine similarity is
 halved, and negative similarity is reduced by half its magnitude. Metadata such
 as paths, line numbers and revisions does not count as content. Exact label/name
-queries are exempt. Artifacts with explanatory text and other entity types keep
+queries are exempt after collapsing whitespace and lowercasing. Artifacts with explanatory text and other entity types keep
 their similarity score. This is a relevance heuristic, not a trust classification.
 
-The default `ranking: "semantic"` preserves the original cosine order.
+For unanchored semantic search within one graph, the default
+`ranking: "semantic"` preserves the original cosine order.
 Choose `content` when retrieving explanatory operational knowledge; keep
 `semantic` for general search or locating code and documentation. An identifier
 can be the correct answer without any body text, so content ranking must not
@@ -2653,9 +2671,10 @@ the default model). A literal `...` inside the array is not valid JSON.
 
 `group_ids` is a best-effort **provenance** filter, not an isolation boundary.
 It selects entities, not facts:
-it narrows to entities whose facts trace (via `prov:wasGeneratedBy → episode →
-groupId`) to a listed group, and it **drops** ungrouped `/knot` facts (they have
-no episode to trace). `entity_type` restricts to an rdf:type IRI. See
+a nonempty list requires a path from the entity via `prov:wasGeneratedBy`
+to an episode with a matching `groupId`. An entity with only ungrouped
+`/knot` facts has no such path. For a matching entity, the returned text
+can still include facts from outside that group. `entity_type` restricts to an rdf:type IRI. See
 [group-isolation](https://github.com/intigraph/quipu/blob/main/docs/design/group-isolation.md).
 
 > ⚠️ **The `type: A, B` in a result's `text` is NOT valid as `/episode` input.** A
@@ -2723,7 +2742,7 @@ before fusion. Each source gets half the configured candidate pool; each text
 branch is capped at 1,000. When the pool is a single row, the neighbourhood
 candidate is preferred.
 This admits a near text match that falls below the global pool. Normalization
-and ranks use that bounded union. Anchored result limits above 1,000 are refused.
+and ranks use that bounded union. Anchored searches refuse an effective limit above 1,000 after clamping.
 Explicit named-graph anchors remain unsupported; traversal is ROOT-only.
 Malformed anchors and traversal options are refused.
 
@@ -2731,13 +2750,16 @@ The CLI exposes the same controls:
 
 ```bash
 quipu search "backup failure" --mode hybrid --alpha 0.5 --fusion rrf \
-  --anchor https://example.org/host --max-hops 3 --anchor-mode sort \
+  --graph urn:quipu:graph:root --anchor https://example.org/host --max-hops 3 --anchor-mode sort \
   --direction both --decay 0.5 --explain
 ```
 
 ### `POST /hybrid_search`
 
-Combined SPARQL filter + vector ranking.
+This read filters vector candidates with optional SPARQL. For keyword and
+vector fusion use [hybrid mode on /search](#hybrid-fusion). Put the candidate
+IRI in the first projected variable and keep the SPARQL result within 1,000
+rows. The search `limit` controls how many ranked matches are returned.
 
 ```bash
 curl -s localhost:3030/hybrid_search -X POST \
@@ -2753,15 +2775,20 @@ curl -s localhost:3030/hybrid_search -X POST \
 array of the model's dimension instead to skip that step; a literal `...` in
 the array is not valid JSON. `sparql` is optional: without it, ranking covers
 all candidates. `limit` defaults to `[quipu.search] default_limit` (10), and
-optional `valid_at` applies to both the SPARQL filter and the ranking. When a write bearer is configured,
-send `Authorization: Bearer <token>` as for other tool routes.
+optional `valid_at` applies to both the SPARQL filter and the ranking. With
+[read authentication](#require-credentials-for-reads) enabled, include an
+accepted read bearer.
 
 ### `POST /project`
 
-Graph projection and algorithms.
+The server applies write authorization to every algorithm because
+`louvain` can persist community assignments. Even `in_degree` requires a
+writable server. With a configured write bearer, set `QUIPU_AUTH_TOKEN`
+and include the authorization header shown here.
 
 ```bash
 curl -s localhost:3030/project -X POST \
+  -H "Authorization: Bearer $QUIPU_AUTH_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"algorithm": "in_degree", "limit": 10}'
 ```
@@ -2772,9 +2799,11 @@ algorithms such as `in_degree`.
 ### `POST /render`
 
 Prepare a deterministic markdown file plan from a stored specification or an
-ad-hoc specification. This protected computation requires an accepted bearer;
-it remains a pooled read-only endpoint, including on read-only servers. Missing
-or invalid credentials refuse, and open-write mode does not open this route.
+ad-hoc specification. This protected read works on read-only servers.
+Unsigned requests require an accepted bearer even when ordinary reads and
+writes are open. Signed reads use `X-Quipu-Attestation`. A failed verification
+never falls back to bearer authentication. With [read authentication](#require-credentials-for-reads) set to
+`bearer`, signed reads also need the store's bearer.
 The server neither writes files nor accepts a destination. The CLI declares `cli-render` in
 `X-Quipu-Client` and publishes the verified plan locally.
 
@@ -2806,11 +2835,17 @@ receipt.
 
 ### `GET|POST /report`
 
-Live graph report: top hubs (god-nodes), surprising cross-community connections,
-and auto-suggested questions (see `quipu_report` in the
-[MCP tools reference](./mcp-tools.md)). Read-only. `GET` returns the report with
-defaults; `POST` accepts an options body (`type`, `predicate`, `hubs`,
-`surprises`, `questions`).
+This read projects current ROOT facts. `GET` uses the same defaults as
+`POST` with `{}`. To filter the projection, send `type` or `predicate` in the
+POST body. The response includes `graph` statistics and three lists.
+
+| POST option | Default maximum | Response field |
+|---|---:|---|
+| `hubs` | 10 | `hubs`, ordered by PageRank with in-degree shown |
+| `surprises` | 10 | `surprising_connections` across communities |
+| `questions` | 8 | `suggested_questions` |
+
+See also `quipu_report` in the [MCP tools reference](./mcp-tools.md).
 
 ```bash
 curl -s localhost:3030/report
