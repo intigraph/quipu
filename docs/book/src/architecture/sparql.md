@@ -46,6 +46,45 @@ out-of-range pages run the ordinary evaluator. Rebuild to regain indexed
 reads. Dropping the index releases its memory. No schema change,
 backfill or rollback step is required.
 
+## Indexing a pinned HTTP query
+
+Set `QUIPU_HISTORICAL_PAGE_QUERY` to a local UTF-8 file containing one
+SELECT (up to 64 KiB) before starting `quipu-server`. Send the same
+query text and a positive `tx` to `POST /query` as usual. Trailing
+whitespace is ignored for matching. No client registration is needed.
+Use a trusted file and size the read pool for the extra memory.
+
+Each ordinary reader builds one in-memory index at startup. With no
+read pool the writer builds it. Startup logs report whether the plan
+qualified and how long setup took. Construction evaluates membership,
+sort fields and incoming edge contributions across the store at its
+head transaction. This work and memory grow with the data. Each reader
+retains at most one million subject and edge rows combined and 128 MiB
+of key text, plus container overhead. Transient evaluation can use more.
+Measure startup and resident memory before enabling multiple readers.
+
+The supported shape combines a distinct string total with an ordered
+subquery selecting up to 64 subject IRIs and a per-target distinct
+string count. The named-graph patterns must partition by subject, and
+edge lookups must use the source or its alias. The index stores reference
+counts for repeated keys. Ascending sort columns must each use a single
+type (integer or string). Tied tuples, attachments, unsupported plans,
+other query texts and restricted datasets use normal evaluation.
+
+Moving the pin in either direction reads the intervening fact log and
+replaces each changed subject's contributions at the requested snapshot.
+This work is charged to the read. A missing target count runs that group
+normally to preserve OPTIONAL semantics. The outer query still reads
+the selected subjects from the original graphs. Authorization, transaction
+validation and response limits still apply.
+
+More than 256 intervening log rows, changes to a graph used for a
+cross-subject exclusion, or a failed refresh discard the index. Ordinary
+evaluation continues until restart or explicit reinstallation with
+`Store::install_historical_page`. Embedded callers can inspect
+`Store::historical_page_hits`. Unset the variable and restart to disable
+the feature. No migration or on-disk rollback is needed.
+
 ## How It Works
 
 1. **Parse**: SPARQL string -> AST via [spargebra](https://crates.io/crates/spargebra)
