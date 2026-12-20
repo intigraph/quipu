@@ -53,12 +53,16 @@ protocol handlers that bypass tool-write admission.
 
 ## Shed reads
 
-When `[quipu.server] read_admission_wait_ms` is positive, a read that cannot
-be admitted in time returns HTTP **429** with `Retry-After` and
+Under `[quipu.server]`, `read_admission_wait_ms` defaults to `0` (early
+shedding off). A positive value limits the wait for ordinary read admission
+to the smaller of that interval and any remaining request budget. A read
+that misses this deadline returns HTTP **429** with `Retry-After` and
 `code: "read_not_started"`, `read_started: false`. The read did not run, so
 retry after the indicated delay. Send `X-Quipu-Priority: background` on
 non-critical reads. With shedding enabled they never queue and must leave
-`read_background_reserve` permits free (default `1`). See
+`read_background_reserve` permits free (default `1`). With one admission permit
+and the default reserve, every background read is shed while this mode is on.
+See
 [Read concurrency](read-concurrency.md#early-read-shedding).
 
 ## Unrecognized request fields
@@ -734,7 +738,7 @@ Store statistics, and the store id that signed writes bind to (quipu-write-v2).
 curl localhost:3030/stats
 ```
 
-Example response (omitting [write refusal counters](write-refusals.md))
+This example omits the [write refusal counters](write-refusals.md).
 
 ```json
 {"facts": 1234, "root_live_triples": 1234, "entities": 56, "predicates": 12,
