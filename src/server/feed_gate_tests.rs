@@ -44,7 +44,7 @@ pub(crate) struct Fixture {
     _dir: tempfile::TempDir,
     authority: OwnerReadPolicy,
     grant: ReadGrant,
-    profile: profile::ScopedReplicationConfig,
+    pub(crate) profile: profile::ScopedReplicationConfig,
 }
 
 impl Fixture {
@@ -91,6 +91,13 @@ impl Fixture {
 
     pub(crate) fn scope(&self) -> Scope {
         Scope::for_caller(&self.profile, "Bearer first")
+    }
+
+    pub(crate) fn grant_root(&mut self) {
+        self.grant
+            .graphs
+            .insert(quipu::schema::ROOT_GRAPH_IRI.into());
+        self.set_revoked(false);
     }
 
     pub(crate) fn set_revoked(&mut self, revoked: bool) {

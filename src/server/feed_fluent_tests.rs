@@ -22,6 +22,9 @@ use super::super::{Cursor, FeedFrame, Params, feed_hub::Hub};
 use super::FluentFeed;
 use crate::{SharedStore, StoreHandle};
 
+#[path = "feed_auth_tests.rs"]
+mod feed_auth_tests;
+
 const ROOT: &str = quipu::schema::ROOT_GRAPH_IRI;
 const COUNT: &str = "urn:fluent:count";
 

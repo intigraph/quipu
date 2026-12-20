@@ -400,8 +400,11 @@ Each replication bearer authenticates against exactly one registry:
   challenge a session opened by a scoped credential.
 - A bearer from the scoped registry receives only its current `replicate`
   grants. It cannot challenge a full-store session.
-- Neither bearer can write, read outside the three replication operations, or
-  fall back to the shared or named writer credentials.
+- Only the scoped registry also permits [feed subscriptions](#get-eventsstream-and-get-changesstream)
+  to one named graph per subscription. Even an explicit ROOT grant cannot
+  authorize a ROOT feed.
+- Neither bearer can write, perform ordinary reads, or fall back to shared
+  or named writer credentials.
 
 For a coherent, pinned source receipt, use `POST /acquire` for a single file,
 or `POST /acquire/composed` for qualified MAIN scope with fenced immutable
@@ -4446,13 +4449,14 @@ delivers every event or transaction committed meanwhile, in order, and does
 not repeat the one the cursor names. A transaction
 ID is not an event offset and must never be sent to `/events/commit`.
 
-These routes take the ordinary read authentication, which reads every graph.
-Graph-scoped credentials (scoped replication, scoped tenant reads) are refused
-on them. The stream also enforces per-graph authorization for a graph-scoped
-caller. Such a caller must name one `graph` and hold a live grant for it. The
-grant is rechecked before every frame, and a revoked grant ends the stream
-with `quipu.error` before the withheld frame. This path stays closed until a
-graph-scoped credential is admitted to these routes.
+Ordinary read authentication retains access to every graph. A bearer from
+`[quipu.server.scoped_replication]` must supply exactly one `graph` with a
+live `replicate` grant. Missing scope, ROOT and ungranted graphs return HTTP
+403. Legacy replication and scoped tenant read credentials remain excluded.
+The server rechecks the grant before every frame. Revocation ends the stream
+with `quipu.error` in place of the withheld frame. After re-grant, resume from
+the last applied ID.
+
 Fifteen-second heartbeat comments do not read the store; commit hints are
 checked against the durable feed after crossing the writer barrier. An hourly
 backstop covers writes from other connections. A `quipu.error` event has no ID
@@ -4485,8 +4489,14 @@ it is split into parts, so this is not a total heap bound. See the
 ### `GET /feed/ws`
 
 The same two feeds, and one fluent's value changes, over one WebSocket (`docs/design/event-push.md` §3), so many
-filters share one connection. Authentication is the same as for reads and is
-checked at the upgrade. A connection takes one of the 64 stream slots that the
+filters share one connection. The upgrade accepts the same credentials as
+SSE. For a scoped replication bearer, each event, change or fluent subscription
+must name one non-ROOT `graph` with a live `replicate` grant. Refusal or
+revocation sends `quipu.error` for that subscription and leaves the connection
+open. The server rechecks the grant before each frame. After re-grant, resume
+with `since` set to the last applied cursor.
+
+A connection takes one of the 64 stream slots that the
 SSE streams share, whatever number of subscriptions it carries. A connection
 holds at most 32 subscriptions, and the process at most 1,024. Exhausted stream
 capacity answers the upgrade with HTTP 503.

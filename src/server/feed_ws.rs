@@ -174,7 +174,21 @@ pub(super) fn handle(
     };
     let sub = message["sub"].as_str().map(str::to_string);
     match message["op"].as_str() {
-        Some("subscribe") => subscribe(store, scope, &message, subs, outbox, quota).err(),
+        Some("subscribe") => {
+            // Value keeps only the last duplicate key. Check the original
+            // message for exactly one graph before accepting a scoped sub.
+            #[derive(serde::Deserialize)]
+            struct Graph {
+                #[serde(rename = "graph")]
+                _graph: String,
+            }
+            if scope.is_scoped()
+                && (message.get("graphs").is_some() || serde_json::from_str::<Graph>(text).is_err())
+            {
+                return Some(refusal(sub.as_deref(), super::feed_gate::UNSCOPED));
+            }
+            subscribe(store, scope, &message, subs, outbox, quota).err()
+        }
         Some("unsubscribe") => {
             let Some(sub) = sub else {
                 return Some(refusal(None, "unsubscribe names no sub"));
