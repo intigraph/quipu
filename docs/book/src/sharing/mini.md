@@ -162,8 +162,9 @@ quipu mini refresh --owner local --name working --timestamp 2026-02-01T00:00:00Z
 
 Refresh retains the mini's identity and advances its recorded home cut by
 replaying the home's change feed for writable members. Reference members remain
-read-through. The existing mini feature switch and protected owner configuration
-are required; this command enables no client routing or scheduled refresh.
+read-through. For `--owner local`, set `QUIPU_MINI_OWNERS` to the path of the
+protected JSON file containing the `owners.local` entry. Refresh needs no
+separate feature switch and enables neither client routing nor scheduled refresh.
 
 Merge local proposals first, including held remainders. Refresh refuses them
 with `unmerged-local-writes` (exit 41). Shapes pinned during materialization
