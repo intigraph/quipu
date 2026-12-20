@@ -389,3 +389,31 @@ fn grouped_page_uses_requested_pin_without_registration() {
     );
     assert_eq!(store.historical_page_hits(), 4);
 }
+
+#[test]
+fn automatic_selection_respects_fallback_and_join_budget() {
+    let (store, ctx) = fixture(200);
+    let query = &page::page_queries(true)[0];
+    for unsupported in [
+        query.replace("?priority ?created ?id LIMIT", "?priority LIMIT"),
+        query.replace("?owner a <urn:Record>", "?owner ?predicate <urn:Record>"),
+        query.replace("LIMIT 3", "LIMIT 3 OFFSET 1"),
+    ] {
+        query_temporal(&store, &unsupported, &ctx).unwrap();
+        assert_eq!(store.historical_page_hits(), 0);
+    }
+    let result = query_temporal(&store, query, &ctx).unwrap();
+    check(&store, 200, &result);
+    assert_eq!(store.historical_page_hits(), 1);
+    let tight = TemporalContext {
+        row_cap: Some(2),
+        ..ctx.clone()
+    };
+    assert!(query_temporal(&store, query, &tight).is_err());
+    assert_eq!(store.historical_page_hits(), 1);
+    assert_eq!(
+        bytes(&result),
+        bytes(&query_temporal(&store, query, &ctx).unwrap())
+    );
+    assert_eq!(store.historical_page_hits(), 2);
+}

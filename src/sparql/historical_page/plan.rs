@@ -263,7 +263,10 @@ fn owner_lookup(p: &P, g: &mut HashSet<String>, owners: &mut Vec<Variable>, name
             ..
         } => owner_lookup(inner, g, owners, named),
         P::Bgp { patterns } => patterns.iter().all(|pat| {
-            if named && let T::Variable(s) = &pat.subject {
+            if named
+                && matches!(pat.predicate, N::NamedNode(_))
+                && let T::Variable(s) = &pat.subject
+            {
                 owners.push(s.clone());
                 true
             } else {

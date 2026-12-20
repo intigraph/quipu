@@ -79,6 +79,11 @@ async fn indexed_page_http() {
     assert_eq!(handle.read().historical_page_hits(), 1);
     assert_eq!(expected, read(&handle, query, pin).await);
     assert_eq!(handle.read().historical_page_hits(), 2);
+    // An explicit selection can still replace an automatically built plan.
+    let explicit = &page::queries()[0];
+    assert!(handle.read().install_historical_page(explicit).unwrap());
+    assert_eq!(expected, read(&handle, explicit, pin).await);
+    assert_eq!(handle.read().historical_page_hits(), 1);
 }
 
 #[tokio::test]
@@ -99,7 +104,7 @@ async fn indexed_page_scale() {
     let mut cases = vec![];
     for n in [14000, 140000] {
         let start = Instant::now();
-        let (mut store, ctx) = page::build(n, term);
+        let (store, ctx) = page::build(n, term);
         eprintln!("setup n={n} elapsed={:?}", start.elapsed());
         store
             .attestation_register(&super::test_identity().1)

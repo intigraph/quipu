@@ -37,8 +37,8 @@ the ordered subquery, leaving the outer response limit intact. The
 index covers up to 64 unique IRI keys, optionally with a distinct count
 per key and a separate scalar distinct total. Preparation runs the
 membership, ordering and aggregate work at the requested snapshot.
-It can cost as much as a full scan. Regular one-shot queries do not
-prepare an index automatically.
+It can cost as much as a full scan. The maintained index below serves
+a narrower query shape and can follow changes to the pin.
 
 The index borrows one store and retains the original graph scope.
 Unsupported algebra returns `None`. Writes invalidate coverage and
@@ -48,20 +48,23 @@ backfill or rollback step is required.
 
 ## Indexing a pinned HTTP query
 
-Set `QUIPU_HISTORICAL_PAGE_QUERY` to a local UTF-8 file containing one
-SELECT (up to 64 KiB) before starting `quipu-server`. Send the same
-query text and a positive `tx` to `POST /query` as usual. Trailing
-whitespace is ignored for matching. No client registration is needed.
-Use a trusted file and size the read pool for the extra memory.
+By default, the first eligible SELECT with a positive `tx` on each
+reader builds a maintained index at that pin. This applies to
+`POST /query` and embedded `query_temporal` calls. The first request
+pays for membership, ordering and incoming edge scans under its normal
+deadline. Both cold latency and memory grow with the data. Later reads
+on that connection reuse the index for the same query text (up to
+64 KiB, ignoring trailing whitespace) and join budget. A different query
+cannot evict the active index. With a read pool, each reader warms
+independently.
 
-Each ordinary reader builds one in-memory index at startup. With no
-read pool the writer builds it. Startup logs report whether the plan
-qualified and how long setup took. Construction evaluates membership,
-sort fields and incoming edge contributions across the store at its
-head transaction. This work and memory grow with the data. Each reader
-retains at most one million subject and edge rows combined and 128 MiB
-of key text, plus container overhead. Transient evaluation can use more.
-Measure startup and resident memory before enabling multiple readers.
+To choose the query in advance, set `QUIPU_HISTORICAL_PAGE_QUERY` to a
+trusted local UTF-8 file containing one SELECT before starting
+`quipu-server`. Each reader then attempts the build at the head
+transaction during startup and logs its duration. Without a read pool,
+the writer holds the index. Each connection retains at most one million
+subject and edge rows combined and 128 MiB of key text, plus container
+overhead. Transient evaluation can use more.
 
 The supported shape combines a distinct string total with an ordered
 subquery selecting up to 64 subject IRIs and a per-target distinct
@@ -80,12 +83,12 @@ validation and response limits still apply.
 
 Static exclusion and optional lookup tables allow up to 4,096 rows each
 and a shared 4 MiB budget for cells and text. Larger relations use
-ordinary evaluation. More than 256 intervening log rows, changes to a graph used for a
-cross-subject exclusion, or a failed refresh discard the index. Ordinary
-evaluation continues until restart or explicit reinstallation with
-`Store::install_historical_page`. Embedded callers can inspect
-`Store::historical_page_hits`. Unset the variable and restart to disable
-the feature. No migration or on-disk rollback is needed.
+ordinary evaluation. More than 256 intervening log rows, changes to a
+graph used for a cross-subject exclusion, or a failed refresh discard
+the index. That request uses ordinary evaluation. The next eligible
+request can rebuild. Embedded callers can use
+`Store::install_historical_page` to preselect a query and
+`Store::historical_page_hits` to inspect use. No migration is needed.
 
 ## How It Works
 
