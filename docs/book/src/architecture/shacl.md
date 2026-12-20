@@ -5,12 +5,13 @@
 > `validate`/`validate_or_reject` and `ValidationFeedback`/`ValidationIssue`;
 > write-time enforcement is wired via `[quipu.shacl] validate_on_write`
 > (`src/config.rs` → `src/server.rs`), with `/shapes` and `/validate` REST routes.
-> The engine is rudof's `shacl` crate with `rudof_rdf` and `rudof_iri`, all pinned
+> The engine is rudof's `shacl` crate (Cargo alias `shacl_engine`) with
+> `rudof_rdf` and `rudof_iri`, all pinned
 > to `=0.3.42` behind the `shacl` feature (included in the default `full` bundle),
 > not `rudof_lib`. Support is bounded by the admission matrix below; this is not
 > a claim of complete SHACL Core or SHACL 1.2 conformance.
 
-Quipu enforces strict schema at write time via
+With write validation enabled and shapes loaded, Quipu checks writes using
 [SHACL](https://www.w3.org/TR/shacl/) (Shapes Constraint Language),
 powered by [rudof](https://github.com/rudof-project/rudof).
 
@@ -220,26 +221,26 @@ each write gate; it is not a claim of complete SHACL Core conformance:
 
 ## Reusable Validators
 
-Create a `Validator` once and validate multiple data payloads:
+A `Validator` retains the parsed shapes. Each call checks a separate data
+graph. Using the Person example above, Alice's name in the first payload
+cannot satisfy the second payload's minimum count.
 
 ```rust
-let validator = Validator::from_turtle(shapes)?;
+let validator = Validator::from_turtle(shapes).unwrap();
+let missing_name = b"@prefix ex: <http://example.org/> . ex:alice a ex:Person .";
 
-// Validate multiple payloads
-let result1 = validator.validate(data1.as_bytes())?;
-let result2 = validator.validate(data2.as_bytes())?;
-
-// Or use the convenience reject method
-validator.validate_or_reject(data.as_bytes())?;
+assert!(validator.validate(data.as_bytes()).unwrap().conforms);
+assert!(!validator.validate(missing_name).unwrap().conforms);
+assert!(validator.validate_or_reject(missing_name).is_err());
 ```
 
 ## Memory cost on large payloads
 
-Validation memory grows linearly with the payload. The engine memoizes every
-`(value node, shape)` pair it checks, for the whole run. On the v0.18.2
-repository share (359,444 triples) `quipu validate` peaked at 4.46 GiB, about
-12.5 KB per triple; three shapes with many value nodes accounted for most of it.
-Size memory limits for imports that validate against shapes accordingly. See
+The v0.18.2 repository-share probe reported roughly linear growth over
+prefixes of one export. For the full 359,444 triples, `quipu validate` peaked
+at 4.46 GiB, about 12.5 KB per triple. Three shapes with many value nodes
+accounted for most of the cost. Measure your own shapes and payloads before
+setting memory limits. The historical results and reproduction script are in
 `docs/probes/receiver-shacl-memory/` in the repository.
 
 ## Code Entity Shapes

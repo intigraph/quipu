@@ -61,29 +61,25 @@ Tool: `quipu_list_proposals`
 
 Tool: `quipu_accept_proposal`
 
-When a **shape** proposal is accepted, Quipu:
+With the `shacl` feature, accepting a **shape** proposal checks Turtle
+syntax and parses the shapes with `Validator::from_turtle`. A failure leaves
+the proposal pending. The proposal's `target` names the registry set,
+independently of the shape IRIs in the document.
 
-1. Validates the Turtle diff is syntactically correct
-2. Verifies it parses as valid SHACL
-3. Writes the shape to the `shapes` table
-4. Records the approver and timestamp
+Before loading the document, `Proposal::reused_set` in `src/proposal.rs`
+looks for **another name** holding exactly the same Turtle. It checks both
+the SHA-256 digest and the original bytes.
 
-If the Turtle is invalid, the proposal stays **pending** and an error is returned.
+- With no match, Quipu loads or updates the set named by `target`. Reordering
+  triples or changing whitespace can therefore create a second copy under a
+  new name even if the RDF is equivalent.
+- With a match, Quipu reuses the first matching set in name order and skips
+  the registry write. The MCP response names it in `reused_set` and the
+  decision note records `reused_set=<name>`.
+- If a match exists but `target` already holds different Turtle, Quipu
+  refuses acceptance and leaves the proposal pending.
 
-The accepted shape is stored as a shape set named by the proposal's `target`
-field (not by an IRI parsed from the Turtle). Acceptance first checks the loaded
-shape sets (`Proposal::reused_set` in `src/proposal.rs`):
-
-- If another set already holds **byte-identical** Turtle (matching SHA-256 digest
-  and equal bytes), no second copy is loaded. The existing set is **reused**, the
-  accept response reports it as `reused_set`, and the decision note records
-  `reused_set=<name>`.
-- If that reuse is possible but the `target` name is already occupied by
-  different Turtle, acceptance refuses and the proposal stays pending.
-- Otherwise the Turtle is loaded under the `target` name.
-
-Equivalent but not byte-identical Turtle (reordered triples, different
-whitespace or prefixes) is not detected as a duplicate and loads a second copy.
+Successful acceptance records the approver and timestamp.
 
 ### Data Migrations
 
@@ -106,7 +102,7 @@ Quipu renders to a SPARQL Update template.
 {
   "kind": "shape",
   "target": "people",
-  "diff": "... sh:property [ sh:path ex:fullName ; sh:minCount 1 ] ...",
+  "diff": "@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix ex: <http://example.org/> .\nex:PersonShape a sh:NodeShape ; sh:targetClass ex:Person ; sh:property [ sh:path ex:fullName ; sh:minCount 1 ] .\n",
   "proposer": "agent/modeller",
   "migration": [
     { "op": "rename_predicate", "from": "http://example.org/name", "to": "http://example.org/fullName" },
@@ -134,7 +130,7 @@ On accept:
 1. Every operation is evaluated against the state before the migration,
    on the ROOT graph. The program's net change is
    `(before − deletes) ∪ inserts`.
-2. The proposed shapes are loaded, the decision is recorded, and the change set
+2. The proposed shapes are loaded or reused, the decision is recorded, and the change set
    passes the write gate under the **new** shapes and vocabulary.
 3. The change commits as **one transaction** with source `migration:<id>`.
    Old facts are superseded: their valid time closes at the decision instant
@@ -163,7 +159,8 @@ default 50, capped at 1000.
 
 #### Blast-radius plan and risk gate
 
-Before a proposal is accepted, Quipu plans what it touches and scores the risk.
+The CLI, MCP and REST acceptance paths run the risk gate before calling the
+store. Direct calls to `Store::accept_proposal` skip this planning step.
 The plan writes nothing. `quipu propose plan <id>` prints it (`--format json`
 for the structured form), `quipu_list_proposals` with `"plan": true` attaches
 it to each pending proposal, and `quipu_accept_proposal` returns it as `plan`.
@@ -267,7 +264,7 @@ agents a clear remediation path instead of a dead-end error.
 
 - The `proposals` table uses a text `diff` column so that SHACL shape diffs and
   future OWL axiom diffs can coexist. The `kind` column disambiguates.
-- Proposals without a migration only mutate shape/ontology definitions. A
+- Without a migration, only shape proposals can update the registry. A
   migration writes facts only through the normal write path, in one
   transaction attributed to `migration:<id>`.
 - Over MCP and REST there is no default approver: accept and reject refuse a
@@ -316,6 +313,9 @@ cannot remove protection. High-risk or incomplete plans return the changed slots
 as a decision report and write nothing. The conservative fallback holds the whole
 merge; it does not apply a subset whose interaction has not been proved safe.
 There is no reviewer-string or risk-reason override for automatic application.
+
+If the before and after graphs together exceed 50,000 triples, the dependency
+scan reports an undetermined result.
 
 The qualified query surface is ROOT-only SELECT/ASK over bounded basic patterns,
 joins, unions, minus, projection, distinct, and existence filters. Complete answer
