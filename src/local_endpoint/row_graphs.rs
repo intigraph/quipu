@@ -340,3 +340,33 @@ impl Rewrite<'_> {
         })
     }
 }
+
+#[test]
+fn rewrite_checks_nested_expressions_even_in_copied_patterns() {
+    let graphs = [NamedNode::new("urn:example:g").unwrap()];
+    for (clause, accepted) in [
+        ("FILTER(IF(true, RAND() < 0.5, false))", false),
+        ("BIND(CONCAT(STRUUID(), 'x') AS ?hidden)", false),
+        ("OPTIONAL { ?s ?p ?t FILTER(!(RAND() > 0.5)) }", false),
+        ("GRAPH ?g { ?s ?p ?t FILTER(STR(NOW()) != '') }", false),
+        ("MINUS { ?s ?p ?t BIND(STR(UUID()) AS ?v) }", false),
+        ("FILTER(STRLEN(STR(?n)) > 0)", true),
+        ("BIND(CONCAT(STR(?n), 'RAND()') AS ?hidden)", true),
+        ("OPTIONAL { ?s ?p ?t FILTER(BOUND(?t)) }", true),
+    ] {
+        let text = format!("SELECT ?s WHERE {{ ?s ?p ?n . {clause} }}");
+        let Query::Select { pattern, .. } =
+            crate::sparql::sparql_parser().parse_query(&text).unwrap()
+        else {
+            unreachable!()
+        };
+        let mut rewrite = Rewrite {
+            defaults: &graphs,
+            original: &graphs,
+            restrict: false,
+            widened: false,
+            vars: Vec::new(),
+        };
+        assert_eq!(rewrite.pattern(&pattern).is_some(), accepted, "{clause}");
+    }
+}

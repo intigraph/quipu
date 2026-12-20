@@ -166,14 +166,8 @@ fn minus_cannot_see_default_graph_blockers_in_the_named_dataset() {
 fn volatile_branches_never_claim_exact_provenance() {
     let (_f, e) = populated();
     for (clause, expected) in [
-        ("FILTER(IF(true, RAND() < 0.5, false))", "dataset"),
-        ("BIND(CONCAT(STRUUID(), 'x') AS ?hidden)", "dataset"),
-        (
-            "OPTIONAL { ?s <urn:example:title> ?t FILTER(!(RAND() > 0.5)) }",
-            "dataset",
-        ),
-        ("FILTER(STRLEN(STR(?n)) > 0)", "exact"),
-        ("BIND(CONCAT(STR(?n), 'RAND()') AS ?hidden)", "exact"),
+        ("FILTER(RAND() < 0.5)", "dataset"),
+        ("FILTER(BOUND(?n))", "exact"),
     ] {
         let body = query(
             &e,

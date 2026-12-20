@@ -48,7 +48,13 @@ fn composition_rejects_links_and_shared_files_before_open_and_on_reuse() {
     drop(e);
 
     let e = endpoint(&f.manifest);
-    for suffix in ["-wal", "-shm", "-journal", ".writer-lease"] {
+    for suffix in [
+        "-wal",
+        "-shm",
+        "-journal",
+        ".writer-lease",
+        ".ownership.json",
+    ] {
         let sibling = path.with_extension(format!("db{suffix}"));
         if sibling.exists() {
             fs::remove_file(&sibling).unwrap();

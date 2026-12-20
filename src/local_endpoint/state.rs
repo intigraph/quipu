@@ -38,12 +38,20 @@ pub(super) fn directory(dir: &Path) -> Result<()> {
     private(&meta)
 }
 
-/// Check before SQLite can follow a link, recover a journal or acquire a
+/// Check before `SQLite` can follow a link, recover a journal or acquire a
 /// lease. Only a missing main file permits exclusive creation.
 pub(super) fn existing(path: &Path) -> Result<bool> {
     directory(path.parent().ok_or_else(denied)?)?;
     let mut exists = false;
-    for suffix in ["", "-wal", "-shm", "-journal", ".writer-lease", ".lock"] {
+    for suffix in [
+        "",
+        "-wal",
+        "-shm",
+        "-journal",
+        ".writer-lease",
+        ".lock",
+        ".ownership.json",
+    ] {
         let mut name = path.as_os_str().to_owned();
         name.push(suffix);
         match fs::symlink_metadata(name) {
