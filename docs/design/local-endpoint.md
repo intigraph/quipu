@@ -312,8 +312,11 @@ listener; no supervisor starts it yet.
   principal, `token_sha256`, `uid` and `loopback` entries) must be regular
   files with no group or other permission bits. An empty credential list, a
   failed manifest activation, a non-loopback address or an existing socket
-  path refuses startup before anything is served. The socket is removed when
-  serving stops; a socket left by a killed process must be removed by the
+  path refuses startup before anything is served. On SIGINT or SIGTERM both listeners drain active
+  requests. Dropping the listener, cancelling its task, or leaving startup
+  after a bind error also triggers cleanup. Cleanup removes the socket only
+  if the path still names the original device and inode. A socket left by
+  an abrupt process exit must be removed by the
   supervisor, never replaced by the listener.
 - **Shapes.** `POST /shapes` reads the shapes stored in every set holding a
   member still granted to the principal, and never opens another tenant's
@@ -350,6 +353,8 @@ listener; no supervisor starts it yet.
   sub-selects and `GRAPH ?g` bounded by `FROM NAMED` are attributed.
   If the companion adds default graphs to the named graphs, `MINUS` falls
   back to `dataset` because its right side could remove valid derivations.
+  If a compact graph name also identifies another selected graph, both
+  compact and verbose responses use `dataset` to avoid misattribution.
   Volatile expressions such as `RAND()`, `UUID()` or `NOW()` also force
   `dataset`, since the companion could see different matches.
   Property paths, aggregates, nested limits, `EXISTS`, nested `GRAPH`,

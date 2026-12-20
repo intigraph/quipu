@@ -181,3 +181,54 @@ fn volatile_branches_never_claim_exact_provenance() {
         assert_eq!(body["graph_provenance"], expected, "{clause}: {body}");
     }
 }
+
+#[test]
+fn compact_graph_names_cannot_shadow_another_absolute_iri() {
+    const FULL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+    let mut store = Store::open_in_memory().unwrap();
+    let time = "2026-12-19T00:00:00Z";
+    store
+        .load_shapes(
+            "prefix",
+            "@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .",
+            time,
+        )
+        .unwrap();
+    for (graph, title) in [(FULL, "first"), ("rdf:type", "second"), (A_WORK, "third")] {
+        crate::tool_graph_create(&store, &json!({"graph":graph})).unwrap();
+        crate::tool_knot(
+            &mut store,
+            &json!({"graph":graph, "timestamp":time,
+            "turtle":format!("{PREFIX}ex:item ex:title \"{title}\" .")}),
+        )
+        .unwrap();
+    }
+    for verbose in [false, true] {
+        for other in ["rdf:type", A_WORK] {
+            let input = json!({"verbose": verbose, "query": format!("SELECT ?t FROM <{FULL}> FROM <{other}> WHERE {{ ?s <{EX}title> ?t }}")});
+            let mut body = crate::tool_query(&store, &input).unwrap();
+            let selected = [FULL.to_owned(), other.to_owned()].into_iter().collect();
+            let exact = super::super::row_graphs::exact(&store, &input, &body, &selected);
+            super::super::provenance::annotate_query(&mut body, &selected, exact);
+            if other == A_WORK {
+                assert_eq!(body["graph_provenance"], "exact", "{body}");
+                assert_eq!(
+                    by_row(&body, "t"),
+                    vec![
+                        ("\"first\"".into(), json!([FULL])),
+                        ("\"third\"".into(), json!([A_WORK]))
+                    ]
+                );
+            } else {
+                assert_eq!(body["graph_provenance"], "dataset", "{body}");
+                assert_eq!(
+                    by_row(&body, "t"),
+                    vec![
+                        ("\"first\"".into(), json!([FULL, other])),
+                        ("\"second\"".into(), json!([FULL, other]))
+                    ]
+                );
+            }
+        }
+    }
+}

@@ -69,7 +69,7 @@ fn a_configured_listener_serves_the_local_profile_on_a_temp_socket() {
     assert!(listening.loopback().is_some_and(|a| a.ip().is_loopback()));
     let mode = std::fs::metadata(&socket).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
-    rt.spawn(listening.serve());
+    let task = rt.spawn(listening.serve());
 
     let (status, body) = get(&socket, "/version", Some(TOKEN));
     assert_eq!(status, 200, "{body}");
@@ -87,6 +87,11 @@ fn a_configured_listener_serves_the_local_profile_on_a_temp_socket() {
     // A second listener on the same socket path is refused, never replaced.
     let again = rt.block_on(start(&config)).err().unwrap().to_string();
     assert!(again.contains("cannot bind"), "{again}");
+    task.abort();
+    assert!(rt.block_on(task).unwrap_err().is_cancelled());
+    assert!(!socket.exists());
+    drop(rt.block_on(start(&config)).unwrap());
+    assert!(!socket.exists());
 }
 
 #[test]
@@ -125,4 +130,50 @@ fn misconfiguration_is_refused_before_anything_is_bound() {
     public.loopback = Some("0.0.0.0:3031".parse().unwrap());
     assert!(refuse(&public).contains("non-loopback"));
     assert!(socket.symlink_metadata().is_err(), "nothing may be bound");
+}
+
+#[test]
+fn socket_is_reusable_after_drop_shutdown_and_loopback_failure() {
+    let f = fixture();
+    let mut config = ListenConfig::load(&configure(&f, "")).unwrap();
+    let rt = runtime();
+    drop(rt.block_on(start(&config)).unwrap());
+    assert!(!config.socket.exists());
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    config.loopback = Some(occupied.local_addr().unwrap());
+    assert!(
+        rt.block_on(start(&config))
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("cannot bind")
+    );
+    assert!(!config.socket.exists());
+    config.loopback = Some("127.0.0.1:0".parse().unwrap());
+    let listener = rt.block_on(start(&config)).unwrap();
+    rt.block_on(listener.serve_until(async {})).unwrap();
+    assert!(!config.socket.exists());
+    drop(rt.block_on(start(&config)).unwrap());
+}
+
+#[test]
+fn cleanup_preserves_replacement_sockets_and_regular_files() {
+    let f = fixture();
+    let config = ListenConfig::load(&configure(&f, "")).unwrap();
+    let rt = runtime();
+    let listening = rt.block_on(start(&config)).unwrap();
+    std::fs::remove_file(&config.socket).unwrap();
+    let replacement = std::os::unix::net::UnixListener::bind(&config.socket).unwrap();
+    rt.block_on(listening.serve_until(async {})).unwrap();
+    std::os::unix::net::UnixStream::connect(&config.socket).unwrap();
+    drop(replacement);
+    std::fs::remove_file(&config.socket).unwrap();
+    let listening = rt.block_on(start(&config)).unwrap();
+    std::fs::remove_file(&config.socket).unwrap();
+    std::fs::write(&config.socket, "replacement").unwrap();
+    drop(listening);
+    assert_eq!(
+        std::fs::read_to_string(&config.socket).unwrap(),
+        "replacement"
+    );
 }

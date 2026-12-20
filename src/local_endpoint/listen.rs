@@ -9,7 +9,8 @@
 //! never logged, and never echoed in a response body.
 use std::fmt;
 use std::net::SocketAddr;
-use std::path::Path;
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::Router;
@@ -191,7 +192,31 @@ pub fn router(endpoint: Arc<LocalEndpoint>, auth: Arc<LocalAuth>) -> Router {
 /// # Errors
 /// An existing path or a bind or permission failure.
 pub fn bind_unix(path: &Path) -> std::io::Result<UnixListener> {
-    use std::os::unix::fs::PermissionsExt;
+    let (listener, mut guard) = bind_guarded(path)?;
+    // The low-level API transfers path cleanup to its caller.
+    guard.path = None;
+    Ok(listener)
+}
+
+pub(super) struct SocketGuard {
+    path: Option<PathBuf>,
+    dev: u64,
+    ino: u64,
+}
+
+impl Drop for SocketGuard {
+    fn drop(&mut self) {
+        if let Some(path) = &self.path
+            && let Ok(meta) = path.symlink_metadata()
+            && meta.file_type().is_socket()
+            && (meta.dev(), meta.ino()) == (self.dev, self.ino)
+        {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+pub(super) fn bind_guarded(path: &Path) -> std::io::Result<(UnixListener, SocketGuard)> {
     if path.symlink_metadata().is_ok() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
@@ -199,8 +224,17 @@ pub fn bind_unix(path: &Path) -> std::io::Result<UnixListener> {
         ));
     }
     let listener = UnixListener::bind(path)?;
+    let meta = path.symlink_metadata()?;
+    if !meta.file_type().is_socket() {
+        return Err(std::io::Error::other("socket path replaced during bind"));
+    }
+    let guard = SocketGuard {
+        path: Some(path.to_owned()),
+        dev: meta.dev(),
+        ino: meta.ino(),
+    };
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
+    Ok((listener, guard))
 }
 
 /// Serve the local profile on a Unix socket until the future is dropped.

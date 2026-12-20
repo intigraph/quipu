@@ -100,7 +100,7 @@ pub(crate) fn exact(
         return None;
     }
     let names: Vec<&str> = variables.iter().map(Variable::as_str).collect();
-    let graph_of = rendered_graphs(store, selected);
+    let graph_of = rendered_graphs(store, selected)?;
     let mut by_row: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for row in derived.get("rows")?.as_array()? {
         let graphs = by_row.entry(key(row, &names)).or_default();
@@ -140,16 +140,21 @@ fn key(row: &Value, names: &[&str]) -> String {
 }
 
 /// Each admitted graph by its rendered form, full or prefix-compacted.
-fn rendered_graphs(store: &Store, selected: &BTreeSet<String>) -> BTreeMap<String, String> {
-    let prefixes = crate::compact::PrefixMap::from_store(store).ok();
+fn rendered_graphs(store: &Store, selected: &BTreeSet<String>) -> Option<BTreeMap<String, String>> {
+    let prefixes = crate::compact::PrefixMap::from_store(store).ok()?;
     let mut map = BTreeMap::new();
     for graph in selected {
-        map.insert(graph.clone(), graph.clone());
-        if let Some(p) = &prefixes {
-            map.insert(p.compact(graph), graph.clone());
+        for name in [graph.clone(), prefixes.compact(graph)] {
+            // A compact name can itself be a different admitted absolute IRI.
+            if map
+                .insert(name, graph.clone())
+                .is_some_and(|old| old != *graph)
+            {
+                return None;
+            }
         }
     }
-    map
+    Some(map)
 }
 
 struct Rewrite<'a> {

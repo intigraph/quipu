@@ -22,7 +22,9 @@ use serde::Deserialize;
 use tokio::net::{TcpListener, UnixListener};
 
 use super::LocalEndpoint;
-use super::listen::{LocalAuth, LocalCredential, bind_unix, check_loopback};
+use super::listen::{
+    LocalAuth, LocalCredential, Peer, SocketGuard, bind_guarded, check_loopback, router,
+};
 use super::manifest::LocalManifest;
 use crate::{Error, Result};
 
@@ -82,6 +84,7 @@ pub struct Listening {
     unix: UnixListener,
     tcp: Option<TcpListener>,
     socket: PathBuf,
+    _guard: SocketGuard,
 }
 
 /// Validate `config`, activate its manifest and bind its listeners.
@@ -102,16 +105,14 @@ pub async fn start(config: &ListenConfig) -> Result<Listening> {
         check_loopback(addr).map_err(|e| refused(&e.to_string()))?;
     }
     let endpoint = LocalEndpoint::open(manifest)?;
-    let unix = bind_unix(&config.socket)
+    let (unix, guard) = bind_guarded(&config.socket)
         .map_err(|e| refused(&format!("cannot bind {}: {e}", config.socket.display())))?;
     let tcp = match config.loopback {
-        Some(addr) => match TcpListener::bind(addr).await {
-            Ok(tcp) => Some(tcp),
-            Err(e) => {
-                let _ = std::fs::remove_file(&config.socket);
-                return Err(refused(&format!("cannot bind {addr}: {e}")));
-            }
-        },
+        Some(addr) => Some(
+            TcpListener::bind(addr)
+                .await
+                .map_err(|e| refused(&format!("cannot bind {addr}: {e}")))?,
+        ),
         None => None,
     };
     Ok(Listening {
@@ -120,6 +121,7 @@ pub async fn start(config: &ListenConfig) -> Result<Listening> {
         unix,
         tcp,
         socket: config.socket.clone(),
+        _guard: guard,
     })
 }
 
@@ -141,18 +143,32 @@ impl Listening {
     /// # Errors
     /// An I/O failure of either listener.
     pub async fn serve(self) -> std::io::Result<()> {
-        let unix = super::listen::serve_unix(self.unix, self.endpoint.clone(), self.auth.clone());
-        let result = match self.tcp {
-            Some(tcp) => {
-                let tcp = super::listen::serve_loopback(tcp, self.endpoint, self.auth);
-                tokio::select! {
-                    r = unix => r,
-                    r = tcp => r,
-                }
-            }
-            None => unix.await,
-        };
-        let _ = std::fs::remove_file(&self.socket);
-        result
+        self.serve_until(std::future::pending()).await
+    }
+
+    /// Stop accepting connections on both listeners and drain active requests.
+    ///
+    /// # Errors
+    /// An I/O failure of either listener.
+    pub async fn serve_until(
+        self,
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> std::io::Result<()> {
+        use futures::FutureExt;
+        let shutdown = shutdown.shared();
+        let app = router(self.endpoint, self.auth);
+        let unix = axum::serve(
+            self.unix,
+            app.clone().into_make_service_with_connect_info::<Peer>(),
+        )
+        .with_graceful_shutdown(shutdown.clone());
+        if let Some(tcp) = self.tcp {
+            let tcp = axum::serve(tcp, app.into_make_service_with_connect_info::<Peer>())
+                .with_graceful_shutdown(shutdown);
+            tokio::try_join!(unix.into_future(), tcp.into_future())?;
+        } else {
+            unix.await?;
+        }
+        Ok(())
     }
 }

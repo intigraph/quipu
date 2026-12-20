@@ -24,6 +24,15 @@ pub(crate) async fn handle(args: &[String]) -> bool {
         std::process::exit(1);
     };
     let config = ListenConfig::load(Path::new(&args[2])).unwrap_or_else(|e| fail(&e));
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut interrupt = signal(SignalKind::interrupt()).unwrap_or_else(|e| fail(&e));
+    let mut terminate = signal(SignalKind::terminate()).unwrap_or_else(|e| fail(&e));
+    let shutdown = async move {
+        tokio::select! {
+            _ = interrupt.recv() => (),
+            _ = terminate.recv() => (),
+        }
+    };
     let listening = start(&config).await.unwrap_or_else(|e| fail(&e));
     eprintln!(
         "local endpoint listening on {}{}",
@@ -32,7 +41,7 @@ pub(crate) async fn handle(args: &[String]) -> bool {
             .loopback()
             .map_or_else(String::new, |a| format!(" and http://{a}"))
     );
-    if let Err(e) = listening.serve().await {
+    if let Err(e) = listening.serve_until(shutdown).await {
         fail(&e);
     }
     true
