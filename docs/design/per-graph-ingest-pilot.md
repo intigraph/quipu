@@ -524,8 +524,10 @@ pool (writer fallback without a pool). Under the owner lock, the names and
 Turtle bytes must match exactly, ignoring load timestamps. Missing or extra
 shapes and read errors fail closed. Inline shapes retain ordinary semantics.
 This is an admission snapshot, without a distributed lock. Quiesce episode
-traffic during registry changes. Validation data is owner-local, so workloads
-requiring live cross-file facts for validation are excluded.
+traffic during registry changes. SHACL type and property lookups explicitly select
+the destination alone. Neither the owner's physical ROOT nor a sibling
+graph may repair a missing reference. Workloads requiring cross-file
+validation facts are excluded.
 
 To stop routing episodes, disable the option and restart. Existing ownership
 fences remain in force. Returning data to legacy requires a separate reverse

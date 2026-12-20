@@ -57,16 +57,64 @@ fn episode_shape_drift_and_matched_shacl_violation_both_refuse() {
     let legacy = head(&f.root, "legacy.db");
     let err = send(&f, &input()).unwrap_err();
     assert!(err.to_string().contains("shapes differ"), "{err}");
+    assert_eq!(head(&f.root, "tracker.db"), before);
     f.router
         .owner(P)
         .unwrap()
         .load_shapes("required", shape, "2026-01-02")
         .unwrap();
+    let before = head(&f.root, "tracker.db");
     let err = send(&f, &input()).unwrap_err();
     assert!(
         matches!(err, quipu::Error::ValidationFailed { .. }),
         "{err}"
     );
+    let owner = Store::open_read_only(f.root.join("tracker.db").to_str().unwrap()).unwrap();
+    assert_eq!(owner.refusals_by_gate().unwrap(), vec![("shacl".into(), 1)]);
+    assert!(f.legacy.lock().refusals_by_gate().unwrap().is_empty());
     assert_eq!(head(&f.root, "tracker.db"), before);
     assert_eq!(head(&f.root, "legacy.db"), legacy);
+}
+
+#[test]
+fn episode_ungranted_scope_cannot_write() {
+    let f = fx();
+    let before = head(&f.root, "tracker.db");
+    let mut identity = who("ungranted").unwrap();
+    identity.auth_class = "scoped_named_bearer".into();
+    assert!(with_identity(Some(identity), || send(&f, &input())).is_err());
+    assert_eq!(head(&f.root, "tracker.db"), before);
+}
+
+#[test]
+fn episode_deferred_vectors_stay_in_owner() {
+    struct Fixed;
+    impl quipu::EmbeddingProvider for Fixed {
+        fn embed_text(&self, _: &str) -> quipu::Result<Vec<f32>> {
+            Ok(vec![1., 0., 0.])
+        }
+
+        fn dimension(&self) -> usize {
+            3
+        }
+    }
+    let f = fx();
+    {
+        let mut root = f.legacy.lock();
+        root.set_embedding_provider(Arc::new(Fixed));
+        root.embedding_config_mut().auto_embed = true;
+    }
+    let vectors = |file: &str| -> i64 {
+        rusqlite::Connection::open_with_flags(
+            f.root.join(file),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap()
+        .query_row("SELECT count(*) FROM vectors", [], |r| r.get(0))
+        .unwrap()
+    };
+    send(&f, &input()).unwrap();
+    assert!(vectors("tracker.db") > 0);
+    assert_eq!(vectors("legacy.db"), 0);
+    assert_eq!(send(&f, &input()).unwrap()["outcome"], "unchanged");
 }

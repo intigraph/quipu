@@ -287,6 +287,11 @@ impl GraphSetOwner {
         started: std::time::Instant,
         hold: &mut OwnerHold,
     ) -> Result<T> {
+        let _admission = self.admit_members(members)?;
+        self.write_admitted(work, started, hold)
+    }
+
+    fn admit_members(&self, members: &BTreeSet<String>) -> Result<Admission<'_>> {
         let owned = self
             .catalog
             .owner_graphs(&self.owner.catalog_route().graph)?;
@@ -298,7 +303,15 @@ impl GraphSetOwner {
                 "update does not select exactly this unsigned graph-set owner",
             ));
         }
-        let _admission = self.owner.admit()?;
+        self.owner.admit()
+    }
+
+    fn write_admitted<T>(
+        &self,
+        work: impl FnOnce(&mut Store) -> Result<T>,
+        started: std::time::Instant,
+        hold: &mut OwnerHold,
+    ) -> Result<T> {
         let mut store = self.owner.writer.owned()?;
         // The writer is ours from here: `held` covers every check and the
         // commit made while holding it, as the legacy writer's does.

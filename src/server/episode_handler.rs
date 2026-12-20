@@ -95,7 +95,7 @@ async fn run(
         let work = || {
             #[cfg(unix)]
             if let Some(owner) = owner {
-                timing.enter("lock_wait");
+                timing.enter("write");
                 let out = routed_episode(owner, &s, &i)?;
                 timing.enter("response");
                 return Ok(axum::Json(super::super::input_fields::annotate(

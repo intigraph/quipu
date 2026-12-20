@@ -67,18 +67,30 @@ impl GraphSetOwner {
             .filter(|g| !g.trim().is_empty())
             .ok_or_else(|| refused("a routed episode requires a named graph"))?;
         let targets = BTreeSet::from([graph.to_owned()]);
-        let (out, pending) = self.update_timed(
-            &targets,
+        // Keep one mailbox slot through inference. A full queue cannot
+        // strand already committed work on re-entry.
+        let _admission = self.admit_members(&targets)?;
+        crate::episode_profile::waiting_for_writer();
+        let (out, pending) = self.write_admitted(
             |store| {
+                let _window = crate::episode_profile::writer_window();
+                crate::time::check_request_deadline()?;
                 crate::transaction_auth::refuse_if_refused()?;
                 if registry(store)? != context.shapes {
                     return Err(refused("episode owner shapes differ from ROOT"));
                 }
+                let id = store
+                    .committed_graph_id(graph)?
+                    .ok_or_else(|| refused("episode member is no longer committed"))?;
                 context.with_embedding(store, |store| {
                     let out = store.with_writer_scope(
                         crate::writer_scope::WriteOperation::Episode,
                         &targets,
-                        |store| crate::tool_episode(store, input),
+                        |store| {
+                            store.with_write_reference_graphs(id, &[id], |store| {
+                                crate::tool_episode(store, input)
+                            })
+                        },
                     )?;
                     let work = store
                         .take_deferred_embed()
@@ -99,8 +111,7 @@ impl GraphSetOwner {
             for chunk in work.texts().chunks(size) {
                 vectors.extend(provider.embed_batch(chunk)?);
             }
-            self.update_timed(
-                &targets,
+            self.write_admitted(
                 |store| {
                     context
                         .with_embedding(store, |store| store.apply_deferred_embed(&work, &vectors))
