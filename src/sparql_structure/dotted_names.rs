@@ -1,5 +1,5 @@
-//! Spargebra 0.4.6 accepts only one run of dots in PN_LOCAL. Spell subsequent
-//! interior dots as PN_LOCAL_ESC (\.), which expands to the same IRI. This
+//! Spargebra 0.4.6 accepts only one run of dots in `PN_LOCAL`. Spell subsequent
+//! interior dots as `PN_LOCAL_ESC` (`\.`), which expands to the same IRI. This
 //! must happen before parsing because VALUES can silently parse a suffix
 //! like .2 as a separate decimal.
 
