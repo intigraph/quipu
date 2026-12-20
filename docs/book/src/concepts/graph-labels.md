@@ -111,23 +111,21 @@ deny_policy_tokens = ["no-export"]
 deny_data_kinds = ["archive"]
 ```
 
-When a dataset's label falls below the floor, the query is **refused**, and
-the refusal names the graph that dragged the label down. Undeclared fails a
-configured floor — fail-safe at enforcement, honest at reporting. The one
-deliberate exception is `deny_data_kinds`, which is a **blocklist**, not a
-minimum: an *undeclared* kind passes, because kind is categorical and failing
-every unlabelled graph the moment the key is set would be a different (and
-unasked-for) migration. All keys are unset by default, and **unset means zero behaviour change**: no query is ever
-refused by a store that has not configured a floor, and the unconfigured path
-does no label work at all.
+On `/query` and `quipu_query`, Quipu checks each resolved dataset member
+before evaluation. A failure refuses the whole query and names the graph,
+even if a `FILTER` would have excluded all its rows.
 
-**⚠ Label floors are NOT access control.** A floor refuses a *query*; it does
-not hide rows, and nothing stops a caller who names a graph directly from
-reading it. `aegis:authorityOver` gates writes only. Read authorization is a
-separate mechanism: an opt-in scoped read profile (`[server.scoped_reads]`)
-can restrict which graphs an HTTP principal reads, and it is configured
-independently of labels. Presenting trust labels as a confidentiality
-boundary would repeat the `group_id` mistake this stack already documents.
+- A freshness or trust minimum requires a declaration. A trust rank also
+  requires the configured chain. Ranks from different chains cannot be compared.
+- A denied policy token or data kind fails only when declared. An
+  undeclared kind passes the kind check, but the graph must still satisfy
+  any configured minimum.
+
+All checks are off by default. Responses still report dataset labels.
+
+**Label floors are quality checks.** Use the separate opt-in scoped read
+profile (`[server.scoped_reads]`) to restrict which graphs an HTTP
+principal can read. `aegis:authorityOver` gates writes only.
 
 One governance consequence worth knowing: labels live as ordinary facts in the
 reserved meta-graph `urn:quipu:graph:meta`, so relabelling a graph requires

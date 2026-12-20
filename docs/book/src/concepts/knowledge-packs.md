@@ -9,18 +9,18 @@
 > `quipu:recommendsFloor`) — a pack today carries the graph's labels but not
 > the fuller policy vocabulary. See `docs/design/knowledge-packs.md`.
 
-A binary pack is an **internal graph artifact**: one graph's
+By default, `quipu pack` creates a binary graph pack containing one graph's
 current facts, plus the shapes, stored queries, and labels that make it usable,
 in a single file you can version, hand to another agent or environment, verify,
 and import. The artifact format *is* the database format — a pack is an
 ordinary Quipu SQLite store with a one-row `pack_manifest` table describing
-itself.
+itself. For a whole-store backup including retractions and transaction
+history, use [`quipu pack --full` and `quipu restore`](../reference/cli-sharing.md#quipu-pack---full--quipu-restore--whole-store-packs).
 
 For publication in a git repository, **a pendant is the text share directory**
 (named for the khipu's pendant cords, each a self-contained record hanging from
 the primary cord; see [Pendants](../sharing/index.md#pendants-what-the-artifact-is-called)).
-The artifact was called a qpack before; `.qpack` names still load for one
-release. The binary `.pendant.db` is internal plumbing, not the published artifact. A share
+Legacy `.qpack` names still load. Keep the binary `.pendant.db` internal. A share
 is the canonical, line-oriented interchange surface that makes review and
 three-way history meaningful:
 
@@ -86,8 +86,8 @@ than the sorted N-Triples producer. `export.nt` remains normative and
   carry no graph linkage. The selection is recorded in the manifest.
 - **Stored queries** — named with `--queries`, so a domain layer ships the
   competency questions that make it usable on arrival, not just its triples.
-- **Labels** — the graph's freshness/trust/policy label travels with the pack,
-  so a consumer can compose it without a side channel.
+- **Labels** — the pack carries freshness, trust, policy and kind. The
+  receiving store determines durability.
 - **Vectors** (optional, `--with-vectors`) — embeddings re-keyed by IRI.
   Restricted to the built-in SQLite vector backend; a delegated or LanceDB
   backend cannot be enumerated, so the flag is refused rather than silently
@@ -140,14 +140,13 @@ already has. The report states what arrived: facts, shapes, queries.
 quipu pack --verify domain.pendant.db
 ```
 
-Verification recomputes the pack's **content hash** and compares it to the
-manifest. The hash is sha256 over the lexically sorted, deduplicated
-N-Triples of the graph plus the packed shapes, queries, and labels — sorted
-because the store's own emission order depends on term-id assignment, and the
-hash must describe the *content*, not the producer. Two packs hash the same
-when their triples **and** their packed shapes, queries and labels match.
-Identical triples alone are not enough: packs of the same facts with
-different shapes, stored queries or label records hash differently.
+Verification recomputes the graph pack's SHA-256 content hash and compares
+it to the manifest. The input includes sorted, deduplicated N-Triples,
+packed shapes, stored queries and graph labels. Sorting makes the hash
+independent of local term IDs. Explicitly selected pending fluent manifests
+also contribute to the binary pack hash. Two packs with identical triples
+can therefore hash differently. Optional vector bytes fall outside this
+hash, so matching hashes do not establish identical embeddings.
 
 This makes the hash the pack's citable version reference: pin it in an
 environment, promote the same hash-verified file dev → staging → prod, roll
@@ -173,9 +172,12 @@ bundle, vector export on the SQLite backend, the stored-query registry, and
 through the same respace machinery as `quipu db respace`, so a consumer can
 attach it as-is without an id collision (`.pendant.db` packs only; a Turtle
 bundle carries IRIs, not term ids, so `--space` does not apply there).
-Designed but not yet built: the retrieval-policy block (default-dataset and
-recommended-floor facts a consumer could SPARQL), and delta/diff packs —
-v1 packs are whole-layer, read-only artifacts. A store can already declare
+
+Graph packs carry a whole layer. For incremental exchange, use
+[`quipu share --since` and `quipu import delta`](../sharing/index.md#what-travels-facts-graphs-whole-repositories)
+with a parent share. These commands operate on text shares.
+
+The retrieval-policy block remains a design proposal. A store can already declare
 an advisory default dataset and recommended floors locally
 (`src/store/labels_advisory.rs`), but a pack does not carry those
 declarations, and attaching a pack neither prints nor activates them.
