@@ -320,12 +320,20 @@ example, deleting a node's `rdf:type` does not re-check a different node whose
 `sh:class` constraint pointed at it, and removals that affect inverse paths,
 qualified counts or subclass-based targets on other nodes are not revalidated.
 Do not rely on write-time enforcement for those nonlocal effects; run
-whole-graph validation instead. Regression coverage for what is checked is in
-`src/store/retraction_gate_tests.rs` (ROOT retraction, episode and source
-retraction, fork promote, snapshots and blank nodes); there is no regression
-test for nonlocal deletion effects. This section covers SHACL only. OWL checks
-are a separate write gate ([OWL](owl.md)) and are not exercised by these
-retraction tests.
+whole-graph validation instead.
+
+The [SHACL retraction tests](https://github.com/intigraph/quipu/blob/main/src/store/retraction_gate_tests.rs)
+show both outcomes. Removing a required name from a Person is refused.
+In `retract_type_leaves_a_nonlocal_class_violation_for_full_validation`,
+a team's member must be a Person. The ROOT graph initially conforms.
+Retracting the member's type succeeds, then validating the exported ROOT
+graph finds one violation on the team.
+
+[OWL](owl.md) has a separate write gate. Its
+[write tests](https://github.com/intigraph/quipu/blob/main/src/owl_tests.rs)
+cover assertions such as adding a disjoint class and supplying two values
+for a functional property in one batch. Those tests establish no guarantee
+about nonlocal deletion.
 
 ## Supported Constraints
 

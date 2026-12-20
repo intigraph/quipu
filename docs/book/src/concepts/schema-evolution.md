@@ -23,10 +23,18 @@ Every proposal requires an explicit approver — there is no auto-accept.
 | `class`    | New RDF class definition                       |
 | `property` | New or modified property definition             |
 
-Only `shape` proposals change the registry when accepted. Accepting an
+With the `shacl` feature, only `shape` proposals can update the shape registry. Accepting an
 `ontology`, `class` or `property` proposal without a migration records the
 decision on the proposal row; it does not apply OWL axioms or class/property
 definitions to the store.
+
+The [proposal tests](https://github.com/intigraph/quipu/blob/main/src/proposal_tests.rs)
+read back the accepted decisions for all three non-shape kinds and check that
+the shape registry, ontology registry and graph remain empty. For a shape
+proposal, they check that a write with a required name succeeds and one without it fails.
+The [migration tests](https://github.com/intigraph/quipu/blob/main/src/proposal_migration_tests.rs)
+separately exercise a committed predicate rename and rollback when the new
+shapes reject the migration.
 
 ## MCP Tools
 

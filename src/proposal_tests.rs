@@ -241,6 +241,21 @@ ex:bob a ex:Person .
 "#;
     let feedback = crate::shacl::validate_shapes(&combined, bad_data).unwrap();
     assert!(!feedback.conforms, "data missing name should fail");
+
+    store.shacl_config_mut().validate_on_write = true;
+    let write = |store: &mut Store, turtle: &str| {
+        crate::tool_knot(
+            store,
+            &serde_json::json!({"turtle": turtle, "timestamp": "2026-04-12T02:00:00Z"}),
+        )
+    };
+    write(&mut store, data).unwrap();
+    let before = store.latest_tx_id().unwrap();
+    assert!(matches!(
+        write(&mut store, bad_data),
+        Err(Error::ValidationFailed { violations: 1, .. })
+    ));
+    assert_eq!(store.latest_tx_id().unwrap(), before);
 }
 
 #[test]
