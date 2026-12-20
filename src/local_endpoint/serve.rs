@@ -155,7 +155,16 @@ impl Listening {
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> std::io::Result<()> {
         use futures::FutureExt;
-        let shutdown = shutdown.shared();
+        // Axum waits for shutdown in detached tasks. Dropping the sender on
+        // cancellation must also wake those tasks and release the signal.
+        let (_lifetime, cancelled) = futures::channel::oneshot::channel::<()>();
+        let shutdown = async move {
+            tokio::select! {
+                () = shutdown => (),
+                _ = cancelled => (),
+            }
+        }
+        .shared();
         let app = router(self.endpoint, self.auth);
         let unix = axum::serve(
             self.unix,

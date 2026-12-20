@@ -69,7 +69,10 @@ fn a_configured_listener_serves_the_local_profile_on_a_temp_socket() {
     assert!(listening.loopback().is_some_and(|a| a.ip().is_loopback()));
     let mode = std::fs::metadata(&socket).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
-    let task = rt.spawn(listening.serve());
+    let (mut signal, shutdown) = futures::channel::oneshot::channel::<()>();
+    let task = rt.spawn(listening.serve_until(async move {
+        let _ = shutdown.await;
+    }));
 
     let (status, body) = get(&socket, "/version", Some(TOKEN));
     assert_eq!(status, 200, "{body}");
@@ -89,6 +92,11 @@ fn a_configured_listener_serves_the_local_profile_on_a_temp_socket() {
     assert!(again.contains("cannot bind"), "{again}");
     task.abort();
     assert!(rt.block_on(task).unwrap_err().is_cancelled());
+    rt.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), signal.cancellation())
+            .await
+            .expect("Axum retained the shutdown signal after cancellation");
+    });
     assert!(!socket.exists());
     drop(rt.block_on(start(&config)).unwrap());
     assert!(!socket.exists());
