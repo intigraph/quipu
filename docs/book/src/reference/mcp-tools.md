@@ -9,8 +9,9 @@ Check `tools/list` on the connected server for its actual input schemas.
 An optional field can become mandatory in combination with another field.
 The handler also checks permissions, configuration and store state.
 
-The registry (`tool_definitions()`) exposes **85 tools** in a default build, or
-**87** when built with the `owl` feature (which adds `quipu_load_ontology` and `quipu_explain`).
+The registry (`tool_definitions()`) exposes **85 tools** without `owl`, or
+**87** with `owl`, which the default Cargo build enables. This feature adds
+`quipu_load_ontology` and `quipu_explain`.
 (The counts are pinned by tests in `src/mcp/tests.rs`, which also check this
 page and the README against the manifest.)
 
