@@ -534,11 +534,10 @@ Bobbin's knowledge integration is:
 
 ## Embeddable Widget Catalog
 
-Quipu exports these web components (each self-contained WASM + JS):
-
-*As built (2026-12-19): these five ship as plain JavaScript in
-`ui/quipu-components.js`. Each observes the attributes listed here except
-`height`, which is read on render only.*
+As of 2026-12-20, [the five custom elements](../../ui/quipu-components.js)
+ship as plain JavaScript. They read `height` at render time. Changes to the
+other listed attributes trigger updates, even when the renderer ignores
+the value. The earlier iframe and component examples are design proposals.
 
 ### `<quipu-graph>`
 
@@ -546,10 +545,10 @@ Interactive graph explorer. Attributes:
 
 - `endpoint` — Quipu REST API URL
 - `query` — SPARQL query to populate initial graph (optional)
-- `focus` — IRI to center on (optional)
-- `depth` — Hop depth from focus node (default: 1)
+- `focus` — Center on an existing node by IRI when the host supplies Sigma and Graphology. The fallback list has no camera.
+- `depth` — Observed, but does not expand the graph by hops
 - `height` — Widget height (default: 400px)
-- `types` — Comma-separated entity types to show (filter)
+- `types` — Comma-separated type short names. Nodes with the default type remain visible.
 
 ### `<quipu-entity>`
 
@@ -565,15 +564,15 @@ Entity detail card with edges and history. Attributes:
 SPARQL workbench. Attributes:
 
 - `endpoint` — Quipu REST API URL
-- `query` — Pre-filled query (optional)
-- `height` — Widget height
+- `query` — Defaults to `SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 25`
+- `height` — Widget height (default: 500px)
 
 ### `<quipu-timeline>`
 
 Episode timeline. Attributes:
 
 - `endpoint` — Quipu REST API URL
-- `from` / `to` — Date range filter
+- `from` / `to` — Observed, but the renderer applies only the source-type filter
 - `source-type` — Filter by episode source type
 
 ### `<quipu-schema>`
@@ -581,7 +580,7 @@ Episode timeline. Attributes:
 Schema browser showing loaded SHACL shapes. Attributes:
 
 - `endpoint` — Quipu REST API URL
-- `shape` — Focus on a specific shape (optional)
+- `shape` — Observed, but the Shapes tab lists all returned shapes
 
 ## Lessons from the Semantic Web
 
@@ -666,23 +665,27 @@ a table of triples, every URI hyperlinked to its own page. Browsable graph.
 
 ### Pattern 3: Entity Spotlight (DBpedia Spotlight / OpenRefine)
 
-A Quipu API endpoint that takes unstructured text and returns matched entities:
+The [Spotlight handler](../../src/server/entity.rs) matches unstructured
+text. A label match scores 0.95 and a short IRI name scores 0.85. A request
+that arrives during a cold cache fill can return no annotations. This example
+assumes both labels are present.
 
 ```text
-POST /quipu/spotlight
-{"text": "korimako NFS mount timeout cascaded to dolt-server", "confidence": 0.5}
+POST /spotlight
+{"text": "Atlas calls Beacon", "confidence": 0.5}
 
 → {
+    "text": "Atlas calls Beacon",
     "annotations": [
-      {"surface": "korimako", "iri": "aegis:korimako", "type": "ProxmoxNode",
-       "confidence": 0.98, "offset": 0},
-      {"surface": "dolt-server", "iri": "aegis:dolt-server", "type": "SystemdService",
-       "confidence": 0.95, "offset": 42}
+      {"surface": "Atlas", "iri": "https://example.org/apps/1", "type": "App",
+       "confidence": 0.95, "offset": 0},
+      {"surface": "Beacon", "iri": "https://example.org/apps/2", "type": "App",
+       "confidence": 0.95, "offset": 12}
     ]
   }
 ```
 
-**Why this matters**: Bobbin passes code comments, commit messages, bead
+**Proposed integration.** Bobbin could pass code comments, commit messages, bead
 descriptions, or search queries through this endpoint. Matching terms become
 hyperlinks to Quipu entity pages. The knowledge graph surfaces contextually
 without Bobbin understanding the ontology.

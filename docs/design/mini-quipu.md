@@ -1,6 +1,13 @@
 # Mini-Quipu: per-component store lifecycle
 
-Status: proposed design, slice 1 of the mini-Quipu directive. This note grants
+**November 2026 design, revisited 2026-12-20.** The native lifecycle and
+[owner CLI](mini-quipu-cli.md) now implement parts of this proposal.
+See the [dated inventory and subsequent changes](mini-quipu-main-inventory.md)
+for the distinction between file minis, same-store forks and shares.
+The exclusions below are design requirements, not a claim of exhaustive
+test coverage.
+
+This is slice 1 of the mini-Quipu directive. This note grants
 no runtime, configuration, deployment or migration authority. It creates no
 store and changes no write path.
 
@@ -374,8 +381,13 @@ A mini-Quipu may not:
 | X11 | Merge derived facts | Inference output is not a proposal |
 | X12 | Carry application-specific behaviour | Quipu stays generic. An application uses a mini-Quipu only through declared graph sets |
 
-Each refusal writes nothing, names its reason, and leaves the mini-Quipu
-and its registry entry as they were.
+X10 still allows a [signed proposal](../../src/store/mini_quipu_signed_proposal_tests.rs)
+to travel to home. Home admits the changeset and owns replay checks.
+
+A confirmed refusal leaves application changes unapplied. Local denial can
+still persist audit events and signed verdicts (§2.2). If materialization
+cleanup cannot be confirmed, the CLI reports UNKNOWN (exit 75). Reconcile
+the file and registry before retrying.
 
 ## 7. Proposed child slices
 

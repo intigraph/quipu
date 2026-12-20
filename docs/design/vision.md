@@ -19,6 +19,13 @@
 >
 > Created: 2026-04-04, crew/braino session (aegis-6ct6)
 > Status: DRAFT — exploration bead, not implementation
+>
+> **Reading the April 2026 sketches (checked 2026-12-20).** The diagrams,
+> competitor survey, migration scenarios and roadmap record design choices
+> and goals. In particular, the LanceDB examples describe an optional backend.
+> SQLite stores vectors by default. The proposed Bobbin integration is one
+> way to expose tools. Quipu also has its own MCP transport
+> ([tool routing](../../src/mcp_transport.rs)).
 
 ## One-Line
 
@@ -417,7 +424,7 @@ Current state is a view: `WHERE op = 1 AND valid_to IS NULL`.
 Time-travel: `WHERE tx <= ? AND valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)`.
 
 This design gives us contradiction detection, time-travel queries, speculative
-transactions, and complete audit trails — all from the storage schema itself.
+transactions, and an audit trail limited by the attribution recorded at write time.
 
 **Why not a graph database (FalkorDB, Neo4j)?** SQLite with indexed fact log
 handles 1-3 hop traversals at <1M facts with negligible performance difference
@@ -455,7 +462,7 @@ data and has decades of ecosystem behind it.
 ### Decision 6: Agent Interface Protocol ✅ RESOLVED → Extend Bobbin's
 
 Bobbin already exposes MCP + REST + CLI. Quipu adds knowledge graph tools
-to the same surfaces. Agents interact with one MCP server (Bobbin) that
+to the same surfaces. In the April proposal, agents interact with one MCP server (Bobbin) that
 serves both code context and knowledge graph context.
 
 ### Decision 7: License ✅ RESOLVED → Apache-2.0
@@ -791,7 +798,9 @@ Every fact is an immutable entry in an append-only log with two time axes:
 - **Transaction time** (`tx_time`): when the fact was asserted
 - **Valid time** (`valid_from`, `valid_to`): when the fact was true in the world
 
-SQLite schema: `(entity, attribute, value, tx_id, valid_from, valid_to, op)`
+April 2026 shorthand: `(entity, attribute, value, tx_id, valid_from, valid_to, op)`.
+For the physical columns and indexes, including graph scope and retraction,
+see [the current schema](../../src/schema.rs).
 
 This enables:
 
