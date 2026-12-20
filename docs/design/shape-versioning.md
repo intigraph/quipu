@@ -7,7 +7,7 @@
 > savepoint, `remove_shapes` closes rather than deletes, loads emit
 > `shapes.loaded` / `shapes.removed` registry events, and
 > `list_shapes_as_of` / `get_combined_shapes_as_of` plus `valid_at` /
-> `as_of_tx` on the MCP shapes tool serve the as-of reads — verified by
+> `as_of_tx` on `POST /validate` serve the as-of reads — verified by
 > tests (`loading_a_second_version_closes_the_first_rather_than_overwriting`,
 > `validate_as_of_v1s_window_uses_v1_semantics`,
 > `a_reload_at_the_same_instant_replaces_that_instants_version`,
@@ -30,28 +30,58 @@
 > (`src/server/reason.rs`; `ReactiveReasoner::reload` in
 > `src/reasoner/reactive.rs`, test `reload_swaps_ruleset_and_indexes`).
 
-## Current behaviour (checked 2026-12-19)
+## Current behaviour (checked 2026-12-20)
 
-The design body below is kept as written. Where it and this section disagree,
-this section describes the code:
+### Choosing a shape set
 
-- **Current and as-of checks are separate.** Write-time validation uses the
-  shape set in effect now (`get_combined_shapes` in `src/store/registry.rs`).
-  An earlier shape set is selected only by an explicit read: `POST /validate`
-  or the MCP shapes tool with `valid_at` / `as_of_tx` (`src/mcp/tools/shapes.rs`),
-  and `replay_as_of` for audit fidelity. No write is re-judged against an older
-  version.
-- **Activation boundary.** A shape load commits a new version; writes after
-  that commit are validated against it. In a server built with the
-  `reactive-reasoner` feature, a successful `POST /shapes` write also reloads
-  the live Datalog ruleset (`src/server/reason.rs`, `ReactiveReasoner::reload`
-  in `src/reasoner/reactive.rs`), so §4's "rules loaded after startup still
-  need a restart" is historical for that route. If the stored rules fail to
-  parse, the shapes still commit and the reasoner keeps its previous ruleset,
-  with a log line saying so. Other load paths do not call that reload.
-- **`(shape_name, shape_tx)` feedback (§2.4) is not implemented.** Validation
-  reports do not carry the shape version that judged a write; the as-of reads
-  above do not establish that link.
+Write-time checks that consult the registry use its open versions.
+For a dry run, send Turtle in `data` to `POST /validate`. The handler
+selects shapes in this order (`src/server/tools.rs`,
+`src/mcp/tools/shapes.rs` and `list_versioned` in `src/store/registry.rs`):
+
+| Request field | Shapes used for the supplied data |
+|---------------|-----------------------------------|
+| `shapes` string | The supplied Turtle, ignoring both history selectors |
+| `valid_at` string | Versions open at that instant, even if `as_of_tx` is also present |
+| `as_of_tx` integer | For each name, the latest `valid_from` among rows with `tx` at or below the ceiling |
+| None of these | All currently open versions (`valid_to IS NULL`) |
+
+The selectors change only the shapes. The caller supplies the data snapshot.
+If no stored shapes match and none were supplied, validation returns an error.
+The MCP schema for `quipu_validate` advertises the selectors but requires
+both `shapes` and `data`. A client enforcing that schema cannot omit
+`shapes` to select stored versions. `quipu_shapes` manages the registry
+and offers no historical selector (`src/mcp/definitions/core.rs`).
+
+### Activation and removal
+
+A committed load changes the open set for subsequent checks. The load
+timestamp sets the historical boundary. It does not schedule activation.
+For example, if v2 replaces v1 at `2026-01-02T00:00:00Z`, a `valid_at`
+one second earlier selects v1. At that exact instant it selects v2.
+The start is inclusive and the end exclusive. Reloading the same name at
+the same timestamp replaces that instant's version.
+
+Removal closes the open row. Use `valid_at` to check a gap after removal.
+The transaction query compares load watermarks and never tests `valid_to`,
+so it can still return a removed version. A transaction ceiling also cannot
+distinguish loads sharing the same watermark.
+
+The live Datalog ruleset has a separate activation step. With
+`reactive-reasoner` and a running reasoner, the `POST /shapes` handler
+re-reads the combined shapes after the registry operation and calls
+`ReactiveReasoner::reload`. Removing the last set clears the rules.
+A read or parse failure is logged and leaves the previous rules running
+even though the registry change committed (`src/server/reason.rs`).
+A direct store load does not run that handler.
+
+`replay_as_of` compares historical policy facts with current policy for
+drift. It does not reconstruct which shape validated a write. Validation
+feedback still lacks the `(shape_name, shape_tx)` reference proposed in §2.4.
+
+## Historical design
+
+The status and plan below describe the original proposal.
 
 **Status:** The store's *data* is bitemporal; the *rules that validate it* are
 not. That asymmetry is currently invisible and it should not be: governance
