@@ -29,12 +29,12 @@ pub(crate) async fn episode(
     axum::Json(i): axum::Json<JsonValue>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
     let timing = crate::request_middleware::episode_timing::Timeline::current();
-    let result = run(s, i, timing.clone()).await;
+    let result = run_episode_request(s, i, timing.clone()).await;
     timing.enter("response");
     result
 }
 
-async fn run(
+async fn run_episode_request(
     s: SharedStore,
     i: JsonValue,
     timing: crate::request_middleware::episode_timing::Timeline,
