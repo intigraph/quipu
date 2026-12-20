@@ -54,7 +54,7 @@ then restoring the exact source makes the suite pass again.
 Fallback configuration:
 
 ```toml
-[resolution]
+[quipu.resolution]
 cache_labels = false
 ```
 

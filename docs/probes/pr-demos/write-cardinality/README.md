@@ -2,6 +2,8 @@
 
 Writing two distinct values for the same subject and predicate, `"A"` and then
 `"B"`, in separate requests must not bypass `sh:maxCount 1`.
+Repeating the identical RDF term is idempotent, as checked separately in
+[the cardinality tests](../../../../tests/write_cardinality.rs).
 Watch the second knot and the query that follows it:
 
 - Before: both knots exit zero, and the current query returns `"A"` and `"B"`.

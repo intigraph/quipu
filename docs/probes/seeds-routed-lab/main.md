@@ -62,5 +62,14 @@ just --command python3 -m unittest discover \
   -s docs/probes/seeds-routed-lab -p 'test_*.py'
 ```
 
+`verify_main.py` reads the adjacent committed `results.json` regardless of
+the harness's `--output` argument. To check a local run with the same pins,
+put its completed file in a separate directory as `results.json` and run
+from `docs/probes/seeds-routed-lab` with that directory as the argument.
+
+```sh
+python3 -c 'import sys, pathlib, verify_main; verify_main.verify(pathlib.Path(sys.argv[1]))' /path/to/run
+```
+
 The pre-fix matrix is retained in [matrix-baseline.json](matrix-baseline.json);
 its verifier still checks the earlier failed timing evidence independently.

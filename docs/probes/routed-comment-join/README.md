@@ -1,7 +1,8 @@
 # Routed comment join repair
 
 The original successful empty comment read is repaired. Broader Seeds routing
-acceptance remains incomplete. [Results](results.json) retain the exact captured
+acceptance was incomplete at this revision. The [later lab](../seeds-routed-lab/main.md)
+passed the overlap and substring checks while still refusing routed history. [Results](results.json) retain the exact captured
 client query bodies, binary hashes, controls and outstanding failures.
 
 At source `31e5631d`, the endpoint regression returned legacy HTTP 200/count 6
@@ -62,7 +63,7 @@ The remaining matrix was rerun: dependencies, readiness, list, CAS races and
 close passed. History succeeded on legacy and exited 1 on routed with
 `no committed transaction covers the next version`. An earlier run also saw
 that history error on legacy; history qualification is not complete.
-Main's existing routed substring refusal remains unchanged (the separate
+The tested revision retained the routed substring refusal (the separate
 substring repair was not included).
 
 The initial timed pair attempted a synthetic 30,000-fact ROOT `/knot` concurrently with
@@ -87,6 +88,6 @@ The rerun again passed CRUD, comment retrieval, dependencies, readiness, both
 CAS races and close. Routed history still failed explicitly. The separate
 substring contract still refused on routed (20/20 versus 0/20 legacy).
 The former NOT RUN timing arm and UNKNOWN publication completion now have
-observations; broader pilot acceptance remains incomplete. Full committed-source
+observations; broader pilot acceptance was still incomplete. Full committed-source
 `just check`, eight composed endpoint tests, eleven alias tests, `just docs
 check` and the book build passed for this review repair.
