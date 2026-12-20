@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH QUIPU-SEARCH-INDEX 1 "" quipu "Quipu Manual"
 .SH NAME
-quipu\-search\-index \- Report, backfill or drop the search indexes
+quipu\-search\-index \- Report, backfill or drop a search index. Use explicit status with \-\-kind
 .SH SYNOPSIS
 \fBquipu search\-index\fR [\fB\-\-db\fR] [\fB\-\-kind\fR] [\fB\-\-batch\-size\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIsubcommands\fR]
 .SH DESCRIPTION
-Report, backfill or drop the search indexes
+Report, backfill or drop a search index. Use explicit status with \-\-kind
 .SH OPTIONS
 .TP
 \fB\-\-db\fR \fI<PATH>\fR
@@ -16,7 +16,7 @@ Store file (default: .bobbin/quipu/quipu.db; configuration may override it)
 Index or graph kind to select
 .TP
 \fB\-\-batch\-size\fR \fI<VALUE>\fR
-Number of entries per indexing batch
+Entries per backfill batch (default 500)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
@@ -26,7 +26,7 @@ quipu\-search\-index\-status(1)
 Report the state of a search index
 .TP
 quipu\-search\-index\-backfill(1)
-Backfill a search index in batches
+Backfill one batch per invocation. Paused during UTC minutes 10 through 20 inclusive
 .TP
 quipu\-search\-index\-drop(1)
 Drop a search index
