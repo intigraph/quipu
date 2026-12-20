@@ -13,16 +13,19 @@ The runner refuses remote origins and redirects. Do not forward its port to a li
 service. Disable automatic writes/backfill and freeze the corpus for the run.
 
 ```sh
-just search-eval run --suite /path/to/golden.json \
+just search-eval run --suite golden.json \
   --endpoint http://127.0.0.1:3031 \
-  --corpus-sha256 <restored-database-sha256> \
-  --snapshot-at <UTC-backup-time> --expected-sha <full-clean-server-sha> \
-  --output /path/to/baseline.json
+  --corpus-sha256 "${CORPUS_SHA256:?}" \
+  --snapshot-at "${SNAPSHOT_AT:?}" --expected-sha "${SERVER_SHA:?}" \
+  --output baseline.json
 ```
 
-`--corpus-sha256` is checked only for being a 64-character value; the runner
-does not hash the database. Its provenance is whatever the caller supplies, so
-compute it from the restored database yourself.
+Use paths relative to the repository root or absolute paths in the isolated
+directory. Set `CORPUS_SHA256` from the restored database, `SNAPSHOT_AT` to
+the UTC backup time and `SERVER_SHA` to the expected clean build revision.
+The runner checks the digest length (64 characters) and records the supplied
+timestamp verbatim. It checks the revision and clean flag against `/version`
+before evaluation and requires the same version response afterward.
 
 The suite schema is illustrated in `tests/fixtures/search-eval/suite.json`.
 Each query carries class, provenance, judgment rationale, and entity relevance

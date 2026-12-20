@@ -995,6 +995,26 @@ startup before anything is served. The credential file holds SHA-256 token
 digests, never tokens. Every request needs exactly one bearer token, and on
 the socket the peer UID must match the credential.
 
+Use a JSON array for `tokens.json`. This template permits only socket
+access. Replace the placeholder with 64 lowercase hexadecimal digits
+and set `uid` to the connecting user's numeric UID.
+
+```json
+[
+  {
+    "principal": "https://example.org/agents/curator",
+    "token_sha256": "<sha256-of-bearer-token>",
+    "uid": 1000,
+    "loopback": false
+  }
+]
+```
+
+Each entry needs a nonempty principal and a unique token digest. Omitting
+`uid` requires `"loopback": true`. Enabling the TCP listener alone grants
+no credential access to it. The local loader rejects extra fields such as
+`credential_id` and `audience` from the server's named credential registry.
+
 ## Private bounded query specimen
 
 `server.query_capture` is omitted by default. An omitted configuration or
