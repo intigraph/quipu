@@ -684,3 +684,64 @@ fn historical_reverse_optional_matches_scan_and_refuses_partial_keys() {
     rows.push(Bindings::default());
     assert!(probe(&rows).is_none());
 }
+
+#[test]
+fn reverse_page_seeks_with_unrelated_edges_and_falls_back_without_index() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let store = store();
+    let tx = store.latest_tx_id().unwrap();
+    let graph = store.lookup(G).unwrap().unwrap();
+    let team = store.lookup("http://example.org/team").unwrap().unwrap();
+    let other =
+        crate::Value::Ref(store.lookup("http://example.org/bob").unwrap().unwrap()).to_bytes();
+    store.conn.execute_batch("SAVEPOINT many_edges").unwrap();
+    for i in 0..3000 {
+        let subject = store.intern(&format!("urn:other:{i}")).unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO facts(e,a,v,g,tx,valid_from) VALUES(?1,?2,?3,?4,?5,'2025-01-01')",
+                rusqlite::params![subject, team, other, graph, tx],
+            )
+            .unwrap();
+    }
+    store.conn.execute_batch("RELEASE many_edges").unwrap();
+    let ctx = TemporalContext {
+        as_of_tx: Some(tx),
+        ..Default::default()
+    };
+    let p = where_clause(
+        "SELECT * WHERE { VALUES ?target { <http://example.org/red> } OPTIONAL { GRAPH <http://example.org/g> { ?source <http://example.org/team> ?target } } }",
+    );
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&steps);
+    store
+        .conn
+        .progress_handler(
+            1,
+            Some(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+                false
+            }),
+        )
+        .unwrap();
+    let (rows, vars) = eval_pattern_seeded(&store, &p, &ctx, &Bindings::default()).unwrap();
+    store
+        .conn
+        .progress_handler(0, None::<fn() -> bool>)
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].contains_key("source"));
+    assert!(
+        steps.load(Ordering::Relaxed) < 3000,
+        "must not walk unrelated edges"
+    );
+    store.conn.execute_batch("DROP INDEX idx_vaet").unwrap();
+    assert_eq!(
+        eval_pattern_seeded(&store, &p, &ctx, &Bindings::default()).unwrap(),
+        (rows, vars)
+    );
+}

@@ -13,6 +13,39 @@ Quipu includes a custom SPARQL evaluator that compiles queries directly
 against the SQLite fact log. No separate triple store or graph database
 is needed.
 
+## Preparing ordered historical pages
+
+A small join or OPTIONAL at a transaction pin can probe incoming edges
+when each input row supplies an IRI object and each branch has a fixed
+predicate. The SQL leaf still checks the named graph and the assertion
+and retraction transactions. Missing bindings, expressions that could
+observe substitution and wide inputs retain the ordinary join path.
+
+For repeated pages at one pin, Rust callers can explicitly prepare a
+bounded index. For example, given a store, query text and a temporal
+context with `as_of_tx` set, the following reads the first three keys.
+
+```rust,ignore
+let result = match quipu::sparql::HistoricalPageIndex::prepare(store, text, ctx, 12)? {
+    Some(index) => index.page(0, 3)?,
+    None => quipu::sparql::query_temporal(store, text, ctx)?,
+};
+```
+
+Keep the index to request other offsets. The offset and limit apply to
+the ordered subquery, leaving the outer response limit intact. The
+index covers up to 64 unique IRI keys, optionally with a distinct count
+per key and a separate scalar distinct total. Preparation runs the
+membership, ordering and aggregate work at the requested snapshot.
+It can cost as much as a full scan. Regular one-shot queries do not
+prepare an index automatically.
+
+The index borrows one store and retains the original graph scope.
+Unsupported algebra returns `None`. Writes invalidate coverage and
+out-of-range pages run the ordinary evaluator. Rebuild to regain indexed
+reads. Dropping the index releases its memory. No schema change,
+backfill or rollback step is required.
+
 ## How It Works
 
 1. **Parse**: SPARQL string -> AST via [spargebra](https://crates.io/crates/spargebra)

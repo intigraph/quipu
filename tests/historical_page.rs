@@ -1,7 +1,7 @@
 //! Offline transaction-time pagination regression and opt-in scale fixture.
 use quipu::{
     Datum, Op, Store, Value,
-    sparql::{QueryResult, TemporalContext, query_temporal},
+    sparql::{HistoricalPageIndex, QueryResult, TemporalContext, query_temporal},
 };
 use std::time::Instant;
 
@@ -189,8 +189,21 @@ fn scale() {
         );
         (n, store, ctx)
     });
+    let prepared = stores.each_ref().map(|(n, store, ctx)| {
+        let base = memory::reset();
+        let start = Instant::now();
+        let index = HistoricalPageIndex::prepare(store, &queries[0], ctx, 6)
+            .unwrap()
+            .unwrap();
+        eprintln!(
+            "prepare {n} {:?} peak={}",
+            start.elapsed(),
+            memory::peak(base)
+        );
+        index
+    });
     for _ in 0..3 {
-        for (n, store, ctx) in &stores {
+        for ((n, store, ctx), index) in stores.iter().zip(&prepared) {
             for (i, q) in queries.iter().enumerate() {
                 let base = memory::reset();
                 let start = Instant::now();
@@ -203,6 +216,19 @@ fn scale() {
                 );
                 if i == 0 {
                     check(store, *n, &result);
+                    let base = memory::reset();
+                    let start = Instant::now();
+                    let indexed = index.page(0, 3).unwrap();
+                    eprintln!(
+                        "{n} indexed held={:?} peak={}",
+                        start.elapsed(),
+                        memory::peak(base)
+                    );
+                    assert!(
+                        memory::peak(base) < 512 * 1024,
+                        "page retained a wide relation"
+                    );
+                    assert_eq!(bytes(&indexed), bytes(&result));
                 }
             }
         }
@@ -247,4 +273,95 @@ mod memory {
     pub(super) fn peak(base: usize) -> usize {
         PEAK.load(Relaxed).saturating_sub(base)
     }
+}
+
+fn bytes(result: &QueryResult) -> Vec<u8> {
+    let mut out = format!("{:?}", result.variables()).into_bytes();
+    for row in result.rows() {
+        for key in result.variables() {
+            let value = row.get(key).map_or_else(Vec::new, Value::to_bytes);
+            out.extend(value.len().to_le_bytes());
+            out.extend(value);
+        }
+    }
+    out
+}
+
+#[test]
+fn indexed_offsets_and_fallback() {
+    let (store, ctx) = fixture(200);
+    let full = &queries()[0];
+    let index = HistoricalPageIndex::prepare(&store, full, &ctx, 6)
+        .unwrap()
+        .expect("grouped index");
+    for (offset, limit) in [(0, 3), (1, 4), (5, 1), (6, 3), (28, 3), (0, 0)] {
+        let plain = full.replace("LIMIT 3", &format!("LIMIT {limit} OFFSET {offset}"));
+        let expected = query_temporal(&store, &plain, &ctx).unwrap();
+        assert_eq!(bytes(&index.page(offset, limit).unwrap()), bytes(&expected));
+    }
+    store.intern("urn:invalidate").unwrap();
+    check(&store, 200, &index.page(0, 3).unwrap());
+    let order = &queries()[2];
+    assert!(
+        HistoricalPageIndex::prepare(&store, order, &TemporalContext::default(), 4)
+            .unwrap()
+            .is_none()
+    );
+    let volatile = order.replace("?priority ?created ?id LIMIT", "RAND() LIMIT");
+    assert!(
+        HistoricalPageIndex::prepare(&store, &volatile, &ctx, 4)
+            .unwrap()
+            .is_none()
+    );
+    let excluded = TemporalContext {
+        named_dataset: Some(vec![]),
+        ..ctx
+    };
+    let empty = HistoricalPageIndex::prepare(&store, order, &excluded, 4)
+        .unwrap()
+        .unwrap();
+    assert!(empty.page(0, 3).unwrap().rows().is_empty());
+}
+
+#[test]
+fn shadowed_members_and_sources() {
+    let (mut store, mut ctx) = fixture(200);
+    let b = store.lookup("urn:b").unwrap().unwrap();
+    let date = "2025-02-01T00:00:00Z";
+    let mut changes = Vec::new();
+    // A hidden overlay row still shadows its visible counterpart. A second
+    // overlay row suppresses one of the two incoming sources for key 45.
+    for i in [145, 75] {
+        let entity = store.intern(&format!("urn:shadow{i}")).unwrap();
+        for (attr, value) in [
+            (
+                "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+                Value::Ref(store.lookup("urn:Record").unwrap().unwrap()),
+            ),
+            ("urn:code", Value::Str(format!("{i:08}"))),
+            ("urn:state", Value::Str("archived".into())),
+        ] {
+            changes.push(Datum {
+                entity,
+                attribute: store.lookup(attr).unwrap().unwrap(),
+                value,
+                valid_from: date.into(),
+                valid_to: None,
+                op: Op::Assert,
+            });
+        }
+    }
+    ctx.as_of_tx = Some(
+        store
+            .transact_to_graph(&changes, date, None, None, b)
+            .unwrap(),
+    );
+    let full = &queries()[0];
+    let plain = query_temporal(&store, full, &ctx).unwrap();
+    assert_eq!(plain.rows()[0]["total"], Value::Int(17));
+    assert_eq!(plain.rows()[1]["n"], Value::Int(1));
+    let index = HistoricalPageIndex::prepare(&store, full, &ctx, 4)
+        .unwrap()
+        .unwrap();
+    assert_eq!(bytes(&index.page(0, 3).unwrap()), bytes(&plain));
 }
