@@ -339,3 +339,113 @@ fn a_named_graph_proposal_is_admitted_only_under_a_grant_for_that_exact_graph() 
     assert_eq!(admit(&mut p.home.legacy, &wire).unwrap(), receipt);
     assert_eq!(footprint(&p.home.legacy), after);
 }
+
+use crate::client_changeset::master::promotion::{
+    Action, Archives, Outcome, Request, promote, reconcile,
+};
+use crate::store::graph_owner::mini_fork::tests::LEG;
+
+fn authenticated<T>(f: impl FnOnce() -> T) -> T {
+    crate::transaction_auth::with_identity(
+        Some(crate::transaction_auth::Identity {
+            principal: "synthetic".into(),
+            credential_id: Some("credential".into()),
+            auth_class: "named_bearer".into(),
+            attestation: Default::default(),
+        }),
+        f,
+    )
+}
+
+#[test]
+fn promotion_reconciles_lost_acceptance_and_verifies_exact_archive_rows() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (mut p, g) = named_pair(dir.path());
+    let home = &mut p.home.legacy;
+    let base = member_journal(home, p.mini.entry().base.local_tx, LEG).unwrap();
+    let proposal = signed(propose(&p.mini, base, identity(5)).unwrap());
+    let mut request = Request {
+        proposal: proposal.clone(),
+        action: Action::Lookup,
+    };
+    let archives = Archives::from([("synthetic".into(), LEG.into())]);
+    assert!(authenticated(|| promote(home, &archives, &request)).is_err());
+    enroll_graph(home, LEG, &[ONE]);
+    assert!(promote(home, &archives, &request).is_err());
+    assert!(authenticated(|| promote(home, &Archives::new(), &request)).is_err());
+    let mut calls = vec![];
+    let result = authenticated(|| {
+        reconcile(&proposal, |action| {
+            calls.push(action);
+            request.action = action;
+            let outcome = promote(home, &archives, &request)?;
+            if action == Action::Apply {
+                return Err(crate::Error::Store("lost reply".into()));
+            }
+            Ok(outcome)
+        })
+    })
+    .unwrap();
+    assert_eq!(calls, [Action::Lookup, Action::Apply, Action::Lookup]);
+    assert_eq!(current_in(home, g, "urn:x", ONE), ["c"]);
+    assert!(current(home, "urn:x", ONE).is_empty());
+    let before = footprint(home);
+    let replay = authenticated(|| {
+        reconcile(&proposal, |action| {
+            assert_eq!(action, Action::Lookup);
+            promote(home, &archives, &request)
+        })
+    })
+    .unwrap();
+    assert_eq!(result, replay);
+    assert_eq!(footprint(home), before);
+    let mut bad = replay;
+    if let Outcome::Accepted { receipt, .. } = &mut bad {
+        receipt.operation_id.clear();
+    }
+    assert!(bad.verify(&proposal).is_err());
+    let mut calls = 0;
+    assert!(
+        reconcile(&proposal, |_| {
+            calls += 1;
+            Err(crate::Error::Store("lookup unavailable".into()))
+        })
+        .is_err()
+    );
+    assert_eq!(calls, 1);
+}
+
+#[test]
+fn promotion_conflict_holds_even_clean_slots_and_creates_no_receipt() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (mut p, g) = named_pair(dir.path());
+    let d = datums(p.mini.store(), &[a("urn:y", MANY, "clean", TT)]);
+    p.mini.transact(LEG, &d, TT, Some("writer")).unwrap();
+    let home = &mut p.home.legacy;
+    let base = member_journal(home, p.mini.entry().base.local_tx, LEG).unwrap();
+    let proposal = signed(propose(&p.mini, base, identity(6)).unwrap());
+    enroll_graph(home, LEG, &[ONE, MANY]);
+    write_home(
+        home,
+        g,
+        &[r("urn:x", ONE, "a"), a("urn:x", ONE, "b", TO)],
+        TO,
+    );
+    let before = footprint(home);
+    let archives = Archives::from([("synthetic".into(), LEG.into())]);
+    let request = Request {
+        proposal,
+        action: Action::Apply,
+    };
+    let Outcome::Conflict { rows } = authenticated(|| promote(home, &archives, &request)).unwrap()
+    else {
+        panic!("expected conflict")
+    };
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].predicate, ONE);
+    assert_eq!(rows[0].base, ["\"a\""]);
+    assert_eq!(rows[0].ours, ["\"b\""]);
+    assert_eq!(rows[0].theirs, ["\"c\""]);
+    assert_eq!(footprint(home), before);
+    assert!(current_in(home, g, "urn:y", MANY).is_empty());
+}

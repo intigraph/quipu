@@ -1,0 +1,198 @@
+//! Authenticated archive promotion and reconciliation of a frozen proposal.
+use super::{
+    ChangesetReceipt, SignedChangeSet, admit_reserved, grants, graph_base_journal, receipts,
+};
+use crate::changeset::ChangeSet;
+use crate::client_changeset::{digest, mini, refuse};
+use crate::share_merge::{Graph, by_slot, core};
+use crate::{Result, Store};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub proposal: SignedChangeSet,
+    pub action: Action,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Lookup,
+    Apply,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionRow {
+    pub subject: String,
+    pub predicate: String,
+    pub base: Vec<String>,
+    pub ours: Vec<String>,
+    pub theirs: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Outcome {
+    Absent,
+    Conflict {
+        rows: Vec<DecisionRow>,
+    },
+    Accepted {
+        receipt: Box<ChangesetReceipt>,
+        inserted: Vec<String>,
+        deleted: Vec<String>,
+    },
+}
+
+impl Outcome {
+    pub(super) fn accepted(receipt: ChangesetReceipt, cs: &ChangeSet) -> Self {
+        Self::Accepted {
+            receipt: Box::new(receipt),
+            inserted: cs.inserts.iter().map(|s| s.nquad()).collect(),
+            deleted: cs.deletes.iter().map(|s| s.nquad()).collect(),
+        }
+    }
+
+    /// Bind a home response to the original immutable signed bytes.
+    pub fn verify(&self, proposal: &SignedChangeSet) -> Result<()> {
+        let Self::Accepted { receipt, .. } = self else {
+            return Err(refuse("no accepted receipt"));
+        };
+        let e = &proposal.envelope;
+        proposal.verify(&receipt.public_key)?;
+        if receipt.operation_id != e.operation_id
+            || receipt.fingerprint != proposal.fingerprint()?
+            || receipt.store_id != e.store_id
+            || receipt.log_epoch != e.log_epoch
+            || receipt.signer != e.signer
+            || receipt.key_id != e.key_id
+            || receipt.verdict != "accepted"
+            || receipt.accepted_tx <= e.base_tx
+            || !crate::client_changeset::hash(&receipt.post_state_hash)
+            || *self != Self::accepted(*receipt.clone(), &proposal.changeset()?)
+        {
+            return Err(refuse("promotion receipt mismatch"));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn conflicts(plan: &core::Plan, base: &Graph, ours: &Graph, theirs: &Graph) -> Outcome {
+    let mut b = by_slot(base);
+    let mut o = by_slot(ours);
+    let mut t = by_slot(theirs);
+    let rows = plan
+        .slots
+        .iter()
+        .filter(|(_, p)| p.held)
+        .map(|(slot, _)| DecisionRow {
+            subject: slot.0.clone(),
+            predicate: slot.1.clone(),
+            base: b.remove(slot).unwrap_or_default().into_iter().collect(),
+            ours: o.remove(slot).unwrap_or_default().into_iter().collect(),
+            theirs: t.remove(slot).unwrap_or_default().into_iter().collect(),
+        })
+        .collect();
+    Outcome::Conflict { rows }
+}
+
+/// Home-owned principal to archive bindings. Never taken from tool arguments.
+pub type Archives = BTreeMap<String, String>;
+
+/// Reauthenticate even on receipt lookup. No ROOT or generic overlay admission.
+pub fn promote(store: &mut Store, archives: &Archives, request: &Request) -> Result<Outcome> {
+    crate::transaction_auth::refuse_if_refused()?;
+    crate::merge_ingress::require_remote_identity()?;
+    let identity =
+        crate::transaction_auth::current_identity().ok_or_else(|| refuse("missing identity"))?;
+    let proposal = &request.proposal;
+    let e = &proposal.envelope;
+    if !store.conn.is_autocommit()
+        || identity.principal != e.signer
+        || archives.get(&identity.principal) != Some(&e.graph)
+        || e.graph == "ROOT"
+        || !grants::exact_graph(&e.graph)
+        || !e
+            .fork_id
+            .strip_prefix("urn:quipu:mini:")
+            .is_some_and(|s| !s.is_empty())
+        || !proposal
+            .body
+            .lines()
+            .next()
+            .and_then(|l| l.strip_prefix("# mini-head: "))
+            .and_then(|s| s.parse::<i64>().ok())
+            .is_some_and(|tx| tx > 0)
+    {
+        return Err(refuse("expected authorized frozen archive mini"));
+    }
+    core::atomic(store, |store| {
+        if e.store_id != store.store_id()?
+            || e.log_epoch != store.log_epoch()?
+            || e.audience != e.store_id
+        {
+            return Err(refuse("wrong promotion home"));
+        }
+        let cs = proposal.changeset()?;
+        let key = grants::authorize(store, proposal, &cs)?;
+        proposal.verify(&key)?;
+        if mini::carried(proposal)?.is_none() || cs.is_empty() {
+            return Err(refuse("missing mini carriage or changes"));
+        }
+        let result = match request.action {
+            Action::Lookup => match receipts::lookup(store, &e.operation_id)? {
+                Some(done) => Outcome::accepted(done, &cs),
+                None => return Ok(Outcome::Absent),
+            },
+            Action::Apply => admit_reserved(store, proposal)?,
+        };
+        if let Outcome::Accepted { receipt, .. } = &result {
+            result.verify(proposal)?;
+            // Reconstruct the actual graph at commit, including after a lost reply.
+            let after = graph_base_journal(store, receipt.accepted_tx, &e.graph)?.statements();
+            let rendered = after
+                .iter()
+                .map(|s| format!("{} .\n", s.triple))
+                .collect::<String>();
+            if receipt.public_key != key
+                || receipt.post_state_hash != digest(rendered.as_bytes())
+                || cs.inserts.iter().any(|s| !after.contains(s))
+                || cs.deletes.iter().any(|s| after.contains(s))
+            {
+                return Err(refuse("archive read-back mismatch"));
+            }
+        }
+        Ok(result)
+    })
+}
+
+/// Always reconcile first, including when restarted after an unknown outcome.
+/// A failed lookup never authorizes a send. An apply is never retried here.
+pub fn reconcile(
+    proposal: &SignedChangeSet,
+    mut send: impl FnMut(Action) -> Result<Outcome>,
+) -> Result<Outcome> {
+    match send(Action::Lookup)? {
+        Outcome::Absent => (),
+        prior @ Outcome::Accepted { .. } => {
+            prior.verify(proposal)?;
+            return Ok(prior);
+        }
+        Outcome::Conflict { .. } => return Err(refuse("unexpected lookup response")),
+    }
+    let reply = send(Action::Apply);
+    if let Ok(conflict @ Outcome::Conflict { .. }) = reply {
+        return Ok(conflict);
+    }
+    let confirmed = send(Action::Lookup)?;
+    confirmed.verify(proposal)?;
+    if let Ok(response) = reply
+        && response != confirmed
+    {
+        return Err(refuse("inconsistent home receipt"));
+    }
+    Ok(confirmed)
+}
