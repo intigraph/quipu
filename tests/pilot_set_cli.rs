@@ -173,3 +173,36 @@ fn exact_flags_and_protected_catalog_refuse_before_import() {
         "protected regular file",
     );
 }
+
+#[test]
+fn coordinator_uses_explicit_phase_and_preserves_each_verbs_flag_checks() {
+    let l = fixture();
+    for phase in ["set-admit", "set-cutover", "set-reverse", "set-retire"] {
+        l.refuses(
+            "owner.db",
+            &["set-recover", "--resume", phase, "--execute"],
+            "is required",
+        );
+    }
+    l.refuses(
+        "owner.db",
+        &["set-retire", "--execute"],
+        "--witness-config is required",
+    );
+    l.refuses(
+        "owner.db",
+        &["set-recover", "--resume", "retire"],
+        "expected set-admit",
+    );
+    l.refuses(
+        "owner.db",
+        &[
+            "set-status",
+            "--set-journal",
+            "missing",
+            "--owner-file",
+            &l.s("owner.db"),
+        ],
+        "--graph-set is required",
+    );
+}

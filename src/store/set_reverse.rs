@@ -213,6 +213,14 @@ impl Store {
             )),
         };
         let mut journal = Journal::existing(req.journal, &binding, req.execute)?;
+        if journal.records.iter().any(|r| {
+            !prepared
+                .members
+                .iter()
+                .any(|m| m.graph == r.member_graph_iri)
+        }) {
+            return Err(refused("coordinator contains an unprepared member"));
+        }
         let mut members = Vec::new();
         for prepared_member in &prepared.members {
             let graph = &prepared_member.graph;

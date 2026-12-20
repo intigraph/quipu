@@ -46,15 +46,24 @@ memory_mib = 64
 
 #[test]
 fn authenticated_cutover_keeps_dry_run_read_only_and_requires_fresh_routed_restart() {
-    exercise(false);
+    exercise(Stop::Restart);
 }
 
 #[test]
 fn three_member_witnessed_round_trip_and_retirement_recovery() {
-    exercise(true);
+    // Rehearse rollback, then perform a fresh forward on a separate copy.
+    // Only a reversed dedicated owner is eligible for retirement.
+    exercise(Stop::Reverse);
+    exercise(Stop::Retire);
 }
 
-fn exercise(round_trip: bool) {
+enum Stop {
+    Restart,
+    Reverse,
+    Retire,
+}
+
+fn exercise(stop: Stop) {
     let Lab {
         dir,
         legacy,
@@ -151,7 +160,7 @@ fn exercise(round_trip: bool) {
         [&lp, &op, &jp, &cp].map(|p| std::fs::read(p).unwrap())
     );
     std::fs::write(&oi, inventory).unwrap();
-    if !round_trip {
+    if matches!(stop, Stop::Restart) {
         return restart_enrolled_legacy(&lp, &lc, &oc);
     }
     use crate::graph_catalog::GraphSetCatalog;
@@ -170,9 +179,9 @@ fn exercise(round_trip: bool) {
     let routed = GraphSetCatalog::from_json(&catalog).unwrap();
     let successor = GraphSetCatalog::from_json(&next).unwrap();
     let authority = dir.path().join("owner.journal");
-    let retire = |execute| {
+    let run_retire = |config: &IngestPilotConfig, execute| {
         retire_reversed_set(
-            &oc,
+            config,
             &PilotRetire {
                 journal: &authority,
                 legacy_db: &lp,
@@ -191,6 +200,7 @@ fn exercise(round_trip: bool) {
             &cp,
         )
     };
+    let retire = |execute| run_retire(&oc, execute);
     let status = || coordinator_status(&op, &catalog, &jp).unwrap();
     assert_eq!(status()["members"][0]["last"]["step"], "Published");
     assert!(retire(true).is_err());
@@ -205,7 +215,27 @@ fn exercise(round_trip: bool) {
     let result = set_reverse::reverse_pilot_set(&oc, Some(&lc), &lp, &op, &reverse).unwrap();
     assert!(result.catalog_published);
     assert_eq!(result.members.len(), 3);
+    assert_eq!(std::fs::read(&cp).unwrap(), next);
+    assert_eq!(status()["next_command"], "set-retire");
+    if matches!(stop, Stop::Reverse) {
+        return;
+    }
     let reversed = std::fs::read(&jp).unwrap();
+    let original_authority = std::fs::read(&authority).unwrap();
+    // Lifted SQLite proofs alone do not substitute for publication history.
+    let text = std::str::from_utf8(&reversed).unwrap();
+    let mut lines: Vec<_> = text.split_inclusive('\n').collect();
+    let missing = lines
+        .iter()
+        .position(|line| line.contains("Published"))
+        .unwrap();
+    lines.remove(missing);
+    std::fs::write(&jp, lines.concat()).unwrap();
+    assert!(retire(true).is_err());
+    std::fs::write(&jp, &reversed).unwrap();
+    assert!(run_retire(&lc, true).is_err(), "unrelated witness");
+    assert_eq!(std::fs::read(&jp).unwrap(), reversed);
+    assert_eq!(std::fs::read(&authority).unwrap(), original_authority);
     std::fs::write(&cp, &catalog).unwrap();
     assert!(retire(true).is_err());
     std::fs::write(&cp, &next).unwrap();

@@ -1,7 +1,7 @@
 //! Offline coordinator inspection and witnessed completion of a reverse.
 use super::{
     io,
-    journal::{self, Binding, Journal, Record, Step},
+    journal::{Binding, Journal, Record, Step},
     refused,
 };
 use crate::store::{PilotRetire, SetRetirement, Store, retire_pilot_set_owner, set_prepare::Phase};
@@ -37,7 +37,7 @@ fn inspect(owner: &Path, plan: &[u8], path: &Path, execute: bool) -> Result<Prog
         catalog_sha256: seal.catalog_sha256.clone(),
         preparation_sha256: io::digest(&serde_json::to_vec(seal).map_err(refused)?),
     };
-    let journal = journal::open(path, &binding, execute)?;
+    let journal = Journal::existing(path, &binding, execute)?;
     if journal.records.iter().any(|r| {
         r.owner_file_epoch != seal.destination.log_epoch
             || !seal.members.iter().any(|m| m.graph == r.member_graph_iri)
@@ -64,41 +64,24 @@ fn inspect(owner: &Path, plan: &[u8], path: &Path, execute: bool) -> Result<Prog
 pub fn coordinator_status(owner: &Path, plan: &[u8], path: &Path) -> Result<Value> {
     let progress = inspect(owner, plan, path, false)?;
     let mut members = Vec::new();
-    let mut earliest = 7;
+    let mut steps = Vec::new();
     for (graph, record) in progress.members {
-        let step = record.as_ref().map(|r| r.step);
-        earliest = earliest.min(match step {
-            None | Some(Step::Admitted) => 0,
-            Some(Step::Fenced | Step::Forwarded) => 1,
-            Some(Step::Published) => 2,
-            Some(Step::Reconciling) => 3,
-            Some(Step::Reversed) => 4,
-            Some(Step::Retired) => 5,
-        });
+        steps.push(record.as_ref().map(|r| r.step));
         members.push(json!({"graph":graph,"last":record}));
     }
-    let next = match earliest {
-        0 => Some("set-admit"),
-        1 => Some("set-cutover"),
-        2 if !progress
-            .journal
-            .records
-            .iter()
-            .any(|r| r.step == Step::Reconciling) =>
-        {
-            None
-        }
-        2 | 3 => Some("set-reverse"),
-        4 if progress
-            .journal
-            .records
-            .iter()
-            .any(|r| r.step == Step::Retired) =>
-        {
-            Some("set-retire")
-        }
-        4 => Some("set-reverse"),
-        _ => None,
+    let has = |step| steps.contains(&Some(step));
+    let next = if steps.contains(&None) || has(Step::Admitted) {
+        Some("set-admit")
+    } else if has(Step::Fenced) || has(Step::Forwarded) {
+        Some("set-cutover")
+    } else if has(Step::Reconciling) || (has(Step::Published) && has(Step::Reversed)) {
+        Some("set-reverse")
+    } else if has(Step::Reversed) {
+        // The last reverse append precedes publication. The retirement
+        // preview checks that the live successor is actually in place.
+        Some("set-retire")
+    } else {
+        None
     };
     Ok(json!({"members":members,"next_command":next,"journal_only":true}))
 }

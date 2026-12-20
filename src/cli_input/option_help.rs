@@ -370,6 +370,9 @@ fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
         (_, "graph-set") => "Graph-set planning catalog",
         (_, "catalog") => "Live graph catalog file",
         (_, "next-catalog") => "Next graph catalog file",
+        ("pilot set-recover", "resume") => {
+            "First flag, followed by set-admit, set-cutover, set-reverse or set-retire and its flags"
+        }
         (_, "set-journal") => "Graph-set journal file",
         (_, "journal") => "Journal file",
         (_, "publish-catalog") => "Catalog file published at cutover",

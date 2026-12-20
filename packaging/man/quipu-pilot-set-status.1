@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH QUIPU-PILOT-SET-STATUS 1 "" quipu "Quipu Manual"
 .SH NAME
-quipu\-pilot\-set\-status \- Read an owner file\*(Aqs graph\-set prepare state; never writes
+quipu\-pilot\-set\-status \- Inspect preparation or the offline coordinator journal
 .SH SYNOPSIS
-\fBquipu pilot set\-status\fR [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBquipu pilot set\-status\fR [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-set\-journal\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
-Read an owner file\*(Aqs graph\-set prepare state; never writes
+Inspect preparation or the offline coordinator journal
 .SH OPTIONS
 .TP
 \fB\-\-owner\-file\fR \fI<VALUE>\fR
@@ -14,6 +14,9 @@ Owner store file
 .TP
 \fB\-\-graph\-set\fR \fI<VALUE>\fR
 Optional planning catalog; refuses when the recorded set changed
+.TP
+\fB\-\-set\-journal\fR \fI<VALUE>\fR
+Graph\-set journal file
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
