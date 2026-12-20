@@ -650,3 +650,50 @@ The new activity node still pays for most of `reader_matching`. Its name
 Jaro-Winkler scores about 0.91 against them, and each delivery gets hints
 naming unrelated activities. Changing that changes what a new node reports,
 which this change does not do.
+
+## Isolated and shared repository stores
+
+Run the ignored offline smoke test on an idle machine with build capacity.
+The defaults use one paired sample per case.
+
+```bash
+LAYOUT_MEMBERS=32 LAYOUT_EXTRA=2 EPISODE_SCALE_SAMPLES=1 \
+  just test --no-default-features --features shacl --lib \
+  github_repository_layout_bench -- --ignored --nocapture --test-threads=1
+```
+
+Each side starts with a fresh temporary SQLite file and the same bundled
+GitHub shapes, repository, workflow run and single-delivery payload. The target
+has one outgoing provenance edge and one incoming membership edge per unit of
+`LAYOUT_MEMBERS`, plus that many labelled history subjects with membership
+edges and vectors. The shared file adds `LAYOUT_EXTRA` unrelated named graphs,
+each containing one labelled repository and the same number of labelled,
+vectorized history subjects linked to it. The bounds are 1–20 extra graphs,
+1–100 samples and at most 100,000 history vectors per file. Pair order
+alternates across samples.
+
+The new case presents two unseen IRIs. The known case first submits the same
+activity and run under a different episode name. Both must resolve by exact
+IRI without label or vector search. In each case a separate invalid delivery
+sets the run attempt to zero and must fail validation without changing target
+facts. The comparison checks the response apart from local transaction IDs
+or sorted validation messages, and all current target triples with dictionary
+references expanded and only `prov:generatedAtTime` masked.
+
+Resolution is non-strict with label caching disabled. Synthetic 384-dimensional
+queries are orthogonal to history vectors so the scan runs without a model or
+spurious matches. Each line reports pre-delivery target triples, file-wide
+active fact rows, labels and vectors. Phase deltas are seconds for one
+prepare and commit. Writer hold times the commit call inside the writer
+window. Wall time excludes setup, comparisons, HTTP, queuing and any deferred
+embedding work. Linux `VmHWM` is a cumulative process peak across cases,
+including setup and comparison. It cannot establish per-file memory savings.
+
+`matching`, `index` and `vector` are exclusive reader resolution spans.
+`revalidate` is writer resolution. SHACL spans are reader admission
+(`reader_shacl`), writer evidence comparison (`check`) and the full
+`shacl_validation` phase (`writer_shacl`). The post-state subtotal (`post`)
+sums shape loading, splitting, planning and checking inside writer validation.
+Do not add it again. A preflight refusal skips post-state validation.
+The fixture checks one histogram observation per phase, positive elapsed
+time on required paths and zero label and vector time for exact reuse.
