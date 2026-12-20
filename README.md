@@ -31,12 +31,12 @@ The full case is in [Why Quipu](https://intigraph.github.io/quipu/why-quipu.html
 |---|---|
 | **A history of every fact** | Facts are appended, never overwritten. Each one carries when it was true and when it was recorded, so you can query the graph as it stood at any transaction. [The temporal model](https://intigraph.github.io/quipu/concepts/temporal-model.html) |
 | **Standard graph data and queries** | RDF data, SPARQL 1.1 queries, stored queries and typed query builders. [SPARQL from zero](https://intigraph.github.io/quipu/tutorials/sparql.html), [conformance results](https://intigraph.github.io/quipu/benchmarks/conformance.html) |
-| **Governed writes** | SHACL shapes and policies are checked at the write gate. A write that breaks your vocabulary is refused with a reason. [Governance](https://intigraph.github.io/quipu/concepts/governance.html) |
+| **Governed writes** | SHACL shapes and policies are checked at the write gate. A write that breaks your vocabulary is refused with a reason. Persistently loaded shapes are enforced on every write in the default build (`[shacl] validate_on_write`, on unless the build lacks the `shacl` feature or a deployment turns it off); a store with no shapes loaded has nothing to enforce. [Governance](https://intigraph.github.io/quipu/concepts/governance.html) |
 | **Provenance on ingestion** | Episodes record a batch of entities and relationships together with their source, and entity resolution matches new mentions to the nodes you already have. [Episode ingestion](https://intigraph.github.io/quipu/architecture/episodes.html) |
 | **Named graphs with trust labels** | Separate bodies of knowledge, composed into overlays and datasets, labelled by trust and frozen when they must not change. [Named graphs](https://intigraph.github.io/quipu/concepts/named-graphs.html) |
 | **Reasoning** | An OWL layer and a rule engine that says when an answer is unknown instead of guessing. [The reasoner](https://intigraph.github.io/quipu/concepts/reasoning.html) |
-| **Search** | Keyword search with no model to download, semantic search once an embedding model is installed, and hybrid ranking over both. [Embeddings and search](https://intigraph.github.io/quipu/concepts/embeddings.html) |
-| **Verified sharing** | Export a signed share, verify it in quarantine, then promote what you admit. Conflicts come back as decisions, not silent merges. [Sharing and federation](https://intigraph.github.io/quipu/sharing/index.html) |
+| **Search** | Keyword search with no model to download on fresh stores (existing stores opt in with `[quipu.search] keyword = true` and a keyword backfill). Semantic search needs an embedding provider and embedded facts; hybrid ranking over both is chosen automatically when both are ready. [Embeddings and search](https://intigraph.github.io/quipu/concepts/embeddings.html) |
+| **Verified sharing** | Export a signed share, verify it in quarantine, then promote what you admit. Conflicts found by `quipu merge` come back as decisions, not silent merges; nothing is decided until you resolve and apply them. [Sharing and federation](https://intigraph.github.io/quipu/sharing/index.html) |
 | **A change stream** | Committed changes are published in order, over SSE or one WebSocket, so other tools react to the graph without polling. A subscriber can narrow it by graph, predicate, subject or one membership condition (for example, items assigned to one person). [Committed feed streams](https://intigraph.github.io/quipu/architecture/event-stream.html) |
 | **Files from the graph** | Render graph data into files such as agent instructions and configuration. [Render](https://intigraph.github.io/quipu/reference/render.html) |
 | **Runs where you are** | One store behind a CLI, an HTTP server with a graph explorer, an MCP server, a Rust library, a Python client and WebAssembly. It works offline. |
@@ -119,8 +119,11 @@ Keep project facts, decisions and relationships together instead of pasting the 
   <img src="assets/sharing-flow.svg" width="900" alt="Animated: export a share, verify it in quarantine, then explicitly promote admitted knowledge; conflicts are not silently merged"/>
 </p>
 
-The [latest release](https://github.com/intigraph/quipu/releases/latest) includes a repository pendant,
-checksum and provenance. Verify them together, then use `quipu import SHARE_DIR --db repository.db`;
+When the trusted repository-share producer is enabled for a release, the
+[release](https://github.com/intigraph/quipu/releases/latest) also carries a repository pendant,
+checksum and provenance. The release workflow does not build that triplet itself
+and skips its check when the producer is disabled, so a given release may not
+have one; confirm all three assets are present. Verify them together, then use `quipu import SHARE_DIR --db repository.db`;
 import stages knowledge and leaves ROOT unchanged. Follow the [verified import workflow](https://intigraph.github.io/quipu/sharing/index.html).
 
 ## Wire it into your agent

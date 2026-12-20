@@ -52,7 +52,8 @@ small deterministic template language supports loops, conditionals and the
 comparisons and boolean conditions are supported. Allocation operators (`~`, `+`,
 `*`, `**`), reassignment, captures, recursive loops, function calls and dynamic
 container literals are refused before template compilation. Templates are capped
-at 256 KiB and 4096 tokens; final files share one incremental 16 MiB budget.
+at 256 KiB and 4096 tokens. A render produces at most 2,000 files from at most
+2,000 query rows, and final files share one incremental 16 MiB budget.
 Undefined variables, path collisions, traversal,
 case aliases and incomplete queries refuse before publication.
 
@@ -81,7 +82,10 @@ qp render urn:example:report --valid-at 2026-01-15T00:00:00Z \
 qp render urn:example:report --dest output/remote --server https://graph.example
 ```
 
-Remote `/render` requests require an accepted bearer even on a read-only server.
+`--server` needs a `qp` built with the `remote` feature (included in `server`,
+`full` and the default build); a build without it refuses `--server` and
+renders only from a local `--db`. Remote `/render` requests require an accepted
+bearer even on a read-only server.
 The client follows the documented credential order: nonempty `QUIPU_AUTH_TOKEN`,
 then `QUIPU_AUTH_TOKEN_FILE`, then `~/.config/quipu/token`. Credentials are never
 passed as arguments or printed. Without a configured credential, remote rendering

@@ -21,12 +21,16 @@ RDF terms map to Quipu's `Value` type based on XSD datatype:
 |----------|-------------|-------------|
 | Named node | -- | `Value::Ref(term_id)` |
 | Blank node | -- | `Value::Ref(term_id)` (stored as `_:name`) |
-| xsd:integer, xsd:long, xsd:int | Integer types | `Value::Int(i64)` |
-| xsd:double, xsd:float, xsd:decimal | Float types | `Value::Float(f64)` |
-| xsd:boolean | Boolean | `Value::Bool` |
-| xsd:string | String | `Value::Str` |
+| xsd:integer in canonical form that fits `i64` (`"30"`, not `"030"` or `"+30"`) | Integer | `Value::Int(i64)` |
+| xsd:boolean spelled exactly `true` or `false` | Boolean | `Value::Bool` |
+| xsd:string, or a plain literal | String | `Value::Str` |
 | rdf:langString | Language-tagged | `Value::Lang { lexical, lang }` |
-| other `^^<datatype>` literals | Typed literal | `Value::Typed { lexical, datatype }` |
+| every other literal, including xsd:long, xsd:int, xsd:decimal, xsd:double, xsd:float and non-canonical integers or booleans | Typed literal | `Value::Typed { lexical, datatype }` |
+
+Ingestion preserves the datatype and lexical spelling of every literal except the
+two canonical native cases above, so `"30"^^xsd:long` stays an `xsd:long` and
+`"1.50"^^xsd:decimal` keeps its spelling. `Value::Float` exists only for values
+written through the native API or by older stores; it exports as `xsd:double`.
 
 ## Ingestion
 
@@ -39,6 +43,7 @@ use oxrdfio::RdfFormat;
 let mut store = Store::open_in_memory().unwrap();
 let turtle = r#"
 @prefix ex: <http://example.org/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 ex:alice ex:name "Alice" ; ex:age "30"^^xsd:integer .
 "#;
 

@@ -81,8 +81,8 @@ Shares can carry a contract: `quipu share --competency <competency.toml>` seals
 the exact authoring bytes together with the compiled `queries.ttl` and
 `commands.ttl`, and the share identity includes all three digests
 (`src/competency/carriage.rs`). Import verifies the seals and recompiles before
-projecting anything; tampered or mismatched members are refused. Import never
-executes the carried commands.
+projecting anything; tampered or mismatched members are refused. See
+[Competency contract carriage](cli-sharing.md#competency-contract-carriage).
 
 Carrying a contract is transport, not registration. Nothing registers generated
 tools or executes commands. The extended typed parameter vocabulary requires a

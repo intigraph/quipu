@@ -22,7 +22,8 @@ any member refuses the pool. A failed worker is not automatically respawned;
 restart the complete service through its normal lifecycle. Children stop when
 the parent disappears, including after a parent crash.
 The primary health endpoint reports a lost member as degraded (503), even while
-the writer remains usable; healthy responses include the live reader count.
+the writer remains usable; healthy responses carry the live reader count in the
+`x-quipu-read-processes-alive` header (the JSON body is unchanged).
 
 Only these bounded data routes use the process pool: `/query`, `/search`,
 `/search_query`, `/unified_search`, `/hybrid_search`, `/search_nodes`,
@@ -46,8 +47,17 @@ not support MCP stdio with reader processes.
 There must be at least 64 MiB per connection and at most 32 reader processes.
 Half the aggregate budget is reserved for models, query heaps, runtime and
 buffers. A quarter sizes SQLite caches and another quarter sizes mmap, each
-divided across long-lived serving connections: writer plus child readers, or writer plus
-in-process pool when processes are disabled. Cache allocations are rounded down
+divided across long-lived serving connections (`src/memory_budget.rs`):
+
+| Configuration | Connections counted |
+|---|---|
+| `read_processes = 0` | writer + `read_pool_size` in-process readers |
+| `read_processes = N`, `heavy_read_operations` empty | writer + `N` (one base connection per worker) |
+| `read_processes = N`, `heavy_read_operations` set | writer + `N × (1 + read_pool_size)`: each worker's base connection plus its own local read pool |
+
+So enabling heavy-read admission with reader processes multiplies the connection
+count, and with it the per-connection share and the 64 MiB-per-connection floor.
+`read_processes` above 32 or `read_pool_size` above 256 is refused. Cache allocations are rounded down
 to KiB. mmap is a ceiling and may be lower on a particular SQLite build. Maps
 can share physical pages, so this accounting is conservative.
 

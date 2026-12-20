@@ -14,9 +14,10 @@ quipu episode examples/homelab-graph/episode.json \
   --base-ns http://example.org/homelab/
 ```
 
-`--base-ns` matters: without it, Quipu mints IRIs in its **own** default namespace, so the
-facts you load from this example land under someone else's domain in *your* store. The
-queries below assume `http://example.org/homelab/`.
+`--base-ns` matters: Quipu has no default namespace. Without the flag the CLI uses
+`[quipu] base_ns` from your configuration, and with neither it refuses the write rather
+than guess. The queries below assume `http://example.org/homelab/`, so pass that value
+even when a configured namespace exists.
 
 Over HTTP the same thing:
 
@@ -24,6 +25,10 @@ Over HTTP the same thing:
 curl -s http://localhost:PORT/episode -X POST -H "Content-Type: application/json" \
   --data @examples/homelab-graph/episode.json
 ```
+
+The request body carries no namespace: the server mints IRIs under its configured
+`[quipu] base_ns`. The `ex:` queries below match only when that server is configured with
+`http://example.org/homelab/`; under another namespace, change the `ex:` prefix to match.
 
 This ingests into `group_id: example-homelab`. Then query with SPARQL via `POST /query`
 (`{"query": "..."}`). All queries below use:

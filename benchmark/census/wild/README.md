@@ -24,6 +24,11 @@ No hand-editing; the spool is byte-for-byte what the original compatibility envi
 The legacy fixture path below is deliberate compatibility: existing replay
 commands must continue to load the original, unmodified recording.
 
+Set `[quipu] base_ns` in a scratch configuration for the replay. See the
+[configuration reference](../../../docs/book/src/getting-started/configuration.md)
+for project and global settings. Without `base_ns`, `quipu audit` exits with
+code `2` before reading the trace. It has no `--base-ns` flag.
+
 ```bash
 quipu knot shapes/policies/treesitter.ttl --db /tmp/wild.db
 quipu audit benchmark/census/wild/hank-pre-edit.jsonl --db /tmp/wild.db

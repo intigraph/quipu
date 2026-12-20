@@ -192,7 +192,9 @@ For production use, always validate:
     quipu knot new-data.ttl --db knowledge.db --shapes infra.shapes.ttl
     ```
 
-If validation fails, the write is rejected and no facts enter the log.
+If validation fails, the write is rejected and no facts enter the log. With an
+explicit `--shapes` file, the CLI refuses the write even for Warning or Info
+results.
 
 ## MCP Tool Ingestion
 

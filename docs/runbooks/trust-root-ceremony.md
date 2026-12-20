@@ -78,7 +78,9 @@ logs a warning naming the registration.
 
        quipu trust-root status --db <store>
 
-   The `unendorsed` lines are `verifier<TAB>registration`. Check each one
+   Pending registrations appear under one heading line,
+   `unendorsed   <count> (verify nothing until endorsed)`, followed by one
+   indented `verifier<TAB>registration` line each. Check each one
    is a verifier you recognise, with the key you expect (read the
    registration's `aegis:publicKey`). Do not endorse anything you cannot
    account for: endorsing it trusts its key.

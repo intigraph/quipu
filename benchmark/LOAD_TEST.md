@@ -12,7 +12,14 @@ The CI job starts an empty ephemeral server and publishes both the JSON report a
 server log. No embedding model or external service is required: `/search` receives
 a fixed 384-element vector.
 
-Run it locally after starting `quipu-server`:
+Before starting `quipu-server`, set `[quipu] base_ns` to the namespace in the
+script's `ex:` prefix. See the [configuration reference](../docs/book/src/getting-started/configuration.md)
+for project and global settings. The fixture's Turtle and queries use that
+fixed namespace, while episode writes mint IRIs under `base_ns`. Without
+`base_ns`, the server refuses episode writes. If the namespaces differ, writes
+succeed but inferred-type and point-lookup queries miss the new data.
+
+With the server running, run the test locally.
 
 ```sh
 scripts/quipu-load-test.py \

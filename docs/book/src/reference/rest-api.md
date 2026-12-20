@@ -15,7 +15,10 @@ Write-route logs also include the bounded declaration class in
 they do not assert that a transaction committed and must not replace committed
 write-coverage metrics. Model and session values are not added to logs.
 
-The `quipu-server` binary exposes all Quipu operations over HTTP (Axum).
+The `quipu-server` binary exposes the Quipu server API over HTTP (Axum). Not
+every operation is an HTTP route: some, such as applying the namespace registry,
+are CLI-only. Which routes need which credential depends on the authentication
+profile the server runs with.
 
 ## Entity namespaces
 
@@ -123,7 +126,7 @@ CPU when eight run at once (2.6x for a full scan, 1.4x for an index lookup —
 shared-cache contention, not a lock). The pool removes the serialisation; it
 cannot make a memory-bandwidth-bound scan free.
 
-Two cases where the pool disables itself, both announced on stderr at startup:
+Three cases where the pool disables itself, all announced on stderr at startup:
 
 - **an in-memory store** — each `:memory:` connection is its own empty database,
   so a pool there would not be slow, it would be wrong;
@@ -131,9 +134,14 @@ Two cases where the pool disables itself, both announced on stderr at startup:
   shareable with a read-only connection, and several pooled handlers
   (`/search_nodes`, `/search_facts`, `/unified_search`, `/ask`) are vector-backed.
   Rather than answer the same question from two different indexes depending on
-  which connection took it, the pool stands down.
+  which connection took it, the pool stands down;
+- **configured attachments** — a plain read-only open does not mount them, so
+  reads use the composed writer connection.
 
-`read_pool_size = 0` is the rollback, and it is runtime config — no redeploy.
+A read-process profile (`read_processes > 0`) also changes how many pooled
+readers the primary opens. `read_pool_size = 0` is the rollback. It is startup
+configuration: edit the config and restart the server (no rebuild or redeploy),
+but a running server does not pick it up live.
 
 ## Authentication
 
@@ -179,7 +187,10 @@ read_auth_exempt_paths = ["/health", "/version"] # default; [] protects both
 Anonymous reads and another store's bearer receive the existing JSON HTTP 401
 refusal. The current bearer, an unexpired previous bearer, or a registered named
 credential authenticates reads, including `/query` with a `tx` pin, `/watermark`,
-`/validate`, `/stats`, search, and entity reads. Write authorization is unchanged.
+`/validate`, `/stats`, search, and entity reads. Write authorization is unchanged,
+and that cuts both ways: with only named credentials configured and no shared
+`auth_token`, reads require a named bearer but ordinary writes stay open. Set a
+write bearer (or read-only mode) as well if writes must be closed.
 A read-only server can also serve authenticated reads. Signed reads additionally
 need an accepted bearer when this profile is enabled; strict session-key policy
 continues to apply independently.
@@ -405,9 +416,10 @@ metadata alone; it is an observation, not a receipt (see
 `POST /share` is also read-only. It returns the canonical Git-share manifest and
 exact file contents in one JSON response, allowing a proxy on another host to
 forward Quipu's own canonicalization, hashes, and share ID instead of reproducing
-them. The body accepts `scope`, `shapes`, `no_shapes`, `parent_share`,
+them. The body accepts `scope`, `shapes`, `no_shapes`, `queries`,
+`alignments_turtle`, `competency_toml`, `required_profile`, `parent_share`,
 `turtle_view`, and an optional `max_bytes` that can lower (but not raise) the 8
-MiB server cap.
+MiB server cap (`SharePayloadRequest` in `src/share.rs` is the full schema).
 
 **The authoritative list is `http_auth::WRITE_ENDPOINTS` in `src/http_auth.rs`, not
 this page.** It is enforced: `write_endpoints_cover_every_route` fails the build if
@@ -615,7 +627,8 @@ have identical contents.
 Opt-in [read-only followers](../getting-started/configuration.md#read-only-follower-serving)
 poll their configured primary every 15 seconds (two-second HTTP timeout). Their
 responses carry `X-Quipu-Replica-Lag-Tx`: primary minus follower transaction IDs
-from the last fresh observation, or `unknown`. Metrics
+from the last fresh observation, or `unknown`. An observation is fresh for 30
+seconds; after that, with no newer poll, lag reads `unknown` (-1 in metrics). Metrics
 `quipu_replica_lag_transactions` (-1 for unknown) and `quipu_replica_lag_known`
 expose the same bounded observation. Failure, stale metadata or mismatched
 lineage never means zero lag. Replica writes return 503 naming the primary;
@@ -636,7 +649,21 @@ Health check.
 curl localhost:3030/health
 ```
 
-Response: `{"status": "ok"}`
+Response: `{"status": "ok"}`. The handler touches no store, so it reports
+liveness, not readiness; use `GET /replica/ready` on a follower and `GET /version`
+for the running build.
+
+With reader processes enabled (`read_processes > 0`), the primary checks every
+configured worker first (`src/server/process_pool.rs`). If any worker is gone it
+answers 503:
+
+```json
+{"status": "degraded", "reason": "read_process_unavailable",
+ "read_processes": 2, "read_processes_alive": 1}
+```
+
+When all workers are alive, it answers the normal `{"status": "ok"}` with an
+`x-quipu-read-processes-alive` header carrying the live count.
 
 ### `POST /identity`
 
@@ -676,8 +703,10 @@ assertions and equivalent value encodings by `(subject, predicate, term_key)`.
 named graphs are excluded. Entities and predicates are distinct members of that
 same visible triple population. The MCP `quipu_stats` transport uses this route.
 
-`store_id` is always current. Counts use a read connection, never the writer.
-They are cached until a write changes the transaction generation, with aggregate
+`store_id` is always current. Counts use a pooled read connection when the
+server has one. With no ordinary pooled readers (for example a read pool of
+size 0), the request falls back to the writer connection, as every other
+`read()` caller does (`src/server/handle.rs`: `read`). They are cached until a write changes the transaction generation, with aggregate
 recomputation spaced at least five minutes apart. `counts_as_of_tx` identifies
 the cached generation. `counts_stale` is true when a newer generation exists,
 including during that minimum interval or another request's recomputation.
@@ -688,6 +717,22 @@ rows. Repeated assertions count separately there. For one unchanged snapshot,
 are no repeated/equivalently encoded live assertions. Separate cache generations
 and refresh times mean independently collected live responses cannot be used
 as an exact same-snapshot inequality check.
+
+### `GET /workflow/capabilities`
+
+Reports whether direct workflow processing is enforced on this server, so a
+client can confirm the guard is on before it writes. It exposes processing
+capability only, never deployment configuration or keys
+(`src/server/base.rs`: `workflow_capabilities`).
+
+```json
+{"enabled": true, "signature_version": 2, "revision_required": true,
+ "scope": "same-graph", "write_surface": "/update"}
+```
+
+`enabled` mirrors the store's governance `enforce_workflows` setting; the other
+fields are constants of the current contract. See
+[Direct workflow processing](workflow-processing.md).
 
 ### `GET /query` and `POST /query`
 
@@ -2639,6 +2684,18 @@ committed; omitted rather than faked on graphs with no RML history.
 curl -s 'localhost:3030/graphs?kind=operational'
 ```
 
+### `POST /graph/create`
+
+Register a committed graph before graph-scoped knot writes or labeling.
+Input: `{"graph":"urn:example:jobs","actor":"urn:example:agent","timestamp":"2026-10-14T12:00:00Z"}`.
+Only `graph` is required; timestamp defaults to current UTC and supplied times
+must be RFC 3339. Returns `graph`, `g`, `created` and `creation: {timestamp, actor}`.
+A repeat is idempotent and preserves the original creator/time; an interned
+term alone is not registration. Actor is caller-declared provenance, never
+permission. Older graphs retain a null actor instead of fabricated attribution.
+An overlay cannot be reclassified as committed. This is a protected write,
+sharing the server's normal bearer/read-only guards and MCP handler.
+
 ### `POST /graph/label`
 
 Declare a graph's labels — any subset of the five axes. Required: `graph`,
@@ -2658,6 +2715,16 @@ curl -s localhost:3030/graph/label -X POST -H "Content-Type: application/json" \
   -d '{"graph": "urn:app:runs/2026-08", "kind": "operational",
        "freshness": "fresh", "timestamp": "2026-08-24T00:00:00Z"}'
 ```
+
+Labels are versioned: each call records a new declaration. At least one axis
+is required. An unregistered graph, an unknown axis value or an empty label is
+an error, so register the graph first with `POST /graph/create` (or MCP
+`quipu_graph_create`); the example above assumes `urn:app:runs/2026-08` is
+already registered.
+
+`GET /graphs` returns each row's `creation` together with class/lifecycle/labels.
+The [MCP-only recipe](../recipes/named-graph-mcp.md) exercises the same handlers
+without a REST client.
 
 ### `POST /graph/freeze` and `POST /graph/thaw`
 
@@ -4797,31 +4864,53 @@ and semantic retrieval with reciprocal rank fusion. Seed ranks and explicit
 bounded completeness accompany the ordinary query result. See
 [the request and scope contract](https://github.com/intigraph/quipu/blob/main/docs/design/search-rooted-sparql.md).
 
-## `POST /graph/create`
+## `GET /graph/writer-instance`
 
-Register a committed graph before graph-scoped knot writes or labeling.
-Input: `{"graph":"urn:example:jobs","actor":"urn:example:agent","timestamp":"2026-10-14T12:00:00Z"}`.
-Only `graph` is required; timestamp defaults to current UTC and supplied times
-must be RFC 3339. Returns `graph`, `g`, `created` and `creation: {timestamp, actor}`.
-A repeat is idempotent and preserves the original creator/time; an interned
-term alone is not registration. Actor is caller-declared provenance, never
-permission. Older graphs retain a null actor instead of fabricated attribution.
-An overlay cannot be reclassified as committed. This is a protected write,
-sharing the server's normal bearer/read-only guards and MCP handler.
+Authenticated owner observation of one committed named graph's writer
+instance, used to enroll a [scoped machine writer](scoped-writers.md) without
+stopping the listener (`src/server/writer_instance.rs`). The only query
+parameter is `graph`; any other parameter is refused.
 
-## `POST /graph/label`
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "localhost:3030/graph/writer-instance?graph=https%3A%2F%2Fexample.org%2Fgraphs%2Fanswers"
+```
 
-Declare versioned graph labels. Required: `graph`, `timestamp`; optional:
-`actor`, `trust: {iri, chain, rank}`, `freshness`, `durability`, `policy` token
-array, `kind`, `valid_to`. At least one axis is required. Unregistered graphs,
-unknown axis values, and empty labels are errors. Create first via
-`POST /graph/create` or MCP `quipu_graph_create`.
+```json
+{"store_id": "urn:uuid:…", "graph": "https://example.org/graphs/answers",
+ "generation": "<64 hex>"}
+```
 
-`GET /graphs` returns each row's `creation` together with class/lifecycle/labels.
-The [MCP-only recipe](../recipes/named-graph-mcp.md) exercises the same handlers
-without a REST client.
+- A request without an authenticated principal returns 401, even if the router
+  was mounted without the usual guard.
+- An empty `graph`, or one longer than 2048 bytes, is refused as an invalid
+  value before the store is read.
+- ROOT, an unregistered graph, a pack-sourced graph, a frozen graph or a graph
+  without a writer pin returns 403 `scoped writer denied`
+  (`src/store/writer_scope.rs`: `writer_graph_instance`).
 
-### Local ownership staging
+The route creates no graph, grant, term or pin. The CLI equivalent is
+`quipu graph writer-instance <iri>`.
+
+## Cross-graph alignment: `POST /align/propose`, `/align/decide`, `/align/apply`
+
+The HTTP transport for [concept alignment](../sharing/align.md). Each route
+calls the same function as the matching MCP tool (`quipu_align_propose`,
+`quipu_align_decide`, `quipu_align_apply`) and takes the same JSON arguments
+(`src/server/align.rs`).
+
+| Route | Body | Effect |
+|---|---|---|
+| `POST /align/propose` | `graph_a`, `graph_b` (required), `mapping_set_id` | Read. Scores candidates between two existing named graphs and returns `set_tsv` (SSSOM) and `expected_version`. An unknown graph IRI is refused, not treated as empty. |
+| `POST /align/decide` | `set_tsv`, `reviewer`, `decisions` (all required); each decision has `subject_id`, `object_id`, `decision` (`accept` or `negate`) | Read. Touches no store. Returns the decided set and its `expected_version`. |
+| `POST /align/apply` | `set_tsv`, `graph_a`, `graph_b`, `expected_version` (required), `actor` | **Write.** Records accepted pairs as `owl:sameAs` and negated pairs as `quipu:distinctFrom` in a derived alignment graph. |
+
+Only `apply` writes. `expected_version` must be carried from `propose` or
+`decide`; the server never recomputes it, so a concurrent decision is refused
+rather than silently overwritten. `propose` and `apply` both take the store
+handle for the duration of the call, and only `apply` commits.
+
+## Local ownership staging
 
 Stage A keeps legacy disk/browser/container startup and ordinary replication
 requests explicitly INACTIVE; they do not confer ownership authority. The local

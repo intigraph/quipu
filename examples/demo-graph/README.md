@@ -1,6 +1,6 @@
 # Demo graph
 
-A small, entirely fictional platform graph: 37 entities and 165 facts across
+A small, entirely fictional platform graph: 38 entities and 169 facts across
 eight types — services, datastores, clusters, teams, endpoints, libraries,
 runbooks and alerts.
 

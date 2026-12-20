@@ -1,12 +1,19 @@
 # Quipu Hub: vision for 2027
 
-Status: product vision and proposed design, 2026-11-30. This note grants no
+Status: product vision and proposed design, 2026-11-30.
+
+> **Not shipped (checked against `main`, 2026-12-19).** Nothing in this note is
+> implemented. There is no hosted Hub, Hub identity, connector-less flow or Hub
+> route in Quipu. The explorer that does ship is the server's built-in UI, with
+> assets embedded and routed by `src/server/assets.rs`, plus the static book
+> explorer. Every example below is a proposed scenario, not a description of
+> current behaviour. This note grants no
 runtime, configuration, deployment, credential or publication authority. It
 creates no store, route or service. Source claims cite Quipu `main` at
 `78eeb472` (2026-11-29) and Camayoc `main` of the same day. Dates beyond the
 [public roadmap](https://github.com/intigraph/.github/blob/main/ROADMAP.md) are
 proposals and will move.
-
+>
 > **What ships, rechecked against `main` on 2026-12-19.** Sections 1 to 8
 > describe a hosted service that does not exist. The text below is kept as
 > written in 2026-11 as design history; read every example in it as proposed.

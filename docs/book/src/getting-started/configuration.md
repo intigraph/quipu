@@ -14,15 +14,16 @@ or `~/.config/bobbin/config.toml` for global defaults.
 # Path to the SQLite triple store
 store_path = ".bobbin/quipu/quipu.db"
 
-# Base namespace new IRIs are minted under (optional; default is the aegis
-# ontology namespace). A non-aegis deployment MUST set this before its first
-# write — an IRI namespace is data identity and cannot be changed afterwards
-# without re-ingesting every episode.
+# Base namespace new IRIs are minted under. There is no default: a write
+# that mints names (an episode) is refused until this is set. Set it before
+# the first write; an IRI namespace is data identity and cannot be changed
+# afterwards without re-ingesting every episode.
 base_ns = "http://example.org/kb/"
 
 [quipu.server]
-# Enable the REST API server
-enabled = false
+# Parsed for compatibility but not read: `quipu-server` serves whenever it is
+# started, and the `quipu` CLI never starts a server. Leave it unset.
+# enabled = false
 # Bind address
 bind = "127.0.0.1:3030"
 # Require this bearer on write endpoints.
@@ -79,7 +80,7 @@ stops being read.
 | `base_ns` | unset | Base namespace for the names a store mints: an absolute IRI ending in `/` or `#`. **Required** for any write that mints a name (episodes); there is no default, and such writes are refused until it is set. Set it before the first write and never change it on an existing store. `--base-ns` overrides per CLI call. |
 | `code_base` | unset | Base of code-entity IRIs (`{code_base}{repo}/{path}`), which the import reconciler (`quipu::reconcile`) reads; the code vocabulary (`imports`, `name`, `language`, `definedIn`) is read under `base_ns`. No default: reconciliation is refused until it is set. Set it to the scheme your code producer actually mints, and never change it on an existing store. |
 | `vocabulary_map` | unset | Path to a Turtle file of `owl:equivalentProperty` / `owl:equivalentClass` statements. For each term Quipu would mint under `base_ns` (the subject), the object IRI is written instead. Vocabulary packs ship their own map; Quipu names none. Individuals keep `base_ns`. Configure a map only once readers see the mapped IRIs. A map that cannot be read stops startup. |
-| `server.enabled` | `false` | Enable REST API server |
+| `server.enabled` | `false` | Accepted but has no effect: no code reads it. `quipu-server` serves whenever it is started, and the `quipu` CLI never starts a server. |
 | `server.bind` | `127.0.0.1:3030` | Server bind address |
 | `server.auth_token` | unset | Bearer token required on write endpoints when set |
 | `server.previous_auth_token` | unset | Previous write bearer accepted temporarily during rotation; requires `server.auth_token` and a positive grace duration |
@@ -99,6 +100,8 @@ stops being read.
 | `server.read_process_base_port` | `3031` | First loopback port for read workers |
 | `server.inflight_snapshot_rss_bytes` | `6442450944` (6 GiB) | Resident-memory threshold for in-flight request snapshots. At or over it, the server logs one `request_inflight_snapshot` record per in-flight request (request id, client, task, endpoint, elapsed time, allocation so far), at most once every 10 s. `0` disables the watcher. See [Request memory attribution](../reference/rest-api.md#request-memory-attribution). |
 | `server.update_full_copy_max_facts` | `250000` | Facts an unsliceable `/update` (open subject AND open predicate) may copy before it is refused with advice; 0 = unbounded |
+| `server.reserve_point_reads` | `false` | Reserve one existing reader for bounded ground point-ASK requests. Opt-in; needs at least two usable readers and opens no extra connection |
+| `server.query_singleflight` | `false` | Share overlapping identical local `/query` reads. Off until separately admitted |
 | `events.retention_days` | `30` | Prune events older than N days, never past any registered consumer's committed offset; `0` keeps every event |
 | `events.push_signing_key_file` | unset | File holding the HMAC-SHA256 key (at least 32 bytes; a trailing newline is ignored) that signs push webhook deliveries. Unset sends unsigned requests. Set but unreadable or too short, the push worker does not start. The key is never logged. See [`POST /subscriptions`](../reference/rest-api.md#post-subscriptions). |
 | `events.push_max_attempts` | `8` | Attempts per push batch before it is recorded `undelivered` and the subscription moves past it |
@@ -120,6 +123,11 @@ stops being read.
 | `search.default_graphs` | `[]` | Omitted-scope search covers exactly these graph IRIs; name `urn:quipu:graph:root` to keep ROOT. Mutually exclusive with `default_graph_scope`. A listed graph that is not registered yet is skipped and reported in `search_scope.default_graphs_unregistered`; a list with no registered graph refuses. Explicit request selectors still override it. |
 | `search.exclude_graphs` | `[]` | Graph IRI exclusion list for all search selections, including explicit ones. Empty selections refuse. Retrieval policy, not authorization. |
 | `search.parallel` | `true` | Independent graph searches on read-only SQLite connections; disabled for in-memory stores, external vector backends, anchored and structured requests. |
+| `search.request_timeout_ms` | `0` | Request admission budget covering queue and execution time; 0 keeps the separate per-stage limits |
+| `search.episode_request_timeout_ms` | `0` | Admission budget for `/episode` alone; 0 uses `request_timeout_ms` |
+| `search.anchored` | `false` | Graph-anchored search (`anchor` on `/search`); an anchored request is refused while this is off |
+| `search.neighborhood` | `false` | Strict ROOT neighborhood planning |
+| `search.structured` | `false` | Explicit structured candidate filters (SQLite backend only) |
 | `search.shard_timeout_ms` | `0` | Multi-shard deadline: 0 uses 80% of remaining request time (30 seconds without a request deadline); positive values set milliseconds. Single-shard searches use only the request budget. |
 | `search.max_search_shards` | `16` | Maximum graph readers per search handle, in 1..64. Excess graphs are named `capacity` in partial coverage. |
 | `search.compact_vectors` | `false` | Scan a compact `vectors_current` mirror of the current embeddings for current-only semantic search. SQLite only. When on, startup installs the mirror and its triggers in one backfill transaction; about 2 KiB more per current vector and a second blob write per embedding. Turn it off to read `vectors` again at once. See [Vector Search](../architecture/vector-search.md#compact-current-vector-mirror). |
@@ -131,6 +139,7 @@ stops being read.
 | `search.oversample_factor` | `10` | Vector-search oversampling before filtering |
 | `shacl.validate_on_write` | `true` (`false` in builds without the `shacl` feature) | Validate writes against the stored shapes: full validation on episode ingest, and cardinality/value admission on the touched nodes of every write. Set false to accept non-conformant writes |
 | `owl.validate_on_write` | `true` | Enforce `owl:disjointWith` / `owl:FunctionalProperty` at write time (with functional-property supersede); set false for an explicitly informal deployment |
+| `owl.reactive_materialize` | `true` | Re-run OWL materialization after a committed write touches vocabulary the loaded ontologies mention. Takes effect only in a build with both the `owl` and `reactive-reasoner` features (the default build has both) |
 | `governance.enforce_on_write` | `false` | Evaluate action-boundary policies against every write (the write-time gate) |
 | `governance.validate_placement` | `false` | Check SARC class↔placement rules when a write defines/amends a policy |
 | `governance.verify_transitions` | `false` | Refuse a write landing an `aegis:TransitionEvent` whose signature is missing or does not verify under a registered key |
@@ -139,6 +148,7 @@ stops being read.
 | `governance.quarantine.enabled` | `true` | Record a sealed, digest-only quarantine entry for each verdict of a refused write, outside the governed graph, so `quipu audit replay <verdict>` can re-derive the refusal |
 | `governance.quarantine.retain_full` | `[]` | Graph IRIs (or `"*"`) whose refused attempts are also kept in full, sealed; purge with `quipu audit quarantine purge` |
 | `resolution.enabled` | `false` | Entity resolution (dedup) on the episode write path |
+| `resolution.cache_labels` | `true` | Reuse writer-maintained labels in unattached stores; `false` restores scans. Stores with attachments always scan |
 | `resolution.threshold` / `top_k` / `strict_mode` | `0.85` / `3` / `false` | Match threshold, candidate count, refuse-on-ambiguity |
 | `embedding.auto_embed` | `true` | Auto-embed entities on write (needs model/tokenizer paths) |
 | `embedding.model_path` / `tokenizer_path` | unset | ONNX model + tokenizer for embeddings |
@@ -706,9 +716,13 @@ Move existing embeddings across with
 
 ## Configuration coverage
 
-Every documented key above is read by the shipped binaries. `unwired_warnings()`
-reports any configured key that parses but is not acted on, so an inert setting
-produces a warning.
+Every documented key above is read by the shipped binaries except
+`server.enabled`, which is parsed for compatibility and has no effect. Parsing a
+key is not the same as activating it: several keys only matter in builds with a
+particular feature or when another key enables them, as their rows say.
+Unknown keys are accepted and ignored. `unwired_warnings()` warns only when
+`ingest_pilot.enabled` is set in a build that cannot start the pilot, so a
+misspelled or otherwise inert key produces no warning.
 
 ## Priority Order
 
@@ -718,6 +732,13 @@ Configuration is resolved in this order (highest priority first):
 2. **Project config** (`.bobbin/config.toml` in working directory)
 3. **Global config** (`~/.config/bobbin/config.toml`)
 4. **Built-in defaults**
+
+Config files are not merged: the first file that loads supplies every
+configured key, and the rest come from the built-in defaults. The two binaries
+treat a bad file differently. `quipu-server` parses strictly and refuses to
+start when the selected file is unreadable or invalid. The `quipu` CLI parses
+permissively: a project file that does not parse, or has no `[quipu]` section,
+is skipped in favour of the global file, and then the defaults.
 
 ## CLI Overrides
 

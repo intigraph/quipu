@@ -2,7 +2,14 @@
 
 ![The agent works in the terminal on the left while the Quipu explorer shows the graph on the right](agent-graph.gif)
 
-The demo turns write checking on (it passes `--shapes` to every write). A scripted agent records what it learns about a small, fictional shop stack. On the left
+The demo registers its [shapes](scenario/shapes.ttl) once. To do the same
+from this demo directory, run `qp shapes load shop scenario/shapes.ttl`.
+
+Steps 1 to 3 also pass `--shapes` explicitly to each `knot` command.
+In step 4, `retract` and `knot` rely on the registered shapes and the default
+`[shacl] validate_on_write` setting.
+
+A scripted agent records what it learns about a small, fictional shop stack. On the left
 is its terminal; on the right is Quipu's own explorer (`/ui`), served from the same store.
 Every command shown is really run against a fresh local store, and every output is the
 real output. The narration is scripted so the recording can be reproduced each release.

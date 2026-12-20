@@ -874,9 +874,9 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         }
         'qp;changes' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'First transaction to include')
+            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Exclusive cursor: serve transactions after this id (pass back next_tx)')
             [CompletionResult]::new('--capture', '--capture', [CompletionResultType]::ParameterName, 'Change-feed row capture mode')
-            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum number of results')
+            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum transactions per page, clamped to 1..=10000 (default 100)')
             [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Explicit graph IRI for this operation')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1131,7 +1131,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--via', '--via', [CompletionResultType]::ParameterName, 'Predicate or path used for traversal')
             [CompletionResult]::new('--omit', '--omit', [CompletionResultType]::ParameterName, 'Trajectory step to omit in a counterfactual')
             [CompletionResult]::new('--by', '--by', [CompletionResultType]::ParameterName, 'Identity recording a resolution')
-            [CompletionResult]::new('--dead-end', '--dead-end', [CompletionResultType]::ParameterName, 'Dead-end trajectory to include in the policy draft')
+            [CompletionResult]::new('--dead-end', '--dead-end', [CompletionResultType]::ParameterName, 'Step to mark as a dead end in the drafted path grammar')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print machine-readable JSON')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1206,8 +1206,8 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         }
         'qp;propose;submit' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--proposer', '--proposer', [CompletionResultType]::ParameterName, 'Identity proposing an alignment')
-            [CompletionResult]::new('--rationale', '--rationale', [CompletionResultType]::ParameterName, 'Reason for the alignment decision')
+            [CompletionResult]::new('--proposer', '--proposer', [CompletionResultType]::ParameterName, 'Identity submitting the schema-change proposal')
+            [CompletionResult]::new('--rationale', '--rationale', [CompletionResultType]::ParameterName, 'Reason recorded with the schema-change proposal')
             [CompletionResult]::new('--trigger', '--trigger', [CompletionResultType]::ParameterName, 'Trigger identifier')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1223,7 +1223,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         }
         'qp;propose;accept' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--decided-by', '--decided-by', [CompletionResultType]::ParameterName, 'Identity recording the alignment decision')
+            [CompletionResult]::new('--decided-by', '--decided-by', [CompletionResultType]::ParameterName, 'Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)')
             [CompletionResult]::new('--note', '--note', [CompletionResultType]::ParameterName, 'Explanatory note recorded with the operation')
             [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Why an over-threshold plan is accepted; recorded with the decision')
             [CompletionResult]::new('--risk-threshold', '--risk-threshold', [CompletionResultType]::ParameterName, 'Refuse acceptance above this 0-100 risk score (default: the deployment threshold)')
@@ -1234,7 +1234,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
         }
         'qp;propose;reject' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--decided-by', '--decided-by', [CompletionResultType]::ParameterName, 'Identity recording the alignment decision')
+            [CompletionResult]::new('--decided-by', '--decided-by', [CompletionResultType]::ParameterName, 'Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)')
             [CompletionResult]::new('--note', '--note', [CompletionResultType]::ParameterName, 'Explanatory note recorded with the operation')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1613,8 +1613,8 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List owner-bound registrations with lifecycle and coverage evidence')
             [CompletionResult]::new('recover', 'recover', [CompletionResultType]::ParameterValue, 'Acquire an exclusive expiring recovery lease on a registration')
             [CompletionResult]::new('hold', 'hold', [CompletionResultType]::ParameterValue, 'Record a recovery hold receipt and release the lease')
-            [CompletionResult]::new('plan', 'plan', [CompletionResultType]::ParameterValue, 'Refuse unsupported preview without opening a store')
-            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge through native owner authority; decision files remain unsupported')
+            [CompletionResult]::new('plan', 'plan', [CompletionResultType]::ParameterValue, 'Preview a merge through the owner''s home store without writing')
+            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge through native owner authority, optionally with a decisions file')
             [CompletionResult]::new('receipt', 'receipt', [CompletionResultType]::ParameterValue, 'Verify a receipt by ID or frozen identity-qualified incoming cursor')
             [CompletionResult]::new('retire', 'retire', [CompletionResultType]::ParameterValue, 'Fence and retire a mini with an explicit reason; never delete its file')
             [CompletionResult]::new('refresh', 'refresh', [CompletionResultType]::ParameterValue, 'Refresh a mini from its home feed behind a persistent writer fence')
@@ -1804,9 +1804,9 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print machine-readable JSON')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
-            [CompletionResult]::new('inventory', 'inventory', [CompletionResultType]::ParameterValue, 'List the policies the audit checks against')
+            [CompletionResult]::new('inventory', 'inventory', [CompletionResultType]::ParameterValue, 'Check dispatch-graph enforcement completeness (SARC I7)')
             [CompletionResult]::new('namespace', 'namespace', [CompletionResultType]::ParameterValue, 'Report base-namespace drift')
-            [CompletionResult]::new('replay', 'replay', [CompletionResultType]::ParameterValue, 'Re-derive a gate decision as of its transaction')
+            [CompletionResult]::new('replay', 'replay', [CompletionResultType]::ParameterValue, 'Replay a trace window for promotion readiness, or re-derive one verdict')
             [CompletionResult]::new('tree', 'tree', [CompletionResultType]::ParameterValue, 'Reassemble the dispatch forest from a trace''s principal chains')
             [CompletionResult]::new('inheritance', 'inheritance', [CompletionResultType]::ParameterValue, 'Check whether inherited constraints stopped applying under delegation')
             [CompletionResult]::new('quarantine', 'quarantine', [CompletionResultType]::ParameterValue, 'List refused-attempt evidence behind verdicts')

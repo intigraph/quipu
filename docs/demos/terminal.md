@@ -7,7 +7,9 @@ reads the store back at transaction 1. `terminal/graph-before.svg` and
 strand-and-knot motif; they are not explorer screenshots. The plain transcript
 is `terminal/transcript.txt`. The fixture is public and uses only `urn:demo:`
 identifiers. No server, production store, token or embedding model is used, and
-no command writes to stderr: the recorder refuses any step that does.
+no command in this tape writes to stderr. The recorder refuses a step that
+writes to stderr unless that step opts in with `"allow_stderr": true`
+(`render.py`); this tape sets that on no step.
 
 From the repository root, use a new private workspace and a native Quipu CLI:
 
@@ -22,7 +24,8 @@ python3 docs/demos/terminal/test_harness_origin.py
 
 `prepare.py` refuses an existing workspace. Do not reuse a prior database:
 the transaction numbers in the tape assume a fresh store. The recorder refuses
-unexpected exits, missing expected output, any stderr or possible private data
+unexpected exits, missing expected output, stderr from a step without
+`allow_stderr`, or possible private data
 before replacing artifacts. Execution times are in the
 manifest; the 24-second timeline is deliberate reading time. The native binary
 version and SHA, tape, renderer, fixture and generated-asset hashes are bound

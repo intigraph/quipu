@@ -786,9 +786,9 @@ set edit:completion:arg-completer[quipu] = {|@words|
         }
         &'quipu;changes'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
-            cand --from 'First transaction to include'
+            cand --from 'Exclusive cursor: serve transactions after this id (pass back next_tx)'
             cand --capture 'Change-feed row capture mode'
-            cand --limit 'Maximum number of results'
+            cand --limit 'Maximum transactions per page, clamped to 1..=10000 (default 100)'
             cand --graph 'Explicit graph IRI for this operation'
             cand -h 'Print help'
             cand --help 'Print help'
@@ -1011,7 +1011,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --via 'Predicate or path used for traversal'
             cand --omit 'Trajectory step to omit in a counterfactual'
             cand --by 'Identity recording a resolution'
-            cand --dead-end 'Dead-end trajectory to include in the policy draft'
+            cand --dead-end 'Step to mark as a dead end in the drafted path grammar'
             cand --json 'Print machine-readable JSON'
             cand -h 'Print help'
             cand --help 'Print help'
@@ -1078,8 +1078,8 @@ set edit:completion:arg-completer[quipu] = {|@words|
         }
         &'quipu;propose;submit'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
-            cand --proposer 'Identity proposing an alignment'
-            cand --rationale 'Reason for the alignment decision'
+            cand --proposer 'Identity submitting the schema-change proposal'
+            cand --rationale 'Reason recorded with the schema-change proposal'
             cand --trigger 'Trigger identifier'
             cand -h 'Print help'
             cand --help 'Print help'
@@ -1093,7 +1093,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
         }
         &'quipu;propose;accept'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
-            cand --decided-by 'Identity recording the alignment decision'
+            cand --decided-by 'Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)'
             cand --note 'Explanatory note recorded with the operation'
             cand --reason 'Why an over-threshold plan is accepted; recorded with the decision'
             cand --risk-threshold 'Refuse acceptance above this 0-100 risk score (default: the deployment threshold)'
@@ -1103,7 +1103,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
         }
         &'quipu;propose;reject'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
-            cand --decided-by 'Identity recording the alignment decision'
+            cand --decided-by 'Identity recorded as the decider (default cli:$QUIPU_AGENT, else cli:$USER)'
             cand --note 'Explanatory note recorded with the operation'
             cand -h 'Print help'
             cand --help 'Print help'
@@ -1435,8 +1435,8 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand list 'List owner-bound registrations with lifecycle and coverage evidence'
             cand recover 'Acquire an exclusive expiring recovery lease on a registration'
             cand hold 'Record a recovery hold receipt and release the lease'
-            cand plan 'Refuse unsupported preview without opening a store'
-            cand merge 'Merge through native owner authority; decision files remain unsupported'
+            cand plan 'Preview a merge through the owner''s home store without writing'
+            cand merge 'Merge through native owner authority, optionally with a decisions file'
             cand receipt 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
             cand retire 'Fence and retire a mini with an explicit reason; never delete its file'
             cand refresh 'Refresh a mini from its home feed behind a persistent writer fence'
@@ -1606,9 +1606,9 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --json 'Print machine-readable JSON'
             cand -h 'Print help'
             cand --help 'Print help'
-            cand inventory 'List the policies the audit checks against'
+            cand inventory 'Check dispatch-graph enforcement completeness (SARC I7)'
             cand namespace 'Report base-namespace drift'
-            cand replay 'Re-derive a gate decision as of its transaction'
+            cand replay 'Replay a trace window for promotion readiness, or re-derive one verdict'
             cand tree 'Reassemble the dispatch forest from a trace''s principal chains'
             cand inheritance 'Check whether inherited constraints stopped applying under delegation'
             cand quarantine 'List refused-attempt evidence behind verdicts'

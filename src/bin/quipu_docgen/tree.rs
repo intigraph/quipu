@@ -246,6 +246,7 @@ mod tests {
         let pilot = cmd.find_subcommand("pilot").unwrap();
         assert!(!has_db(pilot));
         assert!(has_db(pilot.find_subcommand("fence").unwrap()));
+        assert!(has_db(pilot.find_subcommand("reverse").unwrap()));
         assert!(!has_db(pilot.find_subcommand("catalog").unwrap()));
     }
 

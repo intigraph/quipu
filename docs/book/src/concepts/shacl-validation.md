@@ -350,7 +350,7 @@ of complete SHACL Core conformance.
 Validate data without writing it to the store:
 
 ```bash
-quipu validate --shapes shapes/homelab.shapes.ttl --data data.ttl
+quipu validate --shapes homelab.shapes.ttl --data data.ttl
 ```
 
 ```bash

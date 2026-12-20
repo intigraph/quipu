@@ -244,8 +244,9 @@ request for a capability, so a server that cannot honour it exits non-zero
 rather than starting up without it. The error names the configuration it
 needs. Drop the flag if you deliberately want to serve without embeddings.
 
-**Every retrieval response carries its own status.** `/context`,
-`quipu_unified_search`, and `quipu_hybrid_search` all report:
+**Every retrieval response carries its own status.** `/context` and
+`quipu_unified_search` report it inside `summary`; `quipu_hybrid_search` puts
+the same `embeddings` object at the top level beside its `results`:
 
 ```json
 {
@@ -264,11 +265,14 @@ Read it as:
 |--------------|---------------------|---------|
 | `false` | `0` | No provider. Configure `[quipu.embedding]`. |
 | `true` | `0` | Provider attached, store never embedded. Run a backfill. |
-| `true` | `> 0` | Semantic retrieval is live — an empty result really is "no match". |
+| `true` | `> 0` | Semantic retrieval is live for the embedded entities. |
 
 That last row is the point of the field: without it, an empty `entities` list
 means either "nothing matched" or "this was never going to work", and the two
-are indistinguishable from the response alone.
+are indistinguishable from the response alone. A positive count still does not
+certify coverage: entities written before the provider loaded may be unembedded,
+and an error while counting can be reported as `0`. Treat an empty result as
+"no match among embedded entities", not as proof that nothing matches.
 
 ## What degrades without a provider
 
@@ -286,7 +290,8 @@ the lexical fallback described at the top of this page:
   `anchor`, `structured_query`, `filters` or `mode` set, sent to
   `quipu_search` or `quipu_hybrid_search`. With no provider, or no stored
   vectors, it returns bounded lexical matches marked
-  `retrieval.mode = "lexical"`, `status = "degraded"`. It is not an error.
+  `retrieval.mode = "lexical"`, `status = "degraded"`. The fallback uses the
+  keyword index when ready and an unindexed lexical scan otherwise.
 - **Explicit requests.** A request that sets any of those fields keeps its
   own gate. A semantic request that needs a query embedding fails with an
   error naming the missing configuration, rather than an empty result set.
