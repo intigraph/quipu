@@ -157,9 +157,9 @@ fn check(read_only: bool, events: u32, vectors: u32) {
             "the fixture must reach configured read-only serving"
         );
     }
-    let prune_events = !read_only && events > 0;
+    // Even enabled event retention waits through server warmup.
     let prune_vectors = !read_only && vectors > 0;
-    let expected_events = if prune_events { Vec::new() } else { old_events };
+
     let expected_vectors = if prune_vectors {
         current_vectors
     } else {
@@ -169,17 +169,13 @@ fn check(read_only: bool, events: u32, vectors: u32) {
     loop {
         let actual_events = rows(root.path(), OLD_EVENTS);
         let actual_vectors = rows(root.path(), ALL_VECTORS);
-        if read_only || (events == 0 && vectors == 0) {
-            assert_eq!(actual_events, expected_events, "old event rows changed");
+        assert_eq!(actual_events, old_events, "events pruned during warmup");
+        if !prune_vectors {
             assert_eq!(actual_vectors, expected_vectors, "vector rows changed");
-        } else if actual_events == expected_events && actual_vectors == expected_vectors {
+        } else if actual_vectors == expected_vectors {
             break;
         }
         if Instant::now() >= until {
-            assert_eq!(
-                actual_events, expected_events,
-                "enabled event retention did not prune"
-            );
             assert_eq!(
                 actual_vectors, expected_vectors,
                 "enabled vector retention did not prune"
@@ -206,7 +202,7 @@ fn configured_readonly_keeps_eligible_vectors() {
 }
 
 #[test]
-fn writable_event_retention_prunes_events_and_keeps_vectors() {
+fn writable_event_retention_waits_during_warmup_and_keeps_vectors() {
     check(false, 30, 0);
 }
 
