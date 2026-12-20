@@ -75,7 +75,10 @@ pub fn reverse_pilot_set(
             self.witness.head_evidence(store_id, anchor)
         }
     }
-    let open = |path: &Path, config: &crate::config::IngestPilotConfig| -> Result<Store> {
+    let open = |path: &Path,
+                config: &crate::config::IngestPilotConfig,
+                exclusive: bool|
+     -> Result<Store> {
         let read = Store::open_read_only(
             path.to_str()
                 .ok_or_else(|| refused("non-UTF8 database path"))?,
@@ -89,20 +92,21 @@ pub fn reverse_pilot_set(
                 super::ownership_enroll_pilot::pilot_backend(config)?,
             ),
         };
-        Store::open_enrolled(
+        Store::open_enrolled_mode(
             path.to_str().unwrap(),
             &EnrolledStartup {
                 inventory: &config.inventory,
                 witness: &source,
             },
+            exclusive,
         )
     };
-    let owner = OwnerLock::from_admitted_store(open(owner_path, config)?)?;
+    let owner = OwnerLock::from_admitted_store(open(owner_path, config, true)?)?;
     let path = legacy_path
         .to_str()
         .ok_or_else(|| refused("non-UTF8 legacy path"))?;
     let mut legacy = if let Some(config) = legacy_config {
-        open(legacy_path, config)?
+        open(legacy_path, config, false)?
     } else if request.execute {
         Store::open(path)?
     } else {
@@ -299,7 +303,9 @@ impl Store {
                     })?;
                 }
                 while state != ReverseState::Lifted {
-                    state = self.retained_reverse_step(&plan, &member.facts, &member.sealed, at)?;
+                    state = self.ownership_operation(|store| {
+                        store.retained_reverse_step(&plan, &member.facts, &member.sealed, at)
+                    })?;
                 }
                 if self.member_current_digest(&member.graph)?
                     != self.member_current_digest_of(&member.graph, &member.facts)?
