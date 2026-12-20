@@ -3,7 +3,7 @@ use super::{ChangesetReceipt, SignedChangeSet};
 #[cfg(unix)]
 use super::{admit_reserved, grants, graph_base_journal, receipts};
 use crate::Result;
-use crate::changeset::ChangeSet;
+use crate::changeset::{ChangeSet, Statement};
 use crate::client_changeset::refuse;
 use crate::share_merge::{Graph, by_slot, core};
 #[cfg(unix)]
@@ -56,8 +56,8 @@ impl Outcome {
     pub(super) fn accepted(receipt: ChangesetReceipt, cs: &ChangeSet) -> Self {
         Self::Accepted {
             receipt: Box::new(receipt),
-            inserted: cs.inserts.iter().map(|s| s.nquad()).collect(),
-            deleted: cs.deletes.iter().map(|s| s.nquad()).collect(),
+            inserted: cs.inserts.iter().map(Statement::nquad).collect(),
+            deleted: cs.deletes.iter().map(Statement::nquad).collect(),
         }
     }
 

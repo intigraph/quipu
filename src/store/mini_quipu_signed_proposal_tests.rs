@@ -404,7 +404,7 @@ fn promotion_reconciles_lost_acceptance_and_verifies_exact_archive_rows() {
     .unwrap();
     assert_eq!(result, replay);
     assert_eq!(footprint(home), before);
-    let mut wrong_rows = replay.clone();
+    let mut wrong_rows = result;
     if let Outcome::Accepted {
         inserted, deleted, ..
     } = &mut wrong_rows
