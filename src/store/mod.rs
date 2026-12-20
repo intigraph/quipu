@@ -121,6 +121,7 @@ pub mod demotions;
 mod demotions_tests;
 mod episode_retract;
 pub mod events;
+mod events_history;
 mod events_retention;
 pub mod fluent_guard;
 mod fluent_persistence;

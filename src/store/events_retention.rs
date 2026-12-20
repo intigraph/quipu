@@ -10,7 +10,8 @@
 //!
 //! A consumer is registered only by committing a cursor (`POST
 //! /events/commit`, `/events/graph/commit`). A reader that only pulls
-//! `/events?since=` or streams SSE is not protected.
+//! `/events?since=` or streams SSE is not protected. It can still detect what it lost: every
+//! ROOT delete moves a watermark (see `events_history`).
 //!
 //! `ts` is compared as an instant through `julianday`, because the log holds
 //! `Z`, numeric-offset and other forms: a text comparison against a `Z`

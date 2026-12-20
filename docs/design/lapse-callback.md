@@ -11,6 +11,7 @@ activates no delivery.
 | --- | --- | --- |
 | Atomic selection, event and mark | Exists | `src/store/lapse.rs` selects due facts and writes ROOT events and marks in one savepoint. |
 | Direct stream read | Exists | `GET /events/stream` replays durable ROOT events by offset. |
+| Lost-history detection | Exists | `src/store/events_history.rs` records, per event type, the highest ROOT offset ever deleted. `GET /events` reports `history_lost`; `GET /events/stream?require_history=true` ends with an error frame instead of skipping. |
 | Unlocked legacy push | Exists | `src/server/push_worker.rs` prepares a batch into the `push_deliveries` outbox under the writer and posts with it released. `src/store/push_outbox.rs` advances the cursor only if the subscription generation, cursor and row are unchanged. |
 | Bounded push retries and terminal alert | Exists | Per-attempt timeout, capped exponential backoff with jitter. Exhausted batches become `undelivered` and increment `quipu_push_undelivered_total`. |
 | Stable identity | Exists | The lapse payload carries a UUIDv4 `event_id` minted in the event's savepoint, beside `fact_tx`. A push batch keeps one `delivery_id` across retries. |
@@ -96,9 +97,32 @@ The saved offset is the relay's acknowledgement. Resume from it after
 restart, even if a later frame arrived before the crash. Never advance on
 receipt alone or substitute `fact_tx` for the cursor or event ID. A local
 checkpoint does not pin the server log. Require retention covering the
-recovery window before activation. If the checkpoint falls outside retained
-history, stop and alert until the missing history is restored. Filtered
-offsets can legitimately skip unrelated events.
+recovery window before activation. Filtered offsets can legitimately skip
+unrelated events, so the relay cannot judge loss from offset gaps.
+
+Open the stream with `require_history=true`. Quipu then checks every page,
+including an empty one, against a durable per-type watermark of deleted
+offsets. It ends the stream with a `quipu.error` frame when an
+`entity.lapsed` event after the cursor was pruned. On that frame, stop and
+alert. Restore missing history if complete delivery is required. A store
+with gaps at upgrade reports lost history below its highest offset because
+it cannot identify earlier deletions.
+
+Jumping to `pruned_through` waives the whole interval after the checkpoint,
+including retained lapses with newer timestamps at lower offsets. If an
+operator accepts the missing events, record the reported watermark and
+page through `GET /events?types=entity.lapsed&since=<checkpoint>` from the
+original checkpoint. Apply the transaction above even on pages reporting
+`history_lost`. Use each committed `next_offset` as `since` until it reaches
+or passes the recorded watermark or a page is empty. Only then advance the
+checkpoint to that watermark if still below it. Resume the same stream with
+`require_history=true` from the saved checkpoint. Stop and alert again if
+further pruning causes another error.
+
+Registering a consumer cursor (`POST /events/commit`) would instead stop
+retention from deleting unconsumed events. Activation of a staged relay
+consumer, and the relay's identity for that registration, are separate work.
+This design does not depend on them.
 
 ## Implementation acceptance
 
@@ -115,3 +139,7 @@ offsets can legitimately skip unrelated events.
   conflicting duplicates and unmapped subjects without advancing the cursor.
 - Verify recovery after a disconnect within retention, an alert on lost
   history and normal progress across gaps caused by the type filter.
+  Server-side tests exist in `src/store/events_history_tests.rs` and
+  `src/server/feed_history_tests.rs`. They cover a pruned matching event, a
+  legal filter gap, no prune, empty retained history, restart, a prune
+  between catch-up pages and reconnect. Relay-side tests remain intended.
