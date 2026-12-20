@@ -629,6 +629,101 @@ async fn relay_refuses_an_ended_epoch_and_unknown_age_is_never_ready() {
     );
 }
 
+fn finite_fixture(wrong_key: bool) -> (SharedStore, Arc<Relay>) {
+    let (master, key) = source(true);
+    let id = master.read().store_id().unwrap();
+    let store = Store::open_in_memory().unwrap();
+    let key = if wrong_key { "aa".repeat(32) } else { key };
+    let upstream = InProcess {
+        master,
+        answering: Arc::new(AtomicBool::new(true)),
+        opens: Arc::new(AtomicUsize::new(0)),
+    };
+    let relay = Relay::new(
+        &store,
+        vec![BOARD.to_owned()],
+        Vec::new(),
+        id,
+        &key,
+        Arc::new(upstream),
+    )
+    .unwrap();
+    (Arc::new(StoreHandle::writer_only(store)), Arc::new(relay))
+}
+
+fn finite_args(args: &str) -> Vec<String> {
+    args.split_whitespace().map(str::to_owned).collect()
+}
+
+#[test]
+fn finite_flags_are_opt_in_and_validate_limits() {
+    use crate::relay::finite::parse;
+    assert!(
+        parse(&finite_args("quipu-server --bind localhost:1234"), true)
+            .unwrap()
+            .is_none()
+    );
+    for args in [
+        "--max-tx 0",
+        "--max-duration",
+        "--max-duration 3d",
+        "--max-tx -1",
+        "--max-tx 1 --max-tx 2",
+    ] {
+        assert!(parse(&finite_args(args), true).is_err());
+    }
+    assert!(parse(&finite_args("--max-duration 30m"), false).is_err());
+}
+
+#[tokio::test]
+async fn finite_max_tx_counts_only_commits_and_requires_proof() {
+    use crate::relay::finite::{parse, run};
+    let (store, relay) = finite_fixture(false);
+    let args = finite_args("--max-tx 1 --max-duration 5s");
+    let summary = run(&store, &relay, parse(&args, true).unwrap().unwrap()).await;
+    let json = serde_json::to_value(&summary).unwrap();
+    assert_eq!(json["stop_reason"], "max_tx");
+    assert_eq!(json["committed_tx"], 1);
+    assert_eq!(json["first_source_tx"], json["last_source_tx"]);
+    assert_eq!(json["refused_frames"], 0);
+    assert_eq!(json["session_closed"], true);
+    assert_eq!(json["nonce"].as_str().unwrap().len(), 32);
+    assert!(json["started_at"].is_string() && json["ended_at"].is_string());
+    assert!(json["duration_ms"].is_u64());
+    assert_eq!(summary.success(), json["bounded"].as_bool().unwrap());
+}
+
+#[tokio::test]
+async fn finite_duration_stops_idle_stream_with_fresh_nonce() {
+    use crate::relay::finite::{parse, run};
+    let (store, relay) = finite_fixture(false);
+    let args = finite_args("--max-duration=2s");
+    let mut previous = serde_json::Value::Null;
+    for count in [2, 0] {
+        let summary = run(&store, &relay, parse(&args, true).unwrap().unwrap()).await;
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["stop_reason"], "max_duration");
+        assert_eq!(json["committed_tx"], count);
+        assert_ne!(json["nonce"], previous);
+        assert!(summary.success(), "{json}");
+        previous = json["nonce"].clone();
+        assert!(!relay.freshness().bounded);
+    }
+}
+
+#[tokio::test]
+async fn finite_refusal_stops_with_failure() {
+    use crate::relay::finite::{parse, run};
+    let (store, relay) = finite_fixture(true);
+    let args = finite_args("--max-duration 5s --exit-on-refusal");
+    let summary = run(&store, &relay, parse(&args, true).unwrap().unwrap()).await;
+    assert!(!summary.success());
+    let json = serde_json::to_value(summary).unwrap();
+    assert_eq!(json["stop_reason"], "refused");
+    assert_eq!(json["refused_frames"], 1);
+    assert_eq!(json["committed_tx"], 0);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn relay_shapes_queries_pin_revision_and_refuse_local_drift() {
     let tree = Tree::new();
