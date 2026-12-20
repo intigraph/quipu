@@ -2942,8 +2942,9 @@ Results carry `source: "knowledge"`, a normalized score and `facts_capped`.
 The configured `limit` defaults to 10 and is clamped to at least 1 and at
 most the configured maximum (normally 1000). Other defaults are
 `expand_links: true`, `max_facts_per_entity: 10` and `ppr_rerank: false`.
-Enable `ppr_rerank` to rank candidates by Personalized PageRank from the
-direct hits before truncation. See
+Enable `ppr_rerank` to rank text and linked candidates by Personalized
+PageRank seeded at direct hits before truncation. Vector hits fill any
+remaining slots, then the server sorts the combined results by score. See
 [Embeddings and Semantic Search](../concepts/embeddings.md).
 
 ### `POST /ask`
@@ -3240,8 +3241,8 @@ Without an explicit graph, return retained **ROOT-only** fact history for an ent
 An empty ROOT result says nothing about that entity's named-graph history.
 Send only `iri` as a string. Sending `entity` instead yields an error
 containing `missing 'iri' parameter`. An unknown term yields
-`entity not found: <iri>`. Extra keys such as `source_store_id` alone
-are refused. Any `graph` key selects qualified history, where a null
+`entity not found: <iri>`. Adding `source_store_id` without
+`graph` is an error. Any `graph` key selects qualified history, where a null
 graph or missing source identity is an error.
 
 ```bash
@@ -3249,19 +3250,20 @@ curl -s localhost:3030/entity_history -X POST -H "Content-Type: application/json
   -d '{"iri": "http://example.org/svc"}'
 ```
 
-Returns `{"iri", "count", "history": [{"op", "predicate", "value", "tx",
-"valid_from", "valid_to"}, ...]}`. The `tx` is the handle for `/transactions` below —
-together they answer "which write path asserted this fact, and who owned it" in
-that local file. A bare transaction ID is not a composed or cross-store pin.
+The response includes `iri`, `count` and a `history` array. Each entry carries
+`op` (`assert` or `retract`), `predicate`, `value`, `valid_from`, `valid_to`
+and `tx`. Use `tx` with `/transactions` in the same file. Transaction IDs
+are local to each store.
 
 #### Qualified retained MAIN history
 
 First require `quipu-entity-history/main-v1` in `/version.read_contracts`.
-Supply absolute subject and graph IRIs and the expected `source_store_id`
-from trusted MAIN metadata. Replace the placeholder below with that persistent
+Supply an absolute subject `iri` (up to 8192 bytes) known to MAIN, a
+committed named `graph` IRI and the expected `source_store_id` from trusted
+MAIN metadata. Replace the placeholder below with that persistent
 store identity. Unknown fields, wrong identities, missing registration,
-datasets, overlays, frozen graphs and ambiguous composed term aliases refuse;
-they never fall back to ROOT or reinterpret another provider's IDs.
+ROOT, datasets, overlays, frozen graphs and ambiguous composed term aliases
+cause the request to fail without falling back to another source.
 
 ```json
 {
@@ -3273,9 +3275,9 @@ they never fall back to ROOT or reinterpret another provider's IDs.
 
 The response contains `schema`, exact `iri` and `graph`, `history`, `count`,
 and `source_receipt`. Each history entry carries a `qualified_tx` with provider
-`main`, persistent source lineage, current generation and file-local transaction,
-plus transaction timestamp/actor/source, authenticated evidence and separate
-caller declarations. Values carry explicit types: integer lexical strings,
+`main`, persistent source lineage, current generation and file-local transaction
+ID (`local_tx`). The `transaction` object holds `timestamp`, `actor` and
+`source`. Entries also include `authenticated`, `declared` and `provenance`. Values carry explicit types: integer lexical strings,
 IEEE float64 bits, hex bytes, full IRI references, strings, booleans, and
 language/datatype literals preserve their original representation.
 
@@ -3290,13 +3292,16 @@ owner-only when scoped read authorization is enabled.
 
 Optional `since_tx` (exclusive) and `until_tx` (inclusive) require the previously
 observed `expected_generation`. Reopen/remount, policy, graph metadata or retained
-log-floor changes invalidate that generation. Unknown, old and future bounds
-refuse; no historical composition is inferred from a current MAIN transaction.
+log-floor changes invalidate that generation. Use committed local transaction
+IDs within the retained range. For `since_tx` you can also use one less than
+`retained_log_min_tx` to include the first retained transaction.
 For a subject too large for one response, bootstrap with `observation_only: true`.
 That metadata-only response has the distinct schema
-`quipu-entity-history/observation-v1`, generation, head and floor, and **no**
-history/count/completeness claim. It cannot include transaction bounds. Use its
-generation for explicit smaller ranges; the observation grants no history access.
+`quipu-entity-history/observation-v1` and returns `generation`,
+`observed_head_tx` and `retained_log_min_tx` without rows, count or a
+completeness claim. Omit transaction bounds from the observation request.
+Copy `generation` into `expected_generation` for subsequent range requests.
+The observation grants no history access.
 A range is read through whichever index the planner's bounded probes (each
 capped at 65,536 rows) show to hold fewer candidate rows. That choice is a
 heuristic, not a guarantee of the smallest path. A narrow
