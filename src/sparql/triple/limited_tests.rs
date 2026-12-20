@@ -252,6 +252,11 @@ fn limited_scope_refuses_unsafe_shapes_and_restores_after_failure() {
         ("?s <http://example.org/p> 1", false),
         ("?s ?p ?o . ?s ?q ?v", false),
         ("?s ?p ?o FILTER(?o=1)", false),
+        ("GRAPH <urn:g> {?s ?p ?o}", true),
+        ("GRAPH <urn:g> {?s <urn:p> ?o}", true),
+        ("GRAPH <urn:g> {?s ?p ?s}", false),
+        ("GRAPH <urn:g> {?s ?p ?o FILTER(?o=1)}", false),
+        ("GRAPH <urn:g> {?s ?p ?o . ?s ?q ?v}", false),
         ("GRAPH ?g {?s ?p ?o}", false),
     ] {
         let parsed = crate::sparql::sparql_parser()

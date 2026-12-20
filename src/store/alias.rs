@@ -96,7 +96,7 @@ pub(crate) fn build_term_alias(conn: &Connection, attachments: &[Attachment]) ->
 }
 
 /// A pooled checkout has disjoint term spaces and one immutable snapshot.
-/// Expose the complete relation to SQL consumers, but let an alias_id predicate
+/// Expose the complete relation to SQL consumers, but let an `alias_id` predicate
 /// seek each remote primary key and then the unique local IRI. In particular
 /// there is no arbitrary prefix of aliases to lose a later join or sort key.
 #[cfg(unix)]

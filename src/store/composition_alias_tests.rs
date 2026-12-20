@@ -1,4 +1,4 @@
-//! Cold composition work, including alias setup, measured in SQLite VM steps.
+//! Cold composition work, including alias setup, measured in `SQLite` VM steps.
 use super::*;
 use crate::store::composition::{CompositionPool, Mount};
 use std::sync::atomic::{AtomicUsize, Ordering};
