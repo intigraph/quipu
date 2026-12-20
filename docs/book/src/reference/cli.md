@@ -1173,6 +1173,7 @@ quipu fluent current --server https://quipu.example.org \
   closed append contract before sending, and always sends a bearer:
   `QUIPU_AUTH_TOKEN`, else the file named by `QUIPU_AUTH_TOKEN_FILE` (at most
   16 KiB). With neither, it refuses with `named bearer credential required`.
+  The CLI never accepts credentials as arguments.
   The server also requires that bearer to carry an authenticated writer IRI.
 - **`current`** sends a bearer only when `QUIPU_AUTH_TOKEN` or
   `QUIPU_AUTH_TOKEN_FILE` is set, so it works against an open-read server

@@ -77,6 +77,8 @@ fn labels() -> Key {
                 "/knot" => "/knot",
                 "/knot/promote" => "/knot/promote",
                 "/import/promote" => "/import/promote",
+                // Server-owned background jobs (for example event retention).
+                "internal" => "internal",
                 _ => "other",
             };
             (
