@@ -151,25 +151,49 @@ across files; the composed reader compares terms.
 Nothing new is needed for correctness. What this design adds is the reporting in
 section 3 and the dangling-link diagnostic in F1.
 
+What ships today is narrower than "full SPARQL" (rechecked at `b54b2b4`; see
+[central composed reads](../book/src/reference/central-composed-reads.md)). The
+central composed reader is off by default and, when enabled:
+
+- accepts only named crew bearers and the legacy shared bearer; anonymous and
+  scoped identities are refused with 403;
+- refuses with 400 a scalar `tx`, `valid_at`, `federated`, `execution_profile`,
+  request-level `graph`/`fork`, graph-kind expansion and entailment;
+- refuses `GRAPH ?g` unless `FROM NAMED` bounds it, refuses `SERVICE` inside a
+  composed read, and bounds both the logical graph count and the attached
+  owner-file count;
+- returns `503` with `"outcome": "incomplete-read"` when a selected owner is
+  unavailable, never an empty success;
+- offers history only as an owner-qualified `tx` pin over a single owner, not
+  as a cut across several files.
+
+So the link-following join in this section works for current reads over
+explicitly named graph-set members. The `cut` vector, `complete` flag and
+vector mode described in section 3 are not built.
+
 ### Other host
 
 `SERVICE` today sends `SELECT * WHERE { inner }` to an exactly configured endpoint
 (or a trusted pointer declaration), evaluates it once and joins the rows locally.
-It does not push outer bindings to the remote, so a link-following query such as
+It sends no outer bindings, so this query fetches every remote `ex:title` value.
 
 ```sparql
+PREFIX ex: <https://example.org/vocab#>
 SELECT ?item ?title WHERE {
-  GRAPH <code> { ?commit <references> ?item }
-  SERVICE <https://work.example/sparql> { ?item <title> ?title }
+  GRAPH <https://example.org/graph/code> { ?commit ex:references ?item }
+  SERVICE <https://work.example/sparql> { ?item ex:title ?title }
 }
 ```
 
-pulls every `title` from the remote. The rest of this subsection is intended
-behaviour (F5); none of it is built. The smallest useful change is a **bounded
-bind join**: when the left side has produced at most `N` distinct bindings for the
-variables shared with the `SERVICE` block, send them as a `VALUES` block in the
-remote query. If the left side exceeds `N`, refuse with a message that names the
-limit. Do not silently fall back to the unbounded pull, and do not build a
+Quipu's SPARQL parser resolves a relative reference such as `<code>` against a
+reserved placeholder base (`http://example.invalid/`), so it would name
+`http://example.invalid/code`, not a graph in the store. Use absolute IRIs, or
+declare `BASE` explicitly. Examples here use absolute IRIs.
+
+F5 proposes a **bounded bind join**. When the left side has produced at most
+`N` distinct bindings for the variables shared with the `SERVICE` block, send
+them as a `VALUES` block in the remote query. If the left side exceeds `N`,
+refuse with a message that names the limit. Do not silently fall back to the unbounded pull, and do not build a
 cost-based distributed planner.
 
 A bind join **discloses local data to the remote**: the IRIs and literals in the
@@ -322,7 +346,7 @@ need an explicit rule (intended behaviour, F4; not built):
 1. **Local constraints validate locally.** Cardinality, datatype and value
    constraints on `G`'s own triples are validated in `G` as today.
 2. **A constraint that needs the neighbour declares its context.** For example,
-   "the object of `<references>` must be a `WorkItem`" depends on `H`. The shape
+   "the object of `ex:references` must be a `WorkItem`" depends on `H`. The shape
    (or the graph's validation policy) declares `H` as context. The declared set is
    bounded; an undeclared or unbounded dependency is refused at shape load, not at
    write time.
@@ -353,6 +377,28 @@ they point from routed ingest graphs at entities that stay in ROOT.
 | F4 | Declared, pinned SHACL context for cross-store constraints, with `UNKNOWN` on missing context | Before any routed graph has a shape that depends on ROOT | Shape load refuses undeclared dependency; missing context yields `UNKNOWN`, never pass |
 | F5 | Bounded `VALUES` bind join for `SERVICE` under the per-endpoint `disclose_from` rule | Independent; first remote consumer | Remote receives only the bound values; over-limit query refuses with the limit named; a binding from a graph outside `disclose_from` refuses and the capturing endpoint receives nothing |
 | F6 | Trust minimum per row and the inference floor for quarantined graphs | Peer network work | A peer-graph edge never appears in derived facts; row trust equals the minimum contributor |
+
+Status of F4–F6 at `b54b2b4` (2026-12-19). None of the three is built, and
+no default changes until each is reviewed and built:
+
+- **F4 (cross-store SHACL context): not built.** Shapes cannot declare
+  context graphs. Write-time validation runs against the shapes loaded in
+  ROOT, with repair context from the destination graph and ROOT only.
+- **F5 (bounded `VALUES` bind join): not built.** `SERVICE` sends
+  `SELECT * WHERE { inner }` to an endpoint that must exactly match a
+  configured remote or trusted pointer declaration, evaluates it once, and
+  joins locally. No outer binding is
+  pushed, so no local IRI or literal produced by the left side of the join
+  reaches the remote; only constants written inside the `SERVICE` block do. A
+  regression test (`src/provider/service_disclosure_tests.rs`) holds this.
+  There is no `disclose_from` setting. `SERVICE` is refused under the
+  scoped-read profile and inside composed reads of routed graphs.
+- **F6 (per-row trust minimum and quarantine inference floor): not built.**
+  `SERVICE` and `federated: true` rows carry the remote's operator-declared
+  `_provider`, `_freshness` and `_trust` stamps, and configured
+  `[quipu.labels]` floors refuse an undeclared or lower-ranked remote. No row
+  carries the minimum over all of its contributors, and there is no inference
+  floor that keeps peer-graph edges out of derived facts.
 
 F1 and F2 need no new storage and no new write path, so they can run inside the
 pilot's qualification without adding a second write-path PR.

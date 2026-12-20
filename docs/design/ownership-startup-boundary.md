@@ -7,6 +7,9 @@
 > with `legacy_witness_config` is the production caller. Ordinary opens still
 > refuse enrolled databases. See the [S1 section](#s1-authenticated-enrolled-startup-contract-for-the-next-increment)
 > and [delivery evidence](multi-file-delivery-evidence.md).
+> With the Unix `ownership-witness-s3` feature, the ingest pilot also opens
+> routed owners through enrolled startup (`src/store/graph_router_enrolled.rs`).
+> Physical two-host fencing remains outside this contract.
 
 This is the first Store increment of P1 in the
 [handoff plan](ownership-handoff-plan.md). It reserves a fail-closed startup

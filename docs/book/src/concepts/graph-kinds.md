@@ -48,6 +48,14 @@ the pack. The graph keeps its IRI and stays queryable; its durability
 genuinely becomes `backed`. Writes to it are refused, naming
 `quipu graph thaw`.
 
+Freeze admits a registered committed graph. It refuses ROOT, the label
+meta-graph, overlay-class graphs, graphs contributed by an attachment,
+already-frozen graphs and any graph whose declared kind is `identity`. The
+refusal applies to the CLI, the `quipu_graph_freeze` MCP tool and the HTTP
+route alike, and changes nothing. Declaring `operational` is the intended
+posture for a freeze candidate, but it is not required: a graph with another
+kind, or with no declared kind, can still be frozen.
+
 Compose frozen graphs back in, explicitly (silence never widens):
 
 1. `GRAPH <iri>` or `FROM <iri>` — by name;
