@@ -2005,7 +2005,7 @@ Notes:
   disables the *ingest-time* hints; this route still answers.
 - Not to be confused with `POST /reconcile` — the W3C Reconciliation API, which
   has its own substring scoring on a 0-100 scale and does not consult embeddings.
-  (It is routed but undocumented here, as are `/spotlight` and `/fragments`.)
+  See the [linked-data endpoints](#linked-data-surface).
 
 ### `POST /shapes`
 
@@ -2799,9 +2799,19 @@ curl -s 'localhost:3030/graphs?kind=operational'
 ### `POST /graph/create`
 
 Register a committed graph before graph-scoped knot writes or labeling.
-Input: `{"graph":"urn:example:jobs","actor":"urn:example:agent","timestamp":"2026-10-14T12:00:00Z"}`.
-Only `graph` is required; timestamp defaults to current UTC and supplied times
-must be RFC 3339. Returns `graph`, `g`, `created` and `creation: {timestamp, actor}`.
+Only the `graph` IRI is required. Supply an optional nonblank `actor` string
+and an RFC 3339 `timestamp` (normalized to UTC, default now). On a writable
+server, use the same graph for both requests below. Add the configured
+bearer header to both commands if authentication is enabled.
+
+```bash
+curl -sS localhost:3030/graph/create -H "Content-Type: application/json" \
+  -d '{"graph":"urn:app:runs/2026-08","actor":"urn:example:agent",
+       "timestamp":"2026-08-23T12:00:00Z"}'
+```
+
+The response includes `graph`, numeric graph ID `g`, boolean `created` and
+a `creation` object with `timestamp` and `actor`.
 A repeat is idempotent and preserves the original creator/time; an interned
 term alone is not registration. Actor is caller-declared provenance, never
 permission. Older graphs retain a null actor instead of fabricated attribution.
@@ -2810,29 +2820,30 @@ sharing the server's normal bearer/read-only guards and MCP handler.
 
 ### `POST /graph/label`
 
-Declare a graph's labels — any subset of the five axes. Required: `graph`,
-`timestamp`. Optional: `freshness`, `durability`, `kind` (a `dataKind` token,
-strictly parsed), `trust` (`{"iri", "chain", "rank"}`), `policy` (array of
-obligation tokens), `valid_to` (expiring declaration), `actor`. An unrecognised
-string for `freshness`, `durability` or `kind` is an error, and `trust` must
-carry `iri`, `chain` and an integer `rank`. Type mismatches are not all
-refused, though: a non-string `freshness`, `durability` or `kind`, or a
-non-array `policy`, is treated as absent, so a request that also sets a valid
-axis succeeds without it. Policy tokens must be strings but are free-form
-obligations, not an enumerated set. Returns `{"tx_id": N}`. Write endpoint;
-honors bearer auth.
+Send the registered `graph` IRI, a `timestamp` string and at least one axis.
+Each write records a version and returns its `tx_id`. Optional strings are
+`actor` and `valid_to` (use UTC like `2026-09-01T00:00:00Z`, later than
+`timestamp`).
+
+| Axis | Accepted input |
+| --- | --- |
+| `freshness` | `fresh`, `recomputing`, `stale` |
+| `durability` | `soleRecord`, `reproducible`, `backed` |
+| `kind` | Any token matching `[a-z][a-z0-9-]*` |
+| `trust` | Object with string `iri` and `chain` and integer `rank` |
+| `policy` | Array of free-form string obligations |
+
+Invalid string tokens, malformed trust objects and non-string policy entries
+fail. The handler ignores non-string freshness, durability, kind, actor and
+expiry values and non-array policies. A request can therefore succeed with
+only the remaining valid axes. An unregistered graph or no declared axes
+causes an error.
 
 ```bash
-curl -s localhost:3030/graph/label -X POST -H "Content-Type: application/json" \
+curl -sS localhost:3030/graph/label -H "Content-Type: application/json" \
   -d '{"graph": "urn:app:runs/2026-08", "kind": "operational",
        "freshness": "fresh", "timestamp": "2026-08-24T00:00:00Z"}'
 ```
-
-Labels are versioned: each call records a new declaration. At least one axis
-is required. An unregistered graph, an unknown axis value or an empty label is
-an error, so register the graph first with `POST /graph/create` (or MCP
-`quipu_graph_create`); the example above assumes `urn:app:runs/2026-08` is
-already registered.
 
 `GET /graphs` returns each row's `creation` together with class/lifecycle/labels.
 The [MCP-only recipe](../recipes/named-graph-mcp.md) exercises the same handlers
@@ -4977,46 +4988,86 @@ reconstruction shares, whose fresh log epoch requires readers to bootstrap.
 
 ### `GET /entity/{iri}`
 
-Content-negotiated entity page: `Accept: application/ld+json` → JSON-LD,
-`text/turtle` → Turtle, anything else → the web UI's HTML page for the
-entity. `GET /entity/{iri}/json`, `GET /entity/{iri}/ttl` and
-`GET /entity/{iri}/html` pin the format in the path instead of the header.
-For a full IRI containing path separators or a fragment, use the equivalent
-query form: `GET /entity?iri=https%3A%2F%2Fexample.org%2Fresource%231`.
-JSON-LD is compacted by default with a generated `@context` derived from the
-stable shape-history prefix bindings described under `/query`. Add `?expanded=1` for full IRIs and no compact
-context.
+Both `GET /entity/{iri}` and `GET /entity?iri=…` check for substrings in
+`Accept` in this order, regardless of quality weights.
+
+1. `application/ld+json` or `application/json` selects JSON-LD.
+2. `text/turtle` or `application/x-turtle` selects Turtle.
+3. Otherwise the server returns an HTML preview card.
+
+Pin the format with `GET /entity/{iri}/json`, `GET /entity/{iri}/ttl` or
+`GET /entity/{iri}/html`. JSON-LD defaults to a compact `@context` generated
+from the shape-history prefix bindings described under `/query`. For full
+IRIs without a compact context, set `expanded=1` or `expanded=true`. Use
+the query form to encode slashes and fragments safely.
+
+```bash
+curl -sS -G localhost:3030/entity -H 'Accept: application/ld+json' \
+  --data-urlencode 'iri=https://example.org/resource#1' --data 'expanded=1'
+```
 
 ### `POST /spotlight`
 
-DBpedia-Spotlight-style annotation: `{"text", "confidence"?}` → mentions of
-known entities found in the text, with offsets and IRIs. The labeled-entity
-list it scans against is generation-cached, so a burst pays the expensive
-fetch once. The fetch reads current ROOT labels and asserted types; named
-graphs and attached packs are excluded. Cold fills stream indexed rows,
-retain the existing query deadline and row limits, and avoid intermediate
-SPARQL binding tables.
+Send a string `text` and optional numeric confidence threshold (default 0.5).
+
+```json
+{"text":"Ada wrote a program.","confidence":0.9}
+```
+
+The response echoes `text` and lists `annotations` with surface text, IRI,
+type, confidence and byte offset. The generation cache reads current ROOT
+labels and asserted types, excluding named graphs and attached packs.
+A cold fill streams indexed rows with a 10-second budget and row limits.
+If another request holds the cache lock, the server can return an empty
+annotation list even when the text contains a known entity.
 
 ### `GET /fragments`
 
-Triple Pattern Fragments: `?subject=&predicate=&object=&page=&pageSize=`
-selectors, each optional — a paged triple-pattern read for TPF clients.
+Omit unused selectors. Empty values still bind a selector. Supply bare IRIs
+for `subject` and `predicate`. An `object` beginning with `http://`, `https://`
+or `urn:` is an IRI. Other objects are strings.
+
+```bash
+curl -sS -G localhost:3030/fragments \
+  --data-urlencode 'predicate=http://www.w3.org/2000/01/rdf-schema#label' \
+  --data 'object=Ada&page=1&pageSize=25'
+```
+
+The JSON response includes `triples`, `totalCount`, `page` (default and
+minimum 1) and `pageSize` (default 100, capped at 1000). Use a positive size.
 
 ### `POST /reconcile`
 
-OpenRefine Reconciliation API: a body without `queries` returns the service
-manifest; `{"queries": {...}}` runs the batch and returns candidates per
-query, scored the way `/resolve` scores.
+Send `{}` for the OpenRefine service manifest. For a batch, supply a
+`queries` object keyed by your query IDs.
 
-RDF `/knot` loads accept `blank_node_scope`: distinct IDs separate repeated identical input; the same ID shares blank nodes across graphs only for byte-identical input. By default, whole-document bytes and destination graph define scope.
+```json
+{"queries":{"q0":{"query":"Ada","type":"Person","limit":3}}}
+```
 
-### POST /search_query
+Read candidates from `q0.result`. Each query defaults to five candidates.
+The optional `type` filters by case-sensitive substring of the type IRI.
+An exact case-insensitive label or IRI short-name match scores 100 and
+sets `match` to true. Other case-insensitive substring matches score
+80 times the lowercased query's byte length divided by the longer of the
+lowercased label and short-name byte lengths, capped at 95. This scoring
+is independent of `/resolve`.
 
-Search first, then evaluate SELECT from at most100 distinct seed IRIs.
-Keyword mode defaults and needs no embeddings; hybrid fuses successful lexical
-and semantic retrieval with reciprocal rank fusion. Seed ranks and explicit
-bounded completeness accompany the ordinary query result. See
-[the request and scope contract](https://github.com/intigraph/quipu/blob/main/docs/design/search-rooted-sparql.md).
+### `POST /search_query`
+
+Retrieve up to 100 distinct seed IRIs before evaluating a SPARQL SELECT.
+`seed_limit` defaults to 20 (range 1–100). Give `seed_variable` without
+the question mark (default `s`) and use it in the graph pattern.
+Subqueries are unsupported.
+
+```json
+{"query":"Ada","sparql":"SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 10"}
+```
+
+`mode` defaults to `keyword`, which needs no embeddings. Use `semantic` for
+vector retrieval or `hybrid` to combine both rankings with reciprocal rank
+fusion (`k = 60`). Seed ranks and bounded completeness accompany the query
+result. See [the request and scope contract](https://github.com/intigraph/quipu/blob/main/docs/design/search-rooted-sparql.md).
 
 ## `GET /graph/writer-instance`
 
@@ -5066,13 +5117,16 @@ handle for the duration of the call, and only `apply` commits.
 
 ## Local ownership staging
 
-Stage A keeps legacy disk/browser/container startup and ordinary replication
-requests explicitly INACTIVE; they do not confer ownership authority. The local
-CLI `quipu store status --db <path>` reports this state without adoption.
-Explicit native adoption persists a sticky `ownership_enforcement` marker;
-its authority and filesystem binding are excluded from reconstruction shares.
-Malformed/partial enforced state refuses instead of falling back to INACTIVE.
-No ownership HTTP route, activation default or backend identity fallback is added.
+Inspect an existing database locally with `quipu store status --db ./graph.db`.
+This opens it read-only. A legacy store without ownership records returns
+`{"ownership":"INACTIVE"}`. Ordinary startup and replication grant no ownership.
+Explicit native adoption persists an `ownership_enforcement` marker and a
+verified filesystem binding. A valid adopted store reports `ENFORCED`.
+
+A raw copy retains the marker. Without a matching binding, opening that copy
+fails, as does opening a store with partial or malformed ownership records.
+Reconstruction shares exclude ownership authority and the binding.
+There is no HTTP route for adoption.
 
 ## Version-pinned shape mappings
 
@@ -5080,7 +5134,7 @@ No ownership HTTP route, activation default or backend identity fallback is adde
 expose the master-side mapping lifecycle. All three are owner-only on servers
 using scoped read authorization. Preparation grants no graph access.
 
-`/mapping/propose` accepts `{"mapping": M}`. `M` contains an `id`, a registered
+`/mapping/propose` takes a single `mapping` object containing an `id`, a registered
 named `graph`, explicit `maps_from` and `maps_to` graph arrays, exact `pins`,
 and correspondence `rows`. Each pin specifies `registry` (`shapes` or
 `ontologies`), `name`, `valid_from`, and canonical RDF `digest`. Each row carries
@@ -5088,17 +5142,35 @@ and correspondence `rows`. Each pin specifies `registry` (`shapes` or
 and `quipu_review`. The response binds the complete proposal to an
 `expected_digest`; proposing writes no transaction or decision.
 
-`/mapping/decide` accepts `proposal`, a declared reviewer IRI, and `decisions`.
-Each decision names the complete subject/predicate/object key and an `accept`
-boolean. Every proposed row needs exactly one decision. The response contains
-the accepted mapping and its new `expected_digest`. This is a pure preparation
-step: a reviewer name is provenance, not authentication or a write grant.
+For `/mapping/decide`, pass the entire proposal response as `proposal`, a
+`reviewer` IRI and exactly one decision per proposed row. At least one
+decision must accept a row. For example, given a reviewed single-row
+proposal saved as `proposal.json`, use `jq` to build the request.
+
+```bash
+jq '{proposal: ., reviewer: "urn:example:reviewer",
+     decisions: [.mapping.rows[0] | {subject_id, predicate_id, object_id, accept: true}]}' proposal.json
+```
+
+The response includes `declined_rows`, the accepted `mapping` and its new
+`expected_digest`. Each accepted row gets the reviewer as `author_id`,
+`quipu_review` set to `accepted` and `mapping_justification` set to
+`semapv:ManualMappingCuration`. This step records no transaction and grants
+no permissions.
 
 `/mapping/apply` is a write. For application, supply `action: "apply"`, the
 accepted `mapping` object, its exact `expected_digest`, a declared `actor` IRI,
 and optionally an existing named `operations_graph`. The default operations
-graph is `urn:quipu:graph:operations`; it must already exist. Existing graph
-write authority and validation apply to both graphs. Application records its
+graph is `urn:quipu:graph:operations`. It must exist and be separate from
+the mapping graph and every graph in `maps_from` and `maps_to`. The actor
+must match every accepted row's `author_id`. For the reviewer above, build
+the apply body from the decision response saved as `decided.json`.
+
+```bash
+jq '{action: "apply", mapping, expected_digest, actor: "urn:example:reviewer"}' decided.json
+```
+
+Write authority and validation apply to both graphs. Application records its
 lifecycle decision and `MappingRecord` in the same transaction as the mapping.
 For retirement, supply `action: "retire"`, the mapping IRI as `mapping`,
 `expected_digest`, and `actor`. Retirement closes validity and retains history.
