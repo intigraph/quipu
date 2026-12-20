@@ -4,7 +4,7 @@ This map highlights selected design notes, papers and operations guides
 outside the book. [Browse the full docs directory](https://github.com/intigraph/quipu/tree/main/docs)
 for more material, including demos, probes and evidence. Design notes preserve
 the reasoning behind decisions and may describe an earlier implementation.
-For current usage, start with the [book introduction](README.md).
+For current usage, start with the [Quick Start](getting-started/quick-start.md).
 
 ## Design notes
 
