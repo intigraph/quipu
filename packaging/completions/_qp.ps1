@@ -1713,7 +1713,7 @@ Register-ArgumentCompleter -Native -CommandName 'qp' -ScriptBlock {
             [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
             [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
             [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
-            [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Required final-merge or abandoned retirement reason')
+            [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Required final-merge, promoted or abandoned retirement reason')
             [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')

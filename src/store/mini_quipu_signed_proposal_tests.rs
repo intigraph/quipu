@@ -538,6 +538,21 @@ fn archive_retirement_rejects_mismatch_and_persists_across_restart() {
             assert!(retire::fenced(mini.store()).unwrap().is_none());
             continue;
         }
+        // Interrupt the registry transaction after the mini fence commits.
+        home.conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER interrupt_retire BEFORE UPDATE ON mini_quipu_forks
+            BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END;",
+            )
+            .unwrap();
+        assert!(retire(home).is_err());
+        assert!(receipt(home, &entry.name).unwrap().is_none());
+        let mini = MiniQuipu::open_read_only(&p.path, &entry).unwrap();
+        assert!(retire::fenced(mini.store()).unwrap().is_some());
+        drop(mini);
+        home.conn
+            .execute_batch("DROP TRIGGER interrupt_retire")
+            .unwrap();
         let recorded = retire(home).unwrap();
         assert_eq!(recorded.last_merge, "promoted");
         assert_eq!(footprint(home), before);

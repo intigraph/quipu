@@ -954,7 +954,7 @@ complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_f
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l name -d 'Required confined fork name' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l mini -d 'One relative filename under the configured private mini directory' -r
-complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l reason -d 'Required final-merge or abandoned retirement reason' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l reason -d 'Required final-merge, promoted or abandoned retirement reason' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from refresh" -l owner -d 'Required opaque key in the protected local owner map' -r

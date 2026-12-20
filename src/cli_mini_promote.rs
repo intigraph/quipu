@@ -1,14 +1,23 @@
 //! Submit an immutable, externally signed head. No local signing secret or
 //! server URL is accepted from argv, and a retry never reopens a moving mini.
+use super::config::{Configuration, OwnerConfiguration};
 use super::{Failure, args::Args, config::protected};
 use quipu::client_changeset::{
     SignedChangeSet,
-    master::promotion::{Outcome, reconcile},
+    master::promotion::{Action, Outcome, reconcile},
     mini::frozen_head,
 };
+use quipu::store::graph_owner::mini_fork::retire::promotion::Confirmed;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{io::Read, path::PathBuf, time::Duration};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Binding {
+    owner: String,
+    signer: String,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,10 +46,21 @@ fn endpoint(origin: &str) -> Result<url::Url, Failure> {
 }
 
 pub(super) fn execute(a: &Args, c: &Remote, out: &mut Value) -> Result<i32, Failure> {
-    if a.verb != "promote" || !c.token_file.is_absolute() {
+    if a.verb != "promote" {
         return Err(Failure::configuration());
     }
-    let url = endpoint(&c.home)?;
+    let proposal = load(a, c, out)?;
+    let send = transport(c)?;
+    let result = reconcile(&proposal, |action| send(&proposal, action))
+        .map_err(|_| Failure::new(75, "promotion-unconfirmed"))?;
+    render(&result, out)
+}
+
+fn load(a: &Args, c: &Remote, out: &mut Value) -> Result<SignedChangeSet, Failure> {
+    if !c.token_file.is_absolute() {
+        return Err(Failure::configuration());
+    }
+
     let path = c.mini_directory.join(format!("{}.promotion.json", a.file));
     let proposal: SignedChangeSet = serde_json::from_slice(&protected(&path, 2 << 20)?)
         .map_err(|_| Failure::configuration())?;
@@ -56,9 +76,16 @@ pub(super) fn execute(a: &Args, c: &Remote, out: &mut Value) -> Result<i32, Fail
     }
     out["mini_head"] = json!(head);
     out["merge_id"] = json!(proposal.envelope.operation_id);
+    Ok(proposal)
+}
+
+fn transport(
+    c: &Remote,
+) -> Result<impl Fn(&SignedChangeSet, Action) -> quipu::Result<Outcome>, Failure> {
+    let url = endpoint(&c.home)?;
     let token =
         String::from_utf8(protected(&c.token_file, 8192)?).map_err(|_| Failure::configuration())?;
-    let token = token.trim();
+    let token = token.trim().to_owned();
     if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(Failure::configuration());
     }
@@ -66,7 +93,7 @@ pub(super) fn execute(a: &Args, c: &Remote, out: &mut Value) -> Result<i32, Fail
         .redirects(0)
         .timeout(Duration::from_secs(60))
         .build();
-    let result = reconcile(&proposal, |action| {
+    Ok(move |proposal, action| {
         let unknown = |_| quipu::Error::Store("promotion transport unknown".into());
         let response = agent
             .post(url.as_str())
@@ -80,7 +107,47 @@ pub(super) fn execute(a: &Args, c: &Remote, out: &mut Value) -> Result<i32, Fail
         serde_json::from_reader(response.into_reader().take(4 << 20))
             .map_err(|_| quipu::Error::Store("invalid home response".into()))
     })
+}
+
+pub(super) fn confirm(a: &Args, c: &Configuration) -> Result<Confirmed, Failure> {
+    let binding = c.promotion.as_ref().ok_or_else(Failure::configuration)?;
+    let OwnerConfiguration::Remote(remote) = OwnerConfiguration::load(&binding.owner)? else {
+        return Err(Failure::configuration());
+    };
+    if remote.graph != c.graph
+        || remote.mini_directory != c.mini_directory
+        || !super::args::component(&binding.owner)
+    {
+        return Err(Failure::configuration());
+    }
+    let path = c.mini_directory.join(format!("{}.receipt.json", a.file));
+    let retained: Value = serde_json::from_slice(&protected(&path, 4 << 20)?)
+        .map_err(|_| Failure::configuration())?;
+    let mut expected = super::json::empty(&[
+        "promote".into(),
+        "--owner".into(),
+        binding.owner.clone(),
+        "--name".into(),
+        a.name.clone(),
+    ]);
+    let proposal = load(a, &remote, &mut expected)?;
+    let send = transport(&remote)?;
+    let confirmed = Confirmed::lookup(
+        proposal,
+        &binding.signer,
+        &remote.public_key,
+        &c.graph,
+        |p| send(p, Action::Lookup),
+    )
     .map_err(|_| Failure::new(75, "promotion-unconfirmed"))?;
+    render(confirmed.outcome(), &mut expected)?;
+    if retained != expected {
+        return Err(Failure::new(64, "promotion-receipt-mismatch"));
+    }
+    Ok(confirmed)
+}
+
+fn render(result: &Outcome, out: &mut Value) -> Result<i32, Failure> {
     match result {
         Outcome::Accepted {
             receipt,

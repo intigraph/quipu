@@ -2310,7 +2310,7 @@ qp mini retire
 
 - `--mini <VALUE>`: One relative filename under the configured private mini directory.
 
-- `--reason <VALUE>`: Required final-merge or abandoned retirement reason.
+- `--reason <VALUE>`: Required final-merge, promoted or abandoned retirement reason.
 
 - `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 

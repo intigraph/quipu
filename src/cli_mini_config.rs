@@ -36,6 +36,8 @@ pub(super) struct Configuration {
     pub owner_generation: u64,
     pub policy: quipu::QuipuConfig,
     pub actor: Option<String>,
+    #[cfg(feature = "remote")]
+    pub promotion: Option<super::promote::Binding>,
     pub enrolled: Option<quipu::config::GraphSetsConfig>,
 }
 

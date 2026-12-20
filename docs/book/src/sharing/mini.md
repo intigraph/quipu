@@ -213,6 +213,38 @@ inline as `proposal` to `quipu_mini_promote`.
    the signed file and retry the same command. Never change the operation ID
    to recover a lost response.
 
+### Retire after remote promotion
+
+Use a build with the `remote` feature. In the protected owners file, add
+`"promotion": {"owner": "archive", "signer": "writer"}` to the **local**
+bound owner. Replace `writer` with the registered signer. The remote owner
+must pin the same graph and mini directory as the local registration.
+
+Keep the original signed file. After checking acceptance, save the complete
+JSON result from `mini promote` as `findings.db.receipt.json` beside
+`findings.db.promotion.json` with mode 0600. For a custom mini filename,
+append each suffix to that filename. Then run the following commands.
+
+```sh
+quipu mini retire --owner local --name findings --reason promoted --timestamp 2026-02-01T00:00:00Z
+quipu mini status --owner local --name findings
+```
+
+Retirement performs only an authenticated lookup at the archive. It compares
+the entire retained response and rebuilds the signed changeset from the
+registered cut and current mini. A different head, signer, graph, operation
+or result refuses retirement. Keep the files and retry the same command if
+confirmation or closure is uncertain. The fence pins the exact evidence
+across an interrupted retirement.
+
+Check that `state.registry` is `retired`, `state.mini_fenced` is true and
+`retirement.last_merge` is `promoted`. Compare `retirement.fenced_head`
+with the selected transaction, `promotion.receipt` with the accepted receipt
+and `promotion.inserted` and `promotion.deleted` with the original readback.
+Status reads the local registry offline. The archive evidence is separate
+from local merge history. Use `final-merge` for local merges and `abandoned`
+only for explicit discard.
+
 ## Refresh a clean long-lived mini
 
 ```sh
