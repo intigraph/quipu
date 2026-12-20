@@ -206,7 +206,7 @@ pub(crate) fn print_help(path: &str) {
 
 fn print_fluent_scope() {
     println!(
-        "\nHTTP only: --server <URL> names the Quipu HTTP origin; --db is refused and no local store is opened."
+        "\nHTTP only: --server <URL> is required and names the Quipu HTTP origin; --db is refused and no local store is opened."
     );
     println!(
         "Requires the remote feature. append sends the bearer from QUIPU_AUTH_TOKEN or QUIPU_AUTH_TOKEN_FILE; current sends it when one is set."
