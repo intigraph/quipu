@@ -1,7 +1,7 @@
 # Governance: Policies, Verdicts & the Write Gate
 
 > **Implementation status (2026-08-12):** ✅ **Built** — the Phase-A write gate
-> (`src/governance/guard.rs`, wired through `stage_and_guard` in
+> (`src/governance/guard.rs`, wired through `stage_and_guard_window` in
 > `src/store/ops.rs`), the seven governance/overlay MCP tools
 > (`src/mcp/governance.rs`), v1 verdict signing (`src/signing.rs`,
 > `src/governance/verdict_facts.rs`), authority intersection, and the
@@ -83,9 +83,9 @@ alone does not change agent launch behavior or activate a hold.
 A policy carrying `aegis:appliesTo` and **no** selector or predicate is a
 **tripwire**: touching the path *is* the crossing, so the claim needs no
 evidence beyond the action's own target. `shapes/policies/tripwire.ttl` ships
-the catalog — the governed twin of yupana's local
-`[[yupana.policy.tripwires]]`, with quipu as the canonical store and yupana
-holding only a projected cache. Placement follows SARC Table 3, not
+the catalog. Quipu holds the authoritative policies. A consumer using
+`[[yupana.policy.tripwires]]` must project them into its local cache and
+verify freshness before relying on it. Placement follows SARC Table 3, not
 convenience: the `deny` wire is **hard at the PAG** (admissibility is decided
 before dispatch — the edit must never land), and the `throttle` wire is
 **soft at the PAA** with a declared `aegis:backoffFormula` (it prices a
@@ -101,14 +101,13 @@ invalidates the cached policy registry.
 
 ## The write-path gate
 
-The single write choke point is `Store::transact_to_graph`. Inside the open
-savepoint — datums staged, nothing committed — `stage_and_guard`
-(`src/store/ops.rs`) hands the pending post-state to the policy guard
+Inside the open savepoint, after staging the data and before commit,
+`stage_and_guard_window` (`src/store/ops.rs`) hands the pending post-state to the policy guard
 (`PolicyRegistry::build` + `evaluate_write`, `src/governance/guard.rs`). On a
 blocking verdict the savepoint rolls back and the write never lands: none of
-its data is committed. The refusal is not invisible, though: the verdict, any
-`DecisionRequest` and audit records are written separately after the savepoint
-resolves, so the store file is not byte-identical to before the call.
+its data is committed. The refusal is not invisible, though: a signed verdict,
+a `DecisionRequest` or an audit record may be written separately after the
+savepoint resolves.
 
 The registry is built once and cached: every active `boundary:"action"` policy,
 indexed by target type. A write's touched entities are intersected with the
@@ -364,13 +363,12 @@ or `page`), and string `owner`. It requests one or more `action` values:
 `severity`, `owner`, and `schedule` are reused.
 
 Event reactions use a comma-separated `eventTypes` string; scheduled reactions
-use an ISO-8601 duration string in `schedule`, such as `PT5M`. Chaski's current
-consumer supports time durations expressed with hours, minutes and seconds.
-`enabled` is an optional boolean; Chaski treats omission as enabled. The graph
-does not assert that default. A single `rdfs:comment` can explain the rule.
-SHACL checks the declared field types, cardinalities and enums. The consumer
-must also validate the trigger-specific configuration and query: the shape
-alone does not parse SPARQL or duration strings.
+use an ISO-8601 duration string in `schedule`, such as `PT5M`. The consumer
+must parse the duration, check that it supports the requested units and
+validate the trigger configuration. It must also parse the SPARQL and check
+that it selects `?focus`. SHACL checks field types, cardinalities and enums.
+`enabled` is an optional boolean. The consumer must decide how to handle
+omission. A single `rdfs:comment` can explain the rule.
 
 A firing records a transition, never each evaluation. It has exactly one
 `firedBy` link to a typed Reaction, one IRI `focus`, and one `xsd:dateTime`
