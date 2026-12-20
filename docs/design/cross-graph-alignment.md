@@ -6,6 +6,42 @@ Owner: malcolm. Reviewer: wu.
 Directive (Stiwi, 2026-09-04, verbatim): *"For sharing, we need a way to allow
 the operator to connect similar concepts across graphs."*
 
+> **Shipped versus proposed (checked against source, 2026-12-19).** This page
+> is the design record; parts of it are now history. What ships:
+>
+> - **CLI** `quipu align propose <graph-a> <graph-b> [--set-id] [--out]`,
+>   `align decide <set.tsv> --decisions <file> --reviewer <id> [--out]`,
+>   `align apply <set.tsv> --graph-a <iri> --graph-b <iri>
+>   --expected-version <sha> [--actor]`, and
+>   `align export <set.tsv> --license <iri> [--format tsv|ttl] [--prefix]
+>   [--author-prefix] [--out]` (`src/cli_input/catalogue.rs`,
+>   `src/cli_align.rs`). `--format` also accepts `turtle` and `rdf` as
+>   spellings of `ttl`. There is **no** `--spec`, `--threshold`, `--graph` or
+>   `--json` option, no `sssom-json` format and no `align verify` verb;
+>   provenance verification exists as a library check (`src/align/verify.rs`)
+>   only.
+> - **REST** `POST /align/propose`, `/align/decide`, `/align/apply`
+>   (`src/server/align.rs`); only `apply` takes the writer. MCP exposes the
+>   same three verbs.
+> - **Defaults** are a candidate floor of 0.85 and an auto-accept of 1.0
+>   (`src/align/propose.rs`). Per-type link specifications and calibrated
+>   multi-signal scoring are not built.
+> - **`apply`** writes the derived `owl:sameAs` / `quipu:distinctFrom`
+>   assertions and their provenance into the derived alignment graph. It does
+>   not store the whole SSSOM set as RDF.
+> - **`/import`** no longer rewrites on an exact canonical-name match by
+>   default. The rewrite happens only when the caller sets `accept_exact`
+>   (default false, `src/share_import.rs`,
+>   `src/share_import_resolve.rs`); otherwise candidates are reported on the
+>   response. `/import` does not emit a proposed mapping set, and
+>   `promote` has no alignment step and does not refuse on undecided rows.
+>
+> The command block in Decision 3, the "Migrating the existing auto-merge"
+> plan and the `sssom-json` / `align verify` acceptance rows below are the
+> **historical** proposal, kept as the record of what was decided. Approving
+> a mapping still needs an explicit `decide` row with a reviewer and an
+> `apply` with an expected version; nothing here merges automatically.
+
 Sharing moves a graph. It does not move an opinion about what the graph's
 concepts *are*. Two homelab stores that both know about the bobbin release
 artifact call it `bobbin-release` and `Bobbin_release-artifact`, and after an

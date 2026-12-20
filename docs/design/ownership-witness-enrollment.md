@@ -333,6 +333,18 @@ recorded; no pin when any check is `UNKNOWN`.
 
 ## D4. Transition authority
 
+> **Shipped versus proposed (checked against source, 2026-12-19).** The
+> operator transitions that exist are narrow pilot commands, not a general
+> transition authority: `quipu pilot enroll` (full-store unit, dry run unless
+> `--execute`), `quipu pilot retire`, which retires a reversed pilot owner
+> to legacy ROOT only, and `quipu pilot set-admit`, which admits one member of
+> a pilot graph set (`src/cli_pilot.rs`, `src/store/ownership_enroll_pilot.rs`,
+> `src/store/ownership_retire.rs`). None of them has an HTTP route. A general
+> operator `abandon` / `admit` for arbitrary lineages, a resolution for the
+> permanently-lost host (below), and qualification against a real production
+> witness backend remain proposals. Nothing on this page grants a
+> principal transition authority.
+
 The transition token stays a crate-private type. It is constructed only inside
 four operations: `enroll`, `retire`, `abandon` and `admit`. There is no HTTP route for
 any of them in this design. They are exposed only as an operator CLI that:

@@ -22,7 +22,9 @@ q = base.where(Filter(Compare(label, "=", Literal("Snow: 雪 {literal}")))).limi
 print(q.to_sparql())
 
 client = QuipuClient("http://localhost:3030", token="your-write-token")
-rows = q.valid_at("2026-01-02T00:00:00Z").as_of_tx(42).execute(client)
+rows = q.valid_at("2026-01-02T00:00:00Z").execute(client)  # valid-time pin
+# or, separately, a transaction-time pin on an existing committed tx:
+# rows = q.as_of_tx(42).execute(client)
 q.save(client, "matching_labels", description="Labels matching this lexical value")
 answer = client.ask("matching_labels")
 ```
@@ -45,7 +47,7 @@ import { Iri, Literal, Select, Triple, Var } from "./query-builder.mjs";
 const s = new Var("s"), label = new Var("label");
 const base = new Select([s, label]).where(
   new Triple(s, new Iri("http://example.org/label"), label));
-const pinned = base.limit(20).validAt("2026-01-02T00:00:00Z").asOfTx(42);
+const pinned = base.limit(20).validAt("2026-01-02T00:00:00Z"); // or .asOfTx(42), not both
 const raw = pinned.execute(database);
 base.save(database, "all_labels", { description: "Local label rows" });
 const answer = database.invoke("quipu_ask", JSON.stringify({ name: "all_labels" }));
@@ -97,6 +99,12 @@ FROM clauses remain part of the standard query text.
 `asOfTx` becomes the existing request field `tx`. These transport options are
 separate from portable SPARQL; `to_request`/`toRequest` retains both. Printing
 only `to_sparql`/`toSparql` returns the portable text, without the temporal pins.
+
+Use **one clock per request**. The builders will serialize both pins, but the
+server refuses a request that carries `tx` together with `valid_at` (or
+`fork`): "mixed read clocks are unsupported" (`src/read_pin.rs`). A `tx` pin
+must also name an existing committed transaction in this store, and is refused
+for a store with attachments.
 
 The stored registry currently has no temporal-definition fields. Saving a
 pinned query therefore refuses before any write. Call `without_temporal()` or

@@ -341,4 +341,49 @@ mod about_tests {
 }
 
 #[cfg(test)]
+mod trust_root_inventory_tests {
+    use super::{Action, catalogue::SPECS, check};
+
+    fn argv(words: &[&str]) -> Vec<String> {
+        std::iter::once("quipu")
+            .chain(words.iter().copied())
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn trust_root_admits_exactly_challenge_bootstrap_and_status() {
+        let children: Vec<&str> = SPECS
+            .iter()
+            .filter_map(|s| s.path.strip_prefix("trust-root "))
+            .collect();
+        assert_eq!(children, ["challenge", "bootstrap", "status"]);
+    }
+
+    #[test]
+    fn endorse_subcommands_are_refused_before_dispatch() {
+        for words in [
+            &["trust-root", "endorse-challenge", "--registration", "urn:x"][..],
+            &["trust-root", "endorse", "--registration", "urn:x"][..],
+            &["trust-root", "endorse"][..],
+        ] {
+            assert!(check(&argv(words)).is_err(), "admitted: {words:?}");
+        }
+        assert!(matches!(
+            check(&argv(&["trust-root", "status"])),
+            Ok(Action::Run)
+        ));
+    }
+
+    #[test]
+    fn usage_advertises_only_admitted_subcommands() {
+        let usage = crate::cli_trust_root::USAGE;
+        assert!(!usage.contains("endorse"), "{usage}");
+        for child in ["challenge", "bootstrap", "status"] {
+            assert!(usage.contains(&format!("quipu trust-root {child}")));
+        }
+    }
+}
+
+#[cfg(test)]
 mod book_examples_tests;

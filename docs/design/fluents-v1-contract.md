@@ -86,6 +86,12 @@ ordinary `maxCount 1` slot derived from signed transitions, and divergent
 transitions stay a merge conflict. Ordinary assignee fields, such as a work
 item's assignee, stay outside fluents unless separately admitted.
 
+That ruling admits the claim model; it is not shipped behaviour in Quipu. No
+Quipu source detects a standing multi-claimant condition or applies a claimant
+tie-break (checked 2026-12-19; the only tie-break in `src/fluent/` is the
+`latest` policy's source-order rule). The tie-break belongs to the consuming
+workflow until a Quipu change says otherwise.
+
 A `set` fluent meant to hold one value that holds more is a bug, and system
 operators must be able to see it. So a `set` fluent should be able to declare
 its intended cardinality (one or many), and a single query should find every

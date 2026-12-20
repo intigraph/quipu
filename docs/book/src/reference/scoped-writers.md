@@ -92,10 +92,15 @@ ownership, and human-attestation protection still apply.
 
 `POST /update` accepts statically named graph targets in INSERT/DELETE data or
 conditional DELETE/INSERT templates. Every mutation target must be granted,
-including a foreign template whose WHERE would match nothing. One grant must cover the entire nonempty mutation target set. Each write grant
-pins one graph instance, so writes across distinct graphs are refused together
-before evaluation or term interning; separate requests can use separate grants. Default-graph,
-variable-graph, graph-management, and unprovable mutation targets are refused.
+including a foreign template whose WHERE would match nothing. The HTTP route
+collects the request's static target graphs itself (1 to 64; zero or more than
+64 refuse). Each stored grant pins one graph instance, so a multi-graph request
+is authorized by combining separate grants: every target graph needs its own
+current grant for the same principal, credential and operation, and the
+combined capability expires at the earliest of their expiries. A missing grant
+for any one target refuses the whole request before evaluation or term
+interning. Default-graph, variable-graph, graph-management, and unprovable
+mutation targets are refused.
 This is write authorization; it does not grant or restrict read access.
 
 `POST /episode` and `POST /knot` require an explicit, already registered, granted
@@ -241,8 +246,13 @@ mutation route.
 ## Other routes and responses
 
 `/set` currently writes ROOT only and is refused for scoped credentials, even
-when supplied a `graph` field. All other mutation routes, including graph
-creation, deletion, labeling, import, patch, and policy enrollment, are refused.
+when supplied a `graph` field. The write routes a scoped credential can reach
+are exactly `/update`, `/episode`, `/knot`, `/owner/knot` and
+`/owner/knot/seal` (both `knot` operations), `/entity_ref` (the mint-only
+`entity_ref_mint` operation) and `/fluent/observations`, each still needing a
+matching grant. Every other mutation route, including `/update/seal`, graph
+creation, deletion, labeling, import, patch, and policy enrollment, is refused
+with 403.
 ROOT, overlay graphs, attached graphs, and frozen graphs cannot be enrolled.
 
 Conditional `/update` retains its ordinary report: asserted/retracted counts,
@@ -298,6 +308,14 @@ separately from the opaque graph-instance generation. All three file identities
 and witness credential files. Enrollment, registry, inventory and witness
 credentials must remain present at the isolation check. The receipt parent and
 any existing receipt must belong to the effective UID.
+
+**An expired packet does not block startup.** Every configuration check above
+still refuses startup when it fails. Expiry alone does not: a packet that
+passes every check but whose grant has expired is not installed, startup
+continues, and pilot writes are refused until a renewed packet is installed at
+a later start. The server logs the expiry and records it in the pilot
+writer-grant metric. The exception is an expired packet that disagrees with a
+stored grant of the same ID; that is a configuration fault and still refuses.
 
 Grant and route binding are committed together under the native SQLite writer
 barrier, with the admitted owner's lineage scope held through the physical commit. Restarting with an identical grant and route is idempotent. Changing

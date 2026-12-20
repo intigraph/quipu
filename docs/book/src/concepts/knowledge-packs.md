@@ -179,6 +179,8 @@ v1 packs are whole-layer, read-only artifacts. A store can already declare
 an advisory default dataset and recommended floors locally
 (`src/store/labels_advisory.rs`), but a pack does not carry those
 declarations, and attaching a pack neither prints nor activates them.
+The pack carries the source graph's labels. The receiving store applies its
+own `[quipu.labels]` floors, which the pack cannot change.
 
 ## Related
 

@@ -358,6 +358,15 @@ clock.)
 
 Mode per graph, overridable per call. **Default `atomic`.**
 
+> **Where the partial modes are reachable today.** `atomic` is the default
+> everywhere. A `--mode partial-entity` / `partial-slot` option exists only on the
+> `quipu mini` merge commands (`mini merge`, `mini receipt`). The share `quipu merge` and
+> `quipu fork promote` commands take no mode option; `quipu merge` has a
+> `--slot-scoped` switch, which is not the same thing as these modes. The
+> entity/slot closure and the pending/resume examples below describe the
+> merge core and the mini path; they are not guarantees of the default share
+> or fork CLI.
+
 | Mode | Applies | Holds | Writes |
 |---|---|---|---|
 | `atomic` | everything, or nothing if any slot is undecided | every slot when one is undecided | 0 txs when anything is held |

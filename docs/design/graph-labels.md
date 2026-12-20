@@ -24,7 +24,13 @@
 > (§2.5) is a value, not an axis. Corrections to §5, §6, §7 and §11 are
 > marked inline.
 
-**Status:** Quipu can partition the store into named graphs but cannot say
+**Status (original problem statement, now largely built):** the paragraph
+below describes the store before this design landed. Today graphs carry
+freshness, trust and policy labels, plus durability, a derivation-method value
+and a data kind (`dataKind`, see
+[graph-kinds-and-deep-freeze.md](graph-kinds-and-deep-freeze.md)), so "the
+three axes" in this document's title and §2 are no longer the whole set.
+Originally, Quipu could partition the store into named graphs but could not say
 anything *about* a graph: how current its contents are, how far they should be
 trusted, or what policy governs them. Every consumer has hand-rolled that
 missing layer differently — NeuralAmplifier with a SHACL-enforced per-fact
@@ -322,7 +328,11 @@ algebra.
 
 ## 5. Enforcement: an opt-in floor
 
-`[quipu.labels] min_freshness`, `min_trust`, `deny_policy_tokens`. When the
+`[quipu.labels] min_freshness`, a trust floor, `deny_policy_tokens` (and, since,
+`deny_data_kinds`). The single `min_trust` written here is not a config key: a
+literal `min_trust` configures no floor. The trust floor is the pair
+`min_trust_rank` **and** `min_trust_chain`, because a rank means nothing outside
+the chain that declared it. When the
 composed label falls below the floor, the query is **refused**, and the
 refusal names the graph that dragged the label down — mirroring
 `authority::refusal`, which names the narrowest link in the chain. "Which
@@ -444,6 +454,13 @@ implicitly active; silence must not widen the dataset.
 
 ## 8. Statement-level labels — same vocabulary, second attachment point
 
+> **Proposal, not built (Historical design).** Nothing below is implemented.
+> Labelling a graph does not establish any statement-level label, and the
+> downward-only override is a rule for a future vocabulary, not a guarantee
+> the store enforces today. The local guarantees that exist are the per-graph
+> label floors of §5 on the query path. Keep this section gated on the
+> prerequisites it names.
+
 Per-graph is the right default granularity (per-triple annotation engines
 never left the lab — §9). But two real cases need finer grain: per-edge
 `quipu:confidence` (already expressed once, hardcoded, via `rdf:Statement`
@@ -523,7 +540,7 @@ Dependency-ordered; **[U]** unblocks modelling work, **[P]** parallel:
   is already bound. A label does not survive a join or negation with claimed
   precision.
 - **Labels are not access control.** A floor refuses a *query*; it does not
-  hide rows, and nothing stops a caller who names a graph directly from
+  hide rows, and labels alone cannot stop a caller who names a graph from
   reading it. `aegis:authorityOver` gates **writes only**. Presenting trust
   labels as a confidentiality boundary would repeat the `group_id` mistake
   this stack already documents. *Rechecked on main:* a separate, opt-in

@@ -201,17 +201,21 @@ unlabelled by design.
 
 ## Authorization (hq-azs / hq-otm)
 
-Retraction is a write, and a **more sensitive** one than assertion: it removes
-facts from current views. `/episode/retract` is registered in
-`http_auth::WRITE_ENDPOINTS`, so today it honours read-only mode and the bearer
-token exactly like every other write — under the LAN-trusted default (no token)
-it is open like the other writes.
+Retraction removes facts from current views. Quipu classifies
+`POST /episode/retract` as a write in `http_auth::WRITE_ENDPOINTS`, so
+read-only mode blocks it. When writes are enabled, the HTTP rules depend
+on the credential:
 
-**Requirement for when auth lands:** once per-principal scopes (hq-azs) and crew
-identity (hq-otm) are in place, retraction should be gated to an *authorized
-principal* — a distinct, higher-trust scope — not merely the same bearer token
-that permits assertion. The current single-token model cannot express that
-distinction; the gate must be tightened when the identity layer exists.
+- **Unscoped writers** can retract with the same bearer token they use to
+  assert episodes. Under the LAN-trusted default, no token is required.
+- **[Scoped writers](../book/src/reference/scoped-writers.md)** receive
+  HTTP 403 on `POST /episode/retract`. A matching `episode` grant permits
+  `POST /episode` only. The scoped writer middleware rejects retraction
+  because `WriteOperation::for_route` has no entry for it.
+
+**Proposed requirement:** Require a separate, higher-trust permission for
+retraction so an unscoped ingestion token alone cannot authorize it. Quipu
+does not currently implement a retraction-specific permission.
 
 ## First Use: Prune the Goldblum Deploy-Verification Episodes
 

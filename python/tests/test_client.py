@@ -34,11 +34,13 @@ class StubHandler(BaseHTTPRequestHandler):
                 "body": json.loads(raw) if raw else None,
             }
         )
-        status, content_type, body = self.server.responses.get(
+        status, content_type, body, *extra = self.server.responses.get(
             self.path, (200, "application/json", b"{}")
         )
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        for name, value in (extra[0] if extra else {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -293,3 +295,64 @@ def test_non_json_error_body_is_kept_as_text(stub):
     assert exc.value.status == 500
     assert exc.value.body == "internal error, sorry"
     assert exc.value.reason is None
+
+
+# ------------------------------------------------- credentialed reads
+
+
+def redirect_to(location, status=302):
+    return (status, "text/plain", b"", {"Location": location})
+
+
+def test_read_token_is_opt_in_and_only_sent_on_reads(stub):
+    stub.responses["/query"] = canned({"rows": []})
+    stub.responses["/health"] = canned({"status": "ok"})
+    stub.responses["/knot"] = canned({"tx_id": 1, "count": 1, "conforms": True})
+    q = QuipuClient(stub.url, token="writer", read_token="reader")
+    q.query("SELECT * WHERE { ?s ?p ?o }")
+    q.health()
+    q.knot("@prefix ex: <urn:x> .")
+    sent = [r["headers"].get("Authorization") for r in stub.requests]
+    assert sent == ["Bearer reader", "Bearer reader", "Bearer writer"]
+
+
+def test_write_token_is_never_reused_for_reads(stub):
+    stub.responses["/query"] = canned({"rows": []})
+    QuipuClient(stub.url, token="writer").query("SELECT * WHERE { ?s ?p ?o }")
+    assert "Authorization" not in stub.requests[0]["headers"]
+
+
+def test_protected_read_refusal_surfaces_reason(stub):
+    stub.responses["/query"] = canned(
+        {"error": "unauthorized", "reason": "missing_or_invalid_bearer_token"}, status=401
+    )
+    with pytest.raises(QuipuError) as exc:
+        QuipuClient(stub.url).query("SELECT * WHERE { ?s ?p ?o }")
+    assert exc.value.status == 401
+    assert exc.value.reason == "missing_or_invalid_bearer_token"
+
+
+def test_credentialed_read_does_not_follow_a_redirect(stub):
+    # urllib would follow a GET redirect and copy Authorization onto it.
+    stub.responses["/stats"] = redirect_to(stub.url + "/elsewhere")
+    q = QuipuClient(stub.url, read_token="reader")
+    with pytest.raises(QuipuError) as exc:
+        q.stats()
+    assert exc.value.status == 302
+    assert [r["path"] for r in stub.requests] == ["/stats"]
+
+
+def test_credentialed_write_does_not_follow_a_redirect(stub):
+    stub.responses["/knot"] = redirect_to(stub.url + "/elsewhere", status=302)
+    with pytest.raises(QuipuError) as exc:
+        QuipuClient(stub.url, token="writer").knot("@prefix ex: <urn:x> .")
+    assert exc.value.status == 302
+    assert [r["path"] for r in stub.requests] == ["/knot"]
+
+
+def test_anonymous_read_still_follows_a_redirect(stub):
+    stub.responses["/health"] = redirect_to(stub.url + "/moved")
+    stub.responses["/moved"] = canned({"status": "ok"})
+    assert QuipuClient(stub.url).health() == {"status": "ok"}
+    assert [r["path"] for r in stub.requests] == ["/health", "/moved"]
+    assert all("Authorization" not in r["headers"] for r in stub.requests)

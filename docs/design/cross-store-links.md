@@ -95,12 +95,23 @@ question (section 5), not a storage one.
 ### Identity across different IRIs
 
 When two graphs mint different IRIs for the same thing, the link is an alignment
-row, not an edge. The existing alignment design applies unchanged:
+row, not an edge. The shipped alignment path (`quipu align apply`,
+`src/align/apply.rs`) behaves as follows:
 
-- The SSSOM mapping set is stored as RDF in its own committed graph
-  (`urn:quipu:align:<a>:<b>`), never written into either source graph.
+- `apply` writes the **derived** `owl:sameAs` and `quipu:distinctFrom`
+  assertions, with their provenance, into a derived alignment graph named
+  `urn:quipu:align:<h1>:<h2>`, where `<h1>` and `<h2>` are 12-hex-digit
+  SHA-256 prefixes of the two sorted source graph IRIs. It never writes into
+  either source graph. The SSSOM set itself stays a TSV artifact; it is not
+  stored whole as RDF.
 - `owl:sameAs` is derived only from decided, non-negated `sameAs` rows.
 - Broad, narrow and close matches are evidence, never identity.
+
+> **Proposed, not built.** Everything from here to the end of this
+> subsection is proposal. No query route accepts an `aliases` field, and term
+> remapping (`src/store/alias.rs`) is a storage-identity mechanism: it does
+> not grade a mapping as decided or stamp a result row with the alignment
+> row behind it.
 
 The missing piece is the reader. Today nothing in query evaluation follows
 `owl:sameAs`, so asserted aliases are inert. This design adds an **opt-in alias
