@@ -12,15 +12,15 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
             "base-row-budget" => Some(
                 "Maximum transaction-visible rows per member; overrides owner configuration (default 10000)",
             ),
-            "writable" => Some("Exact writable graph IRI; repeatable"),
+            "writable" => Some("Required writable graph IRI. Repeat for additional graphs"),
             "reference" => Some("Exact same-owner reference graph IRI; repeatable"),
             "timestamp" => Some("Required RFC 3339 timestamp; keep identical for plan and merge"),
             "mode" => Some("atomic (default), partial-entity or partial-slot"),
             "decisions" => {
                 Some("Portable JSON decisions bound to plan_digest (merge or incoming receipt)")
             }
-            "merge-id" => Some("Exact native merge ID; exclusive with incoming"),
-            "incoming" => Some("Frozen STORE@EPOCH#TX cursor; exclusive with merge-id"),
+            "merge-id" => Some("Supply either the exact native merge ID or --incoming"),
+            "incoming" => Some("Supply either a frozen STORE@EPOCH#TX cursor or --merge-id"),
             "reason" => Some("Required final-merge or abandoned retirement reason"),
             "lease-seconds" => {
                 Some("Recovery lease lifetime in server-clock seconds (1..3600; default 300)")
@@ -63,11 +63,25 @@ pub(crate) fn option_help(path: &str, name: &str) -> Option<&'static str> {
         }
         ("db attach", "list") => Some("List mounted read-only databases"),
         ("render", "path") => Some("Relative output path template"),
+        ("ingest", "graph") => Some("Required destination graph IRI"),
+        ("ingest", "timestamp") => Some("Required fixed ISO 8601 timestamp"),
+        ("ingest", "format") => Some("Input format: nt (default), ttl or nq"),
+        ("path draft", "name") => Some("Required local name for the grammar"),
+        ("path draft", "label") => Some("Required human-readable label for the grammar"),
+        ("path draft", "by") => Some("Decision IRI authorizing the corresponding --omit"),
+        ("path draft", "omit") => Some("Step IRI to omit. Supply one --by per omission, in order"),
+        ("path draft", "json") => Some("Print a JSON report with the draft in the turtle field"),
+        ("audit quarantine purge", "json") => {
+            Some("Report the purge count, time, scope and retained evidence in JSON")
+        }
+        ("search-index" | "search-index backfill", "batch-size") => {
+            Some("Entries per backfill batch (default 500)")
+        }
         ("changes", "from") => {
-            Some("Exclusive cursor: serve transactions after this id (pass back next_tx)")
+            Some("Exclusive cursor (default 0). Pass next_tx as --from to resume")
         }
         ("changes", "limit") => {
-            Some("Maximum transactions per page, clamped to 1..=10000 (default 100)")
+            Some("Whole transactions per page (default 100, clamped to 1..=10000)")
         }
         ("audit", "from") => Some("Base Git revision for the audit"),
         ("audit", "to") => Some("Tip Git revision for the audit"),
@@ -136,7 +150,7 @@ fn common(name: &str) -> Option<&'static str> {
         "agent" => "Agent identifier for the binding",
         "algorithm" => "Graph projection algorithm",
         "alignments" => "Reviewed SSSOM/RDF alignment file to carry",
-        "all" => "Select all retained quarantine entries",
+        "all" => "Allow an unscoped purge. Graph and age filters still apply",
         "all-graphs" => "Search all permitted graphs explicitly",
         "allow-missing-embedding-recipe" => "Allow a pack without the embedding provider recipe",
         "allow-write" => "Grant write permission to the attested binding",
@@ -158,7 +172,7 @@ fn common(name: &str) -> Option<&'static str> {
         "base-iri" => "Base IRI for relative RDF references",
         "base-ns" => "Base namespace for episode entities",
         "batch-size" => "Number of entries per indexing batch",
-        "before" => "Purge entries older than this timestamp",
+        "before" => "Purge entries older than this timestamp. Overrides --older-than",
         "bin-dir" => "Directory containing the CLI alias",
         "bind" => "MCP HTTP listen address",
         "blank-node-scope" => "Blank-node identity scope for this import",
@@ -168,7 +182,7 @@ fn common(name: &str) -> Option<&'static str> {
         "capture" => "Change-feed row capture mode",
         "check" => "Check the alias without installing it",
         "choose" => "Conflict side to choose",
-        "chunk" => "Maximum triples per ingest chunk",
+        "chunk" => "Maximum triples per ingest chunk (default 50000)",
         "claim" => "ASK query expressing the proposed policy claim",
         "class" => "Policy classification: soft or hard",
         "construct" => "SPARQL CONSTRUCT query selecting the share",
@@ -184,8 +198,8 @@ fn common(name: &str) -> Option<&'static str> {
         }
         "decisions" => "Conflict decisions file",
         "declaration" => "Composition declaration file",
-        "declare-count" => "Expected ingest triple count",
-        "declare-sha256" => "Expected input SHA-256 digest",
+        "declare-count" => "Expected triple count (required)",
+        "declare-sha256" => "Input SHA-256 digest (required)",
         "delta" => "Refused-delta file for verdict replay",
         "depth" => "Maximum explanation depth",
         "days" => "Public SLO report window in complete UTC days (1-90; default 30)",
@@ -251,7 +265,7 @@ fn common(name: &str) -> Option<&'static str> {
         "no-st" => "Do not integrate hooks with the crew orchestrator",
         "note" => "Explanatory note recorded with the operation",
         "old-shapes" => "Shapes used to validate the old share",
-        "older-than" => "Minimum age for quarantine purging",
+        "older-than" => "Purge entries older than this many days",
         "omit" => "Trajectory step to omit in a counterfactual",
         "origin" => "WebAuthn origin URL",
         "out" => "Output file",

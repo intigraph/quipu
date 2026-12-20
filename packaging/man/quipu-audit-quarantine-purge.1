@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH QUIPU-AUDIT-QUARANTINE-PURGE 1 "" quipu "Quipu Manual"
 .SH NAME
-quipu\-audit\-quarantine\-purge \- Purge quarantined evidence by graph, age or all
+quipu\-audit\-quarantine\-purge \- Erase sealed attempts by graph or age. An unscoped purge requires \-\-all
 .SH SYNOPSIS
 \fBquipu audit quarantine purge\fR [\fB\-\-db\fR] [\fB\-\-graph\fR] [\fB\-\-before\fR] [\fB\-\-older\-than\fR] [\fB\-\-all\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
-Purge quarantined evidence by graph, age or all
+Erase sealed attempts by graph or age. An unscoped purge requires \-\-all
 .SH OPTIONS
 .TP
 \fB\-\-db\fR \fI<PATH>\fR
@@ -16,16 +16,16 @@ Store file (default: .bobbin/quipu/quipu.db; configuration may override it)
 Explicit graph IRI for this operation
 .TP
 \fB\-\-before\fR \fI<VALUE>\fR
-Purge entries older than this timestamp
+Purge entries older than this timestamp. Overrides \-\-older\-than
 .TP
 \fB\-\-older\-than\fR \fI<VALUE>\fR
-Minimum age for quarantine purging
+Purge entries older than this many days
 .TP
 \fB\-\-all\fR
-Select all retained quarantine entries
+Allow an unscoped purge. Graph and age filters still apply
 .TP
 \fB\-\-json\fR
-Print machine\-readable JSON
+Report the purge count, time, scope and retained evidence in JSON
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

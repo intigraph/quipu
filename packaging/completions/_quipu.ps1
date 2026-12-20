@@ -58,7 +58,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('prime', 'prime', [CompletionResultType]::ParameterValue, 'Print the agent primer and a bounded, read-only summary of the store')
             [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Search entities by keyword, vector or hybrid ranking')
             [CompletionResult]::new('model', 'model', [CompletionResultType]::ParameterValue, 'Manage the pinned default embedding model')
-            [CompletionResult]::new('search-index', 'search-index', [CompletionResultType]::ParameterValue, 'Report, backfill or drop the search indexes')
+            [CompletionResult]::new('search-index', 'search-index', [CompletionResultType]::ParameterValue, 'Report, backfill or drop a search index. Use explicit status with --kind')
             [CompletionResult]::new('doctor', 'doctor', [CompletionResultType]::ParameterValue, 'Report graph-label drift or search backend readiness')
             [CompletionResult]::new('pack', 'pack', [CompletionResultType]::ParameterValue, 'Export a graph, or the whole store, as a pack; or verify a pack')
             [CompletionResult]::new('unpack', 'unpack', [CompletionResultType]::ParameterValue, 'Merge a published pack into a local graph')
@@ -206,12 +206,12 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         }
         'quipu;ingest' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Explicit graph IRI for this operation')
-            [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Valid-time timestamp for the operation')
-            [CompletionResult]::new('--declare-count', '--declare-count', [CompletionResultType]::ParameterName, 'Expected ingest triple count')
-            [CompletionResult]::new('--declare-sha256', '--declare-sha256', [CompletionResultType]::ParameterName, 'Expected input SHA-256 digest')
-            [CompletionResult]::new('--format', '--format', [CompletionResultType]::ParameterName, 'Output or input format for this operation')
-            [CompletionResult]::new('--chunk', '--chunk', [CompletionResultType]::ParameterName, 'Maximum triples per ingest chunk')
+            [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Required destination graph IRI')
+            [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required fixed ISO 8601 timestamp')
+            [CompletionResult]::new('--declare-count', '--declare-count', [CompletionResultType]::ParameterName, 'Expected triple count (required)')
+            [CompletionResult]::new('--declare-sha256', '--declare-sha256', [CompletionResultType]::ParameterName, 'Input SHA-256 digest (required)')
+            [CompletionResult]::new('--format', '--format', [CompletionResultType]::ParameterName, 'Input format: nt (default), ttl or nq')
+            [CompletionResult]::new('--chunk', '--chunk', [CompletionResultType]::ParameterName, 'Maximum triples per ingest chunk (default 50000)')
             [CompletionResult]::new('--base-iri', '--base-iri', [CompletionResultType]::ParameterName, 'Base IRI for relative RDF references')
             [CompletionResult]::new('--actor', '--actor', [CompletionResultType]::ParameterName, 'Actor recorded in operation provenance')
             [CompletionResult]::new('--source', '--source', [CompletionResultType]::ParameterName, 'Source identifier recorded in provenance')
@@ -599,11 +599,11 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         'quipu;search-index' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--kind', '--kind', [CompletionResultType]::ParameterName, 'Index or graph kind to select')
-            [CompletionResult]::new('--batch-size', '--batch-size', [CompletionResultType]::ParameterName, 'Number of entries per indexing batch')
+            [CompletionResult]::new('--batch-size', '--batch-size', [CompletionResultType]::ParameterName, 'Entries per backfill batch (default 500)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Report the state of a search index')
-            [CompletionResult]::new('backfill', 'backfill', [CompletionResultType]::ParameterValue, 'Backfill a search index in batches')
+            [CompletionResult]::new('backfill', 'backfill', [CompletionResultType]::ParameterValue, 'Backfill one batch per invocation. Paused during UTC minutes 10 through 20 inclusive')
             [CompletionResult]::new('drop', 'drop', [CompletionResultType]::ParameterValue, 'Drop a search index')
             break
         }
@@ -617,7 +617,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         'quipu;search-index;backfill' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--kind', '--kind', [CompletionResultType]::ParameterName, 'Index or graph kind to select')
-            [CompletionResult]::new('--batch-size', '--batch-size', [CompletionResultType]::ParameterName, 'Number of entries per indexing batch')
+            [CompletionResult]::new('--batch-size', '--batch-size', [CompletionResultType]::ParameterName, 'Entries per backfill batch (default 500)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -874,9 +874,9 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         }
         'quipu;changes' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Exclusive cursor: serve transactions after this id (pass back next_tx)')
+            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Exclusive cursor (default 0). Pass next_tx as --from to resume')
             [CompletionResult]::new('--capture', '--capture', [CompletionResultType]::ParameterName, 'Change-feed row capture mode')
-            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum transactions per page, clamped to 1..=10000 (default 100)')
+            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Whole transactions per page (default 100, clamped to 1..=10000)')
             [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Explicit graph IRI for this operation')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1104,7 +1104,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('cone', 'cone', [CompletionResultType]::ParameterValue, 'Compute the provenance cone of a trajectory')
             [CompletionResult]::new('backtest', 'backtest', [CompletionResultType]::ParameterValue, 'Backtest a pruned trajectory over recorded history')
-            [CompletionResult]::new('draft', 'draft', [CompletionResultType]::ParameterValue, 'Draft a golden-path policy from a trajectory as Turtle for review')
+            [CompletionResult]::new('draft', 'draft', [CompletionResultType]::ParameterValue, 'Print a golden-path grammar as Turtle without writing to the store')
             break
         }
         'quipu;path;cone' {
@@ -1126,13 +1126,13 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         }
         'quipu;path;draft' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
-            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Name of the generated object')
-            [CompletionResult]::new('--label', '--label', [CompletionResultType]::ParameterName, 'Human-readable label for the draft')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required local name for the grammar')
+            [CompletionResult]::new('--label', '--label', [CompletionResultType]::ParameterName, 'Required human-readable label for the grammar')
             [CompletionResult]::new('--via', '--via', [CompletionResultType]::ParameterName, 'Predicate or path used for traversal')
-            [CompletionResult]::new('--omit', '--omit', [CompletionResultType]::ParameterName, 'Trajectory step to omit in a counterfactual')
-            [CompletionResult]::new('--by', '--by', [CompletionResultType]::ParameterName, 'Identity recording a resolution')
+            [CompletionResult]::new('--omit', '--omit', [CompletionResultType]::ParameterName, 'Step IRI to omit. Supply one --by per omission, in order')
+            [CompletionResult]::new('--by', '--by', [CompletionResultType]::ParameterName, 'Decision IRI authorizing the corresponding --omit')
             [CompletionResult]::new('--dead-end', '--dead-end', [CompletionResultType]::ParameterName, 'Step to mark as a dead end in the drafted path grammar')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print machine-readable JSON')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print a JSON report with the draft in the turtle field')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -1627,7 +1627,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
             [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
             [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
-            [CompletionResult]::new('--writable', '--writable', [CompletionResultType]::ParameterName, 'Exact writable graph IRI; repeatable')
+            [CompletionResult]::new('--writable', '--writable', [CompletionResultType]::ParameterName, 'Required writable graph IRI. Repeat for additional graphs')
             [CompletionResult]::new('--reference', '--reference', [CompletionResultType]::ParameterName, 'Exact same-owner reference graph IRI; repeatable')
             [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
             [CompletionResult]::new('--base-row-budget', '--base-row-budget', [CompletionResultType]::ParameterName, 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)')
@@ -1639,7 +1639,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
             [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
             [CompletionResult]::new('--mini', '--mini', [CompletionResultType]::ParameterName, 'One relative filename under the configured private mini directory')
-            [CompletionResult]::new('--writable', '--writable', [CompletionResultType]::ParameterName, 'Exact writable graph IRI; repeatable')
+            [CompletionResult]::new('--writable', '--writable', [CompletionResultType]::ParameterName, 'Required writable graph IRI. Repeat for additional graphs')
             [CompletionResult]::new('--reference', '--reference', [CompletionResultType]::ParameterName, 'Exact same-owner reference graph IRI; repeatable')
             [CompletionResult]::new('--timestamp', '--timestamp', [CompletionResultType]::ParameterName, 'Required RFC 3339 timestamp; keep identical for plan and merge')
             [CompletionResult]::new('--base-row-budget', '--base-row-budget', [CompletionResultType]::ParameterName, 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)')
@@ -1701,8 +1701,8 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         'quipu;mini;receipt' {
             [CompletionResult]::new('--owner', '--owner', [CompletionResultType]::ParameterName, 'Required opaque key in the protected local owner map')
             [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Required confined fork name')
-            [CompletionResult]::new('--merge-id', '--merge-id', [CompletionResultType]::ParameterName, 'Exact native merge ID; exclusive with incoming')
-            [CompletionResult]::new('--incoming', '--incoming', [CompletionResultType]::ParameterName, 'Frozen STORE@EPOCH#TX cursor; exclusive with merge-id')
+            [CompletionResult]::new('--merge-id', '--merge-id', [CompletionResultType]::ParameterName, 'Supply either the exact native merge ID or --incoming')
+            [CompletionResult]::new('--incoming', '--incoming', [CompletionResultType]::ParameterName, 'Supply either a frozen STORE@EPOCH#TX cursor or --merge-id')
             [CompletionResult]::new('--mode', '--mode', [CompletionResultType]::ParameterName, 'atomic (default), partial-entity or partial-slot')
             [CompletionResult]::new('--decisions', '--decisions', [CompletionResultType]::ParameterName, 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -1856,7 +1856,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List refused-attempt evidence, optionally for one verdict')
-            [CompletionResult]::new('purge', 'purge', [CompletionResultType]::ParameterValue, 'Purge quarantined evidence by graph, age or all')
+            [CompletionResult]::new('purge', 'purge', [CompletionResultType]::ParameterValue, 'Erase sealed attempts by graph or age. An unscoped purge requires --all')
             break
         }
         'quipu;audit;quarantine;list' {
@@ -1870,10 +1870,10 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
         'quipu;audit;quarantine;purge' {
             [CompletionResult]::new('--db', '--db', [CompletionResultType]::ParameterName, 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)')
             [CompletionResult]::new('--graph', '--graph', [CompletionResultType]::ParameterName, 'Explicit graph IRI for this operation')
-            [CompletionResult]::new('--before', '--before', [CompletionResultType]::ParameterName, 'Purge entries older than this timestamp')
-            [CompletionResult]::new('--older-than', '--older-than', [CompletionResultType]::ParameterName, 'Minimum age for quarantine purging')
-            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Select all retained quarantine entries')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print machine-readable JSON')
+            [CompletionResult]::new('--before', '--before', [CompletionResultType]::ParameterName, 'Purge entries older than this timestamp. Overrides --older-than')
+            [CompletionResult]::new('--older-than', '--older-than', [CompletionResultType]::ParameterName, 'Purge entries older than this many days')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Allow an unscoped purge. Graph and age filters still apply')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Report the purge count, time, scope and retained evidence in JSON')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
