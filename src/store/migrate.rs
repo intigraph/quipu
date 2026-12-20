@@ -124,8 +124,12 @@ impl Store {
         if mini {
             return Ok(());
         }
+        // A pinned named-graph scan can bind the graph and predicate while
+        // the subject is still unknown. Keep those two keys adjacent.
         conn.execute_batch(
-            "CREATE INDEX IF NOT EXISTS idx_current_gea ON facts(g, e, a, v)\
+            "CREATE INDEX IF NOT EXISTS idx_current_gaev ON facts(g, a, e, v)
+               WHERE op = 1 AND valid_to IS NULL AND g > 0;
+             CREATE INDEX IF NOT EXISTS idx_current_gea ON facts(g, e, a, v)\
                WHERE op = 1 AND valid_to IS NULL;",
         )?;
         Ok(())
