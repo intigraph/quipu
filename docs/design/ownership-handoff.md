@@ -7,8 +7,16 @@ installation, adoption, retirement or production activation authority.
 Current main: the model, protected journal, generation pin, enrolled startup,
 enrollment and retirement to legacy ROOT exist. Retirement that hands a store
 to another host, and destination activation, do not. The retained old-A
-counterexample still applies to unenrolled stores. See
+counterexample is historical for enforced copies. See
 [delivery evidence](multi-file-delivery-evidence.md).
+
+## Local scope and historical evidence
+
+The two-host result below predates the refusal of unverified in-place
+adoption. An enforced copy now remains read-only. The separate
+[local transfer](store-ownership.md#local-transfer) requires direct access to
+the verified source on the same host. It cannot authorize a remote copy.
+The certificate and witness requirements below still apply to host handoff.
 
 ## Ground and scope
 

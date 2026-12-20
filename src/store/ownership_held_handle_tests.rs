@@ -427,3 +427,7 @@ fn inactive_unlinked_handle_keeps_writing_after_prior_commits() {
     assert_eq!(held.ownership_state().unwrap(), OwnershipState::Inactive);
     assert_eq!(count(&held, "consumers"), 1);
 }
+
+#[cfg(unix)]
+#[path = "ownership_transfer_tests.rs"]
+mod transfer;

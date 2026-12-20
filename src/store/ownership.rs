@@ -1,4 +1,8 @@
 //! Explicit disk-store ownership. A copy is inspectable, never silently adopted.
+#[cfg(unix)]
+#[path = "ownership_transfer.rs"]
+pub(super) mod transfer;
+
 use super::Store;
 use super::ownership_fence::CommitFence;
 use crate::error::{Error, Result};
@@ -142,10 +146,22 @@ pub(super) fn admitted_marker(_: &rusqlite::Connection, _: Option<&CommitFence>)
     Ok(false)
 }
 
+fn marked_on(conn: &rusqlite::Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='ownership_enforcement')",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
 pub(super) fn state_on(
     conn: &rusqlite::Connection,
     pin: Option<&CommitFence>,
 ) -> Result<OwnershipState> {
+    #[cfg(unix)]
+    if let Some(path) = conn.path().filter(|path| !path.is_empty()) {
+        transfer::require_live(Path::new(path))?;
+    }
     if pin.is_some_and(CommitFence::revoked) {
         return Err(super::ownership_startup::unavailable());
     }
@@ -158,12 +174,7 @@ pub(super) fn state_on(
         }
         return Err(super::ownership_startup::unavailable());
     }
-    let marked: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='ownership_enforcement')",
-        [],
-        |r| r.get(0),
-    )?;
-    if !marked {
+    if !marked_on(conn)? {
         // Browser VFS has no native sidecar namespace. This is explicitly
         // INACTIVE, never a successful ownership/provider check. A sticky
         // SQLite marker below still refuses there, without a cfg fallback.
@@ -402,6 +413,14 @@ impl Store {
         }
         let store = Self::with_connection(conn);
         let tx = store.conn.unchecked_transaction()?;
+        super::ownership_startup::require_unenrolled(&tx)?;
+        #[cfg(unix)]
+        transfer::require_live(&path)?;
+        if !snapshot && marked_on(&tx)? {
+            store
+                .require_ownership()
+                .map_err(|_| failure("cannot adopt an enforced copy or unverified placement"))?;
+        }
         // Ownership establishes only lineage metadata. Do not populate other
         // excluded/local authority rows while restoring a verified full pack.
         // A subsequent owned open performs the ordinary legacy migrations.
@@ -425,10 +444,6 @@ impl Store {
             return Err(failure(
                 "incomplete or malformed adoption; operator recovery/readback required, refusing repeat",
             ));
-        }
-        if !snapshot && !phases.is_empty() {
-            verify_binding_on(&tx, host)
-                .map_err(|_| failure("cannot adopt an enforced copy or unverified placement"))?;
         }
         Self::ensure_store_identity(&store.conn)?;
         Self::ensure_log_epoch(&store.conn)?;
