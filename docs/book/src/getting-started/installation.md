@@ -360,17 +360,17 @@ that wrapper: use the same per-tool owners and data-removal procedure above.
 
 ## Rust library dependency
 
-In a Cargo project:
+For the [Quick Start](quick-start.md#rust-library), use the 0.19 series
+and add the crate that supplies `RdfFormat` directly:
 
 ```toml
 [dependencies]
-quipu = { package = "quipu-ai", version = "0.17", default-features = false, features = ["shacl"] }
+quipu = { package = "quipu-ai", version = "0.19", default-features = false, features = ["shacl"] }
+oxrdfio = "0.2"
 ```
 
-The version shown is a compatibility example, not the current release: a
-`"0.17"` requirement means `>=0.17.0, <0.18.0` and will never select 0.19.x.
-Use the version you have tested (the crate is at 0.19.x at the time of
-writing). This example keeps the library dependency small and avoids a runtime
+Cargo accepts `>=0.19.0, <0.20.0` for `"0.19"`. An older `"0.17"`
+requirement stays on the 0.17 series even after `cargo update`. This example keeps the library dependency small and avoids a runtime
 download.
 Verify with `cargo check`. Enable required capabilities with Cargo features;
 `shacl` supplies validation support, while `full` also includes the
