@@ -1,10 +1,32 @@
-# Cross-language Quipu: WASM parity, then Python
+# Cross-language Quipu bindings
 
-Status: design and measured baseline for aegis-gqo (2026-10-19). This supersedes
-an earlier hooks/plugins proposal. The deliverable is the existing Rust engine
-usable as a real governed store from JS and Python, not a new plugin host.
-WASM comes first; Python follows its acceptance. No publication or production
-activation is implied by this document.
+**Historical design (2026-10-19).** The measurements, parity matrix and
+rollout sequence below record the original WASM-first plan. Python has since
+landed independently. The earlier hooks and plugin host proposal was superseded.
+Component Model integration, additional language clients and automatic skill
+installation remain outside the binding contract. The [skill catalogue](skill-catalogue.md)
+defines opt-in metadata and validation separately.
+
+## Available bindings (2026-12-20)
+
+- **Python.** [Package metadata](../../bindings/python/pyproject.toml) defines
+  the maturin distribution `quipu-kg` and PyO3 extension `quipu._quipu`.
+  The [Python facade](../../bindings/python/python/quipu/__init__.py) exposes
+  `Store.memory()` and file-backed `Store.open(path)`, shape management,
+  governed writes, queries, history and low-level invocation. Use
+  `capabilities()` to check the operations in a particular build.
+- **Browser.** The [WASM Database](../../wasm/explorer/src/engine.rs) opens
+  in memory. Applications can persist the bytes and receipt returned by
+  `replicaExportSnapshot` together and restore them with `replicaOpenSnapshot`.
+  The [OPFS harness](../../wasm/harness/README.md) tests a separate worker
+  configuration. Its reload results do not establish a persistent explorer VFS.
+- **CI coverage.** The [Python workflow](../../.github/workflows/python-bindings.yml)
+  builds and tests wheels and an sdist when selected. Its
+  [platform selector](../../scripts/python-wheel-platforms.py) pairs producers
+  and consumers for Linux x86_64 and aarch64 and macOS arm64 across CPython
+  3.11–3.14. Pull requests can omit macOS. The broader runner matrix below
+  was a proposal. Passing these jobs establishes neither Windows or Intel Mac
+  wheel coverage nor full operation parity across clients.
 
 ## Measured baseline and scope
 
@@ -276,7 +298,7 @@ promise that every platform can run every native deployment process.
 > **Proposed, not shipped (checked against `main`, 2026-12-19).** The persistent
 > browser API in this section does not exist: there is no `openPersistent`, no
 > asynchronous VFS initialization, no durability status and no OPFS-backed
-> store. The shipped WASM `Database` is memory-only
+> store in the explorer binding. The shipped WASM `Database` is memory-only
 > (`wasm/explorer/src/engine.rs`: "does not promise OPFS durability"). It can
 > export and reopen an owned byte snapshot that the application stores itself,
 > for example in IndexedDB or OPFS. Supported today are the memory and snapshot
@@ -366,9 +388,10 @@ into the sdist is OPEN. The shared corpus is
 `tests/fixtures/bindings-conformance/v1.json`, run natively by
 `tests/bindings_conformance.rs` and in Python by `bindings/python/tests`.
 `.github/workflows/python-bindings.yml` builds and tests wheels and the sdist
-with no publish job.
+and can attach tested packages to an existing GitHub release when given a
+release tag. It has no PyPI upload job.
 
-## Packaging and release
+## Historical packaging and release proposal
 
 Pin the Rust revision and feature set in every WASM/npm artifact, wheel and
 sdist. Align the binding release version with the Rust core/release-plz version
@@ -383,7 +406,7 @@ A package manifest advertising a feature absent from the linked binary fails CI.
 Creel pins a released artifact/digest or exact source dependency, not floating
 main plus an unbound copied WASM file. Preserve existing pack-centric consumers.
 
-Python builds macOS arm64/x86_64 and Linux x86_64/aarch64 wheels, plus an sdist
+The original target was macOS arm64/x86_64 and Linux x86_64/aarch64 wheels, plus an sdist
 that successfully builds its wheel. Use maturin's platform auditing and install
 those wheel files into clean environments with the native repository/server
 unavailable. Test the claimed CPython versions; initially 3.11–3.14 conventional
@@ -441,7 +464,7 @@ production services, private graphs, model hubs or credentials. Use local
 synthetic stores/archives. Browser-only provider/model behavior needs its
 existing explicit optional provider capabilities, not a forced network fetch.
 
-## Reviewable sequence and ownership
+## Historical rollout sequence and ownership
 
 1. **Design/inventory (this document):** report to Hammond before the first
    build PR. Record exact source and existing browser baseline in Quipu.
