@@ -5,7 +5,9 @@ use sha2::{Digest, Sha256};
 use std::time::Instant;
 
 mod scoring;
+mod tuning;
 use scoring::*;
+use tuning::Variant;
 
 const DEV: &str = include_str!("../tests/fixtures/agent-search/dev.json");
 const WORKLOAD: &str = include_str!("../tests/fixtures/agent-search/workload.json");
@@ -123,26 +125,28 @@ fn store_for(facts: &[Value], at: &str) -> Store {
     store
 }
 
-fn call(store: &Store, mode: &str, query: &str, at: &str, facts: &[Value]) -> Value {
+fn call(store: &Store, variant: Variant, query: &str, at: &str, facts: &[Value]) -> Value {
+    let mode = variant.mode;
     let start = Instant::now();
     let mut input = json!({"query":query,"mode":mode,"graph":crate::schema::ROOT_GRAPH_IRI,
-        "limit":20,"verbose":true,"valid_at":at});
+        "limit":variant.limit,"verbose":true,"valid_at":at});
     if mode != "keyword" {
         input["embedding"] = json!(vector(query));
         input["ranking"] = json!("semantic");
     }
     if mode == "hybrid" {
-        input["fusion"] = json!("rrf");
-        input["alpha"] = json!(0.5);
-        input["rrf_k"] = json!(60);
+        input["fusion"] = json!(variant.fusion);
+        input["alpha"] = json!(variant.alpha);
+        input["rrf_k"] = json!(variant.k);
     }
     let response = tool_search(store, &input).unwrap();
     assert_eq!(response["ranking"], mode);
     assert_eq!(response["context"]["contract"], "quipu-context/v1");
     if mode == "hybrid" {
-        assert_eq!(response["fusion"], "rrf");
-        assert_eq!(response["alpha"], 0.5);
-        assert_eq!(response["rrf_k"].as_f64(), Some(60.0));
+        assert_eq!(response["fusion"], variant.fusion);
+        assert_eq!(response["alpha"], variant.alpha);
+        assert_eq!(response["rrf_k"].as_f64(), Some(variant.k as f64));
+        assert_eq!(response["candidate_limit"], variant.limit * variant.depth);
     }
     scored_call(&response, facts, start)
 }
@@ -198,27 +202,36 @@ fn run_task(
     limits: &Limits,
     workload: &Value,
     start: &std::sync::Barrier,
+    variants: &[Variant],
 ) -> Vec<Value> {
     let facts = snapshot(string(&task[2]));
     let at = format!("{}T00:00:00Z", string(&task[2]));
-    let store = store_for(&facts, &at);
+    let mut store = store_for(&facts, &at);
     start.wait();
     let mut runs = vec![];
     let warm = number(&workload["warmups"]);
     for round in 0..warm + number(&workload["repeats"]) {
-        for i in 0..3 {
-            let mode = MODES[if round % 2 == 0 { i } else { 2 - i }];
+        for i in 0..variants.len() {
+            let variant = variants[if round % 2 == 0 {
+                i
+            } else {
+                variants.len() - 1 - i
+            }];
+            store.search_config_mut().oversample_factor = variant.depth;
+            let mode = variant.label();
             let calls: Vec<_> = [1, 5]
                 .iter()
                 .filter_map(|&k| task[k].as_str())
-                .map(|q| call(&store, mode, q, &at, &facts))
+                .take(variant.calls)
+                .map(|q| call(&store, variant, q, &at, &facts))
                 .collect();
             if round < warm {
                 continue;
             }
             let (answer, citations) = reader(string(&task[0]), &calls, &facts);
             let success = score(task, &answer, &citations, &calls, limits);
-            runs.push(json!({"task":task[0],"mode":mode,"round":round-warm,"calls":calls,
+            let retrieval = (!task[3].is_null()).then(|| tuning::retrieval(task, &calls, &facts));
+            runs.push(json!({"retrieval":retrieval,"task":task[0],"mode":mode,"round":round-warm,"calls":calls,
                 "answer":answer,"citations":citations,"success":success,"negative":task[3].is_null()}));
         }
     }
@@ -252,24 +265,36 @@ fn paired_baseline() {
         (1..=32).contains(&limits.readers),
         "unsupported concurrency"
     );
+    let runs = paired_runs(&workload, &limits, &MODES.map(Variant::baseline), true);
+    for mode in MODES {
+        println!("{}", aggregate(&runs, mode, &limits));
+    }
+}
+
+fn paired_runs(
+    workload: &Value,
+    limits: &Limits,
+    variants: &[Variant],
+    verbose: bool,
+) -> Vec<Value> {
     let suite: Value = serde_json::from_str(DEV).unwrap();
     let mut runs = Vec::new();
     for task in suite["tasks"].as_array().unwrap() {
         let barrier = std::sync::Barrier::new(limits.readers);
         std::thread::scope(|scope| {
             let threads: Vec<_> = (0..limits.readers)
-                .map(|_| scope.spawn(|| run_task(task, &limits, &workload, &barrier)))
+                .map(|_| scope.spawn(|| run_task(task, limits, workload, &barrier, variants)))
                 .collect();
             for (reader, t) in threads.into_iter().enumerate() {
                 for mut run in t.join().unwrap() {
                     run["reader"] = json!(reader);
-                    println!("{run}");
+                    if verbose {
+                        println!("{run}");
+                    }
                     runs.push(run);
                 }
             }
         });
     }
-    for mode in MODES {
-        println!("{}", aggregate(&runs, mode, &limits));
-    }
+    runs
 }
