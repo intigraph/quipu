@@ -20,8 +20,9 @@ emergent. Select a node and the lattice re-lights by personalized PageRank
 seeded on it. No server — the graph is a baked Quipu export.
 
 **[Explore this repository's graph](explore/)** — Quipu's own code and docs as a
-knowledge graph, 61k triples shipped with every release, imported and queried
-**by Quipu itself compiled to WebAssembly**. The pack is verified against its
+knowledge graph, imported and queried
+**by Quipu itself compiled to WebAssembly**. [Repository packs](sharing/index.md)
+are optional release assets. The pack is verified against its
 manifest, its shapes are adopted, and it is staged and promoted in your tab
 before you can query it: the receiving half of the sharing story below, running
 rather than described. Then edit it — add, change and retract facts through the real
