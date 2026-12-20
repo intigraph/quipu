@@ -422,6 +422,70 @@ fn retained_difference_preserves_unchanged_producer_claims() {
 }
 
 #[test]
+fn stale_last_member_epoch_refuses_before_advancing_any_member() {
+    let mut lab = Lab::new();
+    let path = lab.dir.path().join("set.journal");
+    let original = std::fs::read_to_string(&path).unwrap();
+    let mut lines = original.lines();
+    let mut stale = format!("{}\n", lines.next().unwrap());
+    let mut changed = 0;
+    for line in lines {
+        let mut record: Record = serde_json::from_str(line).unwrap();
+        if record.member_graph_iri == GRAPHS[2] && record.step == Step::Forwarded {
+            // Use a real but unrelated epoch. Leave even the final Published record intact.
+            assert_ne!(record.owner_file_epoch, lab.epoch);
+            record.owner_file_epoch = lab.epoch.clone();
+            changed += 1;
+            stale.push_str(&serde_json::to_string(&record).unwrap());
+        } else {
+            stale.push_str(line);
+        }
+        stale.push('\n');
+    }
+    assert_eq!(changed, 1);
+    std::fs::write(&path, &stale).unwrap();
+
+    let snapshot = |store: &Store| {
+        (
+            store.latest_tx_id().unwrap(),
+            store.routed_graph_fence_rows().unwrap(),
+            GRAPHS.map(|graph| store.member_current_digest(graph).unwrap()),
+        )
+    };
+    let legacy = snapshot(&lab.legacy);
+    let owner = snapshot(lab.owner.as_ref().unwrap());
+    let history = lab.history();
+    for execute in [false, true] {
+        let lock = lab.lock();
+        let err = lab.run(&lock, execute).unwrap_err();
+        assert!(
+            matches!(&err, Error::PolicyDenied(reason) if reason ==
+                "graph-set lifecycle: member journal has a changed seal, epoch or unfinished forward crossing"),
+            "execute={execute}: {err}"
+        );
+        drop(lock);
+        let owner_path = lab.dir.path().join("owner.db");
+        let reopened = Store::open(owner_path.to_str().unwrap()).unwrap();
+        assert_eq!(snapshot(&reopened), owner);
+        assert_eq!(snapshot(&lab.legacy), legacy);
+        assert_eq!(lab.history(), history);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), stale);
+        assert_eq!(
+            std::fs::read(lab.dir.path().join("catalog.json")).unwrap(),
+            lab.current
+        );
+    }
+
+    std::fs::write(&path, original).unwrap();
+    let lock = lab.lock();
+    let preview = lab.run(&lock, false).unwrap();
+    assert_eq!(preview.members.len(), GRAPHS.len());
+    assert!(preview.members.iter().all(|m| m.state == "planned"));
+    assert!(lab.run(&lock, true).unwrap().catalog_published);
+    assert_eq!(snapshot(&lab.legacy).2, owner.2);
+}
+
+#[test]
 fn changed_binding_refuses_before_advancing_any_member() {
     for field in ["version", "set_id", "catalog_sha256", "preparation_sha256"] {
         let mut lab = Lab::new();
