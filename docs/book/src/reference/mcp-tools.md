@@ -6,8 +6,8 @@ integration, from its own MCP server: `quipu mcp --db <path>` over stdio, or
 `knowledge_*` tools, not these.) The [MCP Tool Index](mcp-tool-index.md)
 lists every tool with its parameters, generated from the tool definitions.
 
-The registry (`tool_definitions()`) exposes **85 tools** in a default build, or
-**87** when built with the `owl` feature (which adds `quipu_load_ontology` and `quipu_explain`).
+The registry (`tool_definitions()`) exposes **86 tools** in a default build, or
+**88** when built with the `owl` feature (which adds `quipu_load_ontology` and `quipu_explain`).
 (The counts are pinned by tests in `src/mcp/tests.rs`, which also check this
 page and the README against the manifest.)
 
@@ -171,6 +171,14 @@ that fork (CLI: `quipu fork promote <name> --emit-decisions <file> [--propose]`)
 `present: true` returns `{decisions, presentation, view}`: the standard markdown
 to show the user unchanged, and its JSON form (see
 [Reconciling a failed merge](../sharing/reconcile.md)).
+
+### `quipu_mini_promote`
+
+Submit an inline signed `proposal` to the authenticated home. Set `action` to
+`lookup` before sending `apply`. Only an explicit `absent` permits an apply.
+Use the identical proposal on every lookup, including after a timeout.
+The guarded [archive promotion](../sharing/mini.md#promote-a-frozen-head)
+route requires a current grant even to recover a receipt.
 
 ### `quipu_merge_apply`
 

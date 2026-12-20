@@ -373,6 +373,11 @@ fn promotion_reconciles_lost_acceptance_and_verifies_exact_archive_rows() {
     enroll_graph(home, LEG, &[ONE]);
     assert!(promote(home, &archives, &request).is_err());
     assert!(authenticated(|| promote(home, &Archives::new(), &request)).is_err());
+    let mut wrong = request.clone();
+    wrong.proposal.envelope.fork_id = "urn:quipu:mini:other".into();
+    wrong.proposal.signature =
+        quipu_signing::sign_hex(&key(), &wrong.proposal.envelope.message().unwrap());
+    assert!(authenticated(|| promote(home, &archives, &wrong)).is_err());
     let mut calls = vec![];
     let result = authenticated(|| {
         reconcile(&proposal, |action| {
@@ -399,6 +404,16 @@ fn promotion_reconciles_lost_acceptance_and_verifies_exact_archive_rows() {
     .unwrap();
     assert_eq!(result, replay);
     assert_eq!(footprint(home), before);
+    let mut wrong_rows = replay.clone();
+    if let Outcome::Accepted {
+        inserted, deleted, ..
+    } = &mut wrong_rows
+    {
+        assert_eq!(inserted.len(), 1);
+        assert_eq!(deleted.len(), 1);
+        inserted.clear();
+    }
+    assert!(wrong_rows.verify(&proposal).is_err());
     let mut bad = replay;
     if let Outcome::Accepted { receipt, .. } = &mut bad {
         receipt.operation_id.clear();
@@ -413,6 +428,12 @@ fn promotion_reconciles_lost_acceptance_and_verifies_exact_archive_rows() {
         .is_err()
     );
     assert_eq!(calls, 1);
+    home.conn.execute(
+        "UPDATE client_changeset_receipts SET receipt=json_set(receipt, '$.post_state_hash', ?1)",
+        [crate::client_changeset::digest(b"wrong state")],
+    ).unwrap();
+    assert!(authenticated(|| promote(home, &archives, &request)).is_err());
+    assert_eq!(footprint(home), before);
 }
 
 #[test]

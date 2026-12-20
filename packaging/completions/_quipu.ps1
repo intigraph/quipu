@@ -1619,7 +1619,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('retire', 'retire', [CompletionResultType]::ParameterValue, 'Fence and retire a mini with an explicit reason; never delete its file')
             [CompletionResult]::new('refresh', 'refresh', [CompletionResultType]::ParameterValue, 'Refresh a mini from its home feed behind a persistent writer fence')
             [CompletionResult]::new('bind', 'bind', [CompletionResultType]::ParameterValue, 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing')
-            [CompletionResult]::new('promote', 'promote', [CompletionResultType]::ParameterValue, 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing')
+            [CompletionResult]::new('promote', 'promote', [CompletionResultType]::ParameterValue, 'Promote a signed frozen mini head to the authenticated archive and verify the receipt')
             [CompletionResult]::new('release', 'release', [CompletionResultType]::ParameterValue, 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing')
             break
         }

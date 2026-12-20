@@ -2346,7 +2346,7 @@ qp mini bind
 
 ### `qp mini promote`
 
-Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing.
+Promote a signed frozen mini head to the authenticated archive and verify the receipt.
 
 ```text
 qp mini promote

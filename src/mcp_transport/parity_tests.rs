@@ -237,6 +237,7 @@ fn write_annotations_cover_new_workflows_and_reads_stay_read_only() {
         ("quipu_share", false),
         ("quipu_import", true),
         ("quipu_import_promote", true),
+        ("quipu_mini_promote", true),
         ("quipu_update", true),
         ("quipu_reason", true),
         ("quipu_events", false),
@@ -340,4 +341,32 @@ async fn neighborhood_rejects_legacy_ignored_and_fallback_results() {
                 .contains("strict neighborhood")
         );
     }
+}
+
+#[tokio::test]
+async fn mini_promotion_dispatch_preserves_auth_and_never_accepts_an_archive_override() {
+    let server = McpServer::new(Router::new().route("/mini/promote", post(echo)));
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", "Bearer synthetic".parse().unwrap());
+    let input = json!({"action":"lookup","proposal":{"body":"frozen"}});
+    let actual = payload(
+        server
+            .dispatch("quipu_mini_promote", input.clone(), &headers)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(actual["authorization"], "Bearer synthetic");
+    assert_eq!(actual["method"], "POST");
+    assert_eq!(
+        serde_json::from_str::<Value>(actual["body"].as_str().unwrap()).unwrap(),
+        input
+    );
+    let mut invalid = input;
+    invalid["graph"] = json!("ROOT");
+    assert!(
+        server
+            .dispatch("quipu_mini_promote", invalid, &headers)
+            .await
+            .is_err()
+    );
 }

@@ -3995,6 +3995,15 @@ return 403 without cut details, and unavailable reads return 503 with
 no-store`. No refusal falls back to legacy storage. Cut tokens are never
 accepted on legacy `/query` by this feature.
 
+## `POST /mini/promote`
+
+This write route accepts exactly `action` (`lookup` or `apply`) and `proposal`
+(a signed mini changeset). Both operations require a named or attested
+identity, a configured archive and a current scoped grant. The response
+contains `outcome` and, on acceptance, the durable `receipt` and exact
+`inserted` and `deleted` N-Quads. See [archive promotion](../sharing/mini.md#promote-a-frozen-head)
+for conflict handling and retry rules.
+
 ## Share Import and Composition
 
 ### `POST /import`
