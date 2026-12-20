@@ -14,11 +14,22 @@ This benchmark measures all three for Quipu forks and for TerminusDB branches,
 alongside the merge strategies from the shape-aware merge paper. Every agent is
 a deterministic script. No LLM is called, so the run is its own ground truth.
 
+The tables below come from the **2026-10-28** run at Quipu `0fe23b31`,
+before the fix for back-dated corrections (#901). The 40 incorrect as-of
+answers document the original defect. The regression tests described below
+cover the fix, but the published tables still show the earlier run.
+
 ## Reproduce
 
 ```bash
-python3 benchmark/agent-branches/run.py      # or: just bench agent-branches
+just bench agent-branches --results "$(mktemp -d)"
 ```
+
+This runs `python3 benchmark/agent-branches/run.py` against your checkout.
+The runner builds the `agentbranches` example in release mode with `shacl`.
+The temporary directory keeps the new `RESULTS.md` and `summary.json`
+separate from the checked-in results. Without `--results`, the runner
+overwrites those files in `benchmark/agent-branches/results/`.
 
 This needs Rust and, for the TerminusDB arm, Docker. The script starts
 TerminusDB v12.0.8 on localhost, pinned by image digest (`TDB_DIGEST` in
@@ -70,12 +81,12 @@ Each of five seeds runs the same pattern:
   could not be landed by the documented retry at all. A tag overflow ruled on
   main re-applied as a positional list insert, and the result failed its
   cardinality check again. A person landed those branches by hand.
-- **Back-dated corrections hit a promote bug, tracked as P0 bug aegis-jxxd.**
+- **Back-dated corrections exposed a promotion bug in the measured revision.**
   The store itself is not at fault. Each correction gets four as-of questions:
   - **Direct writes to ROOT:** all 160 correct.
-  - **Through `fork promote`:** the after-the-correction-date question is wrong
-    in all 40 cases. ROOT returns both the old and the new value. Promotion
-    carries the fork fact's own `valid_from`, but it closes ROOT's superseded
+  - **Through `fork promote`:** the after-the-correction-date question was wrong
+    in all 40 cases. ROOT returned both the old and the new value. Promotion
+    carried the fork fact's own `valid_from`, but it closed ROOT's superseded
     value at the promote instant, not at the fork's correction date. So
     between the correction date and the promote, both values were valid.
     These numbers were recorded on 2026-10-28, before the fix. The fix landed
