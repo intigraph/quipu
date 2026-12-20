@@ -408,7 +408,15 @@ fn visit_triple_pattern_limited(
     // keep DISTINCT on (e,a,v), so a triple present in several graphs of a FROM
     // union collapses to ONE solution (default-graph merge), not one per graph.
     let want_g = bind_graph_var.is_some();
-    temporal_visibility::add_conditions(ctx, &mut conditions, &mut sql_params);
+    if indexed_source.is_none()
+        && !substring_candidates
+        && super::graph_membership::pinned_predicate(store, ctx, tp, bindings)?
+    {
+        conditions.push("valid_to IS NULL AND g > 0".into());
+        indexed_source = Some("facts INDEXED BY idx_current_gaev".into());
+    } else {
+        temporal_visibility::add_conditions(ctx, &mut conditions, &mut sql_params);
+    }
 
     let where_clause = if conditions.is_empty() {
         String::new()
