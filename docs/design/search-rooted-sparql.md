@@ -26,7 +26,7 @@ entity_type, group_ids and valid_at use the existing retriever contracts;
 they do not establish tenant isolation. Query datasets are selected separately
 through SPARQL or query_options.graph.
 
-Seed limit is an integer in 1–100, default20. Each retriever contributes at most
+Seed limit is an integer in 1–100, default 20. Each retriever contributes at most
 that many entities. The response includes seed IRIs, keyword_rank and
 semantic_rank (null for a missing contribution), and rrf_score. Candidate count
 and seeds_truncated describe fusion, not all matching entities.
@@ -43,11 +43,18 @@ Ordinary query deadlines, join/result bounds and configured label floors apply;
 a small seed set does not make arbitrary traversal cheap.
 
 The result field contains the ordinary query response, preserving inference,
-labels and truncation markers. Query_options forwards ordinary query options,
-but cannot override query text, valid_at, transaction time or federation.
-Use top-level valid_at for retrieval and traversal together. Transaction-time
-search is unsupported. This is a REST and Rust library operation; a fleet MCP
-adapter must expose it explicitly before it is available as an MCP tool.
+labels and truncation markers. `query_options` accepts only these fields:
+`graph`, `fork` and `entailment` (strings), `verbose` and `row_labels`
+(booleans), and `include_kinds` (an array of strings). Any other key, or one
+of these with the wrong type, is refused. `query`, `tx`, `valid_at` and
+`federated` are refused by name. Use top-level valid_at for retrieval and
+traversal together. Transaction-time search is unsupported. Seed retrieval
+covers ROOT, whatever dataset `query_options.graph` selects for the traversal.
+
+The operation is served three ways: REST `POST /search_query`, the Rust
+library (`tool_search_query` in `src/search_query.rs`), and the native MCP
+tool `quipu_search_query`. Whether a particular external MCP proxy forwards
+that tool is that proxy's configuration.
 
 Rollback removes the new read endpoint/library call. No schema, facts, shapes,
 index activation or stored query registrations are changed by this feature.

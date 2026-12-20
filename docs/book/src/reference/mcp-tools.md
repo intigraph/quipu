@@ -264,7 +264,9 @@ Time-travel query: view facts at a past state.
 | `tx` | No | Transaction ID |
 | `valid_at` | No | ISO-8601 timestamp |
 
-At least one of `tx` or `valid_at` must be provided.
+Both axes are optional. Omitting `tx` reads the current transaction state, and
+omitting `valid_at` applies no valid-time filter; with neither, the call returns
+the current facts.
 
 ### `quipu_validate`
 
@@ -378,9 +380,11 @@ Retract-only repair of facts owned by a **legacy transaction source**
 (`POST /retract/source`).
 
 Retraction in the store is source-scoped: it closes every currently-live fact
-whose transaction source equals a given string. `quipu_knot` composes its own
-tag as `snapshot:<key>`, so a producer can only ever clear what it wrote under
-that scheme — facts written under any other source string (a free-form producer
+whose transaction source equals a given string. `quipu_knot` composes the tag
+`snapshot:<key>` only when the write carries a `snapshot` key (an append without
+one is tagged from `source`, or `knot:<actor>`), and its replace clears only that
+`snapshot:<key>` tag, so a producer can only ever clear what it wrote under that
+scheme — facts written under any other source string (a free-form producer
 string, a hand-run CLI promote) were unreachable by any retraction, permanently.
 This tool names the source explicitly and clears it.
 
@@ -411,11 +415,15 @@ Two properties worth knowing before using it:
   facts. `quipu_knot` reports `replaced: true, count: 0` both for a retraction
   that deletes nothing and for one that empties a graph. Read `planned`
   to distinguish those cases.
-- **Re-keying order is retract FIRST, then re-promote.** The store dedups an
-  identical triple to one row carrying one source, and the existence check
-  ignores the transaction source — so asserting canonically first is skipped as
-  a duplicate, every row keeps its legacy source, and the retraction then
-  removes everything.
+- **Re-keying: verify before you repair.** Current stores record source
+  claims per statement, so an identical triple asserted under a second source
+  is co-owned: retracting either source leaves the other's claim, and the fact,
+  in place, in either order. The risk is a legacy row written before claims
+  were recorded. Its only owner is the source on the row itself, so re-promoting
+  under the canonical source first may add no claim of its own, and retracting
+  the legacy source then removes the fact. Run the call without applying
+  (`planned`, `sample`) and confirm the canonical source owns each fact before
+  you retract the legacy one.
 
 ### `quipu_episode`
 
@@ -432,14 +440,18 @@ Ingest structured agent knowledge as an episode.
 
 ### `quipu_search`
 
-Semantic vector search over entity embeddings. Supply either a natural-language
-`query` (auto-embedded when an `EmbeddingProvider` is attached) or a pre-computed
-`embedding` vector. At least one is required.
+Entity search over embeddings, the keyword index, or both. Supply either a
+natural-language `query` or a pre-computed `embedding` vector; at least one is
+required. With the default `[quipu.search] mode = "auto"`, a call that sets no
+`mode` runs hybrid when it has query text, a vector source (provider or
+`embedding`) and a complete keyword index; semantic when it has a vector source
+but not the rest; and keyword otherwise. Hybrid fuses the two with RRF
+(`rrf_k` 60, `alpha` 0.5 by default).
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `query` | No | Natural-language query (auto-embedded; alternative to `embedding`) |
-| `mode` | No | `semantic` (default) or opt-in `keyword` (SQLite FTS5 BM25; requires query text, enabled and backfilled index; no embedding provider) |
+| `mode` | No | `semantic`, `keyword` (SQLite FTS5 BM25; needs query text and a complete index, no embedding provider) or `hybrid`; omitted, the server's configured mode applies (`auto` by default, above) |
 | `embedding` | No | Float array (query vector); takes precedence over `query` |
 | `limit` | No | Max results (default: 10) |
 | `ranking` | No | `semantic` (default) preserves cosine order; opt-in `content` demotes contentless repository artifacts |
@@ -469,11 +481,13 @@ Explicit graph scope supports semantic and keyword ranking; ROOT content and
 anchor reranking are refused with it.
 
 Explicit graph selection in semantic and hybrid search requires
-`[quipu.search] named_graphs = true`. The default is false. Prepare named-only
+`[quipu.search] named_graphs = true`, which is the default; a deployment can
+turn it off. Prepare named-only
 vectors with bounded backfill before enabling it; the flag also gates automatic
 named-only embedding text. Keyword mode does not need it: the lexical index
 records each assertion's graph, so keyword search accepts an explicit scope
-whenever `keyword = true` and the index is complete. Hybrid with `alpha = 0`
+whenever `keyword = true` (the default for a new store) and the index is
+complete. Hybrid with `alpha = 0`
 is pure keyword ranking and follows the keyword rule.
 
 Keyword mode returns `score` (positive relevance, higher first), raw SQLite
@@ -481,11 +495,12 @@ Keyword mode returns `score` (positive relevance, higher first), raw SQLite
 and quoted phrases from labels, alternate labels, descriptions including full
 episode bodies, other literal attributes, type names, and entity IRI local-name
 tokens. Phrase/term conjunctions currently match one fact document; structured
-cross-attribute expressions belong to the structured-query stage. The default
-semantic response and scores are unchanged. Keyword mode rejects embeddings,
+cross-attribute expressions belong to the structured-query stage. Semantic
+responses and scores are unaffected by the keyword index. Keyword mode rejects embeddings,
 anchors and content ranking rather than silently ignoring them.
 
-Activate `[quipu.search] keyword = true`, then run explicit bounded
+On an existing store that predates the index, set `[quipu.search] keyword = true`
+explicitly (a new store activates it automatically), then run explicit bounded
 `quipu search-index backfill --batch-size 500 --db <path>` calls until status
 reports `complete: true`. Search refuses an incomplete index. Each call commits
 one batch and releases the writer; the CLI refuses UTC minutes 10 through 20
@@ -1096,6 +1111,22 @@ similarity scores and match explanations.
 | `properties` | No | Key-value properties (used for embedding context) |
 | `top_k` | No | Max candidates to return (default: 3) |
 | `threshold` | No | Similarity threshold 0.0–1.0 (default: 0.85) |
+
+### `quipu_explain` (requires `owl` feature)
+
+Walk one fact's derivation chain. Read-only; the same walk as `quipu explain`
+and `POST /explain` (`src/mcp/explain.rs`). A base fact answers with its
+transaction and source. A `reasoner:<rule-id>` fact answers with the rule and
+the premises it currently re-matches. An `owl:materialize` fact answers with
+every axiom family that currently re-derives it, premises recursed to base
+facts. Only registered when Quipu is built with the `owl` feature.
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `s` | Yes | Subject IRI |
+| `p` | Yes | Predicate IRI |
+| `o` | Yes | Object IRI, or a string literal (a non-IRI value is treated as a string) |
+| `depth` | No | Recursion depth for the walk (default: 5) |
 
 ### `quipu_load_ontology` (requires `owl` feature)
 

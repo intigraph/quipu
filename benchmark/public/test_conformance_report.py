@@ -394,7 +394,8 @@ class RdfSyntaxTableTests(unittest.TestCase):
     def test_the_page_carries_both_versions_and_never_scores_rdf12(self):
         page = REPORT.render_markdown(REPORT.load(RESULTS))
         self.assertIn("## RDF syntax", page)
-        self.assertIn("RDF 1.2 is measured and not supported", page)
+        self.assertIn("RDF 1.2 was measured as not supported and has not been remeasured", page)
+        self.assertIn("this is not a claim of RDF 1.2 conformance", page)
         section = page.split("## RDF syntax")[1].split("\n## ")[0]
         self.assertNotRegex(section, r"not supported \([1-9]")
 

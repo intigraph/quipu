@@ -123,10 +123,11 @@ does no label work at all.
 
 **⚠ Label floors are NOT access control.** A floor refuses a *query*; it does
 not hide rows, and nothing stops a caller who names a graph directly from
-reading it. `aegis:authorityOver` gates writes only; a read-side authority
-check does not exist and is not built here. Presenting trust labels as a
-confidentiality boundary would repeat the `group_id` mistake this stack
-already documents.
+reading it. `aegis:authorityOver` gates writes only. Read authorization is a
+separate mechanism: an opt-in scoped read profile (`[server.scoped_reads]`)
+can restrict which graphs an HTTP principal reads, and it is configured
+independently of labels. Presenting trust labels as a confidentiality
+boundary would repeat the `group_id` mistake this stack already documents.
 
 One governance consequence worth knowing: labels live as ordinary facts in the
 reserved meta-graph `urn:quipu:graph:meta`, so relabelling a graph requires

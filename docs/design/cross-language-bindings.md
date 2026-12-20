@@ -39,6 +39,9 @@ fail this project's acceptance instead of using that test's successful skip.
 
 `python/quipu_client` is a zero-dependency setuptools REST client. It stays that
 way. No in-process Python binding or wheel is present at this baseline.
+(Historical baseline. `bindings/python` now builds an in-process `quipu-kg` wheel;
+see the first slice under [Python architecture](#python-architecture) and the
+current inventory below.)
 
 ## One engine and one capability contract
 
@@ -81,6 +84,33 @@ Raw low-level store mutation APIs do not become a second public bypass API.
 
 ### Incremental shared engine facade
 
+> **Current inventory (checked against `main`, 2026-12-19).** The registry in
+> `src/bindings.rs` (`OPERATIONS`) now holds ten operations:
+> `quipu_query`, `quipu_queries`, `quipu_ask`, `quipu_export`,
+> `quipu_entity_history`, `quipu_knot`, `quipu_episode`, `quipu_set`,
+> `quipu_retract` and `quipu_shapes`. The "initial eight" below is the original
+> slice; `quipu_queries` and `quipu_ask` were added later. `Engine` now opens a
+> file-backed store too (`Engine::open(path)`, `storage: "file"`). It also
+> carries replica methods: `replica_apply_frame`, `replica_progress`,
+> `replica_freshness` and snapshot open and export. A store becomes a read-only
+> replica on its first `replica_*` call, and data writes through `invoke` are
+> then refused with `read_only_replica`. The WASM `Database` exposes those as
+> `replicaApplyFrame`, `replicaProgress`, `replicaFreshness`,
+> `replicaExportSnapshot` and `replicaOpenSnapshot`, plus `setBaseNs`,
+> `capabilities` and `invoke` (`wasm/explorer/src/engine.rs`). There are no
+> graph-management methods on either binding: named graphs are reached only
+> through the operations' own `graph` inputs. The Python `quipu.Store`
+> (`bindings/python/python/quipu/__init__.py`) offers `memory`, `open`,
+> `set_base_ns`, `capabilities`, `invoke`, `invoke_json`, `load_shapes`,
+> `remove_shapes`, `shapes`, `knot`, `episode`, `set`, `query` and `history`. It
+> has no replica methods. `quipu-kg` is built and tested in CI by
+> `.github/workflows/python-bindings.yml` but not published to PyPI. Its wheel
+> matrix (`scripts/python-wheel-platforms.py`) covers Linux x86_64, Linux
+> aarch64 and macOS arm64 on CPython 3.11 to 3.14. Pull requests skip macOS
+> unless the diff touches platform-sensitive paths. There is no Windows wheel.
+> WASM and the Python wheel are separate artifacts over the same `Engine`; the
+> WASM bundle is not a Python distribution channel.
+
 `quipu::bindings::Engine::open_in_memory()` creates a transport-free local
 store. `invoke(operation, &serde_json::Value)` and `invoke_json(operation,
 json_text)` dispatch through one Rust registry. Its initial eight operations
@@ -122,7 +152,8 @@ fetching models or regenerating the book pack with `just wasm explorer-build`.
 
 In the following per-tool rows, “present” means source routing is present, not
 behavioral acceptance. All rows need the shared conformance suite at the exact
-built revision. Python native bindings are missing for every row today.
+built revision. Python native bindings were missing for every row at this
+baseline; see the current inventory above for what `quipu-kg` now covers.
 
 | Native tool | Current explorer source | Current Creel source | Required work |
 | --- | --- | --- | --- |
@@ -242,6 +273,17 @@ promise that every platform can run every native deployment process.
 
 ## Browser architecture and durability
 
+> **Proposed, not shipped (checked against `main`, 2026-12-19).** The persistent
+> browser API in this section does not exist: there is no `openPersistent`, no
+> asynchronous VFS initialization, no durability status and no OPFS-backed
+> store. The shipped WASM `Database` is memory-only
+> (`wasm/explorer/src/engine.rs`: "does not promise OPFS durability"). It can
+> export and reopen an owned byte snapshot that the application stores itself,
+> for example in IndexedDB or OPFS. Supported today are the memory and snapshot
+> handles, the replica methods and the registry operations listed above.
+> Multi-tab arbitration, persistent VFS and cross-platform parity remain
+> proposals.
+
 Keep the engine in a dedicated worker; OPFS synchronous handles cannot run on
 the UI thread. Promote the existing harness/Creel OPFS integration into the
 maintained Quipu binding rather than inventing a storage backend. Expose
@@ -271,6 +313,14 @@ A downloaded pack supplies evidence, not its own promotion authority. No sync
 transport, network credential or private catalogue is embedded in a package.
 
 ## Python architecture
+
+> **Shipped versus proposed.** The PyO3 extension exists: `bindings/python`
+> builds the `quipu-kg` wheel with maturin (module `quipu._quipu`), and
+> `bindings/python/python/quipu/__init__.py` provides the `quipu.Store`
+> described in the first slice below. It is built in CI but not published to
+> PyPI. The browser persistent VFS and any component-model integration remain
+> proposals (see the persistent-store section above). The paragraphs that
+> follow are the original design and keep its proposal wording.
 
 Add a separate native extension crate (proposed `bindings/python`) using PyO3
 and maturin, linked to this Rust core by a path dependency in source builds.

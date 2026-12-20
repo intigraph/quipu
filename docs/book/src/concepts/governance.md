@@ -6,14 +6,21 @@
 > (`src/mcp/governance.rs`), v1 verdict signing (`src/signing.rs`,
 > `src/governance/verdict_facts.rs`), authority intersection, and the
 > audit/replay machinery. ⬜ Not built: the Yupana-side structural-policy
-> projection (Phase B), `boundary:"transition"` enforcement, the workflow half
-> of `require-approval`, and everything from §5 of the signing-plane design
-> (shared signing crate, bitemporal key registry, task signing).
+> projection (Phase B), `boundary:"transition"` policy dispatch in the write
+> gate, and the rest of §5 of the signing-plane design (bitemporal key registry,
+> task signing).
+>
+> **Corrected 2026-12-19:** `require-approval` and `escalate` now both route
+> through the escalation router (`src/governance/router.rs`), and signing uses
+> the published shared crate `quipu-signing` (`=0.1.0`, adapted by
+> `src/signing.rs`). A separate workflow-transition signature check exists in
+> `src/governance/transition.rs`; it is not the policy `boundary` dispatch.
 
 Quipu carries a declarative governance vocabulary and an engine that binds it
 to the write path. A policy is a fact in the graph like any other; whether it
-*enforces* is a runtime decision, and every enforced decision leaves a signed,
-auditable verdict behind.
+*enforces* is a runtime decision. A write-gate decision persists an auditable
+verdict when the store holds a signing identity; with no identity, no verdict
+is persisted (never an unsigned one), so not every evaluation is signed.
 
 ## The vocabulary
 
@@ -35,7 +42,8 @@ aegis:todo-needs-ticket a aegis:Policy ;
   bound to the entity under evaluation. Satisfied = good.
 - `boundary` — `action` (pre-edit/pre-write) or `transition` (workflow step;
   declared but not yet enforced).
-- `effect` — `allow | warn | require-approval | deny | escalate | record`.
+- `effect` — `allow | warn | require-approval | deny | escalate | record |
+  throttle`.
 - `appliesTo` (optional) — repo-relative path globs scoping **where** an
   action-boundary policy binds. Genuinely multi-valued: a policy scoped to
   three globs carries three values, and a consumer accumulates them rather
@@ -97,18 +105,22 @@ The single write choke point is `Store::transact_to_graph`. Inside the open
 savepoint — datums staged, nothing committed — `stage_and_guard`
 (`src/store/ops.rs`) hands the pending post-state to the policy guard
 (`PolicyRegistry::build` + `evaluate_write`, `src/governance/guard.rs`). On a
-blocking verdict the savepoint rolls back and the write never lands; the store
-is byte-identical to before the call.
+blocking verdict the savepoint rolls back and the write never lands: none of
+its data is committed. The refusal is not invisible, though: the verdict, any
+`DecisionRequest` and audit records are written separately after the savepoint
+resolves, so the store file is not byte-identical to before the call.
 
 The registry is built once and cached: every active `boundary:"action"` policy,
 indexed by target type. A write's touched entities are intersected with the
 governed-type set first, so **a write touching no governed type runs zero
 ASKs**; the cache invalidates itself when a transaction writes a
 governance-defining fact. Effects split into blocking — `deny`,
-`require-approval`, `escalate` block when the claim is unsatisfied (a gate with
-no approval channel fails closed rather than passing silently; `escalate`
-additionally mints an `aegis:DecisionRequest` for the escalation router) — and
-advisory — `allow`, `warn`, `record` never block.
+`require-approval`, `escalate` block when the claim is unsatisfied; `deny`
+refuses outright, while `require-approval` and `escalate` both route through the
+escalation router, minting an `aegis:DecisionRequest`, and an approval bound to
+the same evidence lets a later attempt through — and advisory — `allow`, `warn`,
+`record` and `throttle` never block at the write gate (`throttle` prices actions
+after a crossing and has no meaning at a gate that cannot act on a successor).
 
 Enforcement is opt-in:
 
@@ -178,7 +190,11 @@ introduce that event link. Historical verdicts may also omit `gatedTx`; absence
 means the transaction join is unavailable, not that the verdict was a refusal.
 Do not guess a backfill from timestamps or matching predicate/target pairs.
 
-This is the schema contract, not automatic producer support. A producer adding
+This is the schema contract, not automatic producer support. Quipu's own
+write gate does not write `gatedTx`; only a reader uses it
+(`src/governance/shadow_join.rs` joins verdicts that carry it, falling back to
+the next-transaction convention), and no regression test establishes a signed
+producer binding. A producer adding
 `gatedTx` must bind it into the signed evidence and verdict identity: changing
 the judged transaction must change the seal and identity. Otherwise identical
 outcomes can collapse to one verdict with several transaction IDs, and the link
@@ -285,9 +301,12 @@ writable shuttle identity graph, or an unendorsed ROOT registration, cannot
 authorize a transition even when its signature is mathematically valid.
 
 Existing identity-graph registrations need explicit migration of their exact
-registration facts to ROOT and endorsement by a human trust-root holder through
-`quipu trust-root endorse-challenge` / `endorse` (see the signing-plane runbook).
-Copying facts to ROOT alone grants no trust. No unsigned grace period or fallback
+registration facts to ROOT and endorsement by a human trust-root holder: a
+signed `aegis:RegistryAmendment` (see the signing-plane runbook). The runbook's
+`quipu trust-root endorse-challenge` / `endorse` subcommands are not admitted by
+the current CLI, which accepts only `trust-root challenge`, `bootstrap` and
+`status`; the transition refusal message still names them. Copying facts to
+ROOT alone grants no trust. No unsigned grace period or fallback
 is provided. Revocation applies to new writes at the current store witness;
 backdating the transition's claimed time cannot restore a revoked key. Existing
 stored events are not retroactively revalidated. This rule also applies when

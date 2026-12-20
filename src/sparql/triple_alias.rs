@@ -7,7 +7,8 @@ use super::pattern_util::check_eval_budget;
 use crate::{Result, Store};
 
 pub(super) fn snapshot(store: &Store, ctx: &TemporalContext) -> Result<Option<HashMap<i64, i64>>> {
-    if !store.has_attachments() {
+    // Even a short alias prefix can scan entire disjoint dictionaries.
+    if !store.has_attachments() || store.alias_view {
         return Ok(None);
     }
     // The exclusive connection borrow keeps this TEMP table stable during

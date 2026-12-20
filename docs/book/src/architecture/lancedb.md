@@ -50,8 +50,8 @@ an optional LanceDB backend for production workloads. Both implement the
 |--------|--------|---------|
 | Storage format | f32 BLOB in `vectors` table | Arrow RecordBatch columns |
 | Search algorithm | Brute-force cosine similarity | Approximate nearest neighbor |
-| Predicate pushdown | No (5x oversampling fallback) | Yes (`only_if()` clause) |
-| Complexity | O(n) scan | O(log n) with filter |
+| Predicate pushdown | No (scores the bounded SPARQL candidate set; generic fallback oversamples) | Yes (`only_if()` clause) |
+| Complexity | O(n) scan | Depends on LanceDB's index and plan; not measured here |
 | Metadata columns | entity\_id, text, valid\_from, valid\_to | + entity\_type, source\_episode |
 | Async requirement | None | Tokio runtime required |
 | Feature flag | Always available | `lancedb` feature |
@@ -91,7 +91,7 @@ Add the `lancedb` feature flag:
 
 ```toml
 [dependencies]
-quipu = { git = "https://github.com/intigraph/quipu", features = ["lancedb"] }
+quipu = { package = "quipu-ai", git = "https://github.com/intigraph/quipu", features = ["lancedb"] }
 ```
 
 Or build from source:
@@ -102,7 +102,10 @@ cargo build --features lancedb
 
 ## The KnowledgeVectorStore Trait
 
-Both backends implement this trait (defined in `src/vector.rs`):
+Both backends implement this trait (defined in `src/vector.rs`). The listing
+shows the required methods; the trait also has default methods with
+overridable behaviour, including `vector_search_batch`, `vector_search_where`,
+`vector_search_among` and `current_embedding_text`:
 
 ```rust
 pub trait KnowledgeVectorStore {
@@ -165,8 +168,10 @@ The `quipu_hybrid_search` tool uses a three-phase approach:
 
 - **LanceDB**: applies the filter during ANN search (`only_if()` clause),
   so only matching vectors are scanned
-- **SQLite**: ignores the filter and oversamples by 5x, relying on
-  post-filtering
+- **SQLite**: the built-in backend scores the bounded SPARQL candidate set
+  before taking the top K. The trait's generic filtered fallback (used by
+  other backends without pushdown) ignores the filter and oversamples by 10x;
+  a delegate's default oversamples by 5x
 
 **Phase 3 -- Post-filter by SPARQL candidates.** The full SPARQL query
 executes independently, and vector results are intersected with SPARQL
@@ -178,7 +183,7 @@ SPARQL: SELECT ?s WHERE { ?s a <Person> }
                 ├─► Extract type filter: entity_type = 'Person'
                 │
                 ├─► Vector search with pushdown (LanceDB)
-                │       or oversample 5x (SQLite)
+                │       or candidate-scoped scoring (SQLite)
                 │
                 └─► Post-filter: intersect with SPARQL candidates
                         │
@@ -188,8 +193,9 @@ SPARQL: SELECT ?s WHERE { ?s a <Person> }
 
 ## Embedding Dimensions
 
-All backends use 384-dimensional float32 vectors, compatible with the
-`all-MiniLM-L6-v2` model. When running as a Bobbin subsystem, the shared
+The LanceDB backend's Arrow schema uses 384-dimensional float32 vectors, the
+`all-MiniLM-L6-v2` dimension. The SQLite table stores whatever float32 length
+the embedder supplies. When running as a Bobbin subsystem, the shared
 ONNX embedding pipeline provides vectors automatically.
 
 ## Temporal Awareness

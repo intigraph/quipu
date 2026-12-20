@@ -16,6 +16,12 @@ just --command python3 benchmark/public/shacl12_parity.py \
 ```
 
 The suite must be clean at `bbd8296379a019802b014ccf8d8597089bf8354d`.
+The command builds the adapter against the engine the checkout pins (rudof
+0.3.42 on current main). The sections below are chronological: "Measured before
+and after" records the 136-pass baseline, and "Unsupported-feature admission
+update" records the later change. The committed ledger reflects the latest
+state: 128 whole-graph passes, 37 judged split disagreements and 58 unjudged
+refusals.
 CI runs this gate beside the SHACL 1.0 write-path ratchet. Its committed
 [ledger](../../benchmark/public/shacl12-results/write-parity.json) preserves
 the exact whole-graph passing inventory, every judged disagreement (including

@@ -7,7 +7,7 @@
 use clap::{Arg, ArgAction, Command};
 
 use crate::about::about;
-use crate::catalogue::{SPECS, Spec, feature_gate, is_group, option_help};
+use crate::catalogue::{SPECS, Spec, feature_gate, is_group, is_transient, option_help};
 
 /// Root-level text shared by the man page and the completions.
 const ROOT_ABOUT: &str = "AI-native knowledge graph with strict ontology enforcement";
@@ -59,9 +59,9 @@ const STORE_FREE: &[&[&str]] = &[
     &["share", "diff"],
 ];
 
-/// Whether the command at `words` (or an ancestor) is in [`STORE_FREE`].
+/// Transient commands also run without a store.
 fn store_free(words: &[&str]) -> bool {
-    STORE_FREE.iter().any(|prefix| words.starts_with(prefix))
+    is_transient(&words.join(" ")) || STORE_FREE.iter().any(|prefix| words.starts_with(prefix))
 }
 
 /// `--db`, which admission accepts on store commands. Added to each command
@@ -216,6 +216,10 @@ mod tests {
         for command in std::iter::once(fluent).chain(fluent.get_subcommands()) {
             assert!(!command.get_arguments().any(|a| a.get_long() == Some("db")));
         }
+        let import = cmd.find_subcommand("import").unwrap();
+        assert!(import.get_arguments().any(|a| a.get_long() == Some("db")));
+        let delta = import.find_subcommand("delta").unwrap();
+        assert!(!delta.get_arguments().any(|a| a.get_long() == Some("db")));
     }
 
     /// Store-free commands must not offer `--db`, while store-backed parents
@@ -242,6 +246,7 @@ mod tests {
         let pilot = cmd.find_subcommand("pilot").unwrap();
         assert!(!has_db(pilot));
         assert!(has_db(pilot.find_subcommand("fence").unwrap()));
+        assert!(has_db(pilot.find_subcommand("reverse").unwrap()));
         assert!(!has_db(pilot.find_subcommand("catalog").unwrap()));
     }
 

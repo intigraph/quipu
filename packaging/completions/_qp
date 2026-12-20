@@ -838,6 +838,8 @@ _arguments "${_arguments_options[@]}" : \
 '*--attest-introducer=[Attestation introducer identifier]:VALUE:_default' \
 '*--attest-nonce=[Unique attestation nonce]:VALUE:_default' \
 '*--pointers=[TOML file declaring external graph pointers]:VALUE:_default' \
+'*--require-profile=[Exact recipient shapes registry reference to require; needs --require-profile-sha256]:VALUE:_default' \
+'*--require-profile-sha256=[Lowercase sha256\:<64 hex> of the reviewed profile Turtle bytes; needs --require-profile]:VALUE:_default' \
 '--no-shapes[Omit shapes from the share]' \
 '--no-queries[Omit stored queries from the share]' \
 '--turtle[Include a human-readable Turtle export]' \
@@ -952,9 +954,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[2] in
             (delta)
 _arguments "${_arguments_options[@]}" : \
-'--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
 '*--actor=[Actor recorded in operation provenance]:VALUE:_default' \
-'*--destination=[Publication destination evaluated by policy]:VALUE:_default' \
 '*--query-namespace=[Namespace for imported stored queries]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1071,9 +1071,9 @@ _arguments "${_arguments_options[@]}" : \
 (changes)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--from=[First transaction to include]:VALUE:_default' \
+'*--from=[Exclusive cursor\: serve transactions after this id (pass back next_tx)]:VALUE:_default' \
 '*--capture=[Change-feed row capture mode]:VALUE:_default' \
-'*--limit=[Maximum number of results]:VALUE:_default' \
+'*--limit=[Maximum transactions per page, clamped to 1..=10000 (default 100)]:VALUE:_default' \
 '*--graph=[Explicit graph IRI for this operation]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1458,7 +1458,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--via=[Predicate or path used for traversal]:VALUE:_default' \
 '*--omit=[Trajectory step to omit in a counterfactual]:VALUE:_default' \
 '*--by=[Identity recording a resolution]:VALUE:_default' \
-'*--dead-end=[Dead-end trajectory to include in the policy draft]:VALUE:_default' \
+'*--dead-end=[Step to mark as a dead end in the drafted path grammar]:VALUE:_default' \
 '--json[Print machine-readable JSON]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1562,8 +1562,8 @@ _arguments "${_arguments_options[@]}" : \
 (submit)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--proposer=[Identity proposing an alignment]:VALUE:_default' \
-'*--rationale=[Reason for the alignment decision]:VALUE:_default' \
+'*--proposer=[Identity submitting the schema-change proposal]:VALUE:_default' \
+'*--rationale=[Reason recorded with the schema-change proposal]:VALUE:_default' \
 '*--trigger=[Trigger identifier]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1585,7 +1585,7 @@ _arguments "${_arguments_options[@]}" : \
 (accept)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--decided-by=[Identity recording the alignment decision]:VALUE:_default' \
+'*--decided-by=[Identity recorded as the decider (default cli\:\$QUIPU_AGENT, else cli\:\$USER)]:VALUE:_default' \
 '*--note=[Explanatory note recorded with the operation]:VALUE:_default' \
 '*--reason=[Why an over-threshold plan is accepted; recorded with the decision]:VALUE:_default' \
 '*--risk-threshold=[Refuse acceptance above this 0-100 risk score (default\: the deployment threshold)]:VALUE:_default' \
@@ -1598,7 +1598,7 @@ _arguments "${_arguments_options[@]}" : \
 (reject)
 _arguments "${_arguments_options[@]}" : \
 '--db=[Store file (default\: .bobbin/quipu/quipu.db; configuration may override it)]:PATH:_default' \
-'*--decided-by=[Identity recording the alignment decision]:VALUE:_default' \
+'*--decided-by=[Identity recorded as the decider (default cli\:\$QUIPU_AGENT, else cli\:\$USER)]:VALUE:_default' \
 '*--note=[Explanatory note recorded with the operation]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -2824,9 +2824,9 @@ _qp__subcmd__attest__subcmd__revoke_commands() {
 (( $+functions[_qp__subcmd__audit_commands] )) ||
 _qp__subcmd__audit_commands() {
     local commands; commands=(
-'inventory:List the policies the audit checks against' \
+'inventory:Check dispatch-graph enforcement completeness (SARC I7)' \
 'namespace:Report base-namespace drift' \
-'replay:Re-derive a gate decision as of its transaction' \
+'replay:Replay a trace window for promotion readiness, or re-derive one verdict' \
 'tree:Reassemble the dispatch forest from a trace'\''s principal chains' \
 'inheritance:Check whether inherited constraints stopped applying under delegation' \
 'quarantine:List refused-attempt evidence behind verdicts' \
@@ -3400,8 +3400,8 @@ _qp__subcmd__mini_commands() {
 'list:List owner-bound registrations with lifecycle and coverage evidence' \
 'recover:Acquire an exclusive expiring recovery lease on a registration' \
 'hold:Record a recovery hold receipt and release the lease' \
-'plan:Refuse unsupported preview without opening a store' \
-'merge:Merge through native owner authority; decision files remain unsupported' \
+'plan:Preview a merge through the owner'\''s home store without writing' \
+'merge:Merge through native owner authority, optionally with a decisions file' \
 'receipt:Verify a receipt by ID or frozen identity-qualified incoming cursor' \
 'retire:Fence and retire a mini with an explicit reason; never delete its file' \
 'refresh:Refresh a mini from its home feed behind a persistent writer fence' \

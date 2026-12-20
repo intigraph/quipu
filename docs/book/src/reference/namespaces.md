@@ -75,7 +75,10 @@ quipu namespaces list --db local.db
 quipu namespaces apply --db local.db
 ```
 
-Listing is read-only. `apply` explicitly persists owner declarations in the
+Listing applies no namespace policy and writes no registry record. It is not
+a read-only open: the CLI opens the store through the ordinary store open
+(creating the parent directory and running the usual open-time migrations), so
+point it at a copy when the file must stay untouched. `apply` explicitly persists owner declarations in the
 reserved `urn:quipu:graph:namespaces` graph. Config and retained policy must
 agree; dropping a config entry does not erase retained private policy. Changing
 an existing declaration or overlapping its base refuses and needs a separate
@@ -155,7 +158,9 @@ and `_`, and never reuses an already allocated key, even after retraction.
 Graph/type selectors apply before the normal guarded RDF write.
 
 Authenticated REST `POST /entity_ref` and MCP `quipu_entity_ref` accept the same
-fields plus `"action":"mint"`. Existing episode and raw RDF identities remain
+fields plus `"action":"mint"`. The `resolve` and `verify` actions share that
+same authenticated route: even a resolution needs a credential over HTTP, while
+`GET /namespaces` listing follows the ordinary read policy. Existing episode and raw RDF identities remain
 compatible; use this registered path when you want new stable identities.
 
 A reference descriptor carries `iri`, optional `source` and optional `asOf`:
@@ -230,7 +235,9 @@ views.
 
 ## Audience-matched pendants
 
-Public namespace IRIs can go everywhere. Restricted IRIs can go only to a
+Public namespace IRIs pass the namespace audience check for any destination;
+they still go through every ordinary publication gate below, including the
+identifier-policy catalogue. Restricted IRIs can go only to a
 matching audience: `org:<group-id>` or `personal:<owner-id>`. Protected owner
 configuration binds an actual receiver store ID to that audience:
 

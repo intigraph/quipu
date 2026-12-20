@@ -459,12 +459,12 @@ COMMANDS:
     qp namespaces list|apply [--db <path>]
     qp namespaces remove|apply-if <request.json> [--db <path>]
     qp entity-ref mint|resolve|verify <request.json> [--db <path>]
-    qp shapes load|list|remove [--db <path>]
+    qp shapes list | load <name> <file.ttl> | remove <name> [--db <path>]
     qp policy draft --exemplar <iri> --name <slug> --label <sentence> --targets <type-IRI> --claim <ask> [--out <file.ttl>]
     qp policy backtest <candidate.ttl> [--last-txs N] [--from-tx A --to-tx B] [--db <path>]
     qp gate shadow --rules <candidate.ttl> --db <quiescent-copy.db> [--since 7d | --from-tx A --to-tx B] [--mode add|replace] [--json]
-    qp propose list|submit|accept|reject [--status pending] [--db <path>]
-    qp ontology load|list|remove [--db <path>]
+    qp propose list [--status pending] | submit <kind> <target> <file> --proposer <id> | plan <id> | accept <id> | reject <id> --note <why> [--decided-by <id>] [--db <path>]
+    qp ontology list | load <name> <file.ttl> | remove <name> [--db <path>]
     qp validate --shapes <shapes.ttl> --data <data.ttl> [--format text|json]
     qp repl [--db <path>]
     qp export [--graph <iri>] [--format ntriples|turtle] [--db <path>]
@@ -476,12 +476,12 @@ COMMANDS:
     qp search <query> [--mode keyword|semantic|hybrid] [--limit N] [--valid-at ISO] [--db <path>]
     qp model install
     qp model backfill [--batch-size 32] [--after N] [--db <path>]
-    qp search-index status|backfill|drop [--batch-size 500] [--db <path>]
+    qp search-index status|backfill|drop [--kind keyword|substring] [--db <path>]   --batch-size N (default 500) applies to backfill only
     qp doctor labels|search [--db <path>]
     qp pack <graph-iri> --out <file.pendant.db> [--name N] [--version V] [--space N] [--shapes S]... [--queries Q]... [--with-vectors] [--format turtle]
     qp pack --full --format text --destination internal --out <dir> [--db <path>]
                                                                      LOSSLESS whole-store pack as TEXT: a git-friendly
-                                                                     directory that reconstructs the store exactly
+                                                                     directory that reconstructs the store, except derived vectors
     qp pack --verify <file.pendant.db>
     qp db respace --into <space> --out <file> [--db <path>]
     qp db attach --list [--db <path>]

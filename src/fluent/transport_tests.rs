@@ -172,3 +172,55 @@ fn two_store_native_observations_have_a_commutative_union() {
         [Scalar::Integer(5)].into()
     );
 }
+
+#[cfg(feature = "shacl")]
+#[test]
+fn projected_changes_skip_unchanged_values_and_resume_across_budgets() {
+    let mut store = loaded();
+    let graph = crate::schema::ROOT_GRAPH_IRI;
+    let fluent = request().fluent;
+    let start = store.latest_tx_id().unwrap();
+    let empty = store.fluent_changes(graph, &fluent, start, 8).unwrap();
+    assert_eq!(empty.changes, Vec::new());
+    assert!(empty.complete);
+    let mut txs = Vec::new();
+    with_identity(Some(identity()), || {
+        for (i, value) in [3, 0, 2, 0, -5].into_iter().enumerate() {
+            let mut request = request();
+            request.event = format!("urn:event:walk-{i}");
+            request.value = Scalar::Integer(value);
+            txs.push(store.append_fluent_observation(&request).unwrap());
+        }
+    });
+    let value = |n: i64| Some([Scalar::Integer(n)].into());
+    let whole = store.fluent_changes(graph, &fluent, start, 8).unwrap();
+    // The zero increments change nothing and send nothing.
+    let expected = vec![(txs[0], value(3)), (txs[2], value(5)), (txs[4], value(0))];
+    assert_eq!(whole.changes, expected);
+    assert!(whole.complete);
+    assert_eq!(whole.scanned, store.latest_tx_id().unwrap());
+    // Two transactions per read: the same changes, nothing lost or repeated.
+    let mut walked = Vec::new();
+    let mut from = start;
+    loop {
+        let part = store.fluent_changes(graph, &fluent, from, 2).unwrap();
+        walked.extend(part.changes);
+        from = part.scanned;
+        if part.complete {
+            break;
+        }
+    }
+    assert_eq!(walked, expected);
+    // Resuming after a change sends only the later ones.
+    let resumed = store.fluent_changes(graph, &fluent, txs[2], 8).unwrap();
+    assert_eq!(resumed.changes, vec![(txs[4], value(0))]);
+    let undeclared = store
+        .fluent_changes(graph, "urn:fluent:undeclared", start, 8)
+        .unwrap();
+    assert_eq!(undeclared.changes, Vec::new());
+    assert!(
+        store
+            .fluent_changes("urn:graph:absent", &fluent, start, 8)
+            .is_err()
+    );
+}

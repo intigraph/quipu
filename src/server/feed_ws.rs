@@ -1,4 +1,5 @@
-//! `GET /feed/ws`: the change and event feeds over one WebSocket
+//! `GET /feed/ws`: the change and event feeds, and fluent-value
+//! subscriptions (`feed_fluent`), over one WebSocket
 //! (docs/design/event-push.md §3).
 //!
 //! A connection holds ONE of the 64 stream slots, however many subscriptions
@@ -12,6 +13,7 @@
 //! Client to server, one JSON text message each:
 //!   {"op": "subscribe", "sub": "board", "feed": "changes", "since": 713600, "graph": "<iri>"}
 //!   {"op": "subscribe", "sub": "items", "feed": "events", "since": 4100, "types": ["entity.updated"]}
+//!   {"op": "subscribe", "sub": "count", "feed": "fluent", "fluent": "<iri>", "graph": "<iri>"}
 //!   {"op": "unsubscribe", "sub": "board"}
 //! Server to client:
 //!   {"sub": "board", "event": "quipu.changes", "id": "713601", "data": "<the SSE data>"}
@@ -22,6 +24,10 @@
 //! cursor. The server keeps no session state. A refused subscribe or an
 //! unknown `op` answers that message with `quipu.error`; the connection stays.
 //! The heartbeat proves the connection only, never freshness.
+//!
+//! A graph-scoped caller's subscription is authorized per graph before its
+//! first frame and rechecked before each one (`feed_gate`); a denial is that
+//! subscription's `quipu.error`, and the connection stays.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -38,8 +44,9 @@ use axum::{
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
-use super::{Cursor, FeedFrame, Params, member_lease, scope_ok, stream_slot};
+use super::{Cursor, FeedFrame, FluentFeed, Params, member_lease, scope_ok, stream_slot};
 use crate::SharedStore;
+use crate::auth::replication_access::Scope;
 use crate::event_cursor::resume_offset;
 
 /// Subscriptions one connection may hold at once.
@@ -81,7 +88,7 @@ impl Drop for Held {
     }
 }
 
-struct Subscription {
+pub(super) struct Subscription {
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -96,10 +103,17 @@ pub(crate) async fn feed_ws(
         )
             .into_response();
     };
-    upgrade.on_upgrade(move |socket| serve(store, socket, slot))
+    // The upgraded socket outlives the request scope: keep its caller.
+    let scope = Scope::current();
+    upgrade.on_upgrade(move |socket| serve(store, scope, socket, slot))
 }
 
-async fn serve(store: SharedStore, mut socket: WebSocket, _slot: OwnedSemaphorePermit) {
+async fn serve(
+    store: SharedStore,
+    scope: Scope,
+    mut socket: WebSocket,
+    _slot: OwnedSemaphorePermit,
+) {
     let (outbox, mut frames) = mpsc::channel::<String>(OUTBOX);
     let mut subs: HashMap<String, Subscription> = HashMap::new();
     let mut heartbeat = tokio::time::interval(HEARTBEAT);
@@ -109,7 +123,7 @@ async fn serve(store: SharedStore, mut socket: WebSocket, _slot: OwnedSemaphoreP
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => {
                     if let Some(reply) =
-                        handle(&store, text.as_str(), &mut subs, &outbox, &SUBSCRIPTIONS)
+                        handle(&store, &scope, text.as_str(), &mut subs, &outbox, &SUBSCRIPTIONS)
                         && socket.send(Message::Text(reply.into())).await.is_err()
                     {
                         break;
@@ -147,8 +161,9 @@ fn refusal(sub: Option<&str>, reason: &str) -> String {
 }
 
 /// Apply one client message; the reply to send for it, if any.
-fn handle(
+pub(super) fn handle(
     store: &SharedStore,
+    scope: &Scope,
     text: &str,
     subs: &mut HashMap<String, Subscription>,
     outbox: &mpsc::Sender<String>,
@@ -159,7 +174,7 @@ fn handle(
     };
     let sub = message["sub"].as_str().map(str::to_string);
     match message["op"].as_str() {
-        Some("subscribe") => subscribe(store, &message, subs, outbox, quota).err(),
+        Some("subscribe") => subscribe(store, scope, &message, subs, outbox, quota).err(),
         Some("unsubscribe") => {
             let Some(sub) = sub else {
                 return Some(refusal(None, "unsubscribe names no sub"));
@@ -178,6 +193,7 @@ fn handle(
 
 fn subscribe(
     store: &SharedStore,
+    scope: &Scope,
     message: &Value,
     subs: &mut HashMap<String, Subscription>,
     outbox: &mpsc::Sender<String>,
@@ -195,10 +211,14 @@ fn subscribe(
     if subs.contains_key(sub) {
         return fail("a subscription with this sub is open");
     }
-    let changes = match message["feed"].as_str() {
-        Some("changes") => true,
-        Some("events") => false,
-        _ => return fail("feed must be changes or events"),
+    let (changes, fluent) = match message["feed"].as_str() {
+        Some("changes") => (true, None),
+        Some("events") => (false, None),
+        Some("fluent") => match fluent_scope(message) {
+            Ok(iri) => (false, Some(iri)),
+            Err(reason) => return fail(reason),
+        },
+        _ => return fail("feed must be changes, events or fluent"),
     };
     let types = match &message["types"] {
         Value::Null => None,
@@ -269,12 +289,21 @@ fn subscribe(
         Ok(member) => member,
         Err(reason) => return fail(&reason),
     };
+    let graph = params.graph.clone().unwrap_or_default();
     let mut cursor = Cursor::open(store.clone(), offset, params, changes, None);
     cursor.member = member;
+    cursor.fluent = fluent.map(|iri| FluentFeed::new(store, &graph, iri));
     let name = sub.to_string();
     let outbox = outbox.clone();
+    let scope = scope.clone();
     let task = tokio::spawn(async move {
         let _held = held;
+        // Per-graph admission precedes the first frame (feed_gate).
+        if let Err(reason) = cursor.authorize(&scope).await {
+            let refused = encode(&name, &FeedFrame::error(reason), cursor.offset());
+            let _ = outbox.send(refused).await;
+            return;
+        }
         while let Some(frame) = cursor.next_frame().await {
             let message = encode(&name, &frame, cursor.offset());
             if outbox.send(message).await.is_err() {
@@ -284,6 +313,24 @@ fn subscribe(
     });
     subs.insert(sub.to_string(), Subscription { task });
     Ok(())
+}
+
+/// A fluent subscription's fluent IRI. It names one `graph` (the fluent's
+/// own) and takes none of the change or event filters.
+fn fluent_scope(message: &Value) -> Result<&str, &'static str> {
+    let named = |key: &str| {
+        message[key]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 2048)
+    };
+    let (Some(iri), Some(_)) = (named("fluent"), named("graph")) else {
+        return Err("a fluent feed names one fluent and its graph");
+    };
+    let filters = ["types", "group", "predicate", "subject", "member"];
+    if filters.iter().any(|key| !message[*key].is_null()) {
+        return Err("a fluent feed takes no change or event filter");
+    }
+    Ok(iri)
 }
 
 /// One frame as a WebSocket message. An error names the last cursor the

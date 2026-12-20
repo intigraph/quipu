@@ -143,6 +143,19 @@ ever deleted, only superseded. This enables:
   on the same entity+attribute
 - **Complete audit trail**: Every fact traces to who asserted it and when
 
+> **Shipped versus aspiration (checked against source, 2026-12-19).** The fact
+> log is append-only for facts, but the event log has a retention prune
+> (`src/store/events_retention.rs`), so "nothing is ever deleted" does not
+> cover events. Contradiction detection is **not automatic**: it is a
+> library read, `Store::detect_contradictions(entity, attribute)`
+> (`src/store/reads.rs`), that a caller runs for one entity and attribute
+> pair. No write path refuses on an overlap, and no route or scheduled check
+> scans every slot. Writes are refused by SHACL and governance gates where
+> those are configured, not universally. The proposer-critic loop above is a
+> practice for agents that use Quipu's validation; Quipu does not run a
+> critic agent itself. The audit trail is complete only where attribution
+> was recorded; older declarations can lack it.
+
 ### 3. Incremental Materialization with Provenance
 
 OWL/Datalog reasoning produces derived triples. When base facts change,
@@ -378,6 +391,10 @@ as a Rust crate, and Bobbin is already Rust. No other viable option.
 | **Embeddings** | ONNX Runtime, all-MiniLM-L6-v2 | Bobbin already has it, 384-dim, local, no API calls |
 
 **Storage schema: EAVT fact log (not a mutable triple table)**
+
+The schema below is the April 2026 design sketch, kept as history. The current
+table adds a graph column `g`, closes rows in place with `retracted_tx`, and has
+no `idx_eavt`; see `src/schema.rs` and [EAVT](../book/src/architecture/eavt.md).
 
 ```sql
 CREATE TABLE facts (
@@ -783,7 +800,8 @@ This enables:
   query without persisting — "What breaks if we decommission this host?"
 - **Contradiction detection** (Graphiti's killer feature): Query for
   overlapping valid-time intervals on the same entity+attribute. Falls out
-  for free from bitemporal design.
+  for free from bitemporal design. (Shipped as a per-pair library read only;
+  see the note under Killer Features.)
 - **Complete audit trail**: Nothing is ever deleted, only superseded.
 - **Git-for-data** (TerminusDB): Branch, merge, diff on the graph itself
   using delta encoding over the fact log.
@@ -847,7 +865,9 @@ can ask "why does this entity match this query?"
 **5. Virtual Graphs / Query Federation** (stolen from: Stardog)
 
 A `VirtualGraphProvider` trait that maps external data sources (Dolt beads,
-Bobbin indexes, REST APIs) as virtual RDF graphs queryable via SPARQL:
+Bobbin indexes, REST APIs) as virtual RDF graphs queryable via SPARQL. This was
+the April 2026 sketch; the trait that shipped is `GraphProvider` in
+`src/provider/mod.rs`, with a different interface:
 
 ```rust
 trait VirtualGraphProvider {

@@ -84,6 +84,16 @@ current-state page as historical evidence. Private references resolve on the
 owner's Quipu, never through a public redirect. Tombstone/history retention uses
 the existing temporal fact log; IDs are never recycled.
 
+The same request also accepts `"action": "verify"`, a local check of a
+key-minted reference (`minting = "key"`). It takes only `iri` and an optional
+existing `graph` (ROOT when omitted); any other field refuses. It recomputes
+the IRI from the entity's shape-declared key fields in that graph. A match
+returns `{iri, namespace, type, verified: true}`; a mismatch refuses
+("reference does not match its key triples"). It allocates nothing, applies no
+configuration, fetches nothing and repairs nothing. A reference outside a key
+namespace, an unknown entity, missing shapes, or anything other than exactly
+one selected live key type refuses.
+
 ## Publication boundary
 
 Outward share, delta and pendant/pack producers call the existing destination

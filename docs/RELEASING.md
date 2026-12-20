@@ -14,11 +14,20 @@ the git-cliff header preserves its link, verified by `just breaking render --che
 
 `release-pr-daily.yml` considers a release proposal every six hours (00:00,
 06:00, 12:00 and 18:00 UTC). Main pushes never regenerate the proposal,
-including pushes containing only release metadata. An open proposal with
-auto-merge armed and required checks pending or green keeps its head until it
-is more than 20 commits behind main or its head commit is over 24 hours old.
+including pushes containing only release metadata. The refresh
+decision for an open proposal runs in this order:
+
+1. More than 20 commits behind main, or a head commit over 24 hours old:
+   refresh.
+2. Auto-merge not armed: refresh.
+3. Auto-merge armed and the release freshness check has failed: refresh,
+   because a stale proposal can never become the release main needs.
+4. Auto-merge armed and the required checks are unknown: stop with an error.
+5. Auto-merge armed: keep the head while every required check is passing,
+   pending or skipped; otherwise refresh.
+
 The head timestamp resets after a refresh; the PR creation timestamp does not.
-Unknown required checks or failed GitHub reads stop the refresh decision.
+Failed GitHub reads stop the refresh decision.
 
 To request the same bounded refresh manually:
 
@@ -79,6 +88,10 @@ situation: a release whose asset upload failed, re-run against **its own commit*
 ```sh
 gh workflow run release.yml --ref <tag> -f tag=<tag>
 ```
+
+Here and below, `<tag>` and `<v>` are placeholders: substitute the real tag
+(for example `quipu-ai-v0.19.28`) and version (`0.19.28`) before running a
+command. Pasted literally, the shell reads `<tag>` as an input redirection.
 
 **`--ref <tag>` is the load-bearing part, and it is not the default.** The asset jobs check
 out with no explicit `ref`, so they build whatever ref the workflow was dispatched on.
@@ -141,7 +154,9 @@ commit that was tagged shipped those two PRs, but the section did not list them.
 
 ### The trusted repository share
 
-The `repository-share` job does not build the pendant. It waits for the
+The `repository-share` job runs only when the repository variable
+`TRUSTED_REPOSITORY_SHARE_ENABLED` is `true` and the binary artifacts were built
+successfully. It does not build the pendant. It waits for the
 configured trusted producer, which runs on its own host and reads live outward
 policy from its configured endpoint. Hosted runners never receive that policy.
 If the producer is unavailable, this job fails with "Trusted repository share
@@ -231,8 +246,10 @@ To exercise it for real:
    latest *published* release must not be able to select it. The dispatch requires the
    release to exist already, so create it before dispatching.
 3. `gh workflow run release.yml --ref <throwaway-tag> -f tag=<throwaway-tag>`
-4. Confirm the jobs are green and the assets are the ones you expected.
-5. Delete the release and the tag.
+4. Confirm the jobs are green and the assets are the ones you expected. The
+   dispatch also runs the `python-packages` job, which builds and tests wheels
+   and an sdist for the rehearsal tag.
+5. Delete the release and the tag, and any assets the rehearsal attached.
 
 **Creating that prerelease fires `crates.yml`.** `release: [published]` fires for prereleases as
 well as real ones, so step 2 triggers the crates.io publish lane. The publish job refuses a
@@ -306,13 +323,15 @@ post-quantum cryptography library.
 
 ## The MCP Registry listing
 
-The last job of a release, `mcp-registry`, calls `.github/workflows/mcp-registry.yml`. It builds
+The publishing job that runs last in a release, `mcp-registry`, calls `.github/workflows/mcp-registry.yml`. It builds
 `ghcr.io/intigraph/quipu:<version>` from the release tarball, runs it the way VS Code does after an
 Install click, pushes it, then stamps `server.json` with the released version and validates it.
 It **publishes** to the [official MCP Registry](https://registry.modelcontextprotocol.io) only when
 the repository variable `MCP_REGISTRY_PUBLISH` is `true`. The registry reads the image's ownership
 LABEL with an anonymous pull and refuses a private image, so the variable waits until the
 ghcr.io package is public.
+(The alerting and tap-notification jobs, `crates-not-published` and
+`notify-tap`, are defined after it and can still run.)
 
 Nobody edits the version in `server.json`: the job stamps it from the tag. For a first publish or a
 retry against an existing release, dispatch from `main`:

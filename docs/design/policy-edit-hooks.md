@@ -3,7 +3,7 @@
 > **Implementation status (2026-07-23, kelly):** ✅ **Phase A implemented** (Phase B
 > is yupana-side, separate/blocked). Verified by mechanism: the quipu pre-commit policy
 > gate is `src/governance/guard.rs` (`PolicyGuard::build` + `evaluate_write`), invoked
-> on the write path via `stage_and_guard` (`src/store/ops.rs`) and runtime-gated by
+> on the write path via `stage_and_guard_window` (`src/store/ops.rs`) and runtime-gated by
 > `[quipu.governance] enforce_on_write` (`src/store/mod.rs`, `src/config.rs`); the
 > read-only `quipu_policy_check` MCP/REST call also exists (REST-only until
 > quipu-227 registered it, with the six other governance/overlay tools, in
@@ -102,10 +102,19 @@ The `claim` states the **compliant condition** (claim satisfied = good), matchin
   is **unsatisfied** for a touched target. `require-approval`/`escalate` block
   because a write needing a human decision cannot proceed through a seam that has
   no channel to grant one; refusing is the honest behaviour, versus letting a
-  `require-approval` policy pass silently. Recording the pending decision and
-  routing it to the workflow layer is the remaining half of `Q-APPROVAL`.
-- `allow`, `warn`, `record` → **advisory, non-blocking** (write proceeds, no ASK
-  is even run).
+  `require-approval` policy pass silently. *(Superseded: that channel now
+  exists. See `Q-APPROVAL` below.)*
+- `allow`, `warn`, `record` and `throttle` → **advisory, non-blocking** at the
+  write gate (write proceeds, no ASK is even run). `throttle` is a soft response
+  for a successor action; the write gate cannot act on one.
+
+**Current approval channel (`src/governance/guard.rs`, `src/governance/router.rs`).**
+A `require-approval` or `escalate` refusal now goes through the router: it
+persists a decision request naming what would release the write and when the
+absence of a ruling becomes a denial. A human approval bound to the same
+evidence lets the next attempt through, and a timeout denies. This is the
+shipped review path. It is separate from the prospective, compiled-AST policy
+backlog below and from the transition signature gate.
 
 ### Config & safety
 
@@ -217,10 +226,12 @@ Status: ☐ open · ☑ done (this change).
 - **Q-CONFIG** ☑ `[quipu.governance] enforce_on_write` wired from server
   startup; `PolicyDenied` error → HTTP 403. *AC:* default false; toggling it on
   enforces without code change.
-- **Q-APPROVAL** ◐ Partial. `require-approval`/`escalate` now **block** at the
-  write gate (fail closed) instead of passing silently. Remaining: record a
-  pending-approval `Decision` and route it to the workflow layer so an approver
-  can release the write. *AC:* a violated `require-approval` policy blocks the
+- **Q-APPROVAL** ☑ (was ◐ Partial). `require-approval`/`escalate` **block** at
+  the write gate (fail closed), and the refusal persists a routed decision
+  request; an evidence-bound human approval permits the retry and a timeout
+  denies (`src/governance/router.rs`, router tests). The original remaining
+  half read: record a pending-approval `Decision` and route it to the workflow
+  layer so an approver can release the write. *AC:* a violated `require-approval` policy blocks the
   write AND records a pending-approval decision.
 - **Q-CLAIM-AST** ☐ Cache a compiled claim AST in the registry. Deferred: the
   claim's `$target` is a SPARQL variable currently string-substituted pre-parse,

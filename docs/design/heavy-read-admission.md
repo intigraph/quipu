@@ -14,8 +14,16 @@ When enabled with `heavy_read_operations = ["owner-rows"]`, at most
 acquired before shared read admission. A waiting heavy query cannot reserve
 a shared reader, leaving `N - K` ordinary readers available to other work.
 The server validates `0 < K < N` against its actual usable ordinary pool after
-point reservation. Unknown or duplicate configured operations and unavailable
-reserves refuse startup.
+point reservation. A configured operation that is not a well-formed label
+(`[a-z][a-z0-9._-]{0,63}`), a label listed twice, or a cap that leaves no
+ordinary reader refuses startup (`src/config.rs`: `validate_heavy_reads`). A
+well-formed label that no client sends is valid configuration, not an error:
+Quipu holds no list of known operations.
+
+These are two different failures. Invalid *configuration* stops the server. An
+undeclared *request* (no header, a value not in the configured list, or a
+repeated header) is not an error at all: it is simply not heavy, and takes
+ordinary admission.
 
 With reader processes enabled, each worker opens the configured local reader
 pool. Declared owner-row queries always go to the first worker, whose task-owned

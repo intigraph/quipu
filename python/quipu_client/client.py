@@ -3,8 +3,10 @@
 Request shapes are kept honest against
 ``docs/book/src/reference/rest-api.md``. The authoritative write-endpoint
 list is ``http_auth::WRITE_ENDPOINTS`` in the server; this client mirrors
-the documented split — reads are open, writes send ``Authorization: Bearer``
-when a token is configured, and never send the header without one.
+the documented split — writes send ``Authorization: Bearer`` when a token
+is configured, and never send the header without one. Reads are anonymous by
+default; a server with credentialed reads needs the explicit, separate
+``read_token``. A request that carries a credential never follows a redirect.
 """
 
 from __future__ import annotations
@@ -36,6 +38,24 @@ class QuipuError(Exception):
         super().__init__(f"quipu {path} -> HTTP {status}: {detail}")
 
 
+class _NoCredentialedRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only for requests that carry no credential.
+
+    ``urllib`` copies every header, ``Authorization`` included, onto the
+    redirected request, whatever its host. A bearer must reach only the
+    ``base_url`` it was configured for, so a credentialed request that is
+    answered with a 3xx raises instead of being re-sent elsewhere.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.has_header("Authorization"):
+            raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_NoCredentialedRedirect)
+
+
 def _drop_none(fields: dict[str, Any]) -> dict[str, Any]:
     """Omit unset optionals entirely — absent and null are not the same
     thing to endpoints like /query, where silence never widens scope."""
@@ -45,9 +65,12 @@ def _drop_none(fields: dict[str, Any]) -> dict[str, Any]:
 class QuipuClient:
     """Client for one ``quipu-server``.
 
-    ``token`` is only attached to write requests, matching the server's
-    contract (reads are open). ``client_id`` / ``task_id`` become the
-    optional ``X-Quipu-Client`` / ``X-Quipu-Task`` attribution headers.
+    ``token`` is only attached to write requests. ``read_token`` is a
+    separate, opt-in credential attached only to read requests, for a server
+    configured with credentialed reads; without it reads stay anonymous, and
+    the write ``token`` is never reused for reads. ``client_id`` / ``task_id``
+    become the optional ``X-Quipu-Client`` / ``X-Quipu-Task`` attribution
+    headers.
     """
 
     def __init__(
@@ -55,12 +78,14 @@ class QuipuClient:
         base_url: str,
         *,
         token: str | None = None,
+        read_token: str | None = None,
         timeout: float = 30.0,
         client_id: str | None = None,
         task_id: str | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.token = token
+        self.read_token = read_token
         self.timeout = timeout
         self.client_id = client_id
         self.task_id = task_id
@@ -81,8 +106,9 @@ class QuipuClient:
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
-        if write and self.token is not None:
-            headers["Authorization"] = f"Bearer {self.token}"
+        credential = self.token if write else self.read_token
+        if credential is not None:
+            headers["Authorization"] = f"Bearer {credential}"
         if self.client_id is not None:
             headers["X-Quipu-Client"] = self.client_id
         if self.task_id is not None:
@@ -92,7 +118,7 @@ class QuipuClient:
             self.base_url + path, data=data, headers=headers, method=method
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with _OPENER.open(req, timeout=self.timeout) as resp:
                 payload = resp.read()
         except urllib.error.HTTPError as e:
             # The refusal body is the diagnosis (SHACL feedback, auth

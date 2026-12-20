@@ -1,11 +1,14 @@
 # SHACL Validation
 
-> **Implementation status (2026-07-23, kelly):** ✅ **Implemented.** `src/shacl.rs`
-> (backed by `rudof_lib`, a default feature) provides `Validator::from_turtle`/
-> `validate`/`validate_or_reject` and `ValidationFeedback`/`ValidationIssue` exactly as
-> documented; write-time enforcement is wired via `[quipu.shacl] validate_on_write`
-> (`src/config.rs` → `src/server.rs`), with `/shapes` and `/validate` REST routes. No
-> gaps found.
+> **Implementation status (2026-07-23, kelly; dependency corrected 2026-12-19):**
+> ✅ **Implemented.** `src/shacl.rs` provides `Validator::from_turtle`/
+> `validate`/`validate_or_reject` and `ValidationFeedback`/`ValidationIssue`;
+> write-time enforcement is wired via `[quipu.shacl] validate_on_write`
+> (`src/config.rs` → `src/server.rs`), with `/shapes` and `/validate` REST routes.
+> The engine is rudof's `shacl` crate with `rudof_rdf` and `rudof_iri`, all pinned
+> to `=0.3.42` behind the `shacl` feature (included in the default `full` bundle),
+> not `rudof_lib`. Support is bounded by the admission matrix below; this is not
+> a claim of complete SHACL Core or SHACL 1.2 conformance.
 
 Quipu enforces strict schema at write time via
 [SHACL](https://www.w3.org/TR/shacl/) (Shapes Constraint Language),
@@ -202,7 +205,9 @@ doesn't just reject, it tells the agent exactly what's wrong and where.
 
 ## Supported Constraints
 
-Through rudof, Quipu supports the full SHACL Core specification:
+Through rudof, Quipu validates these SHACL Core constraint families. Support is
+bounded by the unsupported-feature admission matrix above and by the scope of
+each write gate; it is not a claim of complete SHACL Core conformance:
 
 - **Cardinality**: `sh:minCount`, `sh:maxCount`
 - **Value type**: `sh:datatype`, `sh:class`, `sh:nodeKind`
@@ -245,11 +250,14 @@ ontology at write time:
 
 | Shape | Target Class | Required Properties |
 |-------|-------------|-------------------|
-| `CodeModuleShape` | `CodeModule` | filePath, repo, language |
-| `CodeSymbolShape` | `CodeSymbol` | name, definedIn (class CodeModule) |
+| `CodeModuleShape` | `CodeModule` | repo, language (filePath at most one, not required) |
+| `CodeSymbolShape` | `CodeSymbol` | rdfs:label, name, definedIn (class CodeModule) |
 | `DocumentShape` | `Document` | filePath |
-| `SectionShape` | `Section` | heading, headingDepth (integer) |
+| `SectionShape` | `Section` | headingDepth (integer); heading optional |
 | `BundleShape` | `Bundle` | rdfs:label, contains (min 1) |
+
+A missing `CodeModule` `filePath` is reported by the separate emit-only
+`CodeModuleFilePathDebtShape` as a Warning; it does not reject the write.
 
 `CodeSymbolShape` constrains `symbolKind` to an enumerated set of values
 (function, method, class, interface, enum, struct, variable, constant,
@@ -261,11 +269,15 @@ CodeSymbol, Document, or Section.
 Load the shapes via the REST API:
 
 ```bash
-curl -s localhost:3030/shapes -X POST \
-  -H "Content-Type: application/json" \
-  -d "{\"action\": \"load\", \"name\": \"code-entities\", \
-       \"turtle\": \"$(cat shapes/code-entities.ttl)\"}"
+jq -n --rawfile turtle shapes/code-entities.ttl \
+  '{action: "load", name: "code-entities", turtle: $turtle}' |
+  curl -s localhost:3030/shapes -X POST \
+    -H "Content-Type: application/json" --data-binary @-
 ```
+
+Build the body with `jq --rawfile`: substituting the raw multi-line Turtle into
+a quoted JSON string leaves unescaped newlines and quotes, which is not valid
+JSON.
 
 ## Legacy registry digests and readiness
 

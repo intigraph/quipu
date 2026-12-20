@@ -6,6 +6,10 @@ the index. Unsupported expressions and historical reads retain the ordinary
 evaluator. Central composed reads use per-file substring candidates when every
 mounted file has a complete index at the captured current cut.
 
+Pass `--kind substring` explicitly because the default is `keyword`. The default
+batch size is 500. During the protected ingest window, including both boundary
+minutes, backfill stops before opening or creating the index.
+
 Prepare an owned, quiescent database copy with the matching binary:
 
 ```sh
@@ -14,7 +18,11 @@ quipu search-index status --kind substring --db COPY.db
 ```
 
 Each invocation processes one bounded batch; an operator decides whether to run
-another. The CLI retains its existing protected ingest-minute refusal. `status`
+another. The CLI retains its existing protected ingest-minute refusal: backfill
+refuses during UTC minutes 10 through 20 of every hour. Always name the action.
+A bare `quipu search-index` means `status`, but `quipu search-index --kind
+substring` without an action is refused, because the parser reads `--kind` as
+the action. `status`
 opens the store through the maintenance path; it is not a promise of a file-free
 observation. A complete, supported schema is required for `ready: true`.
 

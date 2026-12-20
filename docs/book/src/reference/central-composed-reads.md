@@ -30,12 +30,57 @@ both the comment and item identifiers exist only in the routed owner.
 Explicit joins between selected member graphs use the same composed dataset;
 selecting a member does not add its facts to the implicit ROOT default.
 
-Composed queries support plain current reads. Transactions, valid time,
-federation, execution profiles, request-level graph/fork
-selection, graph-kind expansion and entailment are refused with 400. Use
-explicit dataset clauses for graph selection. SERVICE cannot join a composed
-read. An unavailable or stale member returns 503 with
-`"outcome": "incomplete-read"`; it never becomes an empty successful answer.
+Composed queries support plain current reads, plus the single-owner
+historical pin described below. A scalar `tx`, valid time, federation,
+execution profiles, request-level graph/fork selection, graph-kind expansion
+and entailment are refused with 400. Use explicit dataset clauses for graph
+selection. SERVICE cannot join a composed read. An unavailable or stale member
+returns 503 with `"outcome": "incomplete-read"`; it never becomes an empty
+successful answer.
+
+One composed read selects at most the catalog's `max_graphs` logical graphs
+and attaches at most the configured number of physical owner files (graphs
+that share a file count once). A selection over either bound is refused with
+400 and names the bound. `GRAPH ?g` without `FROM NAMED`, a graph that is not
+a graph-set member, and `SERVICE` are refused the same way.
+
+## Owner-qualified history
+
+There is no scalar transaction order across owner files, so a scalar `tx` on a
+composed read is refused. A `tx` **object** pins one owner instead:
+
+```json
+{"query": "SELECT ?o FROM <urn:app> WHERE { <urn:s> <urn:p> ?o }",
+ "tx": {"store_id": "…", "log_epoch": "…", "local_tx": 42}}
+```
+
+The read evaluates against that one routed owner as of `local_tx`. Obtain the
+coordinates from the owner-qualified log (`GET /transactions?qualified=true`).
+The pin is refused with 400 (`owner history refused: …`) when:
+
+- the coordinate has missing or extra fields;
+- `store_id` names no configured owner, or `log_epoch` is not that owner's
+  current epoch;
+- `local_tx` is negative or above the owner's published head;
+- any selected graph belongs to a different owner (`cross-owner pin`), including
+  a pin that names the legacy file;
+- the query text exceeds 65,536 bytes;
+- `X-Quipu-Require-Substring` is present (the substring contract is current
+  only).
+
+A pinned read never captures the legacy file and never unions owners. An
+unavailable owner returns `503 incomplete-read` rather than a partial answer.
+The credential is checked again before publication, as for current reads. This
+is the only historical mode a composed read offers; a read across several
+owners at an earlier cut is not available.
+
+`GET /transactions?qualified=true`, or any request carrying `cursor`, returns
+one merged log of every configured owner. Each entry carries `store_id`,
+`log_epoch` and `local_tx`, never a scalar `id`. `next_cursor` is the vector of
+per-owner positions; pass it back as `cursor` (JSON) to continue. A cursor
+must name every owner exactly once at its current epoch. A scalar `since` is
+refused as ambiguous. `limit` defaults to 1000 and is clamped to 1–10,000.
+Without `qualified` or `cursor`, `/transactions` keeps the legacy response.
 
 A composed read can overlap a long ROOT publish: it reads ROOT at its last
 committed WAL snapshot and never waits for the uncommitted publish. Routed
@@ -44,7 +89,9 @@ transaction head must match the captured cut. A ROOT commit racing capture,
 or temporary pool/fence contention is retried only within the configured
 request deadline, releasing every partial capture before retrying. Exhaustion
 at the deadline or an unavailable member returns `503 incomplete-read`;
-no partial or weaker snapshot is returned.
+no partial or weaker snapshot is returned. This deadline (the `reads`
+table's `timeout_secs`) bounds admission, capture and its retries; it is not
+an evaluation timeout for the query once the cut is captured.
 
 Absent Accept, `*/*`, and `application/json` keep the central bespoke rows JSON.
 Explicit standard Accept headers use the existing W3C serializers. Standard

@@ -32,8 +32,11 @@ one store/epoch/cut; they are not portable identifiers across stores or cuts.
 
 ## Whole-response refusals
 
-Errors name `quipu.query/rdf-terms-v2` and one bounded reason. No partial rows,
-placeholder references or downgraded literals are returned.
+Refusals raised by the strict v2 conversion name `quipu.query/rdf-terms-v2` and
+one bounded reason, listed below. No partial rows, placeholder references or
+downgraded literals are returned. Errors that occur before conversion, such as
+authentication, parse, budget or admission failures, keep their ordinary HTTP
+status and body and do not carry a v2 reason.
 
 | Reason | Meaning |
 | --- | --- |

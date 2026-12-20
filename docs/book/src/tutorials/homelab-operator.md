@@ -370,6 +370,9 @@ edge.
 
 ### Stay Fresh with Reactive Evaluation
 
+Reactive evaluation requires the `reactive-reasoner` feature, included in
+the `full` build.
+
 Reactive evaluation is an observer on an open store, so it only helps a
 long-lived process. `quipu reason --reactive` registers the observer and
 then exits, so later CLI writes in another process do not re-derive

@@ -2,8 +2,8 @@
 
 Quipu supports OWL 2 RL reasoning through a built-in ontology engine. OWL
 ontologies define class hierarchies, property characteristics, and constraints
-that Quipu uses to materialize inferred facts, and — when
-`owl.validate_on_write` is enabled — enforces at write time.
+that Quipu uses to materialize inferred facts and, because
+`owl.validate_on_write` defaults to `true`, enforces at write time.
 
 ## Loading an Ontology
 
@@ -36,10 +36,10 @@ On load, Quipu:
 | Axiom | Effect |
 |---|---|
 | `rdfs:subClassOf` | Transitive closure: instances of a subclass are also instances of all superclasses |
-| `owl:disjointWith` | Write-time validation (opt-in): rejects an entity typed with two disjoint classes |
+| `owl:disjointWith` | Write-time validation (on by default): rejects an entity typed with two disjoint classes |
 | `rdfs:subPropertyOf` | Materialization: a fact under a subproperty is restated under every superproperty (transitive) |
 | `owl:inverseOf` | Materialization: `(a P b)` produces `(b Q a)` |
-| `owl:FunctionalProperty` | Write-time validation (opt-in): rejects a second value on a functional property |
+| `owl:FunctionalProperty` | Write-time validation (on by default): a later value supersedes the current one; two competing values in one batch are rejected |
 | `owl:SymmetricProperty` | Materialization: `(a P b)` produces `(b P a)` |
 | `owl:equivalentClass` | Materialization: instances of A become instances of B and vice versa |
 | `owl:TransitiveProperty` | Materialization: full closure — `(a P b)`, `(b P c)` produce `(a P c)`, chained to fixpoint |
@@ -101,16 +101,40 @@ ontologies mention, so the closure extends as members arrive instead of going
 stale after load. This setting defaults to true; set it to false to disable
 the per-write materialization cost.
 
+Load the hierarchy as an ontology and assert the instance as data:
+
 ```turtle
-ex:fido a ex:Dog .
-ex:Dog rdfs:subClassOf ex:Mammal .
-ex:Mammal rdfs:subClassOf ex:Animal .
+# ontology (quipu ontology load)
+@prefix ex:   <http://example.org/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+
+ex:Dog    a owl:Class ; rdfs:subClassOf ex:Mammal .
+ex:Mammal a owl:Class ; rdfs:subClassOf ex:Animal .
+ex:Animal a owl:Class .
 ```
 
-After materialization,
-`ASK FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred>
-{ ex:fido a ex:Animal }` returns true — a plain `ASK` does not, because the
-entailment lives in the companion, not beside its premises.
+```turtle
+# data, asserted in ROOT
+@prefix ex: <http://example.org/> .
+
+ex:fido a ex:Dog .
+```
+
+After materialization this returns true:
+
+```sparql
+ASK FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred>
+{ <http://example.org/fido> a <http://example.org/Animal> }
+```
+
+The materialized `ex:fido a ex:Animal` lives in the companion, not beside its
+premises. A plain `ASK` over ROOT does not read the companion. It can still
+return true, though, through a different mechanism: if the `rdfs:subClassOf`
+triples are also asserted as ROOT data, query-time RDFS type expansion
+answers a constant `?s a <Class>` pattern over ROOT from that hierarchy. So
+a plain `ASK` is false only when the hierarchy exists solely in the loaded
+ontology.
 
 ## Write-Time Validation
 
@@ -139,11 +163,13 @@ Constraints are evaluated against the **union of all loaded ontologies**, and a
 
 ## Feature Flag
 
-OWL support is behind the `owl` feature flag:
+OWL support is behind the `owl` feature flag. It is part of the `full`
+feature set, which is a default feature, so a default build includes it. Only
+a build made with `--no-default-features` needs it named explicitly:
 
 ```bash
-cargo build --features owl
-cargo test --features owl
+cargo build --no-default-features --features owl
+cargo test --no-default-features --features owl
 ```
 
 The `shacl` feature continues to work independently.

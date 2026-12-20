@@ -1,15 +1,11 @@
 # Vector Search
 
-> **Implementation status (2026-07-23, kelly):** 🟡 **Implemented (SQLite); LanceDB
-> framing overstated.** The SQLite backend is fully shipped — `vectors` table,
-> brute-force cosine, `embed_entity`/`vector_search(query, k, valid_at)`, bitemporal
-> exclusion, `VectorMatch`, plus real hybrid search (`tool_hybrid_search`,
-> `/hybrid_search`, oversample-and-post-filter) in `src/vector.rs`/`src/mcp/`. **Gap:**
-> the doc presents LanceDB as a runtime-selectable "optional backend" for ANN +
-> predicate pushdown, but it is **inert in the shipped binaries**: `vector.backend =
-> "lancedb"` is set-but-not-read (`src/config.rs` `unwired_warnings()` warns so), and
-> the only activation path, `Store::set_local_vector_backend`, has zero callers in-repo
-> — it is embedder-only. See `lancedb.md` (also 🟡).
+> **Implementation status:** implemented. The SQLite backend (`vectors` table,
+> brute-force cosine, bitemporal exclusion and hybrid search) ships in every
+> build. The binaries read `vector.backend` at open and install the LanceDB
+> backend when it is selected, but the release binaries are built without the
+> `lancedb` feature and refuse that setting; see [LanceDB](lancedb.md). (A
+> 2026-07-23 note called the setting unwired; that is no longer true.)
 
 Quipu stores vector embeddings alongside facts and supports cosine
 similarity search with temporal awareness. Two backends are available:
@@ -19,9 +15,10 @@ and predicate pushdown.
 
 ## How It Works
 
-Each entity can have an associated embedding -- a 384-dimensional float
-vector that captures its semantic meaning (compatible with
-`all-MiniLM-L6-v2`). Both backends implement the `KnowledgeVectorStore`
+Each entity can have an associated embedding -- a float vector that captures
+its semantic meaning. The default model, `all-MiniLM-L6-v2`, produces 384
+dimensions; the SQLite table stores whatever length it is given, so the
+dimension follows the configured model rather than the backend. Both backends implement the `KnowledgeVectorStore`
 trait, so calling code is backend-agnostic.
 
 The default SQLite backend stores embeddings in a `vectors` table with
@@ -110,7 +107,7 @@ Each `VectorMatch` contains:
 |-------|-------------|
 | `entity_id` | The matched entity's term ID |
 | `text` | The text that was embedded |
-| `score` | Cosine similarity (0.0 to 1.0) |
+| `score` | Cosine similarity (-1.0 to 1.0; higher is more similar) |
 | `valid_from` | When this embedding became active |
 | `valid_to` | When it expired (None = current) |
 
@@ -130,7 +127,7 @@ The `quipu_hybrid_search` tool combines SPARQL filtering with vector ranking:
   "tool": "quipu_hybrid_search",
   "input": {
     "sparql": "SELECT ?s WHERE { ?s a <http://example.org/WebApp> }",
-    "embedding": [0.1, 0.2, ...],
+    "embedding": [0.1, 0.2, 0.3],
     "limit": 5
   }
 }
@@ -138,9 +135,11 @@ The `quipu_hybrid_search` tool combines SPARQL filtering with vector ranking:
 
 This lets you narrow by type or relationship first (SPARQL), then rank by
 semantic meaning (vector) -- combining structured and unstructured search.
-With LanceDB, the type filter is pushed down into the vector index for
-O(log n) filtered search. See [LanceDB Vector Backend](lancedb.md) for
-details.
+The `embedding` array must have the same length as the stored vectors (384 for
+the default model); the three values above only show the shape. With LanceDB,
+the type filter is pushed into the vector query with `only_if()`; that is
+predicate pushdown, not a guarantee of index use or of a particular complexity.
+See [LanceDB Vector Backend](lancedb.md) for details.
 
 ## Compact current-vector mirror
 

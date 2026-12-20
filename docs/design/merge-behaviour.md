@@ -214,6 +214,9 @@ expect:
 
 ## 5. Cases
 
+Fixture coverage per case is tracked in
+[merge-behaviour-coverage.md](merge-behaviour-coverage.md).
+
 Every case runs on the fork and share paths. The pendant path is checked
 time-free in §7 (U3). "Today" is quipu `dafe8bfe`. **DIFF** marks
 behaviour karb.2 must change. "INFERRED" means read from code, not yet run.
@@ -354,6 +357,15 @@ clock.)
 ## 6. Partial merge (Stiwi 2026-11-03, aegis-karb.1 comment 1)
 
 Mode per graph, overridable per call. **Default `atomic`.**
+
+> **Where the partial modes are reachable today.** `atomic` is the default
+> everywhere. A `--mode partial-entity` / `partial-slot` option exists only on the
+> `quipu mini` merge commands (`mini merge`, `mini receipt`). The share `quipu merge` and
+> `quipu fork promote` commands take no mode option; `quipu merge` has a
+> `--slot-scoped` switch, which is not the same thing as these modes. The
+> entity/slot closure and the pending/resume examples below describe the
+> merge core and the mini path; they are not guarantees of the default share
+> or fork CLI.
 
 | Mode | Applies | Holds | Writes |
 |---|---|---|---|

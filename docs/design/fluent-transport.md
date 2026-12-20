@@ -9,7 +9,7 @@ This adapter is the writer and transport part of the contract only. Valid-time
 reads and retention are separate gates in the contract, and neither is
 implemented here; this source does not activate fluents.
 
-`POST /fluent/observations` accepts this closed JSON object:
+`POST /fluent/observations` accepts this closed JSON object, at most 64 KiB:
 
 ```json
 {
@@ -45,6 +45,13 @@ nothing. It is an ordinary read: open unless the server sets
 `read_auth = "bearer"`, in which case a store credential is required. The
 default-off scoped-reads profile does not offer it, so there it is refused.
 
+`GET /feed/ws` subscribes to a fluent's changes with
+`{"feed":"fluent","fluent":"<IRI>","graph":"<IRI>"}`. It sends a
+`quipu.fluent` frame `{fluent, value, tx}` only when the projected value
+changes, resumes from the last applied transaction and is authorized per
+graph. No SSE route streams fluent values. The design and the ranked list of
+remaining deltas are in [stream filters, section 6](stream-filters.md#6-fluent-value-subscriptions).
+
 The CLI requires the `remote` feature and an explicit server origin:
 
 ```sh
@@ -54,6 +61,9 @@ quipu fluent current --server https://example.org --graph urn:example:graph --fl
 
 The append credential comes from `QUIPU_AUTH_TOKEN`, then
 `QUIPU_AUTH_TOKEN_FILE`; credentials never appear in command arguments.
-`current` sends a credential only when one of those variables is set.
-The CLI calls these HTTP routes only, refuses `--db`, disables redirects,
-bounds request/response sizes and uses a 30-second transport timeout.
+`current` sends a bearer only when one of those variables is set, for servers
+that require read authentication. The CLI calls these HTTP routes only, refuses
+`--db`, disables redirects, refuses an append file over 64 KiB and a response
+over 1 MiB, and uses a 30-second transport timeout. A transport failure
+prints that the outcome may be indeterminate. A build without the `remote`
+feature refuses every `fluent` command.

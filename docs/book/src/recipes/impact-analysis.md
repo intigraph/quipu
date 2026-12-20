@@ -197,6 +197,9 @@ consume (they don't need to understand property path syntax).
 
 ### Keep It Fresh
 
+Reactive evaluation requires the `reactive-reasoner` feature, included in
+the `full` build.
+
 Reactive evaluation keeps derived facts current, but only inside a
 long-lived process that holds the store open. `quipu-server` registers a
 reactive reasoner at startup over the rules stored in the shapes table, so

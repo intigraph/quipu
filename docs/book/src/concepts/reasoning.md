@@ -12,8 +12,12 @@ composes it explicitly:
 
 ```sparql
 ASK FROM <urn:quipu:graph:root> FROM <urn:quipu:graph:root#inferred>
-    { <traefik> <runsOn> <korimako> }
+    { <http://example.org/traefik> <http://example.org/runsOn>
+      <http://example.org/korimako> }
 ```
+
+(Use absolute IRIs, or declare a `PREFIX` for prefixed names. The IRIs here
+are illustrative.)
 
 Within the companion, derived facts behave like any other fact — SPARQL,
 SHACL, time travel all work — their `source` tag traces to the rule that
@@ -126,9 +130,10 @@ propagating deltas (truth maintenance), the reasoner re-derives everything
 and compares. At the target scale of ~50K facts, this is fast enough to
 complete in milliseconds and dramatically simpler to get correct.
 
-Every derived fact is written through `Store::transact()` with a source tag
-like `reasoner:depends_on_transitive`, so you can always tell which rule
-produced a fact and when.
+Every derived fact is written through `Store::transact_to_graph()` into the
+premise graph's companion, one transaction per rule, with actor `reasoner`
+and a source tag like `reasoner:depends_on_transitive` on that transaction.
+You can always tell which rule produced a fact and when.
 
 ## Reactive Evaluation
 
@@ -146,8 +151,11 @@ When a transaction lands, the reactive reasoner:
 5. Writes any new asserts or retracts
 
 This means derived facts stay fresh without explicit invocation. Add a new
-`runsOn` edge, and the transitive closure updates in the same transaction
-boundary.
+`runsOn` edge, and the transitive closure updates right after the write
+commits. It is not the same atomic boundary: the observer runs after commit,
+and each affected rule's derivations are written in their own transaction. A
+reader can briefly see the new edge before its closure, and a failed
+derivation does not roll back the write that triggered it.
 
 The reactive reasoner is smart enough to skip its own output — when it sees
 a transaction with `source = "reasoner:..."`, it doesn't re-trigger. This
@@ -159,13 +167,19 @@ Sometimes you want to explore hypothetical changes without committing them.
 The `speculate()` API does exactly this:
 
 ```rust
-let report = store.speculate(&hypothetical_datums, timestamp, |store| {
+let answer = store.speculate(&hypothetical_datums, timestamp, |store| {
     // Inside here, the store contains the hypothetical facts.
-    // Run the reasoner, query the results, whatever you need.
-    evaluate(store, &ruleset, timestamp)
+    // A registered reactive reasoner has already re-derived from them;
+    // read the results with a query or a fact read.
+    store.current_facts()
 })?;
 // Here the hypothetical facts are gone — the store is unchanged.
 ```
+
+The closure gets a read-only `&Store`, so it cannot call `evaluate` (which
+needs `&mut Store`). Re-derivation inside the fork comes from a registered
+reactive reasoner, which fires on the hypothetical write like any other
+commit. See the [Reasoner Reference](../reference/reasoner.md#speculate).
 
 Under the hood, `speculate()` opens a SQLite savepoint, applies the
 hypothetical facts, runs your closure, then rolls back. The store is never
@@ -177,28 +191,28 @@ modified. This lets you answer questions like:
 
 ## Provenance: Tracing Derived Facts
 
-Every derived fact carries metadata that traces it back to its source:
+Every derived fact traces back to its source through its transaction:
 
-| Field | Example |
-|-------|---------|
-| `source` | `reasoner:depends_on_transitive` |
-| `actor` | `reasoner` |
-| `valid_from` | `2026-04-04T12:00:00Z` |
+| Field | Example | Where it lives |
+|-------|---------|----------------|
+| `source` | `reasoner:depends_on_transitive` | the transaction |
+| `actor` | `reasoner` | the transaction |
+| `valid_from` | `2026-04-04T12:00:00Z` (the evaluation timestamp) | the fact |
 
-You can query derived facts by their provenance:
+SPARQL cannot filter on `source`: no pattern binds it, so a
+`FILTER(STRSTARTS(STR(?source), "reasoner:"))` over an unbound variable
+matches nothing. To list derived facts, read the companion graph, where
+everything is derived:
 
 ```sparql
-PREFIX ont: <http://aegis.gastown.local/ontology/>
-
 SELECT ?entity ?attr ?value
-WHERE {
-  ?entity ?attr ?value .
-  # Filter to only reasoner-derived facts
-  FILTER(STRSTARTS(STR(?source), "reasoner:"))
-}
+FROM <urn:quipu:graph:root#inferred>
+WHERE { ?entity ?attr ?value }
 ```
 
-Or from the Rust API, filter on the `source` field of returned facts.
+To attribute a fact to its rule, use `quipu explain` / `POST /explain`, or
+join the fact's `tx` to the transaction log (`GET /transactions`), which
+carries `source` and `actor`. A Rust `Fact` carries `tx` but no `source`.
 
 ## The datafrog Engine
 

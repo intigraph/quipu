@@ -10,6 +10,12 @@ This probe records where the memory goes (aegis-49s, finding 3).
   (73 MB), with its `shapes.ttl` (223 node shapes).
 - Measured with GNU time on a Linux host, 2 rayon threads unless noted.
 - Reproduce: `docs/probes/receiver-shacl-memory/measure.sh <quipu> <share-dir>`.
+  The script covers only the `quipu validate` rows: the whole export and its
+  line prefixes (the linear-growth table), plus the one-trivial-shape baseline.
+  It does not run `quipu import`, does not set `RAYON_NUM_THREADS`, and does not
+  validate shapes one at a time (its header mentions per-shape groups, but that
+  step is not implemented). Those rows were measured by hand with the same GNU
+  time invocation.
 
 ## Result
 

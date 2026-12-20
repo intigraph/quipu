@@ -29,6 +29,15 @@ pub(super) fn is_group(spec: &Spec) -> bool {
     spec.min == GROUP
 }
 
+/// Paths that verify in a transient in-memory store and never open the local
+/// database, so the otherwise global `--db` would be silently ignored.
+pub(super) static TRANSIENT: &[&str] = &["import delta"];
+pub(super) const TRANSIENT_NOTE: &str =
+    "verifies in a fresh in-memory store, persists nothing and refuses --db";
+pub(super) fn is_transient(path: &str) -> bool {
+    TRANSIENT.contains(&path)
+}
+
 /// The cargo feature `pilot` is compiled under (Unix only). Help, the book
 /// index and the man pages show every gated path and name this feature; a
 /// build without it refuses the verbs at admission.
@@ -109,14 +118,14 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("pack", "[graph-iri]", 0, 1, "verify out space name version shapes queries repo repo-sha model-id model-version destination format", "with-vectors full allow-missing-embedding-recipe"),
     spec!("unpack", "<file.pendant.db>", 1, 1, "into expect-repo head-sha", ""),
     spec!("restore", "<full-pack|text-pack-dir>", 1, 1, "", "force"),
-    spec!("share", "", 0, 0, "output graph group-id construct shapes queries competency alignments parent-share since destination pack-dir attest-key attest-issued-at attest-ttl attest-agent attest-session attest-introducer attest-nonce pointers", "no-shapes no-queries turtle attest project"),
+    spec!("share", "", 0, 0, "output graph group-id construct shapes queries competency alignments parent-share since destination pack-dir attest-key attest-issued-at attest-ttl attest-agent attest-session attest-introducer attest-nonce pointers require-profile require-profile-sha256", "no-shapes no-queries turtle attest project"),
     spec!("share diff", "<old> <new>", 2, 2, "format old-shapes new-shapes decisions", "report fail-on-introduced"),
     spec!("status", "<share-dir>", 1, 1, "", ""),
     spec!("merge", "<share-dir>", 1, 1, "actor emit-decisions decisions reviewer", "slot-scoped propose dry-run"),
     spec!("merge show", "<decisions.json>", 1, 1, "format", ""),
     spec!("merge resolve", "<decisions.json> <row>", 2, 2, "choose value by", ""),
     spec!("import", "<share-dir|archive|URL>", 1, 1, "source actor destination query-namespace", "replace-queries"),
-    spec!("import delta", "<parent-share> <delta-share>", 2, 2, "actor destination query-namespace", ""),
+    spec!("import delta", "<parent-share> <delta-share>", 2, 2, "actor query-namespace", ""),
     spec!("import promote", "<share-id>", 1, 1, "actor into retire-from", "dry-run"),
     spec!("import review", "", GROUP, 0, "", ""),
     spec!("import review pending", "", 0, 0, "after limit", ""),

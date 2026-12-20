@@ -312,6 +312,9 @@ ex:depends_on_transitive a rule:Rule ;
 
 ### Reactive: Derive on Write
 
+Reactive evaluation requires the `reactive-reasoner` feature, included in
+the `full` build.
+
 Agents write through the server, and the server is where reactive
 evaluation lives. At startup `quipu-server` registers a reactive reasoner
 over the rules stored in the shapes table, and loading rules through

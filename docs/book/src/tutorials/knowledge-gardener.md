@@ -313,6 +313,9 @@ data quality signal: the garden needs tending.
 
 ### Reactive Gardening
 
+Reactive evaluation requires the `reactive-reasoner` feature, included in
+the `full` build.
+
 When agents write through `quipu-server`, derived facts update as they
 write: the server registers a reactive reasoner over the rules stored in the
 shapes table (`quipu shapes load garden-rules garden-rules.ttl`). A

@@ -26,13 +26,11 @@ matter for kao.3:
   a built-in nor a stored query can be asked about the past through it. Only
   `quipu_cooccurrence` is bitemporal today. Migration step 1 is the missing
   piece, and nothing propagates a temporal context to named queries yet.
-- **`graph` is not applied as a scope.** A stored query's dataset is a
-  default, not a lock: when the caller passes `graph`, the dataset scope is
-  dropped. The `graph` value itself is then not used. The query runs over
-  the ordinary default (ROOT) dataset, for built-in and stored queries alike,
-  although the tool schema describes the field as a named-graph override.
-  Until that changes, a caller that needs a named graph should put an
-  explicit `FROM` in the query, or use `/query` with its `graph` field.
+- **An explicit `graph` overrides the default.** Without it, queries use the
+  stored dataset when one is configured and ROOT otherwise. For both built-in
+  and stored queries, callers can select a registered named graph, a dataset
+  or the ROOT IRI. An unknown selection fails without falling back to ROOT
+  (`src/mcp/named_query/scope.rs` `resolve`).
 
 ## Rule
 

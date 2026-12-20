@@ -2,6 +2,21 @@
 
 Status: proposed security boundary; reader-process activation remains off.
 
+> **Implementation status (checked against `main`, 2026-12-19).** The handoff
+> below is implemented in `src/server/process_pool_signed_handoff.rs`. The
+> primary creates the reserved `x-quipu-read-worker-identity` header only for an
+> `attested_session` identity whose attestation is already Spent
+> (`for_forward`), and the forwarding proxy refuses the request when that proof
+> is missing. `worker_guard` checks the private worker key first, then
+> `restore`. `restore` refuses handoff evidence on an unsigned request, on a
+> route outside the routed read allowlist, on a write, on a repeated header, or
+> on an identity that is malformed, empty or still carries an attestation.
+> `src/server/auth_guard.rs` honours the restored identity only for non-write
+> requests. The real-server coverage is
+> `tests/read_worker_replication_authority/signed_pool.rs`. Activating reader
+> processes in production is still a separate reviewed configuration decision.
+> The sections below are kept as the original proposal and proof plan.
+
 The public listener verifies a signed read and durably consumes its nonce before
 routing it. Forwarding the original attestation into a second verifier sharing
 that nonce ledger causes a fresh public request to be rejected as a replay.

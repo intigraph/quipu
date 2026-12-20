@@ -45,7 +45,7 @@ queries.
 Wraps a local Quipu `Store`:
 
 ```rust
-use quipu::provider::LocalProvider;
+use quipu::provider::{GraphProvider, LocalProvider}; // `query` is a trait method
 
 let provider = LocalProvider::new(&store, "local");
 let result = provider.query("SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5").unwrap();
@@ -169,9 +169,16 @@ plus the per-member account:
                  "freshness": "fresh" } }
   ],
   "complete": true,
-  "labels": null
+  "labels": { "trust": { "iri": "urn:trust:partner",
+                         "chain": "https://quipu.dev/ontology/defaultTrustChain",
+                         "rank": 30 },
+              "freshness": "fresh" }
 }
 ```
+
+(Values are illustrative. Because `prod` declares a label, the composed
+`labels` is not `null`: the local members declared nothing, so the fold carries
+the remote's declaration.)
 
 `_trust`/`_freshness` columns appear only when at least one member declares
 that axis; `labels` is the composed dataset label (local members' fold with
@@ -181,8 +188,8 @@ Whole-query federation only: every member gets the same query text and the
 results are unioned, not joined across members. The temporal/graph parameters
 (`valid_at`, `tx`, `graph`, `row_labels`) shape the *local* evaluator's
 context and are refused on a federated query rather than silently meaning
-something different per member. Write federation is deliberately out of
-scope (design §7).
+something different per member. Write federation is out of scope (design §7),
+and nothing is inferred from a federated read.
 
 SPARQL 1.1 `SERVICE` is a separate path, not part of this fan-out. It reads
 only an endpoint that exactly matches a configured remote (or a trusted pointer
@@ -191,3 +198,4 @@ locally; outer bindings are never sent to the remote. Rows carry the same
 `_provider`, `_trust` and `_freshness` stamps, and configured `[quipu.labels]`
 floors refuse an under-floor or undeclared remote before any request is sent,
 including under `SERVICE SILENT`.
+Variable endpoints and endpoints outside the trusted set are refused.

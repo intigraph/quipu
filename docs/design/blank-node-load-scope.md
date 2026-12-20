@@ -13,7 +13,8 @@ space grows with document bytes. Browser Wasm builds use an in-memory spool,
 so those builds require memory proportional to input size. Spool errors fail before facts are committed.
 Existing chunked parse-error and declaration-failure behavior remains unchanged.
 
-`quipu knot` and `quipu ingest` accept `--blank-node-scope ID`. `/knot` and the
+`quipu knot`, its alias `quipu load` (for a Turtle file), and `quipu ingest`
+accept `--blank-node-scope ID`. `/knot` and the
 MCP tool accept `blank_node_scope`. Library callers can use the `_with_scope`
 variants in `quipu::rdf`. A different ID separates deliberate repeat loads of
 identical content. The same ID shares blank nodes across destination graphs

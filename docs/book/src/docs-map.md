@@ -1,7 +1,9 @@
 # Docs map
 
-Every document in this repository that is not a page of this book, with
-one line on what it is. Design notes record how a feature was decided and may
+A curated selection of documents in this repository that are not pages of
+this book, with one line on what each is. It is not exhaustive: the repository
+holds several hundred other Markdown files (design notes, runbooks, demos,
+probes and evidence), and those not listed here are found by browsing `docs/`. Design notes record how a feature was decided and may
 describe an earlier state; the book pages are the current description.
 
 ## Design notes

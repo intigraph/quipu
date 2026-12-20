@@ -6,6 +6,8 @@ This delta recording replays the genuine independent measurement from candidate 
 
 A separate matched Linux process-peak measurement used the same 74,492-byte query under 512 MiB / zero swap / one CPU / 20 seconds: refusal, peak delta 9,992 KiB. These private measurements do not establish installed behavior or concurrent-service memory bounds.
 
+Later change (checked against `main`, 2026-12-19): on native builds, an ORDER BY over more than 4,096 rows, or with more than 65,536 key entries, no longer refuses at those limits. It sorts through private on-disk runs instead (`src/sparql/order.rs`, `src/sparql/order/spill.rs`). Each run holds at most a quarter of the in-memory budget (16,384 entries, 2 MiB), with at most 128 runs and 256 MiB written. Exceeding those refuses with `ORDER BY retained key budget or native spill quota exceeded`. The in-memory 65,536-entry / 8 MiB budget above still governs smaller sorts and every WebAssembly sort. This recording's fixture (2,000 rows, four keys each) stays on the in-memory path and still refuses. The recording itself is unchanged.
+
 [Recorded output](output.log) · [Timing](timing.log) · [Retained before](before.txt)
 
 Replay downloaded files with `scriptreplay --log-out output.log --log-timing timing.log`. Reproduce the fixture from the repository root with `bash docs/probes/pr-demos/order-key-budget/run.sh`. No network, credentials or production store is used.

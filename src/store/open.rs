@@ -383,6 +383,7 @@ impl Store {
         Self::migrate_pending_share_queries(&conn)?;
         Self::migrate_retraction_tx(&conn)?;
         Self::migrate_graph_events(&conn)?;
+        super::events_retention::migrate_event_instant_index(&conn)?;
         // AFTER migrate_named_graphs: the fork registry references graphs(g).
         Self::migrate_forks(&conn)?;
         Self::migrate_frozen_packs(&conn)?;
@@ -630,6 +631,7 @@ impl Store {
             defer_auto_embed: false,
             pending_embed: None,
             attachments: Vec::new(),
+            alias_view: false,
             pack_manifests: Vec::new(),
             acquisition_anchors: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             acquisition_incarnation: crate::acquisition::composed::new_incarnation(),
