@@ -60,6 +60,7 @@ pub(super) fn with_query<T>(
     ctx: &TemporalContext,
     evaluate: impl FnOnce(Query, &TemporalContext, &TemporalContext) -> Result<T>,
 ) -> Result<T> {
+    cancellation::check()?;
     if ctx.as_of_tx.is_some() && !store.attachments().is_empty() {
         return Err(Error::Store(
             "as_of_tx is refused for a store with attached databases: transaction IDs are \
@@ -120,7 +121,7 @@ pub(super) fn with_query<T>(
             | Query::Describe { pattern, .. }
             | Query::Ask { pattern, .. } => pattern,
         };
-        path_budget::contains_path(pattern)
+        (cancellation::active() || path_budget::contains_path(pattern))
             .then(|| ProgressGuard::path_only(&store.conn))
             .transpose()?
     };

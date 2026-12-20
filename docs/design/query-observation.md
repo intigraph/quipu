@@ -35,15 +35,16 @@ did not end on a worker thread.
 
 The stage timings are monotonic elapsed milliseconds, not a CPU profile. Early exits may
 include guard cleanup in the held interval. Null means the stage was not
-observed; it must not be interpreted as zero. `worker_outcome` is `ok`, `error`,
+observed; it must not be interpreted as zero. `worker_outcome` is `ok`, `error`, `cancelled`,
 `unfinished`, or `not_started`. An early exit without a final result is
 `unfinished`, not an inferred successful evaluation.
 
 The observation moves into the blocking closure. Its end record therefore
 describes blocking work ending even when the HTTP future has already emitted a
 499 or timed out. A closure dropped before dispatch reports `not_started` and
-null stage timings. These records do not prove that a client received a response
-or that cancellation stopped the worker. Requests rejected before this
+null stage timings. A 499 records a dropped request. Only a worker that
+observed cancellation at a read checkpoint and failed reports `cancelled`.
+A late disconnect can still pair with `ok`. Requests rejected before this
 instrumentation have no observation pair; absence alone is not execution proof.
 
 This adds hashing and two bounded-field log records per admitted query. It does

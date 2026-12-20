@@ -2,6 +2,7 @@
 
 #[cfg(unix)]
 pub(crate) mod composed;
+pub(crate) mod disconnect;
 mod routes;
 pub(crate) mod singleflight;
 mod terms_v2;
@@ -297,6 +298,7 @@ async fn answer_query(
         observation.acquired();
 
         let run = |store: &quipu::Store| -> Result<axum::response::Response, AppError> {
+            quipu::sparql::cancellation::check()?;
             // quipu-tkh: `"federated": true` fans the WHOLE query text out
             // through the federated provider — the local store plus every
             // configured remote — and reports who answered (`providers` /
@@ -536,10 +538,11 @@ async fn answer_query(
         // the await would miss exactly the abandoned requests the budget exists
         // to bound, and would report 0 while the budget fired constantly
         // (aegis-raq1ok).
-        if result
-            .as_ref()
-            .err()
-            .is_some_and(AppError::is_query_timeout)
+        if !quipu::sparql::cancellation::stopped()
+            && result
+                .as_ref()
+                .err()
+                .is_some_and(AppError::is_query_timeout)
         {
             quipu::metrics::metrics().observe_deadline_interrupt(&client);
             quipu::metrics::metrics()
@@ -559,3 +562,6 @@ async fn answer_query(
     })
     .await
 }
+
+#[cfg(test)]
+mod disconnect_tests;

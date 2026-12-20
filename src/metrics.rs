@@ -188,6 +188,7 @@ pub struct Metrics {
     /// High-water-mark RSS in bytes, sampled after each write and at scrape.
     /// A 15s scrape can miss the peak of a burst export; this catches it.
     peak_rss_bytes: AtomicU64,
+    query_cancellations: AtomicU64,
     /// client -> requests the admission deadline INTERRUPTED (aegis-raq1ok).
     ///
     /// The admission budget shipped with no way to observe it firing. Response
@@ -223,6 +224,11 @@ pub fn metrics() -> &'static Metrics {
 pub(crate) use search::counter_delta as search_counter_delta;
 
 impl Metrics {
+    /// Count workers that stopped at a checkpoint after an HTTP disconnect.
+    pub fn observe_query_cancellation(&self) {
+        self.query_cancellations.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// Count one canonical terminal search event, without query/identity labels.
     pub fn observe_search(&self, event: &crate::search_outcome::observation::Event) {
         self.search_outcomes.observe(event);
@@ -537,6 +543,13 @@ impl Metrics {
             );
         }
 
+        let _ = writeln!(
+            out,
+            "# HELP quipu_query_cancellations_total Query workers stopped after an HTTP disconnect.\n\
+             # TYPE quipu_query_cancellations_total counter\n\
+             quipu_query_cancellations_total {}",
+            self.query_cancellations.load(Ordering::Relaxed)
+        );
         out.push_str(
             "# HELP quipu_query_deadline_interrupts_total Requests the admission deadline interrupted, by caller (aegis-raq1ok).\n\
              # TYPE quipu_query_deadline_interrupts_total counter\n",

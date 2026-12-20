@@ -166,6 +166,9 @@ pub fn check_eval_budget(
     {
         return Err(crate::error::Error::QueryComplexity { limit: cap });
     }
+    if i.is_multiple_of(BUDGET_POLL_STRIDE) {
+        super::cancellation::check()?;
+    }
     if i.is_multiple_of(BUDGET_POLL_STRIDE) && ctx.deadline.is_some_and(|dl| dl.passed()) {
         return Err(crate::error::Error::QueryTimeout {
             elapsed_ms: 0,

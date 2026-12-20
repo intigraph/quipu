@@ -141,7 +141,14 @@ impl Observation {
 
     pub(super) fn finished(&mut self, ok: bool) {
         self.held_ms = self.acquired.map(|t| t.elapsed().as_secs_f64() * 1_000.0);
-        self.outcome = if ok { "ok" } else { "error" };
+        self.outcome = if ok {
+            "ok"
+        } else if quipu::sparql::cancellation::stopped() {
+            quipu::metrics::metrics().observe_query_cancellation();
+            "cancelled"
+        } else {
+            "error"
+        };
     }
 
     fn record(&self, event: &str) -> Value {
@@ -327,6 +334,30 @@ mod tests {
             Box::new(move |record| sink.lock().unwrap().push(record)),
         );
         (observation, records)
+    }
+
+    #[test]
+    fn cancellation_requires_an_acknowledged_checkpoint() {
+        for acknowledged in [false, true] {
+            let (mut observation, records) = capture(&json!({"query":"ASK {}"}), Some(7));
+            let signal = quipu::sparql::cancellation::Cancellation::default();
+            signal.clone().scope(|| {
+                observation.dispatched();
+                observation.acquired();
+                signal.cancel();
+                if acknowledged {
+                    assert!(quipu::sparql::cancellation::check().is_err());
+                }
+                observation.finished(!acknowledged);
+            });
+            drop(observation);
+            let records = records.lock().unwrap();
+            assert_eq!(
+                records[1]["worker_outcome"],
+                if acknowledged { "cancelled" } else { "ok" }
+            );
+            assert!(records[1]["store_held_ms"].is_number());
+        }
     }
 
     #[test]
