@@ -230,11 +230,11 @@ fn run_task(
 fn paired_baseline() {
     freeze();
     let mut workload: Value = serde_json::from_str(WORKLOAD).unwrap();
-    match (
+    let limits = match (
         std::env::var_os("AGENT_SEARCH_TRACE"),
         std::env::var_os("AGENT_SEARCH_TRACE_SHA256"),
     ) {
-        (None, None) => println!("synthetic workload"),
+        (None, None) => Limits::frozen(),
         (Some(path), Some(expected)) => {
             let bytes = std::fs::read(path).expect("read redacted workload");
             assert_eq!(
@@ -243,11 +243,11 @@ fn paired_baseline() {
             );
             let supplied: Value = serde_json::from_slice(&bytes).unwrap();
             workload["sessions"] = supplied["sessions"].clone();
-            println!("external workload");
+            println!("legacy external workload");
+            Limits::from_trace(&workload)
         }
         _ => panic!("supply both trace and frozen checksum"),
-    }
-    let limits = Limits::from_trace(&workload);
+    };
     assert!(
         (1..=32).contains(&limits.readers),
         "unsupported concurrency"

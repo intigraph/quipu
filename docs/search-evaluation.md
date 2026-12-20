@@ -137,16 +137,21 @@ the offline byte tokenizer. Repeated packets are charged again.
 
 ### Workload freeze
 
-The synthetic trace exercises the proposed two calls, 2,000 tokens per task
-and 1,000 ms per call. For a platform run supply `AGENT_SEARCH_TRACE` pointing
-to a local redacted JSON file and `AGENT_SEARCH_TRACE_SHA256` set to its
-independently recorded checksum. Use the workload fixture's sessions format
-with relative times and assigned allowances only. The runner takes maximum
-overlap of half-open intervals (supported range 1–32) and the smallest
-allowance per dimension capped by the proposal. A late call fails its task
-and sets `within_budget` to false even when `p95_us` meets the deadline.
-The report includes the slowest warm call in `max_us`.
-Record the build, hardware, tokenizer and
-trace identity privately before comparison. Platform concurrency, model
-token usage and limits remain unverified until measured on authorized traces.
-Do not use synthetic results to tune or authorize rollout.
+[Limits v2](../tests/fixtures/agent-search/limits-v2.json) fixes two concurrent
+readers, at most two calls per task and 2,000 tokens **per call** including
+proofs. The existing byte count above is named `compact-json-utf8-byte/v1`.
+Unused tokens cannot transfer between calls. Warm p95 must be at most
+1,000 ms for MCP `quipu_search` and the st and cy context readers. The
+individual 1,000 ms deadline also remains in force. A late call fails its
+task and sets `within_budget` to false even if `warm_p95_met` is true.
+
+The original synthetic keyword, semantic and hybrid p95 measurements were
+1.925, 2.696 and 4.033 ms respectively. These are baseline observations.
+Certification awaits the first live warm measurement after flag enablement.
+
+The v1 workload's 2,000 tokens covered the entire task. Default development
+runs reuse its warmup and repeat counts only. For legacy replay only, supply
+`AGENT_SEARCH_TRACE` and `AGENT_SEARCH_TRACE_SHA256` with a local redacted
+sessions file and its independent checksum. This retains maximum session
+overlap (1–32) and minimum allowances capped at the old task limits.
+Check `token_scope` before comparing reports.
