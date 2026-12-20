@@ -285,7 +285,7 @@ credentials_file = "/etc/quipu/witness.json"      # owner-only (0600)
 Every key shown except `witness_ca_file` is required and an unknown key
 refuses the config. `legacy_witness_config`, the path of a protected legacy
 enrollment witness TOML, is optional. The optional `[quipu.graph_sets.reads]`
-table and `central_reads` key are described below. `prefixes` must name exactly the routed owner graphs of the catalog. `catalog_file` is
+table and the optional `central_reads` and `episodes` keys are described below. `prefixes` must name exactly the routed owner graphs of the catalog. `catalog_file` is
 JSON that no group or other user can write. Every member is an exact IRI; there
 is no prefix or pattern membership, so an open-ended family of graphs stays on
 the ordinary writer:
@@ -315,6 +315,14 @@ exits the server** with one line; it never falls back to an ordinary writable
 open. The admitted owners live for the process, and `/update` requests that
 target their members are routed to the owning file (see
 [routed updates](../reference/rest-api.md#durable-write-ids-on-routed-updates)).
+
+Set `episodes = true` under `[quipu.graph_sets]` to route
+[episode writes](../reference/rest-api.md#post-episode) too. The default is
+false. Before enabling, provision each owner's named shape registry with the
+same names and Turtle bytes as ROOT. Pause routed episodes during registry
+changes. Enable this only for graphs whose validation facts are self-contained
+and whose entities may resolve against the whole owner file.
+
 Two read surfaces are opt-in and off by default:
 
 - `[quipu.graph_sets.reads]` mounts `POST /graph-sets/query`, an authenticated

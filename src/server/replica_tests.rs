@@ -329,6 +329,7 @@ fn configured_legacy_witness_routes_server_open_through_enrolled_admission() {
             prefixes: Default::default(),
             reads: None,
             central_reads: false,
+            episodes: false,
         }),
         ..Default::default()
     };

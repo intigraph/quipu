@@ -60,7 +60,7 @@ pub(crate) fn start(
         // Process-lifetime, like the served StoreHandle: the owners' leases
         // must outlive every request.
         let router: &'static _ = Box::leak(Box::new(router));
-        crate::update::update_route::install(router).unwrap_or_else(|e| fail(e));
+        crate::update::update_route::install(router, sets.episodes).unwrap_or_else(|e| fail(e));
         if sets.central_reads {
             let (budget, admission) = reads
                 .as_ref()

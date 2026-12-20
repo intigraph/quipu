@@ -511,7 +511,7 @@ rw_handler!(mapping_apply, quipu::tool_mapping_apply);
 rw_handler!(reject_proposal, quipu::tool_reject_proposal);
 
 #[path = "episode_handler.rs"]
-mod episode_handler;
+pub(crate) mod episode_handler;
 pub(crate) use episode_handler::episode;
 
 rw_handler!(episodes_complete, quipu::tool_episodes_complete);

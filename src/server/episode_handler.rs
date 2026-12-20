@@ -29,12 +29,12 @@ pub(crate) async fn episode(
     axum::Json(i): axum::Json<JsonValue>,
 ) -> Result<axum::Json<JsonValue>, AppError> {
     let timing = crate::request_middleware::episode_timing::Timeline::current();
-    let result = run(s, i, timing.clone()).await;
+    let result = run_episode_request(s, i, timing.clone()).await;
     timing.enter("response");
     result
 }
 
-async fn run(
+async fn run_episode_request(
     s: SharedStore,
     i: JsonValue,
     timing: crate::request_middleware::episode_timing::Timeline,
@@ -48,8 +48,15 @@ async fn run(
             p.enter(phase);
         }
     };
-    let prepared = if !super::super::auth::request_identity()
-        .is_some_and(|i| i.auth_class == "scoped_named_bearer")
+    #[cfg(unix)]
+    let owner = episode_owner(crate::update::update_route::episode_router(), &i)?;
+    #[cfg(unix)]
+    let legacy = owner.is_none();
+    #[cfg(not(unix))]
+    let legacy = true;
+    let prepared = if legacy
+        && !super::super::auth::request_identity()
+            .is_some_and(|i| i.auth_class == "scoped_named_bearer")
         && s.resolves_off_writer()
     {
         let (reader_store, input) = (s.clone(), i.clone());
@@ -86,6 +93,17 @@ async fn run(
     timing.enter("write_permit");
     let result = write_blocking_until(std::time::Instant::now(), deadline, move || {
         let work = || {
+            #[cfg(unix)]
+            if let Some(owner) = owner {
+                timing.enter("write");
+                let out = routed_episode(owner, &s, &i)?;
+                timing.enter("response");
+                return Ok(axum::Json(super::super::input_fields::annotate(
+                    stringify!(quipu::tool_episode),
+                    &i,
+                    out,
+                )));
+            }
             let (out, work) = {
                 timing.enter("lock_wait");
                 let mut st = s.write_lock_observed(|| timing.enter("write"))?;
@@ -158,4 +176,33 @@ fn pooled_episode_reader(
                 readers[next % readers.len()].lock()
             }),
     )
+}
+
+#[cfg(unix)]
+pub(crate) fn episode_owner<'a>(
+    router: Option<&'a quipu::store::graph_owner::GraphSetRouter>,
+    input: &JsonValue,
+) -> quipu::Result<Option<&'a quipu::store::graph_owner::GraphSetOwner>> {
+    use quipu::store::graph_owner::SetTarget;
+    let (Some(router), Some(graph)) = (router, input.get("graph").and_then(JsonValue::as_str))
+    else {
+        return Ok(None);
+    };
+    match router.target_graphs(&[Some(graph.to_owned())].into())? {
+        SetTarget::Legacy => Ok(None),
+        SetTarget::Routed(key) => router
+            .routed_owner(key)
+            .map(Some)
+            .ok_or_else(|| quipu::Error::InvalidValue("episode owner is not admitted".into())),
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn routed_episode(
+    owner: &quipu::store::graph_owner::GraphSetOwner,
+    legacy: &SharedStore,
+    input: &JsonValue,
+) -> quipu::Result<JsonValue> {
+    let context = quipu::store::graph_owner::EpisodeContext::from_root(&legacy.read())?;
+    owner.episode(input, &context)
 }

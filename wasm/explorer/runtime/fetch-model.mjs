@@ -1,3 +1,4 @@
+import { requestModel } from "./model-request.mjs";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -13,7 +14,7 @@ for (const { path: name, sha256: expected } of manifest.files) {
   }
   if (existing && hash(existing) === expected) continue;
   const url = `https://huggingface.co/${manifest.model}/resolve/${manifest.revision}/${name}`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  const response = await requestModel(url);
   if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (hash(bytes) !== expected) throw new Error(`${name}: model checksum differs`);

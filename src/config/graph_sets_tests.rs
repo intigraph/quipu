@@ -118,6 +118,9 @@ fn full_table_parses_and_incomplete_or_unknown_fields_refuse() {
     let root = Path::new("/srv/owners");
     let cfg = parse(&table(root)).unwrap().graph_sets.unwrap();
     assert!(cfg.enabled);
+    assert!(!cfg.episodes);
+    let opt_in = table(root).replace("enabled = true", "enabled = true\nepisodes = true");
+    assert!(parse(&opt_in).unwrap().graph_sets.unwrap().episodes);
     assert_eq!(cfg.root, root);
     assert_eq!(cfg.memory_mib, 512);
     assert_eq!(

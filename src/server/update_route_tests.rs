@@ -55,7 +55,8 @@ fn route(graph: &str, file: &str, store: &Store) -> CatalogRoute {
 fn fx() -> Fx {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let tracker = adopted(&root, "tracker.db", &[P, PROV, EPH]);
+    let mut tracker = adopted(&root, "tracker.db", &[P, PROV, EPH]);
+    tracker.set_base_ns("https://example.org/");
     let other = adopted(&root, "other.db", &[Q]);
     let legacy = Store::open(root.join("legacy.db").to_str().unwrap()).unwrap();
     // Pre-cutover copies stay in legacy, so only the fence refuses a bypass.
@@ -903,3 +904,6 @@ fn membership_noop_has_empty_mutations_and_retains_authorized_members() {
             .starts_with("qcut1.")
     );
 }
+
+#[path = "episode_route_tests.rs"]
+mod episodes;

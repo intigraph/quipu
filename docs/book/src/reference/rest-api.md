@@ -1306,7 +1306,16 @@ time. The response is `{"facts": [{"entity", "predicate", "value",
 
 Ingest an episode.
 
-Episode SHACL validation resolves referenced nodes' types from ROOT and the
+With `[quipu.graph_sets] episodes = true`, an exact routed `graph` selects its
+enrolled owner for resolution, provenance and commit. Resolution sees all
+graphs in that file. The transaction ID is local to that owner. The server
+refuses signed routed episodes, missing or mismatched ROOT shape registries
+and owner errors without retrying on legacy. Loaded shapes must match ROOT's
+admission snapshot by name and Turtle bytes. Validation uses facts in the
+destination graph only. A reference requiring legacy ROOT facts may therefore
+fail validation. Omitted and unrouted graphs keep the ordinary behavior.
+
+Ordinary episode SHACL validation resolves referenced nodes' types from ROOT and the
 episode's destination `graph`, matching `/knot`. A node used only as an edge
 endpoint can satisfy `sh:class` from those stored types without appearing in
 `nodes` or receiving new `prov:wasGeneratedBy` provenance. Types in unrelated

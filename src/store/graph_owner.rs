@@ -502,6 +502,8 @@ mod durable;
 
 #[path = "graph_owner_set.rs"]
 mod graph_set;
+#[cfg(feature = "shacl")]
+pub use graph_set::EpisodeContext;
 pub use graph_set::{
     AttachedReadCheckout, GraphSetBatch, GraphSetDataset, GraphSetOwner, GraphSetRouter, OwnerHold,
     SetTarget, mini_fork, participant,

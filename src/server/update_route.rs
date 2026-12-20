@@ -191,7 +191,7 @@ pub(super) fn dispatch(
 }
 
 #[cfg(unix)]
-static ROUTER: std::sync::OnceLock<&'static quipu::store::graph_owner::GraphSetRouter> =
+static ROUTER: std::sync::OnceLock<(&'static quipu::store::graph_owner::GraphSetRouter, bool)> =
     std::sync::OnceLock::new();
 
 /// Install the process-lifetime router admitted at startup. Once only.
@@ -199,16 +199,24 @@ static ROUTER: std::sync::OnceLock<&'static quipu::store::graph_owner::GraphSetR
 #[cfg_attr(not(feature = "ownership-witness-s3"), allow(dead_code))]
 pub(crate) fn install(
     router: &'static quipu::store::graph_owner::GraphSetRouter,
+    episodes: bool,
 ) -> Result<(), &'static str> {
     ROUTER
-        .set(router)
+        .set((router, episodes))
         .map_err(|_| "a graph-set router is already installed")
 }
 
 /// The installed router, if `[quipu.graph_sets]` admitted one.
 #[cfg(unix)]
 pub(crate) fn router() -> Option<&'static quipu::store::graph_owner::GraphSetRouter> {
-    ROUTER.get().copied()
+    ROUTER.get().map(|&(router, _)| router)
+}
+
+#[cfg(unix)]
+pub(crate) fn episode_router() -> Option<&'static quipu::store::graph_owner::GraphSetRouter> {
+    ROUTER
+        .get()
+        .and_then(|&(router, enabled)| enabled.then_some(router))
 }
 
 /// Decide where `update` (the exact text that will be evaluated) goes.
