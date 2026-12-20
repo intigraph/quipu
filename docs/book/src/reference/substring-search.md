@@ -6,6 +6,10 @@ the index. Unsupported expressions and historical reads retain the ordinary
 evaluator. Central composed reads use per-file substring candidates when every
 mounted file has a complete index at the captured current cut.
 
+Pass `--kind substring` explicitly because the default is `keyword`. The default
+batch size is 500. During the protected ingest window, including both boundary
+minutes, backfill stops before opening or creating the index.
+
 Prepare an owned, quiescent database copy with the matching binary:
 
 ```sh

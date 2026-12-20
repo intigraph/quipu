@@ -47,8 +47,12 @@ SHACL, policy, ownership and event gates. Do not infer commit from an HTTP statu
 A failed RELEASE must not expose a committed witness.
 
 `src/store/ops_transaction.rs` already has atomic OWL batch receipts, making it
-the candidate integration boundary. `src/server/publication.rs` owns the actual
-blocking worker and calls completion only after deferred embedding. The ordinary
+the candidate integration boundary. `src/server/publication.rs` owns the v1
+process-local `/knot` worker. The durable (v2) worker is `src/server/knot_durable.rs`
+(`knot`): one admission permit covers durable admission, the effect, deferred
+embedding and terminal recording, and it records completion only after deferred
+embedding ends. When the request runs inside a writer scope, that worker discards
+the deferred embedding work rather than running it. The ordinary
 `tool_knot` path in `src/mcp/knot.rs` distinguishes snapshot and assertion writes;
 both must bind the same original attempt, including no-op and refusal outcomes.
 

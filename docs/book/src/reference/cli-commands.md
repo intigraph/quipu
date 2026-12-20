@@ -2,7 +2,7 @@
 
 # CLI Command Index
 
-Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`. Commands that bypass the default store (hooks, Git merge drivers, `share diff`, `asof-rdf`, `mini`) do not list it. Pilot verbs list `--db` only when they take an explicit database file. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax. A path marked **Feature-gated** is compiled only with the named cargo feature; a build without it lists the path in help and refuses to run it.
+Every `quipu` command path with its syntax, generated from the same catalogue that admits arguments, so it cannot list a command the binary refuses or miss one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` and refuse `--db`. Transient commands also refuse `--db`. Commands that bypass the default store (hooks, Git merge drivers, `share diff`, `asof-rdf`, `mini`) do not list it. Pilot verbs list `--db` only when they take an explicit database file. For explanations and examples see [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax. A path marked **Feature-gated** is compiled only with the named cargo feature; a build without it lists the path in help and refuses to run it.
 
 ## `qp fluent`
 
@@ -896,6 +896,10 @@ qp share
 
 - `--pointers <VALUE>`: TOML file declaring external graph pointers.
 
+- `--require-profile <VALUE>`: Exact recipient shapes registry reference to require; needs --require-profile-sha256.
+
+- `--require-profile-sha256 <VALUE>`: Lowercase sha256:<64 hex> of the reviewed profile Turtle bytes; needs --require-profile.
+
 - `--no-shapes`: Omit shapes from the share.
 
 - `--no-queries`: Omit stored queries from the share.
@@ -1006,9 +1010,9 @@ Verify a delta share against its parent share.
 qp import delta <parent-share> <delta-share>
 ```
 
-- `--actor <VALUE>`: Actor recorded in operation provenance.
+Transient: verifies in a fresh in-memory store, persists nothing and refuses `--db`.
 
-- `--destination <VALUE>`: Publication destination evaluated by policy.
+- `--actor <VALUE>`: Actor recorded in operation provenance.
 
 - `--query-namespace <VALUE>`: Namespace for imported stored queries.
 

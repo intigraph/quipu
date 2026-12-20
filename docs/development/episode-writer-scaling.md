@@ -32,6 +32,11 @@ within 2x across sizes, equal submitted fact counts and graph-scoped read-back
 of every node. These native synchronous timings exclude HTTP scheduling and
 inference after the writer is released; they are not HTTP latency quantiles.
 
+With six samples, "p50" and "p90" are order statistics, not interpolated
+quantiles: after sorting, p50 is the fourth sample (index 3) and p90 is the
+sixth, the maximum (index 5), in `src/episode/scaling_tests.rs`. The 2x gate
+compares those p50 values across sizes.
+
 The ordinary embedding tests also compare text with the full-history reader and
 count actual SQLite VM instructions as reference history grows 100x. This
 deterministic work bound complements the explicitly invoked timing control.

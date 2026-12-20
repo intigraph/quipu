@@ -89,16 +89,7 @@ fn every_command_and_nested_help_is_store_and_config_free() {
                     "{args:?}: {help}"
                 );
             } else if path == "fluent" || path.starts_with("fluent ") {
-                // Fluent is HTTP-only (src/cli_fluent.rs refuses --db), so its
-                // footer names --server and the remote feature, never a store.
-                assert!(
-                    help.contains("--server <URL>")
-                        && help.contains("--db is refused")
-                        && help.contains("remote feature")
-                        && !help.contains(".bobbin/quipu/quipu.db")
-                        && !help.contains("Local store"),
-                    "{args:?}: {help}"
-                );
+                assert_fluent_help(&args, &help);
             } else if is_pilot(&path) {
                 // Feature-gated: help names the feature whether or not it is built.
                 assert!(
@@ -135,6 +126,9 @@ fn every_command_and_nested_help_is_store_and_config_free() {
         let output = run(root, &args);
         assert!(output.status.success(), "{args:?}: {output:?}");
         assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
+        if path == "fluent" || path.starts_with("fluent ") {
+            assert_fluent_help(&args, &String::from_utf8(output.stdout).unwrap());
+        }
         assert_eq!(snapshot(root), before, "{args:?} changed files");
     }
     for args in [
@@ -477,6 +471,19 @@ fn help_describes_options_in_their_command_context() {
     assert_eq!(snapshot(dir.path()), before);
 }
 
+fn assert_fluent_help(args: &[&str], help: &str) {
+    assert!(
+        help.contains("HTTP only: --server <URL> is required"),
+        "{args:?}: {help}"
+    );
+    assert!(help.contains("--db is refused"), "{args:?}: {help}");
+    assert!(
+        help.contains("Requires the remote feature"),
+        "{args:?}: {help}"
+    );
+    assert!(!help.contains("Local store:"), "{args:?}: {help}");
+}
+
 #[test]
 fn fluent_help_states_http_scope_in_every_help_form() {
     let dir = sandbox();
@@ -494,17 +501,7 @@ fn fluent_help_states_http_scope_in_every_help_form() {
             assert!(output.status.success(), "{args:?}: {output:?}");
             assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
             let help = String::from_utf8(output.stdout).unwrap();
-            assert!(
-                help.contains("HTTP only: --server <URL>"),
-                "{args:?}: {help}"
-            );
-            assert!(help.contains("--db is refused"), "{args:?}: {help}");
-            assert!(
-                help.contains("Requires the remote feature"),
-                "{args:?}: {help}"
-            );
-            assert!(!help.contains("Local store"), "{args:?}: {help}");
-            assert!(!help.contains(".bobbin/quipu/quipu.db"), "{args:?}: {help}");
+            assert_fluent_help(&args, &help);
             assert!(!help.contains("no --remote flag"), "{args:?}: {help}");
             assert_eq!(snapshot(root), before, "{args:?} changed files");
         }

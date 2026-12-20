@@ -49,10 +49,12 @@ other than the crew host.
 | Change-stream filters | `predicate`, `subject`, `member` (`stream-filters.md`) | Per-subscriber push filtering for change consumers. | Record-level; see §3.2 for why a replica does not use it. |
 | HA read profile | `ha-read-profile` feature (`sqlite-ha-read-profile.md`) | Same-snapshot `min_tx`, exact-scope policy check, zero-lag and explicit age bound, Query plus Replicate authority. | Library only; no server path constructs it. |
 
-The pieces cover the mechanism. What is missing is small and listed in §8:
-a readiness answer and a source-transaction header for the scoped role, a
-`min_tx` check on the serving path, and a scoped read credential for the
-stream.
+### 2.1 Current source status
+
+The relay now supplies readiness, source transaction headers, a minimum
+transaction check and scoped transport credentials (S1–S3). See
+[§11](#11-current-behaviour-on-main) for the current contract. The client
+still owns display and fallback (S4). The relay never redirects requests.
 
 ## 3. Mechanism
 
@@ -371,6 +373,12 @@ staleness headers, while `GET /replica/ready` answers `503`.
 | `503` | `requires_primary` | Semantic, hybrid or automatic search. The body carries `"fallback": "main"`. |
 | `503` | `relay` | Any write route except `/replicate/*`. |
 
+For `/query`, a valid minimum takes precedence over the bootstrap check.
+With no cursor, the relay returns `409` with `source_tx: null` if a minimum
+was supplied and `503 bootstrap_incomplete` otherwise. An implicit ROOT
+outside the subscription, an unbounded `GRAPH ?g` without a named dataset,
+`SERVICE`, `DESCRIBE` and mounted attachments fail the dataset check.
+
 `GET /replica/ready` on a relay returns `200` with `ready`, `source_tx`,
 `source_time` and `staleness_ms` only when all of these hold: signed coverage
 exists, the staleness bound is known, `max_staleness_ms` is configured, and the
@@ -380,6 +388,9 @@ these reasons: `bootstrap_incomplete`, `staleness_unknown`,
 `snapshot_unavailable`. Every read and readiness response carries
 `x-quipu-replica-source-tx`, `x-quipu-replica-source-time` and
 `x-quipu-relay-staleness-ms`, each `unknown` when not known.
+
+The relay omits the full follower's `x-quipu-replica-confirmed-age-s` and
+`x-quipu-replica-lag-tx` headers.
 
 A client therefore falls back to the primary on `403`, `409` or `503`. It
 treats a `400` as its own request error, and it routes by readiness rather

@@ -15,8 +15,11 @@ duplicates fail startup validation. OPTIONS is refused outside CORS: migrate
 browser clients through the same origin or an authenticated broker before
 activation. An unsigned CORS preflight must not become an implicit exception.
 
-A valid signature resolves the principal through the protected binding. Supplied
-agent/session declarations must match that binding. POST `/identity` returns
+A valid signature resolves the principal through the protected binding. In
+required mode, supplied agent/session declarations must match that binding;
+outside required mode they are not compared (`src/server/write_attest.rs`).
+Under the bearer read profile (`read_auth = "bearer"`), a signed read must also
+carry this store's bearer credential (`src/server/auth_guard.rs`). POST `/identity` returns
 only the verified principal, key ID, session and authentication class; a bearer
 cannot manufacture its result. Agent and session declarations are compared
 with the binding only in required mode; with the setting off they remain

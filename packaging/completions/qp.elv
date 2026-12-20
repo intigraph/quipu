@@ -637,6 +637,8 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --attest-introducer 'Attestation introducer identifier'
             cand --attest-nonce 'Unique attestation nonce'
             cand --pointers 'TOML file declaring external graph pointers'
+            cand --require-profile 'Exact recipient shapes registry reference to require; needs --require-profile-sha256'
+            cand --require-profile-sha256 'Lowercase sha256:<64 hex> of the reviewed profile Turtle bytes; needs --require-profile'
             cand --no-shapes 'Omit shapes from the share'
             cand --no-queries 'Omit stored queries from the share'
             cand --turtle 'Include a human-readable Turtle export'
@@ -703,9 +705,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand review 'Review staged shares awaiting promotion'
         }
         &'qp;import;delta'= {
-            cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --actor 'Actor recorded in operation provenance'
-            cand --destination 'Publication destination evaluated by policy'
             cand --query-namespace 'Namespace for imported stored queries'
             cand -h 'Print help'
             cand --help 'Print help'

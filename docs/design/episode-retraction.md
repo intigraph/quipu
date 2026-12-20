@@ -2,7 +2,7 @@
 
 > **Implementation status (2026-07-23, kelly):** ✅ **Implemented** — verified by
 > mechanism. `Store::retract_episode_with_policy` + `OrphanPolicy::{Preserve,Refuse,Allow}`
-> (`src/store/ops.rs`, both-outcomes tested in `src/store/tests.rs`); the
+> (`src/store/episode_retract.rs`, both-outcomes tested in `src/store/tests.rs`); the
 > `/episode/retract` and single-statement `/retract` routes (`src/server.rs`,
 > `src/http_auth.rs` write-endpoints); the `tool_retract_episode` MCP tool
 > (`src/mcp/tools.rs`); the `identity_orphans` report + default `preserve` policy are
@@ -20,8 +20,9 @@ wrote, surfacing the store's existing internal retraction path over HTTP.
 
 ## The Motivating Problem
 
-Before this, Quipu writes were assert-only: `/episode` and `/knot` add facts;
-`/cord` / `/unravel` are read-only time-travel. The bitemporal store supported
+Before retraction, `/episode` and `/knot` could only assert facts.
+`/cord` reads current facts and `/unravel` supports historical reads.
+The bitemporal store supported
 retraction internally (`op=Retract`, `valid_to`) but nothing surfaced it. So
 removing a bad or test-only episode meant hand-surgery on SQLite.
 
@@ -40,29 +41,39 @@ That transaction source is the complete, precise provenance handle:
   contrast `prov:wasGeneratedBy` only links *entity nodes*, so it would miss
   edges and reifications.
 - **Precise** — idempotent assertion (`transact` skips a duplicate active
-  `(e, a, v)`) means each active fact has exactly **one** owning transaction.
+  `(e, a, v)`), so a repeated assertion does not create a second fact row. It
+  can still add a **source claim**: when another source asserts a fact that is
+  already active, the store records that source as an additional claim owner
+  (`co_owned_facts` in `src/store/claim_owners.rs`, staged by
+  `src/store/source_claims.rs`). A current fact can therefore have more than one
+  owning source.
 
-So "retract episode X" = close every currently-active asserted fact whose owning
-transaction carried `source = "episode:X"`.
+So "retract episode X" = remove episode X's claim from every currently-active
+asserted fact whose owning transaction carried `source = "episode:X"`, or that
+X co-claims (`src/store/episode_retract.rs`, `retract_episode_with_policy`). A fact
+disappears from current reads only when its last claim is removed; a fact that
+another source still claims stays current. The REST regression
+`src/server/source_claims_tests.rs` checks that removing one source leaves an
+identical fact from another source in place, in either order.
 
 ### Why this is shared-IRI-safe
 
-Retracting episode X closes only the facts X's transaction actually wrote. A fact
-about a shared entity (`quipu-server`, `kotare`) that was first asserted by a real
-episode keeps that real episode as its owner, so it survives. Re-ingests of the
+Retracting episode X removes only X's own claims. A fact about a shared entity
+(`quipu-server`, `kotare`) that a real episode asserted keeps that episode's
+claim, so it survives, even when X asserted the identical triple too. Re-ingests of the
 same episode create multiple transactions that all share the source tag, so every
 one of the episode's currently-active contributions is caught.
 
 ## Mechanism: Logical, Not Physical
 
-`Store::retract_episode` builds `Op::Retract` datums for the in-scope facts and
-commits them through the normal `transact` path. This sets `valid_to` on the
-original assertions and records retract rows — it never deletes anything. So:
+The store checks identity and shapes in each owning graph, then writes one
+retraction transaction per affected graph inside a shared savepoint. A refusal
+in any graph rolls back the whole operation. The response lists the graph IRIs,
+transaction IDs and claim counts in `graphs`. The top-level `tx_id` identifies
+the last transaction.
 
-- The facts drop out of **current** queries (`current_facts`, `/search`, SPARQL
-  at `valid_now`).
-- Time-travel (`/cord`, `/unravel`, `facts_as_of`, `entity_history`) still shows
-  them, now closed.
+When the last claim closes, the fact leaves current reads (including `/cord`).
+The original assertion and retraction remain available in history.
 
 Idempotent: a second retraction finds no active facts and is a no-op
 (`tx_id == NOOP_TX`, `retracted == 0`). Unknown episodes are likewise no-ops.
@@ -117,8 +128,21 @@ Two boundary conditions keep `preserve` from over-reaching:
 Idempotency is unchanged: a second retraction re-selects the preserved identity
 facts and preserves them again — `tx_id == NOOP_TX`, `retracted == 0`.
 
-Whatever the policy, the response **always** reports `identity_orphans` and
-`identity_orphan_entities`. Silence was the bug; the count is the control.
+Every successful response, whatever the policy, reports `identity_orphans` and
+`identity_orphan_entities`. Silence was the bug; the count is the control. A
+refusal is an error response instead (HTTP 400 for `refuse`), naming the nodes
+at risk, and writes nothing.
+
+### Shape refusals
+
+A retraction can also be refused by SHACL, independently of `on_orphan`. If a
+node that is still typed after the retraction (another writer asserts its type,
+or `preserve` kept it) would miss a value a reject shape requires (`sh:minCount`,
+`sh:hasValue`), the whole retraction is refused with the violations listed and
+nothing written (`enforce_retraction_shapes` in `src/store/retraction_gate.rs`, tested in
+`src/store/retraction_gate_tests.rs`). A node the episode removes entirely is not
+judged. Emit-only shapes queue `shacl.violation` events instead of refusing, and
+`shacl.validate_on_write = false` turns the check off for the store.
 
 ### The blunt tool was the only tool
 
@@ -132,20 +156,34 @@ when you really do mean the episode.
 
 ### Detecting existing ghosts
 
-For a whole-graph sweep, note that on this engine `FILTER NOT EXISTS` silently
-returns zero rows (aegis-cclm) — the obvious detector passes its own founding
-specimen. The idiom that actually works is `OPTIONAL` + `!bound`:
+When this section was written, `FILTER NOT EXISTS` silently returned zero rows
+on this engine, so the obvious detector passed its own founding
+specimen. That is no longer the case: the SPARQL tests in `src/sparql/tests.rs`
+(`filter_not_exists_basic`, `filter_not_exists_with_property_path` and
+`filter_not_exists_compatible_mapping_binds_outer_var`) cover `FILTER NOT EXISTS`,
+including a property path and compatible-mapping correctness.
+
+A ghost can lack a label, a type, or both, so check both identity predicates:
 
 ```sparql
 SELECT DISTINCT ?s WHERE {
   ?s ?p ?o .
   FILTER(strstarts(str(?s), "http://aegis.gastown.local/ontology/"))
-  OPTIONAL { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?l } FILTER(!bound(?l))
+  FILTER(NOT EXISTS { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?l }
+         || NOT EXISTS { ?s a ?t })
 }
 ```
 
-Exclude `stmt_*` reification nodes and the `aegis` root — those are unlabelled
-by design.
+Keep both `NOT EXISTS` tests in the outer filter, where `?s` is bound. Inside a
+separate `{ ... }` group (for example one branch of a `UNION`), `?s` is unbound
+when the filter runs, so the test matches any subject and the query returns no
+rows. On a temporary store holding one complete node, one unlabelled node and
+one untyped node, this query returned the two incomplete nodes.
+
+The earlier `OPTIONAL { ?s rdfs:label ?l } FILTER(!bound(?l))` form finds only
+unlabelled subjects; it does not find a node that kept its label but lost its
+type. Exclude `stmt_*` reification nodes and the `aegis` root — those are
+unlabelled by design.
 
 ## Surface
 
@@ -155,7 +193,11 @@ by design.
   RetractEpisodeOutcome` for an explicit policy plus the identity report.
 - Tool: `quipu_retract_episode` (`tool_retract_episode`).
 - HTTP: `POST /episode/retract` — body `{ "episode": "<name>" }` (aliases
-  `episode_id`, `name`; optional `timestamp`, `actor`, `on_orphan`).
+  `episode_id`, `name`; optional `timestamp`, `actor`, `on_orphan`, with
+  `orphan_policy` accepted as an alias for `on_orphan`).
+- Finer: `POST /retract` / `quipu_retract` with `entity`, `predicate` and
+  optional `value` closes statements in ROOT only. Its `allow_orphan` flag
+  defaults to `false`; it is separate from the episode route's `on_orphan`.
 
 ## Authorization (hq-azs / hq-otm)
 
@@ -189,25 +231,72 @@ deploy verification:
 
 ### Runbook (run by goldblum after the binary is deployed to kotare)
 
-```bash
-# 1. Confirm a test episode's facts are currently live (expect rows).
-curl -s http://quipu.example/query -X POST -H 'Content-Type: application/json' \
-  -d '{"query":"SELECT ?s ?p ?o WHERE { ?s ?p ?o . <http://aegis.gastown.local/ontology/episode_goldblum-deploy-verify-032> ?p2 ?o2 } LIMIT 5"}'
+This example covers ROOT only. Confirm from the original writes that all
+three episodes targeted ROOT before running it. Retraction affects every
+owning graph. For named graphs, repeat the statement and identity checks
+with the owning IRI in the `/query` request’s `graph` field. A negative
+ROOT result says nothing about a named graph.
 
-# 2. Retract each test episode (idempotent; safe to re-run).
-for ep in goldblum-deploy-verify-032 goldblum-confidence-verify-032 goldblum-final-verify-032; do
-  curl -s http://quipu.example/episode/retract -X POST -H 'Content-Type: application/json' \
-    -d "{\"episode\":\"$ep\",\"actor\":\"goldblum\"}"
-  echo
+> **Corrected 2026-12-19.** The original step 1 joined two disconnected
+> patterns (a cross product that returned unrelated rows), step 3 asked whether
+> `running_version_on` had *any* value (true for the real fact too), and step 5
+> checked only `rdfs:label` although it claimed to check type. The commands below
+> bind the exact episode and statements, fail on an HTTP error status, and check
+> both identity predicates. The incident counts and installed defaults of the
+> original run are not re-verified here.
+
+Save steps 1–2 as a Bash script and run it in a fresh directory. Only after
+verifying the original graph assignments, pass `--confirmed-root-only`.
+A live ROOT activity and a matching source tag do not rule out additional
+owners. Stop if the original assignments are unknown. The checks cover the
+legacy transaction log and assume no concurrent writes to these episodes.
+
+```bash
+# 1. Require evidence for every target before retracting any of them.
+set -euo pipefail
+[[ ${1:-} == --confirmed-root-only ]] || exit 1
+episodes=(goldblum-deploy-verify-032 goldblum-confidence-verify-032 goldblum-final-verify-032)
+transactions=$(curl -fsS http://quipu.example/transactions)
+for ep in "${episodes[@]}"; do
+  test ! -e "retract-$ep.json" || exit 1
+  jq -es --arg source "episode:$ep" '
+    length == 1 and (.[0].transactions | type == "array" and any(.source == $source))
+  ' <<<"$transactions" >/dev/null || exit 1
+  curl -fsS http://quipu.example/query -H 'Content-Type: application/sparql-query' \
+    -H 'Accept: application/sparql-results+json' \
+    --data "ASK { <http://aegis.gastown.local/ontology/episode_$ep> a <http://www.w3.org/ns/prov#Activity> }" \
+    | jq -es 'length == 1 and .[0].boolean == true' >/dev/null || exit 1
 done
 
-# 3. Verify the test facts are gone from CURRENT queries (expect 0 rows / ASK false),
-#    e.g. the deploy-test edge:
-curl -s http://quipu.example/query -X POST -H 'Content-Type: application/json' \
-  -d '{"query":"ASK { <http://aegis.gastown.local/ontology/quipu-server> <http://aegis.gastown.local/ontology/running_version_on> ?v }"}'
+# 2. Save each response, including the exact statements removed.
+for ep in "${episodes[@]}"; do
+  curl -sf http://quipu.example/episode/retract -X POST -H 'Content-Type: application/json' \
+    -d "{\"episode\":\"$ep\",\"actor\":\"goldblum\"}" > "retract-$ep.json" || exit 1
+  jq '{tx_id, graphs, retracted, identity_orphans, identity_preserved}' "retract-$ep.json"
+  # Steps 3–5 require a nonempty ROOT retraction. For a no-op, use the
+  # saved response from the original run instead.
+  jq -e '.retracted > 0 and ([.graphs[].graph] == ["urn:quipu:graph:root"])' \
+    "retract-$ep.json" >/dev/null || exit 1
+done
+```
+
+If a write fails, inspect the saved responses before proceeding. The three
+writes are independent. Run the remaining checks separately for each response,
+substituting its actual statements.
+
+```bash
+# 3. Verify each EXACT retracted statement is gone from CURRENT queries
+#    (expect ASK false), binding the value reported in step 2, e.g. for the
+#    deploy-test edge with the value <V> the response listed:
+curl -sf http://quipu.example/query -X POST -H 'Content-Type: application/json' \
+  -d '{"query":"ASK { <http://aegis.gastown.local/ontology/quipu-server> <http://aegis.gastown.local/ontology/running_version_on> <V> }"}'
+#    A statement that another source also claims stays current; that is correct,
+#    not a failed retraction. Confirm with the retraction transaction in history:
+curl -sf http://quipu.example/entity_history -X POST -H 'Content-Type: application/json' \
+  -d '{"iri":"http://aegis.gastown.local/ontology/quipu-server"}'
 
 # 4. Confirm real entities survive (expect the real facts intact).
-curl -s http://quipu.example/query -X POST -H 'Content-Type: application/json' \
+curl -sf http://quipu.example/query -X POST -H 'Content-Type: application/json' \
   -d '{"query":"SELECT ?p ?o WHERE { <http://aegis.gastown.local/ontology/quipu-server> ?p ?o }"}'
 
 # 5. IDENTITY POST-CHECK (aegis-arup). "Facts gone, shared entities intact" reads
@@ -216,10 +305,11 @@ curl -s http://quipu.example/query -X POST -H 'Content-Type: application/json' \
 #    still FINDABLE by name and by type:
 #      - every response above must show "identity_orphans": 0, or (under the
 #        default preserve policy) a matching "identity_preserved" count;
-#      - and the label scan must still return them:
-curl -s http://quipu.example/query -X POST -H 'Content-Type: application/json' \
-  -d '{"query":"ASK { <http://aegis.gastown.local/ontology/quipu-server> <http://www.w3.org/2000/01/rdf-schema#label> ?l }"}'
+#      - and both identity predicates must still be present (expect true):
+curl -sf http://quipu.example/query -X POST -H 'Content-Type: application/json' \
+  -d '{"query":"ASK { <http://aegis.gastown.local/ontology/quipu-server> <http://www.w3.org/2000/01/rdf-schema#label> ?l ; a ?t }"}'
 ```
 
-History is preserved: the retracted test facts remain visible via `/cord`
-time-travel, now closed — traceable, not erased.
+To inspect a fact before retraction, call `/unravel` with a `tx` at which
+the assertion was live, before the ROOT transaction in `graphs`. Use
+`/entity_history` to trace the change. `/cord` shows only current facts.

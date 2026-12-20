@@ -1,6 +1,11 @@
 # Projection aggregates: time windows, day buckets and a row cursor
 
-**Status:** proposed (2026-10-24). Extends the write-maintained projections
+**Status:** proposed 2026-10-24, since implemented: `until`, two-dimension
+`group_by` with UTC day buckets, the `after`/`next_after` row cursor and
+presence columns are served by `POST /projections`
+(`src/server/projections.rs`, tests in
+`src/store/projections_windows_tests.rs`). Section 1 records the limits as
+they were measured before this work. Extends the write-maintained projections
 (`src/store/projections.rs`, `projections_aggregate.rs`, `POST /projections`).
 It adds no new storage and no new maintenance path: three read-side
 parameters and one kind of declared column.
@@ -19,7 +24,8 @@ aggregate on that copy. The projection built in 22.7 s (73,658 rows), and its
 triggers added 2.9 ms to the median single-datum board write (14.1 to 17.0 ms;
 p99 26.3 to 27.9 ms). The closed-since count matched SPARQL exactly (43,796).
 
-Three things the brief needs cannot be expressed today:
+Three things the brief needed could not be expressed when this was written
+(all three have since been added; see section 2):
 
 - **No upper bound.** `since` keeps rows at or after an instant; a month
   needs `[start, end)`.
@@ -60,7 +66,11 @@ today.
   (entity, graph): with `graphs`, one entity can be a row in each graph, and
   an entity-only cursor would skip the rest of them. Every page
   carries `tx`. A page whose `tx` differs from the first page's is a different
-  snapshot, and the client restarts rather than splicing.
+  snapshot, and the client restarts rather than splicing. The exception is a
+  projection declared with `validity = true` (off by default): its pages also
+  carry a validity token, and pages with equal tokens may be spliced across a
+  `tx` change. See
+  [projection-page-validity.md](./projection-page-validity.md).
 
 - **Presence columns in the declaration**:
   `{"name": "inbox", "predicate": "<IRI>", "equals": <value>}` projects 1

@@ -96,11 +96,18 @@ hw:HostShape
 
 ### CLI
 
+Save the shape above as `homelab.shapes.ttl` (the repository does not ship this
+file), then load it by name and path, both positional:
+
 ```bash
-quipu shapes load homelab shapes/homelab.shapes.ttl --db homelab.db
+quipu shapes load homelab homelab.shapes.ttl --db homelab.db
+# loaded shape graph "homelab" from homelab.shapes.ttl
 ```
 
 ### REST API
+
+This minimal REST example loads a smaller shape that requires only `hostname`,
+unlike the full `HostShape` above:
 
 ```bash
 curl -s localhost:3030/shapes -X POST \
@@ -116,6 +123,9 @@ curl -s localhost:3030/shapes -X POST \
 
 ```bash
 quipu shapes list --db homelab.db
+#   homelab (loaded: 2026-12-19T05:31:51Z)
+#
+# 1 shape graph(s)
 ```
 
 ### Declaring ontology classes and properties
@@ -168,34 +178,63 @@ change a rule's enforcement tier.
 
 ### Rejected writes
 
-Try to add a Host without a hostname:
+Try to add a Host with neither a hostname nor `cpuCores`. `quipu knot` reads
+a file path; `-` is not standard input:
 
 ```bash
 cat > badhost.ttl <<'EOF'
 @prefix hw: <http://example.org/homelab/> .
 hw:badhost a hw:Host .
 EOF
-quipu knot badhost.ttl --db homelab.db --shapes shapes/homelab.shapes.ttl
+quipu knot badhost.ttl --db homelab.db --shapes homelab.shapes.ttl
 ```
 
-Quipu rejects it with structured feedback:
+Under the full `HostShape` both required paths are missing. The CLI writes
+nothing, prints plain text on stderr and exits 1:
+
+```text
+SHACL validation failed: 2 violation(s)
+  Violation on http://example.org/homelab/badhost: MinCount(1) not satisfied
+  Violation on http://example.org/homelab/badhost: MinCount(1) not satisfied
+```
+
+`quipu validate --shapes homelab.shapes.ttl --data badhost.ttl` also names each
+path. For structured feedback, use `POST /validate` (or the MCP tool), which
+returns JSON with an `issues` array:
 
 ```json
 {
   "conforms": false,
-  "violations": 1,
+  "violations": 2,
+  "warnings": 0,
   "issues": [
     {
       "severity": "Violation",
       "focus_node": "http://example.org/homelab/badhost",
+      "path": "http://example.org/homelab/cpuCores",
+      "component": "http://www.w3.org/ns/shacl#MinCountConstraintComponent",
+      "message": "MinCount(1) not satisfied",
+      "source_shape": "_:b1e7ea1c77745669d2ced70059ee2bed",
+      "value": null
+    },
+    {
+      "severity": "Violation",
+      "focus_node": "http://example.org/homelab/badhost",
       "path": "http://example.org/homelab/hostname",
-      "component": "MinCountConstraintComponent",
-      "message": "Less than 1 values for hw:hostname",
-      "source_shape": "http://example.org/homelab/HostShape"
+      "component": "http://www.w3.org/ns/shacl#MinCountConstraintComponent",
+      "message": "MinCount(1) not satisfied",
+      "source_shape": "_:ca313a5857d05cc9b72080a63ed9fe42",
+      "value": null
     }
   ]
 }
 ```
+
+`source_shape` is the property shape that failed; for the anonymous property
+shapes above it is a generated blank-node label. The Rust library returns the
+same data as `ValidationFeedback`, whose issue list is the `results` field.
+`Validator::validate_or_reject` turns the first violation into an error and
+appends `Hint: propose a schema change via quipu_propose_schema_change`.
 
 This feedback is designed for agents — structured JSON with enough detail
 to fix the problem automatically.
@@ -273,6 +312,19 @@ events. There is no per-call bypass (`allow_orphan` and `on_orphan` govern
 node identity, not shapes); `shacl.validate_on_write = false` turns the check
 off for the store.
 
+**Scope of this check.** It judges only the subject that loses a value. It
+does not re-judge other nodes whose constraints depend on the removed fact: for
+example, deleting a node's `rdf:type` does not re-check a different node whose
+`sh:class` constraint pointed at it, and removals that affect inverse paths,
+qualified counts or subclass-based targets on other nodes are not revalidated.
+Do not rely on write-time enforcement for those nonlocal effects; run
+whole-graph validation instead. Regression coverage for what is checked is in
+`src/store/retraction_gate_tests.rs` (ROOT retraction, episode and source
+retraction, fork promote, snapshots and blank nodes); there is no regression
+test for nonlocal deletion effects. This section covers SHACL only. OWL checks
+are a separate write gate ([OWL](owl.md)) and are not exercised by these
+retraction tests.
+
 ## Supported Constraints
 
 | Constraint | What it checks |
@@ -288,14 +340,17 @@ off for the store.
 | `sh:or` / `sh:and` / `sh:not` | Logical constraints |
 | `sh:equals` / `sh:disjoint` | Property pair constraints |
 
-Quipu supports the full SHACL Core specification via the rudof library.
+Quipu validates SHACL Core constraints through rudof's `shacl` crate, bounded
+by the unsupported-feature admission matrix in
+[SHACL Validation (architecture)](../architecture/shacl.md); this is not a claim
+of complete SHACL Core conformance.
 
 ## Dry-Run Validation
 
 Validate data without writing it to the store:
 
 ```bash
-quipu validate --shapes shapes/homelab.shapes.ttl --data data.ttl
+quipu validate --shapes homelab.shapes.ttl --data data.ttl
 ```
 
 ```bash

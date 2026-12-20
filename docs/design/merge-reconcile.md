@@ -97,8 +97,9 @@ Apply rules, unchanged from #435 and extended to forks:
   SHA-256 of the decisions file
   (`…;decisions=<sha>;reviewer=<who>`). A share apply then appends
   `;merge_id=<id>` and `;step=receive` or `;step=decide`. A fork promote
-  appends `;step=decide` to the decide transaction only. The returned transaction is the decide one when there
-  is one (`src/share_merge_core.rs`, `src/store/forks.rs`);
+  appends `;step=decide` to the decide transaction only. The `fork.promoted` event
+  records both `receive_tx` and `promote_tx`. The apply returns the decide
+  transaction when there is one (`src/share_merge_core.rs`, `src/store/forks.rs`);
 - refuses on an undecided or deferred row, a stale file (either side of a
   reviewed slot moved, or the conflict set changed), too many values, or a
   value that is not an RDF term;

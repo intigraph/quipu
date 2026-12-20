@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use crate::about::about;
-use crate::catalogue::{SPECS, feature_gate, is_group, option_help};
+use crate::catalogue::{SPECS, TRANSIENT_NOTE, feature_gate, is_group, is_transient, option_help};
 
 pub const CLI_PAGE: &str = "docs/book/src/reference/cli-commands.md";
 pub const MCP_PAGE: &str = "docs/book/src/reference/mcp-tool-index.md";
@@ -22,7 +22,7 @@ pub fn cli_page() -> String {
          that admits arguments, so it cannot list a command the binary refuses or miss \
          one it accepts. `qp` is the same binary. Local-store commands take `--db <path>` \
          (default `.bobbin/quipu/quipu.db`); HTTP-only `fluent` commands use `--server` \
-         and refuse `--db`. Commands that bypass the default store (hooks, Git merge drivers, \
+         and refuse `--db`. Transient commands also refuse `--db`. Commands that bypass the default store (hooks, Git merge drivers, \
          `share diff`, `asof-rdf`, `mini`) do not list it. Pilot verbs list `--db` only when they \
          take an explicit database file. For explanations and examples see \
          [CLI Commands](cli.md); `man quipu-<command>` prints the same syntax. A path \
@@ -58,6 +58,10 @@ pub fn cli_page() -> String {
             format!(" {}", spec.operands)
         };
         out.push_str(&format!("```text\nqp {}{operands}\n```\n", spec.path));
+        if is_transient(spec.path) {
+            let note = TRANSIENT_NOTE.replace("--db", "`--db`");
+            out.push_str(&format!("\nTransient: {note}.\n"));
+        }
         let options = spec
             .values
             .split_whitespace()

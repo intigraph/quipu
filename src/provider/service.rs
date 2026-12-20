@@ -504,3 +504,7 @@ mod tests {
         assert_eq!(plain.variables(), configured.variables());
     }
 }
+
+#[cfg(test)]
+#[path = "service_disclosure_tests.rs"]
+mod disclosure_tests;
