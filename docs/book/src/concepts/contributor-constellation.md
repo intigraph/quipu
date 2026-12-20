@@ -66,7 +66,9 @@ provenance properties are labeled as subject-level evidence, not edge provenance
 assertions/retractions, valid intervals, transaction IDs/timestamps, sources and
 actors. Relation history filters by the exact predicate and IRI object. Entity
 history covers its outgoing facts in ROOT, matching this map's dataset. History
-is capped at 2,000 facts and explicitly marked incomplete at the cap. It is not
+is capped at 2,000 facts. The receiver reads the entity's full history, shows
+the first 2,000 facts, and marks the answer incomplete only when more than
+2,000 exist. Exactly 2,000 facts is a complete answer. It is not
 an all-graph or producer audit view. A static RDF share does not carry the original
 producer transaction log: receiver import time must never be presented as original
 author time. Episode/source properties retain whatever the pack actually states.
@@ -77,15 +79,17 @@ still wait for the normal native verification ceremony, including saved previews
 ## Ask the same question with SPARQL
 
 The canned **How does the vision guide code?** query follows two explicit edges
-and checks the indexed module's path. It does not infer that a similarly named
-file implements a decision.
+and requires the governed module to carry an indexed file path. It does not
+infer that a similarly named file implements a decision. This is the query the
+explorer runs (`docs/book/src/explore/explorer.js`):
 
 ```sparql
+PREFIX aegis: <http://aegis.gastown.local/ontology/>
 PREFIX q: <https://quipu.dev/knowledge/>
-SELECT ?decision ?module WHERE {
+SELECT ?decision ?path WHERE {
   ?vision a q:Vision ; q:guides ?decision .
   ?decision q:governs ?module .
-  ?module a ?type .
+  ?module aegis:filePath ?path .
 }
 ```
 

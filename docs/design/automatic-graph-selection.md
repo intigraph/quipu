@@ -1,9 +1,22 @@
 # Automatic graph selection for default search scope
 
-Status: proposed (design only; no code until a ruling). Revision 2 adds a
-measured cost bound for the probe, replaces the ranked probe with a
-count-gated, unranked one, adds a size-relative routing rule, and lists the
-questions a ruling has to settle (section 7).
+> **Status: Proposal, not implemented. No automatic selector ships.**
+> Rechecked on current main: nothing in `src/` probes graphs or routes a
+> query to them automatically, and no configuration key turns such a
+> selector on. Search scope today is explicit. A request names its graphs
+> with `graph` or `graphs`. When it names none, the configured
+> `[quipu.search] default_graphs` or `default_graph_scope` (`root` or
+> `all`) applies, then the store's persisted policy. `exclude_graphs`
+> applies to every selection, and `search_scope` in the response reports
+> the graphs searched. Use explicit scope; options A–C, the recommendation
+> and the implementation slices below are design text awaiting a ruling.
+> The cost figures in section 4 come from one synthetic local run and have
+> not been reproduced on a production store.
+
+Revision 2 of this proposal adds a measured cost bound for the probe,
+replaces the ranked probe with a count-gated, unranked one, adds a
+size-relative routing rule, and lists the questions a ruling has to settle
+(section 7).
 
 ## 0. What exists
 
@@ -40,10 +53,22 @@ questions a ruling has to settle (section 7).
 - Named-graph semantic search needs that graph's vectors
   (`/embed_backfill_graph`). Keyword search does not.
 
-The problem: knowledge written to a named graph stays out of a default
-search until an operator lists that graph, or until the deployment chooses
-`all` and takes on every bulk graph's noise. An agent that gets NO CONTEXT
-cannot tell "absent" from "in a graph I did not search".
+**How search selects graphs today.** Search does not use query terms or
+graph labels to choose graphs. With the `all` default, registering a graph
+brings it into default search unless it is excluded. To keep a graph out
+of default search while allowing explicit searches by IRI, set
+`default_graphs` to a list of the graphs to search by default and omit
+that graph.
+
+Use `exclude_graphs` to block a graph from both default and explicit
+searches. After resolving the scope, `GraphScope::parse_any` removes
+each excluded IRI and refuses an empty scope. The label-based opt-out
+in option B (`kind = archive` or `operational`, or a `no-default-search`
+policy token) is a proposal.
+
+A ROOT or list default can miss relevant knowledge in other named graphs.
+The `all` default can bring in noise from bulk graphs. An agent that gets
+NO CONTEXT cannot tell "absent" from "in a graph I did not search".
 
 ## 1. Requirements
 

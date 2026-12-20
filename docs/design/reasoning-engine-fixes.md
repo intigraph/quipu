@@ -14,6 +14,17 @@
 > `quipu explain` + `POST /explain` + MCP `quipu_explain`.
 > One deviation from the plan as written: fact placement stays today's
 > source-attributed convention pending [entailment-regime.md](./entailment-regime.md).
+> RECHECKED on current main. The plan's "opt-in" wording for reactive OWL
+> and the feature flags below is historical. `[quipu.owl]
+> reactive_materialize` and `validate_on_write` both default to `true`
+> (`OwlConfig` in `src/config.rs`). The `owl` and `reactive-reasoner`
+> features are part of `full`, which is a default feature in `Cargo.toml`.
+> A default build therefore compiles both engines, and a server with loaded
+> ontologies keeps OWL entailments live unless the operator sets
+> `reactive_materialize = false`. Derived facts now land in the
+> `#inferred` companion graphs of
+> [entailment-regime.md](./entailment-regime.md), not in the premise graph
+> under a source tag.
 > Related: [semantic-reasoning-gaps.md](./semantic-reasoning-gaps.md) (G1–G6,
 > G8), [reasoner.md](./reasoner.md) (open questions Q1–Q6, Phase 5),
 > [entailment-regime.md](./entailment-regime.md) (fact placement)
