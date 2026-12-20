@@ -62,13 +62,13 @@ async fn indexed_page_http() {
 async fn indexed_page_scale() {
     let spec: Value = std::env::var("PAGE_FIXTURE")
         .ok()
-        .map(|path| serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap())
-        .unwrap_or_default();
+        .map_or_else(Value::default, |path| {
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+        });
     let term = |s: &str| spec["terms"][s].as_str().unwrap_or(s).to_string();
     let query = spec["query"]
         .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| page::queries()[0].clone());
+        .map_or_else(|| page::queries()[0].clone(), str::to_owned);
     let mut cases = vec![];
     for n in [14000, 140000] {
         let start = Instant::now();
@@ -126,8 +126,9 @@ async fn indexed_page_scale() {
             }
         }
     }
+    let mut first_reads = [Vec::new(), Vec::new()];
     for round in 0..3 {
-        for (n, h, pins, expected) in &cases {
+        for (size, (n, h, pins, expected)) in cases.iter().enumerate() {
             {
                 let start = Instant::now();
                 let span = crate::query_usage::request_alloc::Span::begin(None);
@@ -139,7 +140,11 @@ async fn indexed_page_scale() {
                 for phase in ["changed", "warm"] {
                     eprintln!("indexed n={n} round={round} pin={pin} phase={phase}");
                     let hits = h.read().historical_page_hits();
+                    let started = Instant::now();
                     let result = read(h, &query, pin).await;
+                    if phase == "changed" {
+                        first_reads[size].push(started.elapsed());
+                    }
                     assert_eq!(h.read().historical_page_hits(), hits + 1);
                     assert_eq!(expected[i], result);
                 }
@@ -147,6 +152,15 @@ async fn indexed_page_scale() {
         }
     }
 
+    // Keep a broad wall-time tripwire even when statement row counts
+    // hide an index range scan that filters out almost every row.
+    for reads in &mut first_reads {
+        reads.sort_unstable();
+    }
+    assert!(
+        first_reads[1][3] < first_reads[0][3] * 4,
+        "pin refresh scaled with the corpus: {first_reads:?}"
+    );
     for (n, h, _, _) in &cases {
         let mut writer = h.lock();
         let graph = writer.lookup(&term("urn:a")).unwrap().unwrap();

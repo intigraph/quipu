@@ -323,7 +323,8 @@ impl Store {
                     else {
                         return None;
                     };
-                    let plan = Plan::parse(pattern)?;
+                    let mut plan = Plan::parse(pattern)?;
+                    plan.freeze_lookups(self, ctx)?;
                     let mut data = Data::default();
                     for (id, row) in plan.project(self, ctx, None)? {
                         data.insert(id, row)?;

@@ -339,3 +339,79 @@ pub(super) fn restrict(p: &mut P, s: &Variable, n: &NamedNode) {
         _ => {}
     }
 }
+
+// The graph on a cross-subject anti-join or optional lookup is immutable
+// across accepted deltas. Even an empty result can be expensive to repeat:
+// a value-first index can visit every other graph's matching assertions.
+impl Plan {
+    pub fn freeze_lookups(&mut self, store: &Store, ctx: &TemporalContext) -> Option<()> {
+        let mut budget = 4usize << 20;
+        for p in [&mut self.members, &mut self.sorted, &mut self.edges] {
+            freeze(p, store, ctx, &self.frozen, &mut budget)?;
+        }
+        Some(())
+    }
+}
+
+fn freeze(
+    p: &mut P,
+    store: &Store,
+    ctx: &TemporalContext,
+    fixed: &HashSet<String>,
+    budget: &mut usize,
+) -> Option<()> {
+    match p {
+        P::Minus { left, right } | P::LeftJoin { left, right, .. } => {
+            freeze(left, store, ctx, fixed, budget)?;
+            if let P::Graph {
+                name: N::NamedNode(n),
+                inner,
+            } = right.as_ref()
+                && fixed.contains(n.as_str())
+                && matches!(**inner, P::Bgp { .. })
+            {
+                let (rows, vars) = eval_pattern(store, right, ctx).ok()?;
+                if rows.len() > 4096 {
+                    return None;
+                }
+                let mut bindings = Vec::with_capacity(rows.len());
+                for mut row in rows {
+                    let mut cells = Vec::with_capacity(vars.len());
+                    for var in &vars {
+                        let term = match row.remove(var)? {
+                            Value::Ref(id) => {
+                                let iri = store.resolve(id).ok()?;
+                                *budget = budget.checked_sub(iri.len() + 64)?;
+                                GroundTerm::NamedNode(NamedNode::new_unchecked(iri))
+                            }
+                            Value::Str(s) => {
+                                *budget = budget.checked_sub(s.len() + 64)?;
+                                GroundTerm::Literal(Literal::from(s))
+                            }
+                            _ => return None,
+                        };
+                        cells.push(Some(term));
+                    }
+                    bindings.push(cells);
+                }
+                **right = P::Values {
+                    variables: vars.into_iter().map(Variable::new_unchecked).collect(),
+                    bindings,
+                };
+            } else {
+                freeze(right, store, ctx, fixed, budget)?;
+            }
+        }
+        P::Union { left, right } | P::Join { left, right } => {
+            freeze(left, store, ctx, fixed, budget)?;
+            freeze(right, store, ctx, fixed, budget)?;
+        }
+        P::Graph { inner, .. }
+        | P::Extend { inner, .. }
+        | P::Group { inner, .. }
+        | P::Project { inner, .. }
+        | P::Filter { inner, .. } => freeze(inner, store, ctx, fixed, budget)?,
+        _ => {}
+    }
+    Some(())
+}

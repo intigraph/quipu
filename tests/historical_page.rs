@@ -222,6 +222,33 @@ fn shadowed_members_and_sources() {
         .unwrap()
         .unwrap();
     assert_eq!(bytes(&index.page(0, 3).unwrap()), bytes(&plain));
+    ctx.row_cap = None;
+    assert!(store.install_historical_page(full).unwrap());
+    assert_eq!(
+        bytes(&query_temporal(&store, full, &ctx).unwrap()),
+        bytes(&plain)
+    );
+    assert_eq!(store.historical_page_hits(), 1);
+    let main = store.lookup("urn:a").unwrap().unwrap();
+    let change = Datum {
+        entity: store.lookup("urn:r145").unwrap().unwrap(),
+        attribute: store.lookup("urn:state").unwrap().unwrap(),
+        value: Value::Str("archived".into()),
+        valid_from: date.into(),
+        valid_to: None,
+        op: Op::Assert,
+    };
+    ctx.as_of_tx = Some(
+        store
+            .transact_to_graph(&[change], date, None, None, main)
+            .unwrap(),
+    );
+    let expected = query_temporal(&store, &format!("{full} # control"), &ctx).unwrap();
+    assert_eq!(
+        bytes(&query_temporal(&store, full, &ctx).unwrap()),
+        bytes(&expected)
+    );
+    assert_eq!(store.historical_page_hits(), 2);
 }
 
 #[test]

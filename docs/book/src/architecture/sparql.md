@@ -78,7 +78,9 @@ normally to preserve OPTIONAL semantics. The outer query still reads
 the selected subjects from the original graphs. Authorization, transaction
 validation and response limits still apply.
 
-More than 256 intervening log rows, changes to a graph used for a
+Static exclusion and optional lookup tables allow up to 4,096 rows each
+and a shared 4 MiB budget for cells and text. Larger relations use
+ordinary evaluation. More than 256 intervening log rows, changes to a graph used for a
 cross-subject exclusion, or a failed refresh discard the index. Ordinary
 evaluation continues until restart or explicit reinstallation with
 `Store::install_historical_page`. Embedded callers can inspect
