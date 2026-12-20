@@ -1,7 +1,7 @@
 //! Continuous signed tail into a file shared with the local endpoint.
 use super::*;
 use quipu::local_endpoint::{LocalEndpoint, LocalResponse};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::Notify;
 
 const PROJECT: &str = "https://seeds.example/project/demo";
@@ -15,7 +15,7 @@ struct Link {
     cut: Notify,
     disconnected: Notify,
     resume: Notify,
-    since: AtomicUsize,
+    since: std::sync::atomic::AtomicI64,
 }
 
 struct Transport(InProcess, Arc<Link>);
@@ -30,7 +30,7 @@ impl Upstream for Transport {
         let stream = self.0.open(request);
         Box::pin(async move {
             if since != 0 {
-                link.since.store(since as usize, Ordering::SeqCst);
+                link.since.store(since, Ordering::SeqCst);
                 link.resume.notified().await;
                 return stream.await;
             }
@@ -71,11 +71,10 @@ fn commit(master: &SharedStore, n: usize) -> (i64, Instant) {
         op: quipu::Op::Assert,
     });
     let graph = store.graph_create(PROJECT).unwrap();
-    store
+    let tx = store
         .transact_to_graph(&facts, &now, None, None, graph)
         .unwrap();
     let at = Instant::now();
-    let tx = store.latest_tx_id().unwrap();
     master.commit_wake.send_replace(());
     (tx, at)
 }
@@ -271,6 +270,14 @@ async fn continuous_local_visibility() {
     handle.relay = Some(relay.clone());
     let shared = Arc::new(handle);
     let task = crate::relay::start(shared.clone(), relay.clone());
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while relay.freshness().coverage != Some(seed.0) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("signed bootstrap coverage");
+    assert!(shared.read().lookup("urn:item:1").unwrap().is_none());
     assert_eq!(
         relay.fresh_proof(Duration::from_secs(10)).await,
         Some(seed.0)
@@ -339,8 +346,9 @@ async fn continuous_local_visibility() {
     }
     link.resume.notify_one();
     eprintln!("reconnect {:?}", observe(&e, N + 1, missed));
-    assert_eq!(link.since.load(Ordering::SeqCst), missed.0 as usize - 1);
+    assert_eq!(link.since.load(Ordering::SeqCst), missed.0 - 1);
     assert_eq!(opens.load(Ordering::SeqCst), 2);
+    observe(&e, N + 2, commit(&master, N + 2));
     assert!(e.revoke_grant("alice", PROJECT));
     for keyword in [false, true] {
         denied(&e, "alice", PROJECT, &token, keyword);
@@ -349,5 +357,14 @@ async fn continuous_local_visibility() {
             1
         );
     }
+    assert!(e.revoke_binding("alice"));
+    for keyword in [false, true] {
+        denied(&e, "alice", PEOPLE[0].1, "aliceprivate", keyword);
+        assert_eq!(
+            read(&e, "bob", PEOPLE[1].1, "bobprivate", keyword, &[]).body["count"],
+            1
+        );
+    }
     task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
 }
