@@ -113,20 +113,28 @@ async fn indexed_page_scale() {
                     }
                     expected.push(result);
                 } else {
-                    assert_eq!(expected[i], result)
+                    assert_eq!(expected[i], result);
                 }
             }
         }
     }
-    for (n, h, _, _) in &cases {
-        let start = Instant::now();
-        let span = crate::query_usage::request_alloc::Span::begin(None);
-        assert!(h.read().install_historical_page(&query).unwrap());
-        eprintln!("build peak={:?}", span.usage().map(|u| u.peak_alloc_bytes));
-        eprintln!("index n={n} elapsed={:?}", start.elapsed());
+    if let Some(stages) = spec["stages"].as_array() {
+        for (n, h, pins, _) in &cases {
+            for (stage, q) in stages.iter().enumerate() {
+                eprintln!("stage n={n} stage={stage}");
+                read(h, q.as_str().unwrap(), pins[0]).await;
+            }
+        }
     }
     for round in 0..3 {
         for (n, h, pins, expected) in &cases {
+            {
+                let start = Instant::now();
+                let span = crate::query_usage::request_alloc::Span::begin(None);
+                assert!(h.read().install_historical_page(&query).unwrap());
+                eprintln!("build peak={:?}", span.usage().map(|u| u.peak_alloc_bytes));
+                eprintln!("index n={n} round={round} elapsed={:?}", start.elapsed());
+            }
             for (i, &pin) in pins.iter().enumerate() {
                 for phase in ["changed", "warm"] {
                     eprintln!("indexed n={n} round={round} pin={pin} phase={phase}");

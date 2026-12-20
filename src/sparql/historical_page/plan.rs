@@ -316,7 +316,7 @@ pub(super) fn restrict(p: &mut P, s: &Variable, n: &NamedNode) {
                     .all(|t| matches!(&t.subject,T::Variable(v) if v==s)) =>
         {
             for pat in patterns.iter_mut() {
-                pat.subject = T::NamedNode(n.clone())
+                pat.subject = T::NamedNode(n.clone());
             }
             *p = P::Extend {
                 inner: Box::new(p.clone()),

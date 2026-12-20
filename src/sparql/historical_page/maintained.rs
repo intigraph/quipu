@@ -53,7 +53,7 @@ pub(crate) struct Index {
 
 fn adjust(map: &mut HashMap<String, usize>, key: &str, add: bool) {
     if add {
-        *map.entry(key.to_owned()).or_default() += 1
+        *map.entry(key.to_owned()).or_default() += 1;
     } else if let Some(n) = map.get_mut(key) {
         *n -= 1;
         if *n == 0 {
@@ -70,7 +70,7 @@ impl Data {
         self.bytes -= row.bytes;
         self.rows -= 1 + row.edges.len();
         if let Some(key) = row.member {
-            adjust(&mut self.members, &key, false)
+            adjust(&mut self.members, &key, false);
         }
         if let Some(sort) = row.order {
             self.ordered.remove(&sort);
@@ -79,7 +79,7 @@ impl Data {
             if let Some(count) = self.targets.get_mut(&target) {
                 count.rows -= 1;
                 if let Some(key) = key {
-                    adjust(&mut count.keys, &key, false)
+                    adjust(&mut count.keys, &key, false);
                 }
                 if count.rows == 0 {
                     self.targets.remove(&target);
@@ -95,7 +95,7 @@ impl Data {
             return None;
         }
         if let Some(key) = &row.member {
-            adjust(&mut self.members, key, true)
+            adjust(&mut self.members, key, true);
         }
         if let Some(sort) = &row.order {
             let types = sort
@@ -103,7 +103,7 @@ impl Data {
                 .map(|k| matches!(k, Atom::Text(_)))
                 .collect::<Vec<_>>();
             if self.types.is_empty() {
-                self.types = types
+                self.types = types;
             } else if types != self.types {
                 return None;
             }
@@ -116,7 +116,7 @@ impl Data {
             let count = self.targets.entry(*target).or_default();
             count.rows += 1;
             if let Some(key) = key {
-                adjust(&mut count.keys, key, true)
+                adjust(&mut count.keys, key, true);
             }
         }
         self.subjects.insert(id, row);
@@ -243,11 +243,11 @@ impl Index {
             }
         }
         for &id in &changed {
-            self.data.remove(id)
+            self.data.remove(id);
         }
         for id in changed {
             for (s, row) in self.plan.project(store, ctx, Some(id))? {
-                self.data.insert(s, row)?
+                self.data.insert(s, row)?;
             }
         }
         self.tx = tx;
@@ -283,11 +283,11 @@ impl Index {
                         let Some(&Value::Int(n)) = rows[0].get(vars[1].as_str()) else {
                             return Ok(false);
                         };
-                        bindings.push(vec![term, number(n as usize)]);
+                        bindings.push(vec![term, Some(GroundTerm::Literal(Literal::from(n)))]);
                     }
                 }
             } else {
-                bindings.push(vec![number(self.data.members.len())])
+                bindings.push(vec![number(self.data.members.len())]);
             }
             *node = P::Values {
                 variables: vars.to_vec(),
@@ -326,7 +326,7 @@ impl Store {
                     let plan = Plan::parse(pattern)?;
                     let mut data = Data::default();
                     for (id, row) in plan.project(self, ctx, None)? {
-                        data.insert(id, row)?
+                        data.insert(id, row)?;
                     }
                     Some(Index {
                         text: text.into(),
