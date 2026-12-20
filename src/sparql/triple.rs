@@ -6,6 +6,7 @@
 
 mod model;
 mod scan;
+mod seek;
 mod temporal_visibility;
 
 #[cfg(test)]
@@ -408,15 +409,19 @@ fn visit_triple_pattern_limited(
     // keep DISTINCT on (e,a,v), so a triple present in several graphs of a FROM
     // union collapses to ONE solution (default-graph merge), not one per graph.
     let want_g = bind_graph_var.is_some();
-    if indexed_source.is_none()
-        && !substring_candidates
-        && super::graph_membership::pinned_predicate(store, ctx, tp, bindings)?
-    {
-        conditions.push("valid_to IS NULL AND g > 0".into());
-        indexed_source = Some("facts INDEXED BY idx_current_gaev".into());
-    } else {
-        temporal_visibility::add_conditions(ctx, &mut conditions, &mut sql_params);
+    let facts = seek::Seek {
+        store,
+        ctx,
+        tp,
+        bindings,
+        substring_candidates,
     }
+    .source(
+        mode,
+        indexed_source.as_deref(),
+        &mut conditions,
+        &mut sql_params,
+    )?;
 
     let where_clause = if conditions.is_empty() {
         String::new()
@@ -431,34 +436,6 @@ fn visit_triple_pattern_limited(
     // `g` is projected only for `GRAPH ?g` (to bind ?g per row); for the default
     // and single-named scopes it is omitted so DISTINCT collapses cross-graph
     // duplicates in a FROM union.
-    // quipu #75: `facts_source()` is the literal `facts` for a store with no
-    // attachments, so this is byte-identical to the SQL above for every store
-    // that did not ask to compose. With attachments it is a `UNION ALL` over
-    // main and each layer's CONTRIBUTED graphs; the conditions above stay
-    // outside it and SQLite pushes them into each branch — measured, and
-    // asserted by `graph_predicate_is_pushed_into_each_union_branch`.
-    //
-    // This is the ONLY query-path site that composes. The other readers of
-    // `facts` are either the write path, local bookkeeping, or deliberately
-    // ROOT-scoped — and an attachment contributes only NAMED graphs, so a
-    // ROOT-scoped read could not see one even if it composed.
-    // A complete scoped FTS list must drive primary-key lookups. Without
-    // this hint SQLite prefers the predicate index and retests every value.
-    // The candidate flag proves primary-only facts and retains every filter.
-    let facts = if let Some(source) = indexed_source.as_deref() {
-        source
-    } else if substring_candidates {
-        "facts NOT INDEXED"
-    } else if matches!(mode, ScanMode::Retained | ScanMode::Streamed) {
-        if let Some(source) = super::graph_membership::object_source(store, ctx, tp, bindings)? {
-            source
-        } else {
-            super::graph_membership::predicate_source(store, ctx, tp, bindings)?
-                .unwrap_or(store.facts_source())
-        }
-    } else {
-        store.facts_source()
-    };
     let sql = if emit.is_none() && !substring_candidates {
         super::count_cover::projection(store, ctx, &conditions)?.unwrap_or_else(|| {
             format!("SELECT e, a, v FROM {facts}{where_clause} GROUP BY e,a,quipu_term_key(v)")
