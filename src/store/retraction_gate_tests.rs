@@ -500,10 +500,13 @@ fn retract_type_leaves_a_nonlocal_class_violation_for_full_validation() {
     };
     assert!(check_root(&store).conforms);
 
-    crate::tool_retract(
-        &mut store,
-        &json!({"entity": CAROL, "predicate": crate::namespace::RDF_TYPE}),
-    )
-    .unwrap();
+    let mut request = json!({"entity": CAROL, "predicate": crate::namespace::RDF_TYPE});
+    let error = crate::tool_retract(&mut store, &request).unwrap_err();
+    assert!(error.to_string().contains("allow_orphan"), "{error}");
+    assert!(check_root(&store).conforms);
+
+    request["allow_orphan"] = json!(true);
+    let result = crate::tool_retract(&mut store, &request).unwrap();
+    assert_eq!(result["retracted"], 1);
     assert_eq!(check_root(&store).violations, 1);
 }

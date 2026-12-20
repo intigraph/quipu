@@ -249,13 +249,13 @@ ex:bob a ex:Person .
             &serde_json::json!({"turtle": turtle, "timestamp": "2026-04-12T02:00:00Z"}),
         )
     };
-    write(&mut store, data).unwrap();
-    let before = store.latest_tx_id().unwrap();
-    assert!(matches!(
-        write(&mut store, bad_data),
-        Err(Error::ValidationFailed { violations: 1, .. })
-    ));
-    assert_eq!(store.latest_tx_id().unwrap(), before);
+    assert_eq!(write(&mut store, data).unwrap()["conforms"], true);
+    let before = store.current_facts().unwrap();
+    assert_eq!(before.len(), 2);
+    let refused = write(&mut store, bad_data).unwrap();
+    assert_eq!(refused["conforms"], false);
+    assert_eq!(refused["violations"], 1);
+    assert_eq!(store.current_facts().unwrap().len(), before.len());
 }
 
 #[test]

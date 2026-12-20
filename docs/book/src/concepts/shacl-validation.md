@@ -326,8 +326,10 @@ The [SHACL retraction tests](https://github.com/intigraph/quipu/blob/main/src/st
 show both outcomes. Removing a required name from a Person is refused.
 In `retract_type_leaves_a_nonlocal_class_violation_for_full_validation`,
 a team's member must be a Person. The ROOT graph initially conforms.
-Retracting the member's type succeeds, then validating the exported ROOT
-graph finds one violation on the team.
+The identity guard refuses to retract the referenced member's only type
+by default. With `allow_orphan: true`, the retraction succeeds even with
+SHACL enabled. Validating the exported ROOT graph then finds one violation
+on the team.
 
 [OWL](owl.md) has a separate write gate. Its
 [write tests](https://github.com/intigraph/quipu/blob/main/src/owl_tests.rs)
