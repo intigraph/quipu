@@ -148,6 +148,16 @@ impl FluentReplay {
 
     /// Advance by at most `budget` distinct input transactions.
     pub fn page(&mut self, budget: usize) -> Result<ProjectedChanges> {
+        self.walk(budget, budget)
+    }
+
+    /// Stop at the first changed value or after `budget` input transactions.
+    /// An empty, incomplete result means the caller can yield before continuing.
+    pub fn next_change(&mut self, budget: usize) -> Result<ProjectedChanges> {
+        self.walk(budget, 1)
+    }
+
+    fn walk(&mut self, budget: usize, change_limit: usize) -> Result<ProjectedChanges> {
         let mut changes = Vec::new();
         for _ in 0..budget {
             let Some(tx) = self.orders.peek().map(|order| order.tx) else {
@@ -159,6 +169,9 @@ impl FluentReplay {
             if value != self.last {
                 changes.push((transaction(tx)?, value.clone()));
                 self.last = value;
+                if changes.len() == change_limit {
+                    break;
+                }
             }
         }
         let complete = self.orders.peek().is_none();
@@ -246,6 +259,36 @@ mod tests {
         }
         assert_eq!(count, 1792);
         assert_eq!(replay.applied, 2048);
+    }
+
+    #[test]
+    fn resumed_set_stops_at_each_change_and_bounds_unchanged_work() {
+        let mut log = Log::default();
+        for tx in 1..=512 {
+            append(&mut log, "urn:a", tx, tx as i64);
+        }
+        for tx in 513..=768 {
+            append(&mut log, "urn:a", tx, 1);
+        }
+        append(&mut log, "urn:a", 769, 769);
+        let mut replay = FluentReplay::new(registry(Policy::Set), log, "urn:a", 256, 770).unwrap();
+        for tx in 257..=512 {
+            let step = replay.next_change(256).unwrap();
+            assert_eq!(step.changes.len(), 1);
+            assert_eq!(step.scanned, tx);
+            assert_eq!(replay.applied, tx as usize);
+            assert!(!step.complete);
+        }
+        let unchanged = replay.next_change(256).unwrap();
+        assert!(unchanged.changes.is_empty());
+        assert!(!unchanged.complete);
+        assert_eq!(unchanged.scanned, 768);
+        assert_eq!(replay.applied, 768);
+        let last = replay.next_change(256).unwrap();
+        assert!(last.complete);
+        assert_eq!(last.scanned, 770);
+        assert_eq!(last.changes[0].0, 769);
+        assert_eq!(replay.applied, 769);
     }
 
     #[test]

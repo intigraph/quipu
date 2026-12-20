@@ -28,6 +28,10 @@ const COUNT: &str = "urn:fluent:count";
 /// A store whose `urn:subject urn:count` slot is a declared `sum` fluent, with
 /// the granted and withheld graphs registered.
 fn shared() -> SharedStore {
+    with_policy("sum")
+}
+
+fn with_policy(policy: &str) -> SharedStore {
     let mut store = Store::open_in_memory().unwrap();
     store
         .load_shapes(
@@ -42,7 +46,7 @@ fn shared() -> SharedStore {
             &format!(
                 "<urn:count-shape> <http://www.w3.org/ns/shacl#path> <urn:count>; \
                  <http://www.w3.org/ns/shacl#targetNode> <urn:subject>; \
-                 <{}currentValuePolicy> \"sum\" .",
+                 <{}currentValuePolicy> \"{policy}\" .",
                 quipu::namespace::QUIPU_FLUENT
             ),
             "2026-11-12T00:00:00Z",
@@ -56,6 +60,10 @@ fn shared() -> SharedStore {
 
 /// Append one `sum` increment to `fluent` in `graph`; its transaction.
 fn add(shared: &SharedStore, graph: &str, fluent: &str, event: &str, value: i64) -> i64 {
+    append(shared, graph, fluent, event, Scalar::Integer(value))
+}
+
+fn append(shared: &SharedStore, graph: &str, fluent: &str, event: &str, value: Scalar) -> i64 {
     let request = AppendRequest {
         graph: graph.into(),
         fluent: fluent.into(),
@@ -64,7 +72,7 @@ fn add(shared: &SharedStore, graph: &str, fluent: &str, event: &str, value: i64)
         predicate: "urn:count".into(),
         property_shape: "urn:count-shape".into(),
         as_of: "2026-11-12T01:00:00Z".into(),
-        value: Scalar::Integer(value),
+        value,
     };
     let identity = Identity {
         principal: "urn:writer:feed-test".into(),
@@ -104,6 +112,39 @@ fn change(frame: &FeedFrame, fluent: &str) -> (i64, Json) {
 
 fn sum(n: i64) -> Json {
     json!([{"Integer": n}])
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resumed_set_refuses_only_the_first_oversized_change_without_reading_ahead() {
+    let store = with_policy("set");
+    let prefix = Scalar::Term(format!(
+        "\"{}\"",
+        "x".repeat(quipu::feed_parts::MAX_FRAME_BYTES - 512)
+    ));
+    let start = append(&store, ROOT, COUNT, "prefix", prefix);
+    let first = add(&store, ROOT, COUNT, "a", 1);
+    let second = add(&store, ROOT, COUNT, "b", 2);
+    let large = Scalar::Term(format!("\"{}\"", "y".repeat(512)));
+    let refused = append(&store, ROOT, COUNT, "large", large);
+    add(&store, ROOT, COUNT, "later", 3);
+
+    let mut sub = cursor(&store, start, ROOT, COUNT);
+    for tx in [first, second] {
+        assert_eq!(frame(&mut sub).await.id, Some(tx));
+        assert_eq!(sub.offset(), tx);
+        assert_eq!(sub.fluent.as_ref().unwrap().scanned, tx);
+        assert!(sub.pending.is_empty());
+    }
+    let mut resumed = cursor(&store, second, ROOT, COUNT);
+    let error = frame(&mut resumed).await;
+    assert_eq!(error.event, "quipu.error");
+    assert!(error.data.contains("frame budget"), "{}", error.data);
+    assert_eq!(error.id, None);
+    assert_eq!(resumed.fluent.as_ref().unwrap().scanned, refused);
+    assert!(resumed.pending.is_empty());
+    assert_eq!(resumed.offset(), second);
+    assert_eq!(resumed.delivered, second);
+    assert_eq!(resumed.next_frame().await, None);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

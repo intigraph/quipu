@@ -196,8 +196,10 @@ keeps that cursor's contract:
   commit to the fluent's graph costs one read of that graph's fluent registry
   and log per subscription. Replay sorts the relevant observations once per
   snapshot and carries projection state across pages of up to 256 input
-  transactions. The
-  subscription counts against the WebSocket's limits of 32 per connection and
+  transactions. Each read stops at the first change so the feed validates
+  and delivers one frame before projecting the next. An oversized value ends
+  the subscription with `quipu.error` and leaves the last delivered id intact.
+  The subscription counts against the WebSocket's limits of 32 per connection and
   1,024 per process.
 
 A fluent subscription takes no change or event filter (`types`, `group`,

@@ -95,7 +95,7 @@ impl Cursor {
                             Box::new(store.read().fluent_replay(&graph, &fluent, from)?)
                         }
                     };
-                    let walked = replay.page(BUDGET)?;
+                    let walked = replay.next_change(BUDGET)?;
                     Ok((walked, replay))
                 };
                 Ok(page())
@@ -117,24 +117,20 @@ impl Cursor {
             feed.scanned = feed.scanned.max(walked.scanned);
             feed.replay = (!walked.complete).then_some(replay);
             feed.wait = walked.complete;
-            for (tx, value) in walked.changes {
+            if let Some((tx, value)) = walked.changes.into_iter().next() {
                 let data = json!({"fluent": feed.iri, "value": value, "tx": tx}).to_string();
                 if validate_frame(self.offset, tx, &data).is_err() {
                     self.terminal = true;
-                    self.pending.push_back(FeedFrame::error(
+                    return Some(FeedFrame::error(
                         "fluent value exceeds frame budget; cursor not acknowledged",
                     ));
-                    break;
                 }
                 self.offset = tx;
-                self.pending.push_back(FeedFrame {
+                return Some(FeedFrame {
                     event: "quipu.fluent",
                     id: Some(tx),
                     data,
                 });
-            }
-            if let Some(frame) = self.pending.pop_front() {
-                return Some(frame);
             }
         }
     }
