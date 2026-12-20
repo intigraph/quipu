@@ -155,3 +155,46 @@ runs reuse its warmup and repeat counts only. For legacy replay only, supply
 sessions file and its independent checksum. This retains maximum session
 overlap (1–32) and minimum allowances capped at the old task limits.
 Check `token_scope` before comparing reports.
+
+### Global development sweep
+
+Run the development grid alone with
+`cargo test --lib agent_search_tests::tuning::development_grid -- --ignored --nocapture`.
+It checks the v1 development and workload snapshots, ignores external trace
+settings and prints aggregates. The broader `just search-eval agents`
+recipe also runs this grid.
+
+Cross alpha 0.25, 0.5 and 0.75 with RRF k 10, 30 and 60 or weighted
+normalization (k unused), branch depth 2×, 4× and 8×, top 5, 10 and 20
+and one or two calls. Only one task supplies a follow-up. Compare all 216
+settings with the three original controls at default depth 10×. Reverse
+the order each round. Full proofs are required by the extractive reader.
+
+For the four answerable tasks, average binary nDCG over the returned list
+and recall over admitted subjects. Count unique subjects of required facts,
+excluding attached schema axioms, and keep first occurrence in call order.
+Supported success still requires the axioms. The table counts ten trials
+per task (two readers × five rounds), with total charged bytes across all
+five tasks and nearest-rank warm p95 and maximum per call in milliseconds.
+
+| Global setting | Answerable | Abstain | nDCG | Recall | Calls | Bytes | p95 / max ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Keyword | 10/40 | 10/10 | .125 | .250 | 60 | 18,970 | 1.217 / 1.295 |
+| Semantic | 10/40 | 10/10 | .714 | .375 | 60 | 20,830 | 1.378 / 2.285 |
+| Hybrid baseline | 10/40 | 10/10 | .714 | .375 | 60 | 23,900 | 2.551 / 3.477 |
+| Weighted, top 10, two calls | 10/40 | 10/10 | .714 | .375 | 60 | 23,400 | 3.496 / 3.626 |
+| Weighted, top 20, two calls | 10/40 | 10/10 | .714 | .375 | 60 | 23,400 | 3.416 / 3.778 |
+| Weighted, top 10, one call | 0/40 | 10/10 | .714 | .125 | 50 | 10,780 | 3.325 / 3.352 |
+
+Keep the hybrid baseline. All 108 two-call settings tied its supported
+success. All 108 one-call settings lost the only supported answer while
+preserving abstention. Every setting met the synthetic limits. The weighted
+examples use alpha 0.5 and depth 2×. Depths 4× and 8× tied both two-call
+examples on quality and cost. Saving 500 bytes across 50 trials came with
+higher observed p95. One small project with repeated timings cannot establish
+a general advantage.
+
+These development measurements cover global retrieval only. Seed and
+neighborhood tuning, strict ranking with inference off and on, and compact
+evidence delivery await an integrated ranking and evidence path. The holdout
+remains reserved. No live latency or rollout conclusion follows.
