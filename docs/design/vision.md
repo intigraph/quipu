@@ -19,7 +19,7 @@
 >
 > Created: 2026-04-04, crew/braino session (aegis-6ct6)
 > Status: DRAFT — exploration bead, not implementation
-
+>
 > **Reading the April 2026 sketches (checked 2026-12-20).** The diagrams,
 > competitor survey, migration scenarios and roadmap record design choices
 > and goals. In particular, the LanceDB examples describe an optional backend.
