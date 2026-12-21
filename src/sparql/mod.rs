@@ -58,6 +58,8 @@ mod text_match_tests;
 mod text_syntax;
 mod text_validate;
 mod triple_alias;
+#[cfg(test)]
+pub(crate) use triple_alias::probes;
 pub mod update_graphs;
 
 mod bind_join;

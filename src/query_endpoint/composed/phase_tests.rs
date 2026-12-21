@@ -242,3 +242,41 @@ async fn subject_prefix_matches_grouped_at_response_boundary() {
         );
     }
 }
+
+#[tokio::test]
+async fn grouped_right_keeps_late_matches_and_order_across_response_cap() {
+    let f = fx(false);
+    let owner = f.router.owner(GRAPH).unwrap();
+    let members = BTreeSet::from([GRAPH.to_string(), ITEMS.to_string()]);
+    let query = "SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } GRAPH <urn:items> { ?s ?q ?v } }";
+    let oracle = query.replace("?s ?q ?v", "?s ?q ?v FILTER(BOUND(?s))");
+    let mut data = String::new();
+    for i in 0..9999 {
+        writeln!(data, "<urn:matched:{i}> <urn:p> <urn:o> .").unwrap();
+    }
+    for count in 9999..=10001 {
+        owner
+            .update(&members, |store| {
+                if count == 9999 {
+                    // The last match lies beyond a response-sized right prefix.
+                    write_data(store, ITEMS, "<urn:skip> <urn:p> <urn:o> .");
+                }
+                for graph in [GRAPH, ITEMS] {
+                    write_data(store, graph, &data);
+                }
+                Ok(())
+            })
+            .unwrap();
+        let (status, _, actual) = observed(&f, query).await;
+        let (grouped_status, _, grouped) = observed(&f, &oracle).await;
+        assert_eq!((status, grouped_status), (StatusCode::OK, StatusCode::OK));
+        let answer: JsonValue = serde_json::from_slice(&actual).unwrap();
+        assert_eq!(
+            answer,
+            serde_json::from_slice::<JsonValue>(&grouped).unwrap()
+        );
+        assert_eq!(answer["count"], count.min(10000));
+        assert_eq!(answer["truncated"], count > 10000);
+        data = format!("<urn:matched:{count}> <urn:p> <urn:o> .");
+    }
+}

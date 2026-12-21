@@ -878,3 +878,84 @@ mod root_cut;
 
 #[path = "composition_alias_tests.rs"]
 mod bounded_alias;
+
+#[test]
+fn grouped_right_dictionary_work() {
+    use std::fmt::Write;
+    let m = matrix();
+    let mut data = String::new();
+    for i in 0..1000 {
+        writeln!(
+            data,
+            "<urn:new:{}> <urn:edge> <urn:obj:{}> .",
+            i / 10,
+            i % 10
+        )
+        .unwrap();
+    }
+    write(&mut m.dataset.routed[APP].owner.writer.lock(), APP, &data);
+    let query = format!(
+        "SELECT ?s ?p ?o ?q ?v {} WHERE {{ GRAPH <{REFS}> {{ ?s ?p ?o }} GRAPH <{APP}> {{ ?s ?q ?v }} }}",
+        named(&BOTH)
+    );
+    let read = || run(&m, &BOTH, &query).unwrap();
+    let (expected, before) = crate::sparql::probes::measure(0, read);
+    assert_eq!(rows(&expected).len(), 7);
+    eprintln!("uncached canonical and ref probes {before:?}");
+    assert_eq!(before, (3014, 2012));
+    let (cached, after) = crate::sparql::probes::measure(16_384, read);
+    eprintln!("cached canonical and ref probes {after:?}");
+    assert_eq!(cached, expected);
+    assert_eq!(after, (123, 111));
+    let (saturated, partial) = crate::sparql::probes::measure(4, read);
+    assert_eq!(saturated, expected);
+    assert!(partial.0 > after.0 && partial.1 > after.1);
+}
+
+#[test]
+fn grouped_right_overflow_and_cut_preserve_visibility() {
+    let m = matrix();
+    let query = format!(
+        "SELECT ?s ?v {} WHERE {{ GRAPH <{REFS}> {{ ?s ?p ?o }} GRAPH <{APP}> {{ ?s ?q ?v }} }}",
+        named(&BOTH)
+    );
+    let read = || run(&m, &BOTH, &query).unwrap();
+    let oracle = run(
+        &m,
+        &BOTH,
+        &query.replace("?s ?q ?v", "?s ?q ?v FILTER(BOUND(?s))"),
+    )
+    .unwrap();
+    assert_eq!(read(), oracle);
+    for limits in [(1, 100), (100, 1)] {
+        crate::sparql::probes::BOUNDS.set(Some(limits));
+        let fallback = read();
+        crate::sparql::probes::BOUNDS.set(None);
+        assert_eq!(fallback, oracle);
+    }
+
+    let (policy, identity) = authority(&BOTH);
+    let policy = policy.snapshot().unwrap();
+    let permit = m.admission.try_reserve().unwrap();
+    let output = m
+        .dataset
+        .read_attached(&BOTH, deadline(), |reads, checkout| {
+            write(
+                &mut m.dataset.routed[APP].owner.writer.lock(),
+                APP,
+                "<urn:dup> <urn:p> <urn:late> .",
+            );
+            let view = policy
+                .authorize(&identity, ReadOperation::Query, None, 2)?
+                .open_attached_cut(reads, checkout, permit, 2, deadline())?;
+            view.query(&query, false, 2)
+        })
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output).unwrap(),
+        oracle
+    );
+    let next = read();
+    assert_eq!(rows(&next).len(), rows(&oracle).len() + 1);
+    assert!(values(&next, "v").iter().any(|v| v == "urn:late"));
+}

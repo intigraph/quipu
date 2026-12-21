@@ -1,23 +1,11 @@
 //! Shared SQL and resident-model triple binding and compatibility.
-use super::Bindings;
 use super::pattern_util::bind_var;
+use super::{Bindings, triple_alias::Dictionary};
 use crate::types::Value;
 use crate::{Result, Store};
 use spargebra::term::{NamedNodePattern, TermPattern, TriplePattern};
 
-/// Turn one matched `(e, a, v, g)` row into extended bindings, or `None` when
-/// the row is incompatible with what is already bound.
-///
-/// **Extracted so the SQL path and the read-model path cannot drift.** This is
-/// where a triple becomes a `Value`, and the rules are subtle enough that two
-/// copies would diverge: a subject resolving to a blank node binds as
-/// `Value::Str`, everything else re-looks-up its IRI to decide between
-/// `Value::Ref` and `Value::Str`, and the predicate has no blank-node case at
-/// all. Any read model consulted instead of SQL must produce identical
-/// bindings, and sharing this is how that is guaranteed rather than hoped for.
-/// The matched row a [`bind_row`] call is binding — grouped so the function
-/// stays under the argument limit and so the four values that describe ONE
-/// triple travel together.
+/// Canonical terms for one matched SQL or resident-model triple.
 pub(super) struct MatchedRow {
     pub(super) e_id: i64,
     pub(super) a_id: i64,
@@ -32,56 +20,35 @@ pub(super) fn bind_row(
     row: MatchedRow,
     bind_graph_var: Option<&str>,
 ) -> Result<Option<Bindings>> {
-    bind_row_inner(store, tp, bindings, row, bind_graph_var, false)
+    bind_row_inner(
+        store,
+        tp,
+        bindings,
+        row,
+        bind_graph_var,
+        false,
+        &mut Dictionary::default(),
+    )
 }
 
-/// Bind a subject whose unchanged primary dictionary ID was verified by SQL.
-/// Attached-only and unresolved IDs must use the ordinary binding path.
-pub(super) fn bind_row_verified_subject(
-    store: &Store,
-    tp: &TriplePattern,
-    bindings: &Bindings,
-    row: MatchedRow,
-    bind_graph_var: Option<&str>,
-) -> Result<Option<Bindings>> {
-    bind_row_inner(store, tp, bindings, row, bind_graph_var, true)
-}
-
-fn bind_row_inner(
+/// Share compatibility checks between SQL and the resident model. Only a
+/// subject verified in the primary dictionary can skip normal resolution.
+pub(super) fn bind_row_inner(
     store: &Store,
     tp: &TriplePattern,
     bindings: &Bindings,
     row: MatchedRow,
     bind_graph_var: Option<&str>,
     verified_subject: bool,
+    dictionary: &mut Dictionary,
 ) -> Result<Option<Bindings>> {
-    let MatchedRow {
-        e_id,
-        a_id,
-        v,
-        g_id,
-    } = row;
+    let e_id = row.e_id;
     let mut new_bindings = bindings.clone();
     let mut compatible = true;
 
     // Bind subject variable (or blank node used as join variable).
     match &tp.subject {
         TermPattern::Variable(var) => {
-            let e_iri = if verified_subject
-                || (super::count_stream::direct_refs() && !store.has_attachments())
-            {
-                if !bind_var(
-                    &mut new_bindings,
-                    var.as_str(),
-                    Value::Ref(e_id),
-                    &mut compatible,
-                ) {
-                    return Ok(None);
-                }
-                return bind_remaining_row(store, tp, new_bindings, a_id, v, g_id, bind_graph_var);
-            } else {
-                store.resolve(e_id)?
-            };
             // A blank-node subject binds as the SAME kind of value the object
             // position gives it (a Ref), so `?x :p ?y . ?y a :c` joins when ?y
             // is a blank node. It used to bind as Value::Str("_:y") here while
@@ -92,7 +59,13 @@ fn bind_row_inner(
             // The id is known: bind the local id for its IRI, or this id when the
             // term exists only in an attached layer. Never a string: that made a
             // layer-only subject's binding depend on the term cache (aegis-gwu).
-            let e_val = Value::Ref(store.lookup(&e_iri)?.unwrap_or(e_id));
+            let e_val = if verified_subject
+                || (super::count_stream::direct_refs() && !store.has_attachments())
+            {
+                Value::Ref(e_id)
+            } else {
+                dictionary.reference(store, e_id)?
+            };
             if !bind_var(&mut new_bindings, var.as_str(), e_val, &mut compatible) {
                 return Ok(None);
             }
@@ -111,26 +84,13 @@ fn bind_row_inner(
         _ => {}
     }
 
-    bind_remaining_row(store, tp, new_bindings, a_id, v, g_id, bind_graph_var)
-}
-
-fn bind_remaining_row(
-    store: &Store,
-    tp: &TriplePattern,
-    mut new_bindings: Bindings,
-    a_id: i64,
-    v: Value,
-    g_id: Option<i64>,
-    bind_graph_var: Option<&str>,
-) -> Result<Option<Bindings>> {
-    let mut compatible = true;
+    let MatchedRow { a_id, v, g_id, .. } = row;
     // Bind predicate variable.
     if let NamedNodePattern::Variable(var) = &tp.predicate {
         let a_val = if super::count_stream::direct_refs() && !store.has_attachments() {
             Value::Ref(a_id)
         } else {
-            let a_iri = store.resolve(a_id)?;
-            Value::Ref(store.lookup(&a_iri)?.unwrap_or(a_id))
+            dictionary.reference(store, a_id)?
         };
         if !bind_var(&mut new_bindings, var.as_str(), a_val, &mut compatible) {
             return Ok(None);

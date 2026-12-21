@@ -66,8 +66,13 @@ pub(super) fn try_eval(
 
     // One extra binding distinguishes an exact fit from an incomplete set.
     // Never use a result prefix as the right operand.
+    let (max_rows, max_ids) = (MAX_ROWS, MAX_IDS);
+    #[cfg(test)]
+    let (max_rows, max_ids) = crate::sparql::probes::BOUNDS
+        .get()
+        .unwrap_or((max_rows, max_ids));
     let probe = TemporalContext {
-        row_limit: Some(MAX_ROWS + 1),
+        row_limit: Some(max_rows + 1),
         ..ctx.clone()
     };
     struct RestorePhase;
@@ -78,8 +83,10 @@ pub(super) fn try_eval(
     }
     let _restore = RestorePhase;
     enter("sparql_right_scan");
-    let (right_rows, right_vars) = eval_pattern_seeded(store, right, &probe, seed)?;
-    if right_rows.len() > MAX_ROWS {
+    let (right_rows, right_vars) = crate::sparql::limited_scan::with_grouped_right(|| {
+        eval_pattern_seeded(store, right, &probe, seed)
+    })?;
+    if right_rows.len() > max_rows {
         return Ok(None);
     }
     enter("sparql_subjects");
@@ -93,7 +100,7 @@ pub(super) fn try_eval(
         if seen.insert(*id) {
             // Physical IDs can differ across members for the same IRI.
             ids.extend(store.lookup_all(&store.resolve(*id)?)?);
-            if ids.len() > MAX_IDS {
+            if ids.len() > max_ids {
                 return Ok(None);
             }
         }

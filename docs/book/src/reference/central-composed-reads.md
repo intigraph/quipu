@@ -160,7 +160,12 @@ For two constant named graphs with independent triple variables and a
 shared subject, the evaluator can use the complete right side to restrict
 the left scan. It expands subject IDs across dictionaries and retains the
 ordinary join order and multiplicities. An oversized right side falls back
-to the ordinary plan. The probe records `sparql_right_scan`, `sparql_subjects`,
+to the ordinary plan. During the grouped right scan, the evaluator remembers
+up to 16,384 physical-to-canonical ID mappings and 16,384 validated subject
+or predicate references. Further IDs use ordinary dictionary lookups.
+Both caches expire at the end of that scan.
+
+The probe records `sparql_right_scan`, `sparql_subjects`,
 `sparql_left_scan` and `sparql_join` separately from the remaining `sparql`
 interval. A standalone independent named scan can stop at the
 response ceiling plus one row to establish truncation. For a current

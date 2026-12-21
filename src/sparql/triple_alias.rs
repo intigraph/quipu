@@ -27,3 +27,106 @@ pub(super) fn snapshot(store: &Store, ctx: &TemporalContext) -> Result<Option<Ha
     }
     Ok(Some(aliases))
 }
+
+/// Count calls at the dictionary boundary for the grouped right operand.
+#[cfg(test)]
+pub(crate) mod probes {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(crate) static BOUNDS: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+        pub(super) static COUNTS: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+        pub(super) static CAP: Cell<usize> = const { Cell::new(super::MAX_TERMS) };
+    }
+
+    pub(crate) fn measure<T>(cap: usize, run: impl FnOnce() -> T) -> (T, (usize, usize)) {
+        let prev = CAP.replace(cap);
+        COUNTS.set((0, 0));
+        let output = run();
+        CAP.set(prev);
+        (output, COUNTS.get())
+    }
+}
+
+const MAX_TERMS: usize = 16_384;
+
+/// One grouped scan under the composed read pin. A canonical ID alone is
+/// not proof that a variable can bind it. Keep those two lookups separate.
+#[derive(Default)]
+pub(super) struct Dictionary {
+    snapshot: Option<HashMap<i64, i64>>,
+    canonical: HashMap<i64, i64>,
+    validated: HashMap<i64, i64>,
+    cap: usize,
+}
+
+impl Dictionary {
+    pub(super) fn for_scan(store: &Store, snapshot: Option<HashMap<i64, i64>>) -> Self {
+        let mut scan = Self {
+            snapshot,
+            ..Self::default()
+        };
+        if store.alias_view && super::limited_scan::grouped_right() {
+            scan.cap = MAX_TERMS;
+            #[cfg(test)]
+            {
+                scan.cap = probes::CAP.get();
+            }
+        }
+        scan
+    }
+
+    pub(super) fn canonical(&mut self, store: &Store, id: i64) -> Result<i64> {
+        if let Some(aliases) = &self.snapshot {
+            return Ok(aliases.get(&id).copied().unwrap_or(id));
+        }
+        if self.cap > 0
+            && let Some(&canonical) = self.canonical.get(&id)
+        {
+            return Ok(canonical);
+        }
+        #[cfg(test)]
+        if super::limited_scan::grouped_right() {
+            let (c, r) = probes::COUNTS.get();
+            probes::COUNTS.set((c + 1, r));
+        }
+        let canonical = store.canonical_id(id)?;
+        if self.canonical.len() < self.cap {
+            self.canonical.insert(id, canonical);
+        }
+        Ok(canonical)
+    }
+
+    pub(super) fn reference(&mut self, store: &Store, id: i64) -> Result<crate::Value> {
+        if self.cap > 0
+            && let Some(&validated) = self.validated.get(&id)
+        {
+            return Ok(crate::Value::Ref(validated));
+        }
+        #[cfg(test)]
+        if super::limited_scan::grouped_right() {
+            let (c, r) = probes::COUNTS.get();
+            probes::COUNTS.set((c, r + 1));
+        }
+        let iri = store.resolve(id)?;
+        let validated = store.lookup(&iri)?.unwrap_or(id);
+        if self.validated.len() < self.cap {
+            self.validated.insert(id, validated);
+        }
+        Ok(crate::Value::Ref(validated))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn unresolved_reference_is_never_cached() {
+    let store = Store::open_in_memory().unwrap();
+    let mut dictionary = Dictionary {
+        cap: 1,
+        ..Dictionary::default()
+    };
+    for _ in 0..2 {
+        assert!(dictionary.reference(&store, i64::MAX).is_err());
+        assert!(dictionary.validated.is_empty());
+    }
+}

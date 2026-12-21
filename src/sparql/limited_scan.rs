@@ -11,6 +11,7 @@ use super::{Bindings, TemporalContext};
 #[derive(Clone, Copy, PartialEq)]
 enum Order {
     Grouped,
+    GroupedRight,
     Unordered,
     Subject,
 }
@@ -27,7 +28,7 @@ pub(super) fn take_entries() -> usize {
 }
 
 pub(super) fn active() -> bool {
-    ACTIVE.with(Cell::get) != Order::Grouped
+    matches!(ACTIVE.get(), Order::Unordered | Order::Subject)
 }
 
 fn single_independent_leaf(pattern: &GraphPattern) -> bool {
@@ -181,4 +182,12 @@ fn with_order<T>(order: Order, evaluate: impl FnOnce() -> T) -> T {
     }
     let _reset = Reset(ACTIVE.with(|value| value.replace(order)));
     evaluate()
+}
+
+pub(super) fn grouped_right() -> bool {
+    ACTIVE.get() == Order::GroupedRight
+}
+
+pub(super) fn with_grouped_right<T>(evaluate: impl FnOnce() -> T) -> T {
+    with_order(Order::GroupedRight, evaluate)
 }
