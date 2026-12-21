@@ -157,8 +157,10 @@ to the active interval until the next boundary. Unreached phases are absent.
 `peak_alloc_bytes` measures the worker's heap high-water mark.
 
 For a synthetic offline profile on a host with capacity for five million
-facts, run the ignored server test with explicit opt-in. It uses temporary
-files and the ten-second deadline. A timeout is a measurement outcome.
+facts and an 11 GiB service allocation, run the ignored server test with
+explicit opt-in. It uses temporary files, a 5 GiB query reservation and the
+ten-second deadline. A timeout is a measurement outcome. The peak check
+runs after each request, so use a memory-limited test environment.
 
 ```sh
 QUIPU_RUN_ROUTED_SCALE=1 just test --release --bin quipu-server routed_scale_profile -- --ignored --nocapture

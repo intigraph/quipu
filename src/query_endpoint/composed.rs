@@ -145,6 +145,15 @@ fn current(
     Ok(identity)
 }
 
+// Declared after the view so its destructor starts the release interval
+// before the view is dropped, including on evaluator and recheck errors.
+struct ReleasePhase;
+impl Drop for ReleasePhase {
+    fn drop(&mut self) {
+        enter("release");
+    }
+}
+
 struct Output(ComposedQueryOutput);
 impl AsRef<[u8]> for Output {
     fn as_ref(&self) -> &[u8] {
@@ -282,6 +291,7 @@ async fn answer_observed(
                 } else {
                     view
                 };
+                let _release = ReleasePhase;
                 enter("prepare_query");
                 let output = if strict {
                     view.central_response_terms_v2(&input, now)?
