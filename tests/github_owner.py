@@ -3,10 +3,11 @@
 import hashlib
 import json
 import os
+import sqlite3
 import sys
 import time
 import urllib.request
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,6 +31,29 @@ def seed(db):
     Path("github.ttl").write_text(f'<{NS}repo> a <{NS}GitHubRepository> .\n'
                                   f'<{NS}pr> <urn:label> "pending" .\n')
     cli("load", "github.ttl", "--graph", GRAPH, "--db", db)
+
+
+def provision():
+    Path("rules.ttl").write_text(SHAPE)
+    for db in ("legacy.db", "owner.db", "control.db"):
+        cli("shapes", "load", "github", "rules.ttl", "--db", db)
+        with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
+            assert conn.execute("SELECT name, turtle FROM shapes").fetchall() == [("github", SHAPE)]
+
+
+def check_enrolled_registry(lab, url):
+    # Keep the same connections open so data_version detects any external commit.
+    with ExitStack() as stack:
+        stores = [stack.enter_context(closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)))
+                  for db in ("legacy.db", "owner.db")]
+
+        def versions():
+            return [db.execute("PRAGMA data_version").fetchone() for db in stores]
+
+        before = versions()
+        result = lab.http(url, "/shapes", dict(action="load", name="extra", turtle=SHAPE))
+        assert result["status"] == 400 and "constraint failed" in result["body"]["error"], result
+        assert versions() == before
 
 
 def servers(lab, witness):
@@ -97,7 +121,7 @@ def exercise(lab, url, routed=False):
     assert selected('?pr <urn:label> "pending"') == [{"pr": NS + "pr"}]
     # The producer elides repository metadata after a successful previous write.
     payload = dict(name="github:opened", graph=GRAPH, source="github:pull_request.opened",
-                   group_id="github", shapes=SHAPE,
+                   group_id="github",
                    nodes=[dict(name="pr", type="GitHubPullRequest")],
                    edges=[dict(source="pr", target="repo", relation="inGitHubRepository")])
     if routed:
@@ -134,11 +158,13 @@ def run(stack):
     cli("graph", "create", GRAPH, "--db", "owner.db")
     cli("db", "respace", "--db", "owner.db", "--into", "3", "--out", "new.db")
     Path("new.db").replace("owner.db")
+    provision()
     _, _, witnesses, _, seals, reverse = cutover(stack, [GRAPH])
     lab = Lab(Path.cwd(), Path(sys.argv[2]).parent, Path("requests.json"))
     try:
         control, routed = servers(lab, witnesses[1])
         expected = exercise(lab, control)
+        check_enrolled_registry(lab, routed)
         assert exercise(lab, routed, routed=True) == expected == [{"pr": NS + "pr", "repo": NS + "repo"}]
         unbounded = lab.http(routed, "/query", {"query": "SELECT ?g WHERE { GRAPH ?g { ?s ?p ?o } }"})
         assert unbounded["status"] == 400, unbounded

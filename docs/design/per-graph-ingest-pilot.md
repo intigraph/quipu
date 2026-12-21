@@ -549,12 +549,17 @@ loopback servers and local TLS witnesses. They do not change a running service.
 The [operator packet](../book/src/recipes/graph-set-preparation.md) has one
 member in this rehearsal. The planning catalog assigns the explicit ingress
 IRI to a separate owner and leaves ROOT on legacy. The fixture reserves a
-distinct term space, prepares the owner, enrolls both files, admits the exact
-member list and publishes the fenced cutover. It compares a synthetic pull
+distinct term space and loads the same named shapes into legacy, owner and
+control files. It verifies names and Turtle bytes before preparation and
+enrollment, admits the exact member list and publishes the fenced cutover.
+An authenticated unscoped registry load must return HTTP 400 without a commit
+to either enrolled file. The following episodes rely on stored shapes alone.
+The test compares a synthetic pull
 request delivery against an unsplit control, including an elided repository,
 retry, label deletion and a review policy join. It stops both servers before
-previewing and executing reverse with the accepted delta. Compare current
-triples after reconciliation. History and refusal audits stay at their source.
+previewing and executing reverse with the accepted delta. All 11 current
+triples must match after reconciliation. History and refusal audits stay at
+their source.
 
 Before using a deployment packet, record the executing receiver and drain
 revisions, configuration, graph and label operations, retry markers and

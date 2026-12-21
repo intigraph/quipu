@@ -32,7 +32,8 @@ fn github_owner_round_trip() {
     });
     let accepted = quipu::tool_query(&owner, &input).unwrap();
     let reconciled = quipu::tool_query(&legacy, &input).unwrap();
-    assert!(accepted["count"].as_u64().unwrap() > 2);
+    assert_eq!(accepted["count"], 11);
+    assert_eq!(accepted["rows"].as_array().unwrap().len(), 11);
     assert_eq!(reconciled["rows"], accepted["rows"]);
     assert_eq!(owner.refusals_by_gate().unwrap(), vec![("shacl".into(), 1)]);
     assert!(legacy.refusals_by_gate().unwrap().is_empty());
