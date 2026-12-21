@@ -163,7 +163,12 @@ ordinary join order and multiplicities. An oversized right side falls back
 to the ordinary plan. The probe records `sparql_right_scan`, `sparql_subjects`,
 `sparql_left_scan` and `sparql_join` separately from the remaining `sparql`
 interval. A standalone independent named scan can stop at the
-response ceiling plus one row to establish truncation.
+response ceiling plus one row to establish truncation. For a current
+`SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } }` read, the evaluator
+streams facts in physical subject order. It counts successful bindings
+after canonical triple deduplication, so distinct triples with the same
+subject still produce repeated rows. Projections that expose predicate
+or object order retain the grouped scan for this response cap.
 
 For a synthetic offline profile on a host with capacity for five million
 facts and an 11 GiB service allocation, run the ignored server test with

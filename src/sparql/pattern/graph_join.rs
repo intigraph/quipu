@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 const MAX_ROWS: usize = 131_072;
 const MAX_IDS: usize = 16_384;
 
-fn leaf(pattern: &GraphPattern) -> Option<(&str, &TriplePattern, &str)> {
+pub(super) fn leaf(pattern: &GraphPattern) -> Option<(&str, &TriplePattern, &str)> {
     let GraphPattern::Graph {
         name: NamedNodePattern::NamedNode(name),
         inner,

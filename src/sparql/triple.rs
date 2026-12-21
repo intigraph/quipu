@@ -455,7 +455,14 @@ fn visit_triple_pattern_limited(
         // before SQLite can return the first row. No SQL LIMIT: duplicates do
         // not consume the bound-row budget.
         let columns = if want_g { "e,a,v,g" } else { "e,a,v" };
-        format!("SELECT {columns} FROM {facts}{where_clause}")
+        // ORDER BY e lets SQLite merge graph-index scans in physical subject
+        // order. Keep the scoped source and canonical triple set below.
+        let order = if super::limited_scan::subject_order() {
+            " ORDER BY e"
+        } else {
+            ""
+        };
+        format!("SELECT {columns} FROM {facts}{where_clause}{order}")
     } else if want_g {
         format!("SELECT e, a, v, g FROM {facts}{where_clause} GROUP BY e,a,quipu_term_key(v),g")
     } else {

@@ -192,3 +192,53 @@ async fn graph_subject_join_preserves_order_aliases_and_bags() {
         assert_eq!(actual, expected, "{query}");
     }
 }
+
+#[tokio::test]
+async fn subject_prefix_matches_grouped_at_response_boundary() {
+    let f = fx(false);
+    write_data(
+        &mut f.state.writer.lock(),
+        quipu::schema::ROOT_GRAPH_IRI,
+        "<urn:hidden> <urn:p> <urn:comment> .",
+    );
+    let owner = f.router.owner(GRAPH).unwrap();
+    let members = BTreeSet::from([GRAPH.to_string()]);
+    // Seven initial triples, including six for the aliased comment.
+    let mut data = String::from(FACT);
+    for i in 0..9992 {
+        writeln!(data, "<urn:x{}> <urn:p> <urn:o{}> .", i / 3, i % 3).unwrap();
+    }
+    for count in 9999..=10001 {
+        owner
+            .update(&members, |store| {
+                write_data(store, GRAPH, &data);
+                Ok(())
+            })
+            .unwrap();
+        data = format!("<urn:last> <urn:p> <urn:o{count}> .");
+        let (status, _, body) =
+            observed(&f, "SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } }").await;
+        assert_eq!(status, StatusCode::OK);
+        // BOUND is true for every triple but prevents cap pushdown.
+        let (status, _, grouped) = observed(
+            &f,
+            "SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } FILTER(BOUND(?s)) }",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let answer: JsonValue = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            answer,
+            serde_json::from_slice::<JsonValue>(&grouped).unwrap()
+        );
+        assert_eq!(answer["count"], count.min(10000));
+        assert_eq!(answer["truncated"], count > 10000);
+        let rows = answer["rows"].as_array().unwrap();
+        assert_eq!(rows.iter().filter(|r| r["s"] == "urn:comment").count(), 6);
+        assert!(
+            !rows
+                .iter()
+                .any(|r| r["s"] == "urn:hidden" || r["s"] == "urn:item")
+        );
+    }
+}
