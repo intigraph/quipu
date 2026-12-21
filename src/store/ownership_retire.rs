@@ -17,10 +17,8 @@
 //!   4. witness `retire` with the derived cut, then journal
 //!      Retiring -> Retired.
 //!
-//! There is NO `activate`: legacy ROOT does not seek admission through the
-//! witness, and `WitnessHead::Retired` is an exact completed retirement, not a
-//! replacement-owner grant. The Retired record is terminal for this tuple; a
-//! later re-enrollment is a new genesis with a new store tuple.
+//! Retirement alone grants no writer. The separate set activation path
+//! keeps this source terminal and installs the reserved tuple at ROOT.
 //!
 //! UNSIGNED: the request names the operator (an identifier recorded
 //! verbatim, never minted; registry existence is aegis-m88) and the configured
@@ -60,6 +58,8 @@ const ATTEMPT: u64 = 0;
 
 #[path = "ownership_retire_set.rs"]
 mod set;
+#[path = "ownership_successor.rs"]
+mod successor;
 pub use set::SetRetirement;
 
 pub(crate) struct RetireRequest<'a, B: Objects> {

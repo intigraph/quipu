@@ -2656,6 +2656,45 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(set-activate)
+_arguments "${_arguments_options[@]}" : \
+'*--journal=[Protected owner enrollment journal]:VALUE:_default' \
+'*--legacy-db=[Legacy store file]:VALUE:_default' \
+'*--root-principal=[Root principal authorizing retirement]:VALUE:_default' \
+'*--operator=[Operator principal performing retirement]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--catalog=[Original routed graph-set plan]:VALUE:_default' \
+'*--next-catalog=[Published successor after reverse]:VALUE:_default' \
+'*--witness-config=[Witness configuration file; credentials live in its 0600 file]:VALUE:_default' \
+'*--identity-registry=[Credential registry that verifies the principals]:VALUE:_default' \
+'*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(set-write)
+_arguments "${_arguments_options[@]}" : \
+'*--journal=[Protected owner enrollment journal]:VALUE:_default' \
+'*--legacy-db=[Legacy store file]:VALUE:_default' \
+'*--root-principal=[Root principal authorizing retirement]:VALUE:_default' \
+'*--operator=[Operator principal performing retirement]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--catalog=[Original routed graph-set plan]:VALUE:_default' \
+'*--next-catalog=[Published successor after reverse]:VALUE:_default' \
+'*--witness-config=[Witness configuration file; credentials live in its 0600 file]:VALUE:_default' \
+'*--identity-registry=[Credential registry that verifies the principals]:VALUE:_default' \
+'*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
+'*--authority=[File containing the expected ownership tuple]:VALUE:_default' \
+'*--graph=[Exact routed graph IRI]:VALUE:_default' \
+'*--subject=[Existing subject IRI]:VALUE:_default' \
+'*--predicate=[Existing predicate IRI]:VALUE:_default' \
+'*--value=[String literal to assert]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (retire)
 _arguments "${_arguments_options[@]}" : \
 '*--journal=[Journal file]:VALUE:_default' \
@@ -3648,6 +3687,8 @@ _qp__subcmd__pilot_commands() {
 'read-policy:Build a local owner read policy from a protected grant file' \
 'enroll:Enroll a full store under a witness-backed owner principal' \
 'reverse:Reverse a cut-over graph back to the legacy store' \
+'set-activate:Activate a retired graph set at its witnessed destination' \
+'set-write:Assert a string under a graph-set successor authority' \
 'retire:Retire a pilot owner and publish the next catalog' \
     )
     _describe -t commands 'qp pilot commands' commands "$@"
@@ -3697,6 +3738,11 @@ _qp__subcmd__pilot__subcmd__reverse_commands() {
     local commands; commands=()
     _describe -t commands 'qp pilot reverse commands' commands "$@"
 }
+(( $+functions[_qp__subcmd__pilot__subcmd__set-activate_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-activate_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-activate commands' commands "$@"
+}
 (( $+functions[_qp__subcmd__pilot__subcmd__set-admit_commands] )) ||
 _qp__subcmd__pilot__subcmd__set-admit_commands() {
     local commands; commands=()
@@ -3736,6 +3782,11 @@ _qp__subcmd__pilot__subcmd__set-reverse_commands() {
 _qp__subcmd__pilot__subcmd__set-status_commands() {
     local commands; commands=()
     _describe -t commands 'qp pilot set-status commands' commands "$@"
+}
+(( $+functions[_qp__subcmd__pilot__subcmd__set-write_commands] )) ||
+_qp__subcmd__pilot__subcmd__set-write_commands() {
+    local commands; commands=()
+    _describe -t commands 'qp pilot set-write commands' commands "$@"
 }
 (( $+functions[_qp__subcmd__policy_commands] )) ||
 _qp__subcmd__policy_commands() {

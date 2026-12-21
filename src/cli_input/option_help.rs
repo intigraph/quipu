@@ -386,7 +386,17 @@ fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
             "Live catalog with --set-journal, original routed plan with --legacy-db"
         }
         ("pilot set-retire", "next-catalog") => "Successor after reverse",
+        ("pilot set-activate", "catalog") => "Original routed graph-set plan",
+        ("pilot set-write", "catalog") => "Original routed graph-set plan",
+        ("pilot set-activate", "next-catalog") => "Published successor after reverse",
+        ("pilot set-write", "next-catalog") => "Published successor after reverse",
         ("pilot set-retire", "journal") => "Protected owner enrollment journal",
+        ("pilot set-activate", "journal") => "Protected owner enrollment journal",
+        ("pilot set-write", "journal") => "Protected owner enrollment journal",
+        ("pilot set-write", "authority") => "File containing the expected ownership tuple",
+        ("pilot set-write", "subject") => "Existing subject IRI",
+        ("pilot set-write", "predicate") => "Existing predicate IRI",
+        ("pilot set-write", "value") => "String literal to assert",
         (_, "catalog") => "Live graph catalog file",
         (_, "next-catalog") => "Next graph catalog file",
         ("pilot set-recover", "resume") => {

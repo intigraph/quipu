@@ -205,6 +205,21 @@ fn journal_bytes(path: &Path) -> Result<Vec<u8>> {
 
 /// Run steps 1-10 of the S1 contract for `path`.
 pub(super) fn admit(path: &Path, config: &EnrolledStartup<'_>) -> Result<Admission> {
+    checked(path, config, true)
+}
+
+/// Verify the live placement without publishing a receipt or giving the
+/// caller a writable admission.
+#[cfg(all(unix, feature = "ownership-witness-s3"))]
+pub(super) fn preview(
+    path: &Path,
+    config: &EnrolledStartup<'_>,
+) -> Result<(Authority, super::ownership_latch::Shared)> {
+    let proof = checked(path, config, false)?;
+    Ok((proof.authority, proof._latch))
+}
+
+fn checked(path: &Path, config: &EnrolledStartup<'_>, publish: bool) -> Result<Admission> {
     // 1. Database identity from the open file.
     let (canonical, actual) = database(path)?;
 
@@ -342,7 +357,9 @@ pub(super) fn admit(path: &Path, config: &EnrolledStartup<'_>) -> Result<Admissi
     if bytes.len() > MAX_RECEIPT_BYTES {
         return Err(refused("receipt too large"));
     }
-    write_receipt(&receipt_path, &bytes, &nonce)?;
+    if publish {
+        write_receipt(&receipt_path, &bytes, &nonce)?;
+    }
 
     Ok(Admission {
         canonical,

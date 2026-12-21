@@ -123,6 +123,8 @@ pub(crate) static ABOUT: &[(&str, &str)] = &[
     ("pilot read-policy", "Build a local owner read policy from a protected grant file"),
     ("pilot enroll", "Enroll a full store under a witness-backed owner principal"),
     ("pilot reverse", "Reverse a cut-over graph back to the legacy store"),
+    ("pilot set-activate", "Activate a retired graph set at its witnessed destination"),
+    ("pilot set-write", "Assert a string under a graph-set successor authority"),
     ("pilot retire", "Retire a pilot owner and publish the next catalog"),
     ("audit", "Check traces, namespaces, replays and quarantine against policy"),
     ("shapes list", "List the loaded SHACL shapes"),
