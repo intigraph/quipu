@@ -1288,12 +1288,14 @@ use `--reason promoted` on the bound local owner to
 [retire after verified archive promotion](../sharing/mini.md#retire-after-remote-promotion).
 
 Use `quipu mini promote --owner KEY --name NAME` with a remote owner to
-[submit a frozen signed head](../sharing/mini.md#promote-a-frozen-head).
+[submit a frozen signed head](../sharing/mini.md#promote-a-frozen-head)
+and verify the receipt. `bind` and `release` are reserved.
 
-`bind` and `release` are reserved verbs. They parse, then always
-refuse with `unsupported-mini-operation` (exit 64) and write nothing; they are
-listed in help and the [command index](cli-commands.md#qp-mini) so the
-completeness claim stays true, not because they do anything yet. See the
+All three verbs parse but refuse without writing on local minis. A
+catalog-bound mini returns `unsupported-mini-operation` (exit 64).
+A standalone proposal mini returns `catalog-unbound` (exit 47), even if
+catalog fields were later added to its owner configuration. See the
+[command index](cli-commands.md#qp-mini) and the
 [CLI contract](https://github.com/intigraph/quipu/blob/main/docs/design/mini-quipu-cli.md) for argv, wire objects,
 owner configuration, refusal codes and reconciliation.
 

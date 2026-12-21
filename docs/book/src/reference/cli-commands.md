@@ -2332,7 +2332,7 @@ qp mini refresh
 
 ### `qp mini bind`
 
-Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing.
+Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound).
 
 ```text
 qp mini bind
@@ -2346,7 +2346,7 @@ qp mini bind
 
 ### `qp mini promote`
 
-Promote a signed frozen mini head to the authenticated archive and verify the receipt.
+Promote a signed frozen head and verify the receipt with a remote owner; bound local exit 64, standalone exit 47.
 
 ```text
 qp mini promote
@@ -2360,7 +2360,7 @@ qp mini promote
 
 ### `qp mini release`
 
-Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing.
+Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound).
 
 ```text
 qp mini release

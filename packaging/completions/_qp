@@ -3421,9 +3421,9 @@ _qp__subcmd__mini_commands() {
 'receipt:Verify a receipt by ID or frozen identity-qualified incoming cursor' \
 'retire:Fence and retire a mini with an explicit reason; never delete its file' \
 'refresh:Refresh a mini from its home feed behind a persistent writer fence' \
-'bind:Reserved verb\: parsed, then always refused as unsupported-mini-operation; writes nothing' \
-'promote:Promote a signed frozen mini head to the authenticated archive and verify the receipt' \
-'release:Reserved verb\: parsed, then always refused as unsupported-mini-operation; writes nothing' \
+'bind:Reserved verb\: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound)' \
+'promote:Promote a signed frozen head and verify the receipt with a remote owner; bound local exit 64, standalone exit 47' \
+'release:Reserved verb\: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound)' \
     )
     _describe -t commands 'qp mini commands' commands "$@"
 }
