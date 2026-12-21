@@ -1,0 +1,45 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-SET-RETIRE 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-set\-retire \- Retire a witnessed owner after reversing every graph\-set member
+.SH SYNOPSIS
+\fBquipu pilot set\-retire\fR [\fB\-\-journal\fR] [\fB\-\-legacy\-db\fR] [\fB\-\-root\-principal\fR] [\fB\-\-operator\fR] [\fB\-\-owner\-file\fR] [\fB\-\-catalog\fR] [\fB\-\-next\-catalog\fR] [\fB\-\-witness\-config\fR] [\fB\-\-identity\-registry\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Retire a witnessed owner after reversing every graph\-set member
+.SH OPTIONS
+.TP
+\fB\-\-journal\fR \fI<VALUE>\fR
+Protected owner enrollment journal
+.TP
+\fB\-\-legacy\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-root\-principal\fR \fI<VALUE>\fR
+Root principal authorizing retirement
+.TP
+\fB\-\-operator\fR \fI<VALUE>\fR
+Operator principal performing retirement
+.TP
+\fB\-\-owner\-file\fR \fI<VALUE>\fR
+Owner store file
+.TP
+\fB\-\-catalog\fR \fI<VALUE>\fR
+Original routed graph\-set plan
+.TP
+\fB\-\-next\-catalog\fR \fI<VALUE>\fR
+Published successor after reverse
+.TP
+\fB\-\-witness\-config\fR \fI<VALUE>\fR
+Witness configuration file; credentials live in its 0600 file
+.TP
+\fB\-\-identity\-registry\fR \fI<VALUE>\fR
+Credential registry that verifies the principals
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.

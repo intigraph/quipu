@@ -269,6 +269,7 @@ pub(super) static SPECS: &[Spec] = &[
     spec!("pilot read-policy", "", 0, 0, "file owner grant-file source", "execute"),
     spec!("pilot enroll", "", 0, 0, "db journal unit principal witness-config identity-registry", "execute"),
     spec!("pilot reverse", "", 0, 0, "db owner-file graph revision generation catalog next-catalog journal", "execute"),
+    spec!("pilot set-retire", "", 0, 0, "journal legacy-db root-principal operator owner-file catalog next-catalog witness-config identity-registry", "execute"),
     spec!("pilot retire", "", 0, 0, "journal legacy-db root-principal operator owner-file catalog next-catalog witness-config identity-registry", "execute"),
 ];
 

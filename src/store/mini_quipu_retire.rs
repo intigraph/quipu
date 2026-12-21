@@ -25,6 +25,10 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use super::{GraphSetOwner, MiniForkEntry, Owner, has_table, merge::MergeReceipt};
 use crate::{Error, Result, Store};
 
+#[cfg(feature = "shacl")]
+#[path = "mini_quipu_promotion.rs"]
+pub mod promotion;
+
 const ABANDONED: &str = "abandoned";
 const FENCE: &str = "CREATE TABLE IF NOT EXISTS mini_quipu_fence (
     id         INTEGER PRIMARY KEY CHECK (id = 1),
@@ -79,7 +83,7 @@ pub struct Retirement {
     pub name: String,
     /// The retired mini-Quipu identity.
     pub store_id: String,
-    /// The last merge id, or `abandoned`.
+    /// The local merge id, `promoted` for an archive receipt, or `abandoned`.
     pub last_merge: String,
     /// The mini-Quipu head `local_tx` at the fence.
     pub fenced_head: i64,
@@ -267,10 +271,20 @@ pub(super) fn retire_with_open(
     };
     fence(mini.store(), &retirement)?;
     drop(mini);
+    finish(home, retirement, req.timestamp, |_| Ok(()))
+}
+
+fn finish(
+    home: &mut Store,
+    retirement: Retirement,
+    timestamp: &str,
+    record: impl FnOnce(&Transaction<'_>) -> Result<()>,
+) -> Result<Retirement> {
     home.ownership_operation(|home| {
         home.ensure_ownership_writable()?;
         let tx = home.conn.unchecked_transaction()?;
         tx.execute_batch(HOME)?;
+        record(&tx)?;
         tx.execute(
             "INSERT INTO mini_quipu_retirements (name, store_id, last_merge, fenced_head, retired_at) \
              VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -279,14 +293,14 @@ pub(super) fn retire_with_open(
                 retirement.store_id,
                 retirement.last_merge,
                 retirement.fenced_head,
-                req.timestamp
+                timestamp
             ],
         )?;
         tx.execute(
             "UPDATE mini_quipu_forks SET status = 'retired' WHERE name = ?1 AND status = 'open'",
-            [req.name],
+            [&retirement.name],
         )?;
-        super::recovery::release_on_retire(home, req.name)?;
+        super::recovery::release_on_retire(home, &retirement.name)?;
         tx.commit()?;
         Ok(())
     })?;

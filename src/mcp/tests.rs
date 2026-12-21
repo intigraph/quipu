@@ -2027,19 +2027,20 @@ fn test_tool_definitions() {
     // Share-merge conflict resolution (aegis-yavo9c): a read and its writer.
     assert!(names.contains(&"quipu_merge_decisions"));
     assert!(names.contains(&"quipu_merge_apply"));
+    assert!(names.contains(&"quipu_mini_promote"));
     assert!(names.contains(&"quipu_merge_resolve"));
     assert!(names.contains(&"quipu_mapping_propose"));
     assert!(names.contains(&"quipu_mapping_decide"));
     assert!(names.contains(&"quipu_mapping_apply"));
     #[cfg(feature = "owl")]
     {
-        assert_eq!(defs.len(), 87);
+        assert_eq!(defs.len(), 88);
         assert!(names.contains(&"quipu_load_ontology"));
         assert!(names.contains(&"quipu_explain"));
     }
     #[cfg(not(feature = "owl"))]
     {
-        assert_eq!(defs.len(), 85);
+        assert_eq!(defs.len(), 86);
         assert!(!names.contains(&"quipu_load_ontology"));
         assert!(!names.contains(&"quipu_explain"));
     }
@@ -2066,8 +2067,10 @@ fn test_tool_definitions() {
 #[test]
 #[cfg(not(feature = "owl"))]
 fn readme_mcp_tool_counts_match_the_manifest() {
-    // This test runs without owl. Prose gives the base count first, but the
-    // architecture diagram shows the default build, which includes owl.
+    // The README stated the MCP tool count four times and two of them had drifted
+    // (22 vs the real 25) — the number an integrator uses to check their client
+    // loaded the full manifest. Pin EVERY count mention to tool_definitions() so
+    // they cannot disagree again. This test runs without owl.
     let base = tool_definitions().len();
     let with_owl = base + 2; // quipu_load_ontology + quipu_explain are the owl-gated tools.
     // The README and the book page its long form moved to (aegis-exvvic): every
@@ -2077,10 +2080,11 @@ fn readme_mcp_tool_counts_match_the_manifest() {
         + "\n"
         + &std::fs::read_to_string(root.join("docs/book/src/why-quipu.md")).unwrap();
 
+    // The architecture diagram explicitly shows the default build with owl.
     assert_eq!(
         counts_before(&readme, " tools)"),
         [with_owl],
-        "architecture diagram must show the owl-enabled manifest"
+        "architecture diagram must show the {with_owl}-tool owl manifest"
     );
     // "<N> MCP tools" — prose mentions.
     for cap in counts_before(&readme, " MCP tools") {

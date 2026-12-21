@@ -55,7 +55,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand prime 'Print the agent primer and a bounded, read-only summary of the store'
             cand search 'Search entities by keyword, vector or hybrid ranking'
             cand model 'Manage the pinned default embedding model'
-            cand search-index 'Report, backfill or drop the search indexes'
+            cand search-index 'Report, backfill or drop a search index. Use explicit status with --kind'
             cand doctor 'Report graph-label drift or search backend readiness'
             cand pack 'Export a graph, or the whole store, as a pack; or verify a pack'
             cand unpack 'Merge a published pack into a local graph'
@@ -188,12 +188,12 @@ set edit:completion:arg-completer[qp] = {|@words|
         }
         &'qp;ingest'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
-            cand --graph 'Explicit graph IRI for this operation'
-            cand --timestamp 'Valid-time timestamp for the operation'
-            cand --declare-count 'Expected ingest triple count'
-            cand --declare-sha256 'Expected input SHA-256 digest'
-            cand --format 'Output or input format for this operation'
-            cand --chunk 'Maximum triples per ingest chunk'
+            cand --graph 'Required destination graph IRI'
+            cand --timestamp 'Required fixed ISO 8601 timestamp'
+            cand --declare-count 'Expected triple count (required)'
+            cand --declare-sha256 'Input SHA-256 digest (required)'
+            cand --format 'Input format: nt (default), ttl or nq'
+            cand --chunk 'Maximum triples per ingest chunk (default 50000)'
             cand --base-iri 'Base IRI for relative RDF references'
             cand --actor 'Actor recorded in operation provenance'
             cand --source 'Source identifier recorded in provenance'
@@ -537,11 +537,11 @@ set edit:completion:arg-completer[qp] = {|@words|
         &'qp;search-index'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --kind 'Index or graph kind to select'
-            cand --batch-size 'Number of entries per indexing batch'
+            cand --batch-size 'Entries per backfill batch (default 500)'
             cand -h 'Print help'
             cand --help 'Print help'
             cand status 'Report the state of a search index'
-            cand backfill 'Backfill a search index in batches'
+            cand backfill 'Backfill one batch per invocation. Paused during UTC minutes 10 through 20 inclusive'
             cand drop 'Drop a search index'
         }
         &'qp;search-index;status'= {
@@ -553,7 +553,7 @@ set edit:completion:arg-completer[qp] = {|@words|
         &'qp;search-index;backfill'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --kind 'Index or graph kind to select'
-            cand --batch-size 'Number of entries per indexing batch'
+            cand --batch-size 'Entries per backfill batch (default 500)'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -786,9 +786,9 @@ set edit:completion:arg-completer[qp] = {|@words|
         }
         &'qp;changes'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
-            cand --from 'Exclusive cursor: serve transactions after this id (pass back next_tx)'
+            cand --from 'Exclusive cursor (default 0). Pass next_tx as --from to resume'
             cand --capture 'Change-feed row capture mode'
-            cand --limit 'Maximum transactions per page, clamped to 1..=10000 (default 100)'
+            cand --limit 'Whole transactions per page (default 100, clamped to 1..=10000)'
             cand --graph 'Explicit graph IRI for this operation'
             cand -h 'Print help'
             cand --help 'Print help'
@@ -987,7 +987,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --help 'Print help'
             cand cone 'Compute the provenance cone of a trajectory'
             cand backtest 'Backtest a pruned trajectory over recorded history'
-            cand draft 'Draft a golden-path policy from a trajectory as Turtle for review'
+            cand draft 'Print a golden-path grammar as Turtle without writing to the store'
         }
         &'qp;path;cone'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
@@ -1006,13 +1006,13 @@ set edit:completion:arg-completer[qp] = {|@words|
         }
         &'qp;path;draft'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
-            cand --name 'Name of the generated object'
-            cand --label 'Human-readable label for the draft'
+            cand --name 'Required local name for the grammar'
+            cand --label 'Required human-readable label for the grammar'
             cand --via 'Predicate or path used for traversal'
-            cand --omit 'Trajectory step to omit in a counterfactual'
-            cand --by 'Identity recording a resolution'
+            cand --omit 'Step IRI to omit. Supply one --by per omission, in order'
+            cand --by 'Decision IRI authorizing the corresponding --omit'
             cand --dead-end 'Step to mark as a dead end in the drafted path grammar'
-            cand --json 'Print machine-readable JSON'
+            cand --json 'Print a JSON report with the draft in the turtle field'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1440,15 +1440,15 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand receipt 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
             cand retire 'Fence and retire a mini with an explicit reason; never delete its file'
             cand refresh 'Refresh a mini from its home feed behind a persistent writer fence'
-            cand bind 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
-            cand promote 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
-            cand release 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+            cand bind 'Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound)'
+            cand promote 'Promote a signed frozen head and verify the receipt with a remote owner; bound local exit 64, standalone exit 47'
+            cand release 'Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound)'
         }
         &'qp;mini;register'= {
             cand --owner 'Required opaque key in the protected local owner map'
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
-            cand --writable 'Exact writable graph IRI; repeatable'
+            cand --writable 'Required writable graph IRI. Repeat for additional graphs'
             cand --reference 'Exact same-owner reference graph IRI; repeatable'
             cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand --base-row-budget 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)'
@@ -1459,7 +1459,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --owner 'Required opaque key in the protected local owner map'
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
-            cand --writable 'Exact writable graph IRI; repeatable'
+            cand --writable 'Required writable graph IRI. Repeat for additional graphs'
             cand --reference 'Exact same-owner reference graph IRI; repeatable'
             cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand --base-row-budget 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)'
@@ -1514,8 +1514,8 @@ set edit:completion:arg-completer[qp] = {|@words|
         &'qp;mini;receipt'= {
             cand --owner 'Required opaque key in the protected local owner map'
             cand --name 'Required confined fork name'
-            cand --merge-id 'Exact native merge ID; exclusive with incoming'
-            cand --incoming 'Frozen STORE@EPOCH#TX cursor; exclusive with merge-id'
+            cand --merge-id 'Supply either the exact native merge ID or --incoming'
+            cand --incoming 'Supply either a frozen STORE@EPOCH#TX cursor or --merge-id'
             cand --mode 'atomic (default), partial-entity or partial-slot'
             cand --decisions 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)'
             cand -h 'Print help'
@@ -1525,7 +1525,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --owner 'Required opaque key in the protected local owner map'
             cand --name 'Required confined fork name'
             cand --mini 'One relative filename under the configured private mini directory'
-            cand --reason 'Required final-merge or abandoned retirement reason'
+            cand --reason 'Required final-merge, promoted or abandoned retirement reason'
             cand --timestamp 'Required RFC 3339 timestamp; keep identical for plan and merge'
             cand -h 'Print help'
             cand --help 'Print help'
@@ -1652,7 +1652,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
             cand list 'List refused-attempt evidence, optionally for one verdict'
-            cand purge 'Purge quarantined evidence by graph, age or all'
+            cand purge 'Erase sealed attempts by graph or age. An unscoped purge requires --all'
         }
         &'qp;audit;quarantine;list'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
@@ -1664,10 +1664,10 @@ set edit:completion:arg-completer[qp] = {|@words|
         &'qp;audit;quarantine;purge'= {
             cand --db 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)'
             cand --graph 'Explicit graph IRI for this operation'
-            cand --before 'Purge entries older than this timestamp'
-            cand --older-than 'Minimum age for quarantine purging'
-            cand --all 'Select all retained quarantine entries'
-            cand --json 'Print machine-readable JSON'
+            cand --before 'Purge entries older than this timestamp. Overrides --older-than'
+            cand --older-than 'Purge entries older than this many days'
+            cand --all 'Allow an unscoped purge. Graph and age filters still apply'
+            cand --json 'Report the purge count, time, scope and retained evidence in JSON'
             cand -h 'Print help'
             cand --help 'Print help'
         }
@@ -1689,6 +1689,7 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand read-policy 'Build a local owner read policy from a protected grant file'
             cand enroll 'Enroll a full store under a witness-backed owner principal'
             cand reverse 'Reverse a cut-over graph back to the legacy store'
+            cand set-retire 'Retire a witnessed owner after reversing every graph-set member'
             cand retire 'Retire a pilot owner and publish the next catalog'
         }
         &'qp;pilot;fence'= {
@@ -1847,6 +1848,20 @@ set edit:completion:arg-completer[qp] = {|@words|
             cand --catalog 'Live graph catalog file'
             cand --next-catalog 'Next graph catalog file'
             cand --journal 'Journal file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'qp;pilot;set-retire'= {
+            cand --journal 'Protected owner enrollment journal'
+            cand --legacy-db 'Legacy store file'
+            cand --root-principal 'Root principal authorizing retirement'
+            cand --operator 'Operator principal performing retirement'
+            cand --owner-file 'Owner store file'
+            cand --catalog 'Original routed graph-set plan'
+            cand --next-catalog 'Published successor after reverse'
+            cand --witness-config 'Witness configuration file; credentials live in its 0600 file'
+            cand --identity-registry 'Credential registry that verifies the principals'
             cand --execute 'Write; without it the verb is a read-only dry run'
             cand -h 'Print help'
             cand --help 'Print help'

@@ -1066,3 +1066,107 @@ fn one_graph_default_scope_seeks_value_and_graph() {
     assert_eq!(object_source(&store, &ctx, &pattern, &seed).unwrap(), None);
     assert_eq!(sorted(&from), rows);
 }
+
+#[test]
+fn pinned_named_scan_requires_current_snapshot_and_exact_index() {
+    let (store, g) = fixture();
+    index(&store);
+    let (pattern, _) = shape();
+    let seed = Bindings::default();
+    let pin = store.latest_tx_id().unwrap();
+    let mut ctx = TemporalContext {
+        graph: GraphScope::Named(vec![g]),
+        as_of_tx: Some(pin),
+        ..Default::default()
+    };
+    let eligible = |ctx: &TemporalContext| pinned_predicate(&store, ctx, &pattern, &seed).unwrap();
+    assert!(!eligible(&ctx));
+    let tx = store.conn.unchecked_transaction().unwrap();
+    assert!(eligible(&ctx));
+    let a = store.lookup(&format!("{EX}title")).unwrap().unwrap();
+    assert_eq!(
+        table_columns(
+            &store,
+            "SELECT e,a,v FROM facts INDEXED BY idx_current_gaev
+         WHERE a=?1 AND g=?2 AND op=1 AND valid_to IS NULL AND g>0
+         GROUP BY e,a,quipu_term_key(v)",
+            &[a, g]
+        ),
+        0
+    );
+    ctx.as_of_tx = Some(pin - 1);
+    assert!(!eligible(&ctx));
+    ctx.as_of_tx = Some(pin);
+    ctx.valid_at = Some("2026-01-01T00:00:00Z".into());
+    assert!(!eligible(&ctx));
+    ctx.valid_at = None;
+    ctx.graph = GraphScope::Default(vec![g]);
+    assert!(!eligible(&ctx));
+    ctx.graph = GraphScope::Named(vec![g]);
+    tx.execute_batch("DROP INDEX idx_current_gaev").unwrap();
+    assert!(!eligible(&ctx));
+    tx.execute_batch(
+        "CREATE INDEX idx_current_gaev ON facts(g,a,e,v) WHERE op=1 AND valid_to IS NULL AND g=1",
+    )
+    .unwrap();
+    assert!(!eligible(&ctx));
+}
+
+#[test]
+fn pinned_minus_preserves_shadows_and_retractions() {
+    let (mut store, g) = fixture();
+    index(&store);
+    let other = store.lookup(&format!("{EX}other")).unwrap().unwrap();
+    let title = store.lookup(&format!("{EX}title")).unwrap().unwrap();
+    let entity = store.lookup(&format!("{EX}one")).unwrap().unwrap();
+    let q = format!(
+        "SELECT ?s ?v WHERE {{
+        GRAPH <{EX}g> {{ ?s <{EX}title> ?v }}
+        MINUS {{ GRAPH <{EX}other> {{ ?s <{EX}title> ?shadow }} }}
+    }} ORDER BY ?s"
+    );
+    let run = |s: &Store, pin| {
+        crate::sparql::query_temporal(
+            s,
+            &q,
+            &TemporalContext {
+                as_of_tx: Some(pin),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .rows()
+        .to_vec()
+    };
+    let before = store.latest_tx_id().unwrap();
+    let hidden = run(&store, before);
+    assert_eq!(hidden.len(), 2);
+    let mut fact = crate::Datum {
+        entity,
+        attribute: title,
+        value: crate::Value::Str("seeds FOREIGN".into()),
+        valid_from: "2026-01-02T00:00:00Z".into(),
+        valid_to: None,
+        op: crate::Op::Retract,
+    };
+    let after = store
+        .transact_to_graph(&[fact.clone()], "2026-01-02T00:00:00Z", None, None, other)
+        .unwrap();
+    let visible = run(&store, after);
+    assert_eq!(visible.len(), 3);
+    assert_eq!(run(&store, before), hidden);
+    fact.op = crate::Op::Assert;
+    fact.value = crate::Value::Str("late".into());
+    let latest = store
+        .transact_to_graph(&[fact], "2026-01-03T00:00:00Z", None, None, g)
+        .unwrap();
+    let new_rows = run(&store, latest);
+    assert_eq!(new_rows.len(), 4);
+    assert_eq!(run(&store, after), visible);
+    store
+        .conn
+        .execute_batch("DROP INDEX idx_current_gaev")
+        .unwrap();
+    assert_eq!(run(&store, latest), new_rows);
+    assert_eq!(run(&store, before), hidden);
+}

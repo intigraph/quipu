@@ -19,6 +19,7 @@
 use crate::error::{Error, Result};
 
 mod diagnostics;
+mod dotted_names;
 pub use diagnostics::query_error;
 
 /// The most structural tokens one request may carry. Sized to the DEBUG profile,
@@ -192,7 +193,7 @@ pub fn parse_query(
     text: &str,
 ) -> Result<std::result::Result<spargebra::Query, spargebra::SparqlSyntaxError>> {
     check(text)?;
-    on_deep_stack(move || parser.parse_query(text))
+    on_deep_stack(move || parser.parse_query(&dotted_names::normalize(text)))
 }
 
 /// [`parse_query`] for a SPARQL Update.
@@ -201,7 +202,7 @@ pub fn parse_update(
     text: &str,
 ) -> Result<std::result::Result<spargebra::Update, spargebra::SparqlSyntaxError>> {
     check(text)?;
-    on_deep_stack(move || parser.parse_update(text))
+    on_deep_stack(move || parser.parse_update(&dotted_names::normalize(text)))
 }
 
 fn is_local(c: u8) -> bool {

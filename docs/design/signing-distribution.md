@@ -8,7 +8,11 @@ All eight tracked package files match that source. Quipu now depends on the
 exact registry version and re-exports its cryptographic primitives through the
 existing signing adapter. The native replication client reaches the same
 verification primitive without changing its domain-separated wire message.
-Yupana migration and full three-consumer parity remain separate acceptance work.
+The [adapter](../../src/signing.rs) re-exports `quipu_signing::verify_hex`.
+[Replication](../../src/replicate_wire.rs) passes it the frame message,
+while [verdict verification](../../src/mcp/verdict_verify.rs) uses the verdict
+format and checks registration and predicate authority. See the
+[signing plane](signing-plane.md) for hardware dispatch and trust policy.
 
 The preparation route below is retained for the historical unpublished artifact.
 It deliberately still requires `publish = false`; it is not a way to republish
@@ -41,9 +45,14 @@ fetch, publish, invoke a network dry-run, create a release, or retry an upload.
 No workflow trigger or permission is added. A successful preparation report has
 `distribution_verified: false` and `publication_authorized: false`.
 
-## Prepare locally
+## Historical preparation example
 
-Use a dependency-prepared isolated environment and a private Cargo target.
+These commands describe the pre-release tree. The
+[current crate manifest](../../crates/quipu-signing/Cargo.toml)
+omits `publish = false`, so the historical preparation guard will refuse it.
+Use the lock and package controls below for current checks.
+
+The rehearsal used a dependency-prepared isolated environment and a private Cargo target.
 The following commands perform metadata and packaging only; `--no-verify`
 deliberately does not claim a compiler/test qualification. Run meaningful
 checks under the deployment's ordinary HOME escape guard.
@@ -116,11 +125,11 @@ Use `just signing locks` for the root, Python binding and browser consumer lockf
 `just signing package-controls` runs the positive and negative acquisition gates.
 No dependency-wide upgrade, release event or production key is needed.
 
-Only after actual distribution qualification may reviewed consumer migrations
-make Quipu, Yupana and the sync client use one exact crate, remove the Yupana
-mirror, and prove the same envelope across real consumers. Those remain open
-acceptance work. No key, registration, trust or runtime configuration changes
-are implied by package preparation or artifact verification.
+The original rollout called for distribution qualification before consumer
+migration. Quipu and its native replication path now use the pinned package.
+The lock checks cannot attest to Yupana's dependency or demonstrate the same
+envelope across all three consumers. Package verification neither enrolls a
+verifier nor changes runtime configuration.
 
 ## Verification and rollback
 

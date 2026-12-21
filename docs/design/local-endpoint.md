@@ -1,26 +1,27 @@
 # One local HTTP endpoint for a relay and writable minis
 
-**Status: the routing core, its listener and `quipu-server --local-endpoint`
-are implemented; the continuous relay tail is not.** See
-[Implementation status](#implementation-status). One listener per host serves the
-[Quipu HTTP API](../book/src/reference/rest-api.md). A client chooses a
-dataset and an operation. The server chooses the store. A successful local
-write means the mini committed it. Only a home receipt proves publication.
-Implementation waits for design approval and qualification of the relay.
+On Unix, start the [HTTP listener](../../src/local_endpoint/listen.rs)
+with `quipu-server --local-endpoint <config.toml>`. The listener requires the
+`server` feature.
+It routes queries, searches, shape requests, knots and episodes across a
+shared relay, bound minis and standalone stores. It also serves version and
+metrics. A successful local write means the mini committed it. Only a home
+receipt proves publication.
 
-> **What exists versus what this proposes.** The pieces this design would
-> compose exist separately: exact graph-set membership planning
-> (`src/graph_catalog/graph_sets.rs`), a standalone unbound mini identity and
-> member atomicity (`src/store/mini_quipu_unbound.rs`), `/set` refusing a
-> `graph` field, and relay-only source headers with 400/409 freshness
-> refusals (`src/server/relay_reads.rs`). The unified listener itself is
-> **not built**: no single catalog of the three store kinds, no per-host
-> UID/token, no local write grants, no one-owner dispatch of version, shapes,
-> query, search, knot and episode, no 401/400/403/409/503 table as a whole,
-> and no lease issuance. The opt-in scoped read and scoped writer profiles are
-> separate, per-instance options; they are not this endpoint and are no tenant
-> guarantee. Socket paths, `127.0.0.1:3031` and the client recipes below are
-> illustrative. Component tests do not establish whole-listener readiness.
+Every request needs a bearer token. The Unix socket also checks the peer
+UID. Loopback TCP accepts only credentials explicitly enabled for loopback.
+Each [manifest grant](../../src/local_endpoint/manifest.rs) gives one principal
+read or read/write access to one exact graph.
+Relay members are read-only. A bound mini can require a write to go home.
+
+These grants apply to this listener. The separate scoped read and writer
+profiles remain opt-in. Neither mechanism guarantees universal tenant
+isolation. The listener issues no tenant leases. The writer leases in
+composition storage protect local files.
+
+The continuous relay tail and supervisor startup remain design goals.
+See [Implementation status](#implementation-status) for supported operations
+and limits. Socket paths, ports and client examples below are illustrative.
 
 ## Catalog and authority
 
@@ -30,7 +31,8 @@ snapshot rules of [per-graph stores](per-graph-writable-stores.md). Keep the
 home catalog unchanged. A bound mini owns local proposals only, as required by
 [mini-Quipu](mini-quipu.md). Never enroll it as another home writer.
 
-Extend the local manifest with the following fields. Publish a validated
+The table combines current fields with proposed extensions. In particular,
+`grant_revision` and grant expiry are design goals. Publish a validated
 generation atomically. Retain the physical route's opaque file ID, store ID,
 epoch, generation, schema and policy revisions, owner fence and resource limits.
 
@@ -148,7 +150,16 @@ authorization and atomic conflict handling. There is no automatic promotion.
 
 ## Reads, containment and freshness
 
-Resolve the parsed dataset before opening readers. Omission means ROOT only.
+The design targets independent availability for each owner. The current
+[query path](../../src/local_endpoint/read.rs) checks an explicit graph
+grant first, then [attaches and verifies](../../src/local_endpoint/compose.rs)
+all sets granted to the principal before resolving the full dataset. A
+failure in an unselected but granted set can therefore return 503
+`graph_unavailable` for the whole query. Keyword search opens only the
+selected owner.
+
+The target is to resolve the parsed dataset before opening readers.
+Omission means ROOT only.
 Respect `graph`, `FROM` and `FROM NAMED`. Prove every possible source,
 including nested patterns and search expansion, lies within the authorized
 selection. Bound `GRAPH ?g` to that selection. Reject unbounded variables,
@@ -177,8 +188,13 @@ A mini-only read cannot prove a source minimum.
 
 If a selected backend cannot serve, return 503 `graph_unavailable` with
 `UNKNOWN` for affected authorized graphs. No partial rows or false empty
-answer. Unrelated owners remain usable. A disconnected yet valid retained
+answer. The target is to keep unrelated owners usable. A disconnected yet valid retained
 snapshot can still answer covered reads with its stated age.
+
+The current endpoint checks only whether every selected graph belongs to
+the relay when setting `retry_allowed`. It cannot tell whether the query
+text is safe to export. Clients must verify both scope and query before
+sending anything to main. The following is the target retry policy.
 
 Without complete local vector coverage, return this proposed HTTP 409 for
 hybrid or semantic search, including defaults resolving to those modes.
@@ -195,9 +211,9 @@ Never send private terms home. Main cannot answer for unpublished edits.
 
 ## Provisioning and clients
 
-The host supervisor (`st`) provisions one restricted Unix socket, owner-only
-manifest and store directories, principal mappings, local credentials and
-per-tenant budgets. It registers each mini through the existing lifecycle,
+The proposed host supervisor provisions one restricted Unix socket, an
+owner-only manifest and store directories, principal mappings, local
+credentials and per-tenant budgets. It registers each mini through the existing lifecycle,
 checks relay identity, coverage, grants and shape pins, then publishes readiness
 per route. The separate relay applier retains its scoped replication credential.
 Rotate local tokens and generations atomically. On rollback drain and fence
@@ -297,16 +313,18 @@ listener; no supervisor starts it yet.
   upstream epoch requires a new manifest generation. Staleness stays `unknown` because this process holds no
   freshness proof. `X-Quipu-Min-Source-Tx` gets 400 when malformed or
   repeated, and 409 `min_source_tx_not_covered` when not covered, including
-  every mini-only read.
+  every mini-only read. Without a requested minimum, missing matching relay
+  coverage allows a query with `unknown` source headers, while a relay
+  keyword search returns 503 `index_unknown`.
 - **Search.** Keyword search runs over exactly one owner's members with a
   complete scoped index, or returns 503 `index_unknown`. A draft is searched
   on its writer's connection, so a write is visible as soon as it is
   acknowledged. Each keyword search verifies the store identity and log
   epoch on the search snapshot, including on a cached writer connection.
   A search across owners returns 409 `multiple_owners`.
-  Hybrid, semantic and an omitted mode return 409 `main_fallback_required`
-  with the mode echoed. `retry_allowed` is true only for a selection inside
-  the relay slice.
+  Any mode other than `keyword` returns 409 `main_fallback_required`
+  with the mode echoed (default `hybrid`). A true `retry_allowed` indicates
+  relay membership alone. The endpoint never forwards the query.
 
 - **Listener.** `bind_unix` creates an owner-only (0600) socket and refuses
   an existing path. `serve_loopback` refuses any non-loopback bind. Every

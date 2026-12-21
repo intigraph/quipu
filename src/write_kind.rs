@@ -99,7 +99,7 @@ impl WriteKind {
             // aegis-4qv: the ingest pilot owner's knot and its completion seal.
             "/owner/knot" | "/owner/knot/seal" => Self::Knot,
             "/knot/promote" | "/knot/cancel" | "/import/promote" => Self::Promote,
-            "/import" | "/merge/apply" => Self::Import,
+            "/import" | "/merge/apply" | "/mini/promote" => Self::Import,
             "/cas" | "/update" | "/update/seal" | "/patch" => Self::Update,
             "/predicate/cas" | "/set" | "/entity_ref" => Self::Set,
             "/retract" | "/retract/source" => Self::Retract,

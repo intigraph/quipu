@@ -308,3 +308,40 @@ pub(super) fn predicate_source(
         Ok(None)
     }
 }
+
+/// A pin with no subsequent assertions or closures in this same SQLite
+/// snapshot sees exactly the current rows. Check facts directly so even a
+/// closure whose transaction is missing from the log prevents this shortcut.
+pub(super) fn pinned_predicate(
+    store: &Store,
+    ctx: &TemporalContext,
+    pattern: &TriplePattern,
+    seed: &Bindings,
+) -> Result<bool> {
+    let Some(pin) = ctx.as_of_tx else {
+        return Ok(false);
+    };
+    if ctx.valid_at.is_some()
+        || store.has_attachments()
+        || store.conn.is_autocommit()
+        || !matches!(&ctx.graph, super::GraphScope::Named(gs) if gs.len()==1 && gs[0]>0)
+        || !matches!(&pattern.subject, TermPattern::Variable(v) if !seed.contains_key(v.as_str()))
+        || !matches!(&pattern.predicate, NamedNodePattern::NamedNode(_))
+        || !(matches!(&pattern.object, TermPattern::NamedNode(_))
+            || matches!(&pattern.object, TermPattern::Variable(v) if !seed.contains_key(v.as_str())))
+    {
+        return Ok(false);
+    }
+    if index_sql(store, "idx_current_gaev")?.as_deref()
+        != Some("createindexidx_current_gaevonfacts(g,a,e,v)whereop=1andvalid_toisnullandg>0")
+    {
+        return Ok(false);
+    }
+    Ok(store
+        .conn
+        .prepare_cached(
+            "SELECT NOT EXISTS(SELECT 1 FROM facts WHERE tx>?1)
+         AND NOT EXISTS(SELECT 1 FROM facts WHERE retracted_tx>?1)",
+        )?
+        .query_row([pin], |r| r.get(0))?)
+}

@@ -49,8 +49,7 @@ must be declared, and every declared input must occur in the template.
 Syntax probes are stand-ins, never execution defaults. Example values are
 strings; examples must cover required inputs and contain no undeclared inputs.
 Example value types and actual rendered examples are not checked by this
-syntax-only lint. Checking them needs a runtime verifier that executes the
-examples; no such verifier exists yet, so passing lint says nothing about them.
+syntax-only lint.
 
 A question has exactly one of `query` or `query_ref`. A reference must resolve
 exactly once in the pendant's stored-query member. SELECT declares exactly its
@@ -66,9 +65,12 @@ Turtle or as SPARQL Update containing only nonempty INSERT DATA operations.
 Lint checks their syntax; it does not grant authority or commit them.
 
 Both block kinds accept `retired = true`. Retirement retains the definition.
-An empty contract can pass syntax lint. When an execution verifier is built, it
-must report that nothing was checked rather than count an empty run as runtime
-success; until then there is no runtime verdict at all.
+An empty contract can pass syntax lint. Lint produces no runtime verdict.
+
+> **Historical** — The proposed runtime verifier would check example value
+> types, execute rendered examples and evaluate question expectations. It has
+> not shipped. If implemented, it must report that nothing was checked when
+> no checks run. An empty run must never count as runtime success.
 
 The Rust `quipu::competency` API provides `parse`, `load` and `Contract::compile`.
 Compilation returns deterministic `queries.ttl` and `commands.ttl` strings,

@@ -122,6 +122,13 @@ quipu read "SELECT ?host ?cores WHERE {
 Returns assertions open at transaction 1, including the 4-core assertion
 closed later. Add `--valid-at` to check a [valid-time window at that transaction](../architecture/eavt.md#bitemporal-model).
 
+For a transaction pin with no later assertions or retractions in the read
+snapshot, Quipu can scan a single named graph by predicate using the current
+facts index. Older pins and explicit valid times use the temporal filters.
+The first writable open of a regular store builds `idx_current_gaev`. Allow
+extra startup time and disk space proportional to the current named-graph
+facts. Read-only stores without this index keep the existing query plan.
+
 ### REST API
 
 ```bash

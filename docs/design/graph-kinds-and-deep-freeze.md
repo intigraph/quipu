@@ -62,15 +62,17 @@ calls it directly. MCP and HTTP (`POST /graph/freeze`) share
 `tool_graph_freeze`, which calls the same method. ROOT, the meta graph,
 graph class, ownership, lifecycle and write authority have separate checks.
 
-Producers conventionally mark windows `operational`. Freeze also accepts
+The `operational` label is a producer convention. Freeze also accepts
 otherwise eligible `knowledge` and unlabelled graphs. Requiring an explicit
 `operational` label would change admission for those graphs. Freeze sets
 `archive` and thaw sets `operational` regardless of the previous kind.
 
 `tests/freeze_admission.rs` exercises these four cases through the CLI and
 shared tool handler. In `src/store/freeze_tests.rs`,
-`freeze_refuses_identity_graphs_and_leaves_them_unchanged` also checks that
-refusal preserves current facts and lifecycle and writes no pack.
+`freeze_refuses_identity_graphs_and_leaves_them_unchanged` checks current facts,
+lifecycle and the empty pack directory after each store and MCP refusal.
+It then freezes an `operational` window in the same store and verifies that
+the pack exists.
 
 `deny_data_kinds` in `[quipu.labels]` is a **blocklist**, unlike the minimum
 floors: an undeclared kind passes. Failing every unlabelled graph the moment

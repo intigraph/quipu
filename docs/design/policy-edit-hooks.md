@@ -1,35 +1,24 @@
 # Performant edit hooks for policy
 
-> **Implementation status (2026-07-23, kelly):** ✅ **Phase A implemented** (Phase B
-> is yupana-side, separate/blocked). Verified by mechanism: the quipu pre-commit policy
-> gate is `src/governance/guard.rs` (`PolicyGuard::build` + `evaluate_write`), invoked
-> on the write path via `stage_and_guard_window` (`src/store/ops.rs`) and runtime-gated by
-> `[quipu.governance] enforce_on_write` (`src/store/mod.rs`, `src/config.rs`); the
-> read-only `quipu_policy_check` MCP/REST call also exists (REST-only until
-> quipu-227 registered it, with the six other governance/overlay tools, in
-> `tool_definitions()` — agents can now discover the gate). Phase B (yupana-side
-> structural-policy projection) is a separate system, blocked on yupana↔quipu wiring —
-> outside quipu's code.
+**Phase A is implemented and opt-in.** Set `enforce_on_write = true` under
+`[quipu.governance]` to enforce action policies on staged writes. The
+[store gate](../../src/store/gate.rs) builds and caches a
+[`PolicyRegistry`](../../src/governance/guard.rs). Its `evaluate_write`
+method checks applicable claims against the pending state. An unsatisfied
+`deny` claim can veto the write. The separate `quipu_policy_check` MCP/REST
+operation remains a read-only, on-demand evaluation.
 
-Status: **in progress** — the quipu write-path gate (Phase A below) is being
-implemented under this design. The yupana-side projection (Phase B) is
-tracked in the backlog and blocked on the Phase-4 yupana↔quipu wiring.
+Phase B describes structural-policy projection in Yupana. It requires
+separate integration with Quipu.
 
-## Problem
+## Original problem
 
-Quipu carries a rich *declarative* governance vocabulary — a `Policy`
-(`shapes/governance.ttl`) `targets` an entity **type**, carries a SPARQL-ASK
-`claim`, declares a `boundary ∈ {action (pre-edit), transition}` and an
-`effect ∈ {allow, warn, require-approval, deny, escalate, record}`. But the
-evaluator (`quipu_policy_check`, `src/mcp/governance.rs`) is a **read-only, on-demand**
-MCP/REST call: it is registered as `ro_handler!(policy_check, …)` and nothing on
-the write path invokes it. So `boundary:"action"` is declarative *intent* with
-no engine binding — an edit that leaves a governed entity non-compliant is
-**not** rejected. The only pre-write veto that exists today is episode-scoped
-SHACL (`src/episode/mod.rs`, gated by `shacl.validate_on_write`).
-
-We want **edit hooks for policy** that actually enforce, and are **performant**
-enough to sit on the write path.
+Before Phase A, a [governance policy](../../shapes/governance.ttl) could
+declare a target type, a SPARQL ASK claim, a boundary and an effect.
+A caller could check the claim explicitly, but declaring an action boundary
+alone could not stop a noncompliant edit. Episode SHACL validation addressed
+a separate concern. The design needed a policy veto cheap enough to run
+on the write path.
 
 ## Deciding principle: evidence locality
 
@@ -49,23 +38,15 @@ Canonical policy definitions, SHACL validation, verdict signing, and the
 human-owned `VerifierRegistration` root of trust **stay in quipu** regardless;
 yupana holds only a projected read cache.
 
-## Phase A — quipu pre-commit policy gate (this change)
+## Phase A — Quipu pre-commit policy gate
 
 ### Insertion point
 
-The single write choke point is `Store::transact_to_graph`
-(`src/store/ops.rs`). Today it opens a `Savepoint` RAII object, inserts the
-transaction row + datums, then `sp.commit()`. The RAII savepoint mutably borrows
-the connection for its lifetime, which is why `&Store` (needed by the
-`&Store`-based SPARQL evaluator) is unavailable mid-transaction.
-
-We switch `transact_to_graph` to **manual `SAVEPOINT`/`RELEASE`/`ROLLBACK TO`**
-statements — the exact pattern `speculate()` already uses. With no RAII borrow
-held, `&self` is usable *after the datums are inserted but before RELEASE*, so
-the guard evaluates policy claims against the **pending post-state** (same
-connection sees the uncommitted savepoint rows). On a blocking verdict the guard
-returns `Err(PolicyDenied)`; the caller does `ROLLBACK TO` and the write never
-lands — no partial mutation, mirroring the episode-SHACL precedent.
+The [transaction path](../../src/store/ops_transaction.rs) opens a savepoint.
+[`stage_and_guard_window`](../../src/store/ops.rs) stages the datums and calls
+`enforce_write_policies` before release. The evaluator sees the pending rows
+on the same connection. On `PolicyDenied`, the transaction rolls back the
+edit. Denial evidence can be recorded after rollback.
 
 ### The performant part: a target-type-indexed registry
 
@@ -215,8 +196,8 @@ Status: ☐ open · ☑ done (this change).
 
 - **Q-GATE** ☑ Pre-commit veto seam in `transact_to_graph` (manual savepoint).
   *AC:* a `deny` policy whose claim is unsatisfied for a touched target causes
-  `transact` to return `Err` and leaves the store byte-identical to before the
-  call; `enforce_on_write=false` is a no-op.
+  `transact` to return `Err` and rolls back the proposed changes.
+  With `enforce_on_write=false`, the gate is a no-op.
 - **Q-REGISTRY** ☑ Target-type-indexed, claim-caching `PolicyRegistry` with a
   touched-type pre-filter. *AC:* a write touching no governed type runs zero
   claim ASKs; policy metadata is not re-`SELECT`ed per edit.

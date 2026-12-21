@@ -641,32 +641,37 @@ fn freeze_refuses_identity_graphs_and_leaves_them_unchanged() {
     std::fs::create_dir_all(&out).unwrap();
     let out_str = out.to_str().unwrap().to_string();
 
+    assert!(!before.is_empty());
+    let assert_unchanged = |store: &Store| {
+        assert_eq!(store.current_facts_in_graph(keys).unwrap(), before);
+        assert_eq!(
+            std::fs::read_dir(&out).unwrap().count(),
+            0,
+            "no pack written"
+        );
+        let lifecycle: Option<String> = store
+            .conn
+            .query_row(
+                "SELECT lifecycle FROM main.graphs WHERE g = ?1",
+                rusqlite::params![keys],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(lifecycle, None);
+    };
+    assert_unchanged(&store);
+
     let err = store.freeze_graph(KEYS, &out_str, TS2, None).unwrap_err();
     assert!(err.to_string().contains("dataKind is identity"), "{err}");
+    assert_unchanged(&store);
     let err = crate::mcp::tools::tool_graph_freeze(
         &mut store,
         &serde_json::json!({"graph": KEYS, "out_dir": out_str, "timestamp": TS2}),
     )
     .unwrap_err();
     assert!(err.to_string().contains("dataKind is identity"), "{err}");
+    assert_unchanged(&store);
 
-    assert_eq!(store.current_facts_in_graph(keys).unwrap(), before);
-    assert_eq!(
-        std::fs::read_dir(&out).unwrap().count(),
-        0,
-        "no pack written"
-    );
-    let lifecycle: Option<String> = store
-        .conn
-        .query_row(
-            "SELECT lifecycle FROM main.graphs WHERE g = ?1",
-            rusqlite::params![keys],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(lifecycle, None);
-
-    // The refusal is about the kind, not the store: the operational window
-    // beside it still freezes.
-    store.freeze_graph(WINDOW, &out_str, TS2, None).unwrap();
+    let report = store.freeze_graph(WINDOW, &out_str, TS2, None).unwrap();
+    assert!(std::path::Path::new(&report.path).is_file());
 }

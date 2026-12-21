@@ -476,3 +476,17 @@ mod decisions;
 mod registration;
 #[path = "support/mini_cli_unbound.rs"]
 mod unbound;
+
+#[test]
+fn promoted_requires_archive_evidence_and_never_falls_back_to_discard() {
+    let f = Fixture::new("urn:mini-archive");
+    f.create("register");
+    f.write();
+    f.refuses(&["retire", "--reason", "promoted", "--timestamp", TIME], 64);
+    let (code, result) = f.call(&["retire", "--reason", "abandoned", "--timestamp", TIME]);
+    assert_eq!(code, 0, "{result}");
+    let (code, status) = f.call(&["status"]);
+    assert_eq!(code, 0, "{status}");
+    assert_eq!(status["retirement"]["last_merge"], "abandoned");
+    assert!(status.get("promotion").is_none());
+}
