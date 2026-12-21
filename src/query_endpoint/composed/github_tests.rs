@@ -38,11 +38,18 @@ async fn github_attempts_survive_owner_routing_and_replay() {
         .unwrap();
     for store in [&f.legacy, &f.state] {
         store.lock().set_base_ns(ns);
-        write_data(
+        // graph_create would register a named graph with the ROOT IRI.
+        quipu::rdf::ingest_rdf_to_graph(
             &mut store.lock(),
-            ROOT_GRAPH_IRI,
-            &format!("<{ns}PR_42> <urn:policy> \"required\" ."),
-        );
+            format!("<{ns}PR_42> <urn:policy> \"required\" .").as_bytes(),
+            oxrdfio::RdfFormat::NTriples,
+            None,
+            "2026-01-01T00:00:00Z",
+            None,
+            None,
+            quipu::schema::ROOT_GRAPH,
+        )
+        .unwrap();
     }
     let head = |file: &str| {
         Store::open_read_only(f._dir.path().join(file).to_str().unwrap())
