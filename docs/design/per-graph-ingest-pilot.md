@@ -539,3 +539,37 @@ validation facts are excluded.
 To stop routing episodes, disable the option and restart. Existing ownership
 fences remain in force. Returning data to legacy requires a separate reverse
 migration.
+
+### Single-owner GitHub ingress rehearsal
+
+Run `cargo test --test github_owner --test pilot_set_reverse` on Unix with
+the default features, Python 3 and OpenSSL. The tests use disposable files,
+loopback servers and local TLS witnesses. They do not change a running service.
+
+The [operator packet](../book/src/recipes/graph-set-preparation.md) has one
+member in this rehearsal. The planning catalog assigns the explicit ingress
+IRI to a separate owner and leaves ROOT on legacy. The fixture reserves a
+distinct term space, prepares the owner, enrolls both files, admits the exact
+member list and publishes the fenced cutover. It compares a synthetic pull
+request delivery against an unsplit control, including an elided repository,
+retry, label deletion and a review policy join. It stops both servers before
+previewing and executing reverse with the accepted delta. Compare current
+triples after reconciliation. History and refusal audits stay at their source.
+
+Before using a deployment packet, record the executing receiver and drain
+revisions, configuration, graph and label operations, retry markers and
+authority. Inventory each consumer with its actual request and credentials.
+
+| Consumer | Required evidence |
+| --- | --- |
+| Lifecycle and stale deadlines | Separate direct API reads from graph-backed facts commands. Capture the executable arguments and compare results. |
+| Routing, notifications and dashboards | Replay each fixed graph query and enumerate dashboard data sources. |
+| Recruitment and blocker checks | Bound variable graph patterns with the complete authorized `FROM NAMED` list. Check both matching and missing conditions. |
+| Review policy | Select ROOT with `FROM` and ingress with `FROM NAMED`. Verify the joined decision at the same cut. |
+
+A default query sees ROOT. An unbounded `GRAPH ?g` refuses under central
+composition. Verify the destination contains every required reference and
+that named shape registries match before enabling episodes. Keep rollout on
+hold for unknown consumers, registry drift, unresolved witness or recovery
+checks, or missing operator approval. The fixture establishes neither live
+producer compatibility nor a latency improvement.
