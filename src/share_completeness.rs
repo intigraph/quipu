@@ -265,6 +265,9 @@ pub const DECLARED: &[(&str, Disposition)] = &[
     // or claim a retirement against foreign registry/transaction identities.
     ("mini_quipu_fence", Disposition::Excluded),
     ("mini_quipu_retirements", Disposition::Excluded),
+    // Archive receipts prove promotion of one registered fork's frozen head.
+    // A reconstructed store cannot claim that promotion.
+    ("mini_quipu_promotions", Disposition::Excluded),
     // Refresh intents and writer fences bind the home registry and mini cut;
     // clean-head receipts identify local transactions in that same lineage.
     // A reconstruction must re-fork, not inherit recovery authority or heads

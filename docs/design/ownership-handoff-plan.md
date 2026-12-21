@@ -64,6 +64,9 @@ signers or renamed as complete. OCI/browser ownership remains unsupported.
 
 ## Discriminating validation matrix
 
+Use the [retained-writer rehearsal](ownership-handoff-rehearsal.md) to separate
+copy and local controls from independent two-host evidence.
+
 Pair every refusal with an ordinary positive control and an actual source
 counterfactual. Record which mutants were run; a proposed mutant is not a result.
 

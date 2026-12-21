@@ -49,6 +49,29 @@ pub(crate) fn open_pool(
         eprintln!("error: reserve_point_reads requires a positive request_timeout_ms");
         std::process::exit(1);
     }
+    if let Some(path) = std::env::var_os("QUIPU_HISTORICAL_PAGE_QUERY") {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                let install = |reader: &quipu::Store| {
+                    let started = std::time::Instant::now();
+                    let indexed = reader
+                        .install_historical_page(text.trim_end())
+                        .unwrap_or(false);
+                    eprintln!(
+                        "historical page indexed={indexed} setup={:?}",
+                        started.elapsed()
+                    );
+                };
+                if read_pool.len() == 0 {
+                    install(store);
+                }
+                for connection in &read_pool.conns {
+                    install(&connection.lock());
+                }
+            }
+            Err(error) => eprintln!("historical page disabled: {error}"),
+        }
+    }
     let point_reserved = read_pool.reserve_point_reads(config.reserve_point_reads);
     let ordinary = if config.read_processes > 0 && config.replica.is_none() {
         config.read_pool_size

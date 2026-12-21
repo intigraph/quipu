@@ -144,6 +144,10 @@ WHERE {
 
 The results are identical. Use prefixes in every query from here on.
 
+A prefixed name can contain several interior dots. For example, `hw:host.1.2`
+expands to `<http://example.org/homelab/host.1.2>`. A final unescaped dot
+ends the triple.
+
 ## 4. FILTER: Narrowing Results
 
 `FILTER` applies conditions to bound variables:

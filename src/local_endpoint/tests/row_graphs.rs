@@ -233,3 +233,109 @@ fn compact_graph_names_cannot_shadow_another_absolute_iri() {
         }
     }
 }
+
+/// The draft and its inferred companion share a file. Both can join the
+/// relay's item by IRI, even though each owner assigns its own term IDs.
+#[test]
+fn alias_join_respects_partial_grants_and_missing_relay_coverage() {
+    const TS: &str = "2026-12-19T01:00:00Z";
+    let mut f = fixture();
+    let companion = format!("{A_DRAFT}#inferred");
+    {
+        let mut store = Store::open(f.root.join("a.db").to_str().unwrap()).unwrap();
+        let graph = store.graph_create(&companion).unwrap();
+        let note = crate::Datum {
+            entity: store.intern("urn:example:item1").unwrap(),
+            attribute: store.intern("urn:example:draftNote").unwrap(),
+            value: crate::Value::Str("derived annotation".into()),
+            valid_from: TS.into(),
+            valid_to: None,
+            op: crate::Op::Assert,
+        };
+        store
+            .transact_to_graph(
+                &[note],
+                TS,
+                None,
+                Some(crate::store::inferred::PLANE_SOURCE),
+                graph,
+            )
+            .unwrap();
+    }
+    f.manifest["sets"][1]["members"] = json!([A_WORK, A_DRAFT, companion]);
+    f.manifest["grants"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"principal":"lead-a", "graph":companion, "mode":"read"}));
+    let e = endpoint(&f.manifest);
+    let draft = knot(
+        A_DRAFT,
+        "ex:item1 a ex:Note ; ex:draftNote \"asserted annotation\" .",
+    );
+    assert_eq!(e.knot(Some("lead-a"), &draft).status, 200);
+
+    let join = |graph: &str| {
+        json!({"query":format!(
+            "SELECT ?t ?n FROM <{RELAY_GRAPH}> FROM <{graph}> WHERE {{ ?s <{EX}title> ?t ; <{EX}draftNote> ?n }}"
+        )})
+    };
+    let principal = Some("lead-a");
+    let asserted = join(A_DRAFT);
+    let inferred = join(&companion);
+    let check = |input: &Value, note: &str, minimum: &[&str]| {
+        let answer = e.query(principal, input, minimum);
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        assert_eq!(
+            answer.body["rows"],
+            json!([{"t":"relay sentinel entry", "n":note}])
+        );
+        answer
+    };
+    check(&asserted, "asserted annotation", &["41"]);
+    check(&inferred, "derived annotation", &["41"]);
+
+    // Keep the owner attached through the draft grant.
+    assert!(e.revoke_grant("lead-a", &companion));
+    let denied = e.query(principal, &inferred, &[]);
+    assert_eq!(
+        (denied.status, denied.reason()),
+        (403, Some("scope_not_contained"))
+    );
+    assert_eq!(denied, e.query(principal, &join(UNKNOWN), &[]));
+    check(&asserted, "asserted annotation", &["41"]);
+    for (field, value) in [("alias_read", json!(true)), ("entailment", json!("rdfs"))] {
+        let mut request = asserted.clone();
+        request[field] = value;
+        let refusal = e.query(principal, &request, &[]);
+        assert_eq!(
+            (refusal.status, refusal.reason()),
+            (400, Some("unsupported_field"))
+        );
+        assert!(refusal.body.get("rows").is_none());
+    }
+
+    rusqlite::Connection::open(f.root.join("relay.db"))
+        .unwrap()
+        .execute("DELETE FROM replica_coverage", [])
+        .unwrap();
+    let partial = check(&asserted, "asserted annotation", &[]);
+    for header in ["x-quipu-replica-source-tx", "x-quipu-replica-source-time"] {
+        assert_eq!(partial.header(header), Some("unknown"));
+    }
+    assert_eq!(denied, e.query(principal, &inferred, &["41"]));
+    let uncovered = e.query(principal, &asserted, &["41"]);
+    assert_eq!(
+        (uncovered.status, uncovered.reason()),
+        (409, Some("min_source_tx_not_covered"))
+    );
+    assert_eq!(uncovered.body["source_tx"], "unknown");
+    assert!(uncovered.body.get("rows").is_none());
+
+    let search = json!({"query":"relay sentinel", "graph":RELAY_GRAPH, "mode":"keyword"});
+    let unavailable = e.search(principal, &search, &[]);
+    assert_eq!(
+        (unavailable.status, unavailable.reason()),
+        (503, Some("index_unknown"))
+    );
+    assert!(unavailable.body.get("results").is_none());
+}

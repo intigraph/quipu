@@ -39,8 +39,9 @@ graph. Native callers use `local::unbound::UnboundMini::open` and `transact`.
 References refuse because no home is bound. Listing returns a name-sorted array
 of standalone identities in `listing`; it does not claim home registry coverage.
 
-`plan`, `merge`, `refresh`, receipt/recovery operations and final-merge retirement
-refuse with exit **47**, `error.code: "catalog-unbound"`, `writes: "NONE"`.
+`plan`, `merge`, `refresh`, receipt and recovery operations, `retire --reason final-merge`
+and `retire --reason promoted` all exit with status **47** and report
+`error.code: "catalog-unbound"` and `error.writes: "NONE"`.
 Abandonment works with `retire --reason abandoned --timestamp ...`; it fences
 future writes and keeps the proposal file readable. Binding, release and
 promotion are unavailable. A future explicit bind protocol must record a
@@ -154,6 +155,97 @@ and mini identity; materialization, base verification and later merge digests
 reuse it. Older entries without this field retain the 10,000 default. The
 standalone local-sync ROOT journal retains its separate default bound.
 
+## Promote a frozen head
+
+A registered mini with one writable archive can send its changes to home.
+The home operator sets `QUIPU_MINI_ARCHIVES` to a JSON map from authenticated
+principal IRI to exact archive IRI, for example
+`{"urn:principal:alice":"urn:archive:alice"}`. The signer must match that
+principal. Home must also have a current governed key registration and a
+`ClientWriteGrant` covering that key, home lineage, graph and every changed
+predicate. A shared bearer alone cannot promote. Neither spelling of ROOT is
+eligible. The route cannot enroll keys or issue grants.
+
+On Unix, freeze the mini using `client_changeset::mini::propose` with the
+home member journal from the registered cut and a fresh `ProposalIdentity`.
+Sign the returned `prepared` value with the existing registered key using
+`prepared.sign(&key)`. Save that `SignedChangeSet` as private JSON beside
+the mini, appending `.promotion.json` to its filename. The signature binds
+the mini name, store, epoch, head transaction, cut, scrubbed declarations
+and delta. Keep those bytes for recovery even if the mini advances.
+
+For the CLI with the `remote` feature, add a dedicated remote owner to
+the private `QUIPU_MINI_OWNERS` file. Replace the example public key with
+the registered Ed25519 public key in hex. Use a private directory and files
+with no group or other access.
+
+```json
+{
+  "version": 1,
+  "owners": {
+    "archive": {
+      "mini_directory": "/srv/minis",
+      "graph": "urn:archive:alice",
+      "home": "https://home.example",
+      "token_file": "/srv/secrets/archive-bearer",
+      "public_key": "<registered public key>"
+    }
+  }
+}
+```
+
+Run `quipu mini promote --owner archive --name findings` to submit
+`findings.db.promotion.json`. The CLI verifies the pinned signature and
+uses HTTPS without redirects. MCP clients send the same signed object
+inline as `proposal` to `quipu_mini_promote`.
+
+1. Look up the operation with `action=lookup`. Only `absent` permits
+   `action=apply`. The CLI performs this check automatically.
+2. Home compares the registered cut with the signed proposal and merges
+   against current data. A conflict returns `base`, `ours` and `theirs`
+   per held slot. No slot commits and no receipt is created. Review the
+   rows before preparing a new proposal. The CLI returns exit 35.
+3. Confirm acceptance by lookup. Home verifies the receipt fingerprint
+   and reconstructs the archive at the accepted transaction to check its
+   hash, every insert and every deletion. The CLI compares the receipt
+   and exact N-Quads with the signed request. The receipt comes from the
+   authenticated home and has no independent offline signature.
+4. If confirmation fails, the CLI reports `UNKNOWN` and exits 75. Preserve
+   the signed file and retry the same command. Never change the operation ID
+   to recover a lost response.
+
+### Retire after remote promotion
+
+Use a build with the `remote` feature. In the protected owners file, add
+`"promotion": {"owner": "archive", "signer": "writer"}` to the **local**
+bound owner. Replace `writer` with the registered signer. The remote owner
+must pin the same graph and mini directory as the local registration.
+
+Keep the original signed file. After checking acceptance, save the complete
+JSON result from `mini promote` as `findings.db.receipt.json` beside
+`findings.db.promotion.json` with mode 0600. For a custom mini filename,
+append each suffix to that filename. Then run the following commands.
+
+```sh
+quipu mini retire --owner local --name findings --reason promoted --timestamp 2026-02-01T00:00:00Z
+quipu mini status --owner local --name findings
+```
+
+Retirement performs only an authenticated lookup at the archive. It compares
+the entire retained response and rebuilds the signed changeset from the
+registered cut and current mini. A different head, signer, graph, operation
+or result refuses retirement. Keep the files and retry the same command if
+confirmation or closure is uncertain. The fence pins the exact evidence
+across an interrupted retirement.
+
+Check that `state.registry` is `retired`, `state.mini_fenced` is true and
+`retirement.last_merge` is `promoted`. Compare `retirement.fenced_head`
+with the selected transaction, `promotion.receipt` with the accepted receipt
+and `promotion.inserted` and `promotion.deleted` with the original readback.
+Status reads the local registry offline. The archive evidence is separate
+from local merge history. Use `final-merge` for local merges and `abandoned`
+only for explicit discard.
+
 ## Refresh a clean long-lived mini
 
 ```sh
@@ -162,8 +254,9 @@ quipu mini refresh --owner local --name working --timestamp 2026-02-01T00:00:00Z
 
 Refresh retains the mini's identity and advances its recorded home cut by
 replaying the home's change feed for writable members. Reference members remain
-read-through. The existing mini feature switch and protected owner configuration
-are required; this command enables no client routing or scheduled refresh.
+read-through. For `--owner local`, set `QUIPU_MINI_OWNERS` to the path of the
+protected JSON file containing the `owners.local` entry. Refresh needs no
+separate feature switch and enables neither client routing nor scheduled refresh.
 
 Merge local proposals first, including held remainders. Refresh refuses them
 with `unmerged-local-writes` (exit 41). Shapes pinned during materialization

@@ -385,3 +385,39 @@ fn wake_callback_replacement_keeps_the_actual_scope_backstop() {
 mod races;
 #[path = "ownership_scope_transfer_tests.rs"]
 mod transfers;
+
+#[test]
+fn enrolled_shapes_preserve_commit_refusal_and_allow_the_next_scoped_write() {
+    let mut f = Fixture::new();
+    let input = serde_json::json!({
+        "action": "load", "name": "rules", "turtle": SHAPES, "timestamp": TS
+    });
+    let before = snapshot(&f.store);
+    let error = crate::tool_shapes(&mut f.store, &input).unwrap_err();
+    assert!(
+        matches!(&error, Error::Sqlite(rusqlite::Error::SqliteFailure(code, _))
+            if code.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_COMMITHOOK),
+        "{error:?}"
+    );
+    assert!(f.store.conn.is_autocommit());
+    assert!(!f.store.write_in_progress());
+    assert_eq!(snapshot(&f.store), before);
+
+    let loaded = f
+        .store
+        .ownership_operation(|s| crate::tool_shapes(s, &input))
+        .unwrap();
+    assert_eq!(loaded["action"], "loaded");
+    assert_eq!(
+        f.store.list_shapes().unwrap(),
+        vec![("rules".into(), SHAPES.into(), TS.into())]
+    );
+    let tx = f.store.latest_tx_id().unwrap();
+    let events: i64 = f.store.conn.query_row(
+        "SELECT count(*) FROM events WHERE type='shapes.loaded' AND subject='rules' AND tx_id=?1",
+        [tx],
+        |row| row.get(0),
+    ).unwrap();
+    assert_eq!(events, 1);
+    assert!(f.store.ownership_operation(|s| write(s, "next")).unwrap() > tx);
+}

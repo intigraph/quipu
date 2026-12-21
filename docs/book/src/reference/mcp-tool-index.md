@@ -2,7 +2,7 @@
 
 # MCP Tool Index
 
-All 87 tools that `quipu mcp` and `quipu-server` serve in a build with the `owl` feature, generated from the tool definitions. For connection details, workflows and examples see [MCP Tools](mcp-tools.md).
+All 88 tools that `quipu mcp` and `quipu-server` serve in a build with the `owl` feature, generated from the tool definitions. For connection details, workflows and examples see [MCP Tools](mcp-tools.md).
 
 Each table lists a tool's top-level input properties. A `no` in Required means only that the property is not unconditionally required: several are required in combination with others, nested object fields and limits are not expanded, and handler checks can refuse inputs the schema admits. The full input schema is what `tools/list` returns. Generation from the definitions does not show that a given build or runtime registers every tool.
 
@@ -584,6 +584,15 @@ Record one choice on one row of a merge decisions file (share or fork) and retur
 | `row` | string | no | The row id, e.g. d1. |
 | `slot` | array | no | Profiled session slot [subject, predicate], instead of legacy row. |
 | `values` | array | no | N-Triples terms, with choose: value. |
+
+## `quipu_mini_promote`
+
+Reconcile or atomically promote a signed frozen mini head to the authenticated principal's configured archive. Lookup before applying or retrying.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `action` | string: `lookup`, `apply` | yes | Apply only after an absent lookup for the same proposal. |
+| `proposal` | object | yes | Frozen signed mini changeset with envelope, body and signature. |
 
 ## `quipu_namespaces`
 

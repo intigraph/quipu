@@ -583,6 +583,9 @@ _quipu() {
             quipu__subcmd__pilot,set-recover)
                 cmd="quipu__subcmd__pilot__subcmd__set__subcmd__recover"
                 ;;
+            quipu__subcmd__pilot,set-retire)
+                cmd="quipu__subcmd__pilot__subcmd__set__subcmd__retire"
+                ;;
             quipu__subcmd__pilot,set-reverse)
                 cmd="quipu__subcmd__pilot__subcmd__set__subcmd__reverse"
                 ;;
@@ -4281,7 +4284,7 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__pilot)
-            opts="-h --help fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire"
+            opts="-h --help fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse set-retire retire"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4812,6 +4815,56 @@ _quipu() {
                     return 0
                     ;;
                 --graph-set)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        quipu__subcmd__pilot__subcmd__set__subcmd__retire)
+            opts="-h --journal --legacy-db --root-principal --operator --owner-file --catalog --next-catalog --witness-config --identity-registry --execute --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --journal)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --legacy-db)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --root-principal)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --operator)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --owner-file)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --catalog)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --next-catalog)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --witness-config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --identity-registry)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

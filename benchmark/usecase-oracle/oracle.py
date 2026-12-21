@@ -74,11 +74,12 @@ def evaluate(fixture: dict, observation: dict) -> dict:
         # These answers must come from independently executed pinned reads.
         # Never derive them from the final history or the expected fixture.
         as_of_matches = _canonical(expected) == _canonical(actual)
+    facts_match = (not (missing_current or extra_current or missing_history or extra_history)
+                   and transactions_match and as_of_matches)
     return {
         "case": fixture["case"],
-        "correct": not (missing_current or extra_current or missing_history
-                        or extra_history or report_mismatches or not transactions_match
-                        or not as_of_matches),
+        "facts_match": facts_match,
+        "correct": facts_match and not report_mismatches,
         "current_facts_lost": len(missing_current),
         "history_records_missing": len(missing_history),
         "missing_current": [json.loads(v) for v in missing_current],

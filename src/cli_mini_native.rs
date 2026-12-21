@@ -113,6 +113,12 @@ fn observe(
         "open"
     });
     if let Some(r) = retirement {
+        if r.last_merge == "promoted" {
+            let promotion = home
+                .read(c, |home| retire::promotion::receipt(home, &a.name))?
+                .ok_or_else(|| Failure::new(75, "promotion-readback-unknown"))?;
+            out["promotion"] = json!(promotion);
+        }
         out["retirement"] = json!({"name":r.name,"store_id":r.store_id,
             "last_merge":r.last_merge,"fenced_head":r.fenced_head});
     }
@@ -354,18 +360,35 @@ pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i3
             .map_err(|_| Failure::new(75, "merge-readback-unknown"))?;
         out["outcome"] = json!(if already { "ALREADY_APPLIED" } else { "OK" });
     } else {
-        let request = RetireRequest {
-            name: &a.name,
-            reason: if a.get("--reason") == Some("final-merge") {
-                RetireReason::FinalMerge
-            } else {
-                RetireReason::Abandoned
-            },
-            timestamp,
-        };
-        let result = match &mut home {
-            Home::Legacy(store) => retire::retire_cold_on_legacy(store, &path, &request),
-            Home::Routed(owner) => owner.retire_mini_quipu_cold(&path, &request),
+        let result = if a.get("--reason") == Some("promoted") {
+            #[cfg(not(feature = "remote"))]
+            return Err(Failure::new(64, "unsupported-mini-operation"));
+            #[cfg(feature = "remote")]
+            {
+                let confirmed = super::promote::confirm(a, c)?;
+                match &mut home {
+                    Home::Legacy(store) => retire::promotion::retire_cold_on_legacy(
+                        store, &path, &a.name, timestamp, &confirmed,
+                    ),
+                    Home::Routed(owner) => {
+                        owner.retire_promoted_mini(&path, &a.name, timestamp, &confirmed)
+                    }
+                }
+            }
+        } else {
+            let request = RetireRequest {
+                name: &a.name,
+                reason: if a.get("--reason") == Some("final-merge") {
+                    RetireReason::FinalMerge
+                } else {
+                    RetireReason::Abandoned
+                },
+                timestamp,
+            };
+            match &mut home {
+                Home::Legacy(store) => retire::retire_cold_on_legacy(store, &path, &request),
+                Home::Routed(owner) => owner.retire_mini_quipu_cold(&path, &request),
+            }
         };
         // The mini fence can commit before home closure: retain separately
         // observed state even when completion or verification is UNKNOWN.

@@ -28,5 +28,9 @@ the Dockerfile, and the normal image smoke must pass.
 The CI `Extended feature surfaces` job builds the image from its own binaries
 and runs `scripts/ci/mcp-stdio-smoke.py`. The release `MCP Registry` workflow
 uses the same Dockerfile and smoke with checksum-verified release binaries.
-Both keep the unprivileged user and persistent `/data` volume. A failed pull,
-build, startup or persistence check still fails the workflow.
+A failed pull, build, startup or persistence check fails the workflow.
+
+The image runs as the unprivileged `quipu` user (UID 10001). Mount a writable
+volume at `/data` and reuse it across container replacements to retain the
+database and signing key. For example, pass `-v quipu-data:/data` to
+`docker run`.

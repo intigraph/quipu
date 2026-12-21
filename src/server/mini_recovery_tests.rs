@@ -61,7 +61,7 @@ async fn mini_recovery_http_requires_authentication_and_exact_scope() {
         let home = state.read();
         json!({"owner":home.store_id().unwrap(), "log_epoch":home.log_epoch().unwrap()})
     };
-    for route in ["/mini/list", "/mini/recover", "/mini/hold"] {
+    for route in ["/mini/list", "/mini/recover", "/mini/hold", "/mini/promote"] {
         let mut body = input.clone();
         if route != "/mini/list" {
             body["name"] = json!("absent");
@@ -88,6 +88,10 @@ async fn mini_recovery_http_read_only_keeps_listing_and_refuses_leases() {
     assert_eq!(
         call(app.clone(), "/mini/list", input.clone(), true).await.0,
         200
+    );
+    assert_eq!(
+        call(app.clone(), "/mini/promote", json!({}), true).await.0,
+        403
     );
     let mut body = input;
     body["name"] = json!("absent");

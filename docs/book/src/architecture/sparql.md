@@ -12,6 +12,83 @@
 Quipu evaluates SPARQL against the SQLite fact log. Eligible joins can
 use the [in-memory read model](read-model.md) for current facts in one graph.
 
+## Preparing ordered historical pages
+
+A small join or OPTIONAL at a transaction pin can probe incoming edges
+when each input row supplies an IRI object and each branch has a fixed
+predicate. The SQL leaf still checks the named graph and the assertion
+and retraction transactions. Missing bindings, expressions that could
+observe substitution and wide inputs retain the ordinary join path.
+
+For repeated pages at one pin, Rust callers can explicitly prepare a
+bounded index. For example, given a store, query text and a temporal
+context with `as_of_tx` set, the following reads the first three keys.
+
+```rust,ignore
+let result = match quipu::sparql::HistoricalPageIndex::prepare(store, text, ctx, 12)? {
+    Some(index) => index.page(0, 3)?,
+    None => quipu::sparql::query_temporal(store, text, ctx)?,
+};
+```
+
+Keep the index to request other offsets. The offset and limit apply to
+the ordered subquery, leaving the outer response limit intact. The
+index covers up to 64 unique IRI keys, optionally with a distinct count
+per key and a separate scalar distinct total. Preparation runs the
+membership, ordering and aggregate work at the requested snapshot.
+It can cost as much as a full scan. The maintained index below serves
+a narrower query shape and can follow changes to the pin.
+
+The index borrows one store and retains the original graph scope.
+Unsupported algebra returns `None`. Writes invalidate coverage and
+out-of-range pages run the ordinary evaluator. Rebuild to regain indexed
+reads. Dropping the index releases its memory. No schema change,
+backfill or rollback step is required.
+
+## Indexing a pinned HTTP query
+
+By default, the first eligible SELECT with a positive `tx` on each
+reader builds a maintained index at that pin. This applies to
+`POST /query` and embedded `query_temporal` calls. The first request
+pays for membership, ordering and incoming edge scans under its normal
+deadline. Both cold latency and memory grow with the data. Later reads
+on that connection reuse the index for the same query text (up to
+64 KiB, ignoring trailing whitespace) and join budget. A different query
+cannot evict the active index. With a read pool, each reader warms
+independently.
+
+To choose the query in advance, set `QUIPU_HISTORICAL_PAGE_QUERY` to a
+trusted local UTF-8 file containing one SELECT before starting
+`quipu-server`. Each reader then attempts the build at the head
+transaction during startup and logs its duration. Without a read pool,
+the writer holds the index. Each connection retains at most one million
+subject and edge rows combined and 128 MiB of key text, plus container
+overhead. Transient evaluation can use more.
+
+The supported shape combines a distinct string total with an ordered
+subquery selecting up to 64 subject IRIs and a per-target distinct
+string count. The named-graph patterns must partition by subject, and
+edge lookups must use the source or its alias. The index stores reference
+counts for repeated keys. Ascending sort columns must each use a single
+type (integer or string). Tied tuples, attachments, unsupported plans,
+other query texts and restricted datasets use normal evaluation.
+
+Moving the pin in either direction reads the intervening fact log and
+replaces each changed subject's contributions at the requested snapshot.
+This work is charged to the read. A missing target count runs that group
+normally to preserve OPTIONAL semantics. The outer query still reads
+the selected subjects from the original graphs. Authorization, transaction
+validation and response limits still apply.
+
+Static exclusion and optional lookup tables allow up to 4,096 rows each
+and a shared 4 MiB budget for cells and text. Larger relations use
+ordinary evaluation. More than 256 intervening log rows, changes to a
+graph used for a cross-subject exclusion, or a failed refresh discard
+the index. That request uses ordinary evaluation. The next eligible
+request can rebuild. Embedded callers can use
+`Store::install_historical_page` to preselect a query and
+`Store::historical_page_hits` to inspect use. No migration is needed.
+
 ## How It Works
 
 1. **Parse**: SPARQL string -> AST via [spargebra](https://crates.io/crates/spargebra)
