@@ -2619,6 +2619,22 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(set-retire)
+_arguments "${_arguments_options[@]}" : \
+'*--journal=[Protected owner enrollment journal]:VALUE:_default' \
+'*--legacy-db=[Legacy store file]:VALUE:_default' \
+'*--root-principal=[Root principal authorizing retirement]:VALUE:_default' \
+'*--operator=[Operator principal performing retirement]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--catalog=[Original routed graph-set plan]:VALUE:_default' \
+'*--next-catalog=[Published successor after reverse]:VALUE:_default' \
+'*--witness-config=[Witness configuration file; credentials live in its 0600 file]:VALUE:_default' \
+'*--identity-registry=[Credential registry that verifies the principals]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (retire)
 _arguments "${_arguments_options[@]}" : \
 '*--journal=[Journal file]:VALUE:_default' \
@@ -3610,6 +3626,7 @@ _quipu__subcmd__pilot_commands() {
 'read-policy:Build a local owner read policy from a protected grant file' \
 'enroll:Enroll a full store under a witness-backed owner principal' \
 'reverse:Reverse a cut-over graph back to the legacy store' \
+'set-retire:Retire a witnessed owner after reversing every graph-set member' \
 'retire:Retire a pilot owner and publish the next catalog' \
     )
     _describe -t commands 'quipu pilot commands' commands "$@"
@@ -3683,6 +3700,11 @@ _quipu__subcmd__pilot__subcmd__set-prepare_commands() {
 _quipu__subcmd__pilot__subcmd__set-recover_commands() {
     local commands; commands=()
     _describe -t commands 'quipu pilot set-recover commands' commands "$@"
+}
+(( $+functions[_quipu__subcmd__pilot__subcmd__set-retire_commands] )) ||
+_quipu__subcmd__pilot__subcmd__set-retire_commands() {
+    local commands; commands=()
+    _describe -t commands 'quipu pilot set-retire commands' commands "$@"
 }
 (( $+functions[_quipu__subcmd__pilot__subcmd__set-reverse_commands] )) ||
 _quipu__subcmd__pilot__subcmd__set-reverse_commands() {
