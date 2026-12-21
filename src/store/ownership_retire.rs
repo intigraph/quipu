@@ -56,10 +56,10 @@ const LEGACY_ROOT_TAG: &[u8] = b"quipu-legacy-root-native/v1\0";
 /// abandoned attempt is refused by the witness as a conflict, fail-closed.
 const ATTEMPT: u64 = 0;
 
-#[path = "ownership_successor.rs"]
-mod successor;
 #[path = "ownership_retire_set.rs"]
 mod set;
+#[path = "ownership_successor.rs"]
+mod successor;
 pub use set::SetRetirement;
 
 pub(crate) struct RetireRequest<'a, B: Objects> {
