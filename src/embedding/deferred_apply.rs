@@ -32,8 +32,8 @@ pub(crate) fn apply_deferred_embed(
     // One savepoint for the whole batch: outside a transaction every vector
     // and named-search row was its own SQLite commit, so the writer paid one
     // journal sync per statement, twice per entity, while holding the lock.
-    in_savepoint(store, "quipu_deferred_embed", || {
-        apply_deferred_items(store, work, embeddings)
+    super::writes::committed_batch(store, |counts| {
+        apply_deferred_items(store, work, embeddings, counts)
     })
 }
 
@@ -63,8 +63,8 @@ fn apply_deferred_items(
     store: &Store,
     work: &DeferredEmbed,
     embeddings: &[Vec<f32>],
+    counts: &mut crate::metrics::vector_writes::Counts,
 ) -> Result<usize> {
-    let vs = store.vector_store();
     let mut written = 0;
     for ((eid, text, graph), emb) in work.items.iter().zip(embeddings.iter()) {
         let recheck =
@@ -88,8 +88,7 @@ fn apply_deferred_items(
         drop(recheck);
         let _apply = crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
         store.mark_named_search_embedding(*eid)?;
-        vs.embed_entity(*eid, text, emb, &work.timestamp)?;
-        written += 1;
+        written += super::writes::insert(store, counts, *eid, text, emb, &work.timestamp)?;
     }
     Ok(written)
 }

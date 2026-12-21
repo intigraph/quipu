@@ -208,12 +208,7 @@ impl KnowledgeVectorStore for Store {
         embedding: &[f32],
         valid_from: &str,
     ) -> Result<()> {
-        let blob = f32_slice_to_bytes(embedding);
-        self.conn.execute(
-            "INSERT OR REPLACE INTO vectors (entity_id, text, embedding, valid_from, valid_to) \
-             VALUES (?1, ?2, ?3, ?4, NULL)",
-            params![entity_id, text, blob, valid_from],
-        )?;
+        self.insert_embedding(entity_id, text, embedding, valid_from)?;
         Ok(())
     }
 
@@ -502,6 +497,21 @@ impl Store {
                 Ok(matches)
             })
             .collect()
+    }
+
+    pub(crate) fn insert_embedding(
+        &self,
+        entity_id: i64,
+        text: &str,
+        embedding: &[f32],
+        valid_from: &str,
+    ) -> Result<usize> {
+        let blob = f32_slice_to_bytes(embedding);
+        Ok(self.conn.execute(
+            "INSERT OR REPLACE INTO vectors (entity_id, text, embedding, valid_from, valid_to) \
+             VALUES (?1, ?2, ?3, ?4, NULL)",
+            params![entity_id, text, blob, valid_from],
+        )?)
     }
 
     /// Return a reference to this store's vector backend.
