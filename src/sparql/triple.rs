@@ -17,7 +17,9 @@ mod named_limit_tests;
 pub(super) use model::{estimate_triple_pattern_from_model, eval_triple_pattern_from_model};
 
 use scan::{ScanMode, collect_triple_pattern};
-pub(super) use scan::{binding_bytes, eval_complete_relation, selected_relation, subject_relation};
+pub(super) use scan::{
+    binding_bytes, eval_complete_relation, joined_subjects, selected_relation, subject_relation,
+};
 
 use std::collections::HashSet;
 
@@ -345,17 +347,10 @@ fn visit_triple_pattern_limited(
             // Scalar/streamed counts and SQL-star's bounded relations keep
             // their existing covering plans; narrow only retained title reads.
             let membership = match mode {
-                ScanMode::Retained => super::graph_membership::predicate(
-                    store,
-                    ctx,
-                    tp,
-                    bindings,
-                    gids,
-                    &mut sql_params,
-                )?,
-                ScanMode::Streamed
-                    if matches!(&tp.subject, TermPattern::Variable(v)
-                        if matches!(bindings.get(v.as_str()), Some(Value::Ref(id)) if *id >= 0)) =>
+                ScanMode::Retained | ScanMode::Streamed
+                    if matches!(mode, ScanMode::Retained)
+                        || matches!(&tp.subject, TermPattern::Variable(v)
+                            if matches!(bindings.get(v.as_str()), Some(Value::Ref(id)) if *id >= 0)) =>
                 {
                     super::graph_membership::predicate(
                         store,
@@ -366,7 +361,9 @@ fn visit_triple_pattern_limited(
                         &mut sql_params,
                     )?
                 }
-                ScanMode::Streamed
+                ScanMode::Retained
+                | ScanMode::Streamed
+                | ScanMode::SubjectJoin(_)
                 | ScanMode::CompleteRelation
                 | ScanMode::BoundedRelation(_, _) => None,
             };
@@ -458,7 +455,14 @@ fn visit_triple_pattern_limited(
         // before SQLite can return the first row. No SQL LIMIT: duplicates do
         // not consume the bound-row budget.
         let columns = if want_g { "e,a,v,g" } else { "e,a,v" };
-        format!("SELECT {columns} FROM {facts}{where_clause}")
+        // ORDER BY e lets SQLite merge graph-index scans in physical subject
+        // order. Keep the scoped source and canonical triple set below.
+        let order = if super::limited_scan::subject_order() {
+            " ORDER BY e"
+        } else {
+            ""
+        };
+        format!("SELECT {columns} FROM {facts}{where_clause}{order}")
     } else if want_g {
         format!("SELECT e, a, v, g FROM {facts}{where_clause} GROUP BY e,a,quipu_term_key(v),g")
     } else {
