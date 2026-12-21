@@ -39,6 +39,7 @@ pub mod search_shards;
 use histogram::Hist;
 pub(crate) mod refusals;
 mod vector_retention;
+pub(crate) mod vector_writes;
 mod write_agents;
 pub(crate) mod write_provenance;
 pub mod writes;
@@ -146,6 +147,7 @@ pub struct Metrics {
     attestation: attestation::AttestationMetrics,
     writes: writes::WriteMetrics,
     refusals: refusals::RefusalMetrics,
+    vector_writes: vector_writes::Counters,
     vector_retention: vector_retention::VectorRetentionMetrics,
     push_delivery: push_delivery::PushDeliveryMetrics,
     pilot_writer_grant: pilot_writer_grant::PilotWriterGrantMetrics,
@@ -428,6 +430,7 @@ impl Metrics {
         self.attestation.render(&mut out);
         self.writes.render(&mut out);
         self.refusals.render(&mut out);
+        self.vector_writes.render(&mut out);
         self.vector_retention.render(&mut out);
         self.push_delivery.render(&mut out);
         self.pilot_writer_grant.render(&mut out);

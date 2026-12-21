@@ -209,6 +209,7 @@ ex:alice rdfs:label "Alice the Great" .
     let results = store.vector_search(&[0.0f32; 8], 10, None).unwrap();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].text, "Alice the Great");
+    assert_vector_metrics(1, 0, 0, 0);
 }
 
 #[test]
@@ -591,6 +592,7 @@ fn snapshot_republish_embeds_only_changed_or_unembedded_entities() {
     assert_eq!(store.vector_count().unwrap(), 2);
     let healed = republish_and_drain(&mut store, &snapshot("BETA"), "2026-09-29T07:15:00Z");
     assert_eq!(healed, vec!["gamma".to_string()]);
+    assert_vector_metrics(3, 1, 1, 0);
     assert_eq!(store.vector_count().unwrap(), 3);
 }
 
@@ -903,6 +905,7 @@ fn unchanged_text_write_adds_no_row(deferred: bool) {
         assert_eq!(all_vector_rows(&store), 1, "unchanged-text write {i}");
     }
     assert_eq!(store.vector_count().unwrap(), 1, "still current");
+    assert_vector_metrics(1, 0, 0, 0);
 
     // A changed label: exactly one new row, and the old one superseded.
     let label = store
@@ -922,6 +925,7 @@ fn unchanged_text_write_adds_no_row(deferred: bool) {
     drain(&mut store);
     assert_eq!(all_vector_rows(&store), 2, "changed text adds exactly one");
     assert_eq!(store.vector_count().unwrap(), 1, "one current vector");
+    assert_vector_metrics(1, 1, 0, 0);
 }
 
 #[test]
@@ -932,4 +936,83 @@ fn unchanged_text_write_adds_no_vector_row_inline() {
 #[test]
 fn unchanged_text_write_adds_no_vector_row_deferred() {
     unchanged_text_write_adds_no_row(true);
+}
+
+fn assert_vector_metrics(first: u64, changed: u64, unchanged: u64, unknown: u64) {
+    let body = crate::metrics::vector_writes::LOCAL.with(|m| m.render(0, 0, 0, None));
+    let samples: Vec<_> = body
+        .lines()
+        .filter(|line| {
+            line.starts_with("quipu_vector_first_inserts_total")
+                || line.starts_with("quipu_vector_replacements_total")
+        })
+        .collect();
+    assert_eq!(
+        samples,
+        [
+            format!("quipu_vector_first_inserts_total {first}"),
+            format!("quipu_vector_replacements_total{{input=\"changed\"}} {changed}"),
+            format!("quipu_vector_replacements_total{{input=\"unchanged\"}} {unchanged}"),
+            format!("quipu_vector_replacements_total{{input=\"unknown\"}} {unknown}"),
+        ]
+    );
+    for name in [
+        "quipu_vector_first_inserts_total",
+        "quipu_vector_replacements_total",
+    ] {
+        assert!(body.contains(&format!("# TYPE {name} counter\n")));
+        assert!(body.contains(&format!("# HELP {name} ")));
+    }
+}
+
+#[test]
+fn vector_metrics_follow_deferred_commit_and_ignore_rollback() {
+    let mut store = probe_store(true, &[]);
+    let ttl = b"<http://ex/a> <http://www.w3.org/2000/01/rdf-schema#label> \"Alpha\" .
+                <http://ex/b> <http://www.w3.org/2000/01/rdf-schema#label> \"Beta\" .";
+    ingest_rdf(
+        &mut store,
+        &ttl[..],
+        oxrdfio::RdfFormat::Turtle,
+        None,
+        "2026-03-01",
+        None,
+        None,
+    )
+    .unwrap();
+    let work = store.take_deferred_embed().unwrap();
+    let vectors = DummyProvider.embed_batch(&work.texts()).unwrap();
+    assert_eq!(vectors.len(), 2);
+    store
+        .conn
+        .execute_batch(
+            "CREATE TEMP TRIGGER fail_second BEFORE INSERT ON vectors
+        WHEN EXISTS(SELECT 1 FROM vectors) BEGIN SELECT RAISE(ABORT, 'fixture'); END",
+        )
+        .unwrap();
+    assert!(store.apply_deferred_embed(&work, &vectors).is_err());
+    assert_eq!(all_vector_rows(&store), 0);
+    assert_vector_metrics(0, 0, 0, 0);
+    store
+        .conn
+        .execute_batch("DROP TRIGGER fail_second; SAVEPOINT outer_write")
+        .unwrap();
+    assert_eq!(store.apply_deferred_embed(&work, &vectors).unwrap(), 2);
+    store
+        .conn
+        .execute_batch("ROLLBACK TO outer_write; RELEASE outer_write")
+        .unwrap();
+    assert_vector_metrics(0, 0, 0, 0);
+    assert_eq!(store.apply_deferred_embed(&work, &vectors).unwrap(), 2);
+    assert_vector_metrics(2, 0, 0, 0);
+    // An existing row with no usable input cannot prove a text change.
+    store
+        .conn
+        .execute(
+            "UPDATE vectors SET text='' WHERE entity_id=?1",
+            [work.items[0].0],
+        )
+        .unwrap();
+    assert_eq!(store.apply_deferred_embed(&work, &vectors).unwrap(), 2);
+    assert_vector_metrics(2, 0, 1, 1);
 }
