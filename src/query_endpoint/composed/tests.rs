@@ -267,6 +267,7 @@ fn fx_configured(
         crew_credentials_file: Some(registry_path.to_string_lossy().into()),
         auth_token: Some("test-shared".into()),
         log_query_admission,
+        log_query_phases: log_query_admission,
         ..Default::default()
     };
     let revoke_path = registry_path.clone();
@@ -728,3 +729,6 @@ mod acceptance_tests;
 
 #[path = "github_tests.rs"]
 mod github_tests;
+
+#[path = "phase_tests.rs"]
+mod phase_tests;

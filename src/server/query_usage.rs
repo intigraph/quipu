@@ -62,7 +62,7 @@ impl Observation {
         )
     }
 
-    fn with_sink(
+    pub(crate) fn with_sink(
         input: &Value,
         request_id: Option<u64>,
         log_admission: bool,
@@ -137,6 +137,17 @@ impl Observation {
     /// `SQLite` statement totals for this query, when `log_query_phases` is on.
     pub(super) fn statements(&mut self, totals: Option<quipu::statement_profile::Totals>) {
         self.statements = totals;
+    }
+
+    pub(crate) fn composed<T>(&mut self, enabled: bool, work: impl FnOnce(&mut Self) -> T) -> T {
+        if !enabled {
+            return work(self);
+        }
+        let (result, end, phases) =
+            quipu::read_authorization::phases::measure(self.started, || work(self));
+        self.identity["composed_phases_ns"] = json!(phases);
+        self.identity["composed_total_ns"] = json!((end - self.started).as_nanos());
+        result
     }
 
     pub(super) fn finished(&mut self, ok: bool) {

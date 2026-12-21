@@ -139,3 +139,27 @@ is required`. An applied but unpublished participant batch also refuses this
 contract: a current-only index cannot prove an earlier publication cut. No
 substring header is stamped on a refusal. Candidate lookups use each file's own
 FTS rowids, preserving the selected graph predicates; rowids never cross files.
+
+## Timing current composed reads
+
+Set `log_query_phases = true` in the server configuration to include
+`composed_phases_ns` and `composed_total_ns` in the worker's
+`query_observation_end` record. The intervals sum to the time from observation
+creation through response construction or failure. This excludes earlier
+routing and later HTTP delivery. Compare the total with request duration
+separately. Store wait, hold and dispatch overlap these intervals.
+
+`pre_worker` includes authentication and dispatch. `capture` includes permit
+wait and snapshot retries. Subsequent intervals cover authorization, view
+setup, query preparation, SPARQL, result processing, serialization, credential
+recheck, snapshot release and response handling. A failure charges cleanup
+to the active interval until the next boundary. Unreached phases are absent.
+`peak_alloc_bytes` measures the worker's heap high-water mark.
+
+For a synthetic offline profile on a host with capacity for five million
+facts, run the ignored server test with explicit opt-in. It uses temporary
+files and the ten-second deadline. A timeout is a measurement outcome.
+
+```sh
+QUIPU_RUN_ROUTED_SCALE=1 just test --release --bin quipu-server routed_scale_profile -- --ignored --nocapture
+```
