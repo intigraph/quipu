@@ -425,7 +425,10 @@ quipu pilot set-status --owner-file candidate.db --graph-set plan.json \
 
 This read-only receipt lists the last record for every prepared member.
 A null record means admission has yet to record that member. The journal-only
-hint cannot verify live publication or witness authority. Without
+hint cannot verify live publication or witness authority. When every member
+is Reversed, `next_command` is null. Compare the live catalog with the
+saved documents and follow `resume_if_live.plan` for the original plan or
+`resume_if_live.successor` for the successor. Stop if neither matches. Without
 `--set-journal`, status inspects preparation only.
 
 For a retry, insert `set-recover --resume` immediately before the original

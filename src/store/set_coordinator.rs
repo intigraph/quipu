@@ -76,10 +76,14 @@ pub fn coordinator_status(owner: &Path, plan: &[u8], path: &Path) -> Result<Valu
         Some("set-cutover")
     } else if has(Step::Reconciling) || (has(Step::Published) && has(Step::Reversed)) {
         Some("set-reverse")
-    } else if has(Step::Reversed) {
-        // The last reverse append precedes publication. The retirement
-        // preview checks that the live successor is actually in place.
+    } else if has(Step::Reversed) && has(Step::Retired) {
         Some("set-retire")
+    } else if has(Step::Reversed) {
+        // The last reverse append precedes the atomic catalog replacement.
+        return Ok(json!({
+            "members": members, "next_command": null, "journal_only": true,
+            "resume_if_live": {"plan": "set-reverse", "successor": "set-retire"}
+        }));
     } else {
         None
     };
