@@ -485,13 +485,7 @@ fn visit_triple_pattern_limited(
             })
         });
     }
-    let aliases = match &tp.subject {
-        TermPattern::Variable(variable) if !bindings.contains_key(variable.as_str()) => {
-            super::triple_alias::snapshot(store, ctx)?
-        }
-        _ => None,
-    };
-    let mut dictionary = super::triple_alias::Dictionary::for_scan(store, aliases);
+    let mut dictionary = super::triple_alias::Dictionary::for_scan(store, ctx, tp, bindings)?;
     let (mut stmt, _nested) = scan_cache::prepare(store, &sql)?;
     let mut rows = stmt.query(param_refs.as_slice())?;
 

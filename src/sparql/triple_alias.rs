@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 
-use super::TemporalContext;
 use super::pattern_util::check_eval_budget;
+use super::{Bindings, TemporalContext};
 use crate::{Result, Store};
+use spargebra::term::{TermPattern, TriplePattern};
 
 pub(super) fn snapshot(store: &Store, ctx: &TemporalContext) -> Result<Option<HashMap<i64, i64>>> {
     // Even a short alias prefix can scan entire disjoint dictionaries.
@@ -61,7 +62,18 @@ pub(super) struct Dictionary {
 }
 
 impl Dictionary {
-    pub(super) fn for_scan(store: &Store, snapshot: Option<HashMap<i64, i64>>) -> Self {
+    pub(super) fn for_scan(
+        store: &Store,
+        ctx: &TemporalContext,
+        tp: &TriplePattern,
+        bindings: &Bindings,
+    ) -> Result<Self> {
+        let snapshot = match &tp.subject {
+            TermPattern::Variable(variable) if !bindings.contains_key(variable.as_str()) => {
+                snapshot(store, ctx)?
+            }
+            _ => None,
+        };
         let mut scan = Self {
             snapshot,
             ..Self::default()
@@ -73,7 +85,7 @@ impl Dictionary {
                 scan.cap = probes::CAP.get();
             }
         }
-        scan
+        Ok(scan)
     }
 
     pub(super) fn canonical(&mut self, store: &Store, id: i64) -> Result<i64> {
