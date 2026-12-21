@@ -126,7 +126,7 @@ impl OwnerLock {
     }
 
     /// Original sealed set evidence, validated through the held connection.
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "ownership-witness-s3"))]
     pub(crate) fn prepared_set(&self) -> Result<Option<super::super::set_prepare::Status>> {
         // Validate the sealed journal and live file identity, not the old
         // preparation cut: admitted writes may legitimately have followed.
