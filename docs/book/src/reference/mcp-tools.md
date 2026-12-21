@@ -52,6 +52,15 @@ Unconfigured local stores retain the CLI's existing local authority; configuring
 write authentication applies to stdio too. Read-only mode refuses writes even
 with a valid credential. No existing shared credential or open REST read changes.
 
+For HTTP attribution, configure the client to send its runtime agent name in
+`X-Quipu-Agent` on each call to the trusted server. For example, a client with
+environment substitution can set `"headers": {"X-Quipu-Agent": "${env:QUIPU_AGENT}"}`
+when the launcher sets `QUIPU_AGENT`. Omit the header if unknown. Send one name
+of up to 64 ASCII letters, digits, dots, underscores or hyphens. Repeated or
+malformed names are ignored. Quipu keeps the client label `native-mcp` and
+passes through the caller's optional `X-Quipu-Task`. Neither header grants
+authority. The server never substitutes its own environment for the caller.
+
 Every tool dispatches through the existing REST application **in process**, sharing
 its authentication, dataset selection, read pools, validation, and committed
 transaction attribution. The schemas come from `tool_definitions()`; the native

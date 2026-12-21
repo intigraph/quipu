@@ -232,20 +232,19 @@ pub fn client_header_present(value: Option<&str>) -> bool {
     value.is_some_and(|v| !v.trim().is_empty())
 }
 
+pub(crate) fn clean_declaration(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+        .take(64)
+        .collect()
+}
+
 /// Add bounded caller-declared host/agent metadata, never authenticated identity.
 /// These values belong in logs, not high-cardinality metric labels.
 #[must_use]
 pub fn with_declared_attribution(log: String, host: Option<&str>, agent: Option<&str>) -> String {
-    let clean = |value: Option<&str>| {
-        value
-            .map(|s| {
-                s.chars()
-                    .filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
-                    .take(64)
-                    .collect::<String>()
-            })
-            .filter(|s| !s.is_empty())
-    };
+    let clean = |value: Option<&str>| value.map(clean_declaration).filter(|s| !s.is_empty());
     let (host, agent) = (clean(host), clean(agent));
     if host.is_none() && agent.is_none() {
         return log;
