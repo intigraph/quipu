@@ -17,6 +17,11 @@ grants. Anonymous, scoped writer and attested identities cannot compose.
 The central credential registry is read again before publication; revocation
 discards the buffered answer and returns 403.
 
+For current reads, `timeout_secs` covers the whole request across all selected
+members. Crossing a wall-clock second during the final fraction of that budget
+does not expire the request early. The server checks the monotonic deadline
+before publishing the result.
+
 Use explicit `GRAPH <iri>`, `FROM`, or `FROM NAMED` clauses to select routed
 graphs. The implicit default graph stays ROOT. A query that selects only legacy
 graphs takes the existing path. With routed members configured, `GRAPH ?g`
@@ -44,6 +49,12 @@ that share a file count once). A selection over either bound is refused with
 400 and names the bound. `GRAPH ?g` without `FROM NAMED`, a graph that is not
 a graph-set member, and `SERVICE` are refused the same way.
 
+Both current and owner-pinned queries accept at most 65,536 UTF-8 bytes of
+SPARQL text. Count the decoded `query` string, excluding the JSON envelope.
+For an otherwise valid request over this limit, the current view returns
+403 and the owner history handler returns 400. The response reservation
+limits output separately.
+
 ## Owner-qualified history
 
 There is no scalar transaction order across owner files, so a scalar `tx` on a
@@ -54,8 +65,10 @@ composed read is refused. A `tx` **object** pins one owner instead:
  "tx": {"store_id": "…", "log_epoch": "…", "local_tx": 42}}
 ```
 
-The read evaluates against that one routed owner as of `local_tx`. Obtain the
-coordinates from the owner-qualified log (`GET /transactions?qualified=true`).
+Replace both placeholder strings and the example transaction number with
+values from the same log entry. The read evaluates against that one routed
+owner as of `local_tx`. Obtain the coordinates from the owner-qualified log
+(`GET /transactions?qualified=true`).
 The pin is refused with 400 (`owner history refused: …`) when:
 
 - the coordinate has missing or extra fields;
@@ -67,6 +80,9 @@ The pin is refused with 400 (`owner history refused: …`) when:
 - the query text exceeds 65,536 bytes;
 - `X-Quipu-Require-Substring` is present (the substring contract is current
   only).
+
+The [strict RDF term format](rdf-terms-v2.md) rejects an object-valued
+`tx` with `unsupported-kind` before the history handler runs.
 
 A pinned read never captures the legacy file and never unions owners. An
 unavailable owner returns `503 incomplete-read` rather than a partial answer.
@@ -81,6 +97,8 @@ per-owner positions; pass it back as `cursor` (JSON) to continue. A cursor
 must name every owner exactly once at its current epoch. A scalar `since` is
 refused as ambiguous. `limit` defaults to 1000 and is clamped to 1–10,000.
 Without `qualified` or `cursor`, `/transactions` keeps the legacy response.
+
+## Capturing a snapshot
 
 A composed read can overlap a long ROOT publish: it reads ROOT at its last
 committed WAL snapshot and never waits for the uncommitted publish. Routed
@@ -115,7 +133,7 @@ through the same transactional triggers as the legacy store. Owner initializatio
 may call `Store::backfill_substring_batch` on the supplied writer before admission.
 Never open a second writer to prepare a running owner. Reads do not backfill.
 
-Missing, incomplete or unsupported indexes return the existing named refusal:
+Missing, incomplete or unsupported indexes return HTTP 400 with the message
 `supported complete substring index is not ready; explicit operator preparation
 is required`. An applied but unpublished participant batch also refuses this
 contract: a current-only index cannot prove an earlier publication cut. No

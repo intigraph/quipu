@@ -1,12 +1,39 @@
 """Loopback-only conditional-object witness, modeled on s3_emulator.rs."""
 
 import hashlib
+import hmac
 import http.server
 import ssl
 import subprocess
 import threading
 import urllib.parse
 from xml.sax.saxutils import escape
+
+
+def signed(request, body):
+    """Verify the pilot's canonical SigV4 request with the fixture credentials."""
+    date = request.headers.get("x-amz-date", "")
+    payload = hashlib.sha256(body).hexdigest()
+    if not date or request.headers.get("x-amz-content-sha256") != payload:
+        return False
+    names = ["host", "x-amz-content-sha256", "x-amz-date"]
+    if request.command == "PUT":
+        names.insert(1, "if-none-match")
+    headers = "".join(f"{name}:{request.headers.get(name, '')}\n" for name in names)
+    fields = ";".join(names)
+    url = urllib.parse.urlsplit(request.path)
+    canonical = "\n".join([request.command, url.path, url.query, headers, fields, payload])
+    parts = [date[:8], "us-east-1", "s3", "aws4_request"]
+    scope = "/".join(parts)
+    digest = hashlib.sha256(canonical.encode()).hexdigest()
+    message = f"AWS4-HMAC-SHA256\n{date}\n{scope}\n{digest}"
+    key = b"AWS4wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    for part in parts:
+        key = hmac.digest(key, part.encode(), "sha256")
+    signature = hmac.digest(key, message.encode(), "sha256").hex()
+    expected = (f"AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/{scope}, "
+                f"SignedHeaders={fields}, Signature={signature}")
+    return hmac.compare_digest(request.headers.get("Authorization", ""), expected)
 
 
 class Witness:
@@ -39,10 +66,7 @@ class Witness:
 
             def dispatch(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                if (not self.headers.get("Authorization", "").startswith(
-                        "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/") or
-                        self.headers.get("x-amz-content-sha256") != hashlib.sha256(body).hexdigest() or
-                        not self.headers.get("x-amz-date")):
+                if not signed(self, body):
                     return self.respond(403)
                 url = urllib.parse.urlsplit(self.path)
                 with fixture.lock:

@@ -501,7 +501,7 @@ fn drivable(pattern: &TriplePattern, seed: &Bindings) -> bool {
 }
 
 /// Collect the variables `expr` reads; `false` if it cannot be judged early.
-fn stable_vars(expr: &Expression, vars: &mut HashSet<String>) -> bool {
+pub(crate) fn stable_vars(expr: &Expression, vars: &mut HashSet<String>) -> bool {
     match expr {
         Expression::NamedNode(_) | Expression::Literal(_) => true,
         Expression::Variable(v) | Expression::Bound(v) => {

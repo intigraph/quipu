@@ -2,36 +2,36 @@
 .el .ds Aq '
 .TH QUIPU-PATH-DRAFT 1 "" quipu "Quipu Manual"
 .SH NAME
-quipu\-path\-draft \- Draft a golden\-path policy from a trajectory as Turtle for review
+quipu\-path\-draft \- Print a golden\-path grammar as Turtle without writing to the store
 .SH SYNOPSIS
 \fBquipu path draft\fR [\fB\-\-db\fR] [\fB\-\-name\fR] [\fB\-\-label\fR] [\fB\-\-via\fR] [\fB\-\-omit\fR] [\fB\-\-by\fR] [\fB\-\-dead\-end\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fItrajectory\-IRI\fR> 
 .SH DESCRIPTION
-Draft a golden\-path policy from a trajectory as Turtle for review
+Print a golden\-path grammar as Turtle without writing to the store
 .SH OPTIONS
 .TP
 \fB\-\-db\fR \fI<PATH>\fR
 Store file (default: .bobbin/quipu/quipu.db; configuration may override it)
 .TP
 \fB\-\-name\fR \fI<VALUE>\fR
-Name of the generated object
+Required local name for the grammar
 .TP
 \fB\-\-label\fR \fI<VALUE>\fR
-Human\-readable label for the draft
+Required human\-readable label for the grammar
 .TP
 \fB\-\-via\fR \fI<VALUE>\fR
 Predicate or path used for traversal
 .TP
 \fB\-\-omit\fR \fI<VALUE>\fR
-Trajectory step to omit in a counterfactual
+Step IRI to omit. Supply one \-\-by per omission, in order
 .TP
 \fB\-\-by\fR \fI<VALUE>\fR
-Identity recording a resolution
+Decision IRI authorizing the corresponding \-\-omit
 .TP
 \fB\-\-dead\-end\fR \fI<VALUE>\fR
 Step to mark as a dead end in the drafted path grammar
 .TP
 \fB\-\-json\fR
-Print machine\-readable JSON
+Print a JSON report with the draft in the turtle field
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

@@ -5,9 +5,13 @@ integration, from its own MCP server: `quipu mcp --db <path>` over stdio, or
 `quipu-server` at `/mcp` over HTTP. (Bobbin embeds Quipu but serves its own
 `knowledge_*` tools, not these.) The [MCP Tool Index](mcp-tool-index.md)
 lists every tool with its parameters, generated from the tool definitions.
+Check `tools/list` on the connected server for its actual input schemas.
+An optional field can become mandatory in combination with another field.
+The handler also checks permissions, configuration and store state.
 
-The registry (`tool_definitions()`) exposes **85 tools** in a default build, or
-**87** when built with the `owl` feature (which adds `quipu_load_ontology` and `quipu_explain`).
+The registry (`tool_definitions()`) exposes **86 tools** without `owl`, or
+**88** with `owl`, which the default Cargo build enables. This feature adds
+`quipu_load_ontology` and `quipu_explain`.
 (The counts are pinned by tests in `src/mcp/tests.rs`, which also check this
 page and the README against the manifest.)
 
@@ -124,7 +128,8 @@ or a SPARQL graph query. Scope parameters are mutually exclusive.
 ### `quipu_align_propose`
 
 **READ.** Proposes candidate cross-graph alignments between two named graphs as a
-scored SSSOM mapping set, and returns the `expected_version` that
+scored SSSOM mapping set (`graph_a` and `graph_b` are required,
+`mapping_set_id` is optional), and returns the `expected_version` that
 `quipu_align_apply` requires.
 
 Refuses an unknown graph IRI rather than returning zero candidates: `align::enumerate`
@@ -135,7 +140,8 @@ nothing.
 ### `quipu_align_decide`
 
 **READ.** Applies operator `accept` / `negate` verdicts to a proposed mapping set.
-Touches no store. Returns the decided set and the `expected_version` to carry into
+Pass the proposed `set_tsv`, a `decisions` array and the `reviewer`. The tool reads no
+store and returns the decided set and the `expected_version` to carry into
 `quipu_align_apply`.
 
 ### `quipu_align_apply`
@@ -143,6 +149,8 @@ Touches no store. Returns the decided set and the `expected_version` to carry in
 **WRITE.** Materialises decided alignments as `owl:sameAs` / `quipu:distinctFrom` in an
 alignment graph derived from the two source graphs, creating that graph if needed.
 
+Supply the original `graph_a` and `graph_b`, the decided `set_tsv` and optionally
+an `actor` string declaring who applies it. This declaration grants no authority.
 `expected_version` is **required** and must be carried from the decision being applied.
 It is not computed here: `set_version` hashes the mapping set itself, so deriving the
 version at apply time would hash the set about to be written, always match, and silently
@@ -172,13 +180,21 @@ that fork (CLI: `quipu fork promote <name> --emit-decisions <file> [--propose]`)
 to show the user unchanged, and its JSON form (see
 [Reconciling a failed merge](../sharing/reconcile.md)).
 
+### `quipu_mini_promote`
+
+Submit an inline signed `proposal` to the authenticated home. Set `action` to
+`lookup` before sending `apply`. Only an explicit `absent` permits an apply.
+Use the identical proposal on every lookup, including after a timeout.
+The guarded [archive promotion](../sharing/mini.md#promote-a-frozen-head)
+route requires a current grant even to recover a receipt.
+
 ### `quipu_merge_apply`
 
 **WRITE.** Finishes the merge from the decisions file with each row's `decision` set
-(`{"choose": "ours"|"theirs"|"base"}` or `{"values": [<N-Triples terms>]}`). It commits
-the clean part of the merge plus every decided slot in one transaction. The
-transaction's source records both parents, the `reviewer`, and the SHA-256 of the
-decisions.
+(`{"choose": "ours"|"theirs"|"base"}` or `{"values": [<N-Triples terms>]}`). Pass `decisions` and the required `reviewer` with
+either `incoming` and `base` or a `fork`. The optional `actor` identifies who
+applies the decisions. Profiled application also requires a `ledger` graph.
+The handler records the reviewer and decisions hash under one writer reservation.
 
 It refuses, and writes nothing, on an undecided row, stale decisions (ROOT or the share
 moved since they were emitted), more values than the slot's `sh:maxCount`, or a value
@@ -460,16 +476,24 @@ but not the rest; and keyword otherwise. Hybrid fuses the two with RRF
 | `graphs` | No | Nonempty list of registered graph IRIs; search their union |
 | `all_graphs` | No | Search ROOT and all registered named graphs, excluding graph metadata |
 | `verbose` | No | Return full entity IRIs instead of the default CURIE-compacted values |
-
-Requires an embedding provider when called with `query` and no `embedding`;
-without one it errors naming the missing `[quipu.embedding]` configuration.
-The response carries an `embeddings` block (`configured`, `embedded_entities`)
-so zero results are distinguishable from an unembedded store — see
-[Embeddings and Semantic Search](../concepts/embeddings.md).
 | `group_ids` | No | Best-effort filter to entities from these provenance groups (episode-scoped label, **not** an isolation boundary; `/knot` facts are ungrouped and dropped from a group scope) |
 | `entity_type` | No | Restrict to entities of this rdf:type IRI |
+| `explain` | No | Boolean requesting evidence for the selected ranking mode |
 
-Results include raw `similarity`, adjusted `score`, and `ranking_reason`.
+Semantic ranking needs a supplied vector or an embedding provider. Semantic
+hits include `similarity`, adjusted `score` and `ranking_reason`. See
+[Embeddings and Semantic Search](../concepts/embeddings.md).
+
+For example, request matched fields and a highlighted snippet from the keyword index.
+
+```json
+{"query":"inventory","mode":"keyword","explain":true,"limit":5}
+```
+
+Hybrid search can explain score components and anchored search can show a
+shortest path. With `quipu-context/v1`, native MCP returns only admitted rows.
+`explain` does not reveal rejected candidates. To trace the derivation of a
+specific fact, use [quipu_explain](#quipu_explain-requires-owl-feature).
 
 Graph selectors are mutually exclusive; unknown graphs are refused. Explicit
 scope results carry `graph` and `graphs`. Semantic scope selects entity
@@ -507,6 +531,12 @@ one batch and releases the writer; the CLI refuses UTC minutes 10 through 20
 to protect scheduled ingestion. See [keyword index](./rest-api.md#keyword-index).
 See [search ranking](./rest-api.md#post-search) for content criteria, exact-name
 exceptions, temporal behavior, and bounded candidate recall.
+
+Hybrid fusion parameters on `quipu_search`: `mode: "hybrid"`, `alpha` (semantic
+weight, 0..1), `fusion` (`weighted` or `rrf`), positive `rrf_k`, and `explain`.
+Server activation and the ready lexical index are required for intermediate
+weights. Alpha endpoints retain exact pure responses. See the REST search
+reference for candidate bounds, scope compatibility, snippets and rollback.
 
 **Anchored search** (`anchor`, `max_hops`, `anchor_mode`, `decay`, `via`,
 `direction`, `explain`) roots the search on one entity and ranks by hop
@@ -1128,6 +1158,12 @@ facts. Only registered when Quipu is built with the `owl` feature.
 | `o` | Yes | Object IRI, or a string literal (a non-IRI value is treated as a string) |
 | `depth` | No | Recursion depth for the walk (default: 5) |
 
+For example, trace a stored label up to three levels deep.
+
+```json
+{"s":"urn:example:item","p":"http://www.w3.org/2000/01/rdf-schema#label","o":"Inventory","depth":3}
+```
+
 ### `quipu_load_ontology` (requires `owl` feature)
 
 Manage OWL ontologies: `load` (parse + materialize entailments), `list`, or
@@ -1142,6 +1178,7 @@ Manage OWL ontologies: `load` (parse + materialize entailments), `list`, or
 | `after_tx` | For retract_materialization | Exclusive lower transaction watermark |
 | `through_tx` | For retract_materialization | Inclusive upper transaction watermark |
 | `apply` | No | Apply one cleanup batch; defaults to a read-only preview |
+| `actor` | No | Declared actor for `retract_materialization` only. Authentication is separate. |
 | `expect` | With apply | Exact cleanup token from the latest preview or batch response |
 
 `retract_materialization` closes only live `owl:materialize` claims in ROOT's
@@ -1165,12 +1202,6 @@ receipt, with materializers held throughout cleanup. Registry removal remains
 the separate `remove` action after the window is empty; cleanup reports
 `ontology_removed: false`. This operation does not remove later materializations
 or infer their ownership from the ontology name.
-
-Hybrid fusion parameters on `quipu_search`: `mode: "hybrid"`, `alpha` (semantic
-weight, 0..1), `fusion` (`weighted` or `rrf`), positive `rrf_k`, and `explain`.
-Server activation and the ready lexical index are required for intermediate
-weights. Alpha endpoints retain exact pure responses. See the REST search
-reference for candidate bounds, scope compatibility, snippets and rollback.
 
 ### `quipu_graph_create`
 
@@ -1203,19 +1234,72 @@ workflow tools reject unknown or wrong-typed top-level fields; pass an exact
 
 Produce a bounded portable share payload, including canonical manifest and member bytes. Read-only; no server-local output path. Pass the exact scope. Internal-only export exemptions are not accepted over this transport.
 
-Fields: `scope` (required), `shapes`, `no_shapes`, `queries`, `alignments_turtle`, `parent_share`, `turtle_view`, `max_bytes`.
+Fields: `scope` (required), `shapes`, `no_shapes`, `queries`, `alignments_turtle`, `competency_toml`, `required_profile`, `parent_share`, `turtle_view`, `max_bytes`.
+
+To share one named graph without stored queries, pass these arguments.
+
+```json
+{"scope":{"kind":"graph","value":"urn:example:graph"},"queries":[]}
+```
+
+Omit `queries` to include queries registered for the scope, or list names to
+choose specific queries. Pass [competency contract](competency.md) text in
+`competency_toml`. The producer compiles the questions and commands, so any
+`query_ref` must resolve to an independent query carried in the share.
+To require a reviewed profile on the receiver, supply `required_profile` with
+`reference` and `digest` (a `sha256:` prefix and 64 lowercase hex digits).
+Import checks the local profile before staging and does not install it.
 
 ### `quipu_import`
 
 Stage a portable share with hash, vocabulary and attestation gates. Copy member contents from quipu_share; this is not a server file path. Exact-name merges default off; review before promotion.
 
-Fields: `manifest` (required), `export_ntriples` (required), `shapes_turtle` (required), `queries_turtle`, `alignments_turtle`, `query_namespace`, `replace_queries`, `source` (required), `actor`, `accept_exact`, `attestation`.
+Fields: `manifest` (required), `export_ntriples` (required), `shapes_turtle` (required), `queries_turtle`, `alignments_turtle`, `competency_toml`, `commands_turtle`, `query_namespace`, `replace_queries`, `source` (required), `actor`, `accept_exact`, `attestation`.
+
+Copy the returned `manifest` object unchanged and supply a provenance `source`.
+Map the strings in the share's `files` object as follows.
+
+| Member | Import argument | When to send |
+| --- | --- | --- |
+| `export.nt` | `export_ntriples` | Always |
+| `shapes.ttl` | `shapes_turtle` | Always, even if empty |
+| `queries.ttl` | `queries_turtle` | When carried |
+| `alignments.ttl` | `alignments_turtle` | When carried |
+| `competency.toml` | `competency_toml` | When carried |
+| `commands.ttl` | `commands_turtle` | When carried |
+
+For a competency share, preserve all three members (`competency.toml`,
+`queries.ttl`, `commands.ttl`) byte for byte. The receiver checks their hashes
+and recompiles the contract to verify the RDF before staging. Import neither
+executes commands nor applies alignments. Review quarantine and resolution
+results before promoting.
 
 ### `quipu_import_promote`
 
 Promote a staged share only when existing promotion gates permit it. Does not bypass quarantine or resolution review.
 
-Fields: `share_id` (required), `actor`.
+Supply the staged `share_id` and optionally a declared `actor`. By default the
+handler copies eligible facts into ROOT. For a named graph, set `target_graph`.
+Each staged subject's current facts in that graph are replaced by its staged
+facts. Other subjects stay unchanged. To retire those same subjects from a
+different graph atomically, also supply `retire_from`.
+
+Preview the move with these arguments, substituting the ID returned by import.
+
+```json
+{
+  "share_id": "<staged share ID>",
+  "actor": "catalog-editor",
+  "target_graph": "urn:example:catalog",
+  "retire_from": "urn:example:inbox",
+  "dry_run": true
+}
+```
+
+Both `retire_from` and `dry_run: true` require `target_graph`. A preview checks
+eligibility and reports counts without creating a graph or writing facts.
+Inspect `replaced`, `retired` and any warning before repeating the call with
+`dry_run` omitted to apply the move.
 
 ### `quipu_reason`
 
@@ -1337,6 +1421,11 @@ Stage one immutable numbered snapshot part. Supply exact sha256 hashes and uploa
 
 Fields: `upload_id` (required), `snapshot` (required), `content_hash` (required), `part_hash` (required), `payload` (required), `timestamp`, `actor`, `source`, `graph`, `total_parts` (required), `total_bytes` (required), `part_number` (required).
 
+Number parts from zero. Send each UTF-8 Turtle fragment as `payload` with
+its own `part_hash`. Keep `upload_id`, `snapshot`, the complete `content_hash`,
+`total_parts` and `total_bytes` consistent across parts. Count bytes before JSON
+escaping. Both hashes use SHA-256 with the `sha256:` prefix.
+
 ### `quipu_knot_promote`
 
 Start or read back atomic promotion of a staged snapshot upload. pending=true is not completion; poll the same upload_id. Existing validation gates remain authoritative.
@@ -1349,13 +1438,6 @@ Read the direct-workflow enforcement capability before guarded updates. No
 arguments. A successful read reports `enabled`, signature version and scope;
 it does not grant write authority.
 
-To move a portable share, call `quipu_share` with
-`{"scope":{"kind":"graph","value":"urn:example:graph"}}`. Its result includes
-`manifest` and `files`. Pass that manifest, `files["export.nt"]` as
-`export_ntriples`, `files["shapes.ttl"]` as `shapes_turtle`, and a provenance
-`source` to `quipu_import` on the destination. Include `queries_turtle` and
-`files["alignments.ttl"]` as `alignments_turtle` when present; alignments are
-sealed evidence, never applied mappings. Review quarantine/resolution output before `quipu_import_promote`.
 An import result or `pending` upload result is not promotion acceptance.
 
 For `quipu_update`, provide a SPARQL `update` string, with explicit `GRAPH`

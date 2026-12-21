@@ -8,13 +8,15 @@ pub(super) fn display_label(
     graph: Option<i64>,
     label_predicate: Option<i64>,
     excluded: &BTreeSet<i64>,
+    at: Option<&str>,
 ) -> Result<Option<String>> {
     let Some(predicate) = label_predicate.filter(|id| !excluded.contains(id)) else {
         return Ok(None);
     };
-    let facts = match graph {
-        Some(graph) => store.entity_facts_in_graph(entity, graph)?,
-        None => store.entity_facts_in_named_graphs(entity)?,
+    let facts = match (graph, at) {
+        (Some(0), Some(time)) => text_facts::historical_root(store, entity, time)?,
+        (Some(graph), _) => store.entity_facts_in_graph(entity, graph)?,
+        (None, _) => store.entity_facts_in_named_graphs(entity)?,
     };
     Ok(facts
         .into_iter()

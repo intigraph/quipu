@@ -54,63 +54,59 @@ pub fn reverse_pilot_set(
     owner_path: &Path,
     request: &Request<'_>,
 ) -> Result<Status> {
-    use super::ownership_admission::{EnrolledStartup, WitnessSource};
-    use crate::ownership_handoff_model::WitnessHead;
-    use crate::ownership_handoff_model::witness::{ObjectWitness, Reply};
-    struct Source<'a> {
-        config: &'a crate::config::IngestPilotConfig,
-        witness: ObjectWitness<crate::ownership_handoff_model::witness::s3::S3Objects>,
-    }
-    impl WitnessSource for Source<'_> {
-        fn head_evidence(
-            &self,
-            profile: &str,
-            store_id: &str,
-            anchor: u64,
-            _nonce: &[u8; 32],
-        ) -> Reply<(WitnessHead, Vec<(String, String)>)> {
-            if profile != self.config.profile {
-                return Reply::Unknown;
-            }
-            self.witness.head_evidence(store_id, anchor)
-        }
-    }
-    let open = |path: &Path,
-                config: &crate::config::IngestPilotConfig,
-                exclusive: bool|
-     -> Result<Store> {
-        let read = Store::open_read_only(
-            path.to_str()
-                .ok_or_else(|| refused("non-UTF8 database path"))?,
+    use super::ownership_admission::{EnrolledStartup, admit};
+    use super::set_cutover::routed_witness;
+    let legacy_db = legacy_path
+        .to_str()
+        .ok_or_else(|| refused("non-UTF8 legacy path"))?;
+    let owner_db = owner_path
+        .to_str()
+        .ok_or_else(|| refused("non-UTF8 owner path"))?;
+    // Reject stale evidence before S1 can replace either startup receipt.
+    // Drop both preview connections before acquiring the exclusive WAL lock.
+    {
+        let owner = Store::open_read_only(owner_db)?;
+        let mut legacy = Store::open_read_only(legacy_db)?;
+        legacy.reverse_from(
+            &owner,
+            &Request {
+                execute: false,
+                ..*request
+            },
+            "",
         )?;
-        let store_id = read.store_id()?;
-        drop(read);
-        let source = Source {
-            config,
-            witness: ObjectWitness::attach(
-                store_id,
-                super::ownership_enroll_pilot::pilot_backend(config)?,
-            ),
-        };
-        Store::open_enrolled_mode(
-            path.to_str().unwrap(),
+    }
+    let current = GraphSetCatalog::from_json(request.graph_set)?;
+    let route = current
+        .logical_route(request.graph)
+        .ok_or_else(|| refused("missing owner route"))?;
+    let source = routed_witness(config, &route)?;
+    let admission = admit(
+        owner_path,
+        &EnrolledStartup {
+            inventory: &config.inventory,
+            witness: &source,
+        },
+    )?;
+    let mut owner = super::lock_owner_file(owner_db)?;
+    owner.pin_admission(admission)?;
+    let mut legacy = if let Some(config) = legacy_config {
+        let route = current
+            .physical()
+            .legacy_participant()
+            .ok_or_else(|| refused("missing legacy participant"))?;
+        let source = routed_witness(config, route)?;
+        Store::open_enrolled(
+            legacy_db,
             &EnrolledStartup {
                 inventory: &config.inventory,
                 witness: &source,
             },
-            exclusive,
-        )
-    };
-    let owner = OwnerLock::from_admitted_store(open(owner_path, config, true)?)?;
-    let path = legacy_path
-        .to_str()
-        .ok_or_else(|| refused("non-UTF8 legacy path"))?;
-    let mut legacy = if let Some(config) = legacy_config {
-        open(legacy_path, config, false)?
+        )?
     } else if request.execute {
-        Store::open(path)?
+        Store::open(legacy_db)?
     } else {
-        Store::open_read_only(path)?
+        Store::open_read_only(legacy_db)?
     };
     legacy.reverse_graph_set(&owner, request, &crate::time::now_iso())
 }
@@ -157,6 +153,18 @@ impl Store {
         req: &Request<'_>,
         at: &str,
     ) -> Result<Status> {
+        if req.execute {
+            self.ensure_ownership_writable()?;
+            self.writer_lease
+                .as_ref()
+                .ok_or_else(|| refused("disk writer lease required"))?
+                .claim_exclusive()?;
+        }
+        // Revalidate the complete packet with both files held before any step.
+        self.reverse_from(owner.reader(), req, at)
+    }
+
+    fn reverse_from(&mut self, owner: &Store, req: &Request<'_>, at: &str) -> Result<Status> {
         if !self.conn.is_autocommit() {
             return Err(refused("reverse requires durable transaction boundaries"));
         }
@@ -164,7 +172,8 @@ impl Store {
         let next = GraphSetCatalog::from_json(req.next_catalog)?;
         validate_catalogs(&current, &next, req.graph)?;
         let prepared = owner
-            .prepared_set()?
+            .read_prepare()?
+            .map(|plan| plan.status().clone())
             .ok_or_else(|| refused("missing preparation journal"))?;
         if prepared.phase != Phase::AwaitingAdmission
             || prepared.catalog_sha256 != hex::encode(Sha256::digest(req.graph_set))
@@ -236,14 +245,25 @@ impl Store {
             let last = records
                 .last()
                 .ok_or_else(|| refused("missing member record"))?;
-            if !matches!(
-                last.step,
-                Step::Published | Step::Reconciling | Step::Reversed
-            ) || records.iter().any(|r| {
-                r.owner_file_epoch != route.log_epoch
-                    || (r.step != Step::Admitted
-                        && r.legacy_current_digest != seal.legacy_current_digest)
-            }) {
+            let steps = [
+                Step::Admitted,
+                Step::Fenced,
+                Step::Forwarded,
+                Step::Published,
+                Step::Reconciling,
+                Step::Reversed,
+            ];
+            if records.len() < 4
+                || !records
+                    .iter()
+                    .map(|r| r.step)
+                    .eq(steps.into_iter().take(records.len()))
+                || records.iter().any(|r| {
+                    r.owner_file_epoch != route.log_epoch
+                        || (r.step != Step::Admitted
+                            && r.legacy_current_digest != seal.legacy_current_digest)
+                })
+            {
                 return Err(refused(
                     "member journal has a changed seal, epoch or unfinished forward crossing",
                 ));
@@ -277,22 +297,6 @@ impl Store {
                 last: (*last).clone(),
             });
         }
-        if req.execute {
-            self.ensure_ownership_writable()?;
-            self.writer_lease
-                .as_ref()
-                .ok_or_else(|| refused("disk writer lease required"))?
-                .claim_exclusive()?;
-            // Repeat the complete-set read after taking exclusive admission.
-            for member in &members {
-                let plan = ReversePlan {
-                    graph: &member.graph,
-                    catalog_revision: current.physical().revision(),
-                    generation: route.generation,
-                };
-                self.retained_reverse_state(&plan, &member.facts, &member.sealed)?;
-            }
-        }
         let mut statuses = Vec::new();
         for member in members {
             let plan = ReversePlan {
@@ -311,8 +315,10 @@ impl Store {
                     })?;
                 }
                 while state != ReverseState::Lifted {
-                    state = self.ownership_operation(|store| {
-                        store.retained_reverse_step(&plan, &member.facts, &member.sealed, at)
+                    // Each step owns exactly one outer transaction. Hold the
+                    // enrolled lineage permit through its physical completion.
+                    state = self.ownership_operation(|legacy| {
+                        legacy.retained_reverse_step(&plan, &member.facts, &member.sealed, at)
                     })?;
                 }
                 if self.member_current_digest(&member.graph)?

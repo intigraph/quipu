@@ -3,7 +3,10 @@
 Receiver import decisions are evaluated, then retained privately, then acted
 on: `scripts/repository_receiver_decision.py` computes the admission reasons
 first, writes the private receipt (including those reasons), and only then
-raises the refusal. A refused import therefore always leaves its receipt.
+raises the refusal. An admission refusal leaves a receipt
+when retention succeeds. If the import command fails before returning a
+response or the receipt cannot be written, there may be no new receipt.
+Check the source revision before relying on an existing file.
 Response size does not change admission. Responses larger than 1 MiB keep a
 compact decision and, when gzip fits within 1 MiB, the complete response as
 `response_gzip_base64` in the private receipt. Otherwise
@@ -14,7 +17,11 @@ The builder emits fixed refusal reasons and an allowlisted field summary;
 arbitrary validation messages and entity strings stay out of the journal.
 `QUIPU_SHARE_IMPORT_RECEIPT` selects a private receipt outside disposable build
 directories. Managed producers must point it at persistent private state.
-Without that override, publishers retain a sibling of the requested output,
+The immediate parent must be a directory owned by the effective user,
+without group or other write permission. An existing receipt must be a
+regular file owned by that user with mode 0600 and one link. Neither may
+be a symlink. Without the override, publishers retain a sibling of the
+requested output,
 never a release asset. Malformed responses retain bounded identity/reason
 metadata. Admission still requires `staged`, eligible true and an integer accepted count above three.
 Use `just contributor receiver-test` for isolated child-process controls.

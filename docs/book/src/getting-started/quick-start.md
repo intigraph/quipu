@@ -74,6 +74,10 @@ before enabling them. See [named graphs, search, and promotion](https://github.c
 
 ## Rust Library
 
+Use the [Rust library dependencies](installation.md#rust-library-dependency)
+in your project’s `Cargo.toml`, including `oxrdfio` for
+`RdfFormat`. Save this example as `src/main.rs` and run `cargo run`.
+
 ```rust
 use quipu::store::Store;
 use quipu::rdf::ingest_rdf;
@@ -145,10 +149,15 @@ quipu repl --db my.db
 
 ## REST API Server
 
-```bash
-# Start
-quipu-server --db my.db --bind 0.0.0.0:3030
+The default build includes all three features required by `quipu-server`
+(`shacl`, `onnx` and `server`). Start it on loopback in the directory
+containing `my.db`, then run the requests in a second terminal.
 
+```bash
+quipu-server --db my.db --bind 127.0.0.1:3030
+```
+
+```bash
 # Health check
 curl localhost:3030/health
 
@@ -156,7 +165,6 @@ curl localhost:3030/health
 curl -s localhost:3030/query -X POST \
   -H "Content-Type: application/json" \
   -d '{"query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5"}'
-
 ```
 
 ## Connect an agent

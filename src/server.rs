@@ -65,6 +65,9 @@ mod knot_completion_tests;
 mod knot_durable;
 #[path = "server/knot_refusal.rs"]
 mod knot_refusal;
+#[cfg(unix)]
+#[path = "server/local_listen.rs"]
+mod local_listen;
 #[path = "server/mapping.rs"]
 mod mapping;
 #[path = "server/mini_recovery.rs"]
@@ -163,6 +166,12 @@ use tools::*;
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // The local profile is its own mode: it opens neither the main store nor
+    // the main listener, so it runs before any of their configuration.
+    #[cfg(unix)]
+    if local_listen::handle(&args).await {
+        return;
+    }
     // Identity and candidate preflight must run before any Store::open.
     // Identity flags remain pure compiled-in reads (aegis-j0nq).
     if base::handle_identity_args(&args) {
@@ -213,20 +222,7 @@ async fn main() {
     // base::apply_identity_policies for why both must precede the first write.
     base::apply_identity_policies(&mut store, &config);
 
-    // Apply search/limit guardrails so callers can't request unbounded result
-    // sets or scan the whole fact log (hq-gkd).
-    if is_replica {
-        replica::apply_search(&mut store, &config.search).unwrap_or_else(|e| {
-            eprintln!("error configuring replica search: {e}");
-            std::process::exit(1);
-        });
-    } else {
-        base::apply_search(&mut store, &config.search);
-        if config.server.relay.is_some() {
-            // Shard readers cannot share the snapshot proving relay coverage.
-            store.search_config_mut().parallel = false;
-        }
-    }
+    base::apply_server_search(&mut store, &config);
     // quipu #68: the floors and their consumer land together — a settable knob
     // that nothing reads is the bug config.rs guards against.
     store.labels_config_mut().clone_from(&config.label_floors);

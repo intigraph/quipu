@@ -274,24 +274,9 @@ impl Store {
         path: &str,
         config: &super::ownership_admission::EnrolledStartup<'_>,
     ) -> Result<Self> {
-        Self::open_enrolled_mode(path, config, false)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn open_enrolled_mode(
-        path: &str,
-        config: &super::ownership_admission::EnrolledStartup<'_>,
-        exclusive: bool,
-    ) -> Result<Self> {
         let admission = super::ownership_admission::admit(std::path::Path::new(path), config)?;
         let conn = Connection::open(admission.database_path())?;
         admission.same_file_as_admitted()?;
-        if exclusive {
-            // WAL requires this before the first database access, including
-            // initialization. Reverse must refuse even idle readers.
-            conn.busy_timeout(std::time::Duration::ZERO)?;
-            conn.execute_batch("PRAGMA locking_mode=EXCLUSIVE;")?;
-        }
         let store = Self::init_after_admission_checks(conn, &[], None)?;
         let fence = store.ownership_fence.clone().ok_or_else(|| {
             crate::error::Error::PolicyDenied(
@@ -623,6 +608,7 @@ impl Store {
             owl_cache_source: None,
             current_g_index: std::cell::Cell::new(None),
             prefix_cache: std::cell::RefCell::new(None),
+            page_index: Default::default(),
             shapes_revision: std::cell::RefCell::new(None),
             owl_config: OwlConfig::default(),
             #[cfg(feature = "owl")]

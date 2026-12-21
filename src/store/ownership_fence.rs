@@ -106,7 +106,11 @@ impl CommitFence {
             Ok(c)
         })
         .ok();
-        Some(Arc::new(Self {
+        Some(Self::with_reader(reader))
+    }
+
+    fn with_reader(reader: Option<Connection>) -> Arc<Self> {
+        Arc::new(Self {
             reader: Mutex::new(reader),
             revoked: AtomicBool::new(false),
             journal: OnceLock::new(),
@@ -119,7 +123,18 @@ impl CommitFence {
             before_commit: Mutex::new(None),
             #[cfg(test)]
             after_sql: Mutex::new(None),
-        }))
+        })
+    }
+
+    /// Only for a query-only exclusive owner lock. A second WAL reader
+    /// would conflict with that lock. Commit checks without a reader fail closed.
+    #[cfg(all(unix, feature = "ownership-witness-s3"))]
+    pub(super) fn for_owner_lock(
+        admission: super::ownership_admission::Admission,
+    ) -> Result<Arc<Self>> {
+        let fence = Self::with_reader(None);
+        fence.pin_admitted(admission)?;
+        Ok(fence)
     }
 
     pub(super) fn revoked(&self) -> bool {

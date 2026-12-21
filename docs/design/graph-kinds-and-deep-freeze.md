@@ -56,15 +56,23 @@ must not require a quipu release. The conventioned set:
 | `identity` | principals, verifier registrations, keys | **never frozen** — freezing a window must not strand the keys that verify its signatures |
 | `archive` | frozen read-only history | set by freeze, not by hand |
 
-**The postures are conventions, not checks.** `freeze_graph`
-(`src/store/freeze.rs`) refuses ROOT and the meta graph, and checks the graph's
-class, source, lifecycle and write authority, but it reads no `dataKind`
-predicate. Nothing at that entry point refuses to freeze a graph labelled
-`identity`, and nothing requires `operational` first; the CLI and MCP freeze
-surfaces delegate to it unchanged. Freeze relabels to `archive` and thaw back
-to `operational` whatever the prior kind was. Until a refusal control exists,
-treat "never frozen" for `identity` as an operator rule; other policy gates
-may still intervene.
+**Freeze admission.** `Store::freeze_graph` reads `main.graphs.data_kind`
+and refuses `identity` before exporting history or writing a pack. The CLI
+calls it directly. MCP and HTTP (`POST /graph/freeze`) share
+`tool_graph_freeze`, which calls the same method. ROOT, the meta graph,
+graph class, ownership, lifecycle and write authority have separate checks.
+
+The `operational` label is a producer convention. Freeze also accepts
+otherwise eligible `knowledge` and unlabelled graphs. Requiring an explicit
+`operational` label would change admission for those graphs. Freeze sets
+`archive` and thaw sets `operational` regardless of the previous kind.
+
+`tests/freeze_admission.rs` exercises these four cases through the CLI and
+shared tool handler. In `src/store/freeze_tests.rs`,
+`freeze_refuses_identity_graphs_and_leaves_them_unchanged` checks current facts,
+lifecycle and the empty pack directory after each store and MCP refusal.
+It then freezes an `operational` window in the same store and verifies that
+the pack exists.
 
 `deny_data_kinds` in `[quipu.labels]` is a **blocklist**, unlike the minimum
 floors: an undeclared kind passes. Failing every unlabelled graph the moment
@@ -105,16 +113,8 @@ stay the fail-safe minimums they were.
 
 This is camayoc's *durability-declared relocation*
 (`what-belongs-in-the-graph.md` §4b) and deliberately not a write-time
-importance filter (§5): freeze is offered post-hoc, for whole graphs, on the
-producer's own declaration that the graph is `operational`.
-
-*Admission as built (rechecked at `b54b2b4`, 2026-12-19).* `freeze_graph`, which
-the CLI, MCP tool and HTTP route all call, refuses a graph whose declared
-`dataKind` is `identity`, as the kind table requires. The `operational`
-declaration is a convention, not a prerequisite: a committed graph declared
-`knowledge`, or with no kind, still freezes. Requiring `operational` would
-refuse every currently unlabelled freeze candidate and is left as a separate
-decision.
+importance filter (§5): producers choose whole graphs for relocation after writing them,
+subject to the admission checks in §1.
 
 **What is genuinely lost, stated plainly:** `as_of_tx` time travel across
 the composition — pre-existing and honestly refused (`sparql/mod.rs`

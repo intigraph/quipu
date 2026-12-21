@@ -23,7 +23,8 @@ changed. The intentional v1-to-v2 source mutation fails that control.
 
 The pull request records the exact source head and validation. This is an
 extraction compatibility demonstration, not a consumer migration or registry
-publication. Quipu and Yupana have not switched to the package. The package
-remains `publish = false`; distribution, reviewed consumer pins and their full
-acceptance remain separate work. No operational private key or registration is
+publication. At recording time the package had `publish = false` and
+neither consumer had switched. [Quipu's manifest](../../Cargo.toml) now pins
+`quipu-signing = "=0.1.0"`. The fixture establishes neither registry status
+nor Yupana's current dependency. No operational private key or registration is
 used; never reuse the fixture seed for an operational identity.

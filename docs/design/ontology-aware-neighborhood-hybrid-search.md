@@ -1,11 +1,11 @@
 # Ontology-aware neighborhood hybrid search
 
-**Design proposal for Quipu · 15 December 2026 · No benchmark results yet**
+**Design proposal for Quipu · 15 December 2026**
 
-> **Status: Proposal; execution is not built.** Every benchmark, budget,
-> sweep and weighting on this page is unverified: none has been run. The
-> fusion formula reuses the existing search ranker; tuning its weights is
-> ranking work tracked separately, not settled here.
+> The [development controls](../search-evaluation.md#workload-freeze)
+> record the frozen evaluation limits and global search measurements.
+> Strict neighborhood ranking and its comparison with global search remain
+> separate work.
 
 An agent asking *why we changed the embedding engine* needs the decision and the sentence that explains it. The
 engine name may appear only on a linked resource. Use a keyword query to find that resource, follow relationships
@@ -281,17 +281,14 @@ proofs out of metric labels and public benchmark artifacts.
 
 ## Evaluation plan for the agent platform
 
-> **Status:** everything in this section and in Delivery and rollback is an
-> acceptance plan. No benchmark, staged tuning or rollback result has been
-> observed, and the weights and thresholds below are proposals, not measured
-> settings. The request semantics above are separate: their validation is
-> built (see the status note at the top of this page).
+> The strict comparison, live certification and rollback exercise are pending.
+> The global development sweep does not select strict ranking weights.
 
 **Use supported task success at a fixed budget as the primary metric.** Score one when the agent gives the correct
 answer with citations covering every decisive claim, or explicitly abstains on a judged unanswerable task. Otherwise
 score zero, including timeouts and budget overruns. Report answerable success and correct abstention separately to
-expose a system that wins by refusing. Start at two search calls, 2,000 retrieved tokens including proofs and a 1 s
-warm retrieval p95 per call. These are proposed experiment budgets. Record actual platform limits before tuning.
+expose a system that wins by refusing. Use two concurrent readers and at most two search calls per task. Each call may
+deliver up to 2,000 tokens including proofs. Warm retrieval p95 must be at most 1 s per call.
 
 ### First experiment on agent memory
 

@@ -18,35 +18,41 @@ leaves require an enabled, fully backfilled keyword index.
 }
 ```
 
-The equivalent strict JSON expression uses one key per expression. Implicit
-AND is left-associative, so the text above parses as
-`(type:Service AND (status:open OR owned_by:Alice)) AND NOT deprecated:true`:
+The same request using `filters` keeps the ranking text and mode. Each
+expression has one key. Explicit and implicit AND associate to the left,
+so the outer AND subtracts deprecated services from the entire first group.
 
 ```json
 {
-  "and": [
-    {
-      "and": [
-        {"term": "type:Service"},
-        {"or": [{"term": "status:open"}, {"term": "owned_by:Alice"}]}
-      ]
-    },
-    {"not": {"term": "deprecated:true"}}
-  ]
+  "query": "single writer",
+  "mode": "keyword",
+  "filters": {
+    "and": [
+      {
+        "and": [
+          {"term": "type:Service"},
+          {"or": [{"term": "status:open"}, {"term": "owned_by:Alice"}]}
+        ]
+      },
+      {"not": {"term": "deprecated:true"}}
+    ]
+  }
 }
 ```
 
 An earlier version of this page gave
 `{"and": [{"term": "type:Service"}, {"not": {"term": "status:closed"}}]}` as the
-equivalent. It is not: it drops the `owned_by` branch and the `deprecated`
-exclusion, so an unowned, pending, deprecated Service matches it but not the
-text query.
+equivalent. That filter means `type:Service NOT status:closed`. It admits an
+unowned, pending, deprecated Service and excludes a closed, non-deprecated
+Service owned by Alice. The requests above do the reverse.
 
 `and` and `or` take exactly two operands. Unknown keys, malformed expressions,
 ambiguous labels, unknown prefixes and unsafe IRIs refuse explicitly. Expressions
 support implicit AND, parentheses, OR, NOT, unary minus, quoted phrases and
-trailing prefix wildcards. AND binds more tightly than OR. Every OR branch needs
-a positive term; NOT subtracts from a bounded positive universe.
+trailing prefix wildcards. AND binds more tightly than OR. Each JSON `term` must parse as
+one atom. Every OR branch needs a positive candidate set of its own or one
+inherited from an enclosing AND. For example, `type:Service OR NOT status:open`
+refuses because the right branch has no set to subtract from.
 
 `type` means `rdf:type`. Other fields resolve through loaded shape prefixes,
 full IRIs in angle brackets, or unique exact labels. For example,
@@ -57,18 +63,22 @@ accept canonical `YYYY-MM-DD` dates. Date comparison orders literal lexical
 forms, so the attribute must use canonical date lexical forms as well.
 
 The parser caps input at 4096 bytes, 64 tokens and eight nested groups. JSON
-expressions cap at 64 nodes and depth eight. Each candidate set caps at 4096
-entities and 32768 intermediate SPARQL rows; overflow refuses and asks for narrowing. SQLite vector ranking reads
+expressions cap at 64 nodes and depth eight. The [candidate evaluator](../../src/mcp/tools/structured_candidates.rs)
+checks each set, including OR unions, against 4096 entities. A SPARQL
+selection requests up to 4097 distinct results to detect overflow and caps
+intermediate rows at 32768. Narrow the positive terms if selection exceeds
+a cap. Lowering the ranking `limit` cannot fix a candidate overflow. SQLite vector ranking reads
 only candidate entities, caps their vector rows at 32768, and deduplicates
 before top-K. One ambient deadline spans selection and ranking. Candidate
 selection and label resolution share `valid_at` with vector/keyword ranking.
 A response marks structured candidates as complete only after these gates pass.
 
-The initial packet explicitly refuses delegated/LanceDB backends, named-graph
+The [request handler](../../src/mcp/tools/structured_search.rs) refuses delegated/LanceDB backends, named-graph
 parameters (`graph`, `graphs`, `all_graphs`), `anchor`, ranking overrides
 (`ranking`, `alpha`, `fusion`, `rrf_k`), `infer_types`, `explain`, and the
 `group_ids` and `entity_type` scope parameters.
-Use explicit type/attribute expressions for ROOT candidate scope. No unsupported
+Omit these keys entirely. Even `"explain": false` reaches the presence check
+if passed to the handler. Use explicit type/attribute expressions for ROOT candidate scope. No unsupported
 scope is silently discarded and no global top-K fallback is used. Composition
 with named-graph and hybrid source packets requires further review.
 
@@ -78,7 +88,7 @@ CLI examples:
 quipu search 'single writer' --mode keyword \
   --structured-query 'type:Service status:open' --db scratch.db
 quipu search 'single writer' --mode keyword \
-  --filters '{"term":"type:Service"}' --db scratch.db
+  --filters '{"and":[{"term":"type:Service"},{"term":"status:open"}]}' --db scratch.db
 ```
 
 REST `/search` and native MCP `quipu_search` share the new fields. Proxy schemas

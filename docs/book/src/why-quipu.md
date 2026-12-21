@@ -85,7 +85,9 @@ and the Pages build needs no Rust.
 The transcript below is illustrative: it shows the flow, not the exact output.
 Real `knot`, `read`, `episode` and `stats` output differs in format (for example
 `read` prints tab-separated rows, and `stats` prints one value per line), and
-the episode needs a configured `base_ns` or `--base-ns`.
+the episode uses [`--base-ns`](getting-started/configuration.md#config-fields)
+to mint names. Use the store's existing namespace if it already has one.
+With a loaded vocabulary, use governed types and relations.
 
 ```text
 $ quipu knot infrastructure.ttl --shapes aegis-schema.ttl --db ops.db
@@ -103,13 +105,13 @@ $ quipu read "SELECT ?svc ?host WHERE {
 | metrics   | host-a |
 3 results
 
-$ quipu episode - --db ops.db <<'JSON'
+$ quipu episode - --db ops.db --base-ns http://example.org/ <<'JSON'
 {"name": "host-b-rebuild", "source": "ops/agent",
  "nodes": [{"name": "host-b", "type": "ComputeNode",
             "properties": {"status": "recovered"}}],
  "edges": [{"source": "host-b", "target": "host-a", "relation": "rebuilt_on"}]}
 JSON
-Ingested 6 triples in transaction 2
+ingested episode "host-b-rebuild" -- 10 facts (tx 2)
 ```
 
 ```text
@@ -156,7 +158,7 @@ Quipu's thesis: **start strict, use agents to bear the cost of strictness.**
 
 **🏛️ Knowledge Graph Core**
 
-- **Immutable bitemporal fact log** — every fact has transaction time and valid time. Time-travel to any point. Full audit trail. Contradiction detection.
+- **Immutable bitemporal fact log** — every fact has transaction time and valid time. Query past states in the home store. [Minis leave history at home](sharing/mini.md#history-stays-at-home). Contradiction detection.
 - **RDF data model** — IRIs, blank nodes, typed literals via oxrdf. Import/export Turtle, N-Triples, JSON-LD, RDF/XML. Exports are stably ordered and can be scoped to ROOT, one named graph, an episode provenance group, or a SPARQL CONSTRUCT result; server exports use the read pool rather than blocking writers.
 - **Git-native knowledge shares** — `quipu share` writes canonical `export.nt`, `shapes.ttl`, and a lineage-aware `manifest.json`; unchanged graph state produces byte-identical files and stable hashes for meaningful git diffs. Remote consumers use read-only `POST /share` to receive that exact manifest and file set without access to the server filesystem. When the store carries block-tier `InternalIdentifierPattern` rules, the producer refuses matching outbound bytes before publishing anything and never rewrites entity IRIs.
 - **Shape-aware reconnect** — `quipu status` previews base/ROOT/incoming divergence, while `quipu merge` unions multi-valued RDF and emits structured decisions for `sh:maxCount` conflicts before any write.
@@ -187,7 +189,7 @@ Quipu's thesis: **start strict, use agents to bear the cost of strictness.**
 - **Graph projection** — materialize subgraphs into petgraph for centrality, connected components, shortest path algorithms.
 - **Federation** — a `GraphProvider` trait for multi-source queries, with a `RemoteProvider` (behind the `remote` feature) built from `federation.remotes` config. The server health-checks every configured remote at startup, and `POST /query` with `"federated": true` fans out through the federated provider, reporting which members answered. Remotes carry declared trust labels at the federation edge, so a federated answer composes the labels of every member that contributed rather than silently inheriting the caller's. Federation config is read-side only: adding a remote never turns it into an outbound replication target or bypasses the share scrub/import boundary.
 - **Graph explorer** — the web UI draws the whole node-link view from a single `POST /graph` payload (nodes plus index-addressed edges), laid out with a Barnes-Hut force simulation on canvas. No CDN, so it renders on an air-gapped deploy.
-- **Four interfaces** — Rust crate (embed), CLI (`quipu`), REST API (`quipu-server`), and built-in web UI with embeddable web components. Plus 85 MCP tools for agent integration (87 with the `owl` feature).
+- **Four interfaces** — Rust crate (embed), CLI (`quipu`), REST API (`quipu-server`), and built-in web UI with embeddable web components. Plus 86 MCP tools for agent integration (88 with the `owl` feature).
 - **"SQLite energy"** — single process, no server required, inspect with `sqlite3`, back up with `sqlite3 my.db ".backup copy.db"` (a bare `cp` of a live store can miss the WAL file).
 - **Automated releases** — release-plz bumps versions from conventional commits, generates changelogs via git-cliff, and creates GitHub releases. Version discovery is `git_only = true`: the baseline comes from this repository's tags, never the unrelated `quipu` crate on crates.io. CI runs fmt, clippy, tests, and markdown lint on every push. `/version` also reports the deployed git SHA, which matters because a deployment can legitimately sit AHEAD of the newest tag — the SHA, not the version string, identifies what is actually running.
 
@@ -198,6 +200,7 @@ Quipu's thesis: **start strict, use agents to bear the cost of strictness.**
 ```toml
 [dependencies]
 quipu = { package = "quipu-ai", git = "https://github.com/intigraph/quipu" }
+oxrdfio = "0.2"
 ```
 
 ```rust
@@ -206,18 +209,24 @@ use quipu::rdf::ingest_rdf;
 use quipu::sparql;
 use oxrdfio::RdfFormat;
 
-let mut store = Store::open_in_memory()?;
+fn main() -> quipu::Result<()> {
+    let mut store = Store::open_in_memory()?;
 
-let turtle = r#"
+    let turtle = r#"
 @prefix ex: <http://example.org/> .
 ex:alice a ex:Person ; ex:name "Alice" ; ex:knows ex:bob .
 ex:bob a ex:Person ; ex:name "Bob" .
 "#;
-ingest_rdf(&mut store, turtle.as_bytes(), RdfFormat::Turtle,
-           None, "2026-04-04", None, None)?;
+    ingest_rdf(&mut store, turtle.as_bytes(), RdfFormat::Turtle,
+               None, "2026-04-04T00:00:00Z", None, None)?;
 
-let result = sparql::query(&store,
-    "SELECT ?name WHERE { ?s a <http://example.org/Person> . ?s <http://example.org/name> ?name }")?;
+    let result = sparql::query(&store,
+        "SELECT ?name WHERE { ?s a <http://example.org/Person> . ?s <http://example.org/name> ?name }")?;
+    for row in result.rows() {
+        println!("{:?}", row.get("name"));
+    }
+    Ok(())
+}
 ```
 
 ### From the Command Line
@@ -225,6 +234,7 @@ let result = sparql::query(&store,
 ```bash
 git clone https://github.com/intigraph/quipu && cd quipu
 cargo build --release
+export PATH="$PWD/target/release:$PATH"
 
 # Load, query, explore
 quipu knot data.ttl --db my.db
@@ -247,9 +257,9 @@ quipu audit replay trace.jsonl --db my.db   # advise → enforce readiness, per 
 # required feature skips the binary silently rather than erroring.
 cargo build --release
 
-quipu-server --db my.db --bind 127.0.0.1:3030   # loopback; bind wider only behind auth
+./target/release/quipu-server --db my.db --bind 127.0.0.1:3030   # loopback; bind wider only behind auth
 
-# Open the interactive graph explorer in your browser
+# In a second terminal, open the interactive graph explorer
 open http://localhost:3030
 
 # Or use the REST API directly
@@ -301,6 +311,8 @@ The reasoner adds forward-chaining inference over the EAVT fact log:
 
 ## Architecture
 
+The diagram shows the default build with `owl`. Without it, MCP exposes 86 tools.
+
 ```text
                     ┌──────────────────────────────┐
                     │    Agent / CLI / Bobbin       │
@@ -310,7 +322,7 @@ The reasoner adds forward-chaining inference over the EAVT fact log:
               │                │                │
         ┌─────┴─────┐   ┌─────┴─────┐   ┌──────┴──────┐
         │ MCP Tools  │   │ REST API  │   │  Rust API   │
-        │ (85 tools) │   │ + Web UI  │   │  (crate)    │
+        │ (88 tools) │   │ + Web UI  │   │  (crate)    │
         └─────┬─────┘   └─────┬─────┘   └──────┬──────┘
               └────────────────┼────────────────┘
                                │
@@ -339,7 +351,7 @@ Quipu is designed as a [Bobbin](https://github.com/scbrown/bobbin) subsystem.
 Bobbin holds the thread (code context); Quipu ties knots of structured meaning into it.
 
 Through Quipu's own MCP server (`quipu mcp`, or `quipu-server` at `/mcp`),
-agents get 85 MCP tools (87 with the `owl` feature). The two most
+agents get 86 MCP tools (88 with the `owl` feature). The two most
 commonly used for knowledge-aware context:
 
 **`quipu_context`** — unified knowledge discovery. Bobbin merges the result
@@ -370,7 +382,7 @@ provenance tracking.
 }
 ```
 
-The server mints the IRIs under its configured `[quipu] base_ns` (an absolute
+The server mints the IRIs under its [configured `base_ns`](getting-started/configuration.md#config-fields) (an absolute
 IRI ending in `/` or `#`) and refuses the episode when none is configured. If
 the store has loaded a vocabulary, the node and edge types must also be
 governed terms.
@@ -469,7 +481,7 @@ primitive only, not reachable from the shipped binaries · 🔜 planned.
 | Graph explorer | ✅ | Canvas + Barnes-Hut layout, one `POST /graph` payload, no CDN |
 | Web components | ✅ | Embeddable `<quipu-*>` elements |
 | Semantic Web APIs | ✅ | Spotlight, TPF, OpenRefine reconciliation |
-| MCP tools (85; 87 with `owl`) | ✅ | Agent integration |
+| MCP tools (86; 88 with `owl`) | ✅ | Agent integration |
 | Python bindings | ✅ | `quipu-client` under `python/` — REST client, stdlib-only |
 | **Infrastructure** | | |
 | Graph projection (petgraph) | ✅ | Centrality, shortest path, etc. |

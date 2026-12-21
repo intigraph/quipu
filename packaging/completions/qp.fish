@@ -60,7 +60,7 @@ complete -c qp -n "__fish_qp_needs_command" -f -a "stats" -d 'Show store statist
 complete -c qp -n "__fish_qp_needs_command" -f -a "prime" -d 'Print the agent primer and a bounded, read-only summary of the store'
 complete -c qp -n "__fish_qp_needs_command" -f -a "search" -d 'Search entities by keyword, vector or hybrid ranking'
 complete -c qp -n "__fish_qp_needs_command" -f -a "model" -d 'Manage the pinned default embedding model'
-complete -c qp -n "__fish_qp_needs_command" -f -a "search-index" -d 'Report, backfill or drop the search indexes'
+complete -c qp -n "__fish_qp_needs_command" -f -a "search-index" -d 'Report, backfill or drop a search index. Use explicit status with --kind'
 complete -c qp -n "__fish_qp_needs_command" -f -a "doctor" -d 'Report graph-label drift or search backend readiness'
 complete -c qp -n "__fish_qp_needs_command" -f -a "pack" -d 'Export a graph, or the whole store, as a pack; or verify a pack'
 complete -c qp -n "__fish_qp_needs_command" -f -a "unpack" -d 'Merge a published pack into a local graph'
@@ -149,12 +149,12 @@ complete -c qp -n "__fish_qp_using_subcommand load" -l destination -d 'Publicati
 complete -c qp -n "__fish_qp_using_subcommand load" -l actor -d 'Actor recorded in operation provenance' -r
 complete -c qp -n "__fish_qp_using_subcommand load" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand ingest" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand ingest" -l graph -d 'Explicit graph IRI for this operation' -r
-complete -c qp -n "__fish_qp_using_subcommand ingest" -l timestamp -d 'Valid-time timestamp for the operation' -r
-complete -c qp -n "__fish_qp_using_subcommand ingest" -l declare-count -d 'Expected ingest triple count' -r
-complete -c qp -n "__fish_qp_using_subcommand ingest" -l declare-sha256 -d 'Expected input SHA-256 digest' -r
-complete -c qp -n "__fish_qp_using_subcommand ingest" -l format -d 'Output or input format for this operation' -r
-complete -c qp -n "__fish_qp_using_subcommand ingest" -l chunk -d 'Maximum triples per ingest chunk' -r
+complete -c qp -n "__fish_qp_using_subcommand ingest" -l graph -d 'Required destination graph IRI' -r
+complete -c qp -n "__fish_qp_using_subcommand ingest" -l timestamp -d 'Required fixed ISO 8601 timestamp' -r
+complete -c qp -n "__fish_qp_using_subcommand ingest" -l declare-count -d 'Expected triple count (required)' -r
+complete -c qp -n "__fish_qp_using_subcommand ingest" -l declare-sha256 -d 'Input SHA-256 digest (required)' -r
+complete -c qp -n "__fish_qp_using_subcommand ingest" -l format -d 'Input format: nt (default), ttl or nq' -r
+complete -c qp -n "__fish_qp_using_subcommand ingest" -l chunk -d 'Maximum triples per ingest chunk (default 50000)' -r
 complete -c qp -n "__fish_qp_using_subcommand ingest" -l base-iri -d 'Base IRI for relative RDF references' -r
 complete -c qp -n "__fish_qp_using_subcommand ingest" -l actor -d 'Actor recorded in operation provenance' -r
 complete -c qp -n "__fish_qp_using_subcommand ingest" -l source -d 'Source identifier recorded in provenance' -r
@@ -366,17 +366,17 @@ complete -c qp -n "__fish_qp_using_subcommand model; and __fish_seen_subcommand_
 complete -c qp -n "__fish_qp_using_subcommand model; and __fish_seen_subcommand_from backfill" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand search-index; and not __fish_seen_subcommand_from status backfill drop" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand search-index; and not __fish_seen_subcommand_from status backfill drop" -l kind -d 'Index or graph kind to select' -r
-complete -c qp -n "__fish_qp_using_subcommand search-index; and not __fish_seen_subcommand_from status backfill drop" -l batch-size -d 'Number of entries per indexing batch' -r
+complete -c qp -n "__fish_qp_using_subcommand search-index; and not __fish_seen_subcommand_from status backfill drop" -l batch-size -d 'Entries per backfill batch (default 500)' -r
 complete -c qp -n "__fish_qp_using_subcommand search-index; and not __fish_seen_subcommand_from status backfill drop" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand search-index; and not __fish_seen_subcommand_from status backfill drop" -f -a "status" -d 'Report the state of a search index'
-complete -c qp -n "__fish_qp_using_subcommand search-index; and not __fish_seen_subcommand_from status backfill drop" -f -a "backfill" -d 'Backfill a search index in batches'
+complete -c qp -n "__fish_qp_using_subcommand search-index; and not __fish_seen_subcommand_from status backfill drop" -f -a "backfill" -d 'Backfill one batch per invocation. Paused during UTC minutes 10 through 20 inclusive'
 complete -c qp -n "__fish_qp_using_subcommand search-index; and not __fish_seen_subcommand_from status backfill drop" -f -a "drop" -d 'Drop a search index'
 complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from status" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from status" -l kind -d 'Index or graph kind to select' -r
 complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from backfill" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from backfill" -l kind -d 'Index or graph kind to select' -r
-complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from backfill" -l batch-size -d 'Number of entries per indexing batch' -r
+complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from backfill" -l batch-size -d 'Entries per backfill batch (default 500)' -r
 complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from backfill" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from drop" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand search-index; and __fish_seen_subcommand_from drop" -l kind -d 'Index or graph kind to select' -r
@@ -515,9 +515,9 @@ complete -c qp -n "__fish_qp_using_subcommand compose" -l pointer-cache -d 'Loca
 complete -c qp -n "__fish_qp_using_subcommand compose" -l rollback -d 'Restore the previous CURRENT composition snapshot'
 complete -c qp -n "__fish_qp_using_subcommand compose" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand changes" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand changes" -l from -d 'Exclusive cursor: serve transactions after this id (pass back next_tx)' -r
+complete -c qp -n "__fish_qp_using_subcommand changes" -l from -d 'Exclusive cursor (default 0). Pass next_tx as --from to resume' -r
 complete -c qp -n "__fish_qp_using_subcommand changes" -l capture -d 'Change-feed row capture mode' -r
-complete -c qp -n "__fish_qp_using_subcommand changes" -l limit -d 'Maximum transactions per page, clamped to 1..=10000 (default 100)' -r
+complete -c qp -n "__fish_qp_using_subcommand changes" -l limit -d 'Whole transactions per page (default 100, clamped to 1..=10000)' -r
 complete -c qp -n "__fish_qp_using_subcommand changes" -l graph -d 'Explicit graph IRI for this operation' -r
 complete -c qp -n "__fish_qp_using_subcommand changes" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand follow" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
@@ -628,7 +628,7 @@ complete -c qp -n "__fish_qp_using_subcommand path; and not __fish_seen_subcomma
 complete -c qp -n "__fish_qp_using_subcommand path; and not __fish_seen_subcommand_from cone backtest draft" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand path; and not __fish_seen_subcommand_from cone backtest draft" -f -a "cone" -d 'Compute the provenance cone of a trajectory'
 complete -c qp -n "__fish_qp_using_subcommand path; and not __fish_seen_subcommand_from cone backtest draft" -f -a "backtest" -d 'Backtest a pruned trajectory over recorded history'
-complete -c qp -n "__fish_qp_using_subcommand path; and not __fish_seen_subcommand_from cone backtest draft" -f -a "draft" -d 'Draft a golden-path policy from a trajectory as Turtle for review'
+complete -c qp -n "__fish_qp_using_subcommand path; and not __fish_seen_subcommand_from cone backtest draft" -f -a "draft" -d 'Print a golden-path grammar as Turtle without writing to the store'
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from cone" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from cone" -l via -d 'Predicate or path used for traversal' -r
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from cone" -l hops -d 'Maximum traversal hops' -r
@@ -639,13 +639,13 @@ complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_f
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from backtest" -l json -d 'Print machine-readable JSON'
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from backtest" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
-complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l name -d 'Name of the generated object' -r
-complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l label -d 'Human-readable label for the draft' -r
+complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l name -d 'Required local name for the grammar' -r
+complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l label -d 'Required human-readable label for the grammar' -r
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l via -d 'Predicate or path used for traversal' -r
-complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l omit -d 'Trajectory step to omit in a counterfactual' -r
-complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l by -d 'Identity recording a resolution' -r
+complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l omit -d 'Step IRI to omit. Supply one --by per omission, in order' -r
+complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l by -d 'Decision IRI authorizing the corresponding --omit' -r
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l dead-end -d 'Step to mark as a dead end in the drafted path grammar' -r
-complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l json -d 'Print machine-readable JSON'
+complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -l json -d 'Print a JSON report with the draft in the turtle field'
 complete -c qp -n "__fish_qp_using_subcommand path; and __fish_seen_subcommand_from draft" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand align; and not __fish_seen_subcommand_from propose decide apply export" -l db -d 'Store file (default: .bobbin/quipu/quipu.db; configuration may override it)' -r
 complete -c qp -n "__fish_qp_using_subcommand align; and not __fish_seen_subcommand_from propose decide apply export" -s h -l help -d 'Print help'
@@ -898,13 +898,13 @@ complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcomma
 complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "receipt" -d 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
 complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "retire" -d 'Fence and retire a mini with an explicit reason; never delete its file'
 complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "refresh" -d 'Refresh a mini from its home feed behind a persistent writer fence'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "bind" -d 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "promote" -d 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
-complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "release" -d 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "bind" -d 'Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound)'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "promote" -d 'Promote a signed frozen head and verify the receipt with a remote owner; bound local exit 64, standalone exit 47'
+complete -c qp -n "__fish_qp_using_subcommand mini; and not __fish_seen_subcommand_from register materialize status list recover hold plan merge receipt retire refresh bind promote release" -f -a "release" -d 'Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound)'
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l name -d 'Required confined fork name' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l mini -d 'One relative filename under the configured private mini directory' -r
-complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l writable -d 'Exact writable graph IRI; repeatable' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l writable -d 'Required writable graph IRI. Repeat for additional graphs' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l reference -d 'Exact same-owner reference graph IRI; repeatable' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from register" -l base-row-budget -d 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)' -r
@@ -912,7 +912,7 @@ complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_f
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l name -d 'Required confined fork name' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l mini -d 'One relative filename under the configured private mini directory' -r
-complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l writable -d 'Exact writable graph IRI; repeatable' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l writable -d 'Required writable graph IRI. Repeat for additional graphs' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l reference -d 'Exact same-owner reference graph IRI; repeatable' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from materialize" -l base-row-budget -d 'Maximum transaction-visible rows per member; overrides owner configuration (default 10000)' -r
@@ -946,15 +946,15 @@ complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_f
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from merge" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l name -d 'Required confined fork name' -r
-complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l merge-id -d 'Exact native merge ID; exclusive with incoming' -r
-complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l incoming -d 'Frozen STORE@EPOCH#TX cursor; exclusive with merge-id' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l merge-id -d 'Supply either the exact native merge ID or --incoming' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l incoming -d 'Supply either a frozen STORE@EPOCH#TX cursor or --merge-id' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l mode -d 'atomic (default), partial-entity or partial-slot' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -l decisions -d 'Portable JSON decisions bound to plan_digest (merge or incoming receipt)' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from receipt" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l owner -d 'Required opaque key in the protected local owner map' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l name -d 'Required confined fork name' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l mini -d 'One relative filename under the configured private mini directory' -r
-complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l reason -d 'Required final-merge or abandoned retirement reason' -r
+complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l reason -d 'Required final-merge, promoted or abandoned retirement reason' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -l timestamp -d 'Required RFC 3339 timestamp; keep identical for plan and merge' -r
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from retire" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand mini; and __fish_seen_subcommand_from refresh" -l owner -d 'Required opaque key in the protected local owner map' -r
@@ -1032,7 +1032,7 @@ complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_
 complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_from quarantine" -l json -d 'Print machine-readable JSON'
 complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_from quarantine" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_from quarantine" -f -a "list" -d 'List refused-attempt evidence, optionally for one verdict'
-complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_from quarantine" -f -a "purge" -d 'Purge quarantined evidence by graph, age or all'
+complete -c qp -n "__fish_qp_using_subcommand audit; and __fish_seen_subcommand_from quarantine" -f -a "purge" -d 'Erase sealed attempts by graph or age. An unscoped purge requires --all'
 complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-retire set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-retire set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "fence" -d 'Fence a routed graph in the legacy store, or verify an existing fence'
 complete -c qp -n "__fish_qp_using_subcommand pilot; and not __fish_seen_subcommand_from fence export-slice import-slice cutover catalog set-prepare set-reverse set-retire set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse retire" -f -a "export-slice" -d 'Export one tagged graph slice from the legacy store to a new file'
@@ -1102,12 +1102,13 @@ complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_
 complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -l execute -d 'Write; without it the verb is a read-only dry run'
 complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-reverse" -s h -l help -d 'Print help'
 complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l db -d 'Legacy store file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l legacy-db -d 'Legacy store file' -r
 complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l owner-file -d 'Owner store file' -r
 complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l graph-set -d 'Graph-set planning catalog' -r
-complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l catalog -d 'Live graph catalog file' -r
-complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l next-catalog -d 'Next graph catalog file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l catalog -d 'Live catalog with --set-journal, original routed plan with --legacy-db' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l next-catalog -d 'Successor after reverse' -r
 complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l set-journal -d 'Graph-set journal file' -r
-complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l journal -d 'Journal file' -r
+complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l journal -d 'Protected owner enrollment journal' -r
 complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l witness-config -d 'Witness configuration file; credentials live in its 0600 file' -r
 complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l root-principal -d 'Root principal authorizing retirement' -r
 complete -c qp -n "__fish_qp_using_subcommand pilot; and __fish_seen_subcommand_from set-retire" -l operator -d 'Operator principal performing retirement' -r

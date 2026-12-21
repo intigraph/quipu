@@ -14,7 +14,7 @@ acceptance remains **BLOCKED**. During a long ROOT publication, all 20 routed
 item updates fail with HTTP 503 `incomplete-read` at the client's old-vocabulary
 check. No production configuration or Seeds/Quipu source is changed.
 
-## Current results
+## Pre-fix results at `2c964331`
 
 - Quipu server/CLI source: `2c964331c5d2ec7335fa1b3a76c70ef257c01fc4`.
 - Seeds 0.33.0 source: `e6c9ace61e207f6c29d2e6b150bc92abfe91ced4`
@@ -65,7 +65,7 @@ blocked. Repair or qualify that read path under ROOT contention, then rerun the
 timed pair before admitting routing. No successful-update routed p95, history
 parity, batch/provenance parity or phase-four PASS is claimed.
 
-## Current-main acceptance harness
+## Pre-fix acceptance harness at `2c964331`
 
 `acceptance.py` extends this fixture for the phase-four lab. It checks comment retrieval
 and the six-fact parent join before substring/search and the remaining matrix.

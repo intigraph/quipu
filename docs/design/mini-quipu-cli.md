@@ -25,7 +25,9 @@ and filename components use 1–128 ASCII letters, digits, `.`, `_` or `-`,
 excluding `.` and any consecutive dots (`..`). NAME must not end in a dot,
 so appending the default `.db` suffix preserves native confinement.
 
-Every invocation requires `--owner OWNER` and `--name NAME`. OWNER is an
+On Unix, every lifecycle invocation requires `--owner OWNER`. Only `list`
+omits `--name NAME` and rejects both `--name` and `--mini`. Other platforms
+return `owner-cli-unavailable` (exit 64) for lifecycle operations. OWNER is an
 opaque key in an owner-controlled local configuration, not an actor assertion
 or a path. That configuration binds the home file, catalog and owner route,
 and a private mini directory. The process is the home owner's local process;
@@ -64,14 +66,14 @@ an unqualified transaction number as a cursor.
 quipu mini register --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE] [--base-row-budget N]
 ```
 
-Proposed safe meaning: register **and materialize**, then emit the descriptor
+`register` is an alias for `materialize`. Both create the file and emit the descriptor
 below. Calls `src/store/mini_quipu_local.rs::GraphSetOwner::materialize_mini_quipu`
 with `MaterializeSpec`; that API internally calls
 `src/store/mini_fork.rs::GraphSetOwner::record_mini_fork` after the new file
 mints its identity. At least one writable exact IRI is required; reference
 flags are optional. Catalog membership and the 256-member native bound apply.
 
-Open question Q1: approve `register` as an alias for `materialize`, or remove
+Original question Q1 (settled in phase 2): approve `register` as an alias for `materialize`, or remove
 it in favor of `materialize` alone? The public native record API accepts a
 minted identity but does not create/fill a mini. There is no public operation
 to fill an independently registered entry. A two-step register-then-fill
@@ -84,12 +86,33 @@ caller-chosen store identities, or register the same file twice.
 quipu mini materialize --owner OWNER --name NAME --writable IRI [--writable IRI ...] [--reference IRI ...] --timestamp TIME [--mini FILE] [--base-row-budget N]
 ```
 
-Same native call, inputs, JSON descriptor and proposed behavior as `register`.
+Same native call, inputs, JSON descriptor and behavior as `register`.
 Fresh identity and epoch come from the new file, not argv. Failed fill uses
 native cleanup/`forget_mini_fork`; cleanup failure is UNKNOWN, never a claim
 that registration did not happen. A repeated successful invocation refuses
 an existing path/name; it does not mint another file or silently return one.
 Use `status` to reconcile a lost creation reply.
+
+### Listing, recovery and refresh
+
+The Unix adapter supports these calls for a catalog-bound owner (checked
+2026-12-20 against the [parser](../../src/cli_mini_args.rs) and
+[native dispatch](../../src/cli_mini_native.rs)).
+
+```text
+quipu mini list --owner local
+quipu mini recover --owner local --name seat --lease-seconds 300
+quipu mini hold --owner local --name seat --lease-token TOKEN
+quipu mini refresh --owner local --name seat --timestamp 2026-12-20T12:00:00Z
+```
+
+Use `recovery.token` from `recover` in place of TOKEN. The lease lasts
+1–3600 seconds (default 300). The [recovery test](../../tests/support/mini_cli_recovery.rs)
+shows that an active lease fences another recovery and merge until the
+holder calls `hold`. The [refresh test](../../tests/support/mini_cli_refresh.rs)
+starts with a clean mini. Refresh advances the home cut without changing
+mini identity, applies zero rows on immediate replay and refuses unmerged
+local writes. Always check the outcome before continuing.
 
 ### status
 
@@ -205,11 +228,16 @@ below. Never guess an ID or resend a merge to discover its outcome.
 ### retire
 
 ```text
-quipu mini retire --owner OWNER --name NAME [--mini FILE] --reason final-merge|abandoned --timestamp TIME
+quipu mini retire --owner OWNER --name NAME [--mini FILE] --reason final-merge|abandoned|promoted --timestamp TIME
 ```
 
-Calls `src/store/mini_quipu_retire.rs::GraphSetOwner::retire_mini_quipu_cold`
-with `RetireRequest`, then `retirement` and `verify_receipts` to read back.
+For `promoted`, use the bound local owner and a build with the `remote` feature.
+The CLI looks up the signed proposal at the archive and compares the complete
+response with the retained receipt before retiring the matching mini head.
+See [retirement after remote promotion](../book/src/sharing/mini.md#retire-after-remote-promotion).
+
+For `final-merge` and `abandoned`, the bound owner uses `RetireRequest`
+and reads back the retirement and verified receipts.
 The reason is required: abandonment must never be inferred from a failed
 final merge. Output includes the retirement and verified home receipts.
 No file deletion occurs. Final merge requires a witnessed merged head and
@@ -232,8 +260,8 @@ path. A verification failure after closure likewise cannot mean “not retired.�
 
 ## JSON wire objects
 
-All objects below have exactly the listed fields for version 1; nullable
-fields are always present. Integers are nonnegative JSON integers, strings
+The tables describe version 1. Nullable base fields are always present.
+Verb-specific payloads appear only when populated. Integers are nonnegative JSON integers, strings
 are UTF-8. Consumers must reject unsupported versions and validate complete
 objects before using them. Unknown values are `null`, never fabricated empty
 arrays, zero coordinates or successful outcomes. Paths and secrets are absent.
@@ -279,15 +307,17 @@ Do not promise cross-owner reference revision correctness. Until a native
 proof is agreed, reject such requests before creation with exit 66; never
 invent a distributed cut or substitute current reference content.
 
-For successful `status`, `plan`, `merge`, `receipt`, and `retire`, the stdout
-schema is the following object (types, not example JSON):
+For non-registration verbs, the result object has these fields.
 
 | Field | Type / meaning |
 | --- | --- |
 | `schema` | Literal `quipu-mini-result/v1` |
-| `verb` | `status`, `plan`, `merge`, `receipt`, or `retire` |
+| `verb` | `status`, `plan`, `merge`, `receipt`, `retire`, `list`, `recover`, `hold` or `refresh`. Null for an unrecognized verb. |
+| `listing` | Owner inventory on successful `list` |
+| `recovery` | Lease on successful `recover` or hold acknowledgement on successful `hold` |
+| `refresh` | Refresh receipt including `from`, `through` and `rows_applied` when available |
 | `outcome` | `OK`, `ALREADY_APPLIED`, `HELD`, `REFUSED`, or `UNKNOWN` |
-| `fork_name`, `owner` | Required strings, same meaning as descriptor |
+| `fork_name`, `owner` | Strings when available. `fork_name` is null for `list` |
 | `descriptor` | Descriptor above, or null when unavailable; nested descriptor outcome reflects its own observed completeness |
 | `mini_head` | Identity-qualified cursor, or null |
 | `holds` | Native conflict records, or null when not observed; empty array only for an observed conflict-free plan |
@@ -362,12 +392,16 @@ the first refusal; never classify an unrecognized error as success.
 | 37 | Decisions hash reused or invalid decision slot |
 | 38 | Atomic conflicts (HELD) |
 | 39 | Current home shape refusal |
-| 40 | Current authority/policy/fence refusal other than retirement |
-| 41 | Unmerged local writes on final retirement |
+| 40 | Design reservation only. Current authority/policy/fence refusal other than retirement |
+| 41 | Unmerged local writes on refresh or final retirement |
 | 42 | Duplicate name, identity or existing destination |
 | 43 | Declaration binding missing, unsupported or mismatched; re-fork from home |
-| 64 | Invalid argv, cursor range, local configuration or confined path |
-| 65 | Reserved for unsupported lifecycle capabilities |
+| 44 | Recovery fence or lease refusal |
+| 45 | Re-fork required |
+| 46 | Refresh limit exceeded |
+| 47 | Operation requires a catalog-bound mini |
+| 64 | Unix owner CLI unavailable, unsupported operation, invalid argv, cursor range, local configuration or confined path |
+| 65 | Design reservation only for unsupported lifecycle capabilities |
 | 66 | Unsupported cross-owner reference pin (Q6) |
 | 74 | Known pre-mutation I/O failure |
 | 75 | UNKNOWN: lost reply, incomplete cleanup, uncertain write, unverifiable receipt |
@@ -377,8 +411,8 @@ integration; these lifecycle verbs do not introduce a local edit command.
 X7 has no positive argv: reject attach/compose/replace requests and never
 invoke those paths. Foreign cursor is exit 27, distinct from a wrong mini
 file at exit 30. Policy feedback at current home shapes (39) is distinct
-from a violated pin (33). Typed native error exposure/mapping needs phase 2
-tests; matching arbitrary diagnostic substrings is not sufficient evidence.
+from a violated pin (33). See the [native refusal mapping](../../src/cli_mini_wire.rs)
+and [standalone restrictions](../../src/cli_mini_unbound.rs).
 
 Every **REFUSED/HELD** result guarantees no durable store mutation. If that
 cannot be established, return UNKNOWN instead. Native refusal rollback must
@@ -453,9 +487,10 @@ registered members. Listing inspects local proposal identities in the private di
 status reads the selected file without writes. `retire --reason abandoned`
 installs the native persistent writer fence and retains the readable file.
 
-`plan`, `merge`, `refresh`, receipt/recovery operations and final-merge retirement
+`plan`, `merge`, `refresh`, receipt/recovery operations and retirement with
+`final-merge` or `promoted`
 refuse with exit **47**, error code `catalog-unbound`, and `writes: "NONE"`.
-Binding, release and promotion are unavailable in this milestone. The future
+Binding, release and promotion are unavailable for unbound minis. The future
 binding protocol must explicitly record a verified home base cut before any
 merge; merely adding catalog fields to the owner map does **not** bind an
 existing standalone proposal. Preserve its proposals until that protocol is

@@ -368,7 +368,9 @@ pub(super) fn bounded_walk(
 
 pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Value> {
     let walk = traverse(store, snapshot, NODES)?;
-    let status = if !walk.reasons.is_empty() {
+    let (results, bound) = super::rank::rank(store, snapshot, &walk.eligible)?;
+    let partial = !walk.reasons.is_empty() || bound.is_some();
+    let status = if partial {
         "partial"
     } else if walk.seeds.is_empty() {
         "no_seeds"
@@ -380,12 +382,13 @@ pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Valu
     Ok(json!({"neighborhood":{
         "contract":"quipu-neighborhood/v1", "scope":"strict","snapshot_tx":snapshot.snapshot_tx,
         "status":status,"seed_count":walk.seeds.len(),"reached":walk.distance.len(),
-        "eligible":walk.eligible.len(),"truncated":!walk.reasons.is_empty(),
+        "eligible":walk.eligible.len(),"truncated":partial,
+        "keyword_bound":{"seed":walk.reasons.contains("lexical_guard"),"ranking":bound},
         "reasons":walk.reasons,"scanned_edges":walk.scanned,"hubs_not_expanded":walk.hubs,
         "first_incomplete_hop":walk.first_incomplete
-    }, "ranking":"unavailable","results":[],"count":0,"context_results":[],"insufficient_context":true,
+    }, "ranking":"hybrid","results":results,"count":results.len(),"context_results":[],"insufficient_context":true,
     "context":{"contract":"quipu-context/v1","outcome":"NO CONTEXT",
-        "reason":if status=="ok" {"scoped_ranking_unavailable"} else {status},
-        "candidate_count":0,"admitted_count":0,"similarity_floor":0.52}
+        "reason":if status=="ok" {"lineage_unavailable"} else {status},
+        "candidate_count":results.len(),"admitted_count":0,"similarity_floor":0.52}
     }))
 }

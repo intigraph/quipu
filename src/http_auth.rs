@@ -83,6 +83,7 @@ impl SessionKeyPolicy {
 pub const WRITE_ENDPOINTS: &[&str] = &[
     "/mini/recover",
     "/mini/hold",
+    "/mini/promote",
     "/fluent/observations",
     "/entity_ref",
     "/knot",
@@ -123,8 +124,7 @@ pub const WRITE_ENDPOINTS: &[&str] = &[
     // (a graphs-registry write, the same reason /overlay/create is here).
     "/align/apply",
     "/mapping/apply",
-    // aegis-yavo9c: finishes a share merge from decided conflicts — one
-    // transaction asserting and retracting ROOT facts.
+    // Finish a share merge in one transaction.
     "/merge/apply",
     // aegis-2f4n: registered write routes that WRITE_ENDPOINTS had silently
     // omitted, so read-only mode and bearer auth did not cover them.

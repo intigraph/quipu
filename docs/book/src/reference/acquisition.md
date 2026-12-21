@@ -3,7 +3,9 @@
 `POST /acquire` returns complete canonical N-Triples for explicitly selected
 named graphs, plus a separate `quipu-acquisition/v1` source receipt. A consumer
 must recognize that contract in `/version.read_contracts` before using it.
-Historical acquisition through `/share` is unsupported.
+Use `/acquire` for historical acquisition. `/share` does not support it.
+[POST /share/asof](rest-api.md#post-shareasof) serves a separate replica
+bootstrap stream with a manifest and change records.
 
 ```json
 {
@@ -104,9 +106,10 @@ dataset aliases, overlays, frozen selections, overlapping graph ownership, and
 selected identities affected by composed term aliases refuse. The direct-main
 reader explicitly differs from composed `/query` resolution: its advertised
 reader is `qualified-main-committed/v1`. The ownership digest binds the full
-selected graph label cache and configured floor. This first profile supports
-cache-only, timeless label-floor evaluation; expiring labels or trust-derived
-floor inputs refuse rather than borrowing unbound meta-graph history.
+selected graph label cache and configured floor. When a label floor is
+configured, this profile requires timeless, cache-only evaluation. It refuses
+graphs with a stored trust rank, trust chain or label expiration before
+evaluating the floor.
 
 The request adds `expected_generation` to the v1 fields. It is optional for
 present capture, but required with any explicit `tx`: capture the admitted
@@ -139,9 +142,12 @@ transition, even if the same file returns or a transition fails. An old MAIN
 pin cannot retroactively use a newly attached pack. A previously observed pin
 can be reused under its unchanged generation after ordinary MAIN data writes.
 An expected-generation mismatch refuses rather than silently resealing data.
-Each open store remembers the floors of at most 16 distinct observed scopes; a
-seventeenth new scope refuses with `acquisition history scope budget exceeded`
-rather than evicting an earlier floor.
+
+Each store connection tracks up to 16 distinct graph sets in its history
+anchor map. Requesting the same graphs in a different order reuses one entry.
+A seventeenth distinct set fails with `acquisition history scope budget exceeded`
+without evicting an earlier floor. This limit is separate from the number of
+graphs allowed in one request.
 
 Limits are 16 selected graphs, 16 mounted providers, 512 named graphs per
 provider, 256 MiB of aggregate provider identity reads, 100,000 selected rows
@@ -180,8 +186,10 @@ It reads graph metadata, terms, the dataset registry, transaction ids and store
 identity in one read transaction, and nothing else: no facts, no writes. It
 holds the writer connection through a dedicated guard that never settles a
 signed attestation and never synchronizes or remounts providers, and it refuses
-a signed request outright. A configured trust- or time-derived floor refuses as
-unsupported before any label read, exactly as acquisition does.
+a signed request outright. Eligibility uses the same graph metadata check as
+[composed acquisition](#composed-service-acquisition). With a configured
+label floor, a graph carrying a trust rank, trust chain or label expiration
+gets a `refused` result before the floor is evaluated.
 
 An observation is **not** an acquisition receipt, an applied-pin policy proof,
 or authority to acquire. It carries no `applied_tx`, and a later acquisition
@@ -210,6 +218,12 @@ aborts the whole run with the phase that was running and no partial result.
 `--deadline-ms` are singletons: giving one more than once, in any order and
 whether or not each value is well formed, exits 2 naming the values given,
 before the store is opened. Omitting `--tx` measures present state.
+
+**Compatibility change.** A single `--tx` requires one or more ASCII digits
+in the range `0` through `9223372036854775807`. The CLI no longer accepts
+a leading plus sign such as `+1`. Malformed or overflowing values now exit 2
+instead of 1. A missing value also exits 2. In each case the CLI reports
+the error before opening the store.
 
 The store is opened read-only with no migration, and a missing store is never
 created. The measurement returns counts only, never fact content. Running it

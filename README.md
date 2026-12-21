@@ -19,7 +19,7 @@
 
 **Quipu is a governed, bitemporal knowledge store for AI agents and the
 people who run them.** It keeps facts, decisions and work history in one graph,
-checks what is written against your rules, and can answer what was true at any
+can check incoming facts against your rules, and can answer what was true at any
 earlier point. Use it from the command line, REST, MCP, Python or a Rust application.
 
 It is also the **central graph and base for many tools**: see [the stack](#-the-stack).
@@ -31,12 +31,12 @@ The full case is in [Why Quipu](https://intigraph.github.io/quipu/why-quipu.html
 |---|---|
 | **A history of every fact** | Facts are appended, never overwritten. Each one carries when it was true and when it was recorded, so you can query the graph as it stood at any transaction. [The temporal model](https://intigraph.github.io/quipu/concepts/temporal-model.html) |
 | **Standard graph data and queries** | RDF data, SPARQL 1.1 queries, stored queries and typed query builders. [SPARQL from zero](https://intigraph.github.io/quipu/tutorials/sparql.html), [conformance results](https://intigraph.github.io/quipu/benchmarks/conformance.html) |
-| **Governed writes** | SHACL shapes and policies are checked at the write gate. A write that breaks your vocabulary is refused with a reason. Persistently loaded shapes are enforced on every write in the default build (`[shacl] validate_on_write`, on unless the build lacks the `shacl` feature or a deployment turns it off); a store with no shapes loaded has nothing to enforce. A [scoped machine credential](https://intigraph.github.io/quipu/reference/scoped-writers.html) can conditionally replace or clear one ROOT predicate. [Governance](https://intigraph.github.io/quipu/concepts/governance.html) |
+| **Governed writes** | With the `shacl` feature, stored shapes apply by default (`[quipu.shacl]` setting `validate_on_write = true`). Episode ingestion runs full validation on incoming data. Other writes check supported constraints on affected nodes, such as cardinality. Reject rules block violations while advisory rules report them. [SHACL validation](https://intigraph.github.io/quipu/concepts/shacl-validation.html) A [scoped machine credential](https://intigraph.github.io/quipu/reference/scoped-writers.html) can conditionally replace or clear one ROOT predicate. [Governance](https://intigraph.github.io/quipu/concepts/governance.html) |
 | **Provenance on ingestion** | Episodes record a batch of entities and relationships together with their source, and entity resolution matches new mentions to the nodes you already have. [Episode ingestion](https://intigraph.github.io/quipu/architecture/episodes.html) |
 | **Named graphs with trust labels** | Separate bodies of knowledge, composed into overlays and datasets, labelled by trust and frozen when they must not change. [Named graphs](https://intigraph.github.io/quipu/concepts/named-graphs.html) |
 | **Reasoning** | An OWL layer and a rule engine that says when an answer is unknown instead of guessing. [The reasoner](https://intigraph.github.io/quipu/concepts/reasoning.html) |
-| **Search** | Keyword search with no model to download on fresh stores (existing stores opt in with `[quipu.search] keyword = true` and a keyword backfill). Semantic search needs an embedding provider and embedded facts; hybrid ranking over both is chosen automatically when both are ready. [Embeddings and search](https://intigraph.github.io/quipu/concepts/embeddings.html) |
-| **Verified sharing** | Export a signed share, verify it in quarantine, then promote what you admit. Conflicts found by `quipu merge` come back as decisions, not silent merges; nothing is decided until you resolve and apply them. [Sharing and federation](https://intigraph.github.io/quipu/sharing/index.html) |
+| **Search** | Fresh stores support keyword search without a model. Existing unindexed stores need `keyword = true` under `[quipu.search]` and a keyword backfill. Semantic matches need a query embedding and stored vectors. Hybrid search can also return keyword matches for facts without vectors. [Embeddings and search](https://intigraph.github.io/quipu/concepts/embeddings.html) |
+| **Verified sharing** | Verify a share on import, then explicitly promote it from quarantine. If `quipu merge` detects conflicts, it exits with code 2 and leaves ROOT unchanged. [Resolve and apply the decisions](https://intigraph.github.io/quipu/sharing/reconcile.html) to finish the merge. [Sharing and federation](https://intigraph.github.io/quipu/sharing/index.html) |
 | **A change stream** | Committed changes are published in order, over SSE or one WebSocket, so other tools react to the graph without polling. A subscriber can narrow it by graph, predicate, subject or one membership condition (for example, items assigned to one person). [Committed feed streams](https://intigraph.github.io/quipu/architecture/event-stream.html) |
 | **Files from the graph** | Render graph data into files such as agent instructions and configuration. [Render](https://intigraph.github.io/quipu/reference/render.html) |
 | **Runs where you are** | One store behind a CLI, an HTTP server with a graph explorer, an MCP server, a Rust library, a Python client and WebAssembly. It works offline. |
@@ -119,12 +119,14 @@ Keep project facts, decisions and relationships together instead of pasting the 
   <img src="assets/sharing-flow.svg" width="900" alt="Animated: export a share, verify it in quarantine, then explicitly promote admitted knowledge; conflicts are not silently merged"/>
 </p>
 
-When the trusted repository-share producer is enabled for a release, the
-[release](https://github.com/intigraph/quipu/releases/latest) also carries a repository pendant,
-checksum and provenance. The release workflow does not build that triplet itself
-and skips its check when the producer is disabled, so a given release may not
-have one; confirm all three assets are present. Verify them together, then use `quipu import SHARE_DIR --db repository.db`;
-import stages knowledge and leaves ROOT unchanged. Follow the [verified import workflow](https://intigraph.github.io/quipu/sharing/index.html).
+A repository pendant is optional. A separate trusted producer publishes it,
+and the release workflow checks for it only when that producer is enabled.
+On the [release page](https://github.com/intigraph/quipu/releases), look for
+`quipu-<tag>-repository.pendant.tar.gz` and the matching `.sha256` and
+`.provenance.json` files. Verify the checksum and provenance for that tag
+before importing the archive with `quipu import <archive> --db repository.db`.
+This stages the graph in quarantine and leaves ROOT unchanged.
+Follow the [verified import workflow](https://intigraph.github.io/quipu/sharing/index.html).
 
 ## Wire it into your agent
 
@@ -141,9 +143,9 @@ Use [Tambo](https://github.com/intigraph/tambo) to configure and verify the tool
 
 ## Before you start
 
-- The CLI runs locally; `quipu-server` supplies the network API and explorer.
+- The CLI runs locally; `quipu-server` supplies the network API and explorer. Eligible [transaction-pinned pages](docs/book/src/architecture/sparql.md#indexing-a-pinned-http-query) build a per-reader index on first use.
 - Fresh stores support keyword search without downloading a model. `quipu search "your terms"` uses keyword search until an embedding provider is configured; explicit `--mode semantic` still requires a model and vectors. Install the pinned default model with `quipu model install --db graph.db` in a full build. This also prepares up to 1,024 existing ROOT subjects in bounded batches; larger stores receive a resume cursor. Check readiness with `quipu doctor search --db graph.db`.
-- Hybrid ranking with a configurable keyword/semantic balance ships now. It needs the keyword index, an embedding provider and vectors (the model step above), and `search.hybrid` left on: `quipu search "backup failure" --mode hybrid --alpha 0.7 --fusion weighted --db graph.db`. `--alpha` (0–1, default 0.5) is the semantic share. `--fusion` is `rrf` (default) or `weighted`. Without `--mode`, `auto` picks hybrid only when a provider is loaded and the keyword index is complete.
+- For text queries, `auto` selects hybrid ranking when the provider is loaded, the keyword index is complete and hybrid search is enabled. This does not guarantee that existing facts have vectors. To set the semantic weight explicitly, run `quipu search "backup failure" --mode hybrid --alpha 0.7 --fusion weighted --db graph.db`. Weighted fusion uses `--alpha` (0–1, default 0.5). The default fusion method is `rrf`.
 - [Configuration](https://intigraph.github.io/quipu/getting-started/configuration.html) covers storage and server settings.
 
 ## What's next

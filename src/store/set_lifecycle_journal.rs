@@ -158,18 +158,21 @@ impl Journal {
         let legal = match previous {
             None => record.step == Step::Admitted,
             Some(old) => {
-                old.owner_file_epoch == record.owner_file_epoch
-                    && matches!(
-                        (old.step, record.step),
-                        (Step::Admitted, Step::Fenced)
-                            | (Step::Fenced, Step::Forwarded)
-                            | (Step::Forwarded, Step::Published)
-                            | (Step::Published, Step::Reconciling)
-                            | (Step::Reconciling, Step::Reversed)
-                            | (Step::Reversed, Step::Retired)
-                    )
-                    && (old.step == Step::Admitted
-                        || old.legacy_current_digest == record.legacy_current_digest)
+                if old.owner_file_epoch != record.owner_file_epoch {
+                    return Err(refused(
+                        "member journal has a changed seal, epoch or unfinished forward crossing",
+                    ));
+                }
+                matches!(
+                    (old.step, record.step),
+                    (Step::Admitted, Step::Fenced)
+                        | (Step::Fenced, Step::Forwarded)
+                        | (Step::Forwarded, Step::Published)
+                        | (Step::Published, Step::Reconciling)
+                        | (Step::Reconciling, Step::Reversed)
+                        | (Step::Reversed, Step::Retired)
+                ) && (old.step == Step::Admitted
+                    || old.legacy_current_digest == record.legacy_current_digest)
             }
         };
         if !legal

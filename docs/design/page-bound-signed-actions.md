@@ -1,12 +1,25 @@
 # Page-bound signed actions
 
-Status: proposed integration pattern. The embedded artifact assets are
-read-only; this design does not enable signing, enroll a device, grant a new
-writer, or turn a signature into approval to execute an action.
+**Historical proposal.** Page enrollment, device identity and browser key
+recovery below are design ideas. Embedded artifact assets remain read-only.
+This proposal grants no writer access and enables no signing or execution.
 
-## Scope
+## Current verification contracts
 
-A page can hold a signing key in its browser storage and submit actions that
+- [Session verification](../../src/session_attestation.rs) checks the signed
+  payload domain, registered session, expiry, revocation, clock window and
+  signature. Writes require an explicit write grant. `verify_binding` consumes
+  the session nonce after verification. The [attestation tests](../../src/session_attestation_tests.rs)
+  cover replay, substitution and domain downgrade. A verified session
+  identifies a principal without certifying a page deployment or device.
+- [Governance verdict tests](../../src/governance/router_tests.rs) show why
+  a valid signature alone cannot authorize a ruling. The registered key must
+  cover the policy and sign the actual outcome. An agent-tier decision cannot
+  serve as a human ruling.
+
+## Proposed scope
+
+Under this proposal, a page would hold a signing key in its browser storage and submit actions that
 Quipu verifies against an explicitly enrolled identity. Bind that identity to
 an approved page deployment, a human, a device label and a narrow action scope.
 The existing [signing plane](signing-plane.md) governs enrollment and registry

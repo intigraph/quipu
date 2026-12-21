@@ -9,14 +9,90 @@
 > `src/sparql/property_path.rs` (Reverse/Sequence/Alternative/ZeroOrMore/OneOrMore) —
 > the table row below is now corrected.
 
-Quipu includes a custom SPARQL evaluator that compiles queries directly
-against the SQLite fact log. No separate triple store or graph database
-is needed.
+Quipu evaluates SPARQL against the SQLite fact log. Eligible joins can
+use the [in-memory read model](read-model.md) for current facts in one graph.
+
+## Preparing ordered historical pages
+
+A small join or OPTIONAL at a transaction pin can probe incoming edges
+when each input row supplies an IRI object and each branch has a fixed
+predicate. The SQL leaf still checks the named graph and the assertion
+and retraction transactions. Missing bindings, expressions that could
+observe substitution and wide inputs retain the ordinary join path.
+
+For repeated pages at one pin, Rust callers can explicitly prepare a
+bounded index. For example, given a store, query text and a temporal
+context with `as_of_tx` set, the following reads the first three keys.
+
+```rust,ignore
+let result = match quipu::sparql::HistoricalPageIndex::prepare(store, text, ctx, 12)? {
+    Some(index) => index.page(0, 3)?,
+    None => quipu::sparql::query_temporal(store, text, ctx)?,
+};
+```
+
+Keep the index to request other offsets. The offset and limit apply to
+the ordered subquery, leaving the outer response limit intact. The
+index covers up to 64 unique IRI keys, optionally with a distinct count
+per key and a separate scalar distinct total. Preparation runs the
+membership, ordering and aggregate work at the requested snapshot.
+It can cost as much as a full scan. The maintained index below serves
+a narrower query shape and can follow changes to the pin.
+
+The index borrows one store and retains the original graph scope.
+Unsupported algebra returns `None`. Writes invalidate coverage and
+out-of-range pages run the ordinary evaluator. Rebuild to regain indexed
+reads. Dropping the index releases its memory. No schema change,
+backfill or rollback step is required.
+
+## Indexing a pinned HTTP query
+
+By default, the first eligible SELECT with a positive `tx` on each
+reader builds a maintained index at that pin. This applies to
+`POST /query` and embedded `query_temporal` calls. The first request
+pays for membership, ordering and incoming edge scans under its normal
+deadline. Both cold latency and memory grow with the data. Later reads
+on that connection reuse the index for the same query text (up to
+64 KiB, ignoring trailing whitespace) and join budget. A different query
+cannot evict the active index. With a read pool, each reader warms
+independently.
+
+To choose the query in advance, set `QUIPU_HISTORICAL_PAGE_QUERY` to a
+trusted local UTF-8 file containing one SELECT before starting
+`quipu-server`. Each reader then attempts the build at the head
+transaction during startup and logs its duration. Without a read pool,
+the writer holds the index. Each connection retains at most one million
+subject and edge rows combined and 128 MiB of key text, plus container
+overhead. Transient evaluation can use more.
+
+The supported shape combines a distinct string total with an ordered
+subquery selecting up to 64 subject IRIs and a per-target distinct
+string count. The named-graph patterns must partition by subject, and
+edge lookups must use the source or its alias. The index stores reference
+counts for repeated keys. Ascending sort columns must each use a single
+type (integer or string). Tied tuples, attachments, unsupported plans,
+other query texts and restricted datasets use normal evaluation.
+
+Moving the pin in either direction reads the intervening fact log and
+replaces each changed subject's contributions at the requested snapshot.
+This work is charged to the read. A missing target count runs that group
+normally to preserve OPTIONAL semantics. The outer query still reads
+the selected subjects from the original graphs. Authorization, transaction
+validation and response limits still apply.
+
+Static exclusion and optional lookup tables allow up to 4,096 rows each
+and a shared 4 MiB budget for cells and text. Larger relations use
+ordinary evaluation. More than 256 intervening log rows, changes to a
+graph used for a cross-subject exclusion, or a failed refresh discard
+the index. That request uses ordinary evaluation. The next eligible
+request can rebuild. Embedded callers can use
+`Store::install_historical_page` to preselect a query and
+`Store::historical_page_hits` to inspect use. No migration is needed.
 
 ## How It Works
 
 1. **Parse**: SPARQL string -> AST via [spargebra](https://crates.io/crates/spargebra)
-2. **Evaluate**: Walk the AST, executing each graph pattern against SQLite
+2. **Evaluate**: Walk the AST and choose eligible read paths for each operation
 3. **Return**: Variable bindings as `Bindings` rows: a `HashMap<String, Value>` keyed by
    variable name, with quipu's own hasher (`BindingsHasher`). Build rows with
    `Bindings::default()` or `Bindings::from_iter`; iteration order is unspecified.
@@ -48,12 +124,15 @@ for row in result.rows() {
 
 | Form | Description | Example |
 |------|-------------|---------|
-| SELECT | Return variable bindings | `SELECT ?s ?p ?o WHERE { ... }` |
-| ASK | Boolean existence check | `ASK { ?s a ex:Person }` |
-| CONSTRUCT | Build new triples | `CONSTRUCT { ?s a ex:Result } WHERE { ... }` |
+| SELECT | Return variable bindings | `SELECT ?s ?p ?o WHERE { ?s ?p ?o }` |
+| ASK | Boolean existence check | `PREFIX ex: <http://example.org/> ASK { ?s a ex:Person }` |
+| CONSTRUCT | Build new triples | `PREFIX ex: <http://example.org/> CONSTRUCT { ?s a ex:Result } WHERE { ?s a ex:Person }` |
 | DESCRIBE | Return all facts about an entity | `DESCRIBE <http://example.org/alice>` |
 
 ## Supported Features
+
+The following tables show query fragments. The `...` marks omitted patterns,
+and `ex:` stands for `http://example.org/`.
 
 ### Graph Patterns
 
@@ -119,15 +198,26 @@ existing type-error behavior; this optimization does not change query budgets.
 
 ### RDFS Inference
 
-Quipu supports RDFS subclass inference for `rdf:type` queries. If you define:
+A fixed class in an `rdf:type` pattern expands to its subclasses in the
+plain ROOT default graph. Explicit RDFS entailment keeps this expansion
+when the composed default includes ROOT. A named graph or a `FROM` dataset
+that excludes ROOT does not inherit the ROOT hierarchy.
+
+Load these triples into ROOT:
 
 ```turtle
+@prefix ex: <http://example.org/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 ex:Engineer rdfs:subClassOf ex:Person .
 ex:alice a ex:Engineer .
 ```
 
-Then `SELECT ?s WHERE { ?s a ex:Person }` will return `ex:alice` through
-transitive subclass reasoning.
+The query returns `ex:alice` through transitive subclass reasoning:
+
+```sparql
+PREFIX ex: <http://example.org/>
+SELECT ?s WHERE { ?s a ex:Person }
+```
 
 ## Temporal Awareness
 

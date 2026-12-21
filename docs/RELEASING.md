@@ -10,10 +10,15 @@ still require an exact correction and release-note coverage.
 Versioned records under `releases/` generate `releases/BREAKING-CHANGES.md`;
 the git-cliff header preserves its link, verified by `just breaking render --check`.
 
-## The normal path — nobody dispatches anything
+## The normal release path
 
-`release-pr-daily.yml` considers a release proposal every six hours (00:00,
-06:00, 12:00 and 18:00 UTC). Main pushes never regenerate the proposal,
+Run the examples from an `intigraph/quipu` checkout. The linked workflows
+describe when jobs are eligible. Check Actions runs, repository variables,
+branch protection and rulesets separately for the current hosted configuration.
+
+[Scheduled release proposal](../.github/workflows/release-pr-daily.yml)
+requests a run every six hours (00:00, 06:00, 12:00 and 18:00 UTC).
+Check the run history if a proposal is missing. Main pushes never regenerate it,
 including pushes containing only release metadata. The refresh
 decision for an open proposal runs in this order:
 
@@ -35,13 +40,13 @@ To request the same bounded refresh manually:
 gh workflow run release-pr-daily.yml --ref main
 ```
 
-Both scheduled and manual runs use the same protection, then require CI on the
-measured main snapshot before generating anything. The protection is checked
-again immediately before generation, after CI and setup; a newly protected
-proposal skips generation, correction and auto-merge changes. After correction and
-verification, the workflow arms auto-merge on the exact final head. As soon as
-its required checks pass, GitHub can enter it into the merge queue; the queue
-tests main plus the proposal. Extended checks are not additional queue gates.
+Both triggers require a refresh decision and CI readiness on the measured
+main snapshot. Before generation the job requires the [proposal
+credential](release-token.md), checks that main still points at the measured
+commit and rechecks proposal protection. A newly protected proposal skips
+generation, correction and auto-merge changes. After correction and
+verification, the workflow requests auto-merge on the exact final head.
+Hosted rules determine required checks and merge queue admission.
 
 The workflow corrects its changelog and runs
 `scripts/sync-python-binding.py` on that branch. The correction commits
@@ -51,10 +56,11 @@ before the correction is pushed. The release workflow builds and tests Python wh
 resolved tag, attaches them to the GitHub release, and gates crates.io publication
 on their success. It does not publish to PyPI.
 
-`release-plz` opens a release PR. Merging it to `main` tags the commit it built and the
-`release` workflow publishes the GitHub release and its assets. That is the whole procedure.
-The tag and the built commit agree by construction, because release-plz tags the very commit
-the run is building.
+After merge, [Release](../.github/workflows/release.yml) waits for CI readiness
+on the push SHA. Pending or unreadable CI can defer the cut. When release-plz
+creates a release, the tag and merge commit can have different IDs even with
+identical trees, as observed for v0.6.0. The optional share verifier compares
+trees and checks provenance against the tag commit.
 
 ## Release PR checks
 
@@ -75,41 +81,31 @@ checks, including rulesets used by the merge queue. No workflow changes protecti
 Artifact production stays in `release.yml` after the tag is cut. Tags created with
 `GITHUB_TOKEN` do not trigger another workflow, so the cutting run invokes the
 artifact jobs directly. Python packages explicitly check out that tag. The native
-and Wasm lanes retain their tag/tree guards. A failed artifact job prevents crates.io
-publication and raises the existing unpublished-crate alert. Retry the workflow on
-the same tag as below; no merge or merge hold is needed. Pendant publication retains
-its existing trusted-producer gate.
+and Wasm jobs check tag identity on manual dispatch. On a push that created a
+release, failure of native, Wasm or Python packaging prevents inline crates.io
+publication and raises the unpublished-crate alert. Repair the assets first,
+then recover publication separately.
 
 ## Repairing a release whose asset upload failed
 
-`release.yml` has a `workflow_dispatch` path that takes a tag. It exists for exactly one
-situation: a release whose asset upload failed, re-run against **its own commit**.
+For an existing release, set `tag` to the exact tag whose assets need repair.
+Use the same value for the workflow ref and upload target.
 
 ```sh
-gh workflow run release.yml --ref <tag> -f tag=<tag>
+gh workflow run release.yml --ref "${tag:?set the release tag}" -f tag="$tag"
 ```
 
-Here and below, `<tag>` and `<v>` are placeholders: substitute the real tag
-(for example `quipu-ai-v0.19.28`) and version (`0.19.28`) before running a
-command. Pasted literally, the shell reads `<tag>` as an input redirection.
+The native and Wasm jobs build the dispatched ref and can overwrite archives
+and checksums together with `--clobber`. Omitting `--ref` selects the
+default branch. On dispatch, [assert-tag-is-head](../.github/actions/assert-tag-is-head/action.yml)
+refuses an unresolved tag or a commit mismatch before upload. Correct the ref
+if it fails. A matching checksum alone cannot establish the build's origin.
 
-**`--ref <tag>` is the load-bearing part, and it is not the default.** The asset jobs check
-out with no explicit `ref`, so they build whatever ref the workflow was dispatched on.
-`gh workflow run` uses the repository's default branch unless you pass `--ref` — so the
-obvious command builds `main` and merely *labels* the output with your tag.
-
-That is not a cosmetic error. Every asset upload passes `--clobber`, both asset jobs run on
-a dispatch (the binary tarball, its `.sha256`, and the repository pendant), and the checksum
-files are regenerated in the same run — so they agree with the wrong build and a downloader
-verifying the release **passes**. The substitution is self-consistent and undetectable, and
-a release page is not revertible.
-
-`assert-tag-is-head` refuses that case before any asset is written, and prints the command
-above. If you are reading its refusal: you almost certainly omitted `--ref`. Add it. Do not
-remove the check to get past it — the check is the only thing standing between a failed
-upload and a silently corrupted published release.
-
-An unresolvable tag also refuses, so the guard fails closed.
+Dispatch skips release-plz, inline crates.io publication, its alert and the
+MCP Registry job. After native artifacts succeed, it can still run Python
+packaging, dispatch `conformance.yml` on main with the release tag, wait for
+the trusted share and notify downstream repositories. These jobs also apply
+to newly created releases on push.
 
 ## Three guards between a release PR and its tag
 
@@ -139,11 +135,10 @@ commit that was tagged shipped those two PRs, but the section did not list them.
    completeness before merge:
 
    ```sh
-   scripts/fix-changelog.sh --version <v>   # rewrites only the <v> section
+   scripts/fix-changelog.sh --version "${version:?set the untagged version}"
    ```
 
-   The Release run for the repair commit cuts the version once its section covers
-   it. `release_commit_guard.py` accepts the newest first-parent commit with the
+   The repair commit must pass CI and the pre-cut check. `release_commit_guard.py` accepts the newest first-parent commit with the
    canonical subject for the same untagged version as the cut point. A repair
    titled anything else, or naming another version, stays untagged, like every
    other later push.
@@ -170,16 +165,19 @@ filters are checked against the public entity minter so a namespace change
 cannot silently ship unusable questions. Run `just docs competency-test` for
 the RDF positive and refusal controls.
 
-The producer serves only the **latest** release. A release superseded before the
-producer recovers never gets a share from its schedule. 0.16.4 is in that state.
+The job waits up to 90 minutes for the archive, checksum and provenance.
+With the variable off, the native Linux job records the deferral. A green
+build alone does not establish share availability. The recovery procedure
+assumes a latest-only producer (0.16.4 was superseded). Verify its current
+schedule, policy and eligibility for the requested tag with the operator.
 
 Recover the producer using the private operations runbook, then wait for its
 normal scheduled run or use that runbook's scoped recovery command. Once its
 assets are uploaded, inspect them and rerun only the waiting job:
 
 ```sh
-gh release view quipu-ai-v<v> --json assets --jq '.assets[].name' | grep repository.pendant
-gh run rerun <release-run-id> --job <repository-share job id>  # rebuilds nothing
+gh release view "${tag:?set the release tag}" --json assets --jq '.assets[].name' | grep repository.pendant
+gh run rerun --job "${share_job_id:?set the repository-share job ID}"
 ```
 
 Don't use **Re-run failed jobs** on a run from before this change. On those runs
@@ -187,23 +185,25 @@ the share check was a step of `Binaries (x86_64-unknown-linux-gnu)`. Re-running
 that job rebuilds the binary and uploads it again with `--clobber`, and the
 producer's receipt binds the sha256 of the binary that was published first.
 
-### The signed apt repository
+### Downstream notifications
 
-After the binary archives are uploaded, the **Notify signed apt repository**
-job sends a `release-published` repository dispatch to `scbrown/apt`, whose
-publisher then repackages the release. The job needs the repository secret
-`APT_DISPATCH_TOKEN`: a fine-grained token restricted to `scbrown/apt` with
-Contents write access. A person must set it. The job fails when the secret is
-missing, when the request cannot be sent, or when GitHub answers anything other
-than 204. That failure is deliberate, because no scheduled run on the apt side
-would pick up a missed release. Unlike the Homebrew tap, apt has no hourly
-reconciliation.
+The destinations in `release.yml` still use the `scbrown` owner. Confirm
+delivery in each downstream repository independently.
+
+- `notify-tap` sends `stack-release` to `scbrown/homebrew-tap` for a
+  well-formed, published stable release. A missing `HOMEBREW_TAP_DISPATCH_TOKEN`
+  or failed dispatch produces a warning. Verify any scheduled reconciliation
+  at the destination.
+- `notify-apt` sends `release-published` to `scbrown/apt` after native success
+  unless cancelled. It has no prerelease filter. Configure `APT_DISPATCH_TOKEN`
+  with Contents write access limited to that repository. Missing credentials,
+  transport errors and responses other than HTTP 204 fail the job.
 
 Correct the credential or network problem, then rerun that job alone. It
 rebuilds nothing:
 
 ```sh
-gh run rerun <release-run-id> --job <notify-apt job id>
+gh run rerun --job "${apt_job_id:?set the notify-apt job ID}"
 ```
 
 Confirm delivery in the [publisher
@@ -218,10 +218,23 @@ A cut release whose `crates` job did not succeed now shows a red
 through the manual lane. Dispatch it on the tag, and run a dry run first:
 
 ```sh
-gh workflow run crates.yml --ref quipu-ai-v<v> -f version=<v> -f dry_run=true
-gh workflow run crates.yml --ref quipu-ai-v<v> -f version=<v> -f dry_run=false
-curl -s -H 'User-Agent: quipu-release' https://crates.io/api/v1/crates/quipu-ai | jq -r .crate.max_version
-gh workflow run mcp-registry.yml --ref main -f tag=quipu-ai-v<v> -f publish=true
+tag="quipu-ai-v${version:?set the version without a leading v}"
+gh workflow run crates.yml --ref "$tag" -f version="$version" -f dry_run=true
+```
+
+Wait for the dry run to pass and confirm the intended version before
+dispatching the permanent publish in the same shell.
+
+```sh
+gh workflow run crates.yml --ref "$tag" -f version="$version" -f dry_run=false
+```
+
+After completion, verify that exact version and recover the MCP listing
+separately if needed.
+
+```sh
+curl -fsS -H 'User-Agent: quipu-release' "https://crates.io/api/v1/crates/quipu-ai/$version" \
+  | jq -e --arg version "$version" '.version.num == $version'
 ```
 
 crates.io Trusted Publishing is configured per workflow file. If only
@@ -239,24 +252,22 @@ v0.3.33's release-side wasm job died (`spawnSync .../target/release/quipu ENOENT
 PR-side job was green on the identical commit, because what the PR job exercised was
 `ci.yml`'s environment rather than `release.yml`'s.
 
-To exercise it for real:
+Before rehearsing, confirm that downstream effects are acceptable. Even a
+prerelease can dispatch conformance and notify apt. Check producer eligibility
+before expecting a trusted share. Deleting the tag cannot undo external work.
 
-1. Create a throwaway tag at the commit you want to build.
-2. Create a **prerelease** for that tag. Prerelease matters: a deploy lane that resolves the
-   latest *published* release must not be able to select it. The dispatch requires the
-   release to exist already, so create it before dispatching.
-3. `gh workflow run release.yml --ref <throwaway-tag> -f tag=<throwaway-tag>`
-4. Confirm the jobs are green and the assets are the ones you expected. The
-   dispatch also runs the `python-packages` job, which builds and tests wheels
-   and an sdist for the rehearsal tag.
-5. Delete the release and the tag, and any assets the rehearsal attached.
+1. Create a throwaway tag such as `rehearsal-<unique-name>` at the intended
+   commit and create a **prerelease** for it. Confirm it is marked prerelease.
+2. Set `tag` to that throwaway tag and use the asset repair command above.
+3. Inspect native and Wasm uploads, Python wheels and sdist tests, conformance
+   dispatch, share status and downstream notifications. Check actual delivery
+   separately from the dispatch result.
+4. After the jobs finish, remove the throwaway release, its assets and tag.
 
-**Creating that prerelease fires `crates.yml`.** `release: [published]` fires for prereleases as
-well as real ones, so step 2 triggers the crates.io publish lane. The publish job refuses a
-prerelease outright, and since aegis-pb4rzi it *also* refuses any ref named like a rehearsal
-(`rehearsal-*`, `*-rehearsal`, `test-*`) and any version that is not the one the run explicitly
-said it intended to publish. Without those, `cargo publish` would try to publish whatever version
-`Cargo.toml` currently holds, under a tag nobody intends to ship.
+A human-published prerelease can trigger [crates.yml](../.github/workflows/crates.yml).
+Its publish job skips prerelease events. Manual dispatch takes a separate path.
+The shared publish guard rejects rehearsal refs (`rehearsal-*`, `*-rehearsal`,
+`test-*`), prerelease versions and version mismatches.
 
 Measured on 2026-09-05: the rehearsal at `rehearsal-wasm-20260905-0951` fired run `33959092337`,
 which failed **only because crates.io Trusted Publishing is unconfigured**. That is worth stating
@@ -285,10 +296,11 @@ and all nine steps of the wasm asset job passed, including the shared build and 
 the upload. That run is the first green execution of the release-side wasm job since it died on
 v0.3.33.
 
-## What a release does NOT do
+## How crates.io publication works
 
-A release **does** now publish `quipu-ai` to crates.io, but not from `crates.yml`. The real lane is
-the `crates` job in `release.yml`, added for aegis-pb4rzi; `crates.yml` is the manual lane only.
+The normal publisher is the push-only `crates` job in `release.yml`.
+`crates.yml` accepts manual dispatch and published release events. An eligible
+stable release event requests a real publish. Manual dispatch defaults to a dry run.
 
 **Why the publish moved.** `crates.yml` triggers on `release: [published]`, but a release created
 by a workflow using `GITHUB_TOKEN` does not trigger further workflows, and release-plz creates the
@@ -299,8 +311,8 @@ that was six versions: crates.io served 0.3.27 from 2026-08-27 while the repo sh
 a stale one succeeds silently, which is why nobody noticed.
 
 Running the publish as a job in `release.yml` removes the cross-workflow event entirely — there is
-nothing left to be swallowed. It runs after the wasm and binary asset jobs and only if both
-succeeded, because a crates.io version, once published, is permanent.
+nothing left to be swallowed. It requires successful Wasm, native and Python
+packaging, because a crates.io version, once published, is permanent.
 
 **Do not read a green `crates.yml` run as a publish.** The 2026-09-03 run was `success` and moved
 nothing: it was dispatched with `dry_run=true`, and the dry-run branch skips both the
@@ -309,35 +321,33 @@ indistinguishability is now fixed at both ends — the dry-run branch says in th
 published nothing, and the real branch ends by polling crates.io and **failing** if the registry
 does not serve the version it was asked to publish.
 
-**Verify a publish by the registry, not by the workflow.** Note that crates.io requires a
-`User-Agent`; without one it answers 403, which reads as "blocked" or "absent" rather than "you
-forgot a header".
-
-```bash
-curl -s -H 'User-Agent: your-name (contact)' \
-  https://crates.io/api/v1/crates/quipu-ai | jq -r '.crate.max_version'
-```
+Use the exact-version query in the [recovery steps](#publishing-a-cut-release-to-cratesio).
+Include a descriptive User-Agent. The maximum version alone cannot confirm
+publication of an older release.
 
 The crate is published as `quipu-ai`. The `quipu` name on crates.io belongs to an unrelated
 post-quantum cryptography library.
 
 ## The MCP Registry listing
 
-The publishing job that runs last in a release, `mcp-registry`, calls `.github/workflows/mcp-registry.yml`. It builds
-`ghcr.io/intigraph/quipu:<version>` from the release tarball, runs it the way VS Code does after an
-Install click, pushes it, then stamps `server.json` with the released version and validates it.
-It **publishes** to the [official MCP Registry](https://registry.modelcontextprotocol.io) only when
-the repository variable `MCP_REGISTRY_PUBLISH` is `true`. The registry reads the image's ownership
-LABEL with an anonymous pull and refuses a private image, so the variable waits until the
-ghcr.io package is public.
-(The alerting and tap-notification jobs, `crates-not-published` and
-`notify-tap`, are defined after it and can still run.)
+On a push that created a release, successful native artifacts and crates.io
+publication enable `mcp-registry`. Notifications and share verification run
+independently. The [MCP workflow](../.github/workflows/mcp-registry.yml)
+builds and tests `ghcr.io/intigraph/quipu:<version>` from the release tarball,
+pushes the image and validates the stamped `server.json` even when listing
+publication is skipped.
+
+Publishing to the [official MCP Registry](https://registry.modelcontextprotocol.io)
+requires both `refs/heads/main` and a true `publish` input. Release derives
+that input from `MCP_REGISTRY_PUBLISH == 'true'`. Manual dispatch supplies it
+directly and defaults to false. Check that the image is publicly readable
+before requesting publication.
 
 Nobody edits the version in `server.json`: the job stamps it from the tag. For a first publish or a
 retry against an existing release, dispatch from `main`:
 
 ```bash
-gh workflow run mcp-registry.yml --ref main -f tag=quipu-ai-v<version> -f publish=true
+gh workflow run mcp-registry.yml --ref main -f tag="${tag:?set the release tag}" -f publish=true
 ```
 
 Verify by the registry, not by the workflow:
@@ -347,7 +357,7 @@ curl -s 'https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.
   | jq -r '.servers[].server.version'
 ```
 
-### Changelog boundaries after a release merge
+## Changelog boundaries after a release merge
 
 **When the changelog gates.** Changelog staleness never gates an ordinary push
 to main or CD. Every ordinary merge leaves the pending section stale by design;

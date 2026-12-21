@@ -11,6 +11,7 @@ mod io;
 use super::set_lifecycle::journal;
 pub use coordinator::{coordinator_status, retire_reversed_set};
 pub(crate) use io::open_legacy;
+pub(super) use io::routed_witness;
 pub use io::{CutoverFile, cutover_pilot_set};
 use journal::Journal;
 use journal::Step;

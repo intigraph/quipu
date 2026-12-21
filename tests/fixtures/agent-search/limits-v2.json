@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "concurrency": 2,
+  "max_calls_per_task": 2,
+  "tokens_per_call": 2000,
+  "include_proofs": true,
+  "tokenizer": "compact-json-utf8-byte/v1",
+  "warm_p95_ms": 1000,
+  "call_deadline_ms": 1000,
+  "consumers": ["quipu_search MCP", "st context", "cy context"],
+  "synthetic_baseline_p95_ms": {"keyword": 1.925, "semantic": 2.696, "hybrid": 4.033},
+  "certification": "deferred until first live warm measurement after flag enablement"
+}

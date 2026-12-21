@@ -3,8 +3,9 @@
 A small, **fully synthetic** homelab graph that shows the kinds of questions a Quipu
 knowledge graph answers. No real hosts, IPs, credentials, or people — safe to read and run.
 
-Three hosts run six services, owned by three people, under a deploy policy that changed
-over time. From that you can ask about **ownership**, **topology**, **dependency/impact**,
+Three hosts run six services. Five services have recorded owners. The sixth,
+`watchtower`, has none. Two policies document a change in deployment practice.
+You can ask about **ownership**, **topology**, **dependency/impact**,
 **time-aware policy supersession**, **inventory**, and **provenance**.
 
 ## Load it
@@ -19,19 +20,22 @@ quipu episode examples/homelab-graph/episode.json \
 than guess. The queries below assume `http://example.org/homelab/`, so pass that value
 even when a configured namespace exists.
 
-Over HTTP the same thing:
+Alternatively, start a scratch server with `[quipu] base_ns` set to
+`http://example.org/homelab/` and authorize the episode write. This example uses
+the default port and a write token in `QUIPU_AUTH_TOKEN` for a server accepting
+[bearer authentication](../../docs/book/src/reference/rest-api.md#authentication).
 
 ```bash
-curl -s http://localhost:PORT/episode -X POST -H "Content-Type: application/json" \
+curl -fsS http://localhost:3030/episode -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $QUIPU_AUTH_TOKEN" \
   --data @examples/homelab-graph/episode.json
 ```
 
-The request body carries no namespace: the server mints IRIs under its configured
-`[quipu] base_ns`. The `ex:` queries below match only when that server is configured with
-`http://example.org/homelab/`; under another namespace, change the `ex:` prefix to match.
+The request body carries no namespace. If the server uses another namespace,
+change the `ex:` prefix below to match.
 
-This ingests into `group_id: example-homelab`. Then query with SPARQL via `POST /query`
-(`{"query": "..."}`). All queries below use:
+Both methods load the episode into `group_id: example-homelab`. Query the same
+store via `POST /query` (`{"query": "..."}`). Prepend these prefixes to each query.
 
 ```sparql
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -77,7 +81,7 @@ SELECT ?dependent WHERE {
 
 → `photo-app` depends on `ledger-db` (so a ledger-db outage takes photo-app with it).
 
-### 4. Temporal — "what's the *current* policy?" (newest-wins)
+### 4. Temporal — "which policy supersedes the old one?"
 
 ```sparql
 SELECT ?current ?retired WHERE {
@@ -86,11 +90,9 @@ SELECT ?current ?retired WHERE {
 }
 ```
 
-→ `policy-gitops-deploys` **supersedes** `policy-manual-deploys`. The graph, not a human,
-resolves which policy is in force. This is the pattern most graph demos skip.
+→ `policy-gitops-deploys` **supersedes** `policy-manual-deploys` according to an explicit edge.
 
-**And you can resolve it without the `supersedes` edge at all** — each policy carries the
-date it was issued, so newest-wins falls out of the data:
+You can also sort the two policies by issue date.
 
 ```sparql
 SELECT ?policy ?issued WHERE {
@@ -99,11 +101,9 @@ SELECT ?policy ?issued WHERE {
 ```
 
 → 2 rows, newest first: `policy-gitops-deploys` (2025-09-01), then
-`policy-manual-deploys` (2025-02-01). Add `LIMIT 1` for "just the current one".
-
-That matters because the two answers are independent: `supersedes` is an assertion someone
-made, `issued_on` is a fact about each policy. When they disagree, you have found a bug in
-your graph rather than a wrong answer.
+`policy-manual-deploys` (2025-02-01). Add `LIMIT 1` to see only
+the most recently issued policy. It matches the superseding policy in this example.
+Sorting by date alone cannot establish which policy is in force.
 
 ### 5. Inventory / classification — "list everything of a kind"
 
@@ -113,14 +113,13 @@ SELECT DISTINCT ?policy WHERE { ?s ?p ?o . ?s rdfs:label ?policy . FILTER(regex(
 
 → 2 rows: `policy-manual-deploys`, `policy-gitops-deploys`.
 
-`DISTINCT` is load-bearing: the pattern matches once per triple on each policy node, so
-without it this returns **13 rows** — the same two policies, repeated. A count you did not
-ask for is not an inventory.
+The pattern matches each outgoing triple on a policy node. `DISTINCT` collapses
+the repeated labels into one row per policy name.
 
 ### 6. Provenance — "where did this come from?"
 
-Every fact is ingested inside a named **episode** with a `source`, so you can always trace
-a claim back to what asserted it and when.
+The [episode](episode.json) records `quipu examples/homelab-graph (synthetic)`
+as its `source`. The policy issue dates come from the nodes’ `issued_on` properties.
 
 ## Why a graph (vs. grep / a wiki)
 

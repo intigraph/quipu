@@ -27,15 +27,16 @@ isolate writer work; the embedding provider is deterministic and local.
 
 Each size has one warmup and six measured writes. Output includes synchronous
 writer-path p50/p90, nested post-state validation timings and SQL statements
-taking at least one millisecond. The test requires median writer time to stay
-within 2x across sizes, equal submitted fact counts and graph-scoped read-back
+taking at least one millisecond. The test requires the largest writer p50 to stay
+within 2x of the smallest, equal submitted fact counts and graph-scoped read-back
 of every node. These native synchronous timings exclude HTTP scheduling and
 inference after the writer is released; they are not HTTP latency quantiles.
 
 With six samples, "p50" and "p90" are order statistics, not interpolated
 quantiles: after sorting, p50 is the fourth sample (index 3) and p90 is the
 sixth, the maximum (index 5), in `src/episode/scaling_tests.rs`. The 2x gate
-compares those p50 values across sizes.
+compares those p50 values across sizes. A single slow write can change
+the reported p90 without changing the gate.
 
 The ordinary embedding tests also compare text with the full-history reader and
 count actual SQLite VM instructions as reference history grows 100x. This

@@ -12,9 +12,50 @@ pub(super) struct Limits {
     calls: u64,
     tokens: u64,
     us: u64,
+    per_call: bool,
+    p95_us: u64,
 }
 
+const FREEZE: &str = include_str!("../../tests/fixtures/agent-search/limits-v2.json");
+
 impl Limits {
+    pub fn frozen() -> Self {
+        let v: Value = serde_json::from_str(FREEZE).unwrap();
+        assert_eq!(
+            v,
+            json!({
+              "version": 2,
+              "concurrency": 2,
+              "max_calls_per_task": 2,
+              "tokens_per_call": 2000,
+              "include_proofs": true,
+              "tokenizer": "compact-json-utf8-byte/v1",
+              "warm_p95_ms": 1000,
+              "call_deadline_ms": 1000,
+              "consumers": ["quipu_search MCP", "st context", "cy context"],
+              "synthetic_baseline_p95_ms": {"keyword": 1.925, "semantic": 2.696, "hybrid": 4.033},
+              "certification": "deferred until first live warm measurement after flag enablement"
+            }),
+            "limits drift"
+        );
+        Self {
+            readers: number(&v["concurrency"]) as usize,
+            calls: number(&v["max_calls_per_task"]),
+            tokens: number(&v["tokens_per_call"]),
+            us: number(&v["call_deadline_ms"]) * 1000,
+            p95_us: number(&v["warm_p95_ms"]) * 1000,
+            per_call: true,
+        }
+    }
+
+    fn within_tokens(&self, calls: &[Value]) -> bool {
+        if self.per_call {
+            calls.iter().all(|c| number(&c["tokens"]) <= self.tokens)
+        } else {
+            calls.iter().map(|c| number(&c["tokens"])).sum::<u64>() <= self.tokens
+        }
+    }
+
     pub fn from_trace(workload: &Value) -> Self {
         let sessions = workload["sessions"].as_array().unwrap();
         assert!(!sessions.is_empty());
@@ -38,6 +79,8 @@ impl Limits {
             .unwrap();
         Self {
             readers,
+            per_call: false,
+            p95_us: min("deadline_ms").min(1000) * 1000,
             calls: min("calls").min(2),
             tokens: min("tokens").min(2000),
             us: min("deadline_ms").min(1000) * 1000,
@@ -121,7 +164,7 @@ pub(super) fn score(
 ) -> bool {
     if calls.is_empty()
         || calls.len() as u64 > limits.calls
-        || calls.iter().map(|c| number(&c["tokens"])).sum::<u64>() > limits.tokens
+        || !limits.within_tokens(calls)
         || calls
             .iter()
             .any(|c| c["partial"] != false || number(&c["us"]) > limits.us)
@@ -146,6 +189,9 @@ pub(super) fn aggregate(runs: &[Value], mode: &str, limits: &Limits) -> Value {
     let mut times = vec![];
     let mut max_calls = 0;
     let mut max_tokens = 0;
+    let mut max_call_tokens = 0;
+    let mut total_tokens = 0;
+    let mut tokens_ok = true;
     let mut counts = [0; 2];
     let mut wins = [0; 2];
     for run in paired {
@@ -154,15 +200,23 @@ pub(super) fn aggregate(runs: &[Value], mode: &str, limits: &Limits) -> Value {
         counts[i] += 1;
         wins[i] += i32::from(run["success"] == true);
         times.extend(calls.iter().map(|c| number(&c["us"])));
-        max_tokens = max_tokens.max(calls.iter().map(|c| number(&c["tokens"])).sum::<u64>());
+        tokens_ok &= limits.within_tokens(calls);
+        let task_tokens = calls.iter().map(|c| number(&c["tokens"])).sum::<u64>();
+        total_tokens += task_tokens;
+        max_tokens = max_tokens.max(task_tokens);
+        for c in calls {
+            max_call_tokens = max_call_tokens.max(number(&c["tokens"]));
+        }
         max_calls = max_calls.max(calls.len());
     }
     times.sort_unstable();
     let p95 = times[(95 * times.len()).div_ceil(100) - 1];
     let max_us = *times.last().unwrap();
-    json!({"baseline":mode,"limits":[limits.calls,limits.tokens,limits.us],"readers":limits.readers,"warm_calls":times.len(),"p95_us":p95,"max_us":max_us,
+    json!({"baseline":mode,"token_scope":if limits.per_call {"call"} else {"task"},
+        "max_call_tokens":max_call_tokens,"total_tokens":total_tokens,"warm_p95_met":p95<=limits.p95_us,
+        "limits":[limits.calls,limits.tokens,limits.us],"readers":limits.readers,"warm_calls":times.len(),"p95_us":p95,"max_us":max_us,
         "max_task_calls":max_calls,"max_task_tokens":max_tokens,"answerable":[wins[0],counts[0]],
-        "abstention":[wins[1],counts[1]],"within_budget":max_us<=limits.us && max_calls as u64<=limits.calls && max_tokens<=limits.tokens})
+        "abstention":[wins[1],counts[1]],"within_budget":max_us<=limits.us && max_calls as u64<=limits.calls && tokens_ok && p95<=limits.p95_us})
 }
 
 #[test]
@@ -186,10 +240,11 @@ fn frozen_proof_and_limits() {
         (limits.readers, limits.calls, limits.tokens, limits.us),
         (2, 2, 2000, 1_000_000)
     );
+    let limits = Limits::frozen();
     let suite: Value = serde_json::from_str(DEV).unwrap();
     for task in suite["tasks"].as_array().unwrap() {
         let gold = task[4].as_array().unwrap();
-        let mut call = json!({"us":1_000_000,"tokens":1000,"proof":gold,"partial":false});
+        let mut call = json!({"us":1_000_000,"tokens":2000,"proof":gold,"partial":false});
         let calls = vec![call.clone(); 2];
         let (answer, refs) = reader(string(&task[0]), &calls, &snapshot(string(&task[2])));
         assert!(score(task, &answer, &refs, &calls, &limits));
@@ -219,6 +274,24 @@ fn frozen_proof_and_limits() {
             let mut bad = calls[0].clone();
             bad[key] = value;
             assert!(!score(task, &answer, gold, &[bad], &limits));
+        }
+    }
+}
+
+#[test]
+fn two_full_packets_pass_only_the_per_call_freeze() {
+    let old = Limits::from_trace(&serde_json::from_str(super::WORKLOAD).unwrap());
+    let current = Limits::frozen();
+    let task = json!(["cost", "Measured savings?", "2026-04-01", null, []]);
+    for (a, b, expected) in [(2000, 2000, true), (2001, 1, false), (1, 2001, false)] {
+        let calls = [a, b].map(|tokens| json!({"tokens":tokens,"us":1,"partial":false,"proof":[]}));
+        let runs = [json!({"mode":"hybrid","calls":calls})];
+        for (limits, ok) in [(&old, false), (&current, expected)] {
+            assert_eq!(score(&task, &Value::Null, &[], &calls, limits), ok);
+            let result = aggregate(&runs, "hybrid", limits);
+            assert_eq!(result["within_budget"], ok);
+            assert_eq!(result["max_task_tokens"], a + b);
+            assert_eq!(result["max_call_tokens"], a.max(b));
         }
     }
 }

@@ -5,8 +5,8 @@
 > designed"; §8's own records were already ahead of it — Phase 4
 > (selectivity-ordered join planning + `LIMIT` pushdown, quipu-0lr) and
 > Phase 5 (per-graph models scoped to the derived layer, quipu-nip) are built
-> and measured there. The read model is **on by default** and SPARQL joins run
-> through it. Every number below was measured on this branch, native x86-64,
+> and measured there. The read model is **on by default** for eligible joins
+> (§5). Every number below was measured on this branch, native x86-64,
 > `--release`, `--no-default-features`. The model is exercised by
 > `examples/mem_read_model.rs`; the baseline it is compared against is
 > `examples/scale_bench.rs`.
@@ -174,50 +174,42 @@ asserted** facts. That is a strict subset of what SPARQL can ask for. A read
 model that silently answered outside its scope would be a correctness disaster
 in exactly the dimensions Quipu exists to get right.
 
-> **Rechecked on current main.** The table and rule below were written when
-> the model covered ROOT only. Phase 5 extended it, and the guard as built
-> (`read_model_applicable` in `src/store/read_model/applicability.rs`) uses
-> the model when **all** of these hold:
->
-> - the read model is enabled (the default);
-> - no write is in progress, because the policy guard reads staged rows the
->   model has not seen;
-> - no `valid_at` or `as_of_tx`;
-> - no `FROM NAMED` dataset is in effect;
-> - the active dataset is exactly **one** graph. That can be ROOT, a
->   one-graph `FROM`, the `graph` request parameter or `GRAPH <iri>`.
->   Unions, multi-graph `FROM` and `GRAPH ?g` keep SQL;
-> - that graph's model is resident, or its current fact count fits within
->   `DEFAULT_READ_MODEL_MAX_TRIPLES` (1,000,000) together with every model
->   already resident. A "too big" count is reused for 300 seconds, and
->   within one query's snapshot each graph is counted once;
-> - the store has no attachments, which also rules out alias rewriting.
->
-> Anything else falls back to SQL with the same rows. The `GRAPH <iri>` row
-> below is therefore ✅ for a single affordable graph. Commits apply
-> incrementally; see §6 and §8 for maintenance.
+**Scope and plan selection are separate decisions.** The
+[applicability guard](../../src/store/read_model/applicability.rs) requires
+an enabled model, no write in progress, no attachments and neither
+`valid_at` nor `as_of_tx`. Two graph checks must both pass.
+
+1. `single_graph()` must return one ID from a default or fixed named scope.
+   ROOT, a request `graph` resolving to one default graph and a fixed
+   `GRAPH <iri>` can qualify. Empty scopes, unions of graphs and `GRAPH ?g`
+   cannot.
+2. `named_dataset` must be `None`. [Dataset resolution](../../src/sparql/mod.rs)
+   sets it to `Some([])` for a lone `FROM <iri>` because no named graphs
+   are visible. `FROM NAMED` supplies an explicit visibility list. Both
+   bypass the model even if the active graph has just one ID. The same
+   rule applies when a caller supplies a visibility list directly.
+
+The graph must already be resident or fit the combined triple budget (§8).
+The [guard tests](../../src/store/read_model/tests.rs) construct single-ID
+scopes with the rest of the context at its defaults. A parsed `FROM` does
+not produce that context.
+
+For an ordinary basic graph pattern (BGP), [`eval_bgp`](../../src/sparql/triple.rs)
+tries sparse, batch-star and SQL-star plans first. The model join needs at
+least two patterns, at least one subject still free and no `rdf:type` pattern
+with a constant class IRI requiring entailment. Declining the model leaves
+the query with the other evaluators and its original scope.
 
 | Query dimension | In scope? | Why |
 |---|---|---|
 | Current facts, ROOT graph | ✅ | Exactly what `current_facts()` returns |
 | `valid_at` / `as_of_tx` time travel | ❌ | The model holds no history; `valid_to IS NULL` was filtered at load |
-| `GRAPH <iri>` / named graphs | ⚠️ | Needs a per-graph model, or `current_facts_in_graph(g)` (built in Phase 5: one affordable graph is ✅; `GRAPH ?g`, unions and `FROM NAMED` stay ❌) |
+| `GRAPH <iri>` / named graphs | ⚠️ | One fixed graph can qualify without a named dataset. Explicit `FROM` and `FROM NAMED` exclude the model. |
 | Overlays + tombstones | ❌ | Composition is a resolution rule, not a row filter |
 | Attached DBs (`facts_source()` UNION) | ❌ | The model is built from one database |
 | Alias / `canonical_id` rewriting | ⚠️ | Covered by the attachment check — `canonical_id` is the identity without them |
 | A write holding an open savepoint | ❌ | The policy guard queries staged rows the model has not seen |
 | A graph past the size budget | ❌ | Building it would cost more memory than configured |
-
-**The rule: the read model is a fast path, never a substitute.** `eval_bgp`
-should consult it only when the `TemporalContext` is current-time, the dataset
-resolves to a single graph the model covers, and the store has no attachments —
-and fall back to today's SQL path otherwise. Anything else keeps the existing
-behaviour, unchanged and still correct.
-
-That discipline is the same one the codebase already applies elsewhere: never
-present an approximation as the precise thing. A query that time-travels is not
-slower because of a missing optimization, it is slower because it is a different
-question.
 
 ## 6. Invalidation — "write to SQLite" stays literally true
 
@@ -226,20 +218,22 @@ remains the single source of truth, the durability boundary, and the thing that
 `git`-like tooling, `quipu attach` and knowledge packs operate on. Nothing about
 the write path changes.
 
-Keeping the model current does not require rebuilding it. `Store::transact`
-already threads committed datums through `after_commit_hooks`
-(`src/store/ops.rs:154,345`), and there is precedent for exactly this pattern one
-line below: `invalidate_policy_registry_if_governance` invalidates a cached
-registry on the writes that affect it.
+[Model maintenance](../../src/store/read_model.rs) depends on what the
+writer knows about the commit.
 
-So:
+- **Complete change set.** Apply the effective datums to the written graph's
+  resident indexes and stamp the model with the transaction ID. Retractions
+  remove entries. Other graphs keep their models.
+- **Incomplete change set.** Evict that graph's model. The next eligible
+  read builds it from current facts. Disabling the model clears all graphs.
+- **Another handle committed.** On access, `read_model_for` compares the
+  resident transaction stamp with `latest_tx_id()`. A stale reader applies
+  `facts_changed_since_in_graph` for that graph and advances its stamp.
+- **Rollback.** Consultation is suspended inside the write. Staged rows
+  never enter the resident indexes (§8).
 
-- **Incremental apply.** A commit yields its datums; applying them to three
-  HashMaps is O(datums) — microseconds, against an ingest rate measured at
-  315–390 episodes/s. Full rebuild is the fallback, not the mechanism.
-- **Retraction and tombstones** must remove from the indexes, not just append.
-  This is where an incremental path earns its tests.
-- **Cold start** pays one build: ~380 ms at 10k episodes warm.
+The original cost estimates were O(datums) for incremental apply at
+315–390 episodes/s and ~380 ms for a warm build at 10k episodes.
 
 ## 7. Memory budget, and why this argues for distillation
 
@@ -346,9 +340,9 @@ build.
 `eval_bgp` hash-joins through the model when the guard admits, falling back to
 SQL otherwise. Three things had to be true before the default could flip:
 
-1. **The join is a hash join.** Each pattern is evaluated once and joined on
-   shared variables, rather than re-evaluated per accumulated row. That nested
-   loop was the O(n²); making each evaluation cheap only shrank its constant.
+1. **The original hash join** evaluated each pattern once and joined on
+   shared variables. This removed the quadratic nested loop. Phase 4 below
+   describes how the planner now chooses between probes and hash joins.
 2. **Writes maintain the model** instead of dropping it. The write path vouches
    for its complete change set when it can — it cannot when OWL inference
    extends the batch, or when functional-property supersede closes prior values
@@ -427,19 +421,20 @@ is nothing to invalidate on rollback. That is also what makes maintenance
 possible, because the model is still there when the commit lands.
 
 **Phase 4 — Selectivity-ordered join planning** and `LIMIT` pushdown — **built
-(quipu-0lr)**. The hash join evaluates every pattern once either way, so the
-fold order is planned from MEASURED cardinalities (`join_plan`, originally
-in `src/sparql/triple.rs`, now `src/sparql/join.rs`): smallest first, then connected-smallest, cartesian
-only when the query genuinely contains one — a pathological source ordering
-folds the same joins as a good one. `LIMIT` is pushed through prefix-safe
+(quipu-0lr)**. The original plan used measured cardinalities, smallest
+first and then connected-smallest. The [current join](../../src/sparql/join.rs)
+uses index length estimates to avoid materializing every pattern up front.
+A zero estimate ends the join. When a pattern shares a binding and there
+are fewer accumulated rows than estimated matches, the evaluator probes
+the model once per row. Otherwise it materializes the pattern and hash joins.
+`LIMIT` is pushed through prefix-safe
 subtrees (`Project`/`Reduced` only) into the BGP leaf, which stops the scan
 once it has bound enough rows. Measured: the `LIMIT 100` type scan went from
 linear (0.51 ms at 1k episodes, 100.2 ms at 10k) to flat (0.63 ms at 10k).
 
 **Phase 5 — Scope to the derived graph. ✅ LANDED** (`quipu-nip`). The
-resident slot became a per-graph map: the applicability guard admits any
-SINGLE graph scope (`GRAPH <iri>`, a one-graph `FROM`, or the `graph`
-request param), each graph builds its own model on first use, writes
+resident slot became a per-graph map: each eligible graph (§5)
+builds its own model on first use. Writes
 maintain only the written graph's model, and the size budget bounds the
 COMBINED resident set — so a ROOT past the budget keeps the SQL path while
 a small derived graph stays resident (the §7 shape). Unions and `GRAPH ?g`
@@ -460,8 +455,7 @@ governance model needs exactly those columns.
    triple budget, and only for multi-pattern BGPs. A store past the budget keeps
    the SQL path.
 2. ~~**Per-graph or whole-store?**~~ **Settled per-graph** (`quipu-nip`):
-   §7's argument held, and the `GRAPH <iri>` case now takes the fast path
-   rather than falling back.
+   §7's argument held, and a fixed `GRAPH <iri>` can now qualify under §5.
 3. **Does the fast path need to be visible in results?** A query answered from
    memory and one answered from SQL should be indistinguishable in content — but
    if they ever are not, that is a bug we would want surfaced rather than

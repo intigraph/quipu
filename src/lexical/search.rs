@@ -15,6 +15,8 @@ const TITLE_PREDICATES: &[&str] = &[
 ];
 
 #[cfg(feature = "owl")]
+mod neighborhood;
+#[cfg(feature = "owl")]
 mod seeds;
 
 const RANK: &str = "f.e, -bm25(lexical_fts,16.0,1.0,1.0,8.0,8.0,1.0), f.g, lexical_fts.rowid";

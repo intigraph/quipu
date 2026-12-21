@@ -13,7 +13,7 @@
 > as-is.
 
 **Current implementation.** Quipu can produce, verify, attach and unpack
-packs as described in [§1.5](#15-current-pack-format), which corrects the
+packs as described in [§1.5](#15-current-pack-format), which details the
 manifest and content-hash text in §§1.2–1.3. Packs carry whole layers and
 their graph labels. They omit the retrieval-policy block (§3), binary policy
 and deltas.
@@ -36,18 +36,18 @@ artifact format can *be* the database format.)
 `quipu pack` produces a fresh, self-contained Quipu SQLite store:
 
 ```text
-quipu pack <graph-iri> --out <file.pendant.db>
-    [--name <n>] [--version <semver>] [--space <term-space>]
-    [--shapes <name>...] [--queries <name>...]
-    [--with-vectors] [--format turtle]
+quipu pack urn:example:catalog --out catalog.db --shapes core --shapes extra --queries lookup
+quipu pack --verify catalog.db
+quipu unpack catalog.db --into urn:example:local
 ```
 
-A pack contains: the graph's current facts, the pack's own `terms`, the
-selected shapes and stored queries, the graph's meta-graph label facts, the
-retrieval-policy block, optional vectors, and a one-row `pack_manifest` table.
-**Unpacking is attaching** — a pack is an attachable layer file exactly as
-[multi-db-composition.md](multi-db-composition.md) defines one, so the entire
-`FROM`/`GRAPH`/dataset/label machinery applies to it with no import step.
+This example assumes the named graph, shape sets and query exist. Repeat
+each selection flag for each name. Omitting the graph selects ROOT. Use
+`--name`, `--version`, `--space` and `--with-vectors` as needed. The default
+destination is outward. A graph pack carries current facts, local terms,
+selected shapes and queries, graph labels, optional vectors and a manifest.
+[Attaching](multi-db-composition.md) reads a layer in place. Unpacking
+materializes data in the receiving store.
 
 ### 1.1 Why the term-id problem does not apply
 
@@ -70,29 +70,15 @@ One row in `pack_manifest`:
 | `term_space` | The space this pack's ids are allocated from |
 | `content_hash` | §1.3 |
 | `created_at`, `source_graph` | Provenance basics |
-| `producer` | JSON mirroring `GET /version`: quipu version, `git_sha`, compiled `features` (features matter — `shacl`/`owl` change what a store contains), plus `embedding_model`/`dim` when vectors are present |
-| `counts` | Facts / shapes / queries / vectors, for cheap sanity checks |
-| policy block | Default dataset members + recommended floors (§3) |
-
-The policy block and identity are **also written as meta-graph facts inside
-the pack**, so a consumer can SPARQL a pack's self-description rather than
-needing a side-channel reader.
+| `producer` | Build and repository metadata (§1.5) |
+| `counts` | Content counts and embedding metadata |
+| `destination` | Destination declaration when present |
 
 ### 1.3 The content hash
 
-*As designed:* sha256 over the **lexically sorted N-Triples serialization** of
-(graph ∪ shapes ∪ queries ∪ labels). *As shipped* (`content_hash` in
-`src/pack.rs`), the canonical input is not one sorted N-Triples list of
-everything: it is the sorted graph lines, then each named shape's text, then
-the stored-query fields, then the label records (including `kind`), each
-section introduced by a marker line, in that
-fixed order. An independent verifier must reproduce that construction, not
-the sentence above; identical triples alone are not sufficient when the
-shapes, queries or labels differ. Sorting the serialized lines is what
-makes the hash deterministic: the store's own export ordering is by term id
-(`ORDER BY e, a` — insertion-order dependent, and not even a total order),
-so hashing emission order would tie the hash to id assignment. Sorted
-serialized triples are id-free and total.
+Hash the sectioned UTF-8 text in §1.5. Sorting and deduplicating the
+serialized graph lines removes dependence on local term IDs. Shape text,
+query fields and labels also contribute to identity.
 
 This hash is the pack's citable version reference. It is precisely the kind
 of stable, declared reference the verdict-evidence rules permit
@@ -112,8 +98,8 @@ snapshot). `quipu pack --verify <file>` recomputes and compares.
   built-in SQLite vector backend in v1** — the Lance/delegate backends have
   no enumerate/scan surface. The manifest records model + dim; attach warns
   on mismatch with the consumer's configured embedder.
-- Shapes are global (`shapes` has no graph linkage), so pack takes explicit
-  `--shapes <name>…`; the selection is recorded in the manifest.
+- Shapes are global (`shapes` has no graph linkage), so pass
+  one `--shapes <name>` per selection.
 - `--format turtle` emits the interop bundle instead — `graph.ttl` (via
   `export_rdf_subset`), `shapes.ttl`, `queries.json`, `manifest.json` —
   export-only in v1.
@@ -166,12 +152,18 @@ policy=<tokens>
 kind=<kind>
 ```
 
-Only the triples section is sorted. Shapes and queries appear in the selection
-order, and a query is rendered field by field. Independent verification must
-reproduce this exact text; hashing sorted N-Triples alone will not match.
+Only graph lines are sorted and deduplicated. Preserve selection order
+for shapes and queries and the final LF. For SQLite packs carrying pending
+fluent manifests, [the carrier encoder](../../src/pack_carriers.rs) appends
+a blank line, `## quipu-pending-fluent-manifests v1`, a count line, then
+`<id bytes>:<id>:<text bytes>:<text>` per entry, each terminated by LF.
+An empty selection adds no bytes.
 
-**CLI.** `quipu pack --verify <file>` recomputes the hash; it dispatches to the
-full-pack verifier for a `--full` pack. There is no `--verify-hash` flag.
+**CLI.** [Archive dispatch](../../src/cli_pack/archive.rs) sends
+`quipu pack --verify <file>` to the graph or binary full-pack verifier
+according to the manifest. Use `quipu restore` for whole-store replacement,
+including full text directories. The file verifier does not verify a text
+directory or a Turtle bundle.
 `--format` accepts only `turtle` and `text`, and any other value is refused.
 `--format text` requires `--full` and produces the lossless text whole-store
 pack. `--full --format turtle` is refused. A graph pack may be cut from ROOT.
@@ -256,11 +248,9 @@ claim is queryable and hash-anchored.
 
 ## 4. Unpack, verification, and promotion
 
-- **Attach path (the normal one):** `verify_attached_schema` (#75) also reads
-  `pack_manifest` when present — term-space collision check and the
-  manifest's labels surfaced to the consumer. There is no `--verify-hash`
-  option; hash recomputation is the separate, explicit
-  `quipu pack --verify <file>`, and the policy block it mentions is unbuilt. Beyond that, attaching a pack is just attaching a layer.
+- **Attach path:** Verify the file with `quipu pack --verify <file>` before
+  attaching it as a read-only layer. The proposed policy block in §3 is
+  outside the manifest.
 - **Import path:** `quipu unpack <file> [--into <graph-iri>]` materializes
   the pack into a local graph (the #74 import-with-remap machinery) for when
   attaching is overkill, and installs the pack's shapes and queries into the

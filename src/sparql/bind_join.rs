@@ -298,6 +298,20 @@ pub(crate) fn try_subject_bind_left_join(
     Ok(Some((rows, all)))
 }
 
+// Exclude root subclass expansion and multi-pattern BGP reordering.
+// The caller has already checked the graph names and constant extensions.
+fn named_edges(pattern: &GraphPattern, named: bool) -> bool {
+    match pattern {
+        GraphPattern::Bgp { patterns } => named && patterns.len() == 1,
+        GraphPattern::Graph { inner, .. } => named_edges(inner, true),
+        GraphPattern::Union { left, right } => {
+            named_edges(left, named) && named_edges(right, named)
+        }
+        GraphPattern::Extend { inner, .. } => named_edges(inner, named),
+        _ => false,
+    }
+}
+
 /// The subject bind guard shared by Join and OPTIONAL: the right side's
 /// variables when it may be probed per left row, else `None`. An empty left
 /// relation passes (the caller answers it without probing).
@@ -326,6 +340,40 @@ fn subject_bind_vars(
     }
     if left_rows.is_empty() {
         return Ok(Some(vars));
+    }
+    // A small historical page may instead bind the object of every
+    // edge. Keep the ordinary leaf (including graph and interval checks)
+    // so stores without the reverse index retain their SQL fallback.
+    if ctx.as_of_tx.is_some() && left_rows.len() <= 64 && named_edges(right, false) {
+        let mut reverse = true;
+        for triple in &patterns {
+            let (
+                TermPattern::Variable(subject),
+                NamedNodePattern::NamedNode(_),
+                TermPattern::Variable(object),
+            ) = (&triple.subject, &triple.predicate, &triple.object)
+            else {
+                reverse = false;
+                break;
+            };
+            let name = object.as_str();
+            if seed.contains_key(name)
+                || !left_vars.iter().any(|v| v == name)
+                || ["_provider", "_trust", "_freshness"].contains(&name)
+                || left_rows.iter().any(|row| {
+                    row.contains_key(subject.as_str())
+                        || !matches!(row.get(name), Some(crate::Value::Ref(id)) if *id > 0)
+                })
+            {
+                reverse = false;
+                break;
+            }
+        }
+        if reverse {
+            check_eval_budget(ctx, 0, 0)?;
+            super::profile::choice("historical_object_bind", left_rows.len(), None);
+            return Ok(Some(vars));
+        }
     }
     let mut newly_bound_subject = false;
     for pattern in patterns {

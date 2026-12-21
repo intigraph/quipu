@@ -332,34 +332,6 @@ leaves the ordinary open in place, which refuses enrolled files. Keep the
 service stopped on refusal and restore the matching evidence. Fences and
 old receipts cannot authorize startup.
 
-## Set-aware retirement library preflight
-
-With `ownership-witness-s3`, `retire_pilot_set_owner` accepts a `PilotRetire`
-and a `SetRetirement` containing the exact current and successor graph-set
-catalog bytes. This is a library primitive for lifecycle tooling; the single-graph
-`pilot retire` CLI does not supply it and refuses a prepared set.
-
-The current catalog must match the preparation journal's digest, revision,
-physical owner pins, generation and complete sorted membership. Its successor
-must move exactly those members to the pinned legacy participant at revision
-R+1, preserving ROOT, unrelated memberships and unrelated routes. No repeated
-physical routes are added to the single-graph `Catalog` contract.
-
-While holding the owner exclusively, preflight validates the sealed preparation
-journal and file identities, then checks every member's reverse journal at
-exactly `(R, G) -> (R+1, G+1)`. Each reverse must be `Lifted`, unfenced, and
-match the member's current owner multiset. `Error::GraphSetRetirement` retains
-a typed `GraphSetRetireReason`; `UnprovenMember` names the first failing member
-in sorted order. A successful representative alone cannot retire the owner.
-
-Only a full proof hands the derived owner cut to the existing witness
-reserve/retire sequence. Both catalog digests are bound into its deterministic
-operation identifier. Recovery repeats the entire preflight under a fresh
-owner lock, including when the local authority journal is already `Retiring`;
-it never reuses a successful dry run as permission. Retirement does not rotate
-either file epoch or alter legacy data. The existing per-member reverse
-boundaries remain the change-feed restart points.
-
 ## Retained-state set reverse
 
 `pilot set-reverse` reconciles every member of a prepared set back into the
@@ -377,20 +349,25 @@ quipu pilot set-reverse --db legacy.db --owner-file candidate.db \
 
 The default is a preview; add `--execute` to reconcile and publish. The JSON
 receipt includes before/after identities, every member's state and current-state
-digest, and whether the successor catalog has been published. The owner is
-opened through authenticated enrolled startup and held exclusively throughout.
+digest, and whether the successor catalog has been published.
+Before authenticated startup, a read-only pass checks the pinned catalogs,
+preparation, journal seals and retained state. Stale evidence refuses before
+either startup receipt changes. Keep both writers stopped. The owner is held
+under an exclusive native lease and an exclusive SQLite transaction on a
+query-only connection. The full checks repeat under the locks for execution.
 Witness contact is limited to that startup admission; no running server is
 contacted. S1 may record its normal admission evidence even during a preview.
 An enrolled legacy file additionally requires `--legacy-witness-config`; there
 is no fallback around failed admission. An unenrolled legacy file uses its
 ordinary native writer checks.
 
-The protected append-only admission journal must exist beside the live catalog.
+Pass the same `--journal` file used for admission and cutover as
+`--set-journal`. It must exist beside the live catalog.
 Its first line binds the format version, owner store ID, exact planning catalog
 bytes and sealed preparation. Reverse verifies that binding during preview and
 execution; it never creates or initializes missing admission evidence. Forward
-tooling records `Fenced` with `Store::member_current_digest`, then `Published`,
-for every member. Records contain `set_id` (the owner store ID),
+tooling records `Fenced` with `Store::member_current_digest`, then `Forwarded`
+and `Published` for every member. Records contain `set_id` (the owner store ID),
 `member_graph_iri`, `step`, `legacy_current_digest`, `owner_file_epoch`, `tx_id`
 and `ts`. Reverse preserves the seal in appended `Reconciling` and `Reversed`
 records. Missing, partial, changed-epoch or unfinished-forward evidence refuses.
@@ -432,7 +409,7 @@ quipu pilot set-retire --db legacy.db --owner-file candidate.db \
 ```
 
 Preview checks the live successor bytes and every member's transition history,
-then runs the set-aware retirement preflight above. It makes no witness request.
+then runs the set-aware retirement preflight below. It makes no witness request.
 Review the unsigned plan and principal verification. Add `--execute` only after
 confirming the complete member list and destination. The witness must confirm
 retirement before the coordinator appends any `Retired` record. Preserve the
@@ -472,6 +449,55 @@ record, changed file, missing proof or uncertain witness response. Never edit
 the journal to advance a step. Rehearse a second forward on a fresh store copy
 with its own preparation and enrollment packet. A terminal authority cannot be
 reused for a new forward.
+
+## Retire without a coordinator journal
+
+Use this form only for a packet without coordinator recovery. It does not
+verify or append coordinator records. For a coordinated operation, use the
+`--db` and `--set-journal` form above throughout recovery.
+
+Keep both writers stopped after reverse. Use the original routed plan as
+`--catalog` and the published successor as `--next-catalog`. Here `--journal`
+is the owner's protected enrollment journal, separate from the coordinator
+journal. Use the enrolled legacy principal and the authorized operator.
+
+```sh
+quipu pilot set-retire --journal candidate.journal --legacy-db legacy.db \
+  --root-principal urn:example:legacy --operator urn:example:operator \
+  --owner-file candidate.db --catalog plan.json --next-catalog catalog.json \
+  --witness-config owner.toml
+```
+
+Review the JSON dry run, including the reversed graphs and destination. Add
+`--execute` to reserve and retire through `retire_pilot_set_owner`. Supply
+`--identity-registry` as for `pilot retire` when required. Retain the JSON
+receipt and verify both journal and witness report `RETIRED`. Check the
+witness request's `successor_generation` against the source ownership
+generation plus one. This transition fences the former authority. It does
+not activate a new writer for the retired lineage. The separately enrolled
+legacy writer retains its own authority. Neither the routing generation nor
+a file log epoch proves retirement.
+
+The current catalog must match the preparation journal's digest, revision,
+physical owner pins, generation and complete sorted membership. Its successor
+must move exactly those members to the pinned legacy participant at revision
+R+1, preserving ROOT, unrelated memberships and unrelated routes. No repeated
+physical routes are added to the single-graph `Catalog` contract.
+
+In both forms, while holding the owner exclusively, preflight validates the sealed preparation
+journal and file identities, then checks every member's reverse journal at
+exactly `(R, G) -> (R+1, G+1)`. Each reverse must be `Lifted`, unfenced, and
+match the member's current owner multiset. `Error::GraphSetRetirement` retains
+a typed `GraphSetRetireReason`; `UnprovenMember` names the first failing member
+in sorted order. A successful representative alone cannot retire the owner.
+
+Only a full proof hands the derived owner cut to the existing witness
+reserve/retire sequence. Both catalog digests are bound into its deterministic
+operation identifier. Recovery repeats the entire preflight under a fresh
+owner lock, including when the local authority journal is already `Retiring`;
+it never reuses a successful dry run as permission. Retirement does not rotate
+either file epoch or alter legacy data. The existing per-member reverse
+boundaries remain the change-feed restart points.
 
 ## Preparation journal sizing
 

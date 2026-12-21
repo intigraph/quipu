@@ -37,7 +37,7 @@ for this lapse flow.
 sequenceDiagram
     participant Q as Quipu ROOT event stream
     participant V as outbound relay
-    V->>Q: Open authenticated GET with types=entity.lapsed and since=saved offset
+    V->>Q: Request entity.lapsed after the saved offset with require_history=true
     Q->>Q: Detect lapse, commit mark and event, release writer
     Q-->>V: Return committed events on the open stream
     V->>V: Deduplicate by event ID and verify canonical subject mapping
@@ -56,13 +56,20 @@ from current facts. For each newly marked fact,
 generate a UUIDv4 once and persist it as `payload.event_id` alongside
 `fact_tx`, `predicate` and `expires_at`. Preserve the entity IRI in
 `subject` and the event timestamp in `ts` on every replay. Roll back
-detection, mark and event together on failure. Release the writer before
-stream I/O. Write requests never wait for a sweep or a relay.
+detection, mark and event together on failure. The sweep holds the writer while it selects and records lapses, so concurrent
+writes can wait for that work. The sweep releases the writer without waiting
+for the relay to process the events.
 
 ### Open the stream from the relay
 
-Use `GET /events/stream?types=entity.lapsed&since=<saved_offset>` without
-a graph selector. Each `quipu.events` server-sent event carries an events
+Open the ROOT stream without a graph selector. Substitute the last committed
+page offset for `<saved_offset>` in this request.
+
+```http
+GET /events/stream?types=entity.lapsed&since=<saved_offset>&require_history=true HTTP/1.1
+```
+
+Each `quipu.events` server-sent event carries an events
 page. The fact feed at `/changes/stream` cannot report deadlines that pass
 without a write. See the [REST reference](../book/src/reference/rest-api.md#get-eventsstream-and-get-changesstream).
 
@@ -100,7 +107,7 @@ checkpoint does not pin the server log. Require retention covering the
 recovery window before activation. Filtered offsets can legitimately skip
 unrelated events, so the relay cannot judge loss from offset gaps.
 
-Open the stream with `require_history=true`. Quipu then checks every page,
+With `require_history=true`, Quipu checks every page,
 including an empty one, against a durable per-type watermark of deleted
 offsets. It ends the stream with a `quipu.error` frame when an
 `entity.lapsed` event after the cursor was pruned. On that frame, stop and

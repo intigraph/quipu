@@ -104,6 +104,7 @@ const CENSUS: &[&str] = &[
     "/mini/list",
     "/mini/recover",
     "/mini/hold",
+    "/mini/promote",
     "/mapping/apply",
     "/mapping/decide",
     "/mapping/propose",

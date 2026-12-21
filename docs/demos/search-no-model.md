@@ -23,8 +23,9 @@ scriptreplay --log-out /tmp/search-no-model.txt --log-timing docs/demos/search-n
 To repeat, point `QUIPU_DEMO_BASE` and `QUIPU_DEMO_HEAD` at the corresponding
 executables, then run `python3 docs/demos/search-no-model.py`.
 
-Keyword hits do not manufacture cosine similarity. The recording deliberately
-shows `context_results: []` and `similarity_unavailable`: MCP context admission
-continues to require its existing evidence. Explicit semantic mode still needs
+Keyword hits do not manufacture cosine similarity. The recorded revision
+returned `context_results: []` and `similarity_unavailable`. MCP now also
+supports `keyword-ranked-terms/v1`, which can admit keyword hits based on
+rank and matching terms while rejecting unrelated hits. Explicit semantic mode still needs
 a working embedding provider. This demo does not qualify runtime packaging,
 semantic backfill, GPU performance, or production search readiness.

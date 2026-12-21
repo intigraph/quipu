@@ -11,13 +11,24 @@ like the corresponding ordinary feed response, as JSON; its SSE ID is the
 delivered page cursor.
 Delivery does not acknowledge a consumer. Persist the applied data and cursor
 atomically, and reconnect from that durable cursor after any failure.
-The reconnected stream starts after that cursor. It delivers everything
-committed meanwhile once and repeats nothing.
+The reconnected stream starts after that cursor. A frame received before a crash can replay
+if the consumer had yet to persist its cursor.
 
-The stream cursor authorizes each subscription per graph. Central readers
-read every graph. A graph-scoped caller must name one granted graph, and its
-grant is rechecked before every frame. Graph-scoped credentials are not
-admitted to these routes today (design: `docs/design/event-push.md` §0).
+For a change stream with one named `graph`, one `predicate` and no `subject`
+or `member` filter, add `progress=true` to request fresh empty-range proofs.
+A `quipu.changes.progress` frame carries the source, scope, observation time
+(`observed_at`) and an empty `records` list. Its `next_tx` cursor covers only
+that scope. A heartbeat alone gives no such evidence.
+
+Central readers can read every graph. With a
+[scoped replication bearer](../reference/rest-api.md#graph-scoped-replication),
+specify exactly one named graph in `graph` on each SSE request or
+[WebSocket subscription](../reference/rest-api.md#get-feedws). Feeds refuse
+ROOT even if the bearer can replicate it. The server checks for a live
+`replicate` grant on that graph at subscription time and before every frame.
+If the grant lapses, the server sends `quipu.error` in place of the next
+frame and ends that subscription without advancing its cursor. Once access
+is restored, resume from the last applied cursor.
 
 SQLite commit hooks supply wake hints only. The stream crosses the writer
 barrier and reads the committed feed before delivery; a rolled-back savepoint

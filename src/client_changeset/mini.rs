@@ -1,8 +1,7 @@
 //! A mini-Quipu's local work as one signed `quipu-changeset-v1` proposal, for
 //! a mini whose home cannot be reached through the same-host owner path (a
-//! remote agent). It adds no transport, credential, key or trust root: the
-//! caller holds its own signing key, and home admits the result only through
-//! [`super::master::admit`] under an owner-issued grant.
+//! remote agent). The caller retains its signing key. Home admits a remote
+//! archive promotion under an owner-issued grant and a current identity.
 //!
 //! The frozen base is the home member journal at the mini's cut, acquired with
 //! the mini. It is checked against the mini's own registry entry (home lineage,
@@ -17,7 +16,7 @@
 //! signature bind; the statement digest and envelope fields are unchanged.
 //! Home refuses carriage that still holds an operational key or omits the
 //! statement. Deleted values' origins are not traced (they name the cut).
-//! # arming: library — no HTTP route or credential enrollment is armed.
+//! The remote promotion route cannot enroll credentials.
 
 use std::collections::BTreeMap;
 
@@ -31,6 +30,30 @@ use crate::{Error, Result};
 mod producer;
 #[cfg(unix)]
 pub use producer::{MiniProposal, fork_id, propose};
+
+/// Local cursor signed together with the fork ID, cut and delta.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrozenHead {
+    /// Registered name at home.
+    pub name: String,
+    /// Local mini epoch.
+    pub log_epoch: String,
+    /// Frozen local transaction.
+    pub tx: i64,
+}
+
+/// Extract the cursor from a verified mini proposal.
+pub fn frozen_head(proposal: &SignedChangeSet) -> Result<FrozenHead> {
+    proposal
+        .body
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("# mini-head: "))
+        .and_then(|value| serde_json::from_str::<FrozenHead>(value).ok())
+        .filter(|head| head.tx > 0)
+        .ok_or_else(|| refuse("missing frozen mini head"))
+}
 
 /// The changeset header key carrying the scrubbed writer declarations.
 pub const CARRIED_HEADER: &str = "carried-declarations";

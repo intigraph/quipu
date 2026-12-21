@@ -1,6 +1,6 @@
 # Design: The Signing Plane — governing the trust root like everything else
 
-> **Implementation status (2026-09-30):** **S1, the bitemporal verifier
+> **Implementation status (updated since 2026-09-30):** **S1, the bitemporal verifier
 > registry, is implemented** (aegis-kzt0ql.9.1; see §5 S1).
 > **v1 verdict signing and verifier
 > registration are implemented (§2).** Native session/share attestation also
@@ -18,9 +18,9 @@
 
 ## 1. The question
 
-Verdict signing today spans two systems: quipu signs and verifies, and
-every governed writer (yupana first) re-implements the same scheme by
-convention. Is signing worth bringing in-store the way policies were —
+The original design started with two implementations of verdict signing.
+Quipu now consumes the shared crate (§5 S0).
+Is signing worth bringing in-store the way policies were —
 Σ as facts, the audit as a query? Answer: **the *governance* of signing,
 yes; the keys themselves, no.** The boundary between those two is the
 design.
@@ -40,17 +40,16 @@ design.
   registered ∧ authorized — all by query — and, since aegis-c97o (§5 S3b),
   only over registrations that chain to the human trust root. Quipu never
   self-registers.
-- **The mirror**: yupana's `src/verdict.rs` states "signing MIRRORS
+- **Historical mirror**: yupana's `src/verdict.rs` states "signing MIRRORS
   quipu's `signing.rs` exactly… Diverge from that scheme and the
   signature would be well-formed but never TRUSTED." Two codebases, one
   scheme, kept identical by a doc comment.
 
-The "separate system" is therefore two distinct things: (a) key custody
-outside the store, and (b) the scheme duplicated per writer with nothing
-checking the copies agree. (a) is load-bearing (§4); (b) is debt (§5).
+Private key custody stays outside the store (§4). Sharing the v1 implementation
+reduces drift but says nothing about who can attest a predicate.
 
-Implementation anchors: [`src/signing.rs`](../../src/signing.rs) supplies the
-Ed25519 primitives and `sign_roundtrips_and_rejects_tampering` regression;
+Implementation anchors: [`src/signing.rs`](../../src/signing.rs) re-exports the
+Ed25519 primitives and contains the `sign_roundtrips_and_rejects_tampering` regression;
 [`src/governance/verdict_facts.rs`](../../src/governance/verdict_facts.rs)
 emits signed verdict facts. `test_signed_verdict_end_to_end_root_of_trust` in
 [`src/mcp/tests.rs`](../../src/mcp/tests.rs) proves that a registered, authorized
@@ -70,8 +69,8 @@ boundary. Share import reaches it through
 store's `store_id`, which `GET /stats` reports. A v1 message names no server,
 so a write one quipu accepted could be relayed to another quipu that trusts
 the same key, and it verified there because nonces are per store. Under v2 the
-server signs its OWN id into the message and compares the envelope's
-`audience` claim against it first. A relay is refused as `invalid` (audience
+writer signs the receiving store ID. The server compares the envelope's
+`audience` claim against its own ID first. A relay is refused as `invalid` (audience
 mismatch). An envelope whose claim was rewritten to the relay target passes
 that comparison and fails the signature (`badsig`). A v1 envelope that carries
 an `audience` is `invalid`, because v1 never signs that field. The pinning
@@ -110,7 +109,7 @@ provides `share --attest` and `attest register`; see the
 do not provide this attestation verifier.
 
 This nonce replay protection prevents reusing an attestation. It does not
-implement the historical, as-of trust-root verification proposed below, or
+implement the as-of verification used for verdicts (§5 S1 and S3b) or
 §6's task-scoped capability model.
 
 ### 2.2. Hardware verdict schemes — implemented, off by default
@@ -134,13 +133,15 @@ verification (biometric or PIN) is required for WebAuthn and only reported for
 SSHSIG, where it depends on the key being created with `verify-required`. The counter to record is returned; verification itself stays
 read-only.
 
-The schemes are **off by default** (`[quipu.governance]
-hardware_verdict_schemes`). Until S3 (§5) restricts `VerifierRegistration`
-amendments to an enrolled human key, a registration is still graph-writable,
-so enabling them is an operator decision. While off, both a verdict naming a
-hardware scheme and a write declaring one are refused. The whole-decision
-canonicalization and single-use nonce of the hardware-verdict design are
-separate work; this scheme layer signs the v1 message.
+Hardware verdicts are **off by default**. With `hardware_verdict_schemes`
+disabled in `[quipu.governance]`, both hardware declarations and hardware
+verdict verification refuse. Enabling the flag selects additional verifiers.
+It grants no trust. The [hardware path](../../src/mcp/governance_hardware.rs)
+uses the same registry witness as Ed25519. For example, a valid SSHSIG under
+an unmarked registration cannot yield `trusted: true`. The registration must
+be governed in ROOT and authorize the predicate at that witness (§5 S3b).
+The whole-decision digest and single-use nonce belong to the separate
+`quipu-decision-v2` seal (§5).
 
 ## 3. What replay actually covers today — measured honestly
 
@@ -192,10 +193,11 @@ scope** — never to hold the key.
 
 ### S0 — one signing crate, not two mirrors
 
-Extract the v1 scheme (message format, hash, encodings, key I/O) into a
-shared crate both quipu and yupana depend on. Ends the
-"mirrors exactly" convention immediately; no trust moves anywhere.
-Cheapest item, unblocks nothing but protects everything.
+**Implemented for Quipu.** [Shared signing distribution](signing-distribution.md)
+records the published dependency and acquisition checks. The native replication
+client shares the verification primitive while retaining its own message.
+The original goal also covered removing the Yupana mirror. This repository
+alone cannot establish that migration or parity across consumers.
 
 ### S1 — bitemporal key registry (the prerequisite for the rest)
 
@@ -255,7 +257,7 @@ CEN-M2 grows a column: verdicts whose seal re-verifies as-of.
 >    spend row names this decision and this verdict, the spending
 >    transaction wrote every load-bearing verdict fact (`forPresentation`,
 >    `outcome`, `verifier`, `sealSignature`), and it was recorded before
->    `presentationExpiresAt`. Verdicts are graph-writable until S3, so
+>    `presentationExpiresAt`. S3 gates registrations, not verdict facts. So
 >    without this a hand-written verdict carrying a captured signature (one
 >    `attest` refused as expired, or never received) would verify, and so
 >    would a second verdict on a spent nonce (wu-rev-345 F1).
@@ -281,14 +283,15 @@ CEN-M2 grows a column: verdicts whose seal re-verifies as-of.
 > The seal uses its own predicates where a shared one carries an
 > `rdfs:domain` that inference would apply (`decisionPolicy`,
 > `presentationExpiresAt`, `sealSignature`). Presentation writes are
-> graph-writable until S3 gates them. That cannot forge a verdict (the
+> outside the S3 registry gate. That cannot forge a verdict (the
 > digest is recomputed and the key is checked), but an agent could choose
 > a presentation's nonce or expiry, and the approver sees both in the
 > challenge.
 
-### S2 — the scheme as a versioned fact
+### S2 — the scheme as a versioned fact (proposed)
 
-`aegis:SigningScheme` facts carry the canonical message format, hash
+The registration selector `aegis:signatureScheme` (§2.2) already exists.
+Under S2, `aegis:SigningScheme` facts would carry the canonical message format, hash
 suite, and signature algorithm, versioned bitemporally. Writers fetch
 and self-test against the declared scheme; quipu refuses verdicts
 citing a retired version. A `v2` rollout becomes a bitemporal amendment
@@ -341,8 +344,8 @@ instead of a synchronized multi-repo deploy.
 > constrains graph writers, not hosts. The network paths that skip
 > `transact` (overlay tombstones, freeze, thaw) cannot reach ROOT, which
 > is the only graph the human tier reads. Amendments and the bootstrap
-> PoP verify ed25519 today; the hardware schemes (.9.2) plug into the same
-> verification point.
+> proof of possession use Ed25519 via `signing::verify_hex`. Enabling
+> hardware verdict verification does not change either check.
 
 ### S3b — verdict verification chains to the trust root (aegis-c97o)
 
@@ -354,7 +357,7 @@ instead of a synchronized multi-repo deploy.
 > - **A second governed tier.** A registration carrying an asserted ROOT
 >   `aegis:trustTier "agent"` is gated exactly like a human one: the gate's
 >   snapshot now covers every governed registration (`"human"` or `"agent"`),
->   so adding the marker, or changing anything on a marked registration,
+>   so adding the marker, or changing its sealed content,
 >   needs an `aegis:RegistryAmendment` signed by a human trust-root key
 >   enrolled BEFORE the write. Only human-tier registrations attesting
 >   `urn:quipu:policy:trust-root` can sign amendments; an agent-tier key
@@ -432,7 +435,7 @@ meta-authority policy — only a human trust-root identity may amend
 policy. "Quipu never self-registers" becomes an enforced claim in Σ
 rather than a convention.
 
-### S4 — depends on S1, S3.
+### S4 — task signing (proposed, depends on S1 and S3)
 
 ## 6. Task signing (Stiwi, 2026-08-09) — attestation as a task-scoped capability
 

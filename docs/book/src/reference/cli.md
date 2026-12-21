@@ -463,12 +463,14 @@ quipu audit trace.jsonl --json --db my.db
 **Exit code `1` when the trace contradicts the spec, `0` otherwise** — so a CI
 job can gate on it without parsing anything.
 
-Before any pass runs, `quipu audit` (every form below) requires a usable
-`[quipu] base_ns` in the configuration, and exits `2` without one. It takes no
-`--base-ns` flag, even though the refusal message suggests one. A
-missing trace argument, an unreadable trace file or a store error also exits `1`,
-so `1` alone does not tell a contradiction from a failed run; read the summary
-or stderr to tell them apart.
+All `quipu audit` commands except [`quipu audit tree`](#quipu-audit-tree-tracejsonl)
+require a usable `[quipu] base_ns` in the configuration and exit `2` without one.
+The `tree` command reads only the trace file. The audit commands take no
+`--base-ns` flag, even though the refusal message suggests one.
+
+With a valid namespace, `quipu audit <trace.jsonl>` also exits `1` for a missing
+trace argument, an unreadable trace file or a store error. Read the summary or
+stderr to distinguish a contradiction from a failed run.
 
 Four passes run over every record: **coverage** (is every constraint the trace
 cites actually in Σ, and does every refusal name one), **placement** (was each
@@ -1276,15 +1278,24 @@ also requires `--name NAME`, and `list` refuses `--name`. It accepts no database
 path, endpoint, bearer or actor override. Other per-verb requirements:
 `register`, `materialize`, `plan`, `merge`, `refresh` and `retire` need an
 RFC 3339 `--timestamp`; `register` and `materialize` need `--writable`;
-`retire` needs `--reason final-merge` or `--reason abandoned`; `hold` needs
-`--lease-token`; and `receipt` takes exactly one of `--merge-id` or `--incoming`.
+`hold` needs `--lease-token`; and `receipt` takes exactly one of `--merge-id` or `--incoming`.
 For a bound owner, `plan` and `merge --decisions` do open the owner's home store:
 they preview the merge and, for `merge`, apply it with the decisions.
 
-`bind`, `promote` and `release` are reserved verbs. They parse, then always
-refuse with `unsupported-mini-operation` (exit 64) and write nothing; they are
-listed in help and the [command index](cli-commands.md#qp-mini) so the
-completeness claim stays true, not because they do anything yet. See the
+For `retire`, use `--reason final-merge` after a local merge or
+`--reason abandoned` to discard proposals explicitly. With the `remote` feature,
+use `--reason promoted` on the bound local owner to
+[retire after verified archive promotion](../sharing/mini.md#retire-after-remote-promotion).
+
+Use `quipu mini promote --owner KEY --name NAME` with a remote owner to
+[submit a frozen signed head](../sharing/mini.md#promote-a-frozen-head)
+and verify the receipt. `bind` and `release` are reserved.
+
+All three verbs parse but refuse without writing on local minis. A
+catalog-bound mini returns `unsupported-mini-operation` (exit 64).
+A standalone proposal mini returns `catalog-unbound` (exit 47), even if
+catalog fields were later added to its owner configuration. See the
+[command index](cli-commands.md#qp-mini) and the
 [CLI contract](https://github.com/intigraph/quipu/blob/main/docs/design/mini-quipu-cli.md) for argv, wire objects,
 owner configuration, refusal codes and reconciliation.
 
@@ -1295,7 +1306,7 @@ transaction-visible counting basis, see [mini bases](../sharing/mini.md#select-m
 
 File-level operator verbs for the per-graph ingest pilot: `fence`,
 `export-slice`, `import-slice`, `cutover`, `catalog`, `set-prepare`,
-`set-reverse`, `set-status`, `set-recover`, `set-cutover`,
+`set-reverse`, `set-retire`, `set-status`, `set-recover`, `set-cutover`,
 `set-cutover-status`, `set-admit`, `read-policy`, `enroll`, `reverse` and
 `retire`. They are **feature-gated**: compiled only on Unix with the
 `ownership-witness-s3` cargo feature, which the default and `full` feature

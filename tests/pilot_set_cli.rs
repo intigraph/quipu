@@ -191,6 +191,22 @@ fn coordinator_uses_explicit_phase_and_preserves_each_verbs_flag_checks() {
     );
     l.refuses(
         "owner.db",
+        &["set-retire", "--legacy-db", "legacy.db"],
+        "--journal is required",
+    );
+    l.refuses(
+        "owner.db",
+        &[
+            "set-retire",
+            "--legacy-db",
+            "legacy.db",
+            "--set-journal",
+            "j",
+        ],
+        "unknown argument `--set-journal`",
+    );
+    l.refuses(
+        "owner.db",
         &["set-recover", "--resume", "retire"],
         "expected set-admit",
     );

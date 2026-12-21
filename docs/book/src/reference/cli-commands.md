@@ -154,17 +154,17 @@ Bulk-load an N-Triples, Turtle or N-Quads file into one graph with declared coun
 qp ingest <file>
 ```
 
-- `--graph <VALUE>`: Explicit graph IRI for this operation.
+- `--graph <VALUE>`: Required destination graph IRI.
 
-- `--timestamp <VALUE>`: Valid-time timestamp for the operation.
+- `--timestamp <VALUE>`: Required fixed ISO 8601 timestamp.
 
-- `--declare-count <VALUE>`: Expected ingest triple count.
+- `--declare-count <VALUE>`: Expected triple count (required).
 
-- `--declare-sha256 <VALUE>`: Expected input SHA-256 digest.
+- `--declare-sha256 <VALUE>`: Input SHA-256 digest (required).
 
-- `--format <VALUE>`: Output or input format for this operation.
+- `--format <VALUE>`: Input format: nt (default), ttl or nq.
 
-- `--chunk <VALUE>`: Maximum triples per ingest chunk.
+- `--chunk <VALUE>`: Maximum triples per ingest chunk (default 50000).
 
 - `--base-iri <VALUE>`: Base IRI for relative RDF references.
 
@@ -718,7 +718,7 @@ qp model backfill
 
 ## `qp search-index`
 
-Report, backfill or drop the search indexes.
+Report, backfill or drop a search index. Use explicit status with --kind.
 
 ```text
 qp search-index
@@ -726,7 +726,7 @@ qp search-index
 
 - `--kind <VALUE>`: Index or graph kind to select.
 
-- `--batch-size <VALUE>`: Number of entries per indexing batch.
+- `--batch-size <VALUE>`: Entries per backfill batch (default 500).
 
 ### `qp search-index status`
 
@@ -740,7 +740,7 @@ qp search-index status
 
 ### `qp search-index backfill`
 
-Backfill a search index in batches.
+Backfill one batch per invocation. Paused during UTC minutes 10 through 20 inclusive.
 
 ```text
 qp search-index backfill
@@ -748,7 +748,7 @@ qp search-index backfill
 
 - `--kind <VALUE>`: Index or graph kind to select.
 
-- `--batch-size <VALUE>`: Number of entries per indexing batch.
+- `--batch-size <VALUE>`: Entries per backfill batch (default 500).
 
 ### `qp search-index drop`
 
@@ -1144,11 +1144,11 @@ Read whole transaction change pages from the change feed.
 qp changes
 ```
 
-- `--from <VALUE>`: Exclusive cursor: serve transactions after this id (pass back next_tx).
+- `--from <VALUE>`: Exclusive cursor (default 0). Pass next_tx as --from to resume.
 
 - `--capture <VALUE>`: Change-feed row capture mode.
 
-- `--limit <VALUE>`: Maximum transactions per page, clamped to 1..=10000 (default 100).
+- `--limit <VALUE>`: Whole transactions per page (default 100, clamped to 1..=10000).
 
 - `--graph <VALUE>`: Explicit graph IRI for this operation.
 
@@ -1510,25 +1510,25 @@ qp path backtest <trajectory-IRI>
 
 ### `qp path draft`
 
-Draft a golden-path policy from a trajectory as Turtle for review.
+Print a golden-path grammar as Turtle without writing to the store.
 
 ```text
 qp path draft <trajectory-IRI>
 ```
 
-- `--name <VALUE>`: Name of the generated object.
+- `--name <VALUE>`: Required local name for the grammar.
 
-- `--label <VALUE>`: Human-readable label for the draft.
+- `--label <VALUE>`: Required human-readable label for the grammar.
 
 - `--via <VALUE>`: Predicate or path used for traversal.
 
-- `--omit <VALUE>`: Trajectory step to omit in a counterfactual.
+- `--omit <VALUE>`: Step IRI to omit. Supply one --by per omission, in order.
 
-- `--by <VALUE>`: Identity recording a resolution.
+- `--by <VALUE>`: Decision IRI authorizing the corresponding --omit.
 
 - `--dead-end <VALUE>`: Step to mark as a dead end in the drafted path grammar.
 
-- `--json`: Print machine-readable JSON.
+- `--json`: Print a JSON report with the draft in the turtle field.
 
 ## `qp align`
 
@@ -2156,7 +2156,7 @@ qp mini register
 
 - `--mini <VALUE>`: One relative filename under the configured private mini directory.
 
-- `--writable <VALUE>`: Exact writable graph IRI; repeatable.
+- `--writable <VALUE>`: Required writable graph IRI. Repeat for additional graphs.
 
 - `--reference <VALUE>`: Exact same-owner reference graph IRI; repeatable.
 
@@ -2178,7 +2178,7 @@ qp mini materialize
 
 - `--mini <VALUE>`: One relative filename under the configured private mini directory.
 
-- `--writable <VALUE>`: Exact writable graph IRI; repeatable.
+- `--writable <VALUE>`: Required writable graph IRI. Repeat for additional graphs.
 
 - `--reference <VALUE>`: Exact same-owner reference graph IRI; repeatable.
 
@@ -2288,9 +2288,9 @@ qp mini receipt
 
 - `--name <VALUE>`: Required confined fork name.
 
-- `--merge-id <VALUE>`: Exact native merge ID; exclusive with incoming.
+- `--merge-id <VALUE>`: Supply either the exact native merge ID or --incoming.
 
-- `--incoming <VALUE>`: Frozen STORE@EPOCH#TX cursor; exclusive with merge-id.
+- `--incoming <VALUE>`: Supply either a frozen STORE@EPOCH#TX cursor or --merge-id.
 
 - `--mode <VALUE>`: atomic (default), partial-entity or partial-slot.
 
@@ -2310,7 +2310,7 @@ qp mini retire
 
 - `--mini <VALUE>`: One relative filename under the configured private mini directory.
 
-- `--reason <VALUE>`: Required final-merge or abandoned retirement reason.
+- `--reason <VALUE>`: Required final-merge, promoted or abandoned retirement reason.
 
 - `--timestamp <VALUE>`: Required RFC 3339 timestamp; keep identical for plan and merge.
 
@@ -2332,7 +2332,7 @@ qp mini refresh
 
 ### `qp mini bind`
 
-Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing.
+Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound).
 
 ```text
 qp mini bind
@@ -2346,7 +2346,7 @@ qp mini bind
 
 ### `qp mini promote`
 
-Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing.
+Promote a signed frozen head and verify the receipt with a remote owner; bound local exit 64, standalone exit 47.
 
 ```text
 qp mini promote
@@ -2360,7 +2360,7 @@ qp mini promote
 
 ### `qp mini release`
 
-Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing.
+Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound).
 
 ```text
 qp mini release
@@ -2516,7 +2516,7 @@ qp audit quarantine list
 
 #### `qp audit quarantine purge`
 
-Purge quarantined evidence by graph, age or all.
+Erase sealed attempts by graph or age. An unscoped purge requires --all.
 
 ```text
 qp audit quarantine purge
@@ -2524,13 +2524,13 @@ qp audit quarantine purge
 
 - `--graph <VALUE>`: Explicit graph IRI for this operation.
 
-- `--before <VALUE>`: Purge entries older than this timestamp.
+- `--before <VALUE>`: Purge entries older than this timestamp. Overrides --older-than.
 
-- `--older-than <VALUE>`: Minimum age for quarantine purging.
+- `--older-than <VALUE>`: Purge entries older than this many days.
 
-- `--all`: Select all retained quarantine entries.
+- `--all`: Allow an unscoped purge. Graph and age filters still apply.
 
-- `--json`: Print machine-readable JSON.
+- `--json`: Report the purge count, time, scope and retained evidence in JSON.
 
 ## `qp pilot`
 
@@ -2708,17 +2708,19 @@ qp pilot set-retire
 
 - `--db <VALUE>`: Legacy store file.
 
+- `--legacy-db <VALUE>`: Legacy store file.
+
 - `--owner-file <VALUE>`: Owner store file.
 
 - `--graph-set <VALUE>`: Graph-set planning catalog.
 
-- `--catalog <VALUE>`: Live graph catalog file.
+- `--catalog <VALUE>`: Live catalog with --set-journal, original routed plan with --legacy-db.
 
-- `--next-catalog <VALUE>`: Next graph catalog file.
+- `--next-catalog <VALUE>`: Successor after reverse.
 
 - `--set-journal <VALUE>`: Graph-set journal file.
 
-- `--journal <VALUE>`: Journal file.
+- `--journal <VALUE>`: Protected owner enrollment journal.
 
 - `--witness-config <VALUE>`: Witness configuration file; credentials live in its 0600 file.
 

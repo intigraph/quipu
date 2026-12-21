@@ -7,8 +7,10 @@ depend on shape text, not on the graph being written.
 
 The policy splitter now retains at most 16 input/output pairs. Eviction is not
 per entry: when a new pair arrives at a full cache, the whole cache is cleared
-before the new pair is inserted (`src/shacl_policy_cache.rs`). Inputs larger
-than 1 MiB use the original parser without entering the cache. Hash hits compare
+before the new pair is inserted (`src/shacl_policy_cache.rs`). The cutoff applies
+to the UTF-8 byte length of each input. Exactly 1 MiB is eligible. Larger
+inputs bypass the cache without evicting existing entries. The limit does
+not bound the combined size of the inputs and split outputs. Hash hits compare
 the complete input before reuse; hash collisions, edits and eviction cannot
 substitute another document's policy. Parsing and output cloning happen outside
 the cache mutex. A poisoned optional cache falls back to the original parser.

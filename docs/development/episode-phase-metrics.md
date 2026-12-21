@@ -59,18 +59,23 @@ embedding phases when comparing with older processes. Unlocked HTTP provider
 inference contributes to none of them; inline library inference remains in
 `embedding`. The subphases do not move computation or change vector ownership.
 
+Replace `<host:port>` with the scrape target for one instance. Each phase
+count includes skipped work, so the mean below includes zeroes. For
+example, if one of ten attempts spends 100 ms in a phase and the rest
+skip it, the mean is 10 ms per attempt.
+
 Mean seconds per attempted episode, by phase, for a selected caller:
 
 ```promql
-sum by (phase) (rate(quipu_episode_phase_seconds_sum{client="github-ingress"}[10m]))
+sum by (phase) (rate(quipu_episode_phase_seconds_sum{instance="<host:port>",client="github-ingress"}[10m]))
 /
-sum by (phase) (rate(quipu_episode_phase_seconds_count{client="github-ingress"}[10m]))
+sum by (phase) (rate(quipu_episode_phase_seconds_count{instance="<host:port>",client="github-ingress"}[10m]))
 ```
 
 Handler seconds consumed per second, by phase:
 
 ```promql
-sum by (phase) (rate(quipu_episode_phase_seconds_sum{client="github-ingress"}[10m]))
+sum by (phase) (rate(quipu_episode_phase_seconds_sum{instance="<host:port>",client="github-ingress"}[10m]))
 ```
 
 The phase histogram shares the existing duration bucket edges (5 ms through
@@ -84,8 +89,9 @@ sum(increase(quipu_episode_phase_seconds_sum{instance="<host:port>"}[1h]))
 sum(increase(quipu_http_request_duration_seconds_sum{instance="<host:port>",endpoint="/episode"}[1h]))
 ```
 
-Replace `<host:port>` with the selected instance's scrape target; without the
-selector the ratio mixes instances, including ones running older builds.
+Check that the instance completed requests during the hour. With zero
+accumulated HTTP duration the ratio is undefined. Including other
+instances can mask missing observations on one build.
 
 Compare HTTP p95 against an equivalent baseline hour with similar load and
 request mix. Use the same histogram buckets and quantile estimator.

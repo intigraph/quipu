@@ -89,6 +89,7 @@ pub(crate) struct RetireRequest<'a, B: Objects> {
 pub(crate) struct RetireReceipt {
     pub(crate) store_id: String,
     pub(crate) generation: u64,
+    pub(crate) successor_generation: u64,
     pub(crate) operation: String,
     /// `RETIRED` on success; the only state this receipt is ever built for.
     pub(crate) witness_state: &'static str,
@@ -404,6 +405,7 @@ pub(crate) fn retire_owner<B: Objects>(req: &RetireRequest<'_, B>) -> Result<Ret
     Ok(RetireReceipt {
         store_id: request.source.store_id.clone(),
         generation: request.source.generation,
+        successor_generation: request.successor_generation,
         operation: request.operation,
         witness_state: "RETIRED",
         journal_state: "RETIRED",

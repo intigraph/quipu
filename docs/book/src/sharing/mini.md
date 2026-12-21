@@ -39,8 +39,9 @@ graph. Native callers use `local::unbound::UnboundMini::open` and `transact`.
 References refuse because no home is bound. Listing returns a name-sorted array
 of standalone identities in `listing`; it does not claim home registry coverage.
 
-`plan`, `merge`, `refresh`, receipt/recovery operations and final-merge retirement
-refuse with exit **47**, `error.code: "catalog-unbound"`, `writes: "NONE"`.
+`plan`, `merge`, `refresh`, receipt and recovery operations, `retire --reason final-merge`
+and `retire --reason promoted` all exit with status **47** and report
+`error.code: "catalog-unbound"` and `error.writes: "NONE"`.
 Abandonment works with `retire --reason abandoned --timestamp ...`; it fences
 future writes and keeps the proposal file readable. Binding, release and
 promotion are unavailable. A future explicit bind protocol must record a
@@ -116,9 +117,16 @@ Both `register` and `materialize` require an explicit graph set: repeat
 read-through members. A mini copies its writable members only; a reference
 member is recorded and read at home (see
 [Read-through reference members](#read-through-reference-members)).
-Unselected graphs stay at home. A routed owner still
-requires its complete catalog graph set; the legacy owner allows an exact
-subset of its registered graphs.
+
+For a catalog-bound mini, select **1 to 256 distinct graph IRIs** across both
+roles, including at least one writable graph. Use exact IRIs. A graph cannot
+appear twice, even in different roles. All writable graphs must share one home
+file. A routed owner requires its complete catalog graph set as writable
+members. The legacy owner allows a subset of its registered graphs.
+
+The CLI checks each reference against the selected owner's store ID.
+A reference to another owner fails with `unsupported-cross-owner-reference`
+(exit 66). Standalone proposals have no home and cannot use references.
 
 ```sh
 quipu mini register --owner local --name working \
@@ -147,6 +155,97 @@ and mini identity; materialization, base verification and later merge digests
 reuse it. Older entries without this field retain the 10,000 default. The
 standalone local-sync ROOT journal retains its separate default bound.
 
+## Promote a frozen head
+
+A registered mini with one writable archive can send its changes to home.
+The home operator sets `QUIPU_MINI_ARCHIVES` to a JSON map from authenticated
+principal IRI to exact archive IRI, for example
+`{"urn:principal:alice":"urn:archive:alice"}`. The signer must match that
+principal. Home must also have a current governed key registration and a
+`ClientWriteGrant` covering that key, home lineage, graph and every changed
+predicate. A shared bearer alone cannot promote. Neither spelling of ROOT is
+eligible. The route cannot enroll keys or issue grants.
+
+On Unix, freeze the mini using `client_changeset::mini::propose` with the
+home member journal from the registered cut and a fresh `ProposalIdentity`.
+Sign the returned `prepared` value with the existing registered key using
+`prepared.sign(&key)`. Save that `SignedChangeSet` as private JSON beside
+the mini, appending `.promotion.json` to its filename. The signature binds
+the mini name, store, epoch, head transaction, cut, scrubbed declarations
+and delta. Keep those bytes for recovery even if the mini advances.
+
+For the CLI with the `remote` feature, add a dedicated remote owner to
+the private `QUIPU_MINI_OWNERS` file. Replace the example public key with
+the registered Ed25519 public key in hex. Use a private directory and files
+with no group or other access.
+
+```json
+{
+  "version": 1,
+  "owners": {
+    "archive": {
+      "mini_directory": "/srv/minis",
+      "graph": "urn:archive:alice",
+      "home": "https://home.example",
+      "token_file": "/srv/secrets/archive-bearer",
+      "public_key": "<registered public key>"
+    }
+  }
+}
+```
+
+Run `quipu mini promote --owner archive --name findings` to submit
+`findings.db.promotion.json`. The CLI verifies the pinned signature and
+uses HTTPS without redirects. MCP clients send the same signed object
+inline as `proposal` to `quipu_mini_promote`.
+
+1. Look up the operation with `action=lookup`. Only `absent` permits
+   `action=apply`. The CLI performs this check automatically.
+2. Home compares the registered cut with the signed proposal and merges
+   against current data. A conflict returns `base`, `ours` and `theirs`
+   per held slot. No slot commits and no receipt is created. Review the
+   rows before preparing a new proposal. The CLI returns exit 35.
+3. Confirm acceptance by lookup. Home verifies the receipt fingerprint
+   and reconstructs the archive at the accepted transaction to check its
+   hash, every insert and every deletion. The CLI compares the receipt
+   and exact N-Quads with the signed request. The receipt comes from the
+   authenticated home and has no independent offline signature.
+4. If confirmation fails, the CLI reports `UNKNOWN` and exits 75. Preserve
+   the signed file and retry the same command. Never change the operation ID
+   to recover a lost response.
+
+### Retire after remote promotion
+
+Use a build with the `remote` feature. In the protected owners file, add
+`"promotion": {"owner": "archive", "signer": "writer"}` to the **local**
+bound owner. Replace `writer` with the registered signer. The remote owner
+must pin the same graph and mini directory as the local registration.
+
+Keep the original signed file. After checking acceptance, save the complete
+JSON result from `mini promote` as `findings.db.receipt.json` beside
+`findings.db.promotion.json` with mode 0600. For a custom mini filename,
+append each suffix to that filename. Then run the following commands.
+
+```sh
+quipu mini retire --owner local --name findings --reason promoted --timestamp 2026-02-01T00:00:00Z
+quipu mini status --owner local --name findings
+```
+
+Retirement performs only an authenticated lookup at the archive. It compares
+the entire retained response and rebuilds the signed changeset from the
+registered cut and current mini. A different head, signer, graph, operation
+or result refuses retirement. Keep the files and retry the same command if
+confirmation or closure is uncertain. The fence pins the exact evidence
+across an interrupted retirement.
+
+Check that `state.registry` is `retired`, `state.mini_fenced` is true and
+`retirement.last_merge` is `promoted`. Compare `retirement.fenced_head`
+with the selected transaction, `promotion.receipt` with the accepted receipt
+and `promotion.inserted` and `promotion.deleted` with the original readback.
+Status reads the local registry offline. The archive evidence is separate
+from local merge history. Use `final-merge` for local merges and `abandoned`
+only for explicit discard.
+
 ## Refresh a clean long-lived mini
 
 ```sh
@@ -155,8 +254,9 @@ quipu mini refresh --owner local --name working --timestamp 2026-02-01T00:00:00Z
 
 Refresh retains the mini's identity and advances its recorded home cut by
 replaying the home's change feed for writable members. Reference members remain
-read-through. The existing mini feature switch and protected owner configuration
-are required; this command enables no client routing or scheduled refresh.
+read-through. For `--owner local`, set `QUIPU_MINI_OWNERS` to the path of the
+protected JSON file containing the `owners.local` entry. Refresh needs no
+separate feature switch and enables neither client routing nor scheduled refresh.
 
 Merge local proposals first, including held remainders. Refresh refuses them
 with `unmerged-local-writes` (exit 41). Shapes pinned during materialization
@@ -166,8 +266,8 @@ requires a new fork.
 A changed home log epoch, unavailable
 feed gap or unreplayable record requires a new fork: `refork-required` (exit 45).
 A changed shape pin also requires a new fork. Each refresh admits at most
-262,144 feed records and a conservative 64 MiB encoded bound; larger gaps refuse
-with `refresh-limit` (exit 46), without applying a partial refresh.
+262,144 feed rows across transactions and a conservative 64 MiB encoded bound.
+Larger gaps refuse with `refresh-limit` (exit 46), without applying a partial refresh.
 
 The result's `refresh` object records an intent id, `from`, `through`, and
 `rows_applied`. Rows, local cut and clean-head marker commit atomically. A
@@ -268,10 +368,10 @@ remains, then retry under the same name.
 
 ## History stays at home
 
-A mini holds the active state of each member at its cut, plus its own local
+A catalog-bound mini holds each writable member’s active rows at its cut plus local
 edits. It never copies history, so it cannot answer what was true before the
 cut, or a valid-time question about any instant. Native callers read a member
-through `MiniQuipu::member_rows_as_of(graph, as_of, home)`:
+through `MiniQuipu::member_rows_as_of(graph, as_of, home)`. For writable members:
 
 - A current-state read, or a transaction position at or after the cut, is
   answered locally (`Answered::Local`).
@@ -309,7 +409,7 @@ over a board's primary graph, are answered locally.
 
 ## What a fork costs
 
-`register` and `materialize` copy only the rows of each member that are
+`register` and `materialize` copy only writable members’ rows that are
 active at the cut. They find those rows through the current-fact index and
 read them in table order; they never walk a member's history. The new file
 then holds those rows plus the store's secondary indexes, built once after the
@@ -330,9 +430,8 @@ rows in those graphs, wrote a 6.3 GB mini. Three runs on a shared SATA SSD
 took 290, 416 and 477 seconds. In the fastest run the stages were: home read
 and base journals 73 s, registration 8 s, copy 46 s, index build 52 s, commit
 79 s, copy verification 20 s and completion 10 s. The index build and commit
-grew to 170–181 s and 68–123 s when the disk was busy. A fork of large members
-is I/O-bound. Fork from a quiet home disk, and keep fork-heavy workflows on
-smaller graph sets.
+grew to 170–181 s and 68–123 s when the disk was busy. These timings describe this fixture.
+Measure on your own storage before choosing a graph set or scheduling forks.
 
 `examples/mini_fork_cost.rs` repeats this measurement on a disposable copy of
 a home.

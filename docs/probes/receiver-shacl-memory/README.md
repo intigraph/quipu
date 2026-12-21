@@ -9,13 +9,42 @@ This probe records where the memory goes (aegis-49s, finding 3).
 - Input: that release's own repository share, 359,444 triples in `export.nt`
   (73 MB), with its `shapes.ttl` (223 node shapes).
 - Measured with GNU time on a Linux host, 2 rayon threads unless noted.
-- Reproduce: `docs/probes/receiver-shacl-memory/measure.sh <quipu> <share-dir>`.
-  The script covers only the `quipu validate` rows: the whole export and its
-  line prefixes (the linear-growth table), plus the one-trivial-shape baseline.
-  It does not run `quipu import`, does not set `RAYON_NUM_THREADS`, and does not
-  validate shapes one at a time (its header mentions per-shape groups, but that
-  step is not implemented). Those rows were measured by hand with the same GNU
-  time invocation.
+
+## Repeat the measurements
+
+Set `bin` to the release executable and `share` to the unpacked release
+share. From the repository root, [measure.sh](measure.sh) times validation
+at 12%, 25%, 50% and 100% by line count, then validates the entire export
+with a trivial shape. Optional percentages replace the default list.
+The script suppresses diagnostics and ignores exit status, so a timing
+line alone cannot confirm successful validation.
+
+```sh
+export RAYON_NUM_THREADS=2
+docs/probes/receiver-shacl-memory/measure.sh "$bin" "$share"
+```
+
+The script does not run imports, set thread counts or split shapes.
+For separate controls, use fresh receiver databases and time staging
+before promotion, following the v0.18.2 build script.
+
+```sh
+work=$(mktemp -d)
+"$bin" shapes load repository-share "$share/shapes.ttl" --db "$work/shaped.db"
+/usr/bin/time -v "$bin" import "$share" --db "$work/shaped.db"
+/usr/bin/time -v "$bin" import "$share" --db "$work/plain.db"
+RAYON_NUM_THREADS=1 /usr/bin/time -v "$bin" validate \
+  --shapes "$share/shapes.ttl" --data "$share/export.nt"
+```
+
+For each shape, prepare a Turtle file with that target shape, its prefixes
+and referenced constraints. Repeat the following command with `shape` set
+to that file and compare peak RSS with the trivial-shape baseline.
+The original individual shape files are not included here.
+
+```sh
+/usr/bin/time -v "$bin" validate --shapes "$shape" --data "$share/export.nt"
+```
 
 ## Result
 
@@ -30,7 +59,7 @@ This probe records where the memory goes (aegis-49s, finding 3).
 The validation reports 0 violations and 1 warning. Nearly all of the import's
 peak is SHACL validation, not parsing or storage.
 
-Memory is linear in the data. It is not a quadratic blow-up:
+Peak RSS grew roughly linearly over the measured prefixes.
 
 | Prefix of `export.nt` | Triples | Peak RSS |
 |---|---|---|
@@ -48,7 +77,7 @@ shapes carry about 4.5 GiB between them; every other shape adds under 0.4 GiB:
 | `QuipuNoHandAuthoredIdentity` | 38,688 `owl:sameAs` subjects | +1.6 GiB |
 | `CodeSymbolShape` | code symbols | +0.9 GiB |
 
-## Why
+## Interpretation for v0.18.2
 
 The validator is `shacl` 0.3.36 (rudof) in native mode over an in-memory graph.
 For each property shape it validates every value node as its own focus node and
@@ -56,8 +85,8 @@ records the outcome in a shared `(node, shape)` typing cache
 (`validator/engine/validate.rs`, `validator/cache/shared.rs`). The cache lives
 for the whole validation and is never evicted, so memory grows with the number
 of value nodes: every label, mention and file path of every chunk and symbol.
-A single rayon thread barely changes the peak, so the cost is the cache, not
-concurrency.
+A single Rayon thread barely changed the peak. This is consistent with cache
+retention, though the measurements do not isolate cache allocations.
 
 `QuipuNoHandAuthoredIdentity` targets the subjects of `owl:sameAs`. Since the
 public-name rewrite (#970), every published entity carries one, so that shape

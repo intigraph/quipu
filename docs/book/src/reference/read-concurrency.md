@@ -39,6 +39,10 @@ queries. `K` must be positive and less than the ordinary reader count (after
 raising `K` lets more run but leaves fewer readers for everything else, so
 change it as a measured step.
 
+In process, a heavy read waits for its heavy permit before it competes for
+an ordinary reader. The request deadline covers both waits. Expiry at the
+heavy permit returns 408 even when early shedding is enabled.
+
 ## Read processes (opt-in isolation)
 
 `read_processes = N` starts N read-only worker processes on loopback ports
@@ -50,7 +54,7 @@ Quipu refuses `read_processes > 0` without `memory_budget_mib`.
 What changes when workers are on, and why it is not a free capacity upgrade:
 
 - The primary forwards a fixed list of bounded read endpoints to the workers:
-  `GET`/`POST`/`HEAD` on `/query`, `/search`, `/search_query`,
+  read requests using `GET`, `POST` or `HEAD` on `/query`, `/search`, `/search_query`,
   `/unified_search`, `/hybrid_search`, `/search_nodes`, `/search_facts`,
   `/search/nodes`, `/ask`, `/resolve`, `/graphs`, `/entity`, `/fragments` and
   `/reconcile`. It no longer answers those from its own read pool. Every other
@@ -61,13 +65,15 @@ What changes when workers are on, and why it is not a free capacity upgrade:
   `heavy_read_operations` labels runs on worker 0's separate heavy lane, which
   admits at most `K` such requests service-wide (`K` is never multiplied by the
   worker count).
-- A read that finds no free worker slot is refused at once with
-  `all read processes are busy` (HTTP 503). It does not queue, and it does not
-  fall back to the primary.
+- A read that finds no free worker slot is refused at once
+  with HTTP 503 (`all read processes are busy`) by default. With
+  [early shedding](#early-read-shedding) enabled, it gets HTTP 429 with
+  `workers_busy` and `Retry-After`. Neither case queues or falls back to the
+  primary.
 
 So concurrent read capacity with workers is roughly N ordinary + K heavy
-requests, and overflow becomes immediate 503s instead of waiting. One worker
-is **less** concurrent than the default in-process pool of 4. Size N to your
+requests. One worker is **less** concurrent than the default in-process
+pool of 4. Size N to your
 measured peak read concurrency, and size `memory_budget_mib` to cover every
 connection (at least 64 MiB per connection; Quipu validates this).
 
@@ -75,7 +81,8 @@ Verify workers are live:
 
 - startup stderr: `read process pool: N separate read-only workers; total memory budget …`;
 - `GET /health` returns `x-quipu-read-processes-alive: N`, or 503
-  `{"status":"degraded","reason":"read_process_unavailable"}` when a worker is missing;
+  with `status: "degraded"`, `reason: "read_process_unavailable"` and the
+  counts `read_processes` and `read_processes_alive` when a worker is missing.
 - the listening loopback ports `read_process_base_port … +N-1`.
 
 Rollback: `read_processes = 0` and restart. The in-process pool resumes.
@@ -98,8 +105,10 @@ at the query itself.
 ## Early read shedding
 
 `read_admission_wait_ms` (default `0` = off) bounds how long a read waits for
-an ordinary reader. Off, a queued read waits until its request budget ends and
-then answers 408 with no retry hint. On, a read that is not admitted within
+an ordinary reader. With shedding off, an expired request budget returns
+408 without a retry hint. If both `read_admission_wait_ms` and
+`request_timeout_ms` are zero, neither limits the ordinary admission wait.
+With shedding on, a normal read that is not admitted within
 `min(read_admission_wait_ms, remaining request budget)` is refused **before it
 runs** with HTTP 429, a `Retry-After` header, and a JSON body:
 
@@ -116,7 +125,8 @@ indicated delay. A deadline that expires after execution has started still
 answers 408.
 
 Callers that are not latency-critical (status displays, dashboards, pollers)
-send `X-Quipu-Priority: background`. A background read never queues: it runs
+send `X-Quipu-Priority: background`. With shedding enabled, a background
+read skips the ordinary reader queue. It runs
 only while more than `read_background_reserve` permits are free, otherwise it
 is refused at once with 429. The header can only lower a request's priority;
 any other value, or a duplicated header, is treated as `normal`.
@@ -124,11 +134,15 @@ any other value, or a duplicated header, is treated as `normal`.
 `Retry-After` is estimated as the time for the reads queued ahead to drain:
 the measured mean read service time, times the waiting reads plus one, divided
 by the pool's capacity (reads running plus permits free), rounded up and
-clamped to 1–30 seconds. Shed counts appear on `/metrics` as
-`quipu_read_shed_total{reason}`.
+clamped to 1–30 seconds. The `reason` field in a 429 response matches the
+`reason` label on `quipu_read_shed_total` at `/metrics`.
 
-With read processes on and shedding armed, `all read processes are busy` is a
-429 with `Retry-After` (reason `workers_busy`) instead of a bare 503.
+| Reason | What prevented admission |
+|---|---|
+| `wait_exceeded` | A normal read ran out of time waiting for an ordinary permit. |
+| `background_reserve` | A background read could not immediately take a permit while leaving the reserve free. |
+| `workers_busy` | The primary found no free slot for the forwarded request. |
+
 Transport, identity and response-budget failures of a worker stay 503.
 
 Rollback: set `read_admission_wait_ms = 0` and restart.
@@ -138,11 +152,15 @@ Rollback: set `read_admission_wait_ms = 0` and restart.
 `[quipu.server] query_singleflight = true` opts into per-process sharing of
 overlapping identical local `/query` reads. It defaults to false. Complete
 input, scope, representation, authority and a live database generation fence
-separate flights; completed results are never cached. At most 32 flights run
-at once, each with at most 16 followers; a request beyond either bound takes
-the ordinary path. A response larger than 1 MiB, or one that is not a success,
-is returned to its leader and not shared. Each follower keeps its own wait
-budget.
+separate flights. Completed results are never cached. At most 32 flights run
+at once, each with at most 16 live followers. A request beyond either bound takes
+the ordinary path. Sharing requires a successful response with a
+known body size of at most 1 MiB. If the leader fails, is cancelled or
+cannot share its answer, followers retry independently within their remaining
+budget. Each follower uses `request_timeout_ms` when positive. Otherwise it
+uses the smaller of a positive `query_timeout_ms` and 30 seconds, or 30 seconds
+when both timeouts are off.
+
 Remote/non-deterministic queries use the ordinary path. Mounted and frozen-pack
 stores may share reads only when every source generation and evaluation snapshot
 is proven. An unavailable source, changed mount registry or replaced file bypasses
@@ -155,8 +173,10 @@ qualification boundaries.
 A follower server (`[quipu.server.replica]`, built by `quipu follow`) serves
 reads from its own copy, refuses writes (naming `primary_url`), and answers
 `GET /replica/ready` for failover checks. A relay (`[quipu.server.relay]`)
-follows an upstream and serves its own children. These add read capacity on
-**another host** rather than inside one server; see
+follows an upstream and serves its own children. Check its
+[scoped read restrictions](rest-api.md#scoped-relay-reads) before directing
+traffic to it. For example, relay `POST /search` requires explicit keyword
+mode and a dataset within the subscription. See
 [REST API: `GET /replica/ready`](rest-api.md#get-replicaready) and
 [change feed](../architecture/change-feed.md).
 

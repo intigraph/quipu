@@ -20,8 +20,9 @@ emergent. Select a node and the lattice re-lights by personalized PageRank
 seeded on it. No server — the graph is a baked Quipu export.
 
 **[Explore this repository's graph](explore/)** — Quipu's own code and docs as a
-knowledge graph, 61k triples shipped with every release, imported and queried
-**by Quipu itself compiled to WebAssembly**. The pack is verified against its
+knowledge graph, imported and queried
+**by Quipu itself compiled to WebAssembly**. [Repository packs](sharing/index.md)
+are optional release assets. The pack is verified against its
 manifest, its shapes are adopted, and it is staged and promoted in your tab
 before you can query it: the receiving half of the sharing story below, running
 rather than described. Then edit it — add, change and retract facts through the real
@@ -99,16 +100,17 @@ from a single triple to aggregates and temporal queries using concrete examples.
 ## Quick Taste
 
 ```bash
-# Load some facts
+# Create a small Turtle file and load it
+printf '<http://example.org/alice> <http://example.org/name> "Alice" .\n' > data.ttl
 quipu knot data.ttl --db my.db
 
 # Query with SPARQL
 quipu read "SELECT ?name WHERE { ?s <http://example.org/name> ?name }" --db my.db
 
 # Start the server
-quipu-server --db my.db --bind 0.0.0.0:3030
+quipu-server --db my.db --bind 127.0.0.1:3030
 
-# Query over HTTP
+# In another terminal, query over HTTP
 curl -s localhost:3030/query -X POST \
   -H "Content-Type: application/json" \
   -d '{"query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5"}'
@@ -130,5 +132,6 @@ graph TD
 
 Facts enter through validation, land in the immutable log, and are queryable
 through SPARQL, vector similarity, or graph algorithms. Every fact has a
-transaction timestamp and an optional valid-time window — you can always
-time-travel to see the state at any point.
+transaction timestamp and an optional valid-time window. Query the home store
+for past states. A [mini](sharing/mini.md#history-stays-at-home) copies active
+facts at its cut and leaves earlier history at home.

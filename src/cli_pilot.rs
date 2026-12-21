@@ -61,14 +61,14 @@ pub fn run(args: &[String]) {
         "cutover" => cutover(rest),
         "catalog" => catalog(rest),
         "enroll" => enroll::enroll(rest),
-        "set-retire" => coordinator::retire(rest),
+        "set-retire" if !rest.iter().any(|s| s == "--legacy-db") => coordinator::retire(rest),
         "set-status" if rest.iter().any(|s| s == "--set-journal") => coordinator::status(rest),
         "set-recover" if rest.first().is_some_and(|s| s == "--resume") => {
             coordinator::recover(&rest[1..])
         }
         "set-reverse" => set_reverse::run(rest),
         "reverse" => reverse::reverse(rest),
-        "retire" => retire::retire(rest),
+        "retire" | "set-retire" => retire::retire(verb, rest),
         "read-policy" => read_policy::apply(rest),
         "set-prepare" | "set-status" | "set-recover" => set::run(verb, rest),
         "set-cutover" | "set-cutover-status" => set_cutover::run(verb, rest),
@@ -113,6 +113,7 @@ usage: quipu pilot <verb> [--execute]   (dry run unless --execute)
   pilot read-policy --file POLICY --owner IRI --grant-file INPUT --source PROVENANCE [--execute]
   pilot enroll --db DB --journal J --unit full-store --principal P --witness-config F [--identity-registry R] [--execute]
   pilot reverse --db LEGACY --owner-file OWNER --graph IRI --revision R --generation G --catalog CAT_R --next-catalog CAT_R1 [--journal J] [--execute]
+  pilot set-retire --journal J --legacy-db LEGACY --root-principal P --operator O --owner-file OWNER --catalog PLAN --next-catalog LIVE --witness-config F [--identity-registry R] [--execute]
   pilot retire --journal J --legacy-db LEGACY --root-principal P --operator O --owner-file OWNER --catalog CAT_R --next-catalog CAT_R1 --witness-config F [--identity-registry R] [--execute]";
 
 /// Parse `rest` against an exact allow-list. Values never echo into errors.

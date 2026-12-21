@@ -42,6 +42,8 @@ impl WitnessSource for Source {
                     if authority.store_id == route.store_id
                         && authority.epoch == route.log_epoch
                         && authority.policy == route.policy => {}
+                // S1 refuses these states explicitly. Preserve that evidence.
+                Reply::Ok((WitnessHead::Reserved { .. } | WitnessHead::Retired { .. }, _)) => {}
                 _ => return Reply::Unknown,
             }
         }
@@ -51,20 +53,30 @@ impl WitnessSource for Source {
 
 fn source(file: &CutoverFile<'_>) -> Result<Source> {
     let store = Store::open_read_only(path(file.db)?)?;
-    witness_source(file, store.store_id()?, None)
+    witness_source(file.witness, store.store_id()?, None)
 }
 
 fn witness_source(
-    file: &CutoverFile<'_>,
+    config: &IngestPilotConfig,
     id: String,
     expected: Option<crate::graph_catalog::Route>,
 ) -> Result<Source> {
-    let backend = super::super::ownership_enroll_pilot::pilot_backend(file.witness)?;
+    let backend = super::super::ownership_enroll_pilot::pilot_backend(config)?;
     Ok(Source {
         expected,
-        profile: file.witness.profile.clone(),
+        profile: config.profile.clone(),
         witness: ObjectWitness::attach(id, backend),
     })
+}
+
+pub(in crate::store) fn routed_witness(
+    config: &IngestPilotConfig,
+    route: &crate::graph_catalog::Route,
+) -> Result<impl WitnessSource> {
+    if route.policy != config.installed_policy {
+        return Err(refused("witness policy differs from catalog"));
+    }
+    witness_source(config, route.store_id.clone(), Some(route.clone()))
 }
 
 /// Bind the server writer to the same authority checked at cutover.
@@ -87,7 +99,7 @@ pub(crate) fn open_legacy(
         super::super::graph_owner::GraphSetRouter::verify_fence(catalog, store)
     };
     verify(&Store::open_read_only(db)?)?;
-    let witness = witness_source(file, route.store_id.clone(), Some(route.clone()))?;
+    let witness = routed_witness(file.witness, route)?;
     let store = Store::open_enrolled(
         db,
         &EnrolledStartup {

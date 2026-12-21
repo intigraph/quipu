@@ -115,19 +115,30 @@ Stage A adoption (`quipu store adopt` / `store restore`) is a local
 lineage marker. It is **not** the witness-backed owner enrollment and
 retirement path, which is a separate, newer scope:
 
-- Owner enrollment (`src/store/ownership_enroll.rs`) binds an existing
-  database to a create-only external witness, a journal and an owner-only
-  inventory, then proves it through enrolled startup. Its only CLI caller is
-  `quipu pilot enroll`, which is compiled only into a build with the
-  `ownership-witness-s3` feature on Unix; dry run is its default.
-- Owner retirement (`src/store/ownership_retire.rs`, `ownership_retire_set.rs`)
-  retires a reversed pilot owner back to legacy ROOT through the witness. It
-  has no general CLI.
-- `src/store/ownership_startup.rs` keeps the handoff-enrollment startup
-  boundary fail-closed: Stage A adoption never grants it.
+On Unix builds with `ownership-witness-s3`, the [pilot CLI](../../src/cli_pilot.rs)
+exposes two operations. Both default to dry runs. Only `--execute` requests
+a change through the [pilot wrapper](../../src/store/ownership_enroll_pilot.rs).
 
-Adopting a store under Stage A does not enroll it, and enrolling it does not
-come from `store adopt`. Neither is activated by installing source.
+- [`quipu pilot enroll`](../../src/cli_pilot_enroll.rs) takes `--db`, `--journal`,
+  `--unit full-store`, `--principal` and `--witness-config`. Execution binds an
+  existing database to a create-only external witness, journal and owner-only
+  inventory and proves enrollment through enrolled startup.
+- [`quipu pilot retire`](../../src/cli_pilot_retire.rs) takes `--journal`,
+  `--legacy-db`, `--root-principal`, `--operator`, `--owner-file`, `--catalog`,
+  `--next-catalog` and `--witness-config`. It retires a reversed pilot owner's
+  witness authority back to legacy ROOT. The retirement is unsigned and
+  does not activate a destination.
+
+Both commands [check principal names](../../src/cli_pilot_principal.rs) against
+`--identity-registry` or the witness configuration's
+`[quipu.server] scoped_writer_credentials_file`. If both paths are supplied
+they must agree. With a registry, an unknown principal refuses before witness
+access. Without one, the receipt reports `unverified`. A supplied name alone
+does not authenticate the operator.
+
+[Startup](../../src/store/ownership_startup.rs) distinguishes an enrolled
+store from an ordinary one. Stage A adoption cannot satisfy enrolled startup.
+Installing the binary leaves both adoption and enrollment inactive on a new store.
 
 ## Explicit operations
 

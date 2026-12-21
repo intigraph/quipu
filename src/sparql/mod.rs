@@ -9,12 +9,13 @@ mod attach_scope;
 mod batch_absence;
 mod batch_star;
 mod bound_subject_bgp;
+pub mod cancellation;
 mod casts;
 mod composed_absence;
 pub mod dataset_plan;
 pub mod exists;
 pub mod filter;
-mod filter_drive;
+pub(crate) mod filter_drive;
 mod filter_join;
 pub mod filter_pushdown;
 #[cfg(test)]
@@ -39,7 +40,7 @@ pub mod rdfs_closure;
 #[cfg(test)]
 mod rdfs_closure_tests;
 pub(crate) mod root_scope;
-pub use root_scope::check_relay_scope;
+pub use root_scope::{admitted_scope, check_relay_scope};
 mod sparse_bgp;
 mod sql_star;
 pub mod status_pushdown;
@@ -80,6 +81,8 @@ mod graph_filter;
 mod graph_filter_tests;
 mod graph_membership;
 mod group;
+pub(crate) mod historical_page;
+pub use historical_page::HistoricalPageIndex;
 mod join;
 #[cfg(test)]
 mod left_bind_join_tests;

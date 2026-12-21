@@ -22,10 +22,8 @@ pub(super) fn run(rest: &[String]) -> Out {
     )?;
     let legacy = Path::new(flags.get("--db")?);
     let owner = Path::new(flags.get("--owner-file")?);
-    let catalog = std::path::absolute(flags.get("--catalog")?).map_err(|e| e.to_string())?;
-    let catalog = catalog.as_path();
-    let journal = std::path::absolute(flags.get("--set-journal")?).map_err(|e| e.to_string())?;
-    let journal = journal.as_path();
+    let catalog = &std::path::absolute(flags.get("--catalog")?).map_err(|e| e.to_string())?;
+    let journal = &std::path::absolute(flags.get("--set-journal")?).map_err(|e| e.to_string())?;
     let current_bytes = super::set::catalog(flags.get("--graph-set")?)?;
     let next_bytes = super::set::catalog(flags.get("--next-catalog")?)?;
     let config = super::enroll::load_config(Path::new(flags.get("--witness-config")?))?;

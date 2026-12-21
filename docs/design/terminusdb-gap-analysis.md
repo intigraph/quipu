@@ -18,6 +18,22 @@
 > TerminusDB solves the *representation and transport* of a delta, and Quipu's
 > contribution is deciding *which deltas are irreconcilable*.
 
+## Implementation follow-up (2026-12-20)
+
+Read “today”, the route and tool counts, and the recommendations below as
+the October comparison. The [HTTP manifest](../../src/read_authorization/http-methods.json)
+lists paths for authorization. Which routes a server mounts depends on its
+build and configuration.
+
+| October gap | What changed in Quipu |
+|---|---|
+| G1–G2 | [Fork promotion](../../src/store/forks.rs) now compares with the base and preserves independent ROOT writes. The [agent branches benchmark](../../benchmark/agent-branches/run.py) includes [recorded results](../../benchmark/agent-branches/results/summary.json). |
+| G3–G4 | [Patch handling](../../src/server/patch.rs) supports idempotent application. Diff sides are `main`, `tx:N` and `fork:name`. [Signed changeset admission](../../src/client_changeset/master.rs) checks the base and accepts conflict-free merges for an enrolled scope. That code supplies no general HTTP push-back transport. |
+| G5–G6 | [Proposal migrations](../../src/proposal_migration_apply.rs) support dry runs and application on acceptance. The [import script](../../scripts/terminusdb-import.py) translates schema to SHACL. These cover subsets of the proposed migration and import work. |
+| G7 | The [Python](../../python/quipu_client/sparql.py) and [JavaScript](../../wasm/explorer/runtime/query-builder.mjs) SELECT builders emit SPARQL. [Native tests](../../tests/query_builder.rs) exercise both serializers. Temporal request fields are `valid_at` and `tx`. WOQL remains outside the proposal. |
+| G8 | Publishing agent-facing files remains a recommendation here. This comparison does not verify a deployed site. |
+| G9 | [Key-field minting](../../src/entity_key.rs) supports hash and lexical strategies for keyed namespaces. |
+
 ## One-line framing
 
 **TerminusDB** is a versioned document graph. JSON documents with a
@@ -54,7 +70,7 @@ four ways:
 | Data model | JSON documents ↔ triples in separate instance, schema and inference graphs. IRIs, xsd/xdd literals | RDF quads over an EAVT log `facts(e,a,v,g,tx,valid_from,valid_to,op)` | [tdb `json_rdf.pl`][tdb-jsonrdf]; quipu `src/schema.rs:50-81` |
 | RDF import/export | Graph-level Turtle via `/api/triples`. Document-level JSON-LD, Turtle and RDF/XML are **Enterprise only** (the community build rejects them) | Native: N-Triples, Turtle and other `oxrdfio` formats, plus pendant and share artifacts | [tdb `routes.pl:376-438`][tdb-routes], [`api_document.pl:56-108`][tdb-apidoc]; quipu `src/rdf.rs`, `src/pack.rs` |
 | Storage | `terminus-store`: immutable succinct delta layers, rollup and optimize, about 13 B/triple claimed. Queries run in memory | SQLite (WAL) with AEVT/VAET/GEAV indexes. Optional in-memory read model capped at 1M triples | [delta rollup docs][tdb-rollup]; quipu `src/schema.rs`, `docs/design/in-memory-read-model.md` |
-| Time | **Commit time only.** Read any commit by descriptor. `AddedTriple` and `DeletedTriple` query one layer's delta. No valid time | **Bitemporal.** `valid_at` and a transaction cut on the store's SPARQL and fact reads, `retracted_tx`, contradiction detection over overlapping valid intervals. Not every surface takes both axes: search-then-query (`quipu_search_query`) passes `valid_at` only and refuses a `tx` | [tdb `ref.json`][tdb-ref]; quipu `src/store/reads.rs:543-590`, `src/sparql/mod.rs:223` |
+| Time | **Commit time only.** Read any commit by descriptor. `AddedTriple` and `DeletedTriple` query one layer's delta. No valid time | **Bitemporal.** `valid_at` and a transaction cut on the store's SPARQL and fact reads, `retracted_tx`, contradiction detection over overlapping valid intervals. Not every surface takes both axes: search-then-query (`quipu_search_query`) forwards top-level `valid_at`, provides no transaction cut and rejects `query_options.tx` ([implementation](../../src/search_query.rs)) | [tdb `ref.json`][tdb-ref]; quipu `src/store/reads.rs:543-590`, `src/sparql/mod.rs:223` |
 | Retraction | Delete documents or triples in a new commit | Close `valid_to` or write `op=0` (nothing is deleted). Episode retraction with an orphan policy | quipu `src/store/retract_triples.rs`, `src/store/ops.rs:509-560` |
 | Schema language | Classes, `@inherits`, `@abstract`, `@subdocument`, Enum, TaggedUnion, Optional/Set/List/Array, Set cardinality, key strategies (Lexical, Hash, ValueHash, Random, UuidV7) | SHACL Core (rudof) + OWL 2 RL subset + RDFS. No key strategies | [tdb `json.pl:1699-1772`, `:2668-2684`][tdb-json]; quipu `src/shacl.rs`, `src/owl.rs` |
 | Validation | Closed world, at commit, all-or-nothing | Refusal at write, with per-shape `onViolation` reject/emit and structured feedback. 98/98 W3C SHACL Core cases. `sh:sparql` is a non-goal | quipu `src/shacl_admission.rs`, `docs/book/src/benchmarks/conformance.md` |

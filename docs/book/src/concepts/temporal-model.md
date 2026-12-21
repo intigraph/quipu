@@ -68,13 +68,13 @@ the ROOT graph, `g = 0`):
 | E (entity) | A (attribute) | V (value) | T (tx) | valid_from | valid_to | op | retracted_tx |
 |------------|---------------|-----------|--------|------------|----------|-----|-----|
 | `hw:korimako` | `hw:cpuCores` | 4 | 1 | 2026-04-01 | 2026-04-03 | Assert | 2 |
-| `hw:korimako` | `hw:cpuCores` | 4 | 2 | 2026-04-03 | 2026-04-03 | Retract | |
+| `hw:korimako` | `hw:cpuCores` | 4 | 2 | 2026-04-01 | *null* | Retract | *null* |
 | `hw:korimako` | `hw:cpuCores` | 8 | 3 | 2026-04-03 | *null* | Assert | |
 
 Nothing is deleted, but the rows are not all immutable. The retraction appends
 its own `op = 0` row **and** updates the asserted row in place, setting its
-`valid_to` and recording the closing transaction in `retracted_tx`. That is why
-the first row's `valid_to` is filled in. A read as of transaction 1 uses
+`valid_to` and recording the closing transaction in `retracted_tx`. Here `quipu retract` copies the original
+`valid_from` into its audit row and leaves that row's `valid_to` open. A read as of transaction 1 uses
 `retracted_tx` to see that row as it stood before the close. Do not read an
 audit row's `valid_to` as the time the database learned of the close; use
 `retracted_tx` and the transaction's timestamp.
@@ -119,8 +119,15 @@ quipu read "SELECT ?host ?cores WHERE {
 }" --db homelab.db --tx 1
 ```
 
-Returns only facts recorded up to transaction 1 — what the database knew
-at that point, regardless of valid-time windows.
+Returns assertions open at transaction 1, including the 4-core assertion
+closed later. Add `--valid-at` to check a [valid-time window at that transaction](../architecture/eavt.md#bitemporal-model).
+
+For a transaction pin with no later assertions or retractions in the read
+snapshot, Quipu can scan a single named graph by predicate using the current
+facts index. Older pins and explicit valid times use the temporal filters.
+The first writable open of a regular store builds `idx_current_gaev`. Allow
+extra startup time and disk space proportional to the current named-graph
+facts. Read-only stores without this index keep the existing query plan.
 
 ### REST API
 

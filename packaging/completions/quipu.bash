@@ -4894,13 +4894,17 @@ _quipu() {
             return 0
             ;;
         quipu__subcmd__pilot__subcmd__set__subcmd__retire)
-            opts="-h --db --owner-file --graph-set --catalog --next-catalog --set-journal --journal --witness-config --root-principal --operator --identity-registry --execute --help"
+            opts="-h --db --legacy-db --owner-file --graph-set --catalog --next-catalog --set-journal --journal --witness-config --root-principal --operator --identity-registry --execute --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --db)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --legacy-db)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

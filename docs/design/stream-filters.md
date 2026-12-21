@@ -211,6 +211,14 @@ with no observation yet sends nothing until its first value, where
 activate fluents on any deployment: a store serves it only once it has loaded
 the fluent shapes and declares the fluent's binding.
 
+### Scoped feed access
+
+Scoped replication bearers can use both SSE feeds and the WebSocket feed.
+Each subscription must name exactly one named graph in `graph`. ROOT is
+refused even with a replication grant. The server checks the owner's live
+`replicate` grant at subscription time and before every frame
+([event push, section 0](event-push.md#0-what-shipped-and-what-is-historical)).
+
 ### Remaining deltas, ranked
 
 The deltas between these designs (this document,
@@ -218,24 +226,18 @@ The deltas between these designs (this document,
 [the fluent contract](fluents-v1-contract.md)) and the source, most needed
 first:
 
-1. **Admit graph-scoped credentials to the feed routes.** This is deferred
-   and needs a ruling. The cursor enforces per-graph authorization, but
-   scoped replication credentials are refused on the feed routes, and the
-   scoped tenant-read profile refuses them as well. The ruling must choose the
-   credential class, the grant operation (the cursor uses `replicate`) and
-   whether ROOT can be named. A scoped push consumer needs this first.
-2. **Shared fluent projections.** Each fluent subscription reads its graph's
+1. **Shared fluent projections.** Each fluent subscription reads its graph's
    registry and log on a commit to that graph. Subscriptions to the same
    fluent could share one projection in the hub. No consumer needs this yet.
-3. **A shared reader for the event feed.** This is historical: event streams
+2. **A shared reader for the event feed.** This is historical: event streams
    page the store per stream
    ([event push, section 0](event-push.md#0-what-shipped-and-what-is-historical)).
    No work is scheduled.
-4. **Fluent valid-time reads and retention.** These gates belong to the
+3. **Fluent valid-time reads and retention.** These gates belong to the
    [fluent contract](fluents-v1-contract.md#activation-and-implementation-gates):
    valid-time selection has no served reader, and retention has no
    disposition.
-5. **Configurable WebSocket limits.** The limits are fixed constants, and no
+4. **Configurable WebSocket limits.** The limits are fixed constants, and no
    consumer has asked to change them.
 
 ## 7. Change to the local-sync non-goal

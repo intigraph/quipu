@@ -158,7 +158,7 @@ pub(crate) fn apply_governance(store: &mut quipu::Store, config: &quipu::QuipuCo
 
 #[path = "search_config.rs"]
 mod search_config;
-pub(crate) use search_config::apply_search;
+pub(crate) use search_config::{apply_search, apply_server_search};
 
 pub(crate) fn report_federation(store: &quipu::Store, federation: &quipu::FederationConfig) {
     match quipu::provider::federated_from_config(store, "local", federation) {

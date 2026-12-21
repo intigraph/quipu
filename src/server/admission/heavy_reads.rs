@@ -41,6 +41,7 @@ where
     F: FnOnce() -> Result<T, AppError> + Send + 'static,
     T: Send + 'static,
 {
+    let f = crate::query_endpoint::disconnect::worker(f);
     if !heavy {
         return super::query_blocking(point, stamp, f).await;
     }

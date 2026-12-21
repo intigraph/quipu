@@ -26,14 +26,19 @@ it is **inferred**, not an allocation profile result.
 
 The optimization was first written for one leaf shape: a retained, unseeded,
 current, single-file, single named graph leaf with a constant predicate and
-narrowed variable object. On current main `src/sparql/graph_membership.rs`
-accepts four leaf shapes. Each needs a constant predicate:
+narrowed variable object. The [triple evaluator](../../src/sparql/triple.rs)
+only asks for the rowid probe in `GraphScope::Named` (such as `GRAPH <iri>`).
+A request selecting one graph as the default still uses the default graph
+predicate. A variable `GRAPH ?g` needs the graph binding from each row.
+
+For retained scans the [membership helper](../../src/sparql/graph_membership.rs)
+accepts four overlapping shapes, each with a constant predicate:
 
 - **Narrowed title leaf.** Variable subject and object, no seed bindings, and
   a string filter that narrows the object variable. This is the original
   case.
 - **Bound subject.** A constant subject IRI, or a subject variable already
-  bound by the seed to a local (non-negative) term.
+  bound by the seed to a local reference (`Value::Ref(id)` with `id >= 0`).
 - **Bound object.** A constant IRI or literal object, or an object variable
   bound by the seed to anything other than an attached (negative) term.
 - **Plain predicate leaf.** Variable subject and object, no seed bindings, no
@@ -43,11 +48,18 @@ accepts four leaf shapes. Each needs a constant predicate:
 Every shape also needs all of the following: no attachments, no `valid_at`
 or `as_of_tx`, exactly one graph, a graph other than ROOT, and an
 `idx_current_g` index whose definition is exactly the current-membership
-partial index. The index check is memoized against the schema version.
-History, attachments, other shapes and missing or unproved indexes retain
-the ordinary graph predicate. Scalar/streamed counts and bounded SQL-star relations also keep
-their existing covering plans. No schema, persistent cache or pooled-reader
-policy changes.
+partial index. The helper caches both success
+and failure against `PRAGMA main.schema_version`. A schema change forces a
+fresh check of the normalized index definition, so dropping or replacing the
+index under the same name cannot preserve an obsolete decision. History,
+attachments, unsupported shapes and unproved indexes keep the ordinary
+graph predicate.
+
+**Streamed scans** can request the same probe only when the subject is a
+variable seeded with a local reference. A constant subject alone, an object
+binding alone or unseeded title narrowing does not qualify. Complete and
+bounded relation scans skip the probe. The choice of a covering index for an
+object lookup is separate from how the evaluator checks graph membership.
 
 Membership must refer to the **physical row**, not only its subject: a subject
 can have different titles in different graphs. A differential control preserves
@@ -61,7 +73,8 @@ The [native execution-plan comparison](title-graph-membership-plan.txt) is an
 actual SQLite `EXPLAIN` result on the retained fixture, without executing its
 fact-data query. The baseline reads the fact table's graph column. The
 candidate uses `(g, rowid)` membership and has no fact-table `Column` operation.
-Private source tests repeat that property using the implemented predicate.
+[Membership tests](../../src/sparql/graph_membership/tests.rs) check the plan,
+compare bound and unbound rows and exercise the streamed exception.
 
 There is no measured before/after memory improvement yet. The target remains
 50,000,000 bytes and at most twenty requests with exact page parity. An
