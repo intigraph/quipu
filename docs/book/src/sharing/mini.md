@@ -39,8 +39,9 @@ graph. Native callers use `local::unbound::UnboundMini::open` and `transact`.
 References refuse because no home is bound. Listing returns a name-sorted array
 of standalone identities in `listing`; it does not claim home registry coverage.
 
-`plan`, `merge`, `refresh`, receipt/recovery operations and final-merge retirement
-refuse with exit **47**, `error.code: "catalog-unbound"`, `writes: "NONE"`.
+`plan`, `merge`, `refresh`, receipt and recovery operations, `retire --reason final-merge`
+and `retire --reason promoted` all exit with status **47** and report
+`error.code: "catalog-unbound"` and `error.writes: "NONE"`.
 Abandonment works with `retire --reason abandoned --timestamp ...`; it fences
 future writes and keeps the proposal file readable. Binding, release and
 promotion are unavailable. A future explicit bind protocol must record a

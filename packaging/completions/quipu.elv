@@ -1440,9 +1440,9 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand receipt 'Verify a receipt by ID or frozen identity-qualified incoming cursor'
             cand retire 'Fence and retire a mini with an explicit reason; never delete its file'
             cand refresh 'Refresh a mini from its home feed behind a persistent writer fence'
-            cand bind 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
-            cand promote 'Promote a signed frozen mini head to the authenticated archive and verify the receipt'
-            cand release 'Reserved verb: parsed, then always refused as unsupported-mini-operation; writes nothing'
+            cand bind 'Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound)'
+            cand promote 'Promote a signed frozen head and verify the receipt with a remote owner; bound local exit 64, standalone exit 47'
+            cand release 'Reserved verb: bound local exit 64 (unsupported-mini-operation), standalone exit 47 (catalog-unbound)'
         }
         &'quipu;mini;register'= {
             cand --owner 'Required opaque key in the protected local owner map'

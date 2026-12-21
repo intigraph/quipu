@@ -518,8 +518,15 @@ authority, SHACL and refusal auditing use the owner's normal write pipeline.
 Deferred inference uses the served provider outside the writer lock and
 applies vectors back to that owner. An inference error can follow a commit.
 
-Provision the same named SHACL registry on ROOT and each owner before opting
-in. Each request snapshots ROOT's current registry through the legacy read
+Before enrollment, load the same named SHACL registry into ROOT and each
+owner and verify the names and Turtle bytes before enabling episode routing.
+The server's `POST /shapes` writes to the legacy store without an ownership
+permit. An enrolled legacy file refuses that write at commit, even with a
+valid HTTP credential. The request does not distribute shapes to owners.
+For an admitted graph-set owner, `GraphSetOwner::load_shapes` takes the
+required permit and checks the participant fence for that file only.
+
+Each request snapshots ROOT's current registry through the legacy read
 pool (writer fallback without a pool). Under the owner lock, the names and
 Turtle bytes must match exactly, ignoring load timestamps. Missing or extra
 shapes and read errors fail closed. Inline shapes retain ordinary semantics.

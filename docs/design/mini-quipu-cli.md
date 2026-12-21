@@ -228,11 +228,16 @@ below. Never guess an ID or resend a merge to discover its outcome.
 ### retire
 
 ```text
-quipu mini retire --owner OWNER --name NAME [--mini FILE] --reason final-merge|abandoned --timestamp TIME
+quipu mini retire --owner OWNER --name NAME [--mini FILE] --reason final-merge|abandoned|promoted --timestamp TIME
 ```
 
-Calls `src/store/mini_quipu_retire.rs::GraphSetOwner::retire_mini_quipu_cold`
-with `RetireRequest`, then `retirement` and `verify_receipts` to read back.
+For `promoted`, use the bound local owner and a build with the `remote` feature.
+The CLI looks up the signed proposal at the archive and compares the complete
+response with the retained receipt before retiring the matching mini head.
+See [retirement after remote promotion](../book/src/sharing/mini.md#retire-after-remote-promotion).
+
+For `final-merge` and `abandoned`, the bound owner uses `RetireRequest`
+and reads back the retirement and verified receipts.
 The reason is required: abandonment must never be inferred from a failed
 final merge. Output includes the retirement and verified home receipts.
 No file deletion occurs. Final merge requires a witnessed merged head and
@@ -482,9 +487,10 @@ registered members. Listing inspects local proposal identities in the private di
 status reads the selected file without writes. `retire --reason abandoned`
 installs the native persistent writer fence and retains the readable file.
 
-`plan`, `merge`, `refresh`, receipt/recovery operations and final-merge retirement
+`plan`, `merge`, `refresh`, receipt/recovery operations and retirement with
+`final-merge` or `promoted`
 refuse with exit **47**, error code `catalog-unbound`, and `writes: "NONE"`.
-Binding, release and promotion are unavailable in this milestone. The future
+Binding, release and promotion are unavailable for unbound minis. The future
 binding protocol must explicitly record a verified home base cut before any
 merge; merely adding catalog fields to the owner map does **not** bind an
 existing standalone proposal. Preserve its proposals until that protocol is
