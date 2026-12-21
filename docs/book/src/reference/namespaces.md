@@ -43,6 +43,14 @@ meaning; compatibility requires the explicit aliases and validation behavior
 provided by the selected packs and engine. Do not assume that `owl:sameAs`
 alone changes SHACL targets or makes every legacy instance validate.
 
+> **Historical** — The proposed [w3id writer rollout](breaking-changes.md#w3id-writer-vocabulary-upgrade-readers-before-writers)
+> remains a draft. Publishing the vocabulary does not authorize migration.
+> Release readiness requires exact affected versions, target platforms,
+> reviewed correction and rollback packets, and recorded review and approval.
+> Any rollout requires separate admission. Readers must resolve both legacy
+> and canonical terms to one identity before writers switch. Instance and
+> signature identities must stay unchanged.
+
 ## Configure and list
 
 Declare namespaces in `.bobbin/config.toml` or the normal user config:

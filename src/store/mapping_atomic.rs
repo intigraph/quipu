@@ -189,7 +189,13 @@ impl Store {
     }
 
     fn mapping_rollback(&mut self) -> Result<()> {
-        let rollback = self.conn.execute_batch("ROLLBACK");
+        // A commit-hook veto already rolls SQLite back. Preserve the commit
+        // error while still discarding provisional state on this handle.
+        let rollback = if self.conn.is_autocommit() {
+            Ok(())
+        } else {
+            self.conn.execute_batch("ROLLBACK")
+        };
         self.set_write_in_progress(false);
         self.term_cache.borrow_mut().clear_persistent();
         self.invalidate_read_model();

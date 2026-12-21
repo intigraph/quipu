@@ -76,6 +76,7 @@ fn endpoint(name: &str) -> (Method, String) {
         "quipu_mapping_decide" => "/mapping/decide",
         "quipu_mapping_apply" => "/mapping/apply",
         "quipu_merge_decisions" => "/merge/decisions",
+        "quipu_mini_promote" => "/mini/promote",
         "quipu_merge_apply" => "/merge/apply",
         "quipu_merge_resolve" => "/merge/resolve",
         "quipu_policy_check" => "/policy/check",

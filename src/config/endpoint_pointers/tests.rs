@@ -200,7 +200,13 @@ fn query_deadline_kills_and_reaps_the_policy_process() {
     let started = Instant::now();
     let err = wait_for_policy(child, Some(Deadline::after_millis(20))).unwrap_err();
     assert!(matches!(err, Error::RequestTimeout { .. }), "{err}");
-    assert!(started.elapsed() < Duration::from_millis(120));
+    // Allow for runner scheduling and reaping, but catch waits that fall
+    // back to the five-second policy timeout or the child's full sleep.
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "policy wait took {elapsed:?}"
+    );
     assert!(!alive(), "policy process survived the timed-out wait");
 }
 

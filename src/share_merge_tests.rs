@@ -195,3 +195,90 @@ fn one_side_addition_over_the_bound_is_a_decision() {
     assert!(conflicts.is_empty());
     assert_eq!(values(&merged, P_FEW).len(), 2);
 }
+
+fn exchange_shares(conflicting: bool) {
+    use crate::share::{ShareOptions, share};
+
+    let root = tempfile::tempdir().unwrap();
+    let put = |store: &mut Store, predicate, value, time| {
+        crate::rdf::ingest_rdf(
+            store,
+            format!("<https://example.org/s> <{predicate}> \"{value}\" .\n").as_bytes(),
+            RdfFormat::NTriples,
+            None,
+            time,
+            None,
+            Some("peer"),
+        )
+        .unwrap();
+    };
+    let peer = || {
+        let mut store = Store::open_in_memory().unwrap();
+        crate::share_scrub::seed_test_catalogue(&mut store);
+        store.load_shapes("merge", SHAPES, "2026-08-29").unwrap();
+        put(&mut store, P_MANY, "base", "2026-08-29T00:00:00Z");
+        store
+    };
+    let (mut left, mut right) = (peer(), peer());
+    let base = share(
+        &left,
+        root.path().join("base").to_str().unwrap(),
+        &ShareOptions::default(),
+    )
+    .unwrap();
+    put(&mut left, P_ONE, "left", "2026-08-29T00:01:00Z");
+    let other = if conflicting { P_ONE } else { P_MANY };
+    put(&mut right, other, "right", "2026-08-29T00:02:00Z");
+
+    // Freeze both outgoing shares before either peer reconnects.
+    let publish = |store: &Store, name: &str| {
+        let dir = root.path().join(name);
+        let options = ShareOptions {
+            parent_share: Some(base.share_id.clone()),
+            ..Default::default()
+        };
+        let manifest = share(store, dir.to_str().unwrap(), &options).unwrap();
+        (dir, manifest.share_id)
+    };
+    let from_left = publish(&left, "left");
+    let from_right = publish(&right, "right");
+    let slot = |store: &Store, p| values(&root_graph(store).unwrap().0, p);
+    assert_ne!(slot(&left, P_ONE), slot(&right, P_ONE));
+    for (store, (dir, id)) in [(&mut left, from_right), (&mut right, from_left)] {
+        let before = store.latest_tx_id().unwrap();
+        let result = merge(store, &dir, "2099-01-01T00:00:00Z", Some("reviewer")).unwrap();
+        assert_eq!(result.provenance_parents[1], id);
+        if conflicting {
+            assert_eq!(result.outcome, "conflicts");
+            assert_eq!(result.conflicts.len(), 1);
+            assert_eq!(result.tx_id, None);
+            assert_eq!(store.latest_tx_id().unwrap(), before);
+        } else {
+            assert_eq!(result.outcome, "merged");
+            assert_eq!(result.asserted, 1);
+            assert!(result.tx_id.is_some());
+        }
+    }
+    assert_eq!(slot(&left, P_ONE), BTreeSet::from(["\"left\"".into()]));
+    if conflicting {
+        assert_eq!(slot(&right, P_ONE), BTreeSet::from(["\"right\"".into()]));
+    } else {
+        assert_eq!(slot(&left, P_ONE), slot(&right, P_ONE));
+        for peer in [&left, &right] {
+            assert_eq!(
+                slot(peer, P_MANY),
+                BTreeSet::from(["\"base\"".into(), "\"right\"".into()])
+            );
+        }
+    }
+}
+
+#[test]
+fn competency_q12_reciprocal_shares_agree_on_independent_edits() {
+    exchange_shares(false);
+}
+
+#[test]
+fn competency_q12_conflicting_shares_preserve_distinct_peer_values() {
+    exchange_shares(true);
+}

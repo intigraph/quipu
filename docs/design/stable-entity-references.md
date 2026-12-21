@@ -16,7 +16,8 @@ unchanged. This feature does not migrate them or manufacture redirects.
 
 Current source has `QuipuConfig.base_ns`, label-derived episode node names,
 `/entity?iri=...` content negotiation and separate temporal query/history APIs.
-There is no namespace registry. `share_scrub::enforce_destination` is the shared
+The [namespace registry](../../src/entity_namespaces.rs) coexists with these APIs.
+`share_scrub::enforce_destination` is the shared
 outward share/delta/pack boundary; its existing identifier-policy catalogue stays
 mandatory. Raw RDF export is a local backup/debug operation, not a publication
 attestation. Namespace controls are additional to existing policy, never a
@@ -26,8 +27,9 @@ substitute for it.
 
 `[[quipu.namespaces]]` declares `prefix`, `base_iri`, `visibility` (`public` or
 `private`), `resolver_url` (optional owner-controlled HTTPS URL template with
-exactly one `{iri}` placeholder), `minting` (`opaque`, default, or `label`),
-`graphs` and `types` (exact IRI allowlists, empty means unrestricted), and
+exactly one `{iri}` placeholder), `minting` (`opaque`, default, `label` or `key`),
+`graphs` and `types` (exact IRI allowlists, empty means unrestricted
+except that `key` requires explicit types), and
 `audience` (`public`, `org:<group-id>` or `personal:<owner-id>`). New entries
 default to public visibility/audience, opaque minting and the w3id public base.
 Private namespaces are optional, never the default.
@@ -44,8 +46,12 @@ Config is loaded by the normal configured store-open route. An explicit local
 listing namespaces never updates that graph. Effective policy is the union of
 configured and persisted declarations; disagreement, malformed registry records
 or reclassification refuses. Omitting config cannot erase persisted private
-policy. Editing existing bases/policies or deleting them requires a future
-explicit migration, not a startup side effect. Raw trusted RDF/SQL writers can
+policy. The [local CLI](../../src/cli_namespaces.rs) also supports
+`quipu namespaces remove <request.json>` for an unused declaration removed
+from config and `quipu namespaces apply-if <request.json>` for an exact
+configured declaration. [Both operations](../../src/entity_namespace_removal.rs)
+require the expected registry hash. Neither migrates existing identities.
+Raw trusted RDF/SQL writers can
 change policy and retain their existing administrative authority; untrusted
 pendant graphs are not registry authority.
 
@@ -55,21 +61,22 @@ configuration or allocates an identity. Registry application is local CLI only.
 
 ## Registered writes and resolution
 
-`quipu entity-ref mint <request.json>` and authenticated REST/MCP
-`entity_ref`/`quipu_entity_ref` select a registered prefix, exact type IRI and
+`quipu entity-ref mint <request.json>`, REST `POST /entity_ref` and
+MCP `quipu_entity_ref` with `"action": "mint"` select a registered prefix,
+exact type IRI and
 optional graph. The selected graph must already exist and satisfy selectors.
 Minting requires the selected declaration to have been applied to the registry
 graph first, so deleting config cannot erase an allocated identity’s audience.
 Minting writes the typed entity and optional label through the existing guarded
 RDF write path. It returns the committed IRI and transaction, not a promise of a
 future write. Opaque keys use 128 bits of OS entropy encoded as 26 lower-case
-RFC4648 base32 characters without padding; entropy failure refuses. Repeating a
-mint is a new entity, so an uncertain response must be read back, never blindly
+RFC4648 base32 characters without padding; entropy failure refuses. Repeating an
+opaque mint creates a new entity, so an uncertain response must be read back, never blindly
 retried. Label minting is explicit, validated and collision-refusing. Key
 minting (`minting = "key"`) derives the IRI from shape-declared identity fields
 and converges on repeat; it is allowed only where those fields are the thing's
 identity, never a label or a role's current host
-(`docs/design/key-field-iri-minting.md`). Legacy
+([key-field minting](key-field-iri-minting.md)). Legacy
 `/episode`, raw RDF and `base_ns` remain compatible; they do not acquire new
 identity semantics. Callers migrating to stable identities use the registered
 mint path and then reference the returned exact IRI.
@@ -93,6 +100,19 @@ returns `{iri, namespace, type, verified: true}`; a mismatch refuses
 configuration, fetches nothing and repairs nothing. A reference outside a key
 namespace, an unknown entity, missing shapes, or anything other than exactly
 one selected live key type refuses.
+
+For example, after the [lexical endpoint fixture](../../src/entity_key_tests.rs)
+mints host field `a b+c/d` and port `1` in ROOT, the request for
+`quipu entity-ref verify request.json` is
+
+```json
+{"action":"verify","iri":"https://public.example/ep/a%20b%2Bc%2Fd+1"}
+```
+
+[Verification](../../src/entity_key_guard.rs) checks the stored key fields.
+It does not authenticate the writer. HTTP classifies `POST /entity_ref` as a
+write route even for this check. A [scoped mint grant](../../src/server/scoped_writer_mint_tests.rs)
+cannot authorize `verify`, `resolve` or arbitrary graph updates.
 
 ## Publication boundary
 

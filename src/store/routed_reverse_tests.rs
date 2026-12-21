@@ -377,3 +377,14 @@ fn catalog_r_plus_one_must_change_only_this_route() {
     };
     assert!(validate_reverse_catalogs(&current, &good, &wrong_generation).is_err());
 }
+
+#[test]
+fn invalid_owner_file_preserves_sqlite_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.db");
+    std::fs::write(&path, [0xff; 512]).unwrap();
+    assert!(matches!(
+        lock_owner_file(path.to_str().unwrap()),
+        Err(Error::Sqlite(e)) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::NotADatabase)
+    ));
+}

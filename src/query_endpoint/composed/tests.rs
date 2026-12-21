@@ -25,6 +25,7 @@ const COMMENTS: &str = "<urn:comment> <https://schema.org/parentItem> <urn:item>
 <urn:comment> <urn:created> \"2026-01-01\" .
 <urn:comment> <urn:kind> <urn:Comment> .";
 struct Fx {
+    router: GraphSetRouter,
     _dir: tempfile::TempDir,
     state: SharedStore,
     legacy: SharedStore,
@@ -300,6 +301,7 @@ fn fx_configured(
         .unwrap();
     }
     Fx {
+        router,
         _dir: dir,
         state,
         legacy: Arc::new(StoreHandle::writer_only(legacy)),
@@ -720,3 +722,6 @@ mod history_tests;
 
 #[path = "acceptance_tests.rs"]
 mod acceptance_tests;
+
+#[path = "github_tests.rs"]
+mod github_tests;

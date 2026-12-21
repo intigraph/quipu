@@ -9,6 +9,9 @@ mod config;
 mod json;
 #[path = "cli_mini_native.rs"]
 mod native;
+#[cfg(feature = "remote")]
+#[path = "cli_mini_promote.rs"]
+mod promote;
 #[path = "cli_mini_unbound.rs"]
 mod unbound;
 #[path = "cli_mini_wire.rs"]
@@ -74,6 +77,8 @@ fn execute(argv: &[String]) -> (Value, i32) {
             failure
         })?;
         match configuration {
+            #[cfg(feature = "remote")]
+            config::OwnerConfiguration::Remote(c) => promote::execute(&a, &c, &mut output),
             config::OwnerConfiguration::Bound(c) => native::execute(&a, &c, &mut output),
             config::OwnerConfiguration::Unbound(c) => unbound::execute(&a, &c, &mut output),
         }

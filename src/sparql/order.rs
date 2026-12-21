@@ -170,6 +170,7 @@ fn payload_bytes(value: Option<&Value>) -> usize {
 }
 
 fn check_deadline(ctx: &TemporalContext) -> Result<()> {
+    super::cancellation::check()?;
     if ctx.deadline.is_some_and(|dl| dl.passed()) {
         return Err(Error::QueryTimeout {
             elapsed_ms: 0,

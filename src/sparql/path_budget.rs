@@ -62,6 +62,7 @@ pub(super) const MAX_GRAPHS: usize = 128;
 pub(super) const MAX_STEPS: usize = 100_000;
 
 pub(super) fn step(ctx: &TemporalContext) -> Result<()> {
+    super::cancellation::check()?;
     if ctx.deadline.is_some_and(|deadline| deadline.passed()) {
         return Err(Error::QueryTimeout {
             elapsed_ms: 0,
