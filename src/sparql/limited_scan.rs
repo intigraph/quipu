@@ -116,7 +116,7 @@ pub(super) fn named_presence(
 
 /// A constant GRAPH only changes the leaf's scope. Keep the existing
 /// type-expansion path and reject graph variables and nested operators.
-fn named_leaf(pattern: &GraphPattern) -> bool {
+pub(super) fn named_leaf(pattern: &GraphPattern) -> bool {
     let GraphPattern::Project { inner, .. } = pattern else {
         return false;
     };

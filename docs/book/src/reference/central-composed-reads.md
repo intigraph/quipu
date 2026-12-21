@@ -156,11 +156,20 @@ recheck, snapshot release and response handling. A failure charges cleanup
 to the active interval until the next boundary. Unreached phases are absent.
 `peak_alloc_bytes` measures the worker's heap high-water mark.
 
+For two constant named graphs with independent triple variables and a
+shared subject, the evaluator can use the complete right side to restrict
+the left scan. It expands subject IDs across dictionaries and retains the
+ordinary join order and multiplicities. An oversized right side falls back
+to the ordinary plan. The probe records `sparql_right_scan`, `sparql_subjects`,
+`sparql_left_scan` and `sparql_join` separately from the remaining `sparql`
+interval. A standalone independent named scan can stop at the
+response ceiling plus one row to establish truncation.
+
 For a synthetic offline profile on a host with capacity for five million
 facts and an 11 GiB service allocation, run the ignored server test with
 explicit opt-in. It uses temporary files, a 5 GiB query reservation and the
-ten-second deadline. A timeout is a measurement outcome. The peak check
-runs after each request, so use a memory-limited test environment.
+ten-second deadline. Both controls must succeed with the expected count
+and truncation flag. The peak check runs after each request, so use a memory-limited test environment.
 
 ```sh
 QUIPU_RUN_ROUTED_SCALE=1 just test --release --bin quipu-server routed_scale_profile -- --ignored --nocapture

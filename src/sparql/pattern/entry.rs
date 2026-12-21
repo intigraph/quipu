@@ -59,7 +59,12 @@ pub fn eval_pattern_result_limited(
     let Some(cap) = ctx.result_limit else {
         return eval_pattern(store, pattern, ctx);
     };
-    if !limit_pushdown_safe(pattern) {
+    // A constant named graph preserves the leaf's prefix too. Keep the
+    // normal grouped scan order here, unlike an explicit unordered LIMIT.
+    let named = store.alias_view
+        && ctx.materialization_cap.is_none()
+        && crate::sparql::limited_scan::named_leaf(pattern);
+    if !named && !limit_pushdown_safe(pattern) {
         return eval_pattern(store, pattern, ctx);
     }
     let capped = TemporalContext {

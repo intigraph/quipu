@@ -4,7 +4,7 @@ use std::{fmt::Write, sync::Mutex};
 const JOIN: &str =
     "SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } GRAPH <urn:items> { ?s ?p ?o } }";
 
-async fn observed(f: &Fx, query: &str) -> (StatusCode, JsonValue) {
+async fn observed(f: &Fx, query: &str) -> (StatusCode, JsonValue, Vec<u8>) {
     let input = json!({"query":query});
     let serving = f.state.central_reads.get().unwrap().clone();
     let graphs = plan(&serving, &input).unwrap().unwrap();
@@ -22,6 +22,11 @@ async fn observed(f: &Fx, query: &str) -> (StatusCode, JsonValue) {
     let response = answer_observed(serving, headers, input, graphs, observation)
         .await
         .unwrap_or_else(IntoResponse::into_response);
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap()
+        .to_vec();
     let mut records = records.lock().unwrap();
     assert_eq!(records.len(), 2);
     let end = records.pop().unwrap();
@@ -34,7 +39,7 @@ async fn observed(f: &Fx, query: &str) -> (StatusCode, JsonValue) {
         );
         assert!(end["peak_alloc_bytes"].as_u64().unwrap() > 0);
     }
-    (response.status(), end)
+    (status, end, body)
 }
 
 fn fixture(revoke: bool, query_bytes: u64) -> Fx {
@@ -52,7 +57,7 @@ fn fixture(revoke: bool, query_bytes: u64) -> Fx {
 #[tokio::test]
 async fn exclusive_phases_cover_success_and_refusal() {
     for revoke in [false, true] {
-        let (status, end) = observed(&fixture(revoke, 32 << 20), JOIN).await;
+        let (status, end, _) = observed(&fixture(revoke, 32 << 20), JOIN).await;
         assert_eq!(
             status,
             if revoke {
@@ -68,6 +73,10 @@ async fn exclusive_phases_cover_success_and_refusal() {
             "open_view",
             "prepare_query",
             "sparql",
+            "sparql_right_scan",
+            "sparql_subjects",
+            "sparql_left_scan",
+            "sparql_join",
             "results",
             "serialize",
             "recheck",
@@ -77,7 +86,7 @@ async fn exclusive_phases_cover_success_and_refusal() {
             assert!(end["composed_phases_ns"][key].is_number(), "{key} {end}");
         }
     }
-    let (status, end) = observed(&fx(false), JOIN).await;
+    let (status, end, _) = observed(&fx(false), JOIN).await;
     assert_eq!(status, StatusCode::OK);
     assert!(end.get("composed_phases_ns").is_none());
 }
@@ -120,16 +129,66 @@ async fn routed_scale_profile() {
         }
     }
     for query in ["SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } }", JOIN] {
-        let (status, end) = observed(&f, query).await;
+        let (status, end, body) = observed(&f, query).await;
         eprintln!(
             "status={status} total_ns={} peak_bytes={} phases_ns={}",
             end["composed_total_ns"], end["peak_alloc_bytes"], end["composed_phases_ns"]
         );
         assert!(end["composed_total_ns"].is_number());
         assert!(end["peak_alloc_bytes"].as_u64().unwrap() <= query_bytes);
-        assert!(matches!(
-            status,
-            StatusCode::OK | StatusCode::REQUEST_TIMEOUT
-        ));
+        assert_eq!(status, StatusCode::OK);
+        assert!(end["composed_total_ns"].as_u64().unwrap() < 10_000_000_000);
+        let answer: JsonValue = serde_json::from_slice(&body).unwrap();
+        let single = query != JOIN;
+        assert_eq!(answer["truncated"], single);
+        assert_eq!(answer["count"], if single { 10_000 } else { 0 });
+    }
+}
+
+#[tokio::test]
+async fn graph_subject_join_preserves_order_aliases_and_bags() {
+    let f = fx(false);
+    let data = "<urn:comment> <urn:text> \"Lab comment\" .
+<urn:comment> <urn:extra> <urn:x> .
+<urn:s> <urn:p> \"answer\" .";
+    f.router
+        .owner(ITEMS)
+        .unwrap()
+        .update(&BTreeSet::from([ITEMS.to_string()]), |store| {
+            write_data(store, ITEMS, data);
+            Ok(())
+        })
+        .unwrap();
+    write_data(&mut f.legacy.writer.lock(), ITEMS, data);
+    // The right subject now also has a different ID in the primary dictionary.
+    write_data(
+        &mut f.state.writer.lock(),
+        quipu::schema::ROOT_GRAPH_IRI,
+        "<urn:root> <urn:mentions> <urn:comment> .",
+    );
+    for (query, count) in [
+        (JOIN, 2),
+        (
+            "SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } GRAPH <urn:items> { ?s ?q ?v } }",
+            13,
+        ),
+        (
+            "SELECT ?s ?p ?q WHERE { GRAPH <urn:app> { ?s ?p ?o } GRAPH <urn:items> { ?s ?q ?v } } ORDER BY ?p ?q",
+            13,
+        ),
+        (
+            "SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } GRAPH <urn:items> { ?s <urn:extra> ?v } }",
+            6,
+        ),
+    ] {
+        let input = json!({"query":query});
+        let expected = request(f.legacy.clone(), input.clone(), "", Some("named_bearer")).await;
+        assert_eq!(expected.0, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<JsonValue>(&expected.1).unwrap()["count"],
+            count
+        );
+        let actual = request(f.state.clone(), input, "", Some("named_bearer")).await;
+        assert_eq!(actual, expected, "{query}");
     }
 }

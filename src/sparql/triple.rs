@@ -17,7 +17,9 @@ mod named_limit_tests;
 pub(super) use model::{estimate_triple_pattern_from_model, eval_triple_pattern_from_model};
 
 use scan::{ScanMode, collect_triple_pattern};
-pub(super) use scan::{binding_bytes, eval_complete_relation, selected_relation, subject_relation};
+pub(super) use scan::{
+    binding_bytes, eval_complete_relation, joined_subjects, selected_relation, subject_relation,
+};
 
 use std::collections::HashSet;
 
@@ -345,17 +347,10 @@ fn visit_triple_pattern_limited(
             // Scalar/streamed counts and SQL-star's bounded relations keep
             // their existing covering plans; narrow only retained title reads.
             let membership = match mode {
-                ScanMode::Retained => super::graph_membership::predicate(
-                    store,
-                    ctx,
-                    tp,
-                    bindings,
-                    gids,
-                    &mut sql_params,
-                )?,
-                ScanMode::Streamed
-                    if matches!(&tp.subject, TermPattern::Variable(v)
-                        if matches!(bindings.get(v.as_str()), Some(Value::Ref(id)) if *id >= 0)) =>
+                ScanMode::Retained | ScanMode::Streamed
+                    if matches!(mode, ScanMode::Retained)
+                        || matches!(&tp.subject, TermPattern::Variable(v)
+                            if matches!(bindings.get(v.as_str()), Some(Value::Ref(id)) if *id >= 0)) =>
                 {
                     super::graph_membership::predicate(
                         store,
@@ -366,7 +361,9 @@ fn visit_triple_pattern_limited(
                         &mut sql_params,
                     )?
                 }
-                ScanMode::Streamed
+                ScanMode::Retained
+                | ScanMode::Streamed
+                | ScanMode::SubjectJoin(_)
                 | ScanMode::CompleteRelation
                 | ScanMode::BoundedRelation(_, _) => None,
             };
