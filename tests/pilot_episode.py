@@ -1,7 +1,6 @@
-"""Disposable single-owner GitHub episode and composed-read rehearsal."""
+"""Disposable single-owner episode and composed-read rehearsal."""
 
 import hashlib
-import json
 import os
 import sqlite3
 import sys
@@ -14,31 +13,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pilot_set_reverse import ROOT, cli, cutover
 from probe import Lab, READ_TOKEN, TOKEN
 
-GRAPH = "https://example.org/operational/github"
+GRAPH = "urn:member:a"
 NS = "https://example.org/"
 SHAPE = f"""@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix ex: <{NS}> .
-ex:Required a sh:NodeShape ; sh:targetClass ex:GitHubPullRequest ;
- sh:property [ sh:path ex:inGitHubRepository ; sh:class ex:GitHubRepository ] .
+ex:Required a sh:NodeShape ; sh:targetClass ex:Document ;
+ sh:property [ sh:path ex:inCollection ; sh:class ex:Collection ] .
 """
 
 
 def seed(db):
     cli("graph", "create", GRAPH, "--db", db)
-    Path("root.ttl").write_text(f'<{NS}repo> <urn:mode> "review" .\n'
-                                f'<{NS}foreign> a <{NS}GitHubRepository> .\n')
+    Path("root.ttl").write_text(f'<{NS}collection> <urn:mode> "public" .\n'
+                                f'<{NS}foreign> a <{NS}Collection> .\n')
     cli("load", "root.ttl", "--db", db)
-    Path("github.ttl").write_text(f'<{NS}repo> a <{NS}GitHubRepository> .\n'
-                                  f'<{NS}pr> <urn:label> "pending" .\n')
-    cli("load", "github.ttl", "--graph", GRAPH, "--db", db)
+    Path("catalog.ttl").write_text(f'<{NS}collection> a <{NS}Collection> .\n'
+                                  f'<{NS}doc> <urn:label> "pending" .\n')
+    cli("load", "catalog.ttl", "--graph", GRAPH, "--db", db)
 
 
 def provision():
     Path("rules.ttl").write_text(SHAPE)
     for db in ("legacy.db", "owner.db", "control.db"):
-        cli("shapes", "load", "github", "rules.ttl", "--db", db)
+        cli("shapes", "load", "catalog", "rules.ttl", "--db", db)
         with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
-            assert conn.execute("SELECT name, turtle FROM shapes").fetchall() == [("github", SHAPE)]
+            assert conn.execute("SELECT name, turtle FROM shapes").fetchall() == [("catalog", SHAPE)]
 
 
 def check_enrolled_registry(lab, url):
@@ -118,17 +117,17 @@ def exercise(lab, url, routed=False):
     def selected(pattern):
         return query(f"SELECT * FROM NAMED <{GRAPH}> WHERE {{ GRAPH <{GRAPH}> {{ {pattern} }} }}")
 
-    assert selected('?pr <urn:label> "pending"') == [{"pr": NS + "pr"}]
-    # The producer elides repository metadata after a successful previous write.
-    payload = dict(name="github:opened", graph=GRAPH, source="github:pull_request.opened",
-                   group_id="github",
-                   nodes=[dict(name="pr", type="GitHubPullRequest")],
-                   edges=[dict(source="pr", target="repo", relation="inGitHubRepository")])
+    assert selected('?doc <urn:label> "pending"') == [{"doc": NS + "doc"}]
+    # The referenced collection already exists in the member.
+    payload = dict(name="insert", graph=GRAPH, source="catalog:insert",
+                   group_id="catalog",
+                   nodes=[dict(name="doc", type="Document")],
+                   edges=[dict(source="doc", target="collection", relation="inCollection")])
     if routed:
         # Legacy validation can consult ROOT. Routed validation must refuse
-        # the same reference when the repository is absent from the member.
-        bad = dict(payload, name="github:invalid", nodes=[dict(name="bad", type="GitHubPullRequest")],
-                   edges=[dict(source="bad", target="foreign", relation="inGitHubRepository")])
+        # the same reference when the collection is absent from the member.
+        bad = dict(payload, name="invalid", nodes=[dict(name="bad", type="Document")],
+                   edges=[dict(source="bad", target="foreign", relation="inCollection")])
         refused = lab.http(url, "/episode", bad)
         assert refused["status"] >= 400 and refused["body"].get("violations"), refused
         assert not selected(f"<{NS}bad> ?p ?o")
@@ -136,20 +135,26 @@ def exercise(lab, url, routed=False):
         response = lab.http(url, "/episode", payload)
         assert response["status"] == 200 and response["body"]["outcome"] == expected, response
 
-    delete = f'DELETE DATA {{ GRAPH <{GRAPH}> {{ <{NS}pr> <urn:label> "pending" . }} }}'
+    delete = f'DELETE DATA {{ GRAPH <{GRAPH}> {{ <{NS}doc> <urn:label> "pending" . }} }}'
     request = urllib.request.Request(url + "/update", delete.encode(), headers={
         "Content-Type": "application/sparql-update", "Authorization": "Bearer " + TOKEN})
     with urllib.request.urlopen(request, timeout=20) as response:
         assert response.status == 200
-    assert not selected("?pr <urn:label> ?label")
-    link = f"?pr <{NS}inGitHubRepository> ?repo"
+    assert not selected("?doc <urn:label> ?label")
+    link = f"?doc <{NS}inCollection> ?collection"
     assert not query(f"SELECT * WHERE {{ {link} }}")
-    rows = query(f"SELECT ?pr ?repo ?mode FROM <{ROOT}> FROM NAMED <{GRAPH}> WHERE {{ "
-                 f"?repo <urn:mode> ?mode . GRAPH <{GRAPH}> {{ {link} }} }}")
-    assert rows == [{"pr": NS + "pr", "repo": NS + "repo", "mode": "review"}], rows
-    bounded = query(f"SELECT ?g ?pr ?repo FROM NAMED <{GRAPH}> WHERE {{ GRAPH ?g {{ {link} }} }}")
-    assert bounded == [{"g": GRAPH, "pr": NS + "pr", "repo": NS + "repo"}], bounded
-    return selected(link)
+    rows = query(f"SELECT ?doc ?collection ?mode FROM <{ROOT}> FROM NAMED <{GRAPH}> WHERE {{ "
+                 f"?collection <urn:mode> ?mode . GRAPH <{GRAPH}> {{ {link} }} }}")
+    assert rows == [{"doc": NS + "doc", "collection": NS + "collection", "mode": "public"}], rows
+    bounded = query(f"SELECT ?g ?doc ?collection FROM NAMED <{GRAPH}> WHERE {{ GRAPH ?g {{ {link} }} }}")
+    assert bounded == [{"g": GRAPH, "doc": NS + "doc", "collection": NS + "collection"}], bounded
+    # Named nodes and activity IRIs are deterministic. Only transaction time varies.
+    facts = selected("?s ?p ?o")
+    assert len(facts) == 11, facts
+    times = [row for row in facts if row["p"] == "http://www.w3.org/ns/prov#generatedAtTime"]
+    assert len(times) == 1 and times[0]["o"], times
+    times[0]["o"] = "<transaction time>"
+    return sorted(facts, key=lambda row: (row["s"], row["p"], row["o"]))
 
 
 def run(stack):
@@ -164,7 +169,7 @@ def run(stack):
         control, routed = servers(lab, witnesses[1])
         expected = exercise(lab, control)
         check_enrolled_registry(lab, routed)
-        assert exercise(lab, routed, routed=True) == expected == [{"pr": NS + "pr", "repo": NS + "repo"}]
+        assert exercise(lab, routed, routed=True) == expected
         unbounded = lab.http(routed, "/query", {"query": "SELECT ?g WHERE { GRAPH ?g { ?s ?p ?o } }"})
         assert unbounded["status"] == 400, unbounded
     finally:

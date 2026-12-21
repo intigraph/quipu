@@ -1,14 +1,14 @@
 #![cfg(all(feature = "shacl", feature = "onnx", feature = "server"))]
 #![cfg(all(unix, feature = "ownership-witness-s3"))]
-//! End-to-end ingress rehearsal on disposable enrolled SQLite files.
+//! End-to-end episode rehearsal on disposable enrolled SQLite files.
 
 #[test]
-fn github_owner_round_trip() {
+fn pilot_episode_round_trip() {
     let home = tempfile::tempdir().unwrap();
     let status = std::process::Command::new("python3")
         .args([
             "-IB",
-            "tests/github_owner.py",
+            "tests/pilot_episode.py",
             env!("CARGO_BIN_EXE_quipu"),
             env!("CARGO_BIN_EXE_quipu-server"),
         ])
@@ -26,7 +26,7 @@ fn github_owner_round_trip() {
     let legacy = open("legacy.db");
     let owner = open("owner.db");
     let input = serde_json::json!({
-        "graph": "https://example.org/operational/github",
+        "graph": "urn:member:a",
         "verbose": true,
         "query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o } ORDER BY ?s ?p ?o"
     });

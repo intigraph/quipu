@@ -540,41 +540,28 @@ To stop routing episodes, disable the option and restart. Existing ownership
 fences remain in force. Returning data to legacy requires a separate reverse
 migration.
 
-### Single-owner GitHub ingress rehearsal
+### Single-owner episode rehearsal
 
-Run `cargo test --test github_owner --test pilot_set_reverse` on Unix with
+Run `cargo test --test pilot_episode --test pilot_set_reverse` on Unix with
 the default features, Python 3 and OpenSSL. The tests use disposable files,
 loopback servers and local TLS witnesses. They do not change a running service.
 
 The [operator packet](../book/src/recipes/graph-set-preparation.md) has one
-member in this rehearsal. The planning catalog assigns the explicit ingress
+member in this rehearsal. The planning catalog assigns the explicit member
 IRI to a separate owner and leaves ROOT on legacy. The fixture reserves a
 distinct term space and loads the same named shapes into legacy, owner and
 control files. It verifies names and Turtle bytes before preparation and
 enrollment, admits the exact member list and publishes the fenced cutover.
 An authenticated unscoped registry load must return HTTP 400 without a commit
 to either enrolled file. The following episodes rely on stored shapes alone.
-The test compares a synthetic pull
-request delivery against an unsplit control, including an elided repository,
-retry, label deletion and a review policy join. It stops both servers before
-previewing and executing reverse with the accepted delta. All 11 current
-triples must match after reconciliation. History and refusal audits stay at
-their source.
+The episode links a document to a collection already in the member. A
+collection present only in ROOT cannot satisfy the routed shape. The test
+retries the episode, deletes a label and joins the member with ROOT using
+explicit `FROM` and `FROM NAMED` clauses. A default query sees only ROOT.
+An unbounded `GRAPH ?g` refuses under central composition.
 
-Before using a deployment packet, record the executing receiver and drain
-revisions, configuration, graph and label operations, retry markers and
-authority. Inventory each consumer with its actual request and credentials.
-
-| Consumer | Required evidence |
-| --- | --- |
-| Lifecycle and stale deadlines | Separate direct API reads from graph-backed facts commands. Capture the executable arguments and compare results. |
-| Routing, notifications and dashboards | Replay each fixed graph query and enumerate dashboard data sources. |
-| Recruitment and blocker checks | Bound variable graph patterns with the complete authorized `FROM NAMED` list. Check both matching and missing conditions. |
-| Review policy | Select ROOT with `FROM` and ingress with `FROM NAMED`. Verify the joined decision at the same cut. |
-
-A default query sees ROOT. An unbounded `GRAPH ?g` refuses under central
-composition. Verify the destination contains every required reference and
-that named shape registries match before enabling episodes. Keep rollout on
-hold for unknown consumers, registry drift, unresolved witness or recovery
-checks, or missing operator approval. The fixture establishes neither live
-producer compatibility nor a latency improvement.
+The routed and unsplit graphs must agree on all 11 triples except for the
+server-assigned transaction time. After both servers stop, the test previews
+and executes fenced reverse. All 11 triples, including the original timestamp,
+must match exactly between the owner and legacy. Refusal audits stay at their
+source. Deployment-specific producer and consumer checks remain separate.

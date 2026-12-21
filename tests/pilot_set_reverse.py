@@ -172,4 +172,4 @@ if __name__ == "__main__":
         run(stack, GRAPHS)
     with TemporaryDirectory(dir=Path.home()) as tmp, ExitStack() as stack:
         os.chdir(tmp)
-        run(stack, ["https://example.org/operational/github"])
+        run(stack, GRAPHS[:1])
