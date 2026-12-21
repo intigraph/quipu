@@ -97,6 +97,27 @@ fn fx_configured(
     timeout: Duration,
     log_query_admission: bool,
 ) -> Fx {
+    fx_with_profile(
+        barrier,
+        history,
+        index,
+        max_response_bytes,
+        timeout,
+        log_query_admission,
+        None,
+    )
+}
+
+fn fx_with_profile(
+    barrier: bool,
+    history: bool,
+    index: Option<u8>,
+    max_response_bytes: usize,
+    timeout: Duration,
+    log_query_admission: bool,
+    profile_query_bytes: Option<u64>,
+) -> Fx {
+    let query_bytes = profile_query_bytes.unwrap_or(32 << 20);
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let mut source = adopted(&root, "legacy");
@@ -199,13 +220,17 @@ fn fx_configured(
     }
     let admission = ComposedReadAdmission::for_graph_sets(
         catalog.clone(),
-        1024,
+        if query_bytes > 32 << 20 {
+            11 * 1024
+        } else {
+            1024
+        },
         3,
         1,
         ComposedReadReservation {
             runtime_bytes: 16 << 20,
             view_bytes: 16 << 20,
-            query_bytes: 32 << 20,
+            query_bytes,
             max_response_bytes,
         },
     )
@@ -267,6 +292,7 @@ fn fx_configured(
         crew_credentials_file: Some(registry_path.to_string_lossy().into()),
         auth_token: Some("test-shared".into()),
         log_query_admission,
+        log_query_phases: profile_query_bytes.is_some(),
         ..Default::default()
     };
     let revoke_path = registry_path.clone();
@@ -728,3 +754,6 @@ mod acceptance_tests;
 
 #[path = "github_tests.rs"]
 mod github_tests;
+
+#[path = "phase_tests.rs"]
+mod phase_tests;

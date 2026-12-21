@@ -14,6 +14,7 @@ use crate::{Error, Result, Store};
 
 mod central;
 pub(crate) mod mutants;
+pub mod phases;
 pub mod profile;
 pub mod routes;
 mod view;

@@ -182,59 +182,54 @@ fn denied(e: &LocalEndpoint, person: &str, graph: &str, token: &str, keyword: bo
     assert!(r.body.get("rows").is_none() && r.body.get("results").is_none());
 }
 
-fn observe(e: &LocalEndpoint, n: usize, (tx, at): (i64, Instant)) -> [Duration; 4] {
+fn observe_reader(e: &LocalEndpoint, i: usize, n: usize, (tx, at): (i64, Instant)) -> Duration {
     let token = format!("ticketneedle{n}");
     let expected = format!("https://seeds.example/item/{n}");
-    let mut seen = [None; 4];
     loop {
-        for (i, sample) in seen.iter_mut().enumerate() {
-            if sample.is_some() {
-                continue;
-            }
-            let keyword = i % 2 == 1;
-            let r = read(
-                e,
-                PEOPLE[i / 2].0,
-                PROJECT,
-                &token,
-                keyword,
-                &[&tx.to_string()],
-            );
-            assert!(
-                at.elapsed() < Duration::from_secs(15),
-                "gap tx={tx} reader={i} {r:?}"
-            );
-            if r.reason() == Some("min_source_tx_not_covered")
-                || (r.status == 503
-                    && r.body
-                        .to_string()
-                        .contains("composition vocabulary is stale"))
-            {
-                continue;
-            }
-            assert_eq!(r.status, 200, "{r:?}");
-            assert_eq!(r.header("x-quipu-relay-staleness-ms"), Some("unknown"));
-            assert!(
-                r.header("x-quipu-replica-source-tx")
-                    .unwrap()
-                    .parse::<i64>()
-                    .unwrap()
-                    >= tx
-            );
-            assert_eq!(r.body["count"], 1, "{r:?}");
-            if keyword {
-                assert_eq!(r.body["results"][0]["graph"], PROJECT);
-                assert_eq!(r.body["results"][0]["entity"], expected, "{r:?}");
-            } else {
-                assert_eq!(r.body["rows"][0]["s"], expected, "{r:?}");
-            }
-            *sample = Some(at.elapsed());
+        let keyword = i % 2 == 1;
+        let r = read(
+            e,
+            PEOPLE[i / 2].0,
+            PROJECT,
+            &token,
+            keyword,
+            &[&tx.to_string()],
+        );
+        assert!(
+            at.elapsed() < Duration::from_secs(15),
+            "gap tx={tx} reader={i} {r:?}"
+        );
+        if r.reason() == Some("min_source_tx_not_covered")
+            || (r.status == 503
+                && r.body
+                    .to_string()
+                    .contains("composition vocabulary is stale"))
+        {
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
         }
-        if seen.iter().all(Option::is_some) {
-            return seen.map(Option::unwrap);
+        assert_eq!(r.status, 200, "{r:?}");
+        assert_eq!(r.header("x-quipu-relay-staleness-ms"), Some("unknown"));
+        assert!(
+            r.header("x-quipu-replica-source-tx")
+                .unwrap()
+                .parse::<i64>()
+                .unwrap()
+                >= tx
+        );
+        assert_eq!(r.body["count"], 1, "{r:?}");
+        if keyword {
+            assert_eq!(r.body["results"][0]["graph"], PROJECT);
+            assert_eq!(r.body["results"][0]["entity"], expected, "{r:?}");
+        } else {
+            assert_eq!(r.body["rows"][0]["s"], expected, "{r:?}");
         }
-        std::thread::sleep(Duration::from_millis(10));
+        return at.elapsed();
     }
+}
+
+fn observe(e: &LocalEndpoint, n: usize, stamp: (i64, Instant)) -> [Duration; 4] {
+    std::array::from_fn(|i| observe_reader(e, i, n, stamp))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
@@ -286,23 +281,29 @@ async fn continuous_local_visibility() {
     observe(&e, 0, seed);
     drafts(&e);
 
-    // Fixed-rate producer never waits for an observation.
+    // Give each reader its own ordered queue so another reader's retries
+    // cannot delay its probes. All four measure from the same commit instant.
     let mut samples: [Vec<Duration>; 4] = Default::default();
     std::thread::scope(|scope| {
-        let (send, recv) = std::sync::mpsc::channel();
-        let source = &master;
-        scope.spawn(move || {
-            for n in 1..=N {
-                send.send(commit(source, n)).unwrap();
-                std::thread::sleep(Duration::from_millis(100));
-            }
-        });
+        let mut readers = Vec::new();
+        let endpoint = &e;
+        for (i, series) in samples.iter_mut().enumerate() {
+            let (send, recv) = std::sync::mpsc::channel::<(i64, Instant)>();
+            readers.push(send);
+            scope.spawn(move || {
+                for n in 1..=N {
+                    let stamp = recv.recv_timeout(Duration::from_secs(10)).unwrap();
+                    assert_eq!(stamp.0, seed.0 + n as i64);
+                    series.push(observe_reader(endpoint, i, n, stamp));
+                }
+            });
+        }
         for n in 1..=N {
-            let stamp = recv.recv_timeout(Duration::from_secs(10)).unwrap();
-            assert_eq!(stamp.0, seed.0 + n as i64);
-            for (series, lag) in samples.iter_mut().zip(observe(&e, n, stamp)) {
-                series.push(lag);
+            let stamp = commit(&master, n);
+            for reader in &readers {
+                reader.send(stamp).unwrap();
             }
+            std::thread::sleep(Duration::from_millis(100));
         }
     });
     assert_eq!(opens.load(Ordering::SeqCst), 1);

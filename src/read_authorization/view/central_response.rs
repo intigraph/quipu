@@ -134,6 +134,7 @@ impl ComposedReadView {
             });
             truncated = cut;
             inference = crate::inference_header(&crate::query_inference(store, input)?);
+            crate::read_authorization::phases::enter("serialize");
             if strict {
                 Some((
                     crate::rdf_terms_v2::MEDIA_TYPE,
@@ -149,6 +150,7 @@ impl ComposedReadView {
             Some(response) => response,
             None => {
                 let json = annotate(crate::tool_query(store, input)?);
+                crate::read_authorization::phases::enter("serialize");
                 result_size = Some(crate::request_usage::json_result_size(&json));
                 truncated = json
                     .get("truncated")

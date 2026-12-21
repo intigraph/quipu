@@ -1,6 +1,7 @@
 //! Default-OFF central composed reads. No owner grants or legacy fallback.
 use super::*;
 use quipu::{
+    read_authorization::phases::enter,
     read_authorization::{AuthorizedRead, ComposedQueryOutput, ComposedReadAdmission},
     sparql::dataset_plan::{self, DatasetPlan},
     store::graph_owner::GraphSetDataset,
@@ -144,6 +145,15 @@ fn current(
     Ok(identity)
 }
 
+// Declared after the view so its destructor starts the release interval
+// before the view is dropped, including on evaluator and recheck errors.
+struct ReleasePhase;
+impl Drop for ReleasePhase {
+    fn drop(&mut self) {
+        enter("release");
+    }
+}
+
 struct Output(ComposedQueryOutput);
 impl AsRef<[u8]> for Output {
     fn as_ref(&self) -> &[u8] {
@@ -240,7 +250,7 @@ async fn answer_observed(
     query_blocking(false, false, stamp, move || {
         observation.dispatched();
         observation.waiting();
-        let result: Result<axum::response::Response, AppError> = (|| {
+        let result: Result<axum::response::Response, AppError> = observation.composed(serving.auth.log_query_phases, |observation| {
         let names: Vec<_> = graphs.iter().map(String::as_str).collect();
         let mut waiting_for_permit = false;
         let result = loop {
@@ -262,7 +272,8 @@ async fn answer_observed(
             .read_attached(&names, deadline, |reads, checkout| {
                 observation.acquired();
                 // Preserve view and evaluator errors separately from capture.
-                Ok((|| {
+                enter("authorize");
+                let evaluated = (|| {
                 if require_substring {
                     checkout.require_substring()?;
                     // A current-only index cannot describe a pre-publication cut.
@@ -273,12 +284,15 @@ async fn answer_observed(
                 let now = quipu::time::epoch_secs();
                 let authority =
                     AuthorizedRead::for_central_reader(&original, graphs.clone(), now, expiry)?;
+                enter("open_view");
                 let view = authority.open_attached_cut(reads, checkout, permit, now, deadline)?;
                 let view = if graphs.contains(quipu::schema::ROOT_GRAPH_IRI) {
                     view.with_root_default()?
                 } else {
                     view
                 };
+                let _release = ReleasePhase;
+                enter("prepare_query");
                 let output = if strict {
                     view.central_response_terms_v2(&input, now)?
                 } else {
@@ -286,6 +300,7 @@ async fn answer_observed(
                         crate::input_fields::annotate_query(&input, json)
                     })?
                 };
+                enter("recheck");
                 #[cfg(test)]
                 if let Some(barrier) = &serving.before_recheck {
                     barrier();
@@ -297,14 +312,18 @@ async fn answer_observed(
                 view.recheck_central(Some(&identity), reads, quipu::time::epoch_secs())
                     .map_err(|_| EvaluationFailure::BindingChanged)?;
                 Ok(output)
-                })())
+                })();
+                enter("release");
+                Ok(evaluated)
             });
             if result.as_ref().err().is_some_and(quipu::error::capture_contention::is_transient) && Instant::now() < deadline {
+                enter("capture");
                 // Every failed capture released its partial fences, snapshots
                 // and reservation. Never wait while retaining another owner.
                 std::thread::sleep(Duration::from_millis(5));
                 continue;
             }
+            enter("response");
             if Instant::now() >= deadline {
                 return Err(deadline_error(serving.timeout).into());
             }
@@ -350,7 +369,7 @@ async fn answer_observed(
             .into_response();
         response.extensions_mut().insert(usage);
         Ok(response)
-        })();
+        });
         observation.finished(result.as_ref().is_ok_and(|response| response.status().is_success()));
         result
     })
