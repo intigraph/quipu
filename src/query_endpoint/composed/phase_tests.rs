@@ -204,7 +204,7 @@ async fn subject_prefix_matches_grouped_at_response_boundary() {
     let owner = f.router.owner(GRAPH).unwrap();
     let members = BTreeSet::from([GRAPH.to_string()]);
     // Seven initial triples, including six for the aliased comment.
-    let mut data = String::from(FACT);
+    let mut data = format!("{FACT}\n");
     for i in 0..9992 {
         writeln!(data, "<urn:x{}> <urn:p> <urn:o{}> .", i / 3, i % 3).unwrap();
     }
