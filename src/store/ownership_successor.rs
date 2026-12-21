@@ -237,13 +237,16 @@ impl PilotRetire<'_> {
                     op: Op::Assert,
                 };
                 ownership_journal::admits(&path, expected)?;
-                report["transaction"] = json!(store.transact_to_graph(
-                    &[datum],
-                    &ts,
-                    Some(self.root_principal),
-                    None,
-                    g
-                )?);
+                let tx = store.ownership_operation(|store| {
+                    if store.committed_graph_id(graph)? != Some(g)
+                        || store.lookup(subject)? != Some(entity)
+                        || store.lookup(predicate)? != Some(attribute)
+                    {
+                        return Err(refused("member or dictionary changed before write"));
+                    }
+                    store.transact_to_graph(&[datum], &ts, Some(self.root_principal), None, g)
+                })?;
+                report["transaction"] = json!(tx);
             }
         }
         Ok(report)

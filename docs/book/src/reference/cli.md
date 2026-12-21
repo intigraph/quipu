@@ -1300,7 +1300,7 @@ transaction-visible counting basis, see [mini bases](../sharing/mini.md#select-m
 
 File-level operator verbs for the per-graph ingest pilot: `fence`,
 `export-slice`, `import-slice`, `cutover`, `catalog`, `set-prepare`,
-`set-reverse`, `set-retire`, `set-status`, `set-recover`, `set-cutover`,
+`set-reverse`, `set-retire`, `set-activate`, `set-write`, `set-status`, `set-recover`, `set-cutover`,
 `set-cutover-status`, `set-admit`, `read-policy`, `enroll`, `reverse` and
 `retire`. They are **feature-gated**: compiled only on Unix with the
 `ownership-witness-s3` cargo feature, which the default and `full` feature

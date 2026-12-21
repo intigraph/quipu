@@ -432,6 +432,55 @@ it never reuses a successful dry run as permission. Retirement does not rotate
 either file epoch or alter legacy data. The existing per-member reverse
 boundaries remain the change-feed restart points.
 
+## Activate the reserved writer
+
+Keep both services stopped. Use the exact protected catalog files, principal,
+operator and owner witness configuration from retirement. Supply the legacy
+witness configuration as well. Both enrollments must still be verifiable.
+Keep the original owner database and journal available and unchanged.
+
+```sh
+set -- --journal candidate.journal --legacy-db legacy.db \
+  --root-principal urn:example:legacy --operator urn:example:operator \
+  --owner-file candidate.db --catalog plan.json --next-catalog catalog.json \
+  --witness-config owner.toml --legacy-witness-config legacy.toml
+quipu pilot set-activate "$@"
+```
+
+Check every member, the destination, store ID and predecessor in the preview.
+For a new handoff the preview epoch is provisional. Execute once and keep
+the returned authority in a protected file.
+
+```sh
+umask 077
+quipu pilot set-activate "$@" --execute > activation.json
+jq -e '.successor | select(.journal_state == "ACTIVE" and
+  .witness_state == "ACTIVE") | .authority' activation.json > authority.json
+```
+
+The source remains RETIRED. Its protected sibling
+`candidate.journal.successor` records PENDING before the conditional witness
+write and ACTIVE after readback. On interruption, stop writers and repeat
+the same activation with all evidence intact. An exact retry returns the
+existing authority. If evidence conflicts, is missing or remains unknown,
+stop and reconcile the original records. Never delete a journal to retry.
+Generation 1 succeeds ownership generation 0 with a fresh ownership epoch.
+The catalog route generation and both file log epochs stay unchanged.
+
+To submit one string assertion, choose an existing subject and predicate
+and a member of the retired set. Review the preview before adding
+`--execute`. Check the returned transaction and read back the named graph
+before retrying a write whose outcome is uncertain.
+
+```sh
+quipu pilot set-write "$@" --authority authority.json --graph urn:member:b \
+  --subject urn:member:b --predicate urn:p --value example
+```
+
+This offline writer checks the transferred authority alongside the legacy
+file's own enrollment. It does not change server routing or authorize
+writes to unrelated graphs.
+
 ## Preparation journal sizing
 
 New intents use a version 2 checksum manifest in `graph_set_prepare` and sealed

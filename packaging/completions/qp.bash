@@ -568,6 +568,9 @@ _qp() {
             qp__subcmd__pilot,reverse)
                 cmd="qp__subcmd__pilot__subcmd__reverse"
                 ;;
+            qp__subcmd__pilot,set-activate)
+                cmd="qp__subcmd__pilot__subcmd__set__subcmd__activate"
+                ;;
             qp__subcmd__pilot,set-admit)
                 cmd="qp__subcmd__pilot__subcmd__set__subcmd__admit"
                 ;;
@@ -591,6 +594,9 @@ _qp() {
                 ;;
             qp__subcmd__pilot,set-status)
                 cmd="qp__subcmd__pilot__subcmd__set__subcmd__status"
+                ;;
+            qp__subcmd__pilot,set-write)
+                cmd="qp__subcmd__pilot__subcmd__set__subcmd__write"
                 ;;
             qp__subcmd__policy,backtest)
                 cmd="qp__subcmd__policy__subcmd__backtest"
@@ -4284,7 +4290,7 @@ _qp() {
             return 0
             ;;
         qp__subcmd__pilot)
-            opts="-h --help fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse set-retire retire"
+            opts="-h --help fence export-slice import-slice cutover catalog set-prepare set-reverse set-status set-recover set-cutover set-cutover-status set-admit read-policy enroll reverse set-retire set-activate set-write retire"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4619,6 +4625,60 @@ _qp() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        qp__subcmd__pilot__subcmd__set__subcmd__activate)
+            opts="-h --journal --legacy-db --root-principal --operator --owner-file --catalog --next-catalog --witness-config --identity-registry --legacy-witness-config --execute --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --journal)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --legacy-db)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --root-principal)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --operator)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --owner-file)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --catalog)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --next-catalog)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --witness-config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --identity-registry)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --legacy-witness-config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         qp__subcmd__pilot__subcmd__set__subcmd__admit)
             opts="-h --db --owner-file --graph-set --graph --members --journal --legacy-inventory --owner-inventory --legacy-witness-config --owner-witness-config --execute --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -4937,6 +4997,80 @@ _qp() {
                     return 0
                     ;;
                 --graph-set)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        qp__subcmd__pilot__subcmd__set__subcmd__write)
+            opts="-h --journal --legacy-db --root-principal --operator --owner-file --catalog --next-catalog --witness-config --identity-registry --legacy-witness-config --authority --graph --subject --predicate --value --execute --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --journal)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --legacy-db)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --root-principal)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --operator)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --owner-file)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --catalog)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --next-catalog)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --witness-config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --identity-registry)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --legacy-witness-config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --authority)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --graph)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --subject)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --predicate)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --value)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

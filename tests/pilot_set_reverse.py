@@ -5,6 +5,8 @@ import os
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from contextlib import ExitStack, closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -161,7 +163,22 @@ def run(stack):
         reader.execute("select count(*) from facts").fetchone()
         cli(*activate, "--execute", error="in use")
     assert not successor.exists()
+    # Lose the response after the conditional create. A contender must
+    # refuse while the first process holds the lock. Recovery uses PENDING.
+    received, release = Event(), Event()
+    witnesses[1].interrupt_put = received, release
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        attempt = pool.submit(cli, *activate, "--execute", error="activate is UNKNOWN")
+        try:
+            assert received.wait(10)
+            cli(*activate, "--execute", error="in use")
+        finally:
+            release.set()
+        attempt.result()
+    pending = json.loads(successor.read_bytes().splitlines()[0])["payload"]["journal"]
+    assert pending["certificate"] == retired["certificate"]
     active = cli(*activate, "--execute")["successor"]
+    assert active["authority"] == pending["successor"]
     assert active["journal_state"] == active["witness_state"] == "ACTIVE"
     fresh = active["authority"]
     assert fresh["store_id"] == authority["store_id"] == owner["store_id"]

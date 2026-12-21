@@ -50,6 +50,16 @@ pub(super) fn retire(verb: &str, rest: &[String]) -> Out {
     let (config, configured) =
         super::enroll::load_witness(Path::new(flags.get("--witness-config")?))?;
     let registry = super::principal::registry_path(configured, flags.opt("--identity-registry"))?;
+    let (legacy_config, registry) = if successor {
+        let (legacy, configured) =
+            super::enroll::load_witness(Path::new(flags.get("--legacy-witness-config")?))?;
+        if registry.is_some() && configured.is_some() && registry != configured {
+            return Err("witness configurations name different identity registries".into());
+        }
+        (Some(legacy), registry.or(configured))
+    } else {
+        (None, registry)
+    };
     let verification = super::principal::verify(
         registry.as_deref(),
         &[
@@ -75,8 +85,7 @@ pub(super) fn retire(verb: &str, rest: &[String]) -> Out {
         };
         match evidence {
             Some(set) if successor => {
-                let legacy =
-                    super::enroll::load_config(Path::new(flags.get("--legacy-witness-config")?))?;
+                let legacy = legacy_config.as_ref().ok_or("missing legacy witness")?;
                 let authority;
                 let write = if verb == "set-write" {
                     authority =
@@ -92,7 +101,7 @@ pub(super) fn retire(verb: &str, rest: &[String]) -> Out {
                 } else {
                     None
                 };
-                request.successor(&config, &legacy, set, write)
+                request.successor(&config, legacy, set, write)
             }
             Some(set) => quipu::store::retire_pilot_set_owner(&config, &request, set),
             None => quipu::store::retire_pilot_owner(&config, &request),
