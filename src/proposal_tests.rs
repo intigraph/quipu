@@ -241,4 +241,51 @@ ex:bob a ex:Person .
 "#;
     let feedback = crate::shacl::validate_shapes(&combined, bad_data).unwrap();
     assert!(!feedback.conforms, "data missing name should fail");
+
+    store.shacl_config_mut().validate_on_write = true;
+    let write = |store: &mut Store, turtle: &str| {
+        crate::tool_knot(
+            store,
+            &serde_json::json!({"turtle": turtle, "timestamp": "2026-04-12T02:00:00Z"}),
+        )
+    };
+    assert_eq!(write(&mut store, data).unwrap()["conforms"], true);
+    let before = store.current_facts().unwrap();
+    assert_eq!(before.len(), 2);
+    let refused = write(&mut store, bad_data).unwrap();
+    assert_eq!(refused["conforms"], false);
+    assert_eq!(refused["violations"], 1);
+    assert_eq!(store.current_facts().unwrap().len(), before.len());
+}
+
+#[test]
+fn accepting_non_shape_proposals_without_migrations_only_records_decisions() {
+    let mut store = test_store();
+    for (kind, definition) in [
+        (ProposalKind::Ontology, "<urn:A> owl:disjointWith <urn:B> ."),
+        (ProposalKind::Class, "<urn:A> a owl:Class ."),
+        (ProposalKind::Property, "<urn:p> a owl:ObjectProperty ."),
+    ] {
+        let diff = format!("@prefix owl: <http://www.w3.org/2002/07/owl#> .\n{definition}");
+        let id = store
+            .insert_proposal(&NewProposal {
+                kind: &kind,
+                target: "schema",
+                diff: &diff,
+                rationale: None,
+                proposer: "proposer",
+                trigger_ref: None,
+                created_at: "2026-04-12T00:00:00Z",
+            })
+            .unwrap();
+        store
+            .accept_proposal(id, "reviewer", "2026-04-12T01:00:00Z", None)
+            .unwrap();
+        let saved = store.get_proposal(id).unwrap().unwrap();
+        assert_eq!(saved.status, ProposalStatus::Accepted);
+        assert_eq!(saved.decided_by.as_deref(), Some("reviewer"));
+        assert!(store.list_ontologies().unwrap().is_empty());
+        assert!(store.list_shapes().unwrap().is_empty());
+        assert!(store.current_facts().unwrap().is_empty());
+    }
 }
