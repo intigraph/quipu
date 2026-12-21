@@ -153,9 +153,19 @@ def run(stack):
     assert retired["certificate"]["request"] == plan["request"]
     assert cli(*retire, "--execute")["retirement"]["receipt"] == receipt
     cli(*reverse, "--execute", error="retiring or retired")
+    # A restored local ACTIVE record cannot overrule the retired witness.
+    retired_bytes = Path("owner.journal").read_bytes()
+    Path("owner.journal").write_bytes(old)
+    cli(*reverse, "--execute", error="witness is ahead of or different")
+    Path("owner.journal").write_bytes(retired_bytes)
+
     activate = ["pilot", "set-activate", *retire[2:], "--legacy-witness-config", "legacy.toml"]
     successor = Path("owner.journal.successor")
+    Path("changed").write_bytes(Path("live").read_bytes() + b" ")
+    changed = ["changed" if part == "live" else part for part in activate]
     before = snapshot()
+    for mode in ([], ["--execute"]):
+        cli(*changed, *mode, error="different retirement request")
     remote = dict(witnesses[1].objects)
     assert cli(*activate)["mode"] == "dry-run"
     assert snapshot() == before and witnesses[1].objects == remote
@@ -207,6 +217,11 @@ def run(stack):
         assert snapshot() == before
 
     fenced()
+    Path("wrong.json").write_text(json.dumps(dict(fresh, epoch=authority["epoch"])))
+    before = snapshot()
+    cli(*write, "wrong.json", "--value", "wrong-epoch", "--execute",
+        error="this handle's generation 1")
+    assert snapshot() == before
     assert cli(*write, "fresh.json", "--value", unique)["mode"] == "dry-run"
     tx = cli(*write, "fresh.json", "--value", unique, "--execute")["successor"]["transaction"]
     fenced()
@@ -216,9 +231,8 @@ def run(stack):
     assert cli(*activate, "--execute")["successor"] == active
     assert successor.read_bytes() == saved and len(witnesses[1].objects) == len(remote) + 1
     assert pin("legacy", ROOT) == legacy and pin("owner", GRAPHS[0]) == owner
-    # A restored local ACTIVE record cannot overrule the retired witness.
-    Path("owner.journal").write_bytes(old)
-    cli(*reverse, "--execute", error="witness head is UNKNOWN")
+    assert Path("owner.journal").read_bytes() == retired_bytes
+    cli(*reverse, "--execute", error="previously proven member no longer equals owner")
     assert all(w.objects for w in witnesses)
 
 
