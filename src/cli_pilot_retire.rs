@@ -8,7 +8,7 @@
 //! infrastructure-identity scoped registry when one is enabled, before any
 //! catalog, witness or database is read.
 use super::{Flags, Out, identity, parse, receipt};
-use quipu::graph_catalog::Catalog;
+use quipu::graph_catalog::{Catalog, GraphSetCatalog};
 use serde_json::json;
 use std::path::Path;
 
@@ -16,7 +16,7 @@ fn catalog(flags: &Flags, name: &str) -> Result<Catalog, String> {
     Catalog::load_file(Path::new(flags.get(name)?)).map_err(|e| format!("{name}: {e}"))
 }
 
-pub(super) fn retire(rest: &[String]) -> Out {
+pub(super) fn retire(verb: &str, rest: &[String]) -> Out {
     let flags: Flags = parse(
         rest,
         &[
@@ -47,29 +47,55 @@ pub(super) fn retire(rest: &[String]) -> Out {
             ("--operator", flags.get("--operator")?),
         ],
     )?;
-    let (current, next) = (
-        catalog(&flags, "--catalog")?,
-        catalog(&flags, "--next-catalog")?,
-    );
     let execute = flags.on("--execute");
-    let request = quipu::store::PilotRetire {
-        journal: &journal,
-        legacy_db: &legacy,
-        root_principal: flags.get("--root-principal")?,
-        operator: flags.get("--operator")?,
-        owner_db: &owner,
-        current: &current,
-        next: &next,
-        execute,
+    let identities = || json!({"journal": identity(&journal), "legacy": identity(&legacy), "owner": identity(&owner)});
+    let before = identities();
+    let root_principal = flags.get("--root-principal")?;
+    let operator = flags.get("--operator")?;
+    let retire = |current: &Catalog, next: &Catalog, evidence| {
+        let request = quipu::store::PilotRetire {
+            journal: &journal,
+            legacy_db: &legacy,
+            root_principal,
+            operator,
+            owner_db: &owner,
+            current,
+            next,
+            execute,
+        };
+        match evidence {
+            Some(set) => quipu::store::retire_pilot_set_owner(&config, &request, set),
+            None => quipu::store::retire_pilot_owner(&config, &request),
+        }
+        .map_err(|e| e.to_string())
     };
-    let before = json!({"journal": identity(&journal), "legacy": identity(&legacy)});
-    let report = quipu::store::retire_pilot_owner(&config, &request).map_err(|e| e.to_string())?;
-    let after = json!({"journal": identity(&journal), "legacy": identity(&legacy)});
+    let report = if verb == "set-retire" {
+        let current = super::set::catalog(flags.get("--catalog")?)?;
+        let next = super::set::catalog(flags.get("--next-catalog")?)?;
+        retire(
+            GraphSetCatalog::from_json(&current)
+                .map_err(|e| e.to_string())?
+                .physical(),
+            GraphSetCatalog::from_json(&next)
+                .map_err(|e| e.to_string())?
+                .physical(),
+            Some(quipu::store::SetRetirement {
+                current: &current,
+                next: &next,
+            }),
+        )?
+    } else {
+        retire(
+            &catalog(&flags, "--catalog")?,
+            &catalog(&flags, "--next-catalog")?,
+            None,
+        )?
+    };
     Ok(receipt(
-        "retire",
+        verb,
         execute,
         before,
-        after,
+        identities(),
         json!({"retirement": report, "principal_verification": verification}),
     ))
 }

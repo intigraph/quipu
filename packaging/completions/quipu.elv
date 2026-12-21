@@ -1689,6 +1689,7 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand read-policy 'Build a local owner read policy from a protected grant file'
             cand enroll 'Enroll a full store under a witness-backed owner principal'
             cand reverse 'Reverse a cut-over graph back to the legacy store'
+            cand set-retire 'Retire a witnessed owner after reversing every graph-set member'
             cand retire 'Retire a pilot owner and publish the next catalog'
         }
         &'quipu;pilot;fence'= {
@@ -1847,6 +1848,20 @@ set edit:completion:arg-completer[quipu] = {|@words|
             cand --catalog 'Live graph catalog file'
             cand --next-catalog 'Next graph catalog file'
             cand --journal 'Journal file'
+            cand --execute 'Write; without it the verb is a read-only dry run'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'quipu;pilot;set-retire'= {
+            cand --journal 'Protected owner enrollment journal'
+            cand --legacy-db 'Legacy store file'
+            cand --root-principal 'Root principal authorizing retirement'
+            cand --operator 'Operator principal performing retirement'
+            cand --owner-file 'Owner store file'
+            cand --catalog 'Original routed graph-set plan'
+            cand --next-catalog 'Published successor after reverse'
+            cand --witness-config 'Witness configuration file; credentials live in its 0600 file'
+            cand --identity-registry 'Credential registry that verifies the principals'
             cand --execute 'Write; without it the verb is a read-only dry run'
             cand -h 'Print help'
             cand --help 'Print help'

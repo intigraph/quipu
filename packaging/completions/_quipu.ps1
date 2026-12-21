@@ -1896,6 +1896,7 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('read-policy', 'read-policy', [CompletionResultType]::ParameterValue, 'Build a local owner read policy from a protected grant file')
             [CompletionResult]::new('enroll', 'enroll', [CompletionResultType]::ParameterValue, 'Enroll a full store under a witness-backed owner principal')
             [CompletionResult]::new('reverse', 'reverse', [CompletionResultType]::ParameterValue, 'Reverse a cut-over graph back to the legacy store')
+            [CompletionResult]::new('set-retire', 'set-retire', [CompletionResultType]::ParameterValue, 'Retire a witnessed owner after reversing every graph-set member')
             [CompletionResult]::new('retire', 'retire', [CompletionResultType]::ParameterValue, 'Retire a pilot owner and publish the next catalog')
             break
         }
@@ -2069,6 +2070,21 @@ Register-ArgumentCompleter -Native -CommandName 'quipu' -ScriptBlock {
             [CompletionResult]::new('--catalog', '--catalog', [CompletionResultType]::ParameterName, 'Live graph catalog file')
             [CompletionResult]::new('--next-catalog', '--next-catalog', [CompletionResultType]::ParameterName, 'Next graph catalog file')
             [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Journal file')
+            [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'quipu;pilot;set-retire' {
+            [CompletionResult]::new('--journal', '--journal', [CompletionResultType]::ParameterName, 'Protected owner enrollment journal')
+            [CompletionResult]::new('--legacy-db', '--legacy-db', [CompletionResultType]::ParameterName, 'Legacy store file')
+            [CompletionResult]::new('--root-principal', '--root-principal', [CompletionResultType]::ParameterName, 'Root principal authorizing retirement')
+            [CompletionResult]::new('--operator', '--operator', [CompletionResultType]::ParameterName, 'Operator principal performing retirement')
+            [CompletionResult]::new('--owner-file', '--owner-file', [CompletionResultType]::ParameterName, 'Owner store file')
+            [CompletionResult]::new('--catalog', '--catalog', [CompletionResultType]::ParameterName, 'Original routed graph-set plan')
+            [CompletionResult]::new('--next-catalog', '--next-catalog', [CompletionResultType]::ParameterName, 'Published successor after reverse')
+            [CompletionResult]::new('--witness-config', '--witness-config', [CompletionResultType]::ParameterName, 'Witness configuration file; credentials live in its 0600 file')
+            [CompletionResult]::new('--identity-registry', '--identity-registry', [CompletionResultType]::ParameterName, 'Credential registry that verifies the principals')
             [CompletionResult]::new('--execute', '--execute', [CompletionResultType]::ParameterName, 'Write; without it the verb is a read-only dry run')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')

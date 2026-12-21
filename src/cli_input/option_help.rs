@@ -382,6 +382,9 @@ fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
         }
         ("pilot set-reverse", "graph-set") => "Current graph-set catalog",
         (_, "graph-set") => "Graph-set planning catalog",
+        ("pilot set-retire", "catalog") => "Original routed graph-set plan",
+        ("pilot set-retire", "next-catalog") => "Published successor after reverse",
+        ("pilot set-retire", "journal") => "Protected owner enrollment journal",
         (_, "catalog") => "Live graph catalog file",
         (_, "next-catalog") => "Next graph catalog file",
         (_, "set-journal") => "Graph-set journal file",
