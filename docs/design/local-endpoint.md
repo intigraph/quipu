@@ -148,7 +148,16 @@ authorization and atomic conflict handling. There is no automatic promotion.
 
 ## Reads, containment and freshness
 
-Resolve the parsed dataset before opening readers. Omission means ROOT only.
+The design targets independent availability for each owner. The current
+[query path](../../src/local_endpoint/read.rs) checks an explicit graph
+grant first, then [attaches and verifies](../../src/local_endpoint/compose.rs)
+all sets granted to the principal before resolving the full dataset. A
+failure in an unselected but granted set can therefore return 503
+`graph_unavailable` for the whole query. Keyword search opens only the
+selected owner.
+
+The target is to resolve the parsed dataset before opening readers.
+Omission means ROOT only.
 Respect `graph`, `FROM` and `FROM NAMED`. Prove every possible source,
 including nested patterns and search expansion, lies within the authorized
 selection. Bound `GRAPH ?g` to that selection. Reject unbounded variables,
@@ -177,8 +186,13 @@ A mini-only read cannot prove a source minimum.
 
 If a selected backend cannot serve, return 503 `graph_unavailable` with
 `UNKNOWN` for affected authorized graphs. No partial rows or false empty
-answer. Unrelated owners remain usable. A disconnected yet valid retained
+answer. The target is to keep unrelated owners usable. A disconnected yet valid retained
 snapshot can still answer covered reads with its stated age.
+
+The current endpoint checks only whether every selected graph belongs to
+the relay when setting `retry_allowed`. It cannot tell whether the query
+text is safe to export. Clients must verify both scope and query before
+sending anything to main. The following is the target retry policy.
 
 Without complete local vector coverage, return this proposed HTTP 409 for
 hybrid or semantic search, including defaults resolving to those modes.
@@ -297,16 +311,18 @@ listener; no supervisor starts it yet.
   upstream epoch requires a new manifest generation. Staleness stays `unknown` because this process holds no
   freshness proof. `X-Quipu-Min-Source-Tx` gets 400 when malformed or
   repeated, and 409 `min_source_tx_not_covered` when not covered, including
-  every mini-only read.
+  every mini-only read. Without a requested minimum, missing matching relay
+  coverage allows a query with `unknown` source headers, while a relay
+  keyword search returns 503 `index_unknown`.
 - **Search.** Keyword search runs over exactly one owner's members with a
   complete scoped index, or returns 503 `index_unknown`. A draft is searched
   on its writer's connection, so a write is visible as soon as it is
   acknowledged. Each keyword search verifies the store identity and log
   epoch on the search snapshot, including on a cached writer connection.
   A search across owners returns 409 `multiple_owners`.
-  Hybrid, semantic and an omitted mode return 409 `main_fallback_required`
-  with the mode echoed. `retry_allowed` is true only for a selection inside
-  the relay slice.
+  Any mode other than `keyword` returns 409 `main_fallback_required`
+  with the mode echoed (default `hybrid`). A true `retry_allowed` indicates
+  relay membership alone. The endpoint never forwards the query.
 
 - **Listener.** `bind_unix` creates an owner-only (0600) socket and refuses
   an existing path. `serve_loopback` refuses any non-loopback bind. Every
