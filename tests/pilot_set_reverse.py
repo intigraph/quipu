@@ -96,8 +96,7 @@ def run(stack):
               "--owner-witness-config", "owner.toml", "--execute"]
     cli("pilot", "set-admit", *common, *member, "--members", "members")
     cli("pilot", "set-cutover", *common, "--publish-catalog", str(Path.cwd() / "live"))
-    lines = Path("forward").read_bytes().splitlines(keepends=True)
-    records = list(map(json.loads, lines))
+    records = list(map(json.loads, Path("forward").read_text().splitlines()))
     seals = {r["member_graph_iri"]: r["legacy_current_digest"] for r in records[1:]
              if r["step"] == "Published"}
     assert set(seals) == set(GRAPHS)
@@ -111,6 +110,7 @@ def run(stack):
     # Cutover publishes the catalog before appending Published for each member.
     # Stop just before the last append, leaving one member at Forwarded.
     assert records[-1]["step"] == "Published"
+    lines = Path("forward").read_bytes().splitlines(keepends=True)
     Path("partial").write_bytes(b"".join(lines[:-1]))
     # A hole in the middle instead jumps directly from Fenced to Published.
     Path("skipped").write_bytes(b"".join(line for line, r in zip(lines, records)
