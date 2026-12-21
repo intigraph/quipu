@@ -166,6 +166,9 @@ pub fn check_eval_budget(
     {
         return Err(crate::error::Error::QueryComplexity { limit: cap });
     }
+    if i.is_multiple_of(BUDGET_POLL_STRIDE) {
+        super::cancellation::check()?;
+    }
     if i.is_multiple_of(BUDGET_POLL_STRIDE) && ctx.deadline.is_some_and(|dl| dl.passed()) {
         return Err(crate::error::Error::QueryTimeout {
             elapsed_ms: 0,
@@ -183,6 +186,18 @@ pub fn join_rows(
     right: &[Bindings],
     ctx: &TemporalContext,
 ) -> crate::error::Result<Vec<Bindings>> {
+    // A UNION can leave the join variable unbound on some rows. Unlike
+    // a BGP hash join, those rows must still match every left operand.
+    if left.len() >= 64
+        && right.len() >= 64
+        && let Some(key) = left[0].keys().find(|key| {
+            !matches!(key.as_str(), "_provider" | "_trust" | "_freshness")
+                && matches!(left[0].get(*key), Some(Value::Ref(_)))
+                && matches!(right[0].get(*key), Some(Value::Ref(_)))
+        })
+    {
+        return probe_references(left, right, key, ctx);
+    }
     let mut results = Vec::new();
     let mut i = 0usize;
     for l in left {
@@ -195,6 +210,58 @@ pub fn join_rows(
         }
     }
     Ok(results)
+}
+
+// Keep right ordinals so interspersed wildcard rows retain their original
+// positions. merge_bindings remains the authority for every other column.
+fn probe_references(
+    left: &[Bindings],
+    right: &[Bindings],
+    key: &str,
+    ctx: &TemporalContext,
+) -> Result<Vec<Bindings>> {
+    let mut buckets = std::collections::HashMap::<i64, Vec<usize>>::new();
+    let mut unbound = Vec::new();
+    for (pos, row) in right.iter().enumerate() {
+        check_eval_budget(ctx, pos, 0)?;
+        match row.get(key) {
+            Some(Value::Ref(id)) => buckets.entry(*id).or_default().push(pos),
+            _ => unbound.push(pos),
+        }
+    }
+    let mut out = Vec::new();
+    let mut probes = 0;
+    for (i, l) in left.iter().enumerate() {
+        check_eval_budget(ctx, i, out.len())?;
+        let mut emit = |pos: usize| -> Result<()> {
+            check_eval_budget(ctx, probes, out.len())?;
+            probes += 1;
+            if let Some(row) = merge_bindings(l, &right[pos]) {
+                out.push(row);
+            }
+            Ok(())
+        };
+        if let Some(Value::Ref(id)) = l.get(key) {
+            let mut other = unbound.iter().copied().peekable();
+            if let Some(matches) = buckets.get(id) {
+                for &pos in matches {
+                    while let Some(j) = other.next_if(|j| *j < pos) {
+                        emit(j)?;
+                    }
+                    emit(pos)?;
+                }
+            }
+            for j in other {
+                emit(j)?;
+            }
+        } else {
+            for j in 0..right.len() {
+                emit(j)?;
+            }
+        }
+    }
+    check_eval_budget(ctx, probes, out.len())?;
+    Ok(out)
 }
 
 /// Merge two binding rows. Returns None if they conflict on shared variables.
@@ -218,4 +285,45 @@ pub fn merge_bindings(a: &Bindings, b: &Bindings) -> Option<Bindings> {
         }
     }
     Some(merged)
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+    #[test]
+    fn reference_probe_preserves_union_wildcards_duplicates_and_order() {
+        let rows = |name: &str| {
+            (0..90)
+                .map(|i| {
+                    let mut row = Bindings::default();
+                    row.insert(name.into(), Value::Int(i));
+                    match i % 10 {
+                        1 => {}
+                        2 => {
+                            row.insert("x".into(), Value::Str("literal".into()));
+                        }
+                        _ => {
+                            row.insert("x".into(), Value::Ref(i % 5));
+                        }
+                    }
+                    row
+                })
+                .collect::<Vec<_>>()
+        };
+        let left = rows("a");
+        let right = rows("b");
+        let expected: Vec<_> = left
+            .iter()
+            .flat_map(|l| right.iter().filter_map(move |r| merge_bindings(l, r)))
+            .collect();
+        assert_eq!(
+            join_rows(&left, &right, &TemporalContext::default()).unwrap(),
+            expected
+        );
+        let capped = TemporalContext {
+            row_cap: Some(10),
+            ..Default::default()
+        };
+        assert!(join_rows(&left, &right, &capped).is_err());
+    }
 }

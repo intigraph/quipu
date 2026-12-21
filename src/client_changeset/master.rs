@@ -1,5 +1,5 @@
 //! Default-deny, owner-enrolled admission into ROOT or ONE exact named graph
-//! a grant names. No transport is armed.
+//! a grant names. Remote promotion adds stricter checks.
 //!
 //! This writer accepts conflict-free merges only. Resolver-signed conflict
 //! decisions, multi-graph scopes and bounded temporal proposals refuse.
@@ -16,6 +16,10 @@ use crate::{Result, Store};
 #[cfg(feature = "shacl")]
 use super::scope_digest;
 use super::{BaseJournal, BaseRow, SignedChangeSet, digest, refuse};
+#[cfg(feature = "shacl")]
+pub mod promotion;
+#[cfg(feature = "shacl")]
+use promotion::Outcome;
 mod grants;
 mod receipts;
 pub use grants::ClientWriteGrant;
@@ -118,11 +122,16 @@ pub fn admit(store: &mut Store, proposal: &SignedChangeSet) -> Result<ChangesetR
         Err(refuse("master admission requires SHACL"))
     }
     #[cfg(feature = "shacl")]
-    core::atomic(store, |store| admit_reserved(store, proposal))
+    core::atomic(store, |store| match admit_reserved(store, proposal)? {
+        Outcome::Accepted { receipt, .. } => Ok(*receipt),
+        _ => Err(refuse(
+            "merge conflict requires separately admitted decisions",
+        )),
+    })
 }
 
 #[cfg(feature = "shacl")]
-fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<ChangesetReceipt> {
+fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<Outcome> {
     let e = &proposal.envelope;
     let cs = proposal.changeset()?;
     if !grants::exact_graph(&e.graph)
@@ -140,7 +149,7 @@ fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<Chang
             return Err(refuse("operation id reused with different signed content"));
         }
         proposal.verify(&done.public_key)?;
-        return Ok(done);
+        return Ok(Outcome::accepted(done, &cs));
     }
     // Carried writer declarations are evidence, never authority; unscrubbed
     // carriage refuses before any authority or merge work.
@@ -197,9 +206,7 @@ fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<Chang
         &now,
     )?;
     if plan.held != 0 {
-        return Err(refuse(
-            "merge conflict requires separately admitted decisions",
-        ));
+        return Ok(promotion::conflicts(&plan, &b, &o, &t));
     }
     let (result, observations) = store.observe_validator(|store| {
         store.with_write_shapes(Some(&shapes), |store| {
@@ -252,7 +259,7 @@ fn admit_reserved(store: &mut Store, proposal: &SignedChangeSet) -> Result<Chang
         post_state_hash: digest(render(&after).as_bytes()),
     };
     receipts::insert(store, &receipt)?;
-    Ok(receipt)
+    Ok(Outcome::accepted(receipt, &cs))
 }
 
 #[cfg(all(test, feature = "shacl"))]

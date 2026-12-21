@@ -4,6 +4,9 @@ A small, entirely fictional platform graph: 38 entities and 169 facts across
 eight types — services, datastores, clusters, teams, endpoints, libraries,
 runbooks and alerts.
 
+**Before running** `just demo`, save any data you need from `/tmp/quipu-demo.db`.
+The recipe deletes that file before loading the graph.
+
 ```bash
 just demo          # load it and serve the explorer on localhost:3030
 ```

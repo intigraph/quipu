@@ -15,6 +15,9 @@ use ring::signature::{Ed25519KeyPair, KeyPair};
 
 use crate::{SharedStore, StoreHandle};
 
+#[path = "page_tests.rs"]
+mod page_tests;
+
 const GRAPH: &str = "urn:barrier:graph";
 
 fn signed_request(revoke: bool) -> (SharedStore, Arc<PendingAttestation>, Identity) {
@@ -122,6 +125,12 @@ fn expired_first_writer_lock_does_not_spend_signed_nonce() {
 
 fn identity_fixture() -> (SharedStore, Ed25519KeyPair, SessionBinding) {
     let store = quipu::Store::open_in_memory().unwrap();
+    let (key, binding) = test_identity();
+    store.attestation_register(&binding).unwrap();
+    (Arc::new(StoreHandle::writer_only(store)), key, binding)
+}
+
+fn test_identity() -> (Ed25519KeyPair, SessionBinding) {
     let key = Ed25519KeyPair::from_seed_unchecked(&[51; 32]).unwrap();
     let now = quipu::time::epoch_secs();
     let mut binding = SessionBinding::new(
@@ -134,8 +143,7 @@ fn identity_fixture() -> (SharedStore, Ed25519KeyPair, SessionBinding) {
     )
     .unwrap();
     binding.allow_write = true;
-    store.attestation_register(&binding).unwrap();
-    (Arc::new(StoreHandle::writer_only(store)), key, binding)
+    (key, binding)
 }
 
 fn identity_router(keys_required: bool) -> (axum::Router, Ed25519KeyPair, SessionBinding) {
@@ -169,6 +177,17 @@ fn signed_post(
     path: &str,
     headers: &[(&str, &str)],
 ) -> axum::extract::Request {
+    signed_body(key, binding, nonce, path, headers, "{}".to_owned())
+}
+
+fn signed_body(
+    key: &Ed25519KeyPair,
+    binding: &SessionBinding,
+    nonce: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: String,
+) -> axum::extract::Request {
     use base64::Engine as _;
     use quipu::session_attestation::{
         AttestationEnvelope, SignedBinding, WRITE_V1, WriteBinding, canonical_message,
@@ -183,7 +202,7 @@ fn signed_post(
         signature: String::new(),
         audience: None,
     };
-    let hash = quipu::session_attestation::body_sha256(b"{}");
+    let hash = quipu::session_attestation::body_sha256(body.as_bytes());
     let message = canonical_message(
         &envelope,
         &SignedBinding::Write(WriteBinding {
@@ -203,7 +222,7 @@ fn signed_post(
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    request.body(axum::body::Body::from("{}")).unwrap()
+    request.body(axum::body::Body::from(body)).unwrap()
 }
 
 #[tokio::test]

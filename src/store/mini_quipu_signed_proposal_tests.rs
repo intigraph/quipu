@@ -339,3 +339,239 @@ fn a_named_graph_proposal_is_admitted_only_under_a_grant_for_that_exact_graph() 
     assert_eq!(admit(&mut p.home.legacy, &wire).unwrap(), receipt);
     assert_eq!(footprint(&p.home.legacy), after);
 }
+
+use crate::client_changeset::master::promotion::{
+    Action, Archives, Outcome, Request, promote, reconcile,
+};
+use crate::store::graph_owner::mini_fork::tests::LEG;
+
+fn authenticated<T>(f: impl FnOnce() -> T) -> T {
+    crate::transaction_auth::with_identity(
+        Some(crate::transaction_auth::Identity {
+            principal: "synthetic".into(),
+            credential_id: Some("credential".into()),
+            auth_class: "named_bearer".into(),
+            attestation: Default::default(),
+        }),
+        f,
+    )
+}
+
+#[test]
+fn promotion_reconciles_lost_acceptance_and_verifies_exact_archive_rows() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (mut p, g) = named_pair(dir.path());
+    let home = &mut p.home.legacy;
+    let base = member_journal(home, p.mini.entry().base.local_tx, LEG).unwrap();
+    let proposal = signed(propose(&p.mini, base, identity(5)).unwrap());
+    let mut request = Request {
+        proposal: proposal.clone(),
+        action: Action::Lookup,
+    };
+    let archives = Archives::from([("synthetic".into(), LEG.into())]);
+    assert!(authenticated(|| promote(home, &archives, &request)).is_err());
+    enroll_graph(home, LEG, &[ONE]);
+    assert!(promote(home, &archives, &request).is_err());
+    assert!(authenticated(|| promote(home, &Archives::new(), &request)).is_err());
+    let mut wrong = request.clone();
+    wrong.proposal.envelope.fork_id = "urn:quipu:mini:other".into();
+    wrong.proposal.signature =
+        quipu_signing::sign_hex(&key(), &wrong.proposal.envelope.message().unwrap());
+    assert!(authenticated(|| promote(home, &archives, &wrong)).is_err());
+    let mut calls = vec![];
+    let result = authenticated(|| {
+        reconcile(&proposal, |action| {
+            calls.push(action);
+            request.action = action;
+            let outcome = promote(home, &archives, &request)?;
+            if action == Action::Apply {
+                return Err(crate::Error::Store("lost reply".into()));
+            }
+            Ok(outcome)
+        })
+    })
+    .unwrap();
+    assert_eq!(calls, [Action::Lookup, Action::Apply, Action::Lookup]);
+    assert_eq!(current_in(home, g, "urn:x", ONE), ["c"]);
+    assert!(current(home, "urn:x", ONE).is_empty());
+    let before = footprint(home);
+    let replay = authenticated(|| {
+        reconcile(&proposal, |action| {
+            assert_eq!(action, Action::Lookup);
+            promote(home, &archives, &request)
+        })
+    })
+    .unwrap();
+    assert_eq!(result, replay);
+    assert_eq!(footprint(home), before);
+    let mut wrong_rows = result;
+    if let Outcome::Accepted {
+        inserted, deleted, ..
+    } = &mut wrong_rows
+    {
+        assert_eq!(inserted.len(), 1);
+        assert_eq!(deleted.len(), 1);
+        inserted.clear();
+    }
+    assert!(wrong_rows.verify(&proposal).is_err());
+    let mut bad = replay;
+    if let Outcome::Accepted { receipt, .. } = &mut bad {
+        receipt.operation_id.clear();
+    }
+    assert!(bad.verify(&proposal).is_err());
+    let mut calls = 0;
+    assert!(
+        reconcile(&proposal, |_| {
+            calls += 1;
+            Err(crate::Error::Store("lookup unavailable".into()))
+        })
+        .is_err()
+    );
+    assert_eq!(calls, 1);
+    home.conn.execute(
+        "UPDATE client_changeset_receipts SET receipt=json_set(receipt, '$.post_state_hash', ?1)",
+        [crate::client_changeset::digest(b"wrong state")],
+    ).unwrap();
+    assert!(authenticated(|| promote(home, &archives, &request)).is_err());
+    assert_eq!(footprint(home), before);
+}
+
+#[test]
+fn promotion_conflict_holds_even_clean_slots_and_creates_no_receipt() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (mut p, g) = named_pair(dir.path());
+    let d = datums(p.mini.store(), &[a("urn:y", MANY, "clean", TT)]);
+    p.mini.transact(LEG, &d, TT, Some("writer")).unwrap();
+    let home = &mut p.home.legacy;
+    let base = member_journal(home, p.mini.entry().base.local_tx, LEG).unwrap();
+    let proposal = signed(propose(&p.mini, base, identity(6)).unwrap());
+    enroll_graph(home, LEG, &[ONE, MANY]);
+    write_home(
+        home,
+        g,
+        &[r("urn:x", ONE, "a"), a("urn:x", ONE, "b", TO)],
+        TO,
+    );
+    let before = footprint(home);
+    let archives = Archives::from([("synthetic".into(), LEG.into())]);
+    let request = Request {
+        proposal,
+        action: Action::Apply,
+    };
+    let Outcome::Conflict { rows } = authenticated(|| promote(home, &archives, &request)).unwrap()
+    else {
+        panic!("expected conflict")
+    };
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].predicate, ONE);
+    assert_eq!(rows[0].base, ["\"a\""]);
+    assert_eq!(rows[0].ours, ["\"b\""]);
+    assert_eq!(rows[0].theirs, ["\"c\""]);
+    assert_eq!(footprint(home), before);
+    assert!(current_in(home, g, "urn:y", MANY).is_empty());
+}
+
+#[test]
+fn promotion_refuses_root_even_with_an_exact_grant_and_archive_mapping() {
+    let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+    let (mut p, _, _) = fixture(dir.path());
+    enroll(&mut p.home.legacy);
+    let proposal = signed(propose(&p.mini, base(&p), identity(7)).unwrap());
+    let request = Request {
+        proposal,
+        action: Action::Apply,
+    };
+    let before = footprint(&p.home.legacy);
+    let archives = Archives::from([("synthetic".into(), "ROOT".into())]);
+    assert!(authenticated(|| promote(&mut p.home.legacy, &archives, &request)).is_err());
+    assert_eq!(footprint(&p.home.legacy), before);
+}
+
+#[test]
+fn archive_retirement_rejects_mismatch_and_persists_across_restart() {
+    use crate::store::graph_owner::mini_fork::retire::{self, promotion::*};
+    for stale in [false, true] {
+        let dir = crate::store::graph_owner::mini_fork::tests::private_dir();
+        let (mut p, _) = named_pair(dir.path());
+        let home = &mut p.home.legacy;
+        let base = member_journal(home, p.mini.entry().base.local_tx, LEG).unwrap();
+        let proposal = signed(propose(&p.mini, base, identity(8)).unwrap());
+        enroll_graph(home, LEG, &[ONE]);
+        let archives = Archives::from([("synthetic".into(), LEG.into())]);
+        let mut request = Request {
+            proposal: proposal.clone(),
+            action: Action::Apply,
+        };
+        let result = authenticated(|| promote(home, &archives, &request)).unwrap();
+        request.action = Action::Lookup;
+        let public = quipu_signing::public_key_hex(&key());
+        for (signer, graph) in [("other", LEG), ("synthetic", "urn:other")] {
+            assert!(
+                Confirmed::lookup(proposal.clone(), signer, &public, graph, |_| panic!()).is_err()
+            );
+        }
+        let mut wrong = authenticated(|| promote(home, &archives, &request)).unwrap();
+        if let Outcome::Accepted { receipt, .. } = &mut wrong {
+            receipt.operation_id.clear();
+        }
+        assert!(
+            Confirmed::lookup(proposal.clone(), "synthetic", &public, LEG, |_| Ok(wrong)).is_err()
+        );
+        let confirmed = Confirmed::lookup(proposal, "synthetic", &public, LEG, |_| {
+            authenticated(|| promote(home, &archives, &request))
+        })
+        .unwrap();
+        assert_eq!(confirmed.outcome(), &result);
+        if stale {
+            let d = datums(p.mini.store(), &[a("urn:y", MANY, "later", TT)]);
+            p.mini.transact(LEG, &d, TT, Some("writer")).unwrap();
+        }
+        let entry = p.mini.entry().clone();
+        drop(p.mini);
+        let before = footprint(home);
+        let retire =
+            |home: &mut Store| retire_cold_on_legacy(home, &p.path, &entry.name, TT, &confirmed);
+        if stale {
+            assert!(retire(home).is_err());
+            assert!(retire::retirement(home, &entry.name).unwrap().is_none());
+            let mini = MiniQuipu::open_read_only(&p.path, &entry).unwrap();
+            assert!(retire::fenced(mini.store()).unwrap().is_none());
+            continue;
+        }
+        // Interrupt the registry transaction after the mini fence commits.
+        home.conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER interrupt_retire BEFORE UPDATE ON mini_quipu_forks
+            BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END;",
+            )
+            .unwrap();
+        assert!(retire(home).is_err());
+        assert!(receipt(home, &entry.name).unwrap().is_none());
+        let mini = MiniQuipu::open_read_only(&p.path, &entry).unwrap();
+        assert!(retire::fenced(mini.store()).unwrap().is_some());
+        drop(mini);
+        home.conn
+            .execute_batch("DROP TRIGGER interrupt_retire")
+            .unwrap();
+        let recorded = retire(home).unwrap();
+        assert_eq!(recorded.last_merge, "promoted");
+        assert_eq!(footprint(home), before);
+        drop(p.home.legacy);
+        let mut reopened =
+            Store::open(p.home._dir.path().join("legacy.db").to_str().unwrap()).unwrap();
+        assert_eq!(receipt(&reopened, &entry.name).unwrap(), Some(result));
+        assert_eq!(retire(&mut reopened).unwrap(), recorded);
+        assert_eq!(footprint(&reopened), before);
+        assert!(
+            retire::verify_receipts(&reopened, &entry.name)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            reopened
+                .conn
+                .execute("DELETE FROM mini_quipu_promotions", [])
+                .is_err()
+        );
+    }
+}

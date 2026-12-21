@@ -68,11 +68,12 @@ fn every_advertised_tool_has_a_classified_registered_route() {
                 || crate::http_auth::READ_ENDPOINTS.contains(&path.as_str()),
             "{name}: {path}"
         );
-        // Alignment routes live in their own router module.
+        // Some endpoints are registered in separate router modules.
         assert!(
             source.contains(&format!("\"{path}\""))
                 || include_str!("../server/align.rs").contains(&format!("\"{path}\""))
                 || include_str!("../server/mapping.rs").contains(&format!("\"{path}\""))
+                || include_str!("../server/mini_recovery.rs").contains(&format!("\"{path}\""))
                 || include_str!("../server/merge_decisions.rs").contains(&format!("\"{path}\""))
                 || include_str!("../server/snapshot_upload.rs").contains(&format!("\"{path}\""))
                 || include_str!("../server/publication.rs").contains(&format!("\"{path}\""))

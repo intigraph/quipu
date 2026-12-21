@@ -110,7 +110,7 @@ impl Args {
             return Err(Failure::argv());
         }
         if verb == "retire"
-            && !["final-merge", "abandoned"].contains(&required("--reason")?.as_str())
+            && !["final-merge", "abandoned", "promoted"].contains(&required("--reason")?.as_str())
         {
             return Err(Failure::argv());
         }

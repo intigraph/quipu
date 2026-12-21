@@ -108,34 +108,25 @@ impl super::ReverseReceipt {
 }
 
 impl OwnerLock {
-    /// Preserve fresh S1 admission while converting its stopped writer into
-    /// an exclusive read-only owner hold, without reopening the database.
     #[cfg(all(unix, feature = "ownership-witness-s3"))]
-    pub(crate) fn from_admitted_store(store: Store) -> Result<Self> {
-        store.ensure_ownership_writable()?;
-        store
-            .writer_lease
-            .as_ref()
-            .ok_or_else(in_use)?
-            .claim_exclusive()?;
-        store.conn.set_db_config(
-            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
-            true,
-        )?;
-        store.conn.busy_timeout(std::time::Duration::ZERO)?;
-        store
-            .conn
-            .execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;")
-            .map_err(|_| in_use())?;
-        store.conn.execute_batch("PRAGMA query_only=ON;")?;
-        Ok(Self {
-            store,
-            _lease: None,
-        })
+    pub(in crate::store) fn pin_admission(
+        &mut self,
+        admission: crate::store::ownership_admission::Admission,
+    ) -> Result<()> {
+        admission.same_file_as_admitted()?;
+        self.store.ownership_fence = Some(
+            crate::store::ownership_fence::CommitFence::for_owner_lock(admission)?,
+        );
+        self.store.require_ownership()
+    }
+
+    #[cfg(unix)]
+    pub(in crate::store) fn reader(&self) -> &Store {
+        &self.store
     }
 
     /// Original sealed set evidence, validated through the held connection.
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "ownership-witness-s3"))]
     pub(crate) fn prepared_set(&self) -> Result<Option<super::super::set_prepare::Status>> {
         // Validate the sealed journal and live file identity, not the old
         // preparation cut: admitted writes may legitimately have followed.
@@ -198,7 +189,12 @@ pub fn lock_owner_file(path: &str) -> Result<OwnerLock> {
     // locking_mode must precede the first access to the file.
     conn.execute_batch("PRAGMA locking_mode=EXCLUSIVE;")?;
     conn.execute_batch("BEGIN EXCLUSIVE")
-        .map_err(|_| in_use())?;
+        .map_err(|e| match e.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+                in_use()
+            }
+            _ => e.into(),
+        })?;
     // Only once the lock is held: query_only also refuses BEGIN EXCLUSIVE.
     conn.execute_batch("PRAGMA query_only=ON;")?;
     Ok(OwnerLock {

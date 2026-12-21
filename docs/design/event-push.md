@@ -63,11 +63,13 @@ Sections 1 to 7 are the proposal as written. Against the current source:
   subscription without `graph` is refused for such a caller, because it would
   read every graph or ROOT. Tests use two graphs with the caller granted one,
   on both feeds and both transports (`src/server/feed_gate_tests.rs`).
-- **Not admitted: graph-scoped credentials on the feed routes.** Route
-  admission is unchanged. Scoped replication credentials are refused on every
-  route except `/share/asof`, `/replicate/stream` and `/replicate/challenge`.
-  A server running the scoped tenant-read profile refuses the feed routes. The
-  cursor's enforcement is ready for that admission, which needs its own ruling.
+- **Shipped: scoped replication bearers on feed routes.** The server admits
+  these bearers to `GET /events/stream`, `GET /changes/stream` and the
+  `GET /feed/ws` upgrade. Each SSE request and each WebSocket subscription
+  (events, changes or fluent values) must select exactly one named graph.
+  Even a `replicate` grant for ROOT cannot authorize a ROOT feed. A refused
+  or revoked WebSocket subscription leaves the connection open
+  (`src/server/feed_auth_tests.rs`).
 - **Not claimed.** These are source tests on test stores. No production
   throughput, subscriber count or retention volume is measured or claimed
   here; the production-copy measurement §4 asks for is not recorded.

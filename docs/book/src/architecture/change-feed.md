@@ -99,8 +99,9 @@ to 100, and is clamped to `1..=10000`, so `--limit 0` reads one transaction
 rather than none (`src/cli_changes.rs`, `src/server/feed.rs`).
 
 ```bash
-quipu changes --from 0 --limit 2 --db homelab.db   # first two transactions; note "next_tx"
-quipu changes --from <next_tx> --limit 2 --db homelab.db  # the two after them
+quipu changes --from 42 --limit 2 --db homelab.db
+# The page above returned "next_tx": 43. Resume after transaction 43.
+quipu changes --from 43 --limit 2 --db homelab.db
 ```
 
 Pass `next_tx` back as the cursor (`--from` / `since`). On an empty page it

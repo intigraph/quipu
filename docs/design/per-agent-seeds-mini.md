@@ -50,17 +50,19 @@ free text. Remote changesets must use the existing signing registry and
 `s24.4` admission; neither a copied client credential nor this design grants
 home authority or a new trust root.
 
-**Delivery and proof.** Generic owner-bound CLI lifecycle adapter → Seeds mini
-backend/explicit mode → two-agent end-to-end acceptance, all children of
-`aegis-2ndq`. Reuse closed M1/M2/M3/M5 and P5/P6 rather than rebuild them. The
-adapter first takes existing M6 (`aegis-i2h4` / PR #1389), whose per-member
-decision correction and generic walkthrough are still pending on this main.
-The fixture exercises disjoint changes, competing claims, an atomic conflict with
-zero home writes, deliberate resolution, forged carriage, lost reply/retry,
+**Delivery and proof.** The owner-bound CLI adapter can reuse M6. PR #1389
+merged the fix that scopes merge decisions to each writable member, as the
+[pinned inventory](mini-quipu-main-inventory.md) records. The
+[generic walkthrough](../examples/mini-quipu.md) runs the same lifecycle with
+original and renamed graph IRIs using native APIs.
+
+Seeds still needs a separate two-agent acceptance test through its explicit
+mini backend. Exercise disjoint changes, competing claims, an atomic conflict
+with zero home writes, deliberate resolution, forged carriage, lost reply/retry,
 subsequent head/remainder, reference/nonmember writes, pin drift and retirement.
-Run it again under renamed graph IRIs. Source acceptance needs both correct
-merge receipts and an unchanged authoritative scheduler before merge; later
-live rollout needs its own owner, admission, rollback and timing proof. The
+Repeat the Seeds test with renamed graph IRIs. Source acceptance needs both
+correct merge receipts and an unchanged authoritative scheduler before merge.
+Live rollout needs its own owner, admission, rollback and timing proof. The
 existing routed-store pilot and remote trust-anchor work keep their own gates.
 
 Live-board rulings (what stays at home, fork scope, merge cadence, reader

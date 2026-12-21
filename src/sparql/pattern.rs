@@ -36,6 +36,7 @@ fn eval_pattern_seeded_inner(
     // intermediate rows cannot outlive the budget by more than one operator.
     // The zeros are placeholders: `query_temporal` rewrites any past-deadline
     // failure with the real elapsed/limit.
+    super::cancellation::check()?;
     if ctx.deadline.is_some_and(|dl| dl.passed()) {
         return Err(crate::error::Error::QueryTimeout {
             elapsed_ms: 0,
@@ -132,6 +133,9 @@ fn eval_pattern_seeded_inner(
                 // A pure-Rust filter over pre-materialized rows touches
                 // neither SQLite (no progress handler) nor another operator
                 // (no entry check) — poll the deadline in-loop, cheaply.
+                if i % 1024 == 0 {
+                    super::cancellation::check()?;
+                }
                 if i % 1024 == 0 && ctx.deadline.is_some_and(|dl| dl.passed()) {
                     return Err(crate::error::Error::QueryTimeout {
                         elapsed_ms: 0,

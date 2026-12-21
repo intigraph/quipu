@@ -248,6 +248,70 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn competency_q18_stale_expectation_refuses_the_same_replacement_a_match_accepts() {
+        use crate::Op;
+
+        let mut store = Store::open_in_memory().unwrap();
+        let entity = store.intern("http://ex/item").unwrap();
+        let attribute = store
+            .intern("http://www.w3.org/2000/01/rdf-schema#label")
+            .unwrap();
+        let datum = |text: &str, op, time: &str| Datum {
+            entity,
+            attribute,
+            value: Value::Str(text.into()),
+            valid_from: time.into(),
+            valid_to: None,
+            op,
+        };
+        let current = |store: &Store| {
+            let facts = store.entity_facts(entity).unwrap();
+            assert_eq!(facts.len(), 1);
+            assert_eq!(facts[0].attribute, attribute);
+            facts[0].value.clone()
+        };
+        let start = "2026-01-01T00:00:00Z";
+        let edit = "2026-01-02T00:00:00Z";
+        let attempt = "2026-01-03T00:00:00Z";
+        store
+            .transact(&[datum("draft", Op::Assert, start)], start, None, None)
+            .unwrap();
+        let stale = ExpectedValue {
+            entity,
+            attribute,
+            value: Some(current(&store)),
+        };
+        let changed = [
+            datum("draft", Op::Retract, edit),
+            datum("review", Op::Assert, edit),
+        ];
+        store.transact(&changed, edit, None, None).unwrap();
+        let before = store.latest_tx_id().unwrap();
+        let proposal = [
+            datum("review", Op::Retract, attempt),
+            datum("published", Op::Assert, attempt),
+        ];
+        let replace = |store: &mut Store, expected| {
+            store.transact_to_graph_if(&proposal, attempt, None, None, 0, &[expected])
+        };
+        let error = replace(&mut store, stale.clone()).unwrap_err();
+        assert!(matches!(error, Error::ConditionalWriteConflict));
+        assert_eq!(store.latest_tx_id().unwrap(), before);
+
+        // The conflict itself is payload-free. Only this isolated caller has
+        // the request and an uncontended read of the refused slot.
+        assert_eq!(stale.value, Some(Value::Str("draft".into())));
+        assert_eq!(current(&store), Value::Str("review".into()));
+        assert_eq!(proposal[1].value, Value::Str("published".into()));
+        let fresh = ExpectedValue {
+            value: Some(current(&store)),
+            ..stale
+        };
+        replace(&mut store, fresh).unwrap();
+        assert_eq!(current(&store), proposal[1].value);
+    }
+
+    #[test]
     fn conditional_conflict_and_staged_cancellation_preserve_commit_boundary() {
         let mut store = Store::open_in_memory().unwrap();
         let entity = store.intern("http://ex/conditional-cancel").unwrap();

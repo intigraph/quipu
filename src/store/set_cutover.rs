@@ -9,6 +9,7 @@ mod io;
 #[path = "set_cutover_journal.rs"]
 pub(crate) mod journal;
 pub(crate) use io::open_legacy;
+pub(super) use io::routed_witness;
 pub use io::{CutoverFile, cutover_pilot_set};
 #[cfg(test)]
 use journal::Journal;

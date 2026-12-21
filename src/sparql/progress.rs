@@ -15,7 +15,7 @@ impl<'a> ProgressGuard<'a> {
     pub(super) fn path_only(conn: &'a rusqlite::Connection) -> rusqlite::Result<Self> {
         conn.progress_handler(
             i32::from(INTERVAL),
-            Some(super::path_budget::scan_exhausted),
+            Some(|| super::cancellation::interrupt() || super::path_budget::scan_exhausted()),
         )?;
         Ok(Self { conn })
     }
@@ -29,7 +29,11 @@ impl<'a> ProgressGuard<'a> {
     ) -> rusqlite::Result<Self> {
         conn.progress_handler(
             i32::from(INTERVAL),
-            Some(move || deadline.passed() || super::path_budget::scan_exhausted()),
+            Some(move || {
+                deadline.passed()
+                    || super::cancellation::interrupt()
+                    || super::path_budget::scan_exhausted()
+            }),
         )?;
         Ok(Self { conn })
     }

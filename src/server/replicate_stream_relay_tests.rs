@@ -766,3 +766,6 @@ async fn relay_shapes_queries_pin_revision_and_refuse_local_drift() {
 
 #[path = "relay_keyword_tests.rs"]
 mod keyword;
+
+#[path = "relay_local_tests.rs"]
+mod local;

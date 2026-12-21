@@ -116,7 +116,7 @@ The runner also starts `quipu-server` for the protocol, update and
 result-format cases. It resolves that binary as the `quipu-server` sibling of
 `--quipu` unless `--server` names another path, and it does so for every run,
 including a single `--class`. Build both binaries; `quipu-server` needs the
-`server` and `onnx` features, which the default feature set already includes.
+`shacl`, `server` and `onnx` features, all enabled by default.
 
 ```sh
 cargo build --release --bin quipu --bin quipu-server
@@ -129,9 +129,10 @@ python3 benchmark/public/sparql11_evaluation.py \
 ```
 
 Add `--class query-evaluation`, `protocol`, `update`, `entailment`, or
-`result-format` to reproduce one independently scored class. A nonzero runner
-exit means at least one executable test failed or the harness could not evaluate
-it; the JSON ledger is still written in full.
+`result-format` to reproduce one independently scored class. A completed run
+writes the ledger and exits nonzero if any case has status `error`. A `failed`
+case alone leaves the exit status at zero. Use
+[`check_regression.py`](check_regression.py) to compare against the baseline.
 
 The separate federated-query runner maps the W3C suite's declared example
 endpoints to isolated local Quipu servers and scores all seven approved
@@ -164,8 +165,9 @@ Unsupported rows are explicit per test. These results are never combined into
 a single compliance score. The table is a historical result at that pin, and its
 class-level gaps no longer describe the runner. It now executes HTTP
 request sequences (protocol), SPARQL Update, named-graph fixtures, RDF
-graph-result comparison and blank-node isomorphism; only the entailment
-regimes listed in `ENTAILMENT_BUCKET` remain limited.
+graph-result comparison and blank-node isomorphism. The runner executes
+RDF and RDFS entailment cases and records D, OWL-RDF-Based, OWL-Direct and RIF
+cases as unsupported.
 
 The current expected outcomes in
 [`expected-results.json`](expected-results.json) (schema v2) are 167 passes plus
