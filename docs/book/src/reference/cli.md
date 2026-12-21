@@ -1278,10 +1278,14 @@ also requires `--name NAME`, and `list` refuses `--name`. It accepts no database
 path, endpoint, bearer or actor override. Other per-verb requirements:
 `register`, `materialize`, `plan`, `merge`, `refresh` and `retire` need an
 RFC 3339 `--timestamp`; `register` and `materialize` need `--writable`;
-`retire` needs `--reason final-merge` or `--reason abandoned`; `hold` needs
-`--lease-token`; and `receipt` takes exactly one of `--merge-id` or `--incoming`.
+`hold` needs `--lease-token`; and `receipt` takes exactly one of `--merge-id` or `--incoming`.
 For a bound owner, `plan` and `merge --decisions` do open the owner's home store:
 they preview the merge and, for `merge`, apply it with the decisions.
+
+For `retire`, use `--reason final-merge` after a local merge or
+`--reason abandoned` to discard proposals explicitly. With the `remote` feature,
+use `--reason promoted` on the bound local owner to
+[retire after verified archive promotion](../sharing/mini.md#retire-after-remote-promotion).
 
 Use `quipu mini promote --owner KEY --name NAME` with a remote owner to
 [submit a frozen signed head](../sharing/mini.md#promote-a-frozen-head).
