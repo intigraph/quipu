@@ -27,8 +27,17 @@ fn delivery(activity: &str, attempt: u32, conclusion: Option<&str>) -> JsonValue
 #[tokio::test]
 async fn github_attempts_survive_owner_routing_and_replay() {
     let f = fx(false);
-    let ns = f.legacy.lock().base_ns().to_owned();
+    let ns = "https://example.org/github/";
+    f.router
+        .owner(GRAPH)
+        .unwrap()
+        .update(&BTreeSet::from([GRAPH.to_owned()]), |store| {
+            store.set_base_ns(ns);
+            Ok(())
+        })
+        .unwrap();
     for store in [&f.legacy, &f.state] {
+        store.lock().set_base_ns(ns);
         write_data(
             &mut store.lock(),
             ROOT_GRAPH_IRI,
@@ -70,6 +79,8 @@ async fn github_attempts_survive_owner_routing_and_replay() {
     assert_eq!(head("legacy.db"), legacy);
     assert_eq!(head("other.db"), other);
 
+    assert_eq!(f.state.read().lookup(&format!("{ns}red")).unwrap(), None);
+
     let pattern = format!("GRAPH <{GRAPH}> {{
         ?activity gh:aboutGitHubEntity ?run ; gh:githubRunAttempt ?attempt ; gh:githubEventKind ?event .
         ?run gh:checksPullRequest ?pr . ?pr gh:githubState ?state .
@@ -89,6 +100,13 @@ async fn github_attempts_survive_owner_routing_and_replay() {
         assert_eq!(expected.0, StatusCode::OK);
         let rows: JsonValue = serde_json::from_slice(&expected.1).unwrap();
         assert_eq!(rows["count"], 3, "{rows}");
+        let attempts = &rows["rows"];
+        assert_eq!(attempts[0]["result"], "failure", "{rows}");
+        assert_eq!(attempts[1]["result"], "success", "{rows}");
+        assert_eq!(attempts[2]["event"], "workflow_run.requested", "{rows}");
+        if !join.is_empty() {
+            assert_eq!(attempts[0]["policy"], "required");
+        }
         let actual = request(f.state.clone(), input, "", Some("named_bearer")).await;
         assert_eq!(actual, expected);
     }
