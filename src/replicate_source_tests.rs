@@ -198,6 +198,95 @@ fn a_heartbeat_keeps_coverage_but_never_bounds_freshness() {
 }
 
 #[test]
+fn a_delayed_heartbeat_cannot_renew_a_proof_or_consume_a_pending_challenge() {
+    let src = source();
+    let id = identity();
+    let (mut session, open) =
+        Session::open(&src, &request(&src, 0), "s1".into(), id.clone()).unwrap();
+    let (mut replica, mut applier) = follower(&id, session.scope());
+    feed(&mut replica, &mut applier, &[open], 1);
+    applier.challenge("s1", [1; 16], 100).unwrap();
+    let (frames, _) = session.poll(&src, 100, Some([1; 16])).unwrap();
+    feed(&mut replica, &mut applier, &frames, 110);
+    assert_eq!(applier.freshness(110).staleness_bound_ms, Some(10));
+
+    // The last commit is outside the scope. Coverage leads the applied cursor.
+    let watermark = src.latest_tx_id().unwrap();
+    let beat = session.heartbeat();
+    applier.challenge("s1", [2; 16], 60_000).unwrap();
+    assert_eq!(
+        applier
+            .apply_frame(&mut replica, beat.event, &beat.data, 60_010)
+            .unwrap(),
+        Outcome::CoverageAdvanced { watermark }
+    );
+    let stale = applier.freshness(60_010);
+    assert!(stale.source_tx.unwrap() < watermark);
+    assert_eq!(stale.last_frame_age_ms, Some(0));
+    assert_eq!(stale.staleness_bound_ms, Some(59_910));
+    assert!(!stale.within(100));
+
+    let (answer, answered) = session.poll(&src, 100, Some([2; 16])).unwrap();
+    assert!(answered);
+    assert_eq!(
+        feed(&mut replica, &mut applier, &answer, 60_020),
+        vec![Outcome::ProofAccepted { t_send_ms: 60_000 }]
+    );
+    let fresh = applier.freshness(60_020);
+    assert_eq!(fresh.coverage, Some(watermark));
+    assert_eq!(fresh.source_tx, stale.source_tx);
+    assert!(fresh.within(20));
+    assert!(!fresh.within(19));
+
+    // Replaying the exact signed heartbeat breaks sequencing and ends the proof.
+    assert_eq!(
+        applier
+            .apply_frame(&mut replica, beat.event, &beat.data, 60_021)
+            .unwrap(),
+        Outcome::Resume { from: watermark }
+    );
+    assert_eq!(applier.session(), None);
+    assert_eq!(applier.coverage(), Some(watermark));
+    assert_eq!(applier.freshness(60_021).staleness_bound_ms, None);
+}
+
+#[test]
+fn a_challenge_answer_binds_the_source_epoch_and_watermark() {
+    let src = source();
+    let id = identity();
+    let watermark = src.latest_tx_id().unwrap();
+    let (mut session, open) =
+        Session::open(&src, &request(&src, 0), "s1".into(), id.clone()).unwrap();
+    let (frames, _) = session.poll(&src, 100, None).unwrap();
+    let (answer, answered) = session.poll(&src, 100, Some([3; 16])).unwrap();
+    assert!(answered);
+    assert_eq!(answer.len(), 1);
+    let frame = &answer[0];
+    for (path, replacement) in [
+        ("/source/store_id", json!("another-store")),
+        ("/source/log_epoch", json!("another-epoch")),
+        ("/watermark", json!(watermark + 1)),
+    ] {
+        let (mut replica, mut applier) = follower(&id, session.scope());
+        feed(&mut replica, &mut applier, std::slice::from_ref(&open), 1);
+        feed(&mut replica, &mut applier, &frames, 2);
+        assert_eq!(applier.coverage(), Some(watermark));
+        applier.challenge("s1", [3; 16], 100).unwrap();
+        let mut data: Json = serde_json::from_str(&frame.data).unwrap();
+        *data.pointer_mut(path).unwrap() = replacement;
+        assert_eq!(
+            applier
+                .apply_frame(&mut replica, frame.event, &data.to_string(), 110)
+                .unwrap(),
+            Outcome::Resume { from: watermark },
+            "{path}"
+        );
+        assert_eq!(applier.coverage(), Some(watermark));
+        assert_eq!(applier.freshness(110).staleness_bound_ms, None);
+    }
+}
+
+#[test]
 fn a_transaction_split_into_parts_reaches_the_follower_whole() {
     let mut src = Store::open_in_memory().unwrap();
     let g = src.graph_create(BOARD).unwrap();
