@@ -63,12 +63,7 @@ catalog_file = "{root}/plan"
     return witness
 
 
-def run(stack, graphs):
-    for graph in graphs:
-        cli("graph", "create", graph, "--db", "legacy.db")
-        Path("input.ttl").write_text(f'<{graph}> <urn:p> "fact" .\n')
-        cli("load", "input.ttl", "--graph", graph, "--db", "legacy.db")
-    cli("graph", "create", graphs[0], "--db", "owner.db")
+def cutover(stack, graphs):
     for name in ("owner", "legacy"):
         cli("store", "adopt", "--db", name + ".db")
     legacy = pin("legacy", ROOT)
@@ -103,6 +98,16 @@ def run(stack, graphs):
     reverse = ["pilot", "set-reverse", *files, *member, "--catalog", "live",
                "--next-catalog", "next", "--witness-config", "owner.toml",
                "--legacy-witness-config", "legacy.toml", "--set-journal", "forward"]
+    return legacy, owner, witnesses, records, seals, reverse
+
+
+def run(stack, graphs):
+    for graph in graphs:
+        cli("graph", "create", graph, "--db", "legacy.db")
+        Path("input.ttl").write_text(f'<{graph}> <urn:p> "fact" .\n')
+        cli("load", "input.ttl", "--graph", graph, "--db", "legacy.db")
+    cli("graph", "create", graphs[0], "--db", "owner.db")
+    legacy, owner, witnesses, records, seals, reverse = cutover(stack, graphs)
     retire = ["pilot", "set-retire", "--journal", "owner.journal", "--legacy-db", "legacy.db",
               "--root-principal", "urn:lab:legacy", "--operator", "urn:lab:operator",
               "--owner-file", "owner.db", "--catalog", "plan", "--next-catalog", "live",
