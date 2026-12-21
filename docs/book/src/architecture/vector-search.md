@@ -304,6 +304,27 @@ let results = store.vector_search(&query, 10, Some("2026-03-01T00:00:00Z")).unwr
 Expired embeddings (where `valid_to` is set) are automatically excluded
 from current searches.
 
+### Measuring automatic vector writes
+
+The Prometheus endpoint exposes two process counters for committed SQLite
+writes through inline and deferred embedding, including snapshot republication.
+
+- `quipu_vector_first_inserts_total` counts inserts with no retained vector
+  for the entity. Pruning can erase earlier history.
+- `quipu_vector_replacements_total{input="changed|unchanged|unknown"}` compares
+  the input bytes with the latest retained text by `valid_from`, including
+  rows closed during collection. Empty or non-text prior input is unknown.
+  No input, entity or graph identifiers are exported.
+
+Unchanged skips, stale work, retirements alone and rollbacks contribute nothing.
+Rewriting the same version counts once even if the row count stays flat.
+These counters exclude external backends, direct vector maintenance and writes
+under a caller-owned outer transaction whose commit the embedding code cannot
+observe. They reset on process restart and aggregate stores in that process.
+Check scrape continuity, store identity and writer coverage before comparing
+increases with changes in superseded rows. Reverting the instrumentation
+requires no database migration.
+
 ### Retention of superseded embeddings
 
 Each change to an entity's embedded text closes its current embedding

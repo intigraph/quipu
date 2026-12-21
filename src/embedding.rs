@@ -20,6 +20,7 @@ use super::store::Datum;
 mod deferred_apply;
 mod identity;
 mod text_facts;
+mod writes;
 pub(crate) use deferred_apply::apply_deferred_embed;
 
 /// Trait for pluggable embedding backends.
@@ -443,8 +444,6 @@ pub(crate) fn auto_embed_entities(
 ) -> Result<usize> {
     let _phase = crate::episode_profile::phase(crate::episode_profile::Phase::Embedding);
     let work = collect_embed_work(store, entity_ids, timestamp, datums)?;
-    let vs = store.vector_store();
-
     let batch_sz = if batch_size == 0 { 32 } else { batch_size };
     let mut embedded = 0;
 
@@ -456,8 +455,9 @@ pub(crate) fn auto_embed_entities(
             let _apply =
                 crate::episode_profile::phase(crate::episode_profile::Phase::EmbeddingApply);
             store.mark_named_search_embedding(*eid)?;
-            vs.embed_entity(*eid, text, emb, timestamp)?;
-            embedded += 1;
+            embedded += writes::committed_batch(store, |counts| {
+                writes::insert(store, counts, *eid, text, emb, timestamp)
+            })?;
         }
     }
 
