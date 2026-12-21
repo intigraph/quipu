@@ -151,9 +151,57 @@ def run(stack):
     assert retired["certificate"]["request"] == plan["request"]
     assert cli(*retire, "--execute")["retirement"]["receipt"] == receipt
     cli(*reverse, "--execute", error="retiring or retired")
+    activate = ["pilot", "set-activate", *retire[2:], "--legacy-witness-config", "legacy.toml"]
+    successor = Path("owner.journal.successor")
+    before = snapshot()
+    remote = dict(witnesses[1].objects)
+    assert cli(*activate)["mode"] == "dry-run"
+    assert snapshot() == before and witnesses[1].objects == remote
+    with closing(sqlite3.connect("file:legacy.db?mode=ro", uri=True)) as reader:
+        reader.execute("select count(*) from facts").fetchone()
+        cli(*activate, "--execute", error="in use")
+    assert not successor.exists()
+    active = cli(*activate, "--execute")["successor"]
+    assert active["journal_state"] == active["witness_state"] == "ACTIVE"
+    fresh = active["authority"]
+    assert fresh["store_id"] == authority["store_id"] == owner["store_id"]
+    assert fresh["generation"] == 1 and owner["generation"] == legacy["generation"] == 7
+    assert fresh["epoch"] not in (authority["epoch"], owner["log_epoch"], legacy["log_epoch"])
+    assert fresh["owner"] == plan["request"]["destination"]
+    assert bytes(fresh["predecessor"]).hex() == receipt["certificate_sha256"]
+    assert len(witnesses[1].objects) == len(remote) + 1
+    saved = successor.read_bytes()
+    successor.unlink()
+    cli(*activate, "--execute", error="journal and witness disagree")
+    successor.write_bytes(saved)
+    assert cli(*activate, "--execute")["successor"] == active
+    assert len(witnesses[1].objects) == len(remote) + 1
+
+    Path("old.json").write_text(json.dumps(authority))
+    Path("fresh.json").write_text(json.dumps(fresh))
+    write = ["pilot", "set-write", *activate[2:], "--graph", GRAPHS[1], "--subject",
+             GRAPHS[1], "--predicate", "urn:p", "--authority"]
+    unique = "successor-" + fresh["epoch"]
+
+    def fenced():
+        before = snapshot()
+        cli(*write, "old.json", "--value", "stale-write", "--execute",
+            error="this handle's generation 0")
+        assert snapshot() == before
+
+    fenced()
+    assert cli(*write, "fresh.json", "--value", unique)["mode"] == "dry-run"
+    tx = cli(*write, "fresh.json", "--value", unique, "--execute")["successor"]["transaction"]
+    fenced()
+    with closing(sqlite3.connect("file:legacy.db?mode=ro", uri=True)) as db:
+        rows = db.execute("select v from facts where tx=? and valid_to is null", (tx,)).fetchall()
+        assert len(rows) == 1 and unique.encode() in rows[0][0]
+    assert cli(*activate, "--execute")["successor"] == active
+    assert successor.read_bytes() == saved and len(witnesses[1].objects) == len(remote) + 1
+    assert pin("legacy", ROOT) == legacy and pin("owner", GRAPHS[0]) == owner
     # A restored local ACTIVE record cannot overrule the retired witness.
     Path("owner.journal").write_bytes(old)
-    cli(*reverse, "--execute", error="witness is ahead of or different")
+    cli(*reverse, "--execute", error="witness head is UNKNOWN")
     assert all(w.objects for w in witnesses)
 
 
