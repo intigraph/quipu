@@ -219,8 +219,10 @@ def run(stack):
 
     Path("old.json").write_text(json.dumps(authority))
     Path("fresh.json").write_text(json.dumps(fresh))
-    write = ["pilot", "set-write", *activate[2:], "--graph", GRAPHS[1], "--subject",
-             GRAPHS[1], "--predicate", "urn:p", "--authority"]
+    members = plan["reversed_graphs"]
+    target = members[1] if len(members) > 1 else members[0]
+    write = ["pilot", "set-write", *activate[2:], "--graph", target, "--subject",
+             target, "--predicate", "urn:p", "--authority"]
     unique = "successor-" + fresh["epoch"]
 
     def fenced():
