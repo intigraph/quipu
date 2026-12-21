@@ -63,33 +63,33 @@ catalog_file = "{root}/plan"
     return witness
 
 
-def run(stack):
-    for graph in GRAPHS:
+def run(stack, graphs):
+    for graph in graphs:
         cli("graph", "create", graph, "--db", "legacy.db")
         Path("input.ttl").write_text(f'<{graph}> <urn:p> "fact" .\n')
         cli("load", "input.ttl", "--graph", graph, "--db", "legacy.db")
-    cli("graph", "create", GRAPHS[0], "--db", "owner.db")
+    cli("graph", "create", graphs[0], "--db", "owner.db")
     for name in ("owner", "legacy"):
         cli("store", "adopt", "--db", name + ".db")
     legacy = pin("legacy", ROOT)
-    owner = pin("owner", GRAPHS[0])
+    owner = pin("owner", graphs[0])
     plan = dict(version=1, revision=3, max_graphs=8, legacy_store_id=legacy["store_id"],
                 budget=dict(max_owners=1, queued_per_owner=1, readers_per_owner=1,
                             max_queued=1, max_connections=4),
-                sets=[dict(owner=owner, graphs=GRAPHS)],
+                sets=[dict(owner=owner, graphs=graphs)],
                 legacy=dict(participant=legacy, graphs=[ROOT]))
     Path("plan").write_text(json.dumps(plan))
     plan.update(revision=4, sets=[])
-    plan["legacy"]["graphs"].extend(GRAPHS)
+    plan["legacy"]["graphs"].extend(graphs)
     Path("next").write_text(json.dumps(plan))
-    Path("members").write_text(json.dumps(GRAPHS))
+    Path("members").write_text(json.dumps(graphs))
     files = ["--db", "legacy.db", "--owner-file", "owner.db", "--graph-set", "plan"]
-    member = ["--graph", GRAPHS[0]]
+    member = ["--graph", graphs[0]]
     cli("pilot", "set-prepare", *files, *member, "--execute")
     Path("credentials.json").write_text(json.dumps(dict(
         access_key_id="AKIAIOSFODNN7EXAMPLE",
         secret_access_key="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")))
-    witnesses = [enroll(stack, "legacy", ROOT), enroll(stack, "owner", GRAPHS[0])]
+    witnesses = [enroll(stack, "legacy", ROOT), enroll(stack, "owner", graphs[0])]
     common = [*files, "--journal", str(Path.cwd() / "forward"),
               "--legacy-inventory", str(Path.cwd() / "legacy.inventory"),
               "--owner-inventory", str(Path.cwd() / "owner.inventory"), "--legacy-witness-config", "legacy.toml",
@@ -99,7 +99,7 @@ def run(stack):
     records = list(map(json.loads, Path("forward").read_text().splitlines()))
     seals = {r["member_graph_iri"]: r["legacy_current_digest"] for r in records[1:]
              if r["step"] == "Published"}
-    assert set(seals) == set(GRAPHS)
+    assert set(seals) == set(graphs)
     reverse = ["pilot", "set-reverse", *files, *member, "--catalog", "live",
                "--next-catalog", "next", "--witness-config", "owner.toml",
                "--legacy-witness-config", "legacy.toml", "--set-journal", "forward"]
@@ -136,13 +136,13 @@ def run(stack):
         assert {m["graph"]: m["multiset_sha256"] for m in report["members"]} == seals
         assert all(m["owner_facts"] == 1 and m["state"] == state for m in report["members"])
     assert Path("live").read_bytes() == Path("next").read_bytes()
-    assert pin("legacy", ROOT) == legacy and pin("owner", GRAPHS[0]) == owner
+    assert pin("legacy", ROOT) == legacy and pin("owner", graphs[0]) == owner
     old = Path("owner.journal").read_bytes()
     authority = json.loads(old.splitlines()[0])["payload"]["journal"]["authority"]
     preview = cli(*retire)
     assert preview["mode"] == "dry-run" and Path("owner.journal").read_bytes() == old
     plan = preview["retirement"]["plan"]
-    assert plan["reversed_graphs"] == GRAPHS
+    assert plan["reversed_graphs"] == graphs
     assert plan["request"]["source"] == authority
     receipt = cli(*retire, "--execute")["retirement"]["receipt"]
     assert receipt["witness_state"] == receipt["journal_state"] == "RETIRED"
@@ -162,4 +162,7 @@ if __name__ == "__main__":
     sys.argv[1] = str(Path(sys.argv[1]).resolve())
     with TemporaryDirectory(dir=Path.home()) as tmp, ExitStack() as stack:
         os.chdir(tmp)
-        run(stack)
+        run(stack, GRAPHS)
+    with TemporaryDirectory(dir=Path.home()) as tmp, ExitStack() as stack:
+        os.chdir(tmp)
+        run(stack, ["https://example.org/operational/github"])
