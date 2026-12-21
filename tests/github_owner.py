@@ -158,8 +158,7 @@ def run(stack):
     cli("graph", "create", GRAPH, "--db", "owner.db")
     cli("db", "respace", "--db", "owner.db", "--into", "3", "--out", "new.db")
     Path("new.db").replace("owner.db")
-    provision()
-    _, _, witnesses, _, seals, reverse = cutover(stack, [GRAPH])
+    _, _, witnesses, _, seals, reverse = cutover(stack, [GRAPH], after_adopt=provision)
     lab = Lab(Path.cwd(), Path(sys.argv[2]).parent, Path("requests.json"))
     try:
         control, routed = servers(lab, witnesses[1])

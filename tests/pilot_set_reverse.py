@@ -63,9 +63,11 @@ catalog_file = "{root}/plan"
     return witness
 
 
-def cutover(stack, graphs):
+def cutover(stack, graphs, after_adopt=None):
     for name in ("owner", "legacy"):
         cli("store", "adopt", "--db", name + ".db")
+    if after_adopt:
+        after_adopt()
     legacy = pin("legacy", ROOT)
     owner = pin("owner", graphs[0])
     plan = dict(version=1, revision=3, max_graphs=8, legacy_store_id=legacy["store_id"],
