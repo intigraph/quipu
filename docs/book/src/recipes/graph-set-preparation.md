@@ -440,11 +440,10 @@ witness configuration as well. Both enrollments must still be verifiable.
 Keep the original owner database and journal available and unchanged.
 
 ```sh
-set -- --journal candidate.journal --legacy-db legacy.db \
+quipu pilot set-activate --journal candidate.journal --legacy-db legacy.db \
   --root-principal urn:example:legacy --operator urn:example:operator \
   --owner-file candidate.db --catalog plan.json --next-catalog catalog.json \
   --witness-config owner.toml --legacy-witness-config legacy.toml
-quipu pilot set-activate "$@"
 ```
 
 Check every member, the destination, store ID and predecessor in the preview.
@@ -453,7 +452,11 @@ the returned authority in a protected file.
 
 ```sh
 umask 077
-quipu pilot set-activate "$@" --execute > activation.json
+quipu pilot set-activate --journal candidate.journal --legacy-db legacy.db \
+  --root-principal urn:example:legacy --operator urn:example:operator \
+  --owner-file candidate.db --catalog plan.json --next-catalog catalog.json \
+  --witness-config owner.toml --legacy-witness-config legacy.toml \
+  --execute > activation.json
 jq -e '.successor | select(.journal_state == "ACTIVE" and
   .witness_state == "ACTIVE") | .authority' activation.json > authority.json
 ```
@@ -473,7 +476,11 @@ and a member of the retired set. Review the preview before adding
 before retrying a write whose outcome is uncertain.
 
 ```sh
-quipu pilot set-write "$@" --authority authority.json --graph urn:member:b \
+quipu pilot set-write --journal candidate.journal --legacy-db legacy.db \
+  --root-principal urn:example:legacy --operator urn:example:operator \
+  --owner-file candidate.db --catalog plan.json --next-catalog catalog.json \
+  --witness-config owner.toml --legacy-witness-config legacy.toml \
+  --authority authority.json --graph urn:member:b \
   --subject urn:member:b --predicate urn:p --value example
 ```
 
