@@ -96,7 +96,8 @@ def run(stack):
               "--owner-witness-config", "owner.toml", "--execute"]
     cli("pilot", "set-admit", *common, *member, "--members", "members")
     cli("pilot", "set-cutover", *common, "--publish-catalog", str(Path.cwd() / "live"))
-    records = list(map(json.loads, Path("forward").read_text().splitlines()))
+    lines = Path("forward").read_bytes().splitlines(keepends=True)
+    records = list(map(json.loads, lines))
     seals = {r["member_graph_iri"]: r["legacy_current_digest"] for r in records[1:]
              if r["step"] == "Published"}
     assert set(seals) == set(GRAPHS)
@@ -107,21 +108,33 @@ def run(stack):
               "--root-principal", "urn:lab:legacy", "--operator", "urn:lab:operator",
               "--owner-file", "owner.db", "--catalog", "plan", "--next-catalog", "live",
               "--witness-config", "owner.toml"]
-    Path("partial").write_text("".join(json.dumps(r) + "\n" for r in records
-                                       if r.get("step") != "Forwarded"))
+    # Cutover publishes the catalog before appending Published for each member.
+    # Stop just before the last append, leaving one member at Forwarded.
+    assert records[-1]["step"] == "Published"
+    Path("partial").write_bytes(b"".join(lines[:-1]))
+    # A hole in the middle instead jumps directly from Fenced to Published.
+    Path("skipped").write_bytes(b"".join(line for line, r in zip(lines, records)
+                                         if r.get("step") != "Forwarded"))
     records[-1]["owner_file_epoch"] = "stale"
     Path("stale").write_text("".join(json.dumps(r) + "\n" for r in records))
     stale = [*reverse[:-1], "stale"]
 
     def snapshot():
-        return {f: f.read_bytes() for f in Path.cwd().iterdir()
-                if f.is_file() and not f.name.endswith("-shm")
-                and (not f.name.endswith("-wal") or f.stat().st_size)}
+        files = {f: (f.stat().st_ino, f.stat().st_mtime_ns, f.read_bytes())
+                 for f in Path.cwd().iterdir()
+                 if f.is_file() and not f.name.endswith("-shm")
+                 and (not f.name.endswith("-wal") or f.stat().st_size)}
+        return files, [w.objects.copy() for w in witnesses]
 
     before = snapshot()
+    status = cli("pilot", "set-status", "--owner-file", "owner.db", "--graph-set", "plan",
+                 "--set-journal", "partial")
+    assert status["next_command"] == "set-cutover"
+    assert [m["last"]["step"] for m in status["members"]].count("Forwarded") == 1
     for mode in ([], ["--execute"]):
         cli(*stale, *mode, error="changed seal, epoch")
         cli(*reverse[:-1], "partial", *mode, error="unfinished forward crossing")
+        cli(*reverse[:-1], "skipped", *mode, error="invalid coordinator transition")
         assert snapshot() == before
 
     with closing(sqlite3.connect("file:owner.db?mode=ro", uri=True)) as reader:
