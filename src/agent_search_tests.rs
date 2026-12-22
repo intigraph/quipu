@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::Instant;
 
+#[cfg(feature = "owl")]
+mod comparison;
 mod scoring;
 mod tuning;
 use scoring::*;
@@ -81,6 +83,14 @@ fn vector(text: &str) -> Vec<f32> {
 }
 
 fn store_for(facts: &[Value], at: &str) -> Store {
+    indexed_store(facts, at, |_, _, text| text)
+}
+
+fn indexed_store(
+    facts: &[Value],
+    at: &str,
+    document: impl Fn(&Store, i64, String) -> String,
+) -> Store {
     let mut store = Store::open_in_memory().unwrap();
     store.initialize_lexical_index().unwrap();
     let mut ttl = String::new();
@@ -116,6 +126,7 @@ fn store_for(facts: &[Value], at: &str) -> Store {
     .unwrap();
     for (iri, text) in docs {
         let id = store.lookup(&iri).unwrap().unwrap();
+        let text = document(&store, id, text);
         store
             .vector_store()
             .embed_entity(id, text.trim(), &vector(&text), at)
