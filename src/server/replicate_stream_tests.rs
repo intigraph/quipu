@@ -498,19 +498,34 @@ async fn ownership_unadopted_disk_copy_is_forbidden_before_http_stream_admission
     original.graph_create(BOARD).unwrap();
     let bytes = original.serialize_db().unwrap();
     std::fs::write(&path, bytes).unwrap();
-    Store::adopt(path.to_str().unwrap()).unwrap();
-    std::fs::remove_file(path.with_extension("db.ownership.json")).unwrap();
-    let mut copy = Store::open(path.to_str().unwrap()).unwrap();
+    let binding = path.with_extension("db.ownership.json");
+    let saved = dir.path().join("saved.json");
+    let path = path.to_str().unwrap();
+    let epoch = Store::adopt(path).unwrap();
+    std::fs::rename(&binding, &saved).unwrap();
     let doc = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
-    copy.set_signing_identity(Arc::new(quipu::signing::SigningIdentity::new(
+    let identity = Arc::new(quipu::signing::SigningIdentity::new(
         Ed25519KeyPair::from_pkcs8(doc.as_ref()).unwrap(),
         "quipu",
-    )));
-    let shared = Arc::new(StoreHandle::writer_only(copy));
+    ));
+    let open = || {
+        let mut copy = Store::open(path).unwrap();
+        copy.set_signing_identity(identity.clone());
+        Arc::new(StoreHandle::writer_only(copy))
+    };
+    let shared = open();
     let response = stream(State(shared.clone()), axum::Json(request(&shared))).await;
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    Store::adopt(path.to_str().unwrap()).unwrap();
-    // Same data/handler/signing identity, now an explicitly owned placement.
+    drop(shared);
+    assert!(matches!(
+        Store::adopt(path),
+        Err(quipu::Error::PolicyDenied(_))
+    ));
+
+    // Only the original verified placement can rotate its epoch in place.
+    std::fs::rename(saved, binding).unwrap();
+    assert_ne!(Store::adopt(path).unwrap(), epoch);
+    let shared = open();
     let response = stream(State(shared.clone()), axum::Json(request(&shared))).await;
     assert_eq!(response.status(), StatusCode::OK);
 }
