@@ -2216,8 +2216,8 @@ Unavailable vector history fails the request.
 Fusion uses reciprocal ranks by default or `fusion="weighted"` for normalized
 scores. Full IRIs break ties. With `explain=true`, inspect `keyword_source`
 and `semantic_source` inside each result's explanation for separate texts,
-versions and source keys. These are ranked candidates only. Until complete
-lineage is available, `context_results` stays empty. Empty neighborhoods never
+versions and source keys. See the [strict schema](neighborhood-search.md)
+for evidence references and context admission. Empty neighborhoods never
 fall back to global ranking. Omit both keys for legacy search.
 
 #### Usable context versus ranked candidates
