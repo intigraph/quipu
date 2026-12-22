@@ -108,3 +108,64 @@ independently. No additional project-specific vocabulary is supplied.
   Decision, subclasses and subproperties, compact weighted fusion,
   alpha .5, top 20. It minimized p95 (1.854 ms) among the six tied
   weighted settings. Treat small timing differences as noise.
+
+## Single holdout opening
+
+The preceding freeze commit ran the two finalists on shipping once.
+The current harness runs development only. Do not reuse shipping for
+selection or a second test. Both arms issued ten calls per class (one per
+reader and round). All calls were complete and within budget.
+
+| Class | Ranked / admitted, both arms | Supported baseline / candidate | Bytes baseline / candidate | p95 ms baseline / candidate |
+| --- | --- | --- | --- | --- |
+| Freight | 0 / 0 | 0/1 / 0/1 | 500 / 450 | .961 / .772 |
+| Release | 0 / 0 | 0/1 / 0/1 | 500 / 450 | .830 / .757 |
+| Fees, absent | 0 / 0 | 1/1 / 1/1 | 500 / 450 | .791 / .763 |
+
+Both arms scored 0/2 answerable, 1/1 abstention and 1/3 overall.
+Keyword returned no candidates and strict found no seeds. No citations
+were emitted, so citation precision is undefined. The fixed reader also
+lacked rules for these new classes. Abstaining by default cannot show
+that it distinguished a missing fact from a retrieval miss. Both nDCG
+and admitted recall were zero. The paired difference was 0 percentage
+points [0, 0] overall, in each class and in both strata across 10,000
+shipping-project resamples. Keep this single project separate from
+development. Gather fresh projects and validate reader coverage before
+making any rollout decision.
+
+### Supported success versus warm per-call p95
+
+Each letter marks a measured arm. Compare only within a split.
+G is global hybrid, O strict off, I strict on, B the frozen keyword
+baseline and C the frozen strict candidate.
+
+```text
+              0        0.5       1.0       1.5       2.0 ms
+Development   |---------|---------|---------|---------|---
+  2/5         |                                   I    G
+  1/5         |                 O
+Holdout       |---------|---------|---------|---------|---
+  1/3         |              C   B
+```
+
+The holdout p95 values were .945 ms for B and .767 ms for C across
+30 calls each. Total bytes were 1,500 and 1,350 respectively.
+
+## Live latency evidence
+
+The post-#1624 reference hour (December 19, 19:29–20:29 UTC) recorded
+HTTP search p95 742.219 ms, vector phase p95 494 ms and 0.0511 requests/s
+on one shard. It had 60/60 scrapes and no resets. The exact request mix
+and historical build label were unavailable.
+
+| Path | Matched one-hour HTTP p95 | Matched phase p95 | Change |
+| --- | --- | --- | --- |
+| Legacy | UNKNOWN | UNKNOWN | UNKNOWN |
+| Strict | UNKNOWN | UNKNOWN | UNKNOWN |
+
+No pair of one-hour windows with verified served revisions, configuration,
+request mix, load and concurrency was available. For a future comparison
+separate strict buckets from legacy before estimating quantiles. Compare
+scope resolution, seed discovery, walk, scoped ranking, evidence admission
+and serialization on strict traffic separately from legacy phase timings.
+Neither vector means nor in-memory task timings estimate HTTP p95.

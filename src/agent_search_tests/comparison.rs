@@ -240,19 +240,7 @@ fn finalists() -> [Arm; 2] {
 #[test]
 #[ignore = "offline comparison of frozen finalists"]
 fn frozen_pair() {
-    let mut suite = dev();
-    // Normal test and development commands never parse the reserved split.
-    if std::env::var("AGENT_SEARCH_SPLIT").as_deref() == Ok("holdout") {
-        let data = include_str!("../../tests/fixtures/agent-search/holdout.json");
-        verify_fixture(
-            "holdout",
-            data,
-            include_bytes!("../../tests/fixtures/agent-search/frozen-v1/holdout.json"),
-        );
-        let reserved: Value = serde_json::from_str(data).unwrap();
-        assert_ne!(reserved["project"], suite["project"]);
-        suite = reserved;
-    }
+    let suite = dev();
     let arms = finalists();
     let runs = trial(&suite, &arms);
     assert!(!runs.is_empty());
@@ -261,5 +249,32 @@ fn frozen_pair() {
     }
     for (label, _, _) in arms {
         println!("{}", aggregate(&runs, &label, &Limits::frozen()));
+    }
+}
+
+#[test]
+fn strict_inference_reaches_the_decision_before_admission() {
+    let task = &dev()["tasks"][1];
+    assert_eq!(task[0], "intent");
+    let facts = snapshot(string(&task[2]));
+    let at = format!("{}T00:00:00Z", string(&task[2]));
+    let store = prepare_store(&facts, &at);
+    let seed = string(&task[1]);
+    let v = Variant::baseline("hybrid");
+    for inference in 0..4 {
+        let arm = ("strict".into(), v, Some(Strict { inference, ..ON }));
+        let first = strict_call(&store, &arm, seed, seed, &at, &facts);
+        assert_eq!(first["admitted"], json!([]));
+        if inference == 3 {
+            assert_eq!(first["ranked"], json!(["ADR42"]));
+            let second = strict_call(&store, &arm, seed, string(&task[5]), &at, &facts);
+            assert_eq!(second["admitted"], json!(["ADR42"]));
+            let calls = [first, second];
+            let (answer, refs) = reader("intent", &calls, &facts);
+            assert!(score(task, &answer, &refs, &calls, &Limits::frozen()));
+        } else {
+            assert_eq!(first["reason"], "no_eligible_entities");
+            assert_eq!(first["ranked"], json!([]));
+        }
     }
 }
