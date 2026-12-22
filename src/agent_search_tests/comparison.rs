@@ -27,6 +27,7 @@ fn prepare_store(facts: &[Value], at: &str) -> Store {
         crate::embedding::root_text_at(s, id, Some(at)).unwrap()
     });
     store.search_config_mut().neighborhood = true;
+    store.search_config_mut().anchored = true;
     let mut ttl = String::new();
     for f in facts {
         let p = string(&f[2]);
