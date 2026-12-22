@@ -32,13 +32,16 @@ quipu\-pilot\-set\-prepare(1)
 Prepare one member of a graph set in an empty owner file
 .TP
 quipu\-pilot\-set\-reverse(1)
-Reverse one graph\-set member back to the legacy store
+Reverse the complete graph set to the legacy store
+.TP
+quipu\-pilot\-set\-retire(1)
+Retire a reversed graph\-set owner through its witness
 .TP
 quipu\-pilot\-set\-status(1)
-Read an owner file\*(Aqs graph\-set prepare state; never writes
+Inspect preparation or the offline coordinator journal
 .TP
 quipu\-pilot\-set\-recover(1)
-Recover or abort an interrupted graph\-set prepare
+Recover preparation or resume an explicit offline graph\-set phase
 .TP
 quipu\-pilot\-set\-cutover(1)
 Cut a prepared graph set over with authenticated witness receipts
@@ -47,7 +50,7 @@ quipu\-pilot\-set\-cutover\-status(1)
 Read graph\-set cutover state with the set\-cutover flags; never writes
 .TP
 quipu\-pilot\-set\-admit(1)
-Admit one graph into a cut\-over set with witness receipts
+Admit and fence the complete graph set with witness receipts
 .TP
 quipu\-pilot\-read\-policy(1)
 Build a local owner read policy from a protected grant file
@@ -58,8 +61,11 @@ Enroll a full store under a witness\-backed owner principal
 quipu\-pilot\-reverse(1)
 Reverse a cut\-over graph back to the legacy store
 .TP
-quipu\-pilot\-set\-retire(1)
-Retire a witnessed owner after reversing every graph\-set member
+quipu\-pilot\-set\-activate(1)
+Activate a retired graph set at its witnessed destination
+.TP
+quipu\-pilot\-set\-write(1)
+Assert a string under a graph\-set successor authority
 .TP
 quipu\-pilot\-retire(1)
 Retire a pilot owner and publish the next catalog

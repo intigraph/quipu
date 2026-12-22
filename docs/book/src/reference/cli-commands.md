@@ -2538,7 +2538,7 @@ File-level operator verbs for the per-graph ingest pilot; dry run unless --execu
 
 **Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
 
-Subcommands: `pilot fence`, `pilot export-slice`, `pilot import-slice`, `pilot cutover`, `pilot catalog`, `pilot set-prepare`, `pilot set-reverse`, `pilot set-status`, `pilot set-recover`, `pilot set-cutover`, `pilot set-cutover-status`, `pilot set-admit`, `pilot read-policy`, `pilot enroll`, `pilot reverse`, `pilot set-retire`, `pilot retire`.
+Subcommands: `pilot fence`, `pilot export-slice`, `pilot import-slice`, `pilot cutover`, `pilot catalog`, `pilot set-prepare`, `pilot set-reverse`, `pilot set-retire`, `pilot set-status`, `pilot set-recover`, `pilot set-cutover`, `pilot set-cutover-status`, `pilot set-admit`, `pilot read-policy`, `pilot enroll`, `pilot reverse`, `pilot set-activate`, `pilot set-write`, `pilot retire`.
 
 ### `qp pilot fence`
 
@@ -2668,7 +2668,7 @@ qp pilot set-prepare
 
 ### `qp pilot set-reverse`
 
-Reverse one graph-set member back to the legacy store.
+Reverse the complete graph set to the legacy store.
 
 **Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
 
@@ -2696,9 +2696,45 @@ qp pilot set-reverse
 
 - `--execute`: Write; without it the verb is a read-only dry run.
 
+### `qp pilot set-retire`
+
+Retire a reversed graph-set owner through its witness.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-retire
+```
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--legacy-db <VALUE>`: Legacy store file.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--graph-set <VALUE>`: Graph-set planning catalog.
+
+- `--catalog <VALUE>`: Live catalog with --set-journal, original routed plan with --legacy-db.
+
+- `--next-catalog <VALUE>`: Successor after reverse.
+
+- `--set-journal <VALUE>`: Graph-set journal file.
+
+- `--journal <VALUE>`: Protected owner enrollment journal.
+
+- `--witness-config <VALUE>`: Witness configuration file; credentials live in its 0600 file.
+
+- `--root-principal <VALUE>`: Root principal authorizing retirement.
+
+- `--operator <VALUE>`: Operator principal performing retirement.
+
+- `--identity-registry <VALUE>`: Credential registry that verifies the principals.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
 ### `qp pilot set-status`
 
-Read an owner file's graph-set prepare state; never writes.
+Inspect preparation or the offline coordinator journal.
 
 **Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
 
@@ -2710,9 +2746,11 @@ qp pilot set-status
 
 - `--graph-set <VALUE>`: Optional planning catalog; refuses when the recorded set changed.
 
+- `--set-journal <VALUE>`: Graph-set journal file.
+
 ### `qp pilot set-recover`
 
-Recover or abort an interrupted graph-set prepare.
+Recover preparation or resume an explicit offline graph-set phase.
 
 **Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
 
@@ -2720,9 +2758,43 @@ Recover or abort an interrupted graph-set prepare.
 qp pilot set-recover
 ```
 
+- `--resume <VALUE>`: First flag, followed by set-admit, set-cutover, set-reverse or set-retire and its flags.
+
 - `--owner-file <VALUE>`: Owner store file.
 
 - `--graph-set <VALUE>`: Graph-set planning catalog.
+
+- `--db <VALUE>`: Legacy store file.
+
+- `--graph <VALUE>`: Exact routed graph IRI.
+
+- `--members <VALUE>`: Member list file.
+
+- `--journal <VALUE>`: Journal file.
+
+- `--set-journal <VALUE>`: Graph-set journal file.
+
+- `--catalog <VALUE>`: Live graph catalog file.
+
+- `--next-catalog <VALUE>`: Next graph catalog file.
+
+- `--publish-catalog <VALUE>`: Catalog file published at cutover.
+
+- `--legacy-inventory <VALUE>`: Legacy inventory file.
+
+- `--owner-inventory <VALUE>`: Owner inventory file.
+
+- `--legacy-witness-config <VALUE>`: Legacy witness configuration file.
+
+- `--owner-witness-config <VALUE>`: Owner witness configuration file.
+
+- `--witness-config <VALUE>`: Witness configuration file; credentials live in its 0600 file.
+
+- `--root-principal <VALUE>`: Root principal authorizing retirement.
+
+- `--operator <VALUE>`: Operator principal performing retirement.
+
+- `--identity-registry <VALUE>`: Credential registry that verifies the principals.
 
 - `--abort`: Abort the interrupted prepare instead of completing it.
 
@@ -2788,7 +2860,7 @@ qp pilot set-cutover-status
 
 ### `qp pilot set-admit`
 
-Admit one graph into a cut-over set with witness receipts.
+Admit and fence the complete graph set with witness receipts.
 
 **Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
 
@@ -2890,14 +2962,14 @@ qp pilot reverse
 
 - `--execute`: Write; without it the verb is a read-only dry run.
 
-### `qp pilot set-retire`
+### `qp pilot set-activate`
 
-Retire a witnessed owner after reversing every graph-set member.
+Activate a retired graph set at its witnessed destination.
 
 **Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
 
 ```text
-qp pilot set-retire
+qp pilot set-activate
 ```
 
 - `--journal <VALUE>`: Protected owner enrollment journal.
@@ -2917,6 +2989,50 @@ qp pilot set-retire
 - `--witness-config <VALUE>`: Witness configuration file; credentials live in its 0600 file.
 
 - `--identity-registry <VALUE>`: Credential registry that verifies the principals.
+
+- `--legacy-witness-config <VALUE>`: Legacy witness configuration file.
+
+- `--execute`: Write; without it the verb is a read-only dry run.
+
+### `qp pilot set-write`
+
+Assert a string under a graph-set successor authority.
+
+**Feature-gated:** requires a Unix build with the `ownership-witness-s3` cargo feature.
+
+```text
+qp pilot set-write
+```
+
+- `--journal <VALUE>`: Protected owner enrollment journal.
+
+- `--legacy-db <VALUE>`: Legacy store file.
+
+- `--root-principal <VALUE>`: Root principal authorizing retirement.
+
+- `--operator <VALUE>`: Operator principal performing retirement.
+
+- `--owner-file <VALUE>`: Owner store file.
+
+- `--catalog <VALUE>`: Original routed graph-set plan.
+
+- `--next-catalog <VALUE>`: Published successor after reverse.
+
+- `--witness-config <VALUE>`: Witness configuration file; credentials live in its 0600 file.
+
+- `--identity-registry <VALUE>`: Credential registry that verifies the principals.
+
+- `--legacy-witness-config <VALUE>`: Legacy witness configuration file.
+
+- `--authority <VALUE>`: File containing the expected ownership tuple.
+
+- `--graph <VALUE>`: Exact routed graph IRI.
+
+- `--subject <VALUE>`: Existing subject IRI.
+
+- `--predicate <VALUE>`: Existing predicate IRI.
+
+- `--value <VALUE>`: String literal to assert.
 
 - `--execute`: Write; without it the verb is a read-only dry run.
 

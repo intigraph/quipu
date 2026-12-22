@@ -39,6 +39,7 @@ def signed(request, body):
 class Witness:
     def __init__(self, directory):
         self.objects = {}
+        self.interrupt_put = None
         self.lock = threading.Lock()
         cert, key, der = [directory / name for name in ("cert.pem", "key.pem", "cert.der")]
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -77,6 +78,12 @@ class Witness:
                             return self.respond(412)
                         version = len(fixture.objects) + 1
                         fixture.objects[url.path] = (body, version)
+                        if fixture.interrupt_put:
+                            received, release = fixture.interrupt_put
+                            fixture.interrupt_put = None
+                            received.set()
+                            release.wait(5)
+                            return self.respond(503)
                         return self.respond(200, version=version)
                     if url.path == "/witness":
                         params = urllib.parse.parse_qs(url.query)

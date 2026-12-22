@@ -5,16 +5,19 @@ graph-set migration. It copies **current state**, including exact literal
 identity, valid times and producer source tags. Legacy remains authoritative
 and writable. History stays on legacy; this is not a history migration.
 
-Preparation is the first of four separate operator phases:
+Keep one packet per migration and record the offline window for each phase.
 
 1. Prepare a fresh candidate from a consistent legacy snapshot, offline.
 2. Enroll and admit the candidate through the configured ownership witness.
 3. Fence every legacy member, catch up the delta, verify every member and
    publish one catalog generation.
-4. Retire the old writer through the witness, retaining its readable data.
+4. For rollback, reconcile back to legacy and publish the successor.
+5. Retire the reversed dedicated owner through its witness.
 
-Preparation, witnessed admission and set-wide cutover are implemented here.
-Witnessed retirement and reverse retain their separate operator barriers.
+Forward leaves legacy enrolled to serve ROOT and unrelated graphs. Never
+retire legacy after forward. Keep both writers stopped throughout reverse and
+retirement. Budget for member reconciliation, publication, a second full
+proof, witness reserve and retirement, and durable journal writes.
 A route generation is never an ownership epoch.
 
 The routed lab in `docs/probes/seeds-routed-lab/probe.py` creates three fresh,
@@ -249,7 +252,8 @@ quipu pilot set-cutover --db legacy.db --owner-file candidate.db \
   --graph-set plan.json --journal coordinator.jsonl \
   --publish-catalog generation.json \
   --legacy-inventory legacy.inventory --owner-inventory candidate.inventory \
-  --legacy-witness-config legacy.toml --owner-witness-config candidate.toml
+  --legacy-witness-config legacy-witness.toml \
+  --owner-witness-config candidate-witness.toml
 ```
 
 The default is authenticated, read-only inspection. Add `--execute` to forward
@@ -338,8 +342,9 @@ can supply the same bytes after publication:
 ```sh
 quipu pilot set-reverse --db legacy.db --owner-file candidate.db \
   --graph urn:example:member --graph-set plan.json \
-  --catalog catalog.json --next-catalog legacy-next.json \
-  --set-journal catalog.journal --witness-config owner.toml
+  --catalog generation.json --next-catalog legacy-next.json \
+  --set-journal coordinator.jsonl --witness-config candidate-witness.toml \
+  --legacy-witness-config legacy-witness.toml
 ```
 
 The default is a preview; add `--execute` to reconcile and publish. The JSON
@@ -387,7 +392,72 @@ the live catalog with revision R+1. ROOT, unrelated routes, facts and graph-loca
 cursors remain unchanged. Member cursors crossing the reverse boundary require
 member rebootstrap; witness retirement remains a separate subsequent step.
 
-## Retire the reversed set owner
+## Retire the reversed owner
+
+Keep the exact plan, the separately retained successor and the live publication
+in the protected packet directory. Use the candidate's original enrollment
+journal for `--journal`. The distinct `--set-journal` is the same coordinator
+used by admission, cutover and reverse. Supply the existing legacy ROOT writer
+principal and the operator identity from the approved packet.
+
+```sh
+quipu pilot set-retire --db legacy.db --owner-file candidate.db \
+  --graph-set plan.json --catalog generation.json \
+  --next-catalog legacy-next.json --set-journal coordinator.jsonl \
+  --journal candidate.journal --witness-config candidate-witness.toml \
+  --root-principal "$ROOT_PRINCIPAL" --operator "$OPERATOR"
+```
+
+Preview checks the live successor bytes and every member's transition history,
+then runs the set-aware retirement preflight below. It makes no witness request.
+Review the unsigned plan and principal verification. Add `--execute` only after
+confirming the complete member list and destination. The witness must confirm
+retirement before the coordinator appends any `Retired` record. Preserve the
+unsigned retirement receipt including the terminal authority journal state.
+Never use a coordinator record alone as authority to start a writer.
+
+## Inspect and resume the coordinator
+
+```sh
+quipu pilot set-status --owner-file candidate.db --graph-set plan.json \
+  --set-journal coordinator.jsonl
+```
+
+This read-only receipt lists the last record for every prepared member.
+A null record means admission has yet to record that member. The journal-only
+hint cannot verify live publication or witness authority. When every member
+is Reversed, `next_command` is null. Compare the live catalog with the
+saved documents and follow `resume_if_live.plan` for the original plan or
+`resume_if_live.successor` for the successor. Stop if neither matches. Without
+`--set-journal`, status inspects preparation only.
+
+For a retry, insert `set-recover --resume` immediately before the original
+phase name after `quipu pilot`. Retain every original argument and file,
+including the same principals. Start with a preview and use `--execute` to
+resume. The phase repeats its own checks and returns its usual receipt.
+
+| Last durable progress | Recovery action |
+| --- | --- |
+| Binding only, missing member or Admitted | Resume `set-admit` to complete all fences. |
+| All Fenced, partial Forwarded or partial Published | Resume `set-cutover` to finish publication. |
+| All Published | Check the live generation with `set-cutover-status`. Start reverse only on an explicit rollback decision. |
+| Reconciling or partial Reversed | Resume `set-reverse` with the retained plan and successor. |
+| All Reversed | If the plan is still live, resume reverse. If the successor is live, preview or resume `set-retire`. |
+| Authority Retiring or Retired, coordinator incomplete | Resume `set-retire` against the identical successor to verify the witness and finish missing records. |
+| All Retired | Retain the final receipt. The dedicated owner stays retired. |
+
+Archive each JSON receipt with the file identities, member seals and restart
+coordinates, catalog revisions, and the exact protected packet. Stop on a torn
+record, changed file, missing proof or uncertain witness response. Never edit
+the journal to advance a step. Rehearse a second forward on a fresh store copy
+with its own preparation and enrollment packet. A terminal authority cannot be
+reused for a new forward.
+
+## Retire without a coordinator journal
+
+Use this form only for a packet without coordinator recovery. It does not
+verify or append coordinator records. For a coordinated operation, use the
+`--db` and `--set-journal` form above throughout recovery.
 
 Keep both writers stopped after reverse. Use the original routed plan as
 `--catalog` and the published successor as `--next-catalog`. Here `--journal`
@@ -417,7 +487,7 @@ must move exactly those members to the pinned legacy participant at revision
 R+1, preserving ROOT, unrelated memberships and unrelated routes. No repeated
 physical routes are added to the single-graph `Catalog` contract.
 
-While holding the owner exclusively, preflight validates the sealed preparation
+In both forms, while holding the owner exclusively, preflight validates the sealed preparation
 journal and file identities, then checks every member's reverse journal at
 exactly `(R, G) -> (R+1, G+1)`. Each reverse must be `Lifted`, unfenced, and
 match the member's current owner multiset. `Error::GraphSetRetirement` retains
@@ -431,6 +501,62 @@ owner lock, including when the local authority journal is already `Retiring`;
 it never reuses a successful dry run as permission. Retirement does not rotate
 either file epoch or alter legacy data. The existing per-member reverse
 boundaries remain the change-feed restart points.
+
+## Activate the reserved writer
+
+Keep both services stopped. Use the exact protected catalog files, principal,
+operator and owner witness configuration from retirement. Supply the legacy
+witness configuration as well. Both enrollments must still be verifiable.
+Keep the original owner database and journal available and unchanged.
+
+```sh
+quipu pilot set-activate --journal candidate.journal --legacy-db legacy.db \
+  --root-principal urn:example:legacy --operator urn:example:operator \
+  --owner-file candidate.db --catalog plan.json --next-catalog catalog.json \
+  --witness-config owner.toml --legacy-witness-config legacy.toml
+```
+
+Check every member, the destination, store ID and predecessor in the preview.
+For a new handoff the preview epoch is provisional. Execute once and keep
+the returned authority in a protected file.
+
+```sh
+umask 077
+quipu pilot set-activate --journal candidate.journal --legacy-db legacy.db \
+  --root-principal urn:example:legacy --operator urn:example:operator \
+  --owner-file candidate.db --catalog plan.json --next-catalog catalog.json \
+  --witness-config owner.toml --legacy-witness-config legacy.toml \
+  --execute > activation.json
+jq -e '.successor | select(.journal_state == "ACTIVE" and
+  .witness_state == "ACTIVE") | .authority' activation.json > authority.json
+```
+
+The source remains RETIRED. Its protected sibling
+`candidate.journal.successor` records PENDING before the conditional witness
+write and ACTIVE after readback. On interruption, stop writers and repeat
+the same activation with all evidence intact. An exact retry returns the
+existing authority. If evidence conflicts, is missing or remains unknown,
+stop and reconcile the original records. Never delete a journal to retry.
+Generation 1 succeeds ownership generation 0 with a fresh ownership epoch.
+The catalog route generation and both file log epochs stay unchanged.
+
+To submit one string assertion, choose an existing subject and predicate
+and a member of the retired set. Review the preview before adding
+`--execute`. Check the returned transaction and read back the named graph
+before retrying a write whose outcome is uncertain.
+
+```sh
+quipu pilot set-write --journal candidate.journal --legacy-db legacy.db \
+  --root-principal urn:example:legacy --operator urn:example:operator \
+  --owner-file candidate.db --catalog plan.json --next-catalog catalog.json \
+  --witness-config owner.toml --legacy-witness-config legacy.toml \
+  --authority authority.json --graph urn:member:b \
+  --subject urn:member:b --predicate urn:p --value example
+```
+
+This offline writer checks the transferred authority alongside the legacy
+file's own enrollment. It does not change server routing or authorize
+writes to unrelated graphs.
 
 ## Preparation journal sizing
 

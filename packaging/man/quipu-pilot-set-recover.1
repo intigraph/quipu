@@ -2,18 +2,69 @@
 .el .ds Aq '
 .TH QUIPU-PILOT-SET-RECOVER 1 "" quipu "Quipu Manual"
 .SH NAME
-quipu\-pilot\-set\-recover \- Recover or abort an interrupted graph\-set prepare
+quipu\-pilot\-set\-recover \- Recover preparation or resume an explicit offline graph\-set phase
 .SH SYNOPSIS
-\fBquipu pilot set\-recover\fR [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-abort\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBquipu pilot set\-recover\fR [\fB\-\-resume\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-db\fR] [\fB\-\-graph\fR] [\fB\-\-members\fR] [\fB\-\-journal\fR] [\fB\-\-set\-journal\fR] [\fB\-\-catalog\fR] [\fB\-\-next\-catalog\fR] [\fB\-\-publish\-catalog\fR] [\fB\-\-legacy\-inventory\fR] [\fB\-\-owner\-inventory\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-owner\-witness\-config\fR] [\fB\-\-witness\-config\fR] [\fB\-\-root\-principal\fR] [\fB\-\-operator\fR] [\fB\-\-identity\-registry\fR] [\fB\-\-abort\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
-Recover or abort an interrupted graph\-set prepare
+Recover preparation or resume an explicit offline graph\-set phase
 .SH OPTIONS
+.TP
+\fB\-\-resume\fR \fI<VALUE>\fR
+First flag, followed by set\-admit, set\-cutover, set\-reverse or set\-retire and its flags
 .TP
 \fB\-\-owner\-file\fR \fI<VALUE>\fR
 Owner store file
 .TP
 \fB\-\-graph\-set\fR \fI<VALUE>\fR
 Graph\-set planning catalog
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-graph\fR \fI<VALUE>\fR
+Exact routed graph IRI
+.TP
+\fB\-\-members\fR \fI<VALUE>\fR
+Member list file
+.TP
+\fB\-\-journal\fR \fI<VALUE>\fR
+Journal file
+.TP
+\fB\-\-set\-journal\fR \fI<VALUE>\fR
+Graph\-set journal file
+.TP
+\fB\-\-catalog\fR \fI<VALUE>\fR
+Live graph catalog file
+.TP
+\fB\-\-next\-catalog\fR \fI<VALUE>\fR
+Next graph catalog file
+.TP
+\fB\-\-publish\-catalog\fR \fI<VALUE>\fR
+Catalog file published at cutover
+.TP
+\fB\-\-legacy\-inventory\fR \fI<VALUE>\fR
+Legacy inventory file
+.TP
+\fB\-\-owner\-inventory\fR \fI<VALUE>\fR
+Owner inventory file
+.TP
+\fB\-\-legacy\-witness\-config\fR \fI<VALUE>\fR
+Legacy witness configuration file
+.TP
+\fB\-\-owner\-witness\-config\fR \fI<VALUE>\fR
+Owner witness configuration file
+.TP
+\fB\-\-witness\-config\fR \fI<VALUE>\fR
+Witness configuration file; credentials live in its 0600 file
+.TP
+\fB\-\-root\-principal\fR \fI<VALUE>\fR
+Root principal authorizing retirement
+.TP
+\fB\-\-operator\fR \fI<VALUE>\fR
+Operator principal performing retirement
+.TP
+\fB\-\-identity\-registry\fR \fI<VALUE>\fR
+Credential registry that verifies the principals
 .TP
 \fB\-\-abort\fR
 Abort the interrupted prepare instead of completing it

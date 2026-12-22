@@ -258,6 +258,25 @@ pub(super) fn create(path: &Path, initial: &Journal) -> Result<()> {
     if !matches!(initial, Journal::Active { .. }) {
         return Err(refused("a new journal starts Active"));
     }
+    create_new(path, initial)
+}
+
+#[cfg(all(unix, feature = "ownership-witness-s3"))]
+pub(super) fn prepare_successor(
+    path: &Path,
+    certificate: crate::ownership_handoff_model::Certificate,
+    successor: Authority,
+) -> Result<()> {
+    create_new(
+        path,
+        &Journal::Pending {
+            certificate,
+            successor,
+        },
+    )
+}
+
+fn create_new(path: &Path, initial: &Journal) -> Result<()> {
     let token = super::ownership_latch::exclusive(path)?;
     match std::fs::symlink_metadata(path) {
         Ok(_) => return Err(refused("a journal already exists")),

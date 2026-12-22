@@ -2,36 +2,45 @@
 .el .ds Aq '
 .TH QUIPU-PILOT-SET-RETIRE 1 "" quipu "Quipu Manual"
 .SH NAME
-quipu\-pilot\-set\-retire \- Retire a witnessed owner after reversing every graph\-set member
+quipu\-pilot\-set\-retire \- Retire a reversed graph\-set owner through its witness
 .SH SYNOPSIS
-\fBquipu pilot set\-retire\fR [\fB\-\-journal\fR] [\fB\-\-legacy\-db\fR] [\fB\-\-root\-principal\fR] [\fB\-\-operator\fR] [\fB\-\-owner\-file\fR] [\fB\-\-catalog\fR] [\fB\-\-next\-catalog\fR] [\fB\-\-witness\-config\fR] [\fB\-\-identity\-registry\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBquipu pilot set\-retire\fR [\fB\-\-db\fR] [\fB\-\-legacy\-db\fR] [\fB\-\-owner\-file\fR] [\fB\-\-graph\-set\fR] [\fB\-\-catalog\fR] [\fB\-\-next\-catalog\fR] [\fB\-\-set\-journal\fR] [\fB\-\-journal\fR] [\fB\-\-witness\-config\fR] [\fB\-\-root\-principal\fR] [\fB\-\-operator\fR] [\fB\-\-identity\-registry\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
-Retire a witnessed owner after reversing every graph\-set member
+Retire a reversed graph\-set owner through its witness
 .SH OPTIONS
+.TP
+\fB\-\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-legacy\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-owner\-file\fR \fI<VALUE>\fR
+Owner store file
+.TP
+\fB\-\-graph\-set\fR \fI<VALUE>\fR
+Graph\-set planning catalog
+.TP
+\fB\-\-catalog\fR \fI<VALUE>\fR
+Live catalog with \-\-set\-journal, original routed plan with \-\-legacy\-db
+.TP
+\fB\-\-next\-catalog\fR \fI<VALUE>\fR
+Successor after reverse
+.TP
+\fB\-\-set\-journal\fR \fI<VALUE>\fR
+Graph\-set journal file
 .TP
 \fB\-\-journal\fR \fI<VALUE>\fR
 Protected owner enrollment journal
 .TP
-\fB\-\-legacy\-db\fR \fI<VALUE>\fR
-Legacy store file
+\fB\-\-witness\-config\fR \fI<VALUE>\fR
+Witness configuration file; credentials live in its 0600 file
 .TP
 \fB\-\-root\-principal\fR \fI<VALUE>\fR
 Root principal authorizing retirement
 .TP
 \fB\-\-operator\fR \fI<VALUE>\fR
 Operator principal performing retirement
-.TP
-\fB\-\-owner\-file\fR \fI<VALUE>\fR
-Owner store file
-.TP
-\fB\-\-catalog\fR \fI<VALUE>\fR
-Original routed graph\-set plan
-.TP
-\fB\-\-next\-catalog\fR \fI<VALUE>\fR
-Published successor after reverse
-.TP
-\fB\-\-witness\-config\fR \fI<VALUE>\fR
-Witness configuration file; credentials live in its 0600 file
 .TP
 \fB\-\-identity\-registry\fR \fI<VALUE>\fR
 Credential registry that verifies the principals

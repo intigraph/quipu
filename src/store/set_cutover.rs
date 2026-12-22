@@ -4,14 +4,15 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+#[path = "set_coordinator.rs"]
+mod coordinator;
 #[path = "set_cutover_io.rs"]
 mod io;
-#[path = "set_cutover_journal.rs"]
-pub(crate) mod journal;
+use super::set_lifecycle::journal;
+pub use coordinator::{coordinator_status, retire_reversed_set};
 pub(crate) use io::open_legacy;
 pub(super) use io::routed_witness;
 pub use io::{CutoverFile, cutover_pilot_set};
-#[cfg(test)]
 use journal::Journal;
 use journal::Step;
 
@@ -91,7 +92,7 @@ fn run(
         catalog_sha256: seal.catalog_sha256.clone(),
         preparation_sha256: io::digest(&serde_json::to_vec(seal).map_err(refused)?),
     };
-    let mut journal = journal::open(request.journal, &binding, request.execute)?;
+    let mut journal = Journal::existing(request.journal, &binding, request.execute)?;
     let generation = i64::try_from(seal.route_generation).map_err(refused)?;
     let catalog = crate::graph_catalog::GraphSetCatalog::from_json(request.catalog)?;
     if catalog.physical().revision() != seal.catalog_revision {

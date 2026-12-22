@@ -1,0 +1,63 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH QUIPU-PILOT-SET-WRITE 1 "" quipu "Quipu Manual"
+.SH NAME
+quipu\-pilot\-set\-write \- Assert a string under a graph\-set successor authority
+.SH SYNOPSIS
+\fBquipu pilot set\-write\fR [\fB\-\-journal\fR] [\fB\-\-legacy\-db\fR] [\fB\-\-root\-principal\fR] [\fB\-\-operator\fR] [\fB\-\-owner\-file\fR] [\fB\-\-catalog\fR] [\fB\-\-next\-catalog\fR] [\fB\-\-witness\-config\fR] [\fB\-\-identity\-registry\fR] [\fB\-\-legacy\-witness\-config\fR] [\fB\-\-authority\fR] [\fB\-\-graph\fR] [\fB\-\-subject\fR] [\fB\-\-predicate\fR] [\fB\-\-value\fR] [\fB\-\-execute\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Assert a string under a graph\-set successor authority
+.SH OPTIONS
+.TP
+\fB\-\-journal\fR \fI<VALUE>\fR
+Protected owner enrollment journal
+.TP
+\fB\-\-legacy\-db\fR \fI<VALUE>\fR
+Legacy store file
+.TP
+\fB\-\-root\-principal\fR \fI<VALUE>\fR
+Root principal authorizing retirement
+.TP
+\fB\-\-operator\fR \fI<VALUE>\fR
+Operator principal performing retirement
+.TP
+\fB\-\-owner\-file\fR \fI<VALUE>\fR
+Owner store file
+.TP
+\fB\-\-catalog\fR \fI<VALUE>\fR
+Original routed graph\-set plan
+.TP
+\fB\-\-next\-catalog\fR \fI<VALUE>\fR
+Published successor after reverse
+.TP
+\fB\-\-witness\-config\fR \fI<VALUE>\fR
+Witness configuration file; credentials live in its 0600 file
+.TP
+\fB\-\-identity\-registry\fR \fI<VALUE>\fR
+Credential registry that verifies the principals
+.TP
+\fB\-\-legacy\-witness\-config\fR \fI<VALUE>\fR
+Legacy witness configuration file
+.TP
+\fB\-\-authority\fR \fI<VALUE>\fR
+File containing the expected ownership tuple
+.TP
+\fB\-\-graph\fR \fI<VALUE>\fR
+Exact routed graph IRI
+.TP
+\fB\-\-subject\fR \fI<VALUE>\fR
+Existing subject IRI
+.TP
+\fB\-\-predicate\fR \fI<VALUE>\fR
+Existing predicate IRI
+.TP
+\fB\-\-value\fR \fI<VALUE>\fR
+String literal to assert
+.TP
+\fB\-\-execute\fR
+Write; without it the verb is a read\-only dry run
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH EXTRA
+Feature\-gated: requires a Unix build with the ownership\-witness\-s3 cargo feature.
