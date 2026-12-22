@@ -2466,6 +2466,18 @@ max_search_shards = 16       # 1..64; per search handle
 exclude_graphs = []          # applies even to explicit graph selectors
 ```
 
+The reader limit bounds concurrency. As each reader finishes, another selected
+graph can run under the same deadline. A graph still waiting when time runs out
+gets `timeout`. If earlier requests still occupy all slots and this request has
+no worker left to wait for, remaining graphs get `capacity` or, for a reader
+already working on that graph, `busy`.
+
+`search_scope.searched` counts completed shards, including zero-hit searches.
+`search_scope.skipped` counts all other selected shards. Their sum equals the
+length of `search_scope.shards` after scope resolution and exclusions.
+`partial` is true whenever `skipped` is positive. An explicit ROOT search
+that completes reports one searched and zero skipped.
+
 Coverage adds `search_scope.execution = "parallel-graphs/v1"`, `partial`, and
 `shards`: each entry names its `graph`, `store` alias, and `status` (`complete`,
 `timeout`, `busy`, `capacity`, `unavailable`, or `error`). A slow or unavailable

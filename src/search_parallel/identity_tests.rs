@@ -20,6 +20,7 @@ fn keyword_identity_survives_reopen_and_exclusions_in_serial_and_parallel() {
     }
     let mut store = Store::open(path.to_str().unwrap()).unwrap();
     let query = json!({"query":"tortoise policy","mode":"keyword","verbose":true});
+    store.search_config_mut().max_search_shards = 1;
     for parallel in [false, true] {
         store.search_config_mut().parallel = parallel;
         store.search_config_mut().exclude_graphs.clear();

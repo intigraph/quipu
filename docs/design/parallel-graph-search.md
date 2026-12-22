@@ -17,6 +17,11 @@ mini-store materialization and merge-back remain responsible for storage and
 identity; search neither moves directives nor creates a second write path.
 
 Fan out concurrently with one bounded deadline, including reader preparation.
+Refill each freed slot from the remaining selection. An idle reader can serve
+another graph in the same file with a fresh snapshot and explicit selector.
+Switching files requires a new connection. An unfinished worker keeps its slot.
+Coverage counts completed shards as `searched` and the rest as `skipped`,
+including graphs still waiting at the deadline.
 A timed-out, busy, unavailable or capacity-limited shard contributes no hits and
 is named in coverage. Never convert incomplete coverage into a global 408 or
 an assertion that the requested knowledge is absent. Bound live shard workers
