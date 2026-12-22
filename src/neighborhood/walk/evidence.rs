@@ -119,7 +119,7 @@ impl Evidence<'_, '_> {
         }
         path.reverse();
         let (rank, (_, id)) = walk
-            .seeds
+            .seed_hits
             .iter()
             .enumerate()
             .find(|(_, seed)| seed.0 == node)

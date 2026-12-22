@@ -21,6 +21,7 @@ struct Scope<'a> {
     via: BTreeSet<(Id, Direction)>,
     classes: BTreeSet<Id>,
     typed: bool,
+    type_assertions: BTreeMap<Id, Id>,
 }
 
 impl<'a> Scope<'a> {
@@ -32,6 +33,7 @@ impl<'a> Scope<'a> {
             via: BTreeSet::new(),
             classes: BTreeSet::new(),
             typed: false,
+            type_assertions: BTreeMap::new(),
         };
         for state in snapshot.closure.states() {
             match state {
@@ -56,7 +58,7 @@ impl<'a> Scope<'a> {
         Ok(scope)
     }
 
-    fn matches_type(&self, node: Id, types: &mut BTreeMap<Id, Id>) -> Result<bool> {
+    fn matches_type(&mut self, node: Id) -> Result<bool> {
         if !self.typed {
             return Ok(true);
         }
@@ -73,7 +75,7 @@ impl<'a> Scope<'a> {
             if let Ref(id) = crate::Value::from_bytes(&row.get::<_, Vec<u8>>(0)?)?
                 && self.classes.contains(&id)
             {
-                types.insert(node, row.get(1)?);
+                self.type_assertions.insert(node, row.get(1)?);
                 return Ok(true);
             }
         }
@@ -159,7 +161,7 @@ struct Walk {
     types: BTreeMap<Id, Id>,
     seed_cutoff: bool,
     node_limit: usize,
-    seeds: Vec<(Id, i64)>,
+    seed_hits: Vec<(Id, i64)>,
     distance: BTreeMap<Id, usize>,
     parent: BTreeMap<Id, (Id, Step)>,
     eligible: BTreeSet<Id>,
@@ -234,7 +236,7 @@ impl Walk {
         let mut cursors: VecDeque<_> = nodes
             .iter()
             .map(|&from| {
-                let guard = !aliases && !self.seeds.iter().any(|&(id, _)| id == from);
+                let guard = !aliases && !self.seed_hits.iter().any(|&(id, _)| id == from);
                 Cursor {
                     from,
                     direction: Direction::Out,
@@ -306,7 +308,7 @@ impl Walk {
     // number of steps and full IRI sequence, independently of scan order.
     fn predecessors(&mut self) {
         let mut claimed = BTreeSet::new();
-        for &(seed, _) in &self.seeds {
+        for &(seed, _) in &self.seed_hits {
             if !claimed.insert(seed) {
                 continue;
             }
@@ -324,20 +326,20 @@ impl Walk {
 }
 
 fn traverse(store: &Store, snapshot: &Snapshot<'_>, node_limit: usize) -> Result<Walk> {
-    let scope = Scope::new(store, snapshot)?;
+    let mut scope = Scope::new(store, snapshot)?;
     let req = &snapshot.plan.request.neighborhood;
     let seed_timer = phase(Phase::SeedDiscovery);
-    let (mut seeds, bounded) =
-        store.title_seeds(&req.seed_query, req.seed_limit + 1, snapshot.valid_at)?;
-    let seed_cutoff = seeds.len() > req.seed_limit;
-    seeds.truncate(req.seed_limit);
+    let (mut seed_hits, bounded) =
+        store.title_seed_hits(&req.seed_query, req.seed_limit + 1, snapshot.valid_at)?;
+    let seed_cutoff = seed_hits.len() > req.seed_limit;
+    seed_hits.truncate(req.seed_limit);
     drop(seed_timer);
     let _walk = phase(Phase::Walk);
-    let mut ring: Vec<_> = seeds.iter().map(|&(id, _)| id).collect();
+    let mut ring: Vec<_> = seed_hits.iter().map(|&(id, _)| id).collect();
     let mut result = Walk {
         node_limit,
         seed_cutoff,
-        seeds,
+        seed_hits,
         ..Walk::default()
     };
     if bounded {
@@ -360,10 +362,11 @@ fn traverse(store: &Store, snapshot: &Snapshot<'_>, node_limit: usize) -> Result
     result.predecessors();
     for (&node, &distance) in &result.distance {
         crate::time::check_request_deadline()?;
-        if (req.include_seeds || distance > 0) && scope.matches_type(node, &mut result.types)? {
+        if (req.include_seeds || distance > 0) && scope.matches_type(node)? {
             result.eligible.insert(node);
         }
     }
+    result.types = scope.type_assertions;
     Ok(result)
 }
 
@@ -386,7 +389,7 @@ pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Valu
     let partial = !walk.reasons.is_empty() || ranked.bound.is_some();
     let status = if partial {
         "partial"
-    } else if walk.seeds.is_empty() {
+    } else if walk.seed_hits.is_empty() {
         "no_seeds"
     } else if walk.eligible.is_empty() {
         "no_eligible_entities"
@@ -396,7 +399,7 @@ pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Valu
     let mut response = json!({"neighborhood":{
         "candidate_limit":ranked.limit,"cutoffs":{"seed":walk.seed_cutoff,"lexical":ranked.lexical_cutoff,"vector":ranked.vector_cutoff},
         "contract":"quipu-neighborhood/v1", "scope":"strict","snapshot_tx":snapshot.snapshot_tx,
-        "status":status,"seed_count":walk.seeds.len(),"reached":walk.distance.len(),
+        "status":status,"seed_count":walk.seed_hits.len(),"reached":walk.distance.len(),
         "eligible":walk.eligible.len(),"truncated":partial,
         "keyword_bound":{"seed":walk.reasons.contains("lexical_guard"),"ranking":ranked.bound},
         "reasons":walk.reasons,"scanned_edges":walk.scanned,"hubs_not_expanded":walk.hubs,
