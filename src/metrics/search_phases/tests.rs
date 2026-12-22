@@ -183,7 +183,7 @@ fn neighborhood_phases_are_isolated() {
         "ontology":{"names":["architecture"]},"embedding":[1,0]});
     let mut text = String::new();
     context.run(|| assert!(crate::tool_search(&store, &input).is_err()));
-    registry.1.render(&mut text);
+    registry.neighborhood.render(&mut text);
     assert!(
         text.lines()
             .filter(|l| l.contains("_count{"))
@@ -212,7 +212,7 @@ fn neighborhood_phases_are_isolated() {
             .all(|l| l.ends_with(" 0"))
     );
     text.clear();
-    registry.1.render(&mut text);
+    registry.neighborhood.render(&mut text);
     let counts: Vec<_> = text
         .lines()
         .filter(|l| l.starts_with("quipu_neighborhood_phase_seconds_count"))

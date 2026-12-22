@@ -40,7 +40,7 @@ impl Metrics {
     /// Split the same terminal duration recorded by the endpoint histogram.
     pub fn observe_neighborhood_duration(&self, seconds: f64) {
         self.search_phases
-            .1
+            .neighborhood
             .duration
             .lock()
             .unwrap()
@@ -66,10 +66,11 @@ pub struct Timer(Phase, Stopwatch, std::sync::Arc<super::Registry>);
 impl Drop for Timer {
     fn drop(&mut self) {
         let seconds = self.1.elapsed().as_secs_f64();
-        self.2.1.phases.lock().unwrap()[self.0 as usize].observe(seconds);
+        self.2.neighborhood.phases.lock().unwrap()[self.0 as usize].observe(seconds);
     }
 }
 
+/// Time one planner phase inside an HTTP search scope.
 #[must_use]
 pub fn phase(phase: Phase) -> Option<Timer> {
     ACTIVE.with(|slot| {

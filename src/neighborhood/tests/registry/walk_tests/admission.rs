@@ -55,6 +55,14 @@ fn neighborhood_proof_replays_after_retraction() {
         assert_eq!(a["version"], START);
         assert_eq!(a["turtle_digest"], format!("{:x}", Sha256::digest(OLD)));
     }
+    assert_eq!(
+        before["replay"]["query_vector_sha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    assert!(before["replay"]["request"].get("embedding").is_none());
     let mut retract = fact(&store, "urn:decision", "urn:part", "urn:seed");
     retract.op = Op::Retract;
     store.transact(&[retract], CHANGE, None, None).unwrap();
@@ -125,4 +133,27 @@ fn neighborhood_mcp_closes_over_admitted_proofs_only() {
     );
     compact["context"]["contract"] = Value::Null;
     assert!(render_for(&compact.to_string(), true).is_err());
+}
+
+#[test]
+fn neighborhood_missing_transaction_withholds_deciding_row() {
+    let (store, i) = fixture();
+    let before = crate::tool_search(&store, &i).unwrap();
+    let tx = before["results"][0]["explain"]["keyword_source"]["tx"]
+        .as_i64()
+        .unwrap();
+    // Simulate an incomplete restore with an unreadable provenance record.
+    store
+        .conn
+        .pragma_update(None, "foreign_keys", false)
+        .unwrap();
+    store
+        .conn
+        .execute("DELETE FROM transactions WHERE id=?1", [tx])
+        .unwrap();
+    let out = crate::tool_search(&store, &i).unwrap();
+    assert_eq!(out["count"], 2);
+    assert_eq!(out["context"]["reason"], "lineage_unavailable");
+    assert_eq!(out["context_results"], json!([]));
+    assert_eq!(out["insufficient_context"], true);
 }

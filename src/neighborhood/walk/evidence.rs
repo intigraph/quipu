@@ -143,7 +143,15 @@ impl Evidence<'_, '_> {
         self.eligibility(walk, node, &mut ex)?;
         let mut support = BTreeSet::new();
         if ex["keyword_rank"].is_number() {
-            let key = self.assertion(ex["keyword_source"].clone())?;
+            let source = &ex["keyword_source"];
+            if source["subject"] != row["entity"]
+                || source["graph"] != crate::schema::ROOT_GRAPH_IRI
+                || source["object"]["type"] != "literal"
+                || source["object"]["value"] != source["text"]
+            {
+                return Err(Failure::Missing);
+            }
+            let key = self.assertion(source.clone())?;
             ex["keyword_source"]["support"] = json!([key]);
             support.insert(key);
         }

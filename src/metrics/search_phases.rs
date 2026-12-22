@@ -33,10 +33,10 @@ const LABELS: [&str; 6] = [
 ];
 
 #[derive(Default)]
-pub(super) struct Registry(
-    Mutex<[Hist; LABELS.len()]>,
-    pub(super) neighborhood::Registry,
-);
+pub(super) struct Registry {
+    legacy: Mutex<[Hist; LABELS.len()]>,
+    pub(super) neighborhood: neighborhood::Registry,
+}
 
 impl Registry {
     pub(super) fn render(&self, out: &mut String) {
@@ -44,7 +44,7 @@ impl Registry {
             "# HELP quipu_search_phase_seconds Accumulated phase work seconds per HTTP search; parallel shard work is summed.\n\
              # TYPE quipu_search_phase_seconds histogram\n",
         );
-        for (label, hist) in LABELS.iter().zip(self.0.lock().unwrap().iter()) {
+        for (label, hist) in LABELS.iter().zip(self.legacy.lock().unwrap().iter()) {
             hist.render(
                 out,
                 "quipu_search_phase_seconds",
@@ -68,7 +68,7 @@ impl Accounting {
 
 impl Drop for Accounting {
     fn drop(&mut self) {
-        let mut histograms = self.registry.0.lock().unwrap();
+        let mut histograms = self.registry.legacy.lock().unwrap();
         for (hist, seconds) in histograms.iter_mut().zip(*self.seconds.lock().unwrap()) {
             if let Some(seconds) = seconds {
                 hist.observe(seconds);

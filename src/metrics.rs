@@ -422,7 +422,7 @@ impl Metrics {
         let mut out = String::new();
         self.search_outcomes.render(&mut out);
         self.search_phases.render(&mut out);
-        self.search_phases.1.render(&mut out);
+        self.search_phases.neighborhood.render(&mut out);
         self.search_shards.render(&mut out);
         self.episode_phases.render(&mut out);
         crate::search_outcome::render_capture_health(&mut out);
