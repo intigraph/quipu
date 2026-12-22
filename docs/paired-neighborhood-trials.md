@@ -50,6 +50,17 @@ agent resolving opaque references.
 | Strict off | 0 / 0 | 0/4 | 1/1 | 60 | 2,940 | .909 / .955 |
 | Strict on | .250 / .250 | 1/4 | 1/1 | 60 | 11,690 | 1.823 / 1.936 |
 
+Per-class cost cells show total bytes / nearest-rank p95 milliseconds.
+Call counts apply to each arm.
+
+| Class | Calls | Global | Strict off | Strict on |
+| --- | --- | --- | --- | --- |
+| Original why | 10 | 560 / 1.977 | 450 / .868 | 450 / .901 |
+| Focused intent | 20 | 17,780 / 2.070 | 1,140 / .854 | 9,890 / 1.889 |
+| Historical policy | 10 | 4,440 / 1.987 | 450 / .875 | 450 / .910 |
+| Handoff | 10 | 560 / 2.106 | 450 / .955 | 450 / 1.055 |
+| Measured cost | 10 | 560 / 1.886 | 450 / .854 | 450 / .836 |
+
 Quality averages the four answerable tasks. Costs sum all ten measured
 repetitions. Warm nearest-rank p95 includes packet construction. Failing
 early on missing titles reduces work. These timings cannot establish
@@ -111,7 +122,7 @@ independently. No additional project-specific vocabulary is supplied.
 
 ## Single holdout opening
 
-The preceding freeze commit ran the two finalists on shipping once.
+The two finalists ran on shipping once after the freeze commit.
 The current harness runs development only. Do not reuse shipping for
 selection or a second test. Both arms issued ten calls per class (one per
 reader and round). All calls were complete and within budget.

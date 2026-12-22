@@ -150,7 +150,7 @@ pub(super) fn reader(kind: &str, calls: &[Value], facts: &[Value]) -> (Value, Ve
                 get(dependency, "unresolved")
             }
             "cost" => get("EmbeddingEngine", "measuredCostChange"),
-            _ => return None,
+            _ => None,
         }
     };
     match extract() {
