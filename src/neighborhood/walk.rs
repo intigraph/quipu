@@ -7,6 +7,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod evidence;
 const NODES: usize = 5_000;
 pub(super) const HUB: usize = 150;
 const SCANS: usize = 50_000;
@@ -55,7 +56,7 @@ impl<'a> Scope<'a> {
         Ok(scope)
     }
 
-    fn matches_type(&self, node: Id) -> Result<bool> {
+    fn matches_type(&self, node: Id, types: &mut BTreeMap<Id, Id>) -> Result<bool> {
         if !self.typed {
             return Ok(true);
         }
@@ -63,7 +64,7 @@ impl<'a> Scope<'a> {
             return Ok(false);
         };
         let mut stmt = self.store.conn.prepare_cached(
-            "SELECT v FROM facts WHERE e=?1 AND a=?2 AND g=0 AND op=1
+            "SELECT v,rowid FROM facts WHERE e=?1 AND a=?2 AND g=0 AND op=1
              AND ((?3 IS NULL AND valid_to IS NULL) OR
                 (valid_from<=?3 AND (valid_to IS NULL OR valid_to>?3)))",
         )?;
@@ -72,6 +73,7 @@ impl<'a> Scope<'a> {
             if let Ref(id) = crate::Value::from_bytes(&row.get::<_, Vec<u8>>(0)?)?
                 && self.classes.contains(&id)
             {
+                types.insert(node, row.get(1)?);
                 return Ok(true);
             }
         }
@@ -154,6 +156,8 @@ impl Cursor {
 
 #[derive(Default)]
 struct Walk {
+    types: BTreeMap<Id, Id>,
+    seed_cutoff: bool,
     node_limit: usize,
     seeds: Vec<(Id, i64)>,
     distance: BTreeMap<Id, usize>,
@@ -323,12 +327,16 @@ fn traverse(store: &Store, snapshot: &Snapshot<'_>, node_limit: usize) -> Result
     let scope = Scope::new(store, snapshot)?;
     let req = &snapshot.plan.request.neighborhood;
     let seed_timer = phase(Phase::SeedDiscovery);
-    let (seeds, bounded) = store.title_seeds(&req.seed_query, req.seed_limit, snapshot.valid_at)?;
+    let (mut seeds, bounded) =
+        store.title_seeds(&req.seed_query, req.seed_limit + 1, snapshot.valid_at)?;
+    let seed_cutoff = seeds.len() > req.seed_limit;
+    seeds.truncate(req.seed_limit);
     drop(seed_timer);
     let _walk = phase(Phase::Walk);
     let mut ring: Vec<_> = seeds.iter().map(|&(id, _)| id).collect();
     let mut result = Walk {
         node_limit,
+        seed_cutoff,
         seeds,
         ..Walk::default()
     };
@@ -352,7 +360,7 @@ fn traverse(store: &Store, snapshot: &Snapshot<'_>, node_limit: usize) -> Result
     result.predecessors();
     for (&node, &distance) in &result.distance {
         crate::time::check_request_deadline()?;
-        if (req.include_seeds || distance > 0) && scope.matches_type(node)? {
+        if (req.include_seeds || distance > 0) && scope.matches_type(node, &mut result.types)? {
             result.eligible.insert(node);
         }
     }
@@ -372,10 +380,10 @@ pub(super) fn bounded_walk(
 pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Value> {
     let walk = traverse(store, snapshot, NODES)?;
     let ranking = phase(Phase::ScopedRanking);
-    let (results, bound) = super::rank::rank(store, snapshot, &walk.eligible)?;
+    let ranked = super::rank::rank(store, snapshot, &walk.eligible)?;
     drop(ranking);
     let _admission = phase(Phase::EvidenceAdmission);
-    let partial = !walk.reasons.is_empty() || bound.is_some();
+    let partial = !walk.reasons.is_empty() || ranked.bound.is_some();
     let status = if partial {
         "partial"
     } else if walk.seeds.is_empty() {
@@ -385,16 +393,16 @@ pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Valu
     } else {
         "ok"
     };
-    Ok(json!({"neighborhood":{
+    let mut response = json!({"neighborhood":{
+        "candidate_limit":ranked.limit,"cutoffs":{"seed":walk.seed_cutoff,"lexical":ranked.lexical_cutoff,"vector":ranked.vector_cutoff},
         "contract":"quipu-neighborhood/v1", "scope":"strict","snapshot_tx":snapshot.snapshot_tx,
         "status":status,"seed_count":walk.seeds.len(),"reached":walk.distance.len(),
         "eligible":walk.eligible.len(),"truncated":partial,
-        "keyword_bound":{"seed":walk.reasons.contains("lexical_guard"),"ranking":bound},
+        "keyword_bound":{"seed":walk.reasons.contains("lexical_guard"),"ranking":ranked.bound},
         "reasons":walk.reasons,"scanned_edges":walk.scanned,"hubs_not_expanded":walk.hubs,
         "first_incomplete_hop":walk.first_incomplete
-    }, "ranking":"hybrid","results":results,"count":results.len(),"context_results":[],"insufficient_context":true,
-    "context":{"contract":"quipu-context/v1","outcome":"NO CONTEXT",
-        "reason":if status=="ok" {"lineage_unavailable"} else {status},
-        "candidate_count":results.len(),"admitted_count":0,"similarity_floor":0.52}
-    }))
+    }, "ranking":"hybrid","count":ranked.rows.len()});
+    evidence::admit(store, snapshot, &walk, ranked.rows, &mut response)?;
+    crate::time::check_request_deadline()?;
+    Ok(response)
 }

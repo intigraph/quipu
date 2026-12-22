@@ -141,11 +141,21 @@ fn text_from_facts(
 
 #[cfg(feature = "owl")]
 pub(crate) fn root_text_at(store: &Store, entity: i64, at: Option<&str>) -> Result<String> {
-    let Some(time) = at else {
-        return build_entity_text_in_graph(store, entity, 0);
+    root_text_with_support(store, entity, at, &mut |_| {})
+}
+
+#[cfg(feature = "owl")]
+pub(crate) fn root_text_with_support(
+    store: &Store,
+    entity: i64,
+    at: Option<&str>,
+    capture: &mut dyn FnMut(&crate::Fact),
+) -> Result<String> {
+    let facts = match at {
+        Some(time) => text_facts::historical_root(store, entity, time)?,
+        None => text_facts::load(store, entity, Some(0))?,
     };
-    let facts = text_facts::historical_root(store, entity, time)?;
-    Ok(document_from_facts(store, &facts, Some(0), at)?.text)
+    Ok(document_with_support(store, &facts, Some(0), at, capture)?.text)
 }
 
 fn document_from_facts(
@@ -153,6 +163,16 @@ fn document_from_facts(
     facts: &[crate::types::Fact],
     graph: Option<i64>,
     at: Option<&str>,
+) -> Result<EntityDocument> {
+    document_with_support(store, facts, graph, at, &mut |_| {})
+}
+
+fn document_with_support(
+    store: &Store,
+    facts: &[crate::Fact],
+    graph: Option<i64>,
+    at: Option<&str>,
+    capture: &mut dyn FnMut(&crate::Fact),
 ) -> Result<EntityDocument> {
     if facts.is_empty() {
         return Ok(EntityDocument::default());
@@ -162,7 +182,7 @@ fn document_from_facts(
     // (hq-xqc). Comments asserted together are a description cohort, not
     // competing updates: keep every distinct value tied at that transaction
     // in stable lexical order, never concatenate older transaction history.
-    let mut label: Option<(i64, String)> = None;
+    let mut label: Option<(&crate::Fact, String)> = None;
     let mut comments: Option<(i64, BTreeSet<String>)> = None;
     let mut types = Vec::new();
     let mut literals = Vec::new();
@@ -194,9 +214,9 @@ fn document_from_facts(
         }
         if Some(fact.attribute) == rdfs_label {
             if let Value::Str(s) = &fact.value
-                && label.as_ref().is_none_or(|(t, _)| fact.tx >= *t)
+                && label.as_ref().is_none_or(|(t, _)| fact.tx >= t.tx)
             {
-                label = Some((fact.tx, s.clone()));
+                label = Some((fact, s.clone()));
             }
         } else if Some(fact.attribute) == rdfs_comment {
             if let Value::Str(s) = &fact.value {
@@ -218,9 +238,12 @@ fn document_from_facts(
                     .rsplit_once('/')
                     .or_else(|| iri.rsplit_once('#'))
                     .map_or(iri.as_str(), |(_, local)| local);
+                capture(fact);
                 types.push(
-                    location::display_label(store, *type_id, graph, rdfs_label, &excluded, at)?
-                        .unwrap_or_else(|| local.to_string()),
+                    location::display_label(
+                        store, *type_id, graph, rdfs_label, &excluded, at, capture,
+                    )?
+                    .unwrap_or_else(|| local.to_string()),
                 );
             }
         } else if location_predicates.contains(&Some(fact.attribute))
@@ -228,11 +251,18 @@ fn document_from_facts(
         {
             if let Value::Ref(id) = &fact.value
                 && let Some(label) =
-                    location::display_label(store, *id, graph, rdfs_label, &excluded, at)?
+                    location::display_label(store, *id, graph, rdfs_label, &excluded, at, capture)?
             {
+                capture(fact);
                 locations.insert(label);
             }
         } else {
+            if !matches!(
+                fact.value,
+                Value::Ref(_) | Value::Bytes(_) | Value::Triple(_)
+            ) {
+                capture(fact);
+            }
             match &fact.value {
                 Value::Str(s) => literals.push(s.clone()),
                 // Embed the LEXICAL form only — the tag/datatype is metadata,
@@ -249,7 +279,12 @@ fn document_from_facts(
     }
 
     let mut parts = Vec::new();
-    let label = label.map_or_else(String::new, |(_, value)| value);
+    let label = label.map_or_else(String::new, |(fact, value)| {
+        if !value.is_empty() {
+            capture(fact);
+        }
+        value
+    });
     if !label.is_empty() {
         parts.push(label.clone());
     }
@@ -269,7 +304,15 @@ fn document_from_facts(
     }
     let prefix = parts.join(" | ");
     let mut details = Vec::new();
-    if let Some((_, values)) = comments {
+    if let Some((tx, values)) = comments {
+        for fact in facts {
+            if fact.tx == tx
+                && Some(fact.attribute) == rdfs_comment
+                && matches!(fact.value, Value::Str(_))
+            {
+                capture(fact);
+            }
+        }
         details.extend(values);
     }
     details.extend(literals);

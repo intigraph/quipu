@@ -22,7 +22,7 @@ fn invalid(reason: impl std::fmt::Display) -> Error {
     Error::InvalidValue(format!("quipu-neighborhood/v1: {reason}"))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Walk {
     scope: String,
@@ -40,7 +40,7 @@ struct Walk {
     include_seeds: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(not(feature = "owl"), allow(dead_code))]
 struct Vocabulary {
@@ -55,7 +55,7 @@ struct Vocabulary {
     include_inverse_properties: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     graph: String,
@@ -194,6 +194,8 @@ fn parse(input: &Value) -> Result<Request> {
 pub struct Plan {
     request: Request,
     vector: Vec<f32>,
+    #[cfg(feature = "owl")]
+    recipe: Option<crate::embedding_runtime::EmbeddingRecipe>,
     scope_timer: Option<crate::metrics::search_phases::neighborhood::Timer>,
 }
 
@@ -208,6 +210,12 @@ pub fn prepare(
     guard(config, request.limit)?;
     crate::search_outcome::observation::record_neighborhood();
     let scope_timer = phase(Phase::ScopeResolution);
+    #[cfg(feature = "owl")]
+    let recipe = if request.embedding.is_none() {
+        provider.and_then(|p| p.recipe())
+    } else {
+        None
+    };
     let vector = match request.embedding.take() {
         Some(v) => v,
         None => {
@@ -225,6 +233,8 @@ pub fn prepare(
     Ok(Plan {
         request,
         vector,
+        #[cfg(feature = "owl")]
+        recipe,
         scope_timer,
     })
 }
@@ -311,4 +321,35 @@ struct Snapshot<'a> {
     #[cfg(feature = "owl")]
     closure: crate::owl::schema_closure::Closure<'a>,
     plan: &'a Plan,
+}
+
+#[cfg(any(feature = "owl", feature = "mcp"))]
+/// Stable across physical restores and subsequent interval closure.
+pub(crate) fn evidence_key(entry: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let (prefix, key) = if entry.get("ontology").is_some() {
+        (
+            "a",
+            serde_json::json!([
+                entry["ontology"],
+                entry["version"],
+                entry["turtle_digest"],
+                entry["subject"],
+                entry["predicate"],
+                entry["object"]
+            ]),
+        )
+    } else {
+        (
+            "f",
+            serde_json::json!([
+                entry["graph"],
+                entry["subject"],
+                entry["predicate"],
+                entry["object"],
+                entry["tx"]
+            ]),
+        )
+    };
+    format!("{prefix}:{:x}", Sha256::digest(key.to_string()))
 }

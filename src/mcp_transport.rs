@@ -26,7 +26,7 @@ mod parity_tests;
 #[path = "mcp_transport/route_census_tests.rs"]
 mod route_census_tests;
 #[path = "mcp_transport/search_context.rs"]
-mod search_context;
+pub(crate) mod search_context;
 
 /// MCP dispatch paired with an already guarded REST router.
 #[derive(Clone)]

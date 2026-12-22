@@ -1,4 +1,6 @@
 //! MCP emits admitted context only; REST retains diagnostic ranked candidates.
+#[path = "search_context/neighborhood.rs"]
+mod neighborhood;
 use serde_json::{Value, json};
 
 use crate::mcp::tools::search_confidence::{MIN_PROJECTED_FLOOR, projectable_floor};
@@ -21,7 +23,7 @@ fn render(text: &str) -> Result<String, &'static str> {
     render_for(text, false)
 }
 
-pub(super) fn render_for(text: &str, strict: bool) -> Result<String, &'static str> {
+pub(crate) fn render_for(text: &str, strict: bool) -> Result<String, &'static str> {
     let response: Value =
         serde_json::from_str(text).map_err(|_| "UNKNOWN: invalid search context response")?;
     if strict
@@ -71,7 +73,7 @@ pub(super) fn render_for(text: &str, strict: bool) -> Result<String, &'static st
     let mut view = json!({"context":context,"insufficient_context":response["insufficient_context"],
         "results":rows,"count":rows.len(),"context_results":rows});
     if strict {
-        view["neighborhood"] = response["neighborhood"].clone();
+        neighborhood::project(&response, &rows, &mut view)?;
     }
     for key in ["scoped", "ranking", "search_scope", "retrieval"] {
         if let Some(value) = response.get(key) {

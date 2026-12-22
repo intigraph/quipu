@@ -44,7 +44,7 @@ const STOP: &[&str] = &[
     "to", "was", "were", "what", "when", "where", "which", "who", "why", "with",
 ];
 
-pub(super) struct Policy {
+pub(crate) struct Policy {
     floor: f64,
 }
 
@@ -77,7 +77,7 @@ impl Variant {
 }
 
 impl Policy {
-    pub(super) fn parse(input: &Value) -> Result<Self> {
+    pub(crate) fn parse(input: &Value) -> Result<Self> {
         let floor = input
             .get("context_similarity_floor")
             .map_or(Some(DEFAULT_FLOOR), Value::as_f64)
@@ -88,7 +88,7 @@ impl Policy {
         Ok(Self { floor })
     }
 
-    pub(super) fn annotate(&self, input: &Value, response: &mut Value) -> Result<()> {
+    pub(crate) fn annotate(&self, input: &Value, response: &mut Value) -> Result<()> {
         self.annotate_with(input, response, Variant::SERVED)
     }
 

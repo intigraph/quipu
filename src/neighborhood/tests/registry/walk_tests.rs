@@ -2,6 +2,7 @@ use super::*;
 use crate::namespace::{OWL_SAME_AS, RDF_TYPE, RDFS_LABEL};
 use crate::{Datum, Op, Value as Term};
 
+mod admission;
 mod fairness;
 
 fn fact(store: &Store, s: &str, p: &str, o: &str) -> Datum {
