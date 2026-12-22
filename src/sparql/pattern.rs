@@ -19,6 +19,7 @@ use super::values::eval_values;
 use super::{Bindings, GraphScope, TemporalContext};
 
 mod entry;
+mod graph_join;
 
 pub(crate) use entry::limit_pushdown_safe;
 use entry::ordered_limit_safe;
@@ -60,6 +61,9 @@ fn eval_pattern_seeded_inner(
             }
             // aegis-roth88: a small VALUES table seeds the other side per row.
             if let Some(done) = try_values_bind_join(store, left, right, ctx, seed)? {
+                return Ok(done);
+            }
+            if let Some(done) = graph_join::try_eval(store, left, right, ctx, seed)? {
                 return Ok(done);
             }
             let (left_rows, left_vars) = eval_pattern_seeded(store, left, ctx, seed)?;

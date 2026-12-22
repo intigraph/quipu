@@ -17,7 +17,9 @@ mod named_limit_tests;
 pub(super) use model::{estimate_triple_pattern_from_model, eval_triple_pattern_from_model};
 
 use scan::{ScanMode, collect_triple_pattern};
-pub(super) use scan::{binding_bytes, eval_complete_relation, selected_relation, subject_relation};
+pub(super) use scan::{
+    binding_bytes, eval_complete_relation, joined_subjects, selected_relation, subject_relation,
+};
 
 use std::collections::HashSet;
 
@@ -33,7 +35,7 @@ use super::pattern_util::{
 use super::rdfs::{
     collect_class_and_subclasses, eval_type_pattern_with_subclasses, is_rdf_type_pattern,
 };
-use super::triple_bind::{MatchedRow, bind_row, bind_row_verified_subject};
+use super::triple_bind::{MatchedRow, bind_row_inner};
 use super::{Bindings, GraphScope, TemporalContext};
 
 /// Evaluate a basic graph pattern -- a set of triple patterns.
@@ -345,17 +347,10 @@ fn visit_triple_pattern_limited(
             // Scalar/streamed counts and SQL-star's bounded relations keep
             // their existing covering plans; narrow only retained title reads.
             let membership = match mode {
-                ScanMode::Retained => super::graph_membership::predicate(
-                    store,
-                    ctx,
-                    tp,
-                    bindings,
-                    gids,
-                    &mut sql_params,
-                )?,
-                ScanMode::Streamed
-                    if matches!(&tp.subject, TermPattern::Variable(v)
-                        if matches!(bindings.get(v.as_str()), Some(Value::Ref(id)) if *id >= 0)) =>
+                ScanMode::Retained | ScanMode::Streamed
+                    if matches!(mode, ScanMode::Retained)
+                        || matches!(&tp.subject, TermPattern::Variable(v)
+                            if matches!(bindings.get(v.as_str()), Some(Value::Ref(id)) if *id >= 0)) =>
                 {
                     super::graph_membership::predicate(
                         store,
@@ -366,7 +361,9 @@ fn visit_triple_pattern_limited(
                         &mut sql_params,
                     )?
                 }
-                ScanMode::Streamed
+                ScanMode::Retained
+                | ScanMode::Streamed
+                | ScanMode::SubjectJoin(_)
                 | ScanMode::CompleteRelation
                 | ScanMode::BoundedRelation(_, _) => None,
             };
@@ -458,7 +455,14 @@ fn visit_triple_pattern_limited(
         // before SQLite can return the first row. No SQL LIMIT: duplicates do
         // not consume the bound-row budget.
         let columns = if want_g { "e,a,v,g" } else { "e,a,v" };
-        format!("SELECT {columns} FROM {facts}{where_clause}")
+        // ORDER BY e lets SQLite merge graph-index scans in physical subject
+        // order. Keep the scoped source and canonical triple set below.
+        let order = if super::limited_scan::subject_order() {
+            " ORDER BY e"
+        } else {
+            ""
+        };
+        format!("SELECT {columns} FROM {facts}{where_clause}{order}")
     } else if want_g {
         format!("SELECT e, a, v, g FROM {facts}{where_clause} GROUP BY e,a,quipu_term_key(v),g")
     } else {
@@ -481,16 +485,7 @@ fn visit_triple_pattern_limited(
             })
         });
     }
-    let aliases = match &tp.subject {
-        TermPattern::Variable(variable) if !bindings.contains_key(variable.as_str()) => {
-            super::triple_alias::snapshot(store, ctx)?
-        }
-        _ => None,
-    };
-    let canonical = |id| match &aliases {
-        Some(aliases) => Ok(aliases.get(&id).copied().unwrap_or(id)),
-        None => store.canonical_id(id),
-    };
+    let mut dictionary = super::triple_alias::Dictionary::for_scan(store, ctx, tp, bindings)?;
     let (mut stmt, _nested) = scan_cache::prepare(store, &sql)?;
     let mut rows = stmt.query(param_refs.as_slice())?;
 
@@ -501,20 +496,20 @@ fn visit_triple_pattern_limited(
     let mut canonical_rows = HashSet::new();
     while let Some(row) = rows.next()? {
         let physical_e_id = row.get(0)?;
-        let e_id = canonical(physical_e_id)?;
+        let e_id = dictionary.canonical(store, physical_e_id)?;
         let verified_subject = matches!(
             mode,
             ScanMode::CompleteRelation | ScanMode::BoundedRelation(_, _)
         ) && e_id == physical_e_id
             && row.get::<_, bool>(if want_g { 4 } else { 3 })?;
-        let a_id = canonical(row.get(1)?)?;
+        let a_id = dictionary.canonical(store, row.get(1)?)?;
         let v_bytes: Vec<u8> = row.get(2)?;
         let v = match Value::from_bytes(&v_bytes)? {
-            Value::Ref(id) => Value::Ref(canonical(id)?),
+            Value::Ref(id) => Value::Ref(dictionary.canonical(store, id)?),
             other => other,
         };
         let g_id: Option<i64> = if want_g {
-            Some(canonical(row.get(3)?)?)
+            Some(dictionary.canonical(store, row.get(3)?)?)
         } else {
             None
         };
@@ -532,12 +527,15 @@ fn visit_triple_pattern_limited(
             v,
             g_id,
         };
-        let bind = if verified_subject {
-            bind_row_verified_subject
-        } else {
-            bind_row
-        };
-        if let Some(row) = bind(store, tp, bindings, matched, bind_graph_var.as_deref())? {
+        if let Some(row) = bind_row_inner(
+            store,
+            tp,
+            bindings,
+            matched,
+            bind_graph_var.as_deref(),
+            verified_subject,
+            &mut dictionary,
+        )? {
             emit.as_mut().expect("binding visitor was checked above")(row)?;
             count += 1;
             if limit.is_some_and(|cap| count >= cap) {
