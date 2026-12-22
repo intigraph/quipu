@@ -14,7 +14,7 @@ fn fixture(size: usize) -> Store {
         for n in 0..size {
             let title = match n {
                 0 => "Edited lab control",
-                1 => "Edited lab",
+                1 => "Lab",
                 _ => "Collaborative control",
             };
             let key = if n == 0 { 0 } else { 2 * n + i };
@@ -92,7 +92,7 @@ fn probe(size: usize) {
     let store = fixture(size);
     measure(size, &store, &TERMS, Stage::Text, 21);
     measure(size, &store, &TERMS, Stage::Identity, 2);
-    for (word, count) in TERMS.iter().zip([3, 21, 21]) {
+    for (word, count) in TERMS.iter().zip([1, 21, 21]) {
         measure(size, &store, &[word], Stage::Effective, count);
     }
     measure(size, &store, &TERMS, Stage::Effective, 1);
