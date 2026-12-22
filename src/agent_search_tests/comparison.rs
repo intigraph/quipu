@@ -5,7 +5,7 @@ mod grid;
 #[derive(Clone, Copy)]
 struct Strict {
     alias: bool,
-    seeds: usize,
+    seed_count: usize,
     hops: usize,
     direction: &'static str,
     broad: bool,
@@ -15,7 +15,7 @@ struct Strict {
 
 const ON: Strict = Strict {
     alias: false,
-    seeds: 3,
+    seed_count: 3,
     hops: 2,
     direction: "both",
     broad: false,
@@ -72,7 +72,7 @@ fn strict_call(
         "graph":crate::schema::ROOT_GRAPH_IRI, "mode":"hybrid", "query":query,
         "valid_at":at, "embedding":vector(query),"limit":v.limit,"alpha":v.alpha,
         "fusion":v.fusion,"rrf_k":v.k,"explain":s.expanded,
-        "neighborhood":{"scope":"strict","seed_query":seed,"seed_limit":s.seeds,
+        "neighborhood":{"scope":"strict","seed_query":seed,"seed_limit":s.seed_count,
             "max_hops":s.hops,"direction":s.direction,
             "via":via.iter().map(|p|format!("{NS}{p}")).collect::<Vec<_>>()},
         "ontology":{"names":["fixture"],"types":[format!("{NS}Decision")],
@@ -228,7 +228,7 @@ fn finalists() -> [Arm; 2] {
             },
             Some(Strict {
                 alias: true,
-                seeds: 1,
+                seed_count: 1,
                 hops: 1,
                 direction: "in",
                 ..ON

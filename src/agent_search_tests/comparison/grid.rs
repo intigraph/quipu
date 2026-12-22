@@ -28,13 +28,13 @@ fn measure(arms: Vec<Arm>) {
 fn walk_grid() {
     let mut arms = vec![];
     let v = Variant::baseline("hybrid");
-    for seeds in [1, 3, 5, 10] {
+    for seed_count in [1, 3, 5, 10] {
         for hops in 1..=4 {
             arms.push((
-                format!("s{seeds}h{hops}"),
+                format!("s{seed_count}h{hops}"),
                 v,
                 Some(Strict {
-                    seeds,
+                    seed_count,
                     hops,
                     alias: true,
                     ..ON
@@ -42,16 +42,16 @@ fn walk_grid() {
             ));
         }
     }
-    for seeds in [1, 3] {
+    for seed_count in [1, 3] {
         for hops in 1..=4 {
             for direction in ["both", "in", "out"] {
                 for broad in [false, true] {
                     for inference in 0..8 {
                         arms.push((
-                            format!("s{seeds}h{hops}-{direction}-{broad}-{inference}"),
+                            format!("s{seed_count}h{hops}-{direction}-{broad}-{inference}"),
                             v,
                             Some(Strict {
-                                seeds,
+                                seed_count,
                                 hops,
                                 direction,
                                 broad,
@@ -74,7 +74,7 @@ fn fusion_grid() {
     let mut arms = vec![];
     for direction in ["in", "both"] {
         let strict = Strict {
-            seeds: 1,
+            seed_count: 1,
             hops: 1,
             direction,
             alias: true,
@@ -104,7 +104,7 @@ fn agent_grid() {
             for calls in [1, 2] {
                 for expanded in [false, true] {
                     let strict = Strict {
-                        seeds: 1,
+                        seed_count: 1,
                         hops: 1,
                         direction,
                         expanded,
@@ -168,7 +168,7 @@ fn seed_grid() {
                 assert!(!guard);
                 hits.push(rows.len());
             }
-            println!("seeds={limit} alias={use_alias} hits={hits:?}");
+            println!("seed_count={limit} alias={use_alias} hits={hits:?}");
         }
     }
 }
