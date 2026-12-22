@@ -1,4 +1,5 @@
 //! Request phase totals for HTTP `/search`, including work on shard threads.
+pub mod neighborhood;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -32,7 +33,10 @@ const LABELS: [&str; 6] = [
 ];
 
 #[derive(Default)]
-pub(super) struct Registry(Mutex<[Hist; LABELS.len()]>);
+pub(super) struct Registry(
+    Mutex<[Hist; LABELS.len()]>,
+    pub(super) neighborhood::Registry,
+);
 
 impl Registry {
     pub(super) fn render(&self, out: &mut String) {

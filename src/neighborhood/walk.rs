@@ -1,5 +1,5 @@
 //! Layered multi-source 0–1 BFS over asserted ROOT references.
-use super::{Result, Snapshot, Store, invalid};
+use super::{Phase, Result, Snapshot, Store, invalid, phase};
 use crate::namespace::{OWL, OWL_SAME_AS, RDF_TYPE, RDFS};
 use crate::owl::schema_closure::{Direction, State};
 use crate::types::Value::Ref;
@@ -322,7 +322,10 @@ impl Walk {
 fn traverse(store: &Store, snapshot: &Snapshot<'_>, node_limit: usize) -> Result<Walk> {
     let scope = Scope::new(store, snapshot)?;
     let req = &snapshot.plan.request.neighborhood;
+    let seed_timer = phase(Phase::SeedDiscovery);
     let (seeds, bounded) = store.title_seeds(&req.seed_query, req.seed_limit, snapshot.valid_at)?;
+    drop(seed_timer);
+    let _walk = phase(Phase::Walk);
     let mut ring: Vec<_> = seeds.iter().map(|&(id, _)| id).collect();
     let mut result = Walk {
         node_limit,
@@ -368,7 +371,10 @@ pub(super) fn bounded_walk(
 
 pub(super) fn diagnostics(store: &Store, snapshot: &Snapshot<'_>) -> Result<Value> {
     let walk = traverse(store, snapshot, NODES)?;
+    let ranking = phase(Phase::ScopedRanking);
     let (results, bound) = super::rank::rank(store, snapshot, &walk.eligible)?;
+    drop(ranking);
+    let _admission = phase(Phase::EvidenceAdmission);
     let partial = !walk.reasons.is_empty() || bound.is_some();
     let status = if partial {
         "partial"

@@ -1,4 +1,5 @@
 //! Guarded quipu-neighborhood/v1 planning for REST and native MCP.
+use crate::metrics::search_phases::neighborhood::{Phase, phase};
 use crate::{EmbeddingProvider, Error, Result, SearchConfig, Store};
 use serde::Deserialize;
 use serde_json::Value;
@@ -193,6 +194,7 @@ fn parse(input: &Value) -> Result<Request> {
 pub struct Plan {
     request: Request,
     vector: Vec<f32>,
+    scope_timer: Option<crate::metrics::search_phases::neighborhood::Timer>,
 }
 
 /// Call before acquiring the server reader. Never consult a fallback provider.
@@ -204,13 +206,12 @@ pub fn prepare(
     crate::time::check_request_deadline()?;
     let mut request = parse(input)?;
     guard(config, request.limit)?;
+    crate::search_outcome::observation::record_neighborhood();
+    let scope_timer = phase(Phase::ScopeResolution);
     let vector = match request.embedding.take() {
         Some(v) => v,
         None => {
             let provider = provider.ok_or_else(|| invalid("no embedding provider"))?;
-            let _timer = crate::metrics::search_phases::phase(
-                crate::metrics::search_phases::Phase::Embedding,
-            );
             provider.embed_text(&request.query)?
         }
     };
@@ -221,16 +222,27 @@ pub fn prepare(
     {
         return Err(invalid("invalid or incompatible embedding"));
     }
-    Ok(Plan { request, vector })
+    Ok(Plan {
+        request,
+        vector,
+        scope_timer,
+    })
 }
 
 impl Plan {
     /// Rank the pinned neighborhood without global fallback.
-    pub fn execute(self, store: &Store) -> Result<Value> {
+    pub fn execute(mut self, store: &Store) -> Result<Value> {
+        let timer = self.scope_timer.take();
         #[cfg(feature = "owl")]
-        return self.with_snapshot(store, walk::diagnostics);
+        return self.with_snapshot(store, |store, snapshot| {
+            drop(timer);
+            walk::diagnostics(store, snapshot)
+        });
         #[cfg(not(feature = "owl"))]
-        self.with_snapshot(store, |_, _| Err(invalid("requires the owl build feature")))
+        {
+            drop(timer);
+            self.with_snapshot(store, |_, _| Err(invalid("requires the owl build feature")))
+        }
     }
 
     fn with_snapshot<T>(

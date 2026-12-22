@@ -143,7 +143,10 @@ impl Completion<'_> {
         };
         self.metrics
             .observe_request(&self.endpoint, status, elapsed.as_secs_f64());
-        if self.endpoint == "/search" {
+        if self.endpoint == "/search" && self.search.as_ref().is_some_and(|c| c.is_neighborhood()) {
+            self.metrics
+                .observe_neighborhood_duration(elapsed.as_secs_f64());
+        } else if self.endpoint == "/search" {
             let planned = self.search.as_ref().and_then(|call| call.planned_shards());
             self.metrics
                 .observe_search_duration(planned, elapsed.as_secs_f64());

@@ -169,3 +169,60 @@ fn real_search_modes_keep_results_and_only_observe_executed_phases() {
         }
     }
 }
+
+#[cfg(feature = "owl")]
+#[test]
+fn neighborhood_phases_are_isolated() {
+    use crate::vector::KnowledgeVectorStore as _;
+    use serde_json::json;
+    let (registry, context) = fixture();
+    let mut store = crate::Store::open_in_memory().unwrap();
+    store.search_config_mut().anchored = true;
+    let input = json!({"graph":"urn:quipu:graph:root","mode":"hybrid","query":"costs",
+        "neighborhood":{"scope":"strict","seed_query":"engine","via":["urn:affects"]},
+        "ontology":{"names":["architecture"]},"embedding":[1,0]});
+    let mut text = String::new();
+    context.run(|| assert!(crate::tool_search(&store, &input).is_err()));
+    registry.1.render(&mut text);
+    assert!(
+        text.lines()
+            .filter(|l| l.contains("_count{"))
+            .all(|l| l.ends_with(" 0"))
+    );
+    store.search_config_mut().neighborhood = true;
+    store.initialize_lexical_index().unwrap();
+    store.backfill_lexical_batch(10).unwrap();
+    let at = "2026-01-01T00:00:00Z";
+    store
+        .embed_entity(store.intern("urn:a").unwrap(), "engine", &[1., 0.], at)
+        .unwrap();
+    store
+        .load_ontology("architecture", "<urn:a> <urn:p> <urn:b> .", at)
+        .unwrap();
+    context.run(|| {
+        let out = crate::tool_search(&store, &input).unwrap();
+        let _timer = neighborhood::phase(neighborhood::Phase::Serialization);
+        serde_json::to_vec(&out).unwrap()
+    });
+    drop(context);
+    assert!(
+        render(&registry)
+            .lines()
+            .filter(|l| l.contains("_count{"))
+            .all(|l| l.ends_with(" 0"))
+    );
+    text.clear();
+    registry.1.render(&mut text);
+    let counts: Vec<_> = text
+        .lines()
+        .filter(|l| l.starts_with("quipu_neighborhood_phase_seconds_count"))
+        .collect();
+    assert_eq!(counts.len(), 6);
+    assert!(
+        counts
+            .iter()
+            .all(|l| l.contains("scope=\"strict\"") && l.ends_with(" 1")),
+        "{counts:?}"
+    );
+    assert!(!text.contains("engine") && !text.contains("urn:"));
+}

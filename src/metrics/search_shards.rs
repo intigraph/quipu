@@ -1,8 +1,8 @@
 //! End-to-end HTTP `/search` duration by planned shard count.
 //!
-//! One observation per `/search` request, at the same point and with the same
+//! One observation per legacy `/search` request, at the same point and with the same
 //! duration as `quipu_http_request_duration_seconds{endpoint="/search"}`, so
-//! the four series' `_count` values sum to that series' `_count`. The label
+//! the four series plus neighborhood `_count` values sum to that series' `_count`. The label
 //! vocabulary is fixed; graph, caller and query identifiers never become labels.
 use super::{Hist, Metrics, Mutex};
 
