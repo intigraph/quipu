@@ -110,3 +110,27 @@ fn indexed_search_intersection_cost() {
         probe(size);
     }
 }
+
+#[test]
+fn distinct_keeps_first_occurrences_across_mixed_bindings() {
+    let store = fixture(2);
+    let result = query(
+        &store,
+        r#"SELECT DISTINCT ?s WHERE {
+        VALUES ?s { <urn:item:1:0> "same" UNDEF <urn:item:1:0> UNDEF "same" <urn:item:0:0> }
+    }"#,
+    )
+    .unwrap();
+    let rows = result.rows();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(
+        rows[0]["s"],
+        quipu::Value::Ref(store.lookup("urn:item:1:0").unwrap().unwrap())
+    );
+    assert_eq!(rows[1]["s"], quipu::Value::Str("same".into()));
+    assert!(!rows[2].contains_key("s"));
+    assert_eq!(
+        rows[3]["s"],
+        quipu::Value::Ref(store.lookup("urn:item:0:0").unwrap().unwrap())
+    );
+}
