@@ -214,7 +214,7 @@ pub fn prepare(
     let scope_timer = phase(Phase::ScopeResolution);
     #[cfg(feature = "owl")]
     let recipe = if request.embedding.is_none() {
-        provider.and_then(|p| p.recipe())
+        provider.and_then(EmbeddingProvider::recipe)
     } else {
         None
     };
