@@ -190,7 +190,7 @@ pub(crate) fn run(
                         pending.insert(next, shard.clone());
                     }
                     Err(error) => {
-                        coverage.push(status(shard, "unavailable", Some(error.to_string())))
+                        coverage.push(status(shard, "unavailable", Some(error.to_string())));
                     }
                 },
                 // Wait only for our own work. Older workers may outlive their request.
