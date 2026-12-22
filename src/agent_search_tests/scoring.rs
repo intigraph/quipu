@@ -90,6 +90,10 @@ impl Limits {
 
 pub(super) fn snapshot(day: &str) -> Vec<Value> {
     let suite: Value = serde_json::from_str(DEV).unwrap();
+    slice(&suite, day)
+}
+
+pub(super) fn slice(suite: &Value, day: &str) -> Vec<Value> {
     assert!(day <= string(&suite["snapshot"]));
     suite["facts"]
         .as_array()
@@ -122,9 +126,9 @@ pub(super) fn reader(kind: &str, calls: &[Value], facts: &[Value]) -> (Value, Ve
     let mut extract = || -> Option<&str> {
         match kind {
             "why" | "intent" => {
-                let choice = facts.iter().find(|f| {
-                    f[2] == "replaces" && f[3] == "@EmbeddingEngine" && received(calls, &f[0])
-                })?;
+                let choice = facts
+                    .iter()
+                    .find(|f| f[2] == "replaces" && received(calls, &f[0]))?;
                 let s = string(&choice[1]);
                 get(s, "replaces")?;
                 let class = get(s, "type")?.strip_prefix('@')?;
@@ -146,7 +150,7 @@ pub(super) fn reader(kind: &str, calls: &[Value], facts: &[Value]) -> (Value, Ve
                 get(dependency, "unresolved")
             }
             "cost" => get("EmbeddingEngine", "measuredCostChange"),
-            _ => panic!("unknown task"),
+            _ => return None,
         }
     };
     match extract() {
@@ -162,6 +166,18 @@ pub(super) fn score(
     calls: &[Value],
     limits: &Limits,
 ) -> bool {
+    let valid = snapshot(string(&task[2]));
+    score_slice(task, answer, citations, calls, limits, &valid)
+}
+
+pub(super) fn score_slice(
+    task: &Value,
+    answer: &Value,
+    citations: &[Value],
+    calls: &[Value],
+    limits: &Limits,
+    valid: &[Value],
+) -> bool {
     if calls.is_empty()
         || calls.len() as u64 > limits.calls
         || !limits.within_tokens(calls)
@@ -172,7 +188,6 @@ pub(super) fn score(
     {
         return false;
     }
-    let valid = snapshot(string(&task[2]));
     let gold = task[4].as_array().unwrap();
     calls
         .iter()

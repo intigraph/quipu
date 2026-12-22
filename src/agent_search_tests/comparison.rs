@@ -1,8 +1,10 @@
 //! Offline controls with replayable ROOT documents in both arms.
 use super::*;
+mod grid;
 
 #[derive(Clone, Copy)]
 struct Strict {
+    alias: bool,
     seeds: usize,
     hops: usize,
     direction: &'static str,
@@ -12,6 +14,7 @@ struct Strict {
 }
 
 const ON: Strict = Strict {
+    alias: false,
     seeds: 3,
     hops: 2,
     direction: "both",
@@ -39,6 +42,9 @@ fn prepare_store(facts: &[Value], at: &str) -> Store {
             ));
         }
     }
+    if ttl.is_empty() {
+        ttl.push_str("<urn:fixture> a <http://www.w3.org/2002/07/owl#Ontology> .");
+    }
     store.load_ontology("fixture", &ttl, at).unwrap();
     store
 }
@@ -53,6 +59,11 @@ fn strict_call(
 ) -> Value {
     let start = Instant::now();
     let (_, v, Some(s)) = arm else { unreachable!() };
+    let seed = if s.alias {
+        grid::alias(seed, facts)
+    } else {
+        seed
+    };
     let mut via = vec!["affects"];
     if s.broad {
         via.extend(["latest", "dependsOn"]);
@@ -80,7 +91,38 @@ fn strict_call(
         assert!(!row["support"].as_array().unwrap().is_empty());
     }
     let mut result = scored_call(&out, facts, start);
-    result["partial"] = n["truncated"].clone();
+    assert_eq!(n["truncated"], false);
+    if s.expanded {
+        // Charge the expanded map only for keys reachable from admitted rows.
+        let mut evidence = serde_json::Map::new();
+        for row in out["context_results"].as_array().unwrap() {
+            let ex = &row["explain"];
+            let mut include = |key: &Value| {
+                let key = string(key);
+                let entry = &out["evidence"][key];
+                assert_eq!(crate::neighborhood::evidence_key(entry), key);
+                evidence.insert(key.to_owned(), entry.clone());
+            };
+            include(&ex["seed_fact"]);
+            for key in row["support"].as_array().unwrap() {
+                include(key);
+            }
+            for step in ex["path"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .chain(ex.get("type_proof"))
+            {
+                include(&step["fact"]);
+                for key in step["axioms"].as_array().unwrap() {
+                    include(key);
+                }
+            }
+        }
+        result["tokens"] =
+            json!(number(&result["tokens"]) + serde_json::to_vec(&evidence).unwrap().len() as u64);
+        result["us"] = json!(start.elapsed().as_micros());
+    }
     result["walk"] = n.clone();
     result
 }
@@ -91,7 +133,7 @@ fn trial(suite: &Value, arms: &[Arm]) -> Vec<Value> {
     let warm = number(&workload["warmups"]);
     let mut runs = vec![];
     for task in suite["tasks"].as_array().unwrap() {
-        let facts = snapshot(string(&task[2]));
+        let facts = slice(suite, string(&task[2]));
         let at = format!("{}T00:00:00Z", string(&task[2]));
         let barrier = std::sync::Barrier::new(limits.readers);
         let run = |reader_id: usize| {
@@ -123,7 +165,7 @@ fn trial(suite: &Value, arms: &[Arm]) -> Vec<Value> {
                         continue;
                     }
                     let (answer, citations) = reader(string(&task[0]), &calls, &facts);
-                    let success = score(task, &answer, &citations, &calls, &limits);
+                    let success = score_slice(task, &answer, &citations, &calls, &limits, &facts);
                     let retrieval =
                         (!task[3].is_null()).then(|| tuning::retrieval(task, &calls, &facts));
                     rows.push(
@@ -167,6 +209,53 @@ fn paired_development() {
         ("on".into(), v, Some(ON)),
     ];
     let runs = trial(&dev(), &arms);
+    for row in &runs {
+        println!("{row}");
+    }
+    for (label, _, _) in arms {
+        println!("{}", aggregate(&runs, &label, &Limits::frozen()));
+    }
+}
+
+fn finalists() -> [Arm; 2] {
+    [
+        ("baseline".into(), Variant::baseline("keyword"), None),
+        (
+            "candidate".into(),
+            Variant {
+                fusion: "weighted",
+                ..Variant::baseline("hybrid")
+            },
+            Some(Strict {
+                alias: true,
+                seeds: 1,
+                hops: 1,
+                direction: "in",
+                ..ON
+            }),
+        ),
+    ]
+}
+
+#[test]
+#[ignore = "offline comparison of frozen finalists"]
+fn frozen_pair() {
+    let mut suite = dev();
+    // Normal test and development commands never parse the reserved split.
+    if std::env::var("AGENT_SEARCH_SPLIT").as_deref() == Ok("holdout") {
+        let data = include_str!("../../tests/fixtures/agent-search/holdout.json");
+        verify_fixture(
+            "holdout",
+            data,
+            include_bytes!("../../tests/fixtures/agent-search/frozen-v1/holdout.json"),
+        );
+        let reserved: Value = serde_json::from_str(data).unwrap();
+        assert_ne!(reserved["project"], suite["project"]);
+        suite = reserved;
+    }
+    let arms = finalists();
+    let runs = trial(&suite, &arms);
+    assert!(!runs.is_empty());
     for row in &runs {
         println!("{row}");
     }
