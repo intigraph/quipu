@@ -254,6 +254,7 @@ fn explain_pure(response: &mut serde_json::Value, input: &JsonValue, semantic: b
 struct Candidate {
     row: JsonValue,
     score: f64,
+    semantic_contribution: f64,
     cosine: Option<f64>,
     bm25: Option<f64>,
     semantic_rank: Option<usize>,
@@ -277,6 +278,7 @@ pub(crate) fn fuse(
             let entry = candidates.entry(entity).or_insert_with(|| Candidate {
                 row: row.clone(),
                 score: 0.0,
+                semantic_contribution: 0.,
                 cosine: None,
                 bm25: None,
                 semantic_rank: None,
@@ -289,6 +291,7 @@ pub(crate) fn fuse(
                     scores[i]
                 };
             if is_semantic {
+                entry.semantic_contribution = entry.score;
                 entry.cosine = row["similarity"].as_f64();
                 entry.semantic_rank = Some(i + 1);
             } else {
@@ -319,12 +322,13 @@ pub(crate) fn fuse(
     }
     let mut ranked: Vec<_> = candidates.into_iter().collect();
     ranked.sort_by(|a, b| b.1.score.total_cmp(&a.1.score).then_with(|| a.0.cmp(&b.0)));
-    ranked.into_iter().take(limit).enumerate().map(|(index, (_, Candidate {mut row,score,cosine,bm25,semantic_rank:srank,keyword_rank:krank}))| {
+    ranked.into_iter().take(limit).enumerate().map(|(index, (_, Candidate {mut row,score,semantic_contribution,cosine,bm25,semantic_rank:srank,keyword_rank:krank}))| {
         row["score"]=json!(score); row["similarity"]=json!(cosine); row["bm25"]=json!(bm25); row["ranking_reason"]=json!("hybrid");
         row["fusion_rank"]=json!(index + 1);
         if explain {
             row["explain"]=json!({"cosine":cosine,"bm25":bm25,"fused_score":score,
                 "semantic_rank":srank,"keyword_rank":krank,"matched_fields":row.get("matched_fields").cloned().unwrap_or(json!([])),"applied_filters":filters(input)});
+            if row.get("semantic_source").is_some() || row.get("keyword_source").is_some(){ row["explain"]["semantic_contribution"]=json!(semantic_contribution);row["explain"]["keyword_contribution"]=json!(score-semantic_contribution); }
             if row.get("snippet").is_none() { row["snippet"]=json!(snippet(row["text"].as_str().unwrap_or(""),input["query"].as_str().unwrap_or(""))); }
         }
         row

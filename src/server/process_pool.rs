@@ -337,7 +337,11 @@ async fn proxy(State(routing): State<Arc<Routing>>, req: Request, next: Next) ->
         }
         // Only the selected worker can supply a plan. Keep the primary's
         // original start time and single terminal observation, even on errors.
-        if let Some(call) = search
+        if let Some(call) = &search
+            && response.header(SHARDS) == Some("strict")
+        {
+            call.scope(quipu::search_outcome::observation::record_neighborhood);
+        } else if let Some(call) = search
             && let Some(count) = response
                 .header(SHARDS)
                 .and_then(|s| s.parse::<usize>().ok())

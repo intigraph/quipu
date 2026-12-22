@@ -6,7 +6,7 @@ type SeedRows = Vec<(i64, i64)>;
 
 impl Store {
     /// Return (entity, assertion rowid) in seed rank order and any lexical guard.
-    pub(crate) fn title_seeds(
+    pub(crate) fn title_seed_hits(
         &self,
         query: &str,
         limit: usize,

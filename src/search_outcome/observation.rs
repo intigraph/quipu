@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use super::{Operation, Outcome, Summary, classify};
 
 mod shards;
-pub use shards::record_planned_shards;
+pub use shards::{record_neighborhood, record_planned_shards};
 
 /// Bounded execution surfaces. A client header alone cannot prove an adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -82,6 +82,7 @@ pub struct Call {
     evidence: Mutex<Evidence>,
     terminal: OnceLock<Event>,
     /// Shard plan of the first parallel search in this call; 0 is unknown.
+    neighborhood: std::sync::atomic::AtomicBool,
     planned_shards: std::sync::atomic::AtomicUsize,
 }
 
@@ -177,6 +178,7 @@ impl Call {
             finished: AtomicBool::new(false),
             evidence: Mutex::new(Evidence::default()),
             terminal: OnceLock::new(),
+            neighborhood: false.into(),
             planned_shards: std::sync::atomic::AtomicUsize::new(0),
         })
     }

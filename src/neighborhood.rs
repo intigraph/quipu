@@ -1,4 +1,5 @@
 //! Guarded quipu-neighborhood/v1 planning for REST and native MCP.
+use crate::metrics::search_phases::neighborhood::{Phase, phase};
 use crate::{EmbeddingProvider, Error, Result, SearchConfig, Store};
 use serde::Deserialize;
 use serde_json::Value;
@@ -21,7 +22,7 @@ fn invalid(reason: impl std::fmt::Display) -> Error {
     Error::InvalidValue(format!("quipu-neighborhood/v1: {reason}"))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Walk {
     scope: String,
@@ -39,7 +40,7 @@ struct Walk {
     include_seeds: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(not(feature = "owl"), allow(dead_code))]
 struct Vocabulary {
@@ -54,7 +55,7 @@ struct Vocabulary {
     include_inverse_properties: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     graph: String,
@@ -62,7 +63,9 @@ struct Request {
     query: String,
     neighborhood: Walk,
     ontology: Vocabulary,
+    #[serde(skip_serializing)]
     embedding: Option<Vec<f32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     valid_at: Option<String>,
     #[serde(default = "rrf")]
     fusion: String,
@@ -193,6 +196,9 @@ fn parse(input: &Value) -> Result<Request> {
 pub struct Plan {
     request: Request,
     vector: Vec<f32>,
+    #[cfg(feature = "owl")]
+    recipe: Option<crate::embedding_runtime::EmbeddingRecipe>,
+    scope_timer: Option<crate::metrics::search_phases::neighborhood::Timer>,
 }
 
 /// Call before acquiring the server reader. Never consult a fallback provider.
@@ -204,13 +210,18 @@ pub fn prepare(
     crate::time::check_request_deadline()?;
     let mut request = parse(input)?;
     guard(config, request.limit)?;
+    crate::search_outcome::observation::record_neighborhood();
+    let scope_timer = phase(Phase::ScopeResolution);
+    #[cfg(feature = "owl")]
+    let recipe = if request.embedding.is_none() {
+        provider.and_then(EmbeddingProvider::recipe)
+    } else {
+        None
+    };
     let vector = match request.embedding.take() {
         Some(v) => v,
         None => {
             let provider = provider.ok_or_else(|| invalid("no embedding provider"))?;
-            let _timer = crate::metrics::search_phases::phase(
-                crate::metrics::search_phases::Phase::Embedding,
-            );
             provider.embed_text(&request.query)?
         }
     };
@@ -221,16 +232,29 @@ pub fn prepare(
     {
         return Err(invalid("invalid or incompatible embedding"));
     }
-    Ok(Plan { request, vector })
+    Ok(Plan {
+        request,
+        vector,
+        #[cfg(feature = "owl")]
+        recipe,
+        scope_timer,
+    })
 }
 
 impl Plan {
     /// Rank the pinned neighborhood without global fallback.
-    pub fn execute(self, store: &Store) -> Result<Value> {
+    pub fn execute(mut self, store: &Store) -> Result<Value> {
+        let timer = self.scope_timer.take();
         #[cfg(feature = "owl")]
-        return self.with_snapshot(store, walk::diagnostics);
+        return self.with_snapshot(store, |store, snapshot| {
+            drop(timer);
+            walk::diagnostics(store, snapshot)
+        });
         #[cfg(not(feature = "owl"))]
-        self.with_snapshot(store, |_, _| Err(invalid("requires the owl build feature")))
+        {
+            drop(timer);
+            self.with_snapshot(store, |_, _| Err(invalid("requires the owl build feature")))
+        }
     }
 
     fn with_snapshot<T>(
@@ -299,4 +323,35 @@ struct Snapshot<'a> {
     #[cfg(feature = "owl")]
     closure: crate::owl::schema_closure::Closure<'a>,
     plan: &'a Plan,
+}
+
+#[cfg(any(feature = "owl", feature = "mcp"))]
+/// Stable across physical restores and subsequent interval closure.
+pub(crate) fn evidence_key(entry: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let (prefix, key) = if entry.get("ontology").is_some() {
+        (
+            "a",
+            serde_json::json!([
+                entry["ontology"],
+                entry["version"],
+                entry["turtle_digest"],
+                entry["subject"],
+                entry["predicate"],
+                entry["object"]
+            ]),
+        )
+    } else {
+        (
+            "f",
+            serde_json::json!([
+                entry["graph"],
+                entry["subject"],
+                entry["predicate"],
+                entry["object"],
+                entry["tx"]
+            ]),
+        )
+    };
+    format!("{prefix}:{:x}", Sha256::digest(key.to_string()))
 }

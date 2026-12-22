@@ -2216,8 +2216,8 @@ Unavailable vector history fails the request.
 Fusion uses reciprocal ranks by default or `fusion="weighted"` for normalized
 scores. Full IRIs break ties. With `explain=true`, inspect `keyword_source`
 and `semantic_source` inside each result's explanation for separate texts,
-versions and source keys. These are ranked candidates only. Until complete
-lineage is available, `context_results` stays empty. Empty neighborhoods never
+versions and source keys. See the [strict schema](neighborhood-search.md)
+for evidence references and context admission. Empty neighborhoods never
 fall back to global ranking. Omit both keys for legacy search.
 
 #### Usable context versus ranked candidates
@@ -3609,9 +3609,9 @@ background task scans the live root graph at startup and again five minutes
 after each refresh completes. Scrapes neither acquire database connections nor
 trigger scans. WAL size still comes from a current filesystem metadata read.
 
-Search phase costs are exported as `quipu_search_phase_seconds{phase}` with
+Legacy search phase costs are exported as `quipu_search_phase_seconds{phase}` with
 exactly six labels: `embedding`, `vector`, `keyword`, `ranking`, `hydration`,
-and `serialization`. Each HTTP `/search` accumulates one observation per phase
+and `serialization`. Each legacy HTTP `/search` accumulates one observation per phase
 that ran, including early errors. Repeated work and parallel shard work are
 summed within the request; these are work durations, not an additive wall-clock
 breakdown. Samples appear when all owned work finishes, including shard workers
@@ -3653,9 +3653,10 @@ histogram_quantile(0.95,
 
 `quipu_search_request_duration_seconds{shards}` splits that same end-to-end
 duration by the number of graph shards the request planned. It has exactly
-four labels: `1`, `2`, `3+` and `unknown`. Each HTTP `/search` is observed once,
+four labels: `1`, `2`, `3+` and `unknown`. Each legacy HTTP `/search` is observed once,
 at the same point and with the same duration as the endpoint histogram, so the
-four `_count` series sum to
+four `_count` series plus the [strict neighborhood](neighborhood-search.md#timing)
+request count sum to
 `quipu_http_request_duration_seconds_count{endpoint="/search"}`. The count is
 the plan, recorded before any shard runs. Partial results, shard timeouts and
 whole-request timeouts keep it. `unknown` covers requests refused before

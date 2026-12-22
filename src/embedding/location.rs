@@ -9,6 +9,7 @@ pub(super) fn display_label(
     label_predicate: Option<i64>,
     excluded: &BTreeSet<i64>,
     at: Option<&str>,
+    capture: &mut dyn FnMut(&crate::Fact),
 ) -> Result<Option<String>> {
     let Some(predicate) = label_predicate.filter(|id| !excluded.contains(id)) else {
         return Ok(None);
@@ -24,11 +25,18 @@ pub(super) fn display_label(
             if fact.attribute != predicate {
                 return None;
             }
-            let (Value::Str(label) | Value::Lang { lexical: label, .. }) = fact.value else {
+            let (Value::Str(label) | Value::Lang { lexical: label, .. }) = &fact.value else {
                 return None;
             };
-            (!label.trim().is_empty()).then_some((fact.tx, label))
+            if label.trim().is_empty() {
+                return None;
+            }
+            let label = label.clone();
+            Some((fact.tx, label, fact))
         })
-        .max()
-        .map(|(_, label)| label))
+        .max_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)))
+        .map(|(_, label, fact)| {
+            capture(&fact);
+            label
+        }))
 }

@@ -34,3 +34,19 @@ pub fn record_planned_shards(count: usize) {
         }
     });
 }
+
+impl Call {
+    /// True after the strict request passes the feature and parameter guards.
+    pub fn is_neighborhood(&self) -> bool {
+        self.neighborhood.load(Ordering::Acquire)
+    }
+}
+
+/// Carry the planner choice through blocking work to terminal HTTP accounting.
+pub fn record_neighborhood() {
+    ACTIVE.with(|slot| {
+        if let Some((call, _)) = slot.borrow().as_ref() {
+            call.neighborhood.store(true, Ordering::Release);
+        }
+    });
+}

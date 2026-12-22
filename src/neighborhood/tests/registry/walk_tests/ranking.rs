@@ -176,6 +176,11 @@ fn historical_versions_keep_both_sources_and_refuse_missing_history() {
         assert_eq!(ex["keyword_source"]["text"], text, "{out}");
         assert_eq!(ex["semantic_source"]["text"], text);
         assert_eq!(ex["cosine"], cos);
+        let refs = out["context_results"][0]["support"].as_array().unwrap();
+        assert_eq!(refs.len(), 1);
+        let fact = &out["evidence"][refs[0].as_str().unwrap()];
+        assert_eq!(fact["object"]["value"], text);
+        assert_eq!(fact["tx"], ex["keyword_source"]["tx"]);
     }
     store
         .conn
