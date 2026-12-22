@@ -99,8 +99,9 @@ JSONL, pipe stdout through `grep '^{' > runs.jsonl` with shell pipefail enabled.
 Keep only aggregate results in published reports.
 
 The frozen [synthetic fixtures](../tests/fixtures/agent-search/) use separate
-projects. Development uses architecture in April. Shipping in August is
-reserved for a single comparison after candidate and baseline selection.
+projects. Development uses architecture in April. Shipping in August was used once for the
+[frozen comparison](paired-neighborhood-trials.md). Use fresh projects for
+future evaluation.
 The recipe computes SHA-256 for all three fixtures and checks them against
 the byte-for-byte copies in `tests/fixtures/agent-search/frozen-v1/`.
 Keep that snapshot unchanged. The default run works in source archives
@@ -197,7 +198,6 @@ examples on quality and cost. Saving 500 bytes across 50 trials came with
 higher observed p95. One small project with repeated timings cannot establish
 a general advantage.
 
-These development measurements cover global retrieval only. Seed and
-neighborhood tuning, strict ranking with inference off and on, and compact
-evidence delivery await an integrated ranking and evidence path. The holdout
-remains reserved. No live latency or rollout conclusion follows.
+These development measurements cover global retrieval only. See the
+[paired neighborhood trials](paired-neighborhood-trials.md) for the separate
+strict comparison, development grid and single holdout result.
