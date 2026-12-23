@@ -9,7 +9,7 @@ use serde_json::Value;
 
 const COPY: &str = "/share/asof";
 /// Enough bytes that a copy takes more than one frame.
-const WIDE: usize = 600;
+const WIDE: usize = 48;
 
 fn copy_body() -> Value {
     json!({"graphs":[GRAPH],"owner_cut":true})
@@ -328,7 +328,7 @@ async fn copy_is_refused_after_a_change_during_the_read() {
 }
 
 fn widen(f: &Fx) {
-    let row = "x".repeat(4096);
+    let row = "x".repeat(64 * 1024);
     let data: String = (0..WIDE)
         .map(|i| format!("<urn:wide:{i}> <urn:title> \"{row}\" .\n"))
         .collect();

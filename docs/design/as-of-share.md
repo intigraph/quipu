@@ -336,6 +336,22 @@ these notes govern.
   unchanged: `source` and `watermark_tx` are the owner's identity and
   published local transaction, and `source_head_tx` equals `watermark_tx` so
   that it does not disclose an unpublished head.
+  `examples/owner_copy_budget.rs` measures it on synthetic data under the
+  default limits. Release build, a 2,000,000-fact board beside a
+  500,000-fact sibling graph, 200 facts in each transaction, a 2.1 GiB owner
+  file on a memory filesystem, one writer committing during the read:
+
+  | Measure | Result | Limit |
+  |---|---|---|
+  | Read phase | 5.9 s | 300 s |
+  | Read phase and digest merge | 6.7 s | none |
+  | Peak RSS | 134 MiB, 95 MiB over the start | 256 MiB growth (target) |
+  | Spool | 694 MiB, 696 parts | 8 GiB |
+  | Commits fenced while the snapshot opened | 1.3 ms | none |
+
+  On disk, 200,000 facts read in 0.5 s, which is in line with that. A cold
+  2.1 GiB file on a slow disk was not measured. Neither was the transfer or
+  the apply at the reader.
 - **Spool accounting.** The cut charges each spool part and sorted run before
   writing it, including residual runs spilled during the final merge
   (`src/asof_share/support.rs`). A new cut sweeps expired spools after one
