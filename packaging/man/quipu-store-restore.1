@@ -4,13 +4,16 @@
 .SH NAME
 quipu\-store\-restore \- Restore a SQLite snapshot to a new path and explicitly adopt it
 .SH SYNOPSIS
-\fBquipu store restore\fR [\fB\-\-db\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsource.db\fR> 
+\fBquipu store restore\fR [\fB\-\-db\fR] [\fB\-\-independent\-recovery\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsource.db\fR> 
 .SH DESCRIPTION
 Restore a SQLite snapshot to a new path and explicitly adopt it
 .SH OPTIONS
 .TP
 \fB\-\-db\fR \fI<PATH>\fR
 Store file (default: .bobbin/quipu/quipu.db; configuration may override it)
+.TP
+\fB\-\-independent\-recovery\fR
+Accept a non\-exclusive copy of an enforced store
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

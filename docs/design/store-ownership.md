@@ -161,7 +161,20 @@ cannot splice the new epoch into its old cursor.
 It uses SQLite `VACUUM INTO` for a consistent snapshot into a new destination,
 then adopts it. It never overwrites an existing destination. This command is
 separate from `quipu restore`, which reads a reconstruction pendant/text pack.
-The source store ID is preserved; the destination epoch is new. Existing explicit
+The source store ID is preserved; the destination epoch is new.
+
+A snapshot of an enforced store refuses by default, before the destination is
+created. This covers a still-active owner and a snapshot taken before that
+owner was retired by a local transfer. Either could otherwise yield a second
+enforced writer for one `store_id`. `--independent-recovery` (library:
+`Store::restore_independent`) accepts that risk for disaster recovery. The
+receipt then reports `exclusive: false` and the `store_id`. It neither stops nor
+retires another writer. Enrolled, retired and incomplete sources refuse with or
+without it. A snapshot carries no record of a later retirement, so the operator
+must confirm that no successor is active. A never-enforced legacy source is
+still restored without the flag, and its original stays writable.
+
+Existing explicit
 pendant/text-pack restore and offline term-space respace also adopt their new
 placement after verification; ordinary file open never does. Explicit adopt
 establishes lineage metadata only; a subsequent owned open performs ordinary

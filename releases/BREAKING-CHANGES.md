@@ -4,6 +4,62 @@
 
 Draft records are incomplete and cannot satisfy release readiness. Doctor produces read-only plans; a plan never grants migration authority.
 
+## Restoring an enforced store needs an explicit recovery choice
+
+**ID:** enforced-restore-explicit-recovery — **Status:** draft
+
+**Affected:** quipu (versions unknown)
+
+**Target platforms:** unknown (draft)
+
+&#96;quipu store restore&#96; and the library call &#96;Store::restore&#96; now refuse a snapshot of a store with enforced ownership. The command exits nonzero with a message naming --independent-recovery, and no destination is created. Before this change the restore succeeded and could leave two enforced writers sharing one store_id. Never-enforced (INACTIVE) snapshots still restore without the flag. &#96;quipu restore&#96; for full and text packs is unchanged. A successful &#96;store restore&#96; also prints a warning to stderr and adds &#96;exclusive&#96; (always false) and &#96;store_id&#96; to its JSON receipt.
+
+**Source:** `https://github.com/intigraph/quipu/blob/main/docs/design/store-ownership.md`
+
+### Detect
+
+Search backup, recovery and test automation for &#96;store restore&#96; and &#96;Store::restore&#96;. For each source snapshot, open a read-only copy and check whether its schema contains the ownership_enforcement table. &#96;quipu store status&#96; is not enough: a copied snapshot of an enforced store reports an ownership error, not ENFORCED. A caller is affected if the table exists. Also find callers that treat any stderr output as failure or reject unknown receipt fields. An unreadable snapshot or an uninspected caller is UNKNOWN.
+
+### Correct
+
+Operation: explicit-independent-recovery/v1. Separate admission required.
+
+**Correction packet:** `not supplied (draft)` — SHA256: unknown.
+
+1. Do not add --independent-recovery to automation as a fallback after a refusal. Each use is an operator decision about one snapshot.
+2. If the original owner or a successor is healthy, keep using it and do not restore. To move a healthy enforced store on the same host, use the local transfer operation, which fences the source.
+3. For disaster recovery, first confirm that the original owner and every successor of that store_id are stopped and will not restart as writers.
+4. Then run &#96;quipu store restore --independent-recovery &lt;snapshot.db&gt; --db &lt;new-path&gt;&#96;, or call &#96;Store::restore_independent&#96;. The destination must not exist.
+5. If the refusal reports an enrolled, retired, incomplete or malformed source, stop. The flag does not lift those refusals. Preserve the files for reconciliation.
+6. Bootstrap followers again: the restored store has a new log epoch.
+
+### Prerequisites
+
+- The exact affected and target releases are unknown until a release ships this change; this draft cannot ship.
+- Callers outside the Quipu source tree have not been fully inventoried.
+- Identify the original owner of each snapshot and every later successor. A snapshot carries no record of a retirement that happened after it was taken.
+
+### Validate
+
+- Without the flag, restoring an enforced snapshot exits nonzero and creates no destination or sidecar file.
+- With the flag, the receipt reports &#96;exclusive: false&#96; and the source store_id, and the log epoch is new.
+- Exactly one intended writer of that store_id is running. Quipu does not check this; the receipt is not evidence of exclusivity.
+- Restoring a never-enforced snapshot still succeeds without the flag.
+
+### Roll back
+
+Return to the prior release. Restores of enforced snapshots then succeed without a warning again, so keep the manual check that no other writer is active. No stored data or schema changes in either direction.
+
+Rolling back Quipu does not undo a restore, stop a second writer or merge diverged histories. Stop both writers, preserve both databases and their ownership files, and reconcile before choosing one owner.
+
+**Rollback packet:** `not supplied (draft)` — SHA256: unknown.
+
+**Data-loss limit:** The refusal loses no data. An independent recovery omits every write made after the snapshot. If two writers ran under one store_id, choosing one discards the other's later writes unless they are reconciled separately.
+
+**Release readiness:** incomplete: review_ref, approval_ref, status=ready, targets, affected exact versions, reviewed correction packet, reviewed rollback packet
+
+**Required release approver:** Stiwi.
+
 ## Upgrade the source before every pinned relay
 
 **ID:** scoped-relay-shapes-source-first — **Status:** draft

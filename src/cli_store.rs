@@ -47,21 +47,54 @@ pub fn run(args: &[String], destination: &str) {
     let result = match args.get(2).map(String::as_str) {
         Some("adopt") => quipu::Store::adopt(destination),
         Some("restore") => {
-            let mut words = args.iter().skip(3);
-            let source = loop {
-                let word = words.next().expect("syntax admission requires a source");
-                if word == "--db" {
-                    words.next();
-                } else {
-                    break word;
-                }
-            };
-            quipu::Store::restore(source, destination)
+            restore(args, destination);
+            return;
         }
         _ => unreachable!("syntax admission validates store operation"),
     };
     match result {
         Ok(epoch) => println!("{}", serde_json::json!({"log_epoch":epoch, "owned":true})),
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// A restore never retires its source, so the receipt always says that the
+/// placement is not exclusive and names the shared lineage.
+fn restore(args: &[String], destination: &str) {
+    let mut words = args.iter().skip(3);
+    let source = loop {
+        let word = words.next().expect("syntax admission requires a source");
+        if word == "--db" {
+            words.next();
+        } else if !word.starts_with("--") {
+            break word;
+        }
+    };
+    let independent = args.iter().any(|arg| arg == "--independent-recovery");
+    let restored = if independent {
+        quipu::Store::restore_independent(source, destination)
+    } else {
+        quipu::Store::restore(source, destination)
+    };
+    match restored.and_then(|epoch| {
+        let id = quipu::Store::open_read_only(destination)?.store_id()?;
+        Ok((epoch, id))
+    }) {
+        Ok((epoch, id)) => {
+            eprintln!(
+                "warning: this restore is not exclusive. The source, or any other copy of store \
+                 {id}, can still write under the same store_id"
+            );
+            println!(
+                "{}",
+                serde_json::json!({
+                    "log_epoch":epoch, "owned":true, "exclusive":false, "store_id":id
+                })
+            );
+        }
         Err(error) => {
             eprintln!("{error}");
             std::process::exit(1);
