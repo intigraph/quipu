@@ -1,0 +1,107 @@
+# Hybrid search across explicit graph scopes
+
+Run the generated workload with the unoptimized test profile.
+
+```sh
+just test --lib --no-default-features graph_scope_phase_probe -- --ignored --nocapture
+```
+
+The probe extends the parallel search fixture with 12,000 ROOT subjects and
+76 named graphs of 12, 48, 120 or 240 subjects each. One additional named
+control graph stays outside the request. Each selection starts with ROOT.
+Every new subject gets a label and the same 96-dimensional vector to exercise
+ties. Roughly one in ten labels matches both query words. Automatic hybrid
+search uses limit 10, 16 reader slots, explain enabled and a 3,000 ms shard
+budget. No server, model download or real store is involved.
+
+Each cold observation starts with a newly opened copy at a unique path, so
+reader and vector caches start empty. File copying and opening the coordinator
+are outside the timer. OS caches are uncontrolled. Warm observations reuse
+the last copy and reader pool. Each row uses 20 samples, with nearest-rank
+p50 and p95 (10th and 19th). The probe rejects incomplete coverage or changing
+results. Compare the printed ROOT results across builds. For a baseline,
+keep the probe and reader timer and restore the previous implementations of
+`src/lexical/search.rs`, `src/lexical/shared.rs` and `src/search_graph_scope.rs`.
+
+## Elapsed time
+
+Milliseconds per request.
+
+| Scope | Before p50 | Before p95 | After p50 | After p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 cold | 192.7 | 270.0 | 176.1 | 203.0 |
+| 1 warm | 149.3 | 174.2 | 77.3 | 113.8 |
+| 10 cold | 242.8 | 339.3 | 137.5 | 178.2 |
+| 10 warm | 109.1 | 135.0 | 71.4 | 95.7 |
+| 45 cold | 262.9 | 565.1 | 190.5 | 264.3 |
+| 45 warm | 218.5 | 575.4 | 103.0 | 113.0 |
+| 77 cold | 343.0 | 497.4 | 194.3 | 244.5 |
+| 77 warm | 299.2 | 541.7 | 190.7 | 238.7 |
+
+## Phase work
+
+Median work in milliseconds per request. The probe also prints phase p95.
+
+| Scope | Build | Embed | Reader | Membership | Vector | Keyword | Ranking | Hydration |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 cold | Before | 0.003 | 0.0 | 27.0 | 142.6 | 30.9 | 2.7 | 9.0 |
+| 1 cold | After | 0.003 | 0.0 | 5.0 | 122.1 | 30.7 | 2.5 | 6.1 |
+| 1 warm | Before | 0.003 | 0.0 | 32.0 | 86.4 | 33.7 | 2.9 | 6.5 |
+| 1 warm | After | 0.003 | 0.0 | 3.0 | 43.1 | 23.8 | 1.9 | 2.4 |
+| 10 cold | Before | 0.003 | 169.0 | 163.0 | 256.6 | 198.5 | 14.9 | 77.7 |
+| 10 cold | After | 0.003 | 159.0 | 16.0 | 113.7 | 192.0 | 10.2 | 25.4 |
+| 10 warm | Before | 0.003 | 0.0 | 78.0 | 122.9 | 177.2 | 13.1 | 33.1 |
+| 10 warm | After | 0.002 | 0.0 | 9.0 | 65.0 | 155.7 | 10.8 | 13.7 |
+| 45 cold | Before | 0.003 | 401.0 | 459.0 | 511.2 | 633.6 | 74.6 | 269.9 |
+| 45 cold | After | 0.003 | 393.0 | 97.0 | 239.8 | 582.6 | 51.1 | 143.9 |
+| 45 warm | Before | 0.003 | 0.0 | 536.0 | 456.5 | 711.6 | 72.5 | 261.7 |
+| 45 warm | After | 0.002 | 0.0 | 51.0 | 167.2 | 545.9 | 47.0 | 93.3 |
+| 77 cold | Before | 0.003 | 393.0 | 893.0 | 829.6 | 1053.0 | 127.1 | 480.3 |
+| 77 cold | After | 0.003 | 402.0 | 107.0 | 316.4 | 833.6 | 76.1 | 215.4 |
+| 77 warm | Before | 0.003 | 0.0 | 789.0 | 665.4 | 1120.6 | 121.9 | 453.8 |
+| 77 warm | After | 0.003 | 0.0 | 149.0 | 269.9 | 1066.0 | 104.8 | 202.1 |
+
+The phase columns sum worker durations per request before taking percentiles.
+Workers overlap. Keyword time includes waiting for the shared ranking cursor
+and loading lexical evidence. Vector time includes survivor metadata and some
+membership probes, which also appear under membership. Ranking covers branch
+ranking, hybrid fusion and final merge. Hydration builds result records.
+Reader and membership timers truncate each observation to whole milliseconds.
+Reader acquisition covers worker lock through snapshot pinning. ROOT alone
+uses the coordinator directly. Time waiting for a free dispatch slot, thread
+startup, HTTP admission, serialization and actual model inference cannot be
+isolated here. Embedding measures a deterministic provider stub.
+
+## Interpretation
+
+Keyword retrieval dominated summed worker time at 45 and 77 graphs. The
+rank cursor was already shared, but each reader repeated the same global
+FTS match count before it reached that cursor. Readers pinned to the same
+snapshot now share the field selection and document bound for identical
+expressions and ceilings, including cases where nothing can be ranked.
+The ranking wait remains part of the measurement. The largest observed
+reduction was in graph membership. Reusing the two SQLite plans for current
+and historical fact checks avoids recompiling the same predicate during
+breadth sampling, vector filtering and result loading. ROOT alone spent
+the most time in vector retrieval. Its ten result records were byte-identical
+before and after.
+
+These are combined changes on a shared machine. The table compares runs
+without a simultaneous local build. In a separate run overlapping compilation,
+45-graph cold p95 was 657 ms and warm p95 was 225 ms. Scheduling matters,
+and these runs cannot assign an exact speedup to either change. No request
+exhausted the budget here. The workload demonstrates repeated work but
+cannot diagnose a particular HTTP timeout, establish a production latency
+bound or justify selecting fewer graphs. Scope, defaults and ranking stay
+unchanged.
+
+## Timeout coverage
+
+When at least one shard completes, the existing partial response lists each
+graph and status under `search_scope.shards` with searched and skipped counts.
+Both unfinished and undispatched shards get `timeout`. An all-shard timeout
+returns HTTP 408. The current `RequestTimeout` error carries only elapsed and
+limit times, so the error response cannot supply a shard list. Admission can
+also expire before scope resolution. Adding structured error coverage would
+require changing that contract. Keep the explicit failure when no shard
+answers so missing evidence cannot look like an empty successful search.

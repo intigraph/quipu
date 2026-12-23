@@ -140,3 +140,36 @@ fn current_membership_work_does_not_grow_with_closed_history() {
             .contains(&closed)
     );
 }
+
+#[test]
+fn probes_reuse_plans_but_rebind_graph_entity_and_time() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    let s = fixture();
+    let alpha = s.lookup("urn:alpha").unwrap().unwrap();
+    let root = s.lookup("urn:root").unwrap().unwrap();
+    let graph = s.registered_graph_id("urn:graph:a").unwrap().unwrap();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let observed = reads.clone();
+    s.conn
+        .authorizer(Some(move |ctx: AuthContext<'_>| {
+            if matches!(
+                ctx.action,
+                AuthAction::Read {
+                    table_name: "facts",
+                    ..
+                }
+            ) {
+                observed.fetch_add(1, Ordering::Relaxed);
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+    assert!(GraphScope::has_fact(&s, alpha, graph, None).unwrap());
+    assert!(GraphScope::has_fact(&s, alpha, graph, Some(tests::AT)).unwrap());
+    let prepared = reads.load(Ordering::Relaxed);
+    assert!(prepared > 0);
+    assert!(!GraphScope::has_fact(&s, root, graph, None).unwrap());
+    assert!(!GraphScope::has_fact(&s, alpha, 0, None).unwrap());
+    assert!(!GraphScope::has_fact(&s, alpha, graph, Some("2000-01-01T00:00:00Z")).unwrap());
+    assert_eq!(reads.load(Ordering::Relaxed), prepared);
+}

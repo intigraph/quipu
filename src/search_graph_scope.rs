@@ -258,14 +258,13 @@ impl GraphScope {
         } else {
             "SELECT EXISTS(SELECT 1 FROM facts WHERE e=?1 AND g=?2 AND op=1 AND valid_to IS NULL)"
         };
+        // Breadth sampling, candidate checks and hydration repeat this
+        // predicate. Reuse the plan, binding fresh values on every probe.
+        let mut stmt = store.conn.prepare_cached(sql)?;
         Ok(if let Some(at) = at {
-            store
-                .conn
-                .query_row(sql, rusqlite::params![entity, graph, at], |r| r.get(0))?
+            stmt.query_row(rusqlite::params![entity, graph, at], |r| r.get(0))?
         } else {
-            store
-                .conn
-                .query_row(sql, rusqlite::params![entity, graph], |r| r.get(0))?
+            stmt.query_row(rusqlite::params![entity, graph], |r| r.get(0))?
         })
     }
 
