@@ -24,7 +24,7 @@ fn fixture(path: &str, rows: usize) {
     let store = Store::open(path).unwrap();
     store.conn.execute_batch("BEGIN").unwrap();
     let text = "synthetic entity text ".repeat(20);
-    let mut insert = |id: usize, from: &str, to: Option<&str>| {
+    let insert = |id: usize, from: &str, to: Option<&str>| {
         let embedding: Vec<f32> = (0..DIMS)
             .map(|d| ((id * 17 + d * 3) as f32 * 0.01).sin())
             .collect();
