@@ -148,7 +148,7 @@ fn split() -> Split {
     let dataset = GraphSetDataset::from_router(
         &router,
         &root,
-        state.clone(),
+        state.writer.clone(),
         "policy-v1",
         admission.allocation(),
     )
@@ -687,6 +687,7 @@ async fn split_ask_two_routed_owners_require_complete_coverage_and_current_ident
     let input = json!({"name":query.name});
     for revoke in [false, true] {
         let f = fx(revoke);
+        let weak = Arc::downgrade(&f.state);
         write(&mut f.legacy.writer.lock(), "urn:other");
         for state in [&f.legacy, &f.state] {
             state
@@ -710,5 +711,7 @@ async fn split_ask_two_routed_owners_require_complete_coverage_and_current_ident
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
         assert_eq!(body["outcome"], "incomplete-read");
         assert!(body.get("rows").is_none());
+        drop(f);
+        assert!(weak.upgrade().is_none());
     }
 }

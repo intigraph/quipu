@@ -282,7 +282,7 @@ fn fx_with_profile(
     let dataset = GraphSetDataset::from_router(
         &router,
         &root,
-        state.clone(),
+        state.writer.clone(),
         "policy-v1",
         admission.allocation(),
     )

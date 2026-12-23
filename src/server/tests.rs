@@ -1121,7 +1121,7 @@ pub(super) fn pooled_handle_with_provider(
         graph_metrics: super::graph_metrics::GraphMetrics::new(&path),
         embedding_provider: store.embedding_provider(),
         search_config: store.search_config().clone(),
-        writer: parking_lot::FairMutex::new(store),
+        writer: std::sync::Arc::new(parking_lot::FairMutex::new(store)),
         vector_reads_pooled: true,
         log_query_admission: false,
         log_query_phases: false,

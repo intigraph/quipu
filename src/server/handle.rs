@@ -46,7 +46,12 @@ pub(crate) struct StoreHandle {
     /// Present only with `verifier`, which re-reads the binding at the spend.
     pub(crate) read_nonces: Option<quipu::store::read_nonce_ledger::ReadNonceLedger>,
     pub(crate) graph_metrics: super::graph_metrics::GraphMetrics,
+    #[cfg(not(test))]
     pub(crate) writer: FairMutex<quipu::Store>,
+    // Short-lived composed fixtures must borrow just the writer. Borrowing
+    // the handle would retain its own central reader and all open files.
+    #[cfg(test)]
+    pub(crate) writer: Arc<FairMutex<quipu::Store>>,
     pub(crate) readers: ReadPool,
     /// Opt-in log-only admission timing; immutable after startup.
     pub(crate) log_query_admission: bool,
@@ -252,7 +257,10 @@ impl StoreHandle {
             vector_reads_pooled: store.has_sqlite_vector_backend(),
             embedding_provider: store.embedding_provider(),
             search_config: store.search_config().clone(),
+            #[cfg(not(test))]
             writer: FairMutex::new(store),
+            #[cfg(test)]
+            writer: Arc::new(FairMutex::new(store)),
             readers,
             log_query_admission: false,
             log_query_phases: false,
@@ -306,7 +314,7 @@ impl StoreHandle {
             vector_reads_pooled: store.has_sqlite_vector_backend(),
             embedding_provider: store.embedding_provider(),
             search_config: store.search_config().clone(),
-            writer: FairMutex::new(store),
+            writer: Arc::new(FairMutex::new(store)),
             readers: ReadPool::empty(),
             log_query_admission: false,
             log_query_phases: false,
