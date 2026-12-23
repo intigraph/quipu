@@ -226,8 +226,7 @@ def run(stack, graphs):
 
     Path("old.json").write_text(json.dumps(authority))
     Path("fresh.json").write_text(json.dumps(fresh))
-    members = plan["reversed_graphs"]
-    target = members[1] if len(members) > 1 else members[0]
+    target = graphs[1] if len(graphs) > 1 else graphs[0]
     write = ["pilot", "set-write", *activate[2:], "--graph", target, "--subject",
              target, "--predicate", "urn:p", "--authority"]
     unique = "successor-" + fresh["epoch"]
@@ -248,8 +247,18 @@ def run(stack, graphs):
     tx = cli(*write, "fresh.json", "--value", unique, "--execute")["successor"]["transaction"]
     fenced()
     with closing(sqlite3.connect("file:legacy.db?mode=ro", uri=True)) as db:
-        rows = db.execute("select v from facts where tx=? and valid_to is null", (tx,)).fetchall()
-        assert len(rows) == 1 and unique.encode() in rows[0][0]
+        rows = db.execute("""
+            SELECT graph.iri, subject.iri, predicate.iri, f.v
+            FROM facts AS f
+            LEFT JOIN terms AS graph ON graph.id = f.g
+            LEFT JOIN terms AS subject ON subject.id = f.e
+            LEFT JOIN terms AS predicate ON predicate.id = f.a
+            WHERE f.tx = ? AND f.valid_to IS NULL
+        """, (tx,)).fetchall()
+        [(graph, subject, predicate, value)] = rows
+        assert (graph, subject, predicate) == (target, target, "urn:p")
+        assert value[0] == 1  # Value::Str tag
+        assert value[1:].decode("utf-8") == unique
     assert cli(*activate, "--execute")["successor"] == active
     assert successor.read_bytes() == saved and len(witnesses[1].objects) == len(remote) + 1
     assert pin("legacy", ROOT) == legacy and pin("owner", GRAPHS[0]) == owner
