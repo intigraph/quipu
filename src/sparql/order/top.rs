@@ -139,7 +139,7 @@ pub(crate) fn top_rows(
         for order in expression {
             check_deadline(ctx)?;
             let (OrderExpression::Asc(expr) | OrderExpression::Desc(expr)) = order;
-            let value = super::super::filter::eval_expr(store, expr, &row);
+            let value = super::super::filter::evaluate(store, expr, &row, ctx)?;
             check_deadline(ctx)?;
             cost = cost
                 .checked_add(payload_bytes(value.as_ref()))

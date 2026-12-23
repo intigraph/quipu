@@ -55,12 +55,23 @@ pub(super) fn partition(rows: Vec<Bindings>, keys: &[String]) -> Vec<Group> {
 }
 
 /// Evaluate `GROUP BY variables` with `aggregates` over `rows`.
+#[cfg(test)]
 pub(super) fn evaluate(
     store: &Store,
     rows: Vec<Bindings>,
     variables: &[Variable],
     aggregates: &[(Variable, AggregateExpression)],
 ) -> (Vec<Bindings>, Vec<String>) {
+    evaluate_within(store, rows, variables, aggregates, &Default::default()).unwrap()
+}
+
+pub(super) fn evaluate_within(
+    store: &Store,
+    rows: Vec<Bindings>,
+    variables: &[Variable],
+    aggregates: &[(Variable, AggregateExpression)],
+    ctx: &super::TemporalContext,
+) -> crate::error::Result<(Vec<Bindings>, Vec<String>)> {
     let keys: Vec<String> = variables.iter().map(|v| v.as_str().to_string()).collect();
     let agg_vars: Vec<String> = aggregates
         .iter()
@@ -75,7 +86,9 @@ pub(super) fn evaluate(
             }
         }
         for ((_, expr), var) in aggregates.iter().zip(&agg_vars) {
-            if let Some(value) = eval_aggregate(store, expr, &group_rows) {
+            if let Some(value) = super::filter::Evaluation::run(store, ctx, |eval| {
+                eval_aggregate(eval, expr, &group_rows)
+            })? {
                 result_row.insert(var.clone(), value);
             }
         }
@@ -83,7 +96,7 @@ pub(super) fn evaluate(
     }
     let mut vars = keys;
     vars.extend(agg_vars);
-    (result_rows, vars)
+    Ok((result_rows, vars))
 }
 
 #[cfg(test)]

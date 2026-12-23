@@ -112,7 +112,7 @@ pub(super) fn total_within(
         let mut class = None;
         for (i, row) in rows.iter().enumerate() {
             super::pattern_util::check_eval_budget(ctx, i, 0)?;
-            let Some(kind) = kind(super::filter::eval_expr(store, e, row).as_ref()) else {
+            let Some(kind) = kind(super::filter::evaluate(store, e, row, ctx)?.as_ref()) else {
                 return Ok(false);
             };
             // Unbound sorts first against everything, consistently.

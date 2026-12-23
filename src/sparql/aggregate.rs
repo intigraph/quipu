@@ -2,15 +2,15 @@
 
 use spargebra::algebra::{AggregateExpression, AggregateFunction};
 
-use crate::store::Store;
+use super::filter::Evaluation;
 use crate::types::Value;
 
 use super::Bindings;
-use super::filter::eval_expr;
+use super::filter::eval_value;
 
 /// Evaluate an aggregate expression over a group of rows.
-pub fn eval_aggregate(
-    store: &Store,
+pub(super) fn eval_aggregate(
+    store: &Evaluation<'_>,
     agg: &AggregateExpression,
     rows: &[Bindings],
 ) -> Option<Value> {
@@ -41,7 +41,7 @@ pub fn eval_aggregate(
         } => {
             let mut values: Vec<Value> = rows
                 .iter()
-                .filter_map(|row| eval_expr(store, expr, row))
+                .filter_map(|row| eval_value(store, expr, row))
                 .collect();
             if *distinct {
                 values = distinct_values(values);
