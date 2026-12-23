@@ -158,13 +158,15 @@ with the existing signed `epoch_end`; its follower must bootstrap again and
 cannot splice the new epoch into its old cursor.
 
 `store restore` accepts a SQLite database, including its committed WAL state.
-It uses SQLite `VACUUM INTO` for a consistent snapshot into a new destination,
-then adopts it. It never overwrites an existing destination. This command is
+It uses SQLite `VACUUM INTO` for a consistent snapshot in a private staging
+directory beside the destination, checks that copy, publishes it without
+replacing anything, then adopts it. A destination that appears meanwhile is left
+untouched. This command is
 separate from `quipu restore`, which reads a reconstruction pendant/text pack.
 The source store ID is preserved; the destination epoch is new.
 
-A snapshot of an enforced store refuses by default, before the destination is
-created. This covers a still-active owner and a snapshot taken before that
+A snapshot of an enforced store refuses by default and leaves no output, even if
+the source is adopted while the restore runs. This covers a still-active owner and a snapshot taken before that
 owner was retired by a local transfer. Either could otherwise yield a second
 enforced writer for one `store_id`. `--independent-recovery` (library:
 `Store::restore_independent`) accepts that risk for disaster recovery. The
@@ -195,8 +197,10 @@ and record before deciding what to do next; do not report success or blindly
 retry. The committed marker remains `pending` until the file is durable and
 completion is recorded. A repeated adopt against a pending operation refuses
 without minting another epoch; recovery needs an explicit operator disposition.
-Failed restore destinations are retained for inspection, not deleted
-across an uncertain completion.
+A failure after a restore is published, during its adoption, retains the
+destination for inspection; it is not deleted across an uncertain completion.
+A killed process can leave a `.quipu-restore-*` staging directory, which is
+never an owner and holds only a copy.
 
 Stage A deployment does not automatically enforce existing legacy stores.
 Explicit adoption activates the sticky boundary and is an operator action;

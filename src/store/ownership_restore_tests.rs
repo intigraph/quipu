@@ -106,3 +106,85 @@ fn a_retired_or_incomplete_source_refuses_even_with_the_choice() {
         lab.refuses(restore, &copy, "incomplete, retired or malformed");
     }
 }
+
+/// Change the source after the first check passes. The copy carries the new
+/// state, and its refusal must leave neither a destination nor staging behind.
+fn refuses_after(independent: bool, why: &str, setup: fn(&Lab) -> String, change: fn(&Lab, &str)) {
+    let lab = Lab::new();
+    let source = setup(&lab);
+    let target = lab.path("target.db");
+    let mut before = Vec::new();
+    let error = super::restore(
+        &source,
+        &target,
+        independent,
+        || {
+            change(&lab, &source);
+            before = lab.files();
+        },
+        || panic!("a refused copy must not reach publishing"),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains(why), "{error}");
+    assert!(!Path::new(&target).exists());
+    before.retain(|n| !n.starts_with(".quipu-restore-"));
+    assert_eq!(lab.files(), before, "no partial output");
+}
+
+#[test]
+fn a_source_that_changes_after_the_check_leaves_no_output() {
+    let legacy = |lab: &Lab| {
+        let path = lab.path("source.db");
+        drop(Store::open(&path).unwrap());
+        path
+    };
+    let enforced = |lab: &Lab| lab.enforced("source.db").0;
+    refuses_after(false, "--independent-recovery", legacy, |_, source| {
+        Store::adopt(source).unwrap();
+    });
+    for independent in [false, true] {
+        refuses_after(independent, "enroll", legacy, |_, source| {
+            rusqlite::Connection::open(source)
+                .unwrap()
+                .execute_batch("CREATE TABLE ownership_handoff_enrollment(payload TEXT)")
+                .unwrap();
+        });
+    }
+    refuses_after(true, "already reserved", enforced, |lab, source| {
+        let held = Store::open(source).unwrap();
+        let (id, epoch) = (held.store_id().unwrap(), held.log_epoch().unwrap());
+        Store::transfer_local(source, &lab.path("owner.db"), &id, &epoch).unwrap();
+    });
+}
+
+#[test]
+fn a_destination_created_by_someone_else_is_never_replaced_or_removed() {
+    let lab = Lab::new();
+    let (source, _held) = lab.enforced("source.db");
+    let target = lab.path("target.db");
+    let theirs = || {
+        std::fs::write(&target, b"another writer").unwrap();
+        std::fs::write(format!("{target}.ownership.json"), b"their record").unwrap();
+    };
+    let intact = || {
+        assert_eq!(std::fs::read(&target).unwrap(), b"another writer");
+        let record = std::fs::read(format!("{target}.ownership.json")).unwrap();
+        assert_eq!(record, b"their record");
+        assert!(!lab.files().iter().any(|n| n.starts_with(".quipu-restore-")));
+    };
+    // It appears while the copy is being made, then again just before publish.
+    super::restore(&source, &target, true, theirs, || {}).unwrap_err();
+    intact();
+    std::fs::remove_file(&target).unwrap();
+    super::restore(&source, &target, true, || {}, theirs).unwrap_err();
+    intact();
+    // Present from the start, including as a dangling symlink.
+    assert!(Store::restore_independent(&source, &target).is_err());
+    intact();
+    let link = lab.path("dangling.db");
+    std::os::unix::fs::symlink(lab.path("nowhere.db"), &link).unwrap();
+    assert!(Store::restore_independent(&source, &link).is_err());
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(!Path::new(&lab.path("nowhere.db")).exists());
+}

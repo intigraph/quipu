@@ -37,27 +37,55 @@ fn admit(conn: &Connection, independent: bool) -> Result<()> {
     Ok(())
 }
 
-fn restore(source: &str, destination: &str, independent: bool) -> Result<String> {
+/// Every refusal happens before the destination name exists: the copy is made
+/// and judged in a private staging directory, then published without replacing
+/// anything. Cleanup only ever removes that staging directory.
+fn restore(
+    source: &str,
+    destination: &str,
+    independent: bool,
+    after_check: impl FnOnce(),
+    before_publish: impl FnOnce(),
+) -> Result<String> {
     let conn = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    super::super::ownership_startup::require_unenrolled(&conn)?;
-    // An interrupted transfer can leave a retired path whose database still
-    // says ready; its record beside the file is authoritative.
     #[cfg(unix)]
-    super::transfer::require_live(&Path::new(source).canonicalize().map_err(failure)?)?;
-    admit(&conn, independent)?;
-    let reserved = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(Path::new(destination))
+    let origin = Path::new(source).canonicalize().map_err(failure)?;
+    let check = |conn: &Connection| -> Result<()> {
+        super::super::ownership_startup::require_unenrolled(conn)?;
+        // An interrupted transfer can leave a retired path whose database
+        // still says ready; its record beside the file is authoritative.
+        #[cfg(unix)]
+        super::transfer::require_live(&origin)?;
+        admit(conn, independent)
+    };
+    check(&conn)?;
+    let target = std::path::absolute(destination).map_err(failure)?;
+    // Early answer only, to avoid a wasted copy. Publishing decides.
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err(failure("restore destination already exists"));
+    }
+    let parent = target.parent().ok_or_else(|| failure("missing parent"))?;
+    let staging = tempfile::Builder::new()
+        .prefix(".quipu-restore-")
+        .tempdir_in(parent)
         .map_err(failure)?;
-    drop(reserved);
-    conn.execute("VACUUM INTO ?1", [destination])?;
-    // The source may have been adopted since the check above. The copy is the
-    // state actually being restored, so judge it again before binding it.
-    admit(
-        &Connection::open_with_flags(destination, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
-        independent,
+    let staged = staging.path().join("copy.db");
+    after_check();
+    conn.execute(
+        "VACUUM INTO ?1",
+        [staged.to_str().ok_or_else(|| failure("invalid path"))?],
     )?;
+    // The source may have been adopted, enrolled or retired since the first
+    // check. The copy is the state being restored, so judge it as well.
+    check(&Connection::open_with_flags(
+        &staged,
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?)?;
+    before_publish();
+    tempfile::TempPath::try_from_path(staged)
+        .map_err(failure)?
+        .persist_noclobber(&target)
+        .map_err(failure)?;
     Store::bind_snapshot(destination)
 }
 
@@ -65,10 +93,10 @@ impl Store {
     /// Restore a consistent `SQLite` snapshot to a new destination, then adopt it.
     /// Existing destinations are refused; the source is never modified.
     ///
-    /// Refuses a snapshot of an enforced store before creating anything. Use
+    /// Refuses a snapshot of an enforced store and leaves no output. Use
     /// [`Store::restore_independent`] for deliberate disaster recovery.
     pub fn restore(source: &str, destination: &str) -> Result<String> {
-        restore(source, destination, false)
+        restore(source, destination, false, || {}, || {})
     }
 
     /// Restore a snapshot of an enforced store as an independent recovery.
@@ -77,7 +105,7 @@ impl Store {
     /// exclusive: this neither stops nor retires any other writer of that
     /// lineage. Enrolled, retired and incomplete sources still refuse.
     pub fn restore_independent(source: &str, destination: &str) -> Result<String> {
-        restore(source, destination, true)
+        restore(source, destination, true, || {}, || {})
     }
 }
 
