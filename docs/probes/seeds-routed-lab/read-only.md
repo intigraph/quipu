@@ -13,6 +13,11 @@ files around each attempt: row count and content of every table. The recorded
 run is [`read-only-results.json`](read-only-results.json), from a clean build
 of `ed68e1b77cb2`.
 
+The read result is weaker than the write result. The server answered 36 of the
+90 read routes on central, and 38 on owner, with a status other than 2xx, for
+example 400 for a sample request it does not accept. For those routes the run
+shows only that the refused request changed nothing.
+
 The lab turns off two server workers that write to a store without a request:
 vector retention and webhook delivery. Any change it sees comes from a request.
 
