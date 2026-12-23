@@ -370,16 +370,26 @@ impl Store {
         max_txs: usize,
         graphs: &[i64],
     ) -> Result<Vec<(i64, u64)>> {
-        self.check_member_migration_boundary(since_tx, self.latest_tx_id()?, Some(graphs))?;
+        self.tx_rows_through(since_tx, max_txs, graphs, self.latest_tx_id()?)
+    }
+
+    pub(crate) fn tx_rows_through(
+        &self,
+        since_tx: i64,
+        max_txs: usize,
+        graphs: &[i64],
+        head: i64,
+    ) -> Result<Vec<(i64, u64)>> {
+        self.check_member_migration_boundary(since_tx, head, Some(graphs))?;
         let sql = format!(
-            "SELECT tx, COUNT(*) FROM facts WHERE tx > ?1 AND +g IN ({}) \
+            "SELECT tx, COUNT(*) FROM facts WHERE tx > ?1 AND tx <= ?3 AND +g IN ({}) \
              GROUP BY tx ORDER BY tx LIMIT ?2",
             id_list(graphs)
         );
         let rows = self
             .conn
             .prepare(&sql)?
-            .query_map(params![since_tx, max_txs as i64], |r| {
+            .query_map(params![since_tx, max_txs as i64, head], |r| {
                 Ok((r.get(0)?, r.get::<_, i64>(1)?.unsigned_abs()))
             })?
             .collect::<std::result::Result<_, _>>()?;
@@ -486,7 +496,7 @@ impl Store {
         Ok(row)
     }
 
-    fn records_for_tx(
+    pub(crate) fn records_for_tx(
         &self,
         tx: i64,
         capture: Capture,

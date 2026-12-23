@@ -153,6 +153,8 @@ impl Owner {
             readers,
             next_reader: AtomicUsize::new(0),
             admitted: AtomicUsize::new(0),
+            #[cfg(feature = "server")]
+            publications: tokio::sync::watch::channel(()).0,
             capacity,
             placement,
         })

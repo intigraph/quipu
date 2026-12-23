@@ -204,6 +204,27 @@ impl GraphSetDataset {
         self.read_inner(graphs, deadline, false, |_| Ok(()), query)
     }
 
+    /// Subscribe before polling. Hints include recovery and failed writes.
+    #[cfg(feature = "server")]
+    pub fn publication_hints(&self, canonical: &str) -> Option<tokio::sync::watch::Receiver<()>> {
+        Some(self.routed.get(canonical)?.owner.publications.subscribe())
+    }
+
+    /// A single routed owner's publication cut without an attached view.
+    /// The caller must limit all history reads to the published transaction.
+    pub fn read_published<T>(
+        &self,
+        graphs: &[&str],
+        deadline: Instant,
+        query: impl FnOnce(&CapturedRead<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let plans = self.catalog.plan_read(graphs)?;
+        if plans.len() != 1 || plans[0].owner.graph == crate::schema::ROOT_GRAPH_IRI {
+            return Err(refused("expected one routed owner"));
+        }
+        self.read_inner(graphs, deadline, true, |_| Ok(()), |reads| query(&reads[0]))
+    }
+
     fn read_inner<T>(
         &self,
         graphs: &[&str],
