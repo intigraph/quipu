@@ -320,9 +320,13 @@ The server's reactive reasoner:
 
 1. Sees that `dependsOn` changed
 2. Finds `depends_on_transitive` uses `dependsOn` in its body
-3. Re-evaluates that rule
+3. Re-evaluates that rule, to a fixpoint because it is recursive
 4. Derives new transitive edges (grafana now transitively depends on
    pihole, via traefik)
+
+A recursive rule, or a group of rules that feed each other, reaches the same
+closure here as `quipu reason` would, at any depth. When two rules derive the
+same fact, it stays until neither rule supports it.
 
 The derived facts are written as part of the same request, so when the
 response returns a composed `FROM … FROM …#inferred` query already sees

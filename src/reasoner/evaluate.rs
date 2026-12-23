@@ -17,6 +17,7 @@ use rusqlite::params;
 use super::Result;
 use super::compile::{Plan, compile_rule};
 use super::parse::RuleSet;
+use super::project::project_rule_body;
 use super::stratify::stratify;
 use crate::store::{Datum, Store};
 use crate::types::{Op, Value};
@@ -194,144 +195,67 @@ fn run_stratum(
     Ok(())
 }
 
-/// Compute the set of tuples a rule derives from the current world state.
+/// Re-derive the given rules of one stratum from `world`, per rule.
 ///
-/// Used by the reactive reasoner to re-derive a single rule's output
-/// without running the full datafrog iteration.
+/// Used by the reactive reasoner. `world` holds none of these rules' prior
+/// output, so a rule that reads a predicate derived here needs the same
+/// fixpoint as a batch run: one projection would miss every tuple more than
+/// one step from the premises, and the caller would then retract it. Without
+/// such a dependency one projection is already complete.
+///
+/// The caller's write is durable by now, so a rule the batch evaluator would
+/// reject derives nothing here instead of failing the write.
 #[cfg(feature = "reactive-reasoner")]
-pub(crate) fn project_rule_from_world(
-    rule: &super::ast::Rule,
-    world: &World,
-) -> BTreeSet<(i64, i64)> {
-    let mut out = BTreeSet::new();
-    project_rule_body(rule, world, &mut out);
-    out
-}
-
-/// Project a rule's body against the world and add the resulting head
-/// tuples to `out`. This runs one final time after fixpoint to attribute
-/// each derived tuple back to the rule that produced it, and is also the
-/// reactive path's per-rule re-derivation. General over any body length
-/// (quipu-923): positive atoms join left-deep; negated atoms then filter,
-/// mirroring the compiled pipeline's stratified antijoin.
-fn project_rule_body(rule: &super::ast::Rule, world: &World, out: &mut BTreeSet<(i64, i64)>) {
-    use super::ast::{BodyAtom, Term};
-    let mut positives: Vec<&super::ast::Atom> = Vec::new();
-    let mut negatives: Vec<&super::ast::Atom> = Vec::new();
-    for b in &rule.body {
-        match b {
-            BodyAtom::Positive(a) => positives.push(a),
-            BodyAtom::Negative(a) => negatives.push(a),
-        }
-    }
-    if positives.is_empty() {
-        return;
-    }
-    // Safety, mirroring compile: a negated atom over a variable no positive
-    // atom binds derives nothing rather than something surprising.
-    let positive_vars: BTreeSet<&str> = positives
+pub(crate) fn derive_stratum_from_world(
+    ruleset: &RuleSet,
+    rule_indices: &[usize],
+    world: &mut World,
+) -> Result<BTreeMap<usize, BTreeSet<(i64, i64)>>> {
+    let mut derived: BTreeMap<usize, BTreeSet<(i64, i64)>> = rule_indices
         .iter()
-        .flat_map(|a| a.args.iter())
-        .filter_map(|t| match t {
-            Term::Var(v) => Some(v.as_str()),
-            _ => None,
-        })
+        .map(|&idx| (idx, BTreeSet::new()))
         .collect();
-    for neg in &negatives {
-        for term in &neg.args {
-            if let Term::Var(v) = term
-                && !positive_vars.contains(v.as_str())
-            {
-                return;
-            }
+    let heads: BTreeSet<&str> = rule_indices
+        .iter()
+        .map(|&idx| ruleset.rules[idx].head.predicate.as_str())
+        .collect();
+    let recursive = rule_indices.iter().any(|&idx| {
+        let mut body = ruleset.rules[idx].body.iter();
+        body.any(|b| heads.contains(b.atom().predicate.as_str()))
+    });
+    if recursive {
+        let runnable: Vec<usize> = rule_indices
+            .iter()
+            .copied()
+            .filter(|&idx| compiles(&ruleset.rules[idx], world))
+            .collect();
+        run_stratum(ruleset, &runnable, world, &mut derived)?;
+    } else {
+        for (&idx, out) in &mut derived {
+            project_rule_body(&ruleset.rules[idx], world, out);
         }
     }
-
-    let head_tuple = |row: &BTreeMap<&str, i64>| -> Option<(i64, i64)> {
-        let mut out_row = [0_i64; 2];
-        for (i, term) in rule.head.args.iter().enumerate() {
-            out_row[i] = match term {
-                Term::Var(v) => row.get(v.as_str()).copied()?,
-                Term::Iri(iri) => *world.const_ids.get(iri)?,
-                Term::Str(_) => return None,
-            };
-        }
-        Some((out_row[0], out_row[1]))
-    };
-
-    // Left-deep join over the positive atoms.
-    let mut rows: Vec<BTreeMap<&str, i64>> = vec![BTreeMap::new()];
-    for atom in &positives {
-        let Some(tuples) = world.tuples.get(&atom.predicate) else {
-            return;
-        };
-        let mut next = Vec::new();
-        for row in &rows {
-            for &(c0, c1) in tuples {
-                let mut candidate = row.clone();
-                if bind_atom(atom, &[c0, c1], world, &mut candidate) {
-                    next.push(candidate);
-                }
-            }
-        }
-        rows = next;
-        if rows.is_empty() {
-            return;
-        }
-    }
-
-    // Negation-as-failure over the world's (lower-stratum-complete) tuples.
-    'row: for row in rows {
-        for neg in &negatives {
-            // An absent predicate has no tuples: the negation holds vacuously.
-            for &(c0, c1) in world.tuples.get(&neg.predicate).into_iter().flatten() {
-                let mut probe = row.clone();
-                if bind_atom(neg, &[c0, c1], world, &mut probe) {
-                    continue 'row;
-                }
-            }
-        }
-        if let Some(t) = head_tuple(&row) {
-            out.insert(t);
-        }
-    }
+    Ok(derived)
 }
 
-/// Unify one body atom against one stored tuple.
-///
-/// Returns false — rejecting the tuple — when a constant column disagrees
-/// with the fact, or when an already-bound variable would have to take a
-/// second value (the shared-variable check for a two-atom join).
-///
-/// The constant arm is aegis-jgxas: this function used to bind variables and
-/// *silently skip* `Term::Iri`, so `rdf:type(?x, <Commit>)` matched every
-/// typed entity in the graph and the reactive path derived `GitCommit` for
-/// all of them. A constant column is a filter, and an unresolvable constant
-/// matches nothing rather than matching everything.
-fn bind_atom<'a>(
-    atom: &'a super::ast::Atom,
-    row: &[i64],
-    world: &World,
-    out: &mut BTreeMap<&'a str, i64>,
-) -> bool {
-    use super::ast::Term;
-    for (term, &val) in atom.args.iter().zip(row.iter()) {
-        match term {
-            Term::Var(name) => match out.get(name.as_str()) {
-                Some(existing) if *existing != val => return false,
-                _ => {
-                    out.insert(name.as_str(), val);
-                }
-            },
-            Term::Iri(iri) => match world.const_ids.get(iri) {
-                Some(&id) if id == val => {}
-                _ => return false,
-            },
-            // Facts are `Value::Ref` triples; a literal cannot match one.
-            Term::Str(_) => return false,
-        }
-    }
-    true
+/// Whether the batch evaluator accepts `rule` with the constants interned now.
+#[cfg(feature = "reactive-reasoner")]
+fn compiles(rule: &super::ast::Rule, world: &World) -> bool {
+    let mut scratch = Iteration::new();
+    let vars: BTreeMap<String, Variable<(i64, i64)>> = rule
+        .body
+        .iter()
+        .map(|b| b.atom().predicate.clone())
+        .map(|pred| (pred.clone(), scratch.variable(&pred)))
+        .collect();
+    compile_rule(
+        &mut scratch,
+        rule,
+        &world.const_ids,
+        &vars,
+        &BTreeMap::new(),
+    )
+    .is_ok()
 }
 
 // ── World: term-id cache + per-predicate tuples ───────────────
@@ -609,7 +533,9 @@ pub(crate) fn write_rule_delta(
 
     let asserted = datums.iter().filter(|d| d.op == Op::Assert).count();
     let retracted = datums.iter().filter(|d| d.op == Op::Retract).count();
-    store.transact_to_graph(&datums, timestamp, Some("reasoner"), Some(&source), graph)?;
+    // Scoped to this rule's own claims: another rule may derive the same tuple,
+    // and an unscoped retraction would close that rule's row as well.
+    store.transact_snapshot(&datums, timestamp, Some("reasoner"), &source, graph)?;
     Ok((asserted, retracted + demoted))
 }
 
