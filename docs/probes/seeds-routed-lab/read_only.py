@@ -39,10 +39,12 @@ GRAPHS = [GRAPH, EPHEMERAL, ARCHIVE, OPERATIONS, *(
 OWNER_FILE = "board"
 OWNER_TOKEN = "FAKE_WRITE_owner_lab_only"
 UNKNOWN_TOKEN = "FAKE_unknown_lab_only"
-# Vector retention writes its own state soon after each start. Off, so that every
-# change to a store comes from a request.
-NO_RETENTION = "[quipu.embedding]\nsuperseded_retention_days = 0\n"
-SETTINGS = '[quipu]\nbase_ns = "https://example.org/lab/"\n' + NO_RETENTION
+# Two workers write to the store on their own: vector retention soon after each
+# start, and webhook delivery, which records its attempts. Both are off, so every
+# change comes from a request. Without its signing key, delivery does not start.
+QUIET = ("[quipu.embedding]\nsuperseded_retention_days = 0\n"
+         '[quipu.events]\npush_signing_key_file = "/nonexistent/lab-has-no-key"\n')
+SETTINGS = '[quipu]\nbase_ns = "https://example.org/lab/"\n' + QUIET
 REASON = "missing_or_invalid_bearer_token"
 
 # caller kind -> (board graphs it is granted, other central graphs it reads)
@@ -337,7 +339,7 @@ def previous_release(matrix, lab, server, crew):
         (directory / ".bobbin").mkdir(parents=True)
         config = directory / ".bobbin/config.toml"
         lab.write(config, f'[quipu.server]\nauth_token = "{OWNER_TOKEN}"\ncrew_credentials_file = "{crew}"\n{extra}'
-                          + NO_RETENTION)
+                          + QUIET)
         store = directory / "store.db"
         checked = subprocess.run([server, "--check-config", str(config)], cwd=directory, env=lab.env,
                                  capture_output=True, text=True, timeout=60)
