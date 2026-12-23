@@ -95,31 +95,8 @@ pub(crate) fn run(
             )
         })
         .collect();
-    let mut readers = store.search_readers.borrow_mut();
-    // Do not retain idle connections to graphs no longer selected/registered.
-    readers.retain(|key, reader| {
-        Arc::strong_count(reader) > 1
-            || shards
-                .iter()
-                .any(|s| key == &(s.path.clone(), s.graph.clone()))
-    });
-    for (index, shard) in shards.iter().enumerate() {
-        if deadline.passed() {
-            coverage.push(status(shard, "timeout", None));
-            continue;
-        }
-        let key = (shard.path.clone(), shard.graph.clone());
-        if !readers.contains_key(&key) && readers.len() >= config.max_search_shards {
-            coverage.push(status(shard, "capacity", None));
-            continue;
-        }
-        let reader = readers.entry(key).or_default();
-        // A timed-out worker retains its reader. Never enqueue work behind it.
-        if Arc::strong_count(reader) > 1 {
-            coverage.push(status(shard, "busy", None));
-            continue;
-        }
-        let reader = reader.clone();
+    let launch = |index: usize, reader: Reader| {
+        let shard = &shards[index];
         let batch = batch.clone();
         let shard = shard.clone();
         let mut request = request.clone();
@@ -137,7 +114,7 @@ pub(crate) fn run(
         let provider = store.embedding_provider.clone();
         let trace = traces[&(shard.source.clone(), shard.graph.clone())].clone();
         // Each worker owns one connection. No shared &Store crosses threads.
-        let spawned = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("quipu-search-shard".into())
             .spawn(move || {
                 let _budget = crate::time::set_request_deadline(Some(deadline));
@@ -187,23 +164,44 @@ pub(crate) fn run(
                 });
                 drop(reader);
                 let _ = tx.send((index, out));
-            });
-        match spawned {
-            Ok(_) => {
-                pending.insert(index, shards[index].clone());
-            }
-            Err(error) => coverage.push(status(
-                &shards[index],
-                "unavailable",
-                Some(error.to_string()),
-            )),
-        }
-    }
-    drop(readers);
-    drop(tx);
+            })
+    };
     let mut responses = BTreeMap::new();
     let mut validation_error = None;
-    while !pending.is_empty() {
+    let mut readers = store.search_readers.borrow_mut();
+    let limit = config.max_search_shards;
+    readers.retain(|(path, graph), reader| {
+        Arc::strong_count(reader) > 1 || shards.iter().any(|s| &s.path == path && &s.graph == graph)
+    });
+    // A configuration change may reduce the limit between requests.
+    while readers.len() > limit {
+        let Some(key) = idle_key(&readers, None) else {
+            break;
+        };
+        readers.remove(&key);
+    }
+    let mut next = 0;
+    loop {
+        while next < shards.len() && pending.len() < limit && !deadline.passed() {
+            let shard = &shards[next];
+            match acquire(&mut readers, shard, limit) {
+                Ok(reader) => match launch(next, reader) {
+                    Ok(_) => {
+                        pending.insert(next, shard.clone());
+                    }
+                    Err(error) => {
+                        coverage.push(status(shard, "unavailable", Some(error.to_string())));
+                    }
+                },
+                // Wait only for our own work. Older workers may outlive their request.
+                Err("capacity") if !pending.is_empty() => break,
+                Err(state) => coverage.push(status(shard, state, None)),
+            }
+            next += 1;
+        }
+        if pending.is_empty() {
+            break;
+        }
         match rx.recv_timeout(Duration::from_millis(deadline.remaining_millis())) {
             Ok((index, result)) => {
                 let shard = pending.remove(&index).expect("one result per worker");
@@ -233,6 +231,8 @@ pub(crate) fn run(
             Err(_) => break,
         }
     }
+    drop(readers);
+    coverage.extend(shards[next..].iter().map(|s| status(s, "timeout", None)));
     if let Some(error) = validation_error {
         return Err(error);
     }
@@ -250,11 +250,14 @@ pub(crate) fn run(
         // rather than merging missing answers into a successful empty result.
         return Err(deadline.request_timeout());
     }
-    let partial = coverage.iter().any(|s| s["status"] != "complete");
+    let searched = responses.len();
+    let partial = searched != coverage.len();
     let mut response = merge::responses(store, input, responses.into_values().collect())?;
     response["search_scope"] = scope.coverage(store, input);
     response["search_scope"]["execution"] = json!("parallel-graphs/v1");
-    response["search_scope"]["shards"] = json!(coverage);
+    response["search_scope"]["searched"] = json!(searched);
+    response["search_scope"]["skipped"] = json!(coverage.len() - searched);
+    response["search_scope"]["shards"] = Value::Array(coverage);
     response["search_scope"]["partial"] = json!(partial);
     response["search_scope"]["shard_timeout_ms"] = json!(ms);
     if partial {
@@ -267,6 +270,42 @@ pub(crate) fn run(
         response["retrieval"]["status"] = json!("partial");
     }
     Ok(Some(response))
+}
+
+fn idle_key(readers: &Readers, path: Option<&str>) -> Option<(String, String)> {
+    readers
+        .iter()
+        .find(|((file, _), reader)| {
+            path.is_none_or(|path| file == path) && Arc::strong_count(reader) == 1
+        })
+        .map(|(key, _)| key.clone())
+}
+
+// The map owns one reference. Workers release theirs before sending completion.
+// Reuse an idle connection only within its file, with a fresh snapshot and selector.
+fn acquire(
+    readers: &mut Readers,
+    shard: &Shard,
+    limit: usize,
+) -> std::result::Result<Reader, &'static str> {
+    let key = (shard.path.clone(), shard.graph.clone());
+    if let Some(reader) = readers.get(&key) {
+        return if Arc::strong_count(reader) == 1 {
+            Ok(reader.clone())
+        } else {
+            Err("busy")
+        };
+    }
+    if readers.len() >= limit {
+        if let Some(idle) = idle_key(readers, Some(&shard.path)) {
+            let reader = readers.remove(&idle).unwrap();
+            readers.insert(key, reader.clone());
+            return Ok(reader);
+        }
+        let idle = idle_key(readers, None).ok_or("capacity")?;
+        readers.remove(&idle);
+    }
+    Ok(readers.entry(key).or_default().clone())
 }
 
 fn status(shard: &Shard, state: &str, error: Option<String>) -> Value {
