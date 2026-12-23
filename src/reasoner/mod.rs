@@ -35,6 +35,7 @@ pub mod historical;
 mod historical_bounded;
 pub mod history_attestation;
 pub mod parse;
+mod project;
 pub mod provenance;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod raw_history;
