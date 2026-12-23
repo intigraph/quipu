@@ -139,11 +139,19 @@ pub(crate) fn run(
                     reader.embedding_provider = provider;
                     reader.set_busy_timeout(Duration::from_millis(deadline.remaining_millis()))?;
                     crate::time::check_request_deadline()?;
+                    #[cfg(test)]
+                    let turn = batch
+                        .as_ref()
+                        .and_then(|_| crate::lexical::shared::gate::turn(&shard.path));
                     let snapshot = reader.conn.unchecked_transaction()?;
                     let as_of_tx = reader.latest_tx_id()?;
                     drop(acquisition);
                     let rank = batch.as_ref().and_then(|b| b.attach(reader));
                     let _scans = batch.as_ref().map(|_| fanout::worker(rank.is_some()));
+                    #[cfg(test)]
+                    if let Some(turn) = turn {
+                        turn.finish(rank.is_some());
+                    }
                     if automatic {
                         prepare_automatic(reader, &mut request)?;
                     }

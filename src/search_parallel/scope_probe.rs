@@ -13,6 +13,10 @@ impl crate::EmbeddingProvider for Generated {
 }
 
 fn populate(store: &mut Store, named: usize) -> Vec<String> {
+    populate_root(store, named, 12000)
+}
+
+fn populate_root(store: &mut Store, named: usize, root: usize) -> Vec<String> {
     use crate::EmbeddingProvider;
     let mut graphs = vec![ROOT.to_owned()];
     let label = store
@@ -27,7 +31,7 @@ fn populate(store: &mut Store, named: usize) -> Vec<String> {
         .unwrap();
     for i in 0..=named {
         let (g, count) = if i == 0 {
-            (0, 12000)
+            (0, root)
         } else {
             let iri = format!("urn:plane:{i}");
             let id = store.graph_create(&iri).unwrap();
@@ -152,9 +156,13 @@ fn graph_scope_phase_probe() {
 }
 
 fn quota_reader(graphs: usize, slots: usize) -> (tempfile::TempDir, Store) {
+    quota_reader_root(graphs, slots, 12000)
+}
+
+fn quota_reader_root(graphs: usize, slots: usize, root: usize) -> (tempfile::TempDir, Store) {
     let (dir, mut store) = fixture();
     // The fixture already contains ROOT and one named graph.
-    populate(&mut store, graphs - 2);
+    populate_root(&mut store, graphs - 2, root);
     drop(store);
     let path = dir.path().join("main.db");
     let mut reader = Store::open_read_only(path.to_str().unwrap()).unwrap();
@@ -182,7 +190,8 @@ fn quota_search(reader: &Store, mode: &str, graphs: usize) -> Value {
                 *counts.entry(shard["status"].as_str().unwrap()).or_insert(0) += 1;
             }
             assert_eq!(scope["searched"], counts["complete"]);
-            json!({"ms":ms,"counts":counts,"results":out["results"],"partial":scope["partial"]})
+            json!({"ms":ms,"counts":counts,"results":out["results"],"partial":scope["partial"],
+                "bounded":out.get("keyword_bound").is_some()})
         }
         Err(Error::RequestTimeout { .. }) => json!({"ms":ms,"request_timeout":true}),
         Err(e) => panic!("{e}"),
@@ -213,9 +222,8 @@ fn counters(group: &std::path::Path) -> [u64; 4] {
     })
 }
 
-#[test]
-#[ignore = "requires a dedicated eight-core cgroup and the matrix driver"]
-fn graph_scope_quota_probe() {
+/// This process's cgroup and its limit, which must be exactly eight cores.
+fn eight_core_group() -> (std::path::PathBuf, String) {
     let membership = std::fs::read_to_string("/proc/self/cgroup").unwrap();
     let path = membership
         .lines()
@@ -224,7 +232,22 @@ fn graph_scope_quota_probe() {
     let group = std::path::Path::new("/sys/fs/cgroup").join(path);
     let quota = std::fs::read_to_string(group.join("cpu.max")).unwrap();
     assert_eq!(quota.trim(), "800000 100000");
-    let param = |key| std::env::var(key).unwrap().parse::<usize>().unwrap();
+    (group, quota.trim().to_owned())
+}
+
+fn param(key: &str) -> usize {
+    std::env::var(key).unwrap().parse().unwrap()
+}
+
+fn load_average() -> f64 {
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap();
+    load.split_whitespace().next().unwrap().parse().unwrap()
+}
+
+#[test]
+#[ignore = "requires a dedicated eight-core cgroup and the matrix driver"]
+fn graph_scope_quota_probe() {
+    let (group, quota) = eight_core_group();
     let graphs = param("PROBE_GRAPHS");
     let mode = std::env::var("PROBE_MODE").unwrap();
     let (_dir, reader) = quota_reader(graphs, param("PROBE_SLOTS"));
@@ -252,21 +275,114 @@ fn graph_scope_quota_probe() {
         let _stop = Stop(&running);
         std::thread::sleep(Duration::from_millis(200));
         for run in 0..=5 {
-            let load = std::fs::read_to_string("/proc/loadavg").unwrap();
+            let load = load_average();
             let before = counters(&group);
             let mut row = quota_search(&reader, &mode, graphs);
             let after = counters(&group);
             row["cpu"] = json!((0..4).map(|i| after[i] - before[i]).collect::<Vec<_>>());
-            row["quota"] = json!(quota.trim());
-            row["load"] = json!(
-                load.split_whitespace()
-                    .next()
-                    .unwrap()
-                    .parse::<f64>()
-                    .unwrap()
-            );
+            row["quota"] = json!(quota);
+            row["load"] = json!(load);
             row["cache"] = json!(if run == 0 { "cold" } else { "warm" });
             println!("SAMPLE {row}");
         }
     });
+}
+
+/// Wait until no worker of an earlier request still holds a reader.
+fn settle(reader: &Store) -> f64 {
+    let start = std::time::Instant::now();
+    while reader
+        .search_readers
+        .borrow()
+        .values()
+        .any(|r| Arc::strong_count(r) > 1)
+    {
+        assert!(start.elapsed() < Duration::from_secs(30), "worker stuck");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    start.elapsed().as_secs_f64() * 1000.
+}
+
+/// Commit before the first attachment and then after every `every` of them.
+/// Zero never commits, one commits once. All cases take the same turns, so
+/// serializing attachments cannot favor the control.
+fn fallback_row(reader: &Store, graphs: usize, every: usize, cpu: impl Fn() -> [u64; 4]) -> Value {
+    use crate::lexical::shared::{counts, gate};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = reader.conn.path().unwrap().to_owned();
+    let writer = Store::open(&path).unwrap();
+    let commits = Arc::new(AtomicUsize::new(0));
+    let made = commits.clone();
+    let gate = gate::install(&path, move |decided| {
+        let due = match every {
+            0 => false,
+            1 => decided == 0,
+            n => decided.is_multiple_of(n),
+        };
+        if due {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            writer.intern(&format!("urn:commit:{n}")).unwrap();
+            made.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    counts::reset(&path);
+    let before = cpu();
+    let (mut row, phases, settled) = search_phases::run(true, || {
+        let row = quota_search(reader, "keyword", graphs);
+        // Timed-out workers still belong to this request's cost.
+        let settled = settle(reader);
+        (row, search_phases::sample_ms(), settled)
+    });
+    let after = cpu();
+    let [independent, shared] = counts::finish(&path);
+    let [eligible, attached] = gate.counts();
+    row["cpu"] = json!((0..4).map(|i| after[i] - before[i]).collect::<Vec<_>>());
+    row["keyword_ms"] = json!(phases[2]);
+    row["ranking_ms"] = json!(phases[3]);
+    row["settle_ms"] = json!(settled);
+    row["commits"] = json!(commits.load(Ordering::Relaxed));
+    row["eligible"] = json!(eligible);
+    row["attached"] = json!(attached);
+    row["independent"] = json!(independent);
+    row["shared"] = json!(shared);
+    row
+}
+
+#[test]
+fn fallback_rows_separate_the_control_from_each_exposure() {
+    let (_dir, reader) = quota_reader(6, 2);
+    let mut control = None;
+    for (every, commits, attached) in [(0, 0, 6), (1, 1, 0), (3, 3, 0)] {
+        let row = fallback_row(&reader, 6, every, || [0; 4]);
+        assert_eq!(row["partial"], false, "{row}");
+        assert_eq!(row["bounded"], false);
+        assert_eq!(row["commits"], commits);
+        assert_eq!(row["eligible"], 6);
+        assert_eq!(row["attached"], attached);
+        assert_eq!(row["independent"], 6 - attached);
+        assert_eq!(row["shared"], usize::from(attached > 0));
+        assert_eq!(
+            &row["results"],
+            control.get_or_insert_with(|| row["results"].clone())
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a dedicated eight-core cgroup and graph-fallback.py"]
+fn graph_fallback_quota_probe() {
+    let (group, quota) = eight_core_group();
+    let (graphs, every) = (param("PROBE_GRAPHS"), param("PROBE_COMMIT_EVERY"));
+    let (_dir, mut reader) = quota_reader_root(graphs, param("PROBE_SLOTS"), param("PROBE_ROOT"));
+    // The default keeps a fifth of the request budget back. Give the graphs all of it.
+    reader.search_config_mut().shard_timeout_ms = 3000;
+    for run in 0..=5 {
+        let load = load_average();
+        let mut row = fallback_row(&reader, graphs, every, || counters(&group));
+        row["quota"] = json!(quota);
+        row["load"] = json!(load);
+        row["cache"] = json!(if run == 0 { "cold" } else { "warm" });
+        println!("SAMPLE {row}");
+    }
 }
