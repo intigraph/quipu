@@ -34,6 +34,8 @@ jobs:
   - ci:writer-ownership
   - ci:clippy
   - ci:test
+  - ci:test-shacl
+  - ci:test-owl
   - ci:generated-docs
   - ci:build
   - ci:wasm
@@ -122,6 +124,8 @@ classes:
       ci:writer-ownership: no Rust or test changed
       ci:clippy: no Rust changed
       ci:test: no Rust or test changed
+      ci:test-shacl: no Rust or test changed
+      ci:test-owl: no Rust or test changed
       ci:build: no Rust or manifest changed
       ci:wasm: no wasm source or manifest changed
       ci:wasm-explorer: no wasm source or manifest changed
@@ -142,6 +146,8 @@ classes:
       ci:writer-ownership: no Rust or test changed
       ci:clippy: no Rust changed
       ci:test: no Rust or test changed
+      ci:test-shacl: no Rust or test changed
+      ci:test-owl: no Rust or test changed
       ci:generated-docs: the changelog is not a generated doc
       ci:build: no Rust or manifest changed
       ci:wasm: no wasm source or manifest changed
@@ -159,6 +165,8 @@ classes:
       - ci:writer-ownership
       - ci:clippy
       - ci:test
+      - ci:test-shacl
+      - ci:test-owl
       - ci:build
       - ci:check
       - ci:source-size
@@ -188,6 +196,8 @@ classes:
       ci:writer-ownership: root crate unchanged
       ci:clippy: root crate unchanged
       ci:test: root crate unchanged
+      ci:test-shacl: root crate unchanged
+      ci:test-owl: root crate unchanged
       ci:generated-docs: wasm does not feed generated docs
       ci:build: root crate unchanged
       ci:lint-markdown: no top-level Markdown changed
@@ -208,6 +218,8 @@ classes:
     required:
       - ci:build
       - ci:test
+      - ci:test-shacl
+      - ci:test-owl
       - ci:check
     bypass:
       ci:fmt: a version bump changes no Rust formatting

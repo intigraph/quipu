@@ -16,6 +16,8 @@ CI classifies changes using `ci/change-classes.yml`. Draft pull requests
 skip many jobs. For a ready PR, a push to `main` or a merge-queue tree,
 the class determines which jobs must run. Format, Clippy, Test and Build
 have bypass jobs that preserve check names when their work is skipped.
+**Test (shacl)** passes only when two parallel jobs, **Shacl test suite** and
+**OWL test suite**, both pass; it reports the bypass itself.
 **Generated docs drift** runs conditionally.
 
 **Release correctness** checks the classification and job results with
