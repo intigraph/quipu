@@ -849,7 +849,7 @@ Text search defaults to hybrid when embeddings are available and the enabled key
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `all_graphs` | boolean | no | Search ROOT and all registered named graphs, excluding metadata, inferred companions and configured search.exclude_graphs. Omitted scope retains the stored default independently of parallel execution. Explicit configuration overrides it. |
+| `all_graphs` | boolean | no | Search ROOT and all registered named graphs, excluding metadata, inferred companions and configured search.exclude_graphs and search.exclude_graph_prefixes. Omitted scope retains the stored default independently of parallel execution. Explicit configuration overrides it. |
 | `alpha` | number | no | Semantic weight. Hybrid alpha=1 preserves semantic results exactly, alpha=0 returns keyword results. |
 | `anchor` | string | no | Root the search on ONE entity (IRI, CURIE or exact label; ambiguity is refused, never guessed) and rank by hop distance from it. Requires [quipu.search] anchored = true on the server. |
 | `anchor_mode` | string: `decay`, `sort`, `filter` | no | decay (default): score x decay^hops; sort: hops first; filter: only reachable results. |

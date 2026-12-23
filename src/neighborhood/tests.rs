@@ -216,6 +216,11 @@ fn guards_run_before_embedding() {
         .push(crate::schema::ROOT_GRAPH_IRI.into());
     assert!(prepare(&cfg, &i, Some(&provider)).is_err());
     cfg.exclude_graphs.clear();
+    for prefix in ["", "urn:quipu:graph:"] {
+        cfg.exclude_graph_prefixes = vec![prefix.into()];
+        assert!(prepare(&cfg, &i, Some(&provider)).is_err());
+    }
+    cfg.exclude_graph_prefixes = vec!["urn:example:staging:".into()];
     cfg.max_limit = 9;
     assert!(prepare(&cfg, &i, Some(&provider)).is_err());
     cfg.max_limit = 1000;

@@ -7,6 +7,7 @@ pub(crate) struct GraphScope {
     pub ids: Vec<i64>,
     pub explicit: bool,
     pub all: bool,
+    prefix_excluded: usize,
 }
 
 mod breadth;
@@ -127,10 +128,20 @@ impl GraphScope {
         }
         ids.sort_unstable();
         ids.dedup();
-        for iri in &store.search_config().exclude_graphs {
-            oxrdf::NamedNode::new(iri)
-                .map_err(|e| Error::InvalidValue(format!("invalid excluded graph IRI: {e}")))?;
-            ids.retain(|id| store.graph_display_name(*id) != *iri);
+        let config = store.search_config();
+        config.validate_graph_exclusions()?;
+        let mut prefix_excluded = 0;
+        if !config.exclude_graphs.is_empty() || !config.exclude_graph_prefixes.is_empty() {
+            ids.retain(
+                |id| match config.graph_exclusion(&store.graph_display_name(*id)) {
+                    Some(crate::config::GraphExclusion::Prefix) => {
+                        prefix_excluded += 1;
+                        false
+                    }
+                    Some(crate::config::GraphExclusion::Exact) => false,
+                    None => true,
+                },
+            );
         }
         if ids.is_empty() {
             return Err(Error::InvalidValue(
@@ -139,7 +150,12 @@ impl GraphScope {
         }
         let explicit = explicit || ((default_all || default_list) && ids.as_slice() != [0]);
         let all = all && ids.as_slice() != [0];
-        Ok(Self { ids, explicit, all })
+        Ok(Self {
+            ids,
+            explicit,
+            all,
+            prefix_excluded,
+        })
     }
 
     // Search scopes are read composition scopes. Unlike write-side lookup,
@@ -203,6 +219,8 @@ impl GraphScope {
             "default_source": default_source,
             "graphs": self.ids.iter().map(|id| store.graph_display_name(*id)).collect::<Vec<_>>(),
             "excluded_graphs": store.search_config().exclude_graphs,
+            "excluded_graph_prefixes": store.search_config().exclude_graph_prefixes,
+            "prefix_excluded": self.prefix_excluded,
             "named_vectors_enabled": store.search_config().named_graphs,
             "index_completeness": "not_certified",
             "remote_endpoints": "not_searched"

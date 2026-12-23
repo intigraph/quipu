@@ -23,6 +23,7 @@ fn membership_seek_scale_comparison() {
     let scope = GraphScope {
         ids: vec![graph],
         explicit: true,
+        prefix_excluded: 0,
         all: false,
     };
     for run in 0..6 {
@@ -85,6 +86,7 @@ fn membership_matches_distinct_across_graphs_and_temporal_boundaries() {
         let scope = GraphScope {
             ids,
             explicit: true,
+            prefix_excluded: 0,
             all: false,
         };
         for at in [None, Some("2025-12-31"), Some("2026-01-01")] {

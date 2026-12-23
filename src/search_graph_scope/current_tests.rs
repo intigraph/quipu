@@ -42,6 +42,7 @@ fn mutations_replacements_and_rollbacks_preserve_exact_membership() {
         !GraphScope {
             ids: vec![graph],
             explicit: true,
+            prefix_excluded: 0,
             all: false
         }
         .entities(&s, None)
@@ -110,6 +111,7 @@ fn update_or_replace_removes_the_evicted_rows_graph() {
     let root = GraphScope {
         ids: vec![0],
         explicit: true,
+        prefix_excluded: 0,
         all: false,
     };
     assert!(!root.entities(&s, None).unwrap().contains(&alpha));
@@ -139,6 +141,7 @@ fn an_index_row_cannot_admit_an_entity_outside_its_graph() {
     let scope = GraphScope {
         ids: vec![graph],
         explicit: true,
+        prefix_excluded: 0,
         all: false,
     };
     let mut membership = scope.membership(None);
@@ -164,6 +167,7 @@ fn missing_maintenance_falls_back_and_writer_rebuilds() {
     let scope = GraphScope {
         ids: vec![0],
         explicit: true,
+        prefix_excluded: 0,
         all: false,
     };
     assert!(!scope.entities(&s, None).unwrap().is_empty());
@@ -212,6 +216,7 @@ fn readonly_legacy_fallback_and_reopen_migration_are_exact() {
     let scope = GraphScope {
         ids: vec![0],
         explicit: true,
+        prefix_excluded: 0,
         all: false,
     };
     assert!(scope.entities(&read, None).unwrap().contains(&10000001));

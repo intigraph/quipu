@@ -238,3 +238,68 @@ fn configured_default_graphs_replace_the_omitted_scope_and_report_gaps() {
         .to_string();
     assert!(err.contains("registered graph"), "{err}");
 }
+
+#[test]
+fn prefix_exclusions_follow_registration_and_combine_with_exact_rules() {
+    let mut s = fixture();
+    let input = json!({"mode":"keyword","query":"shared"});
+    let scope = |s: &Store| crate::tool_search(s, &input).unwrap()["search_scope"].clone();
+    let original = scope(&s);
+    assert_eq!(original["excluded_graph_prefixes"], json!([]));
+    assert_eq!(original["prefix_excluded"], 0);
+    assert_eq!(
+        original["graphs"],
+        json!([crate::schema::ROOT_GRAPH_IRI, "urn:graph:a", "urn:graph:b"])
+    );
+    *s.search_config_mut() = toml::from_str(
+        "exclude_graph_prefixes = ['urn:graph:', 'urn:graph:a']\nexclude_graphs = ['urn:example:exact']"
+    ).unwrap();
+    assert_eq!(scope(&s)["prefix_excluded"], 2);
+    for graph in [
+        "urn:graph:new",
+        "urn:example:exact",
+        "urn:example:urn:graph:new",
+    ] {
+        s.graph_create(graph).unwrap();
+    }
+    let filtered = scope(&s);
+    assert_eq!(filtered["prefix_excluded"], 3);
+    assert_eq!(
+        filtered["excluded_graph_prefixes"],
+        json!(["urn:graph:", "urn:graph:a"])
+    );
+    assert_eq!(
+        filtered["graphs"],
+        json!([crate::schema::ROOT_GRAPH_IRI, "urn:example:urn:graph:new"])
+    );
+    assert!(!filtered.to_string().contains("urn:graph:b"));
+    for selection in [
+        json!({"graph":"urn:graph:new"}),
+        json!({"graphs":["urn:graph:b","urn:example:exact"]}),
+    ] {
+        let err = GraphScope::parse_keyword(&s, &selection).err().unwrap();
+        assert!(
+            err.to_string()
+                .contains("empty after configured exclusions")
+        );
+    }
+}
+
+#[test]
+fn prefix_exclusions_reject_empty_and_root_prefixes() {
+    for (prefix, reason) in [
+        ("", "nonempty"),
+        ("urn:", "ROOT"),
+        (crate::schema::ROOT_GRAPH_IRI, "ROOT"),
+    ] {
+        let message = toml::from_str::<crate::config::SearchConfig>(&format!(
+            "exclude_graph_prefixes = ['{prefix}']"
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(
+            message.contains("exclude_graph_prefixes") && message.contains(reason),
+            "{message}"
+        );
+    }
+}

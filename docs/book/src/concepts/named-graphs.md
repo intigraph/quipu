@@ -96,7 +96,13 @@ Configure retrieval policy under `[quipu.search]`:
 ```toml
 default_graph_scope = "all"
 exclude_graphs = ["urn:example:quarantine", "urn:example:private-work"]
+exclude_graph_prefixes = ["urn:quipu:import:staging:"]
 ```
+
+Exact exclusions match whole IRIs. Prefixes match the start of an IRI,
+including graphs registered after startup. The example keeps new staging
+graphs out of search without having to list each import. An empty prefix
+or one matching `urn:quipu:graph:root` is invalid.
 
 To search a chosen set by default instead of everything, list it:
 
@@ -111,8 +117,7 @@ listed graph that has not been registered yet is skipped and named in
 Use `default_graph_scope = "root"` for the previous implicit scope. Requests
 can select `graph: "urn:quipu:graph:root"`, one named graph IRI, `graphs: [iri,
 iri]`, or `all_graphs: true`. Configured exclusions apply to all selections;
-a selection emptied by exclusions refuses. These controls are retrieval
-policy, **not access control**. Deployments needing tenant isolation must
+a selection emptied by exclusions refuses. Exclusions are retrieval policy, not access control. Deployments needing tenant isolation must
 enforce authorization separately. Configure exclusions before exposing a
 store containing scratch or quarantine graphs to general search.
 
