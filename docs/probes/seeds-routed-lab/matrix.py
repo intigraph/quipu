@@ -63,19 +63,7 @@ def matrix(lab, servers, creates, expected_history_refusal=False):
         lab.result["comment_join"][name] = row
         if row["status"] != 200 or row["body"].get("count") != 6:
             raise RuntimeError(f"{name} comment join did not return six facts")
-    query = (f'SELECT ?s WHERE {{ GRAPH <{lab.graph}> {{ ?s <https://schema.org/name> ?name '
-             'FILTER(CONTAINS(STR(?name), "Edited lab control")) } }')
-    lab.result["substring"] = {}
-    for name, url in zip(("legacy", "routed"), servers):
-        rows = [lab.http(url, "/query", {"query": query}, extra_headers={
-            "X-Quipu-Require-Substring": "v6"}) for _ in range(20)]
-        lab.result["substring"][name] = {
-            "requests": rows,
-            "p50_seconds": statistics.median(row["seconds"] for row in rows),
-            "p95_seconds": sorted(row["seconds"] for row in rows)[math.ceil(len(rows) * .95) - 1],
-            "refusal_rate": sum(row["status"] != 200 for row in rows) / len(rows)}
-    lab.save()
-
+    substring(lab, servers)
     pair("search", "search", "Edited lab control")
     blockers = pair("create_blocker", "create", "Lab prerequisite", "--workflow-run",
                     "urn:lab:run", "--step", "blocker", "--visit", "1")
@@ -133,3 +121,18 @@ def matrix(lab, servers, creates, expected_history_refusal=False):
     lab.result["matrix_complete"] = True
     lab.save()
     return item
+
+
+def substring(lab, servers):
+    query = (f'SELECT ?s WHERE {{ GRAPH <{lab.graph}> {{ ?s <https://schema.org/name> ?name '
+             'FILTER(CONTAINS(STR(?name), "Edited lab control")) } }')
+    lab.result["substring"] = {}
+    for name, url in zip(("legacy", "routed"), servers):
+        rows = [lab.http(url, "/query", {"query": query}, extra_headers={
+            "X-Quipu-Require-Substring": "v6"}) for _ in range(20)]
+        lab.result["substring"][name] = {
+            "requests": rows,
+            "p50_seconds": statistics.median(row["seconds"] for row in rows),
+            "p95_seconds": sorted(row["seconds"] for row in rows)[math.ceil(len(rows) * .95) - 1],
+            "refusal_rate": sum(row["status"] != 200 for row in rows) / len(rows)}
+    lab.save()
