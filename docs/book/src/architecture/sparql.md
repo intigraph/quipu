@@ -153,6 +153,15 @@ and `ex:` stands for `http://example.org/`.
 | VALUES | Supported | `VALUES ?x { "a" "b" }`, multi-column, `UNDEF` (`src/sparql/values.rs`) |
 | Property paths | Supported | Reverse `^`, Sequence `/`, Alternative `\|`, `*`, `+` (`src/sparql/property_path.rs`) |
 
+### Correlated existence checks
+
+`BIND(EXISTS { ?item ex:source ?source } AS ?hasSource)` binds a boolean
+for each item. A missing match gives `false`, and `NOT EXISTS` reverses the
+result. The inner pattern uses the current row and active graph, just as in
+`FILTER EXISTS`. You can also use these checks in `SELECT` expressions,
+`HAVING`, and `ORDER BY`. Read failures, timeouts, and exhausted query budgets
+fail the query even inside `COALESCE`.
+
 ### Aggregates
 
 | Function | Example |

@@ -57,7 +57,7 @@ pub(super) fn sort_rows(
         for order in expression {
             check_deadline(ctx)?;
             let (OrderExpression::Asc(expr) | OrderExpression::Desc(expr)) = order;
-            let value = super::filter::eval_expr(store, expr, &row);
+            let value = super::filter::evaluate(store, expr, &row, ctx)?;
             check_deadline(ctx)?;
             charge(&mut bytes, payload_bytes(value.as_ref()))?;
             let iri = if let Some(Value::Ref(id)) = &value {

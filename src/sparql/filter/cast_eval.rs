@@ -3,14 +3,14 @@
 
 use spargebra::algebra::Expression;
 
-use super::{Bindings, canonical_double, eval_expr, eval_memo, format_decimal};
-use crate::store::Store;
+use super::Evaluation;
+use super::{Bindings, canonical_double, eval_memo, eval_value, format_decimal};
 use crate::types::Value;
 
 /// `function(args)` for a cast `function`. A cast of a literal is a
 /// constant, so inside an aggregate's memo scope it is computed once.
 pub(super) fn cast(
-    store: &Store,
+    store: &Evaluation<'_>,
     expr: &Expression,
     function: &str,
     args: &[Expression],
@@ -26,7 +26,7 @@ pub(super) fn cast(
 /// A cast of a literal, shared from the memo rather than copied out of it;
 /// `None` for any other cast (aegis-pu7).
 pub(super) fn shared(
-    store: &Store,
+    store: &Evaluation<'_>,
     expr: &Expression,
     function: &str,
     args: &[Expression],
@@ -36,11 +36,16 @@ pub(super) fn shared(
         .then(|| eval_memo::shared_constant(expr, || compute(store, function, args, row)))
 }
 
-fn compute(store: &Store, function: &str, args: &[Expression], row: &Bindings) -> Option<Value> {
+fn compute(
+    store: &Evaluation<'_>,
+    function: &str,
+    args: &[Expression],
+    row: &Bindings,
+) -> Option<Value> {
     crate::sparql::casts::cast(
         store,
         function,
-        eval_expr(store, args.first()?, row)?,
+        eval_value(store, args.first()?, row)?,
         canonical_double,
         format_decimal,
     )

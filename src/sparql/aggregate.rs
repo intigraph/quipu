@@ -2,15 +2,38 @@
 
 use spargebra::algebra::{AggregateExpression, AggregateFunction};
 
-use crate::store::Store;
+use super::filter::Evaluation;
 use crate::types::Value;
 
 use super::Bindings;
-use super::filter::eval_expr;
+use super::filter::eval_value;
 
 /// Evaluate an aggregate expression over a group of rows.
+///
+/// This standalone convenience API represents all failures as `None`.
+/// Query execution uses [`eval_aggregate_within`] to propagate read failures.
 pub fn eval_aggregate(
-    store: &Store,
+    store: &crate::Store,
+    agg: &AggregateExpression,
+    rows: &[Bindings],
+) -> Option<Value> {
+    eval_aggregate_within(store, agg, rows, &super::TemporalContext::default())
+        .ok()
+        .flatten()
+}
+
+/// Evaluate an aggregate in the active dataset and propagate graph errors.
+pub fn eval_aggregate_within(
+    store: &crate::Store,
+    agg: &AggregateExpression,
+    rows: &[Bindings],
+    ctx: &super::TemporalContext,
+) -> crate::error::Result<Option<Value>> {
+    Evaluation::run(store, ctx, |eval| aggregate_value(eval, agg, rows))
+}
+
+fn aggregate_value(
+    store: &Evaluation<'_>,
     agg: &AggregateExpression,
     rows: &[Bindings],
 ) -> Option<Value> {
@@ -41,7 +64,7 @@ pub fn eval_aggregate(
         } => {
             let mut values: Vec<Value> = rows
                 .iter()
-                .filter_map(|row| eval_expr(store, expr, row))
+                .filter_map(|row| eval_value(store, expr, row))
                 .collect();
             if *distinct {
                 values = distinct_values(values);
