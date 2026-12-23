@@ -5,7 +5,9 @@
 
 #![cfg(not(target_arch = "wasm32"))]
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde::Deserialize;
 
@@ -46,10 +48,10 @@ impl QuipuConfig {
                         continue;
                     }
                     Err(_) if !strict => {
-                        eprintln!(
+                        warn_once(format!(
                             "warning: skipping unreadable configuration {}",
                             path.display()
-                        );
+                        ));
                         continue;
                     }
                     Err(_) => {
@@ -64,21 +66,24 @@ impl QuipuConfig {
                 } else if let Ok(file) = toml::from_str::<ConfigFile>(&content) {
                     file.quipu
                 } else {
-                    eprintln!("warning: skipping invalid configuration {}", path.display());
+                    warn_once(format!(
+                        "warning: skipping invalid configuration {}",
+                        path.display()
+                    ));
                     continue;
                 };
                 if path == legacy {
-                    eprintln!(
+                    warn_once(format!(
                         "warning: using deprecated configuration {}. Migrate [quipu] to {}",
                         legacy.display(),
                         current.display()
-                    );
+                    ));
                 } else if legacy.exists() {
-                    eprintln!(
+                    warn_once(format!(
                         "warning: using {}. Ignoring deprecated configuration {}",
                         current.display(),
                         legacy.display()
-                    );
+                    ));
                 }
                 return Ok(config);
             }
@@ -96,6 +101,17 @@ impl QuipuConfig {
             ))
         })?;
         parse_strict(&content, path)
+    }
+}
+
+/// One command may resolve its configuration several times; each distinct
+/// discovery warning is printed only the first time.
+fn warn_once(warning: String) {
+    static WARNED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let mut warned = WARNED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !warned.contains(&warning) {
+        eprintln!("{warning}");
+        warned.insert(warning);
     }
 }
 

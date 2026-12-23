@@ -53,7 +53,7 @@ fn project_and_home_precedence_and_migration() {
         fs::create_dir_all(legacy.parent().unwrap()).unwrap();
         let old = format!("[quipu]\nstore_path = '{scope}'\n");
         fs::write(&legacy, &old).unwrap();
-        assert!(check(scope).contains("using deprecated"));
+        assert_eq!(check(scope).matches("using deprecated").count(), 1);
         let migrate = || {
             Command::new("python3")
                 .arg(concat!(
@@ -81,7 +81,7 @@ fn project_and_home_precedence_and_migration() {
         }
         fs::write(&current, "[quipu]\nstore_path = 'new'\n").unwrap();
         assert!(!migrate().status.success());
-        assert!(check("new").contains("Ignoring deprecated"));
+        assert_eq!(check("new").matches("Ignoring deprecated").count(), 1);
         fs::remove_file(legacy).unwrap();
         assert!(check("new").is_empty());
     }
