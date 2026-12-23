@@ -135,7 +135,7 @@ forwards request bodies, even on a home-required result.
 
 Use [standalone mode](mini-quipu-cli.md#phase-2-adapter-configuration-and-reconciliation)
 with no home binding or references. Admit only the exact graph and, if
-declared, its native derived provenance companion. Require
+declared, its explicitly authorized provenance companion. Require
 `quipu:policyClass "no-export"` in `urn:quipu:graph:meta` for both before
 admission. Verify the pin on reopen. Missing or changed policy closes the route.
 Apply the [graph label join](graph-labels.md) to derived results.

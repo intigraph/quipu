@@ -147,18 +147,28 @@ fn observe(
 pub(super) fn execute(a: &Args, c: &Configuration, out: &mut Value) -> Result<i32, Failure> {
     // Catalog configuration alone cannot convert an existing standalone proposal.
     if a.verb != "list"
-        && let Ok(_mini) =
+        && let Ok(mini) =
             quipu::store::graph_owner::mini_fork::local::unbound::UnboundMini::open_read_only(
                 &c.mini_directory.join(&a.file),
                 &a.owner,
                 &a.name,
             )
     {
+        // Only inspect or abandon the existing proposal. Its recorded members
+        // cannot authorize a new registration under a catalog binding.
+        if matches!(a.verb.as_str(), "register" | "materialize") {
+            return Err(Failure::new(47, "catalog-unbound"));
+        }
+        let (graph, additional) = mini
+            .entry()
+            .writable
+            .split_first()
+            .ok_or_else(Failure::configuration)?;
         return super::unbound::execute(
             a,
             &super::config::UnboundConfiguration {
-                graph: c.graph.clone(),
-                additional_writable: vec![],
+                graph: graph.clone(),
+                additional_writable: additional.to_vec(),
                 mini_directory: c.mini_directory.clone(),
             },
             out,
