@@ -99,3 +99,39 @@ fn assert_parity(store: &Store, input: &Value) {
         }
     }
 }
+
+#[test]
+fn pooled_search_keeps_the_five_strongest_matches_in_one_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("pool.db").to_str().unwrap()).unwrap();
+    store.initialize_lexical_index().unwrap();
+    for i in 0..9 {
+        let graph = (i >= 5).then(|| format!("urn:graph:{i}"));
+        let entity = format!("urn:entity:{}", 9 - i);
+        let text = format!("whale {}", "ocean ".repeat(i));
+        add(&mut store, graph.as_deref(), &entity, &text);
+        let id = store.lookup(&entity).unwrap().unwrap();
+        store
+            .vector_store()
+            .embed_entity(id, &text, &[1.0, i as f32 * 0.2], AT)
+            .unwrap();
+    }
+    while !store.backfill_lexical_batch(100).unwrap().complete {}
+    for mode in ["semantic", "keyword", "hybrid"] {
+        let mut input = json!({"mode":mode,"query":"whale","limit":5,"verbose":true});
+        if mode != "keyword" {
+            input["embedding"] = json!([1.0, 0.0]);
+        }
+        let out = crate::tool_search(&store, &input).unwrap();
+        assert_eq!(out["search_scope"]["searched"], 5, "{out}");
+        assert_eq!(out["count"], 5);
+        for (i, row) in out["results"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(
+                row["entity"],
+                format!("urn:entity:{}", 9 - i),
+                "{mode}: {out}"
+            );
+            assert_eq!(row["graph"], ROOT);
+        }
+    }
+}

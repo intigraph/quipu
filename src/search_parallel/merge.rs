@@ -1,11 +1,13 @@
 //! Rank fusion across graph shards; raw scores remain evidence, not cosines.
 use super::*;
 
+mod pool;
+
 struct Hit {
     row: Value,
     admitted: bool,
     rrf: f64,
-    normalized: f64,
+    ranks: (usize, usize),
     provenance: Vec<Value>,
 }
 
@@ -52,6 +54,11 @@ pub(super) fn responses(
     let keyword_bound = responses
         .iter()
         .find_map(|(_, r)| r.get("keyword_bound").cloned());
+    let pooled = responses.len() > 1;
+    let shared_index = responses
+        .windows(2)
+        .all(|pair| pair[0].0.path == pair[1].0.path)
+        && responses.iter().all(|(_, r)| r["ranking"] != "lexical");
     for (shard, response) in responses {
         rankings.insert(
             response["ranking"]
@@ -102,7 +109,7 @@ pub(super) fn responses(
                     row: row.clone(),
                     admitted,
                     rrf: 0.0,
-                    normalized: 0.0,
+                    ranks: (0, 0),
                     provenance: Vec::new(),
                 });
             if admitted && !hit.admitted {
@@ -110,15 +117,32 @@ pub(super) fn responses(
                 hit.admitted = true;
             }
             hit.rrf += contribution;
-            hit.normalized += normalized;
             hit.provenance.push(provenance);
         }
     }
     let mut hits: Vec<_> = hits.into_iter().collect();
+    if pooled {
+        let alpha = if rankings
+            .iter()
+            .all(|r| matches!(r.as_str(), "keyword" | "lexical"))
+        {
+            0.0
+        } else if rankings
+            .iter()
+            .all(|r| matches!(r.as_str(), "semantic" | "content"))
+        {
+            1.0
+        } else {
+            input["alpha"]
+                .as_f64()
+                .unwrap_or(store.search_config().alpha)
+        };
+        pool::fuse(&mut hits, input, k, alpha, shared_index);
+    }
     hits.sort_by(|(ai, a), (bi, b)| {
         b.rrf
             .total_cmp(&a.rrf)
-            .then_with(|| b.normalized.total_cmp(&a.normalized))
+            .then_with(|| a.ranks.cmp(&b.ranks))
             .then_with(|| ai.cmp(bi))
     });
     let truncated =
@@ -158,7 +182,7 @@ pub(super) fn responses(
         "semantic"
     };
     let mut response = json!({"results":rows,"count":rows.len(),"scoped":true,"ranking":ranking,
-        "shard_fusion":"rrf","rrf_k":k,"normalization":"per-shard-min-max-tiebreak"});
+        "shard_fusion":"rrf","rrf_k":k,"normalization":"per-shard-min-max-diagnostic"});
     if ranking == "keyword" {
         response["complete"] = json!(complete && !truncated);
         response["truncated"] = json!(truncated);
@@ -181,3 +205,6 @@ pub(super) fn responses(
     }
     Ok(response)
 }
+
+#[cfg(test)]
+mod pool_tests;

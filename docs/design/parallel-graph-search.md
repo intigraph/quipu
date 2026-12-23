@@ -29,9 +29,11 @@ and refuse to queue more work behind an unfinished search on the same reader.
 Cancellation is cooperative inside SQLite/vector scans; the response does not
 wait for a worker that has not yet acknowledged cancellation.
 
-Run existing BM25/vector fusion within each shard. Merge by graph plus full entity IRI
-using reciprocal rank fusion across shards, with min-max normalized shard
-scores as a deterministic secondary ordering. Preserve original scores and
+Keep existing candidate selection within each shard and key hits by graph plus
+full entity IRI. For multiple responses, compute global ranks for cosine and
+keyword evidence separately before reciprocal rank fusion. Compare BM25 only
+within a shared FTS index. For independent indexes, use query token overlap
+in returned text without additional reads. Preserve original scores and
 graph/store provenance for every contribution. Admit agent context after the
 merge, using the existing lexical/cosine evidence rules rather than comparing
 RRF scores with cosine thresholds. REST and native MCP use the same library
