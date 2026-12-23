@@ -167,6 +167,10 @@ curl -s localhost:3030/query -X POST \
   -d '{"query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 5"}'
 ```
 
+This server accepts reads and writes without a credential, which is why it is
+bound to loopback. Before exposing it to other machines or agents, read the
+[Security and access model](https://github.com/intigraph/quipu/blob/main/docs/book/src/concepts/security-and-access.md).
+
 ## Connect an agent
 
 Use [Agent Setup](agent-setup.md) for stdio and HTTP MCP configuration,
