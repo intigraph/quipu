@@ -155,14 +155,16 @@ def registry(readers, read_only=False):
 
 
 def prepare(lab, witness, *, owner_history=False, central=(), readers=None, settings="",
-            graphs=GRAPHS, owner_file="seeds"):
+            graphs=GRAPHS, owner_file="seeds", substring_index=True):
     """Start both arms. `central` graphs stay in the legacy file as set members.
 
     `readers` replaces the one lab reader with read-only credentials, each a
     dict of `id`, `token` and the owner `graphs` it is granted. An entry with
     `writer` set is an ordinary named credential instead, with no grant.
     `settings` is appended to both server configurations. `graphs` are the
-    graphs routed to the owner store, which is named `owner_file`."""
+    graphs routed to the owner store, which is named `owner_file`.
+    `substring_index` builds that index in each store. The CLI refuses to build
+    it during UTC minutes 10 to 20, so a caller that does not search passes False."""
     root = lab.root
     owners = root / "owners"
     owners.mkdir(mode=0o700)
@@ -174,7 +176,8 @@ def prepare(lab, witness, *, owner_history=False, central=(), readers=None, sett
         if name == owner_file:
             lab.qp("db", "respace", "--db", source, "--into", "3", "--out", db)
         lab.qp("store", "adopt", "--db", db)
-        lab.qp("search-index", "backfill", "--kind", "substring", "--batch-size", "10000", "--db", db)
+        if substring_index:
+            lab.qp("search-index", "backfill", "--kind", "substring", "--batch-size", "10000", "--db", db)
     legacy, legacy_epoch = pins(owners / "legacy.db")
     owner, owner_epoch = pins(owners / f"{owner_file}.db")
     route = {"graph": GRAPH, "file_id": owner_file, "store_id": owner,

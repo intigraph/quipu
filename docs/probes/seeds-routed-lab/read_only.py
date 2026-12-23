@@ -409,7 +409,8 @@ def run(args, matrix, root):
                + [{"id": "named-writer", "token": writers[server], "writer": True}] for server in tokens}
     try:
         _, central = prepare(lab, witness, central=CENTRAL, readers=readers["central"],
-                             settings=SETTINGS, graphs=GRAPHS, owner_file=OWNER_FILE)
+                             settings=SETTINGS, graphs=GRAPHS, owner_file=OWNER_FILE,
+                             substring_index=False)  # no request here needs it
         owners = root / "owners"
         board = root / "board.db"
         for graph in GRAPHS:

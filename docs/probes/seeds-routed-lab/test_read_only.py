@@ -2,8 +2,12 @@
 
 import json
 from pathlib import Path
+import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
+import probe
 import read_only
 
 HERE = Path(__file__).parent
@@ -36,6 +40,26 @@ class ReadOnlyTests(unittest.TestCase):
         previous = RUN["previous_release"]
         self.assertEqual((previous["read_auth_bearer"]["started"], previous["read_auth_bearer"]["exit"]), (False, 2))
         self.assertEqual(previous["read_auth_open"]["reader_write_statuses"], [401, 404])
+
+    def test_setup_does_not_depend_on_the_time_of_day(self):
+        """The CLI refuses an index backfill during UTC minutes 10 to 20."""
+        class Enrolled(Exception):
+            pass
+
+        commands = []
+
+        def command(_lab, argv, **_):
+            commands.append(argv[1:3])
+            if argv[1:3] == ["pilot", "enroll"]:
+                raise Enrolled  # both stores are ready by now
+
+        path = Path("unused/binary")
+        with (tempfile.TemporaryDirectory() as scratch, mock.patch.object(read_only, "Witness"),
+              mock.patch.object(probe, "pins", return_value=("store", "epoch")),
+              mock.patch.object(read_only.Lab, "run", command), self.assertRaises(Enrolled)):
+            read_only.run(SimpleNamespace(quipu=path, server=path), read_only.Matrix(TABLE), Path(scratch))
+        self.assertIn(["store", "adopt"], commands)
+        self.assertNotIn("search-index", [name for name, _ in commands])
 
 
 if __name__ == "__main__":
