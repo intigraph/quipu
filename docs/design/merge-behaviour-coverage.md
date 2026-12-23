@@ -50,13 +50,13 @@ execute the numbered prose questions. No suite answers all 18.
 | 9 | Applied and held slot counts | Rust `plan_merge_is_atomic_and_counts_applied_and_held` (`src/merge_core_tests.rs`); Oracle `expected_report` held counts | Planner checks (0,1), (3,0), (0,0). Native report lacks applied |
 | 10 | Share and parent share a merge reconnected | Rust `clean_reconnect_writes_one_tx_with_two_provenance_parents` (`src/share_merge_tests.rs`), `missing_parent_refuses_before_merge` | Checks incoming ID, two provenance parents and missing-parent refusal. No explicit parent-share identity or source store check |
 | 11 | ROOT values from a share and their authored time | Rust `clean_reconnect_writes_one_tx_with_two_provenance_parents` (`src/share_merge_tests.rs`) | Incoming value starts at manifest creation. No listing by share ID |
-| 12 | Two peers that merged each other's shares agree | None | **Not covered** |
+| 12 | Two peers that merged each other's shares agree | Rust `competency_q12_reciprocal_shares_agree_on_independent_edits`, `competency_q12_conflicting_shares_preserve_distinct_peer_values` ([`src/share_merge_tests.rs`](../../src/share_merge_tests.rs)) | Both peers agree on the tested slots after independent edits. On conflict, each keeps its own value and neither commits a transaction. |
 | 13 | Facts a fork promotion carried, with own valid time and transaction | Rust `a_back_dated_correction_promoted_from_a_fork_supersedes_at_its_valid_time` (`src/store/forks_valid_time_tests.rs`), `fork_merge_carries_the_fork_writer_and_keeps_the_applier_as_home_principal` (`src/merge_carriage_tests.rs`) | Behaviour; original transaction ID is not asserted |
 | 14 | Valid time at which promotion closed a ROOT reclaim | Rust `a_root_reclaim_after_the_fork_is_closed_at_promotion` (`src/store/forks_core_tests.rs`), `c7_root_reclaim_after_the_fork_is_clamped_to_td` (`src/merge_core_tests.rs`); Oracle C7 | Reclaimed a closes at promotion time Td |
 | 15 | Held fork slots and their pending decision rows | Rust `held_only_partial_plan_records_pending_without_receiving_empty_data` (`src/merge_session_tests.rs`) | Partial; generic session fixture, no fork-promote fixture |
 | 16 | Conflicts and convergent slots in a pendant decisions file | Rust `functional_driver_holds_base_then_resolves_and_ci_verifies`, `stale_decision_and_unknown_choice_are_refused` (`tests/git_pendant_merge.rs`) | One conflict resolved ours. Missing convergent row and complete resolution listing |
 | 17 | Merged pendant reproduces byte for byte | Rust `ci_entrypoint_replays_historical_merges_and_has_a_positive_control` (`tests/git_pendant_merge.rs`) | Checks replay exit status. No direct byte comparison in this assertion |
-| 18 | Expected, current and proposed values of a refused conditional write | Rust `conditional_conflict_and_staged_cancellation_preserve_commit_boundary` (`src/store/conditional.rs`) | **Not answerable**: the refusal is `ConditionalWriteConflict` ("conditional write revision conflict") and carries none of the three values |
+| 18 | Expected, current and proposed values of a refused conditional write | Rust `competency_q18_stale_expectation_refuses_the_same_replacement_a_match_accepts`, `conditional_conflict_and_staged_cancellation_preserve_commit_boundary` ([`src/store/conditional.rs`](../../src/store/conditional.rs)) | At refusal, the isolated caller checks expected `draft`, current `review` and proposed `published` from the request and store. Retrying the same proposal with expected `review` succeeds. **Not answerable from the error** because `ConditionalWriteConflict` carries none of the three values. |
 
 ## Cases
 
@@ -79,7 +79,6 @@ oracle README still lists full C1–C8 qualification as open.
 ## Gaps to close before claiming competency coverage
 
 - An executable runner that loads a merged store and answers each question.
-- Q12: a two-peer fixture that merges each side's share and compares values.
 - Q18: a refusal that records expected, current and proposed values.
 - Q7 and Q8 as store-wide invariant checks, not per-case helpers.
 - Q15 on the fork-promote path, and Q10's source store and Q13's original
