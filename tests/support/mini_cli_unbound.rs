@@ -129,19 +129,25 @@ fn proposal(mini: &UnboundMini, value: &str) -> Datum {
     }
 }
 
-/// A Seeds write is the project graph plus its derived provenance
-/// graph in ONE transaction. A catalog-free entry admits exactly that companion.
+fn authorize(f: &Fixture, companion: &str) {
+    unbind(f);
+    let path = f.root.path().join("owners.json");
+    let mut map: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    map["owners"]["local"]["additional_writable"] = json!([companion]);
+    private_json(&path, &map);
+}
+
 #[test]
-fn unbound_admits_only_the_derived_provenance_companion() {
+fn unbound_admits_explicit_members_only() {
     for (graph, companion) in [
         (
             "https://example.invalid/proposals",
             "https://example.invalid/proposals#seeds-provenance",
         ),
-        ("urn:proposals#main", "urn:proposals#main-seeds-provenance"),
+        ("urn:proposals#main", "urn:independent"),
     ] {
         let f = Fixture::new(graph);
-        unbind(&f);
+        authorize(&f, companion);
         let (code, d) = f.call(&[
             "register",
             "--writable",
@@ -213,7 +219,27 @@ fn unbound_refuses_extra_misordered_and_lookalike_members() {
     let companion = "https://example.invalid/proposals#seeds-provenance";
     let f = Fixture::new(graph);
     unbind(&f);
+    let denied = f.refuses(
+        &[
+            "register",
+            "--writable",
+            graph,
+            "--writable",
+            companion,
+            "--timestamp",
+            TIME,
+        ],
+        64,
+    );
+    assert!(
+        denied["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("additional_writable")
+    );
+    authorize(&f, companion);
     for writable in [
+        vec![graph],
         vec![graph, companion, "urn:third"],
         vec![graph, "urn:third"],
         vec![companion, graph],

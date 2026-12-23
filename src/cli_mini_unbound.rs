@@ -6,27 +6,8 @@ use quipu::store::graph_owner::mini_fork::{
 };
 use serde_json::{Value, json};
 
-/// The provenance graph Seeds derives for `graph` (seeds `vocab::provenance_graph`):
-/// `-seeds-provenance` appended when the IRI already has a fragment, else
-/// `#seeds-provenance`. A catalog-free entry admits this one derived companion,
-/// so a project write and its provenance stay one logical graph.
-pub(super) fn provenance_companion(graph: &str) -> String {
-    if graph.contains('#') {
-        format!("{graph}-seeds-provenance")
-    } else {
-        format!("{graph}#seeds-provenance")
-    }
-}
-
-/// Writable members a catalog-free entry admits: exactly `[graph]`, or
-/// `[graph, provenance_companion(graph)]` in that order. Never a free list, and
-/// never a silent expansion of `[graph]`: callers compare the recorded set.
-fn admitted_members(writable: &[String], graph: &str) -> bool {
-    match writable {
-        [only] => only == graph,
-        [first, companion] => first == graph && *companion == provenance_companion(graph),
-        _ => false,
-    }
+fn admitted_members(writable: &[String], c: &UnboundConfiguration) -> bool {
+    writable.split_first() == Some((&c.graph, c.additional_writable.as_slice()))
 }
 
 pub(super) fn execute(a: &Args, c: &UnboundConfiguration, out: &mut Value) -> Result<i32, Failure> {
@@ -46,7 +27,7 @@ pub(super) fn execute(a: &Args, c: &UnboundConfiguration, out: &mut Value) -> Re
     let path = c.mini_directory.join(&a.file);
     let mini = if ["register", "materialize"].contains(&a.verb.as_str()) {
         let graphs = a.values.get("--writable").ok_or_else(Failure::argv)?;
-        if a.values.contains_key("--reference") || !admitted_members(graphs, &c.graph) {
+        if a.values.contains_key("--reference") || !admitted_members(graphs, c) {
             return Err(Failure::new(64, "invalid-unbound-members"));
         }
         UnboundMini::create(
@@ -61,8 +42,8 @@ pub(super) fn execute(a: &Args, c: &UnboundConfiguration, out: &mut Value) -> Re
     } else {
         let mini =
             UnboundMini::open_read_only(&path, &a.owner, &a.name).map_err(Failure::native)?;
-        if !admitted_members(&mini.entry().writable, &c.graph) {
-            return Err(Failure::new(30, "wrong-owner"));
+        if !admitted_members(&mini.entry().writable, c) {
+            return Err(Failure::new(30, "invalid-unbound-members"));
         }
         mini
     };
