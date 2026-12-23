@@ -9,7 +9,7 @@
 //!
 //! See `docs/design/reasoner.md` for the broader rollout plan.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use datafrog::{Iteration, Relation, Variable};
 use rusqlite::params;
@@ -194,18 +194,67 @@ fn run_stratum(
     Ok(())
 }
 
-/// Compute the set of tuples a rule derives from the current world state.
+/// Re-derive the given rules of one stratum from `world`, per rule.
 ///
-/// Used by the reactive reasoner to re-derive a single rule's output
-/// without running the full datafrog iteration.
+/// Used by the reactive reasoner. `world` holds none of these rules' prior
+/// output, so a rule that reads a predicate derived here needs the same
+/// fixpoint as a batch run: one projection would miss every tuple more than
+/// one step from the premises, and the caller would then retract it. Without
+/// such a dependency one projection is already complete.
+///
+/// The caller's write is durable by now, so a rule the batch evaluator would
+/// reject derives nothing here instead of failing the write.
 #[cfg(feature = "reactive-reasoner")]
-pub(crate) fn project_rule_from_world(
-    rule: &super::ast::Rule,
-    world: &World,
-) -> BTreeSet<(i64, i64)> {
-    let mut out = BTreeSet::new();
-    project_rule_body(rule, world, &mut out);
-    out
+pub(crate) fn derive_stratum_from_world(
+    ruleset: &RuleSet,
+    rule_indices: &[usize],
+    world: &mut World,
+) -> Result<BTreeMap<usize, BTreeSet<(i64, i64)>>> {
+    let mut derived: BTreeMap<usize, BTreeSet<(i64, i64)>> = rule_indices
+        .iter()
+        .map(|&idx| (idx, BTreeSet::new()))
+        .collect();
+    let heads: BTreeSet<&str> = rule_indices
+        .iter()
+        .map(|&idx| ruleset.rules[idx].head.predicate.as_str())
+        .collect();
+    let recursive = rule_indices.iter().any(|&idx| {
+        let mut body = ruleset.rules[idx].body.iter();
+        body.any(|b| heads.contains(b.atom().predicate.as_str()))
+    });
+    if recursive {
+        let runnable: Vec<usize> = rule_indices
+            .iter()
+            .copied()
+            .filter(|&idx| compiles(&ruleset.rules[idx], world))
+            .collect();
+        run_stratum(ruleset, &runnable, world, &mut derived)?;
+    } else {
+        for (&idx, out) in &mut derived {
+            project_rule_body(&ruleset.rules[idx], world, out);
+        }
+    }
+    Ok(derived)
+}
+
+/// Whether the batch evaluator accepts `rule` with the constants interned now.
+#[cfg(feature = "reactive-reasoner")]
+fn compiles(rule: &super::ast::Rule, world: &World) -> bool {
+    let mut scratch = Iteration::new();
+    let vars: BTreeMap<String, Variable<(i64, i64)>> = rule
+        .body
+        .iter()
+        .map(|b| b.atom().predicate.clone())
+        .map(|pred| (pred.clone(), scratch.variable(&pred)))
+        .collect();
+    compile_rule(
+        &mut scratch,
+        rule,
+        &world.const_ids,
+        &vars,
+        &BTreeMap::new(),
+    )
+    .is_ok()
 }
 
 /// Project a rule's body against the world and add the resulting head
@@ -224,7 +273,9 @@ fn project_rule_body(rule: &super::ast::Rule, world: &World, out: &mut BTreeSet<
             BodyAtom::Negative(a) => negatives.push(a),
         }
     }
-    if positives.is_empty() {
+    // Facts are binary: an atom of any other arity derives nothing.
+    let binary = |a: &super::ast::Atom| a.args.len() == 2;
+    if positives.is_empty() || !binary(&rule.head) || !rule.body.iter().all(|b| binary(b.atom())) {
         return;
     }
     // Safety, mirroring compile: a negated atom over a variable no positive
@@ -261,13 +312,16 @@ fn project_rule_body(rule: &super::ast::Rule, world: &World, out: &mut BTreeSet<
 
     // Left-deep join over the positive atoms.
     let mut rows: Vec<BTreeMap<&str, i64>> = vec![BTreeMap::new()];
+    let mut bound: BTreeSet<&str> = BTreeSet::new();
     for atom in &positives {
-        let Some(tuples) = world.tuples.get(&atom.predicate) else {
-            return;
-        };
+        let index = AtomIndex::new(atom, world, &bound);
+        bound.extend(atom.args.iter().filter_map(|t| match t {
+            Term::Var(v) => Some(v.as_str()),
+            _ => None,
+        }));
         let mut next = Vec::new();
         for row in &rows {
-            for &(c0, c1) in tuples {
+            for &(c0, c1) in index.candidates(row) {
                 let mut candidate = row.clone();
                 if bind_atom(atom, &[c0, c1], world, &mut candidate) {
                     next.push(candidate);
@@ -281,10 +335,14 @@ fn project_rule_body(rule: &super::ast::Rule, world: &World, out: &mut BTreeSet<
     }
 
     // Negation-as-failure over the world's (lower-stratum-complete) tuples.
+    // An absent predicate has no tuples: the negation holds vacuously.
+    let negatives: Vec<_> = negatives
+        .into_iter()
+        .map(|neg| (neg, AtomIndex::new(neg, world, &positive_vars)))
+        .collect();
     'row: for row in rows {
-        for neg in &negatives {
-            // An absent predicate has no tuples: the negation holds vacuously.
-            for &(c0, c1) in world.tuples.get(&neg.predicate).into_iter().flatten() {
+        for (neg, index) in &negatives {
+            for &(c0, c1) in index.candidates(&row) {
                 let mut probe = row.clone();
                 if bind_atom(neg, &[c0, c1], world, &mut probe) {
                     continue 'row;
@@ -294,6 +352,41 @@ fn project_rule_body(rule: &super::ast::Rule, world: &World, out: &mut BTreeSet<
         if let Some(t) = head_tuple(&row) {
             out.insert(t);
         }
+    }
+}
+
+/// One atom's tuples, grouped by a column whose variable is already bound, so
+/// a join visits matching tuples instead of the whole predicate per row.
+struct AtomIndex<'a> {
+    /// The already-bound variable the groups are keyed on. `None` keeps every
+    /// tuple in one group: nothing is bound yet, or the join is a cross join.
+    key: Option<&'a str>,
+    groups: HashMap<i64, Vec<(i64, i64)>>,
+}
+
+impl<'a> AtomIndex<'a> {
+    fn new(atom: &'a super::ast::Atom, world: &World, bound: &BTreeSet<&str>) -> Self {
+        let column = atom.args.iter().enumerate().find_map(|(i, t)| {
+            let super::ast::Term::Var(v) = t else {
+                return None;
+            };
+            bound.contains(v.as_str()).then_some((i, v.as_str()))
+        });
+        let mut groups: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
+        for &(c0, c1) in world.tuples.get(&atom.predicate).into_iter().flatten() {
+            let key = column.map_or(0, |(i, _)| [c0, c1][i]);
+            groups.entry(key).or_default().push((c0, c1));
+        }
+        Self {
+            key: column.map(|(_, v)| v),
+            groups,
+        }
+    }
+
+    /// Tuples that can still match `row`; [`bind_atom`] decides which do.
+    fn candidates(&self, row: &BTreeMap<&str, i64>) -> &[(i64, i64)] {
+        let key = self.key.map_or(0, |v| row[v]);
+        self.groups.get(&key).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -609,7 +702,9 @@ pub(crate) fn write_rule_delta(
 
     let asserted = datums.iter().filter(|d| d.op == Op::Assert).count();
     let retracted = datums.iter().filter(|d| d.op == Op::Retract).count();
-    store.transact_to_graph(&datums, timestamp, Some("reasoner"), Some(&source), graph)?;
+    // Scoped to this rule's own claims: another rule may derive the same tuple,
+    // and an unscoped retraction would close that rule's row as well.
+    store.transact_snapshot(&datums, timestamp, Some("reasoner"), &source, graph)?;
     Ok((asserted, retracted + demoted))
 }
 

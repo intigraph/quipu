@@ -7,9 +7,10 @@
 //! computes the transitive closure of dependent rules, partitions by
 //! stratum, and re-runs only the affected strata.
 //!
-//! Truth maintenance is re-derive-and-diff: each affected rule is fully
-//! re-derived from the current world state, and the result is diffed
-//! against previously-stored derivations. New tuples are asserted;
+//! Truth maintenance is re-derive-and-diff: each affected stratum is fully
+//! re-derived from the current world state, to a fixpoint when its rules are
+//! recursive, and each rule's result is diffed against its
+//! previously-stored derivations. New tuples are asserted;
 //! disappeared tuples are retracted. Full incremental TMS (tracking
 //! individual derivation support sets) is deferred to Phase 5.
 
@@ -377,16 +378,17 @@ fn evaluate_affected(
         )
         .map_err(|e| crate::Error::Store(e.to_string()))?;
 
-        for &rule_idx in &rule_indices {
-            let rule = &ruleset.rules[rule_idx];
+        // Derive the whole stratum before writing any of it: rules in one
+        // stratum can feed each other, so no rule's delta is known until the
+        // stratum reaches its fixpoint.
+        let derived = evaluate::derive_stratum_from_world(ruleset, &rule_indices, &mut world)
+            .map_err(|e| crate::Error::Store(e.to_string()))?;
 
-            // Compute what the rule derives from the current world.
-            let new_tuples = evaluate::project_rule_from_world(rule, &world);
-
+        for (&rule_idx, new_tuples) in &derived {
             let (asserted, retracted) = evaluate::write_rule_delta(
                 store,
-                rule,
-                &new_tuples,
+                &ruleset.rules[rule_idx],
+                new_tuples,
                 timestamp,
                 graph,
                 companion,
