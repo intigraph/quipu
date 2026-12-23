@@ -54,7 +54,14 @@ async fn next(stream: &mut BodyDataStream) -> Option<Value> {
 
 async fn open(app: &Router, body: &Value) -> (BodyDataStream, Value) {
     let response = send_request(app, STREAM, body).await;
-    assert_eq!(response.status(), 200);
+    if response.status() != 200 {
+        let status = response.status();
+        let message = to_bytes(response.into_body(), 4096).await.unwrap();
+        panic!(
+            "open {body} returned {status}: {}",
+            String::from_utf8_lossy(&message)
+        );
+    }
     let mut stream = response.into_body().into_data_stream();
     let frame = next(&mut stream).await.unwrap();
     assert_eq!(
@@ -87,7 +94,17 @@ async fn owner_stream_resume_isolated_and_wakes_without_legacy_commit() {
         .owner(GRAPH)
         .unwrap()
         .update(&BTreeSet::from([GRAPH.to_owned()]), |store| {
-            write_data(store, GRAPH, "<urn:new> <urn:title> \"wake\" .");
+            let g = store.committed_graph_id(GRAPH)?.unwrap();
+            quipu::rdf::ingest_rdf_to_graph(
+                store,
+                &b"<urn:new> <urn:title> \"wake\" ."[..],
+                oxrdfio::RdfFormat::NTriples,
+                None,
+                "2026-01-02T00:00:00Z",
+                None,
+                None,
+                g,
+            )?;
             Ok(())
         })
         .unwrap();

@@ -49,11 +49,16 @@ impl Owner {
         let _guard = self.gate.lock().map_err(|_| denied())?;
         self.authorize()?;
         let deadline = Instant::now() + self.serving.timeout;
-        let _permit = self
-            .serving
-            .admission
-            .try_reserve()
-            .map_err(|_| quipu::Error::CannotVerify("owner reader busy".into()))?;
+        let _permit =
+            self.serving
+                .admission
+                .try_reserve()
+                .map_err(|_| quipu::Error::ReadAdmissionShed {
+                    waited_ms: 0,
+                    class: "replication",
+                    reason: "owner reader busy",
+                    retry_after_s: 1,
+                })?;
         let dataset = &self.serving.dataset;
         let names = self.graphs.iter().map(String::as_str).collect::<Vec<_>>();
         dataset.verify_replication_fence()?;
@@ -204,11 +209,14 @@ pub(super) async fn produce(
     loop {
         let owner = owner.clone();
         let poll = crate::admission::read_blocking(move || {
-            let page = owner.read(|read| session.poll_owner(read, POLL_TXS, nonce))?;
-            Ok((session, page))
+            let (page, caught_up) = owner.read(|read| {
+                let page = session.poll_owner(read, POLL_TXS, nonce)?;
+                Ok((page, session.covered_through(read.published_tx)))
+            })?;
+            Ok((session, page, caught_up))
         })
         .await;
-        let Ok((returned, (mut batch, answered))) = poll else {
+        let Ok((returned, (mut batch, answered), caught_up)) = poll else {
             return;
         };
         session = returned;
@@ -228,7 +236,9 @@ pub(super) async fn produce(
         if session.ended() {
             return;
         }
-        if sent || nonce.is_some() {
+        // Hints were subscribed before opening. Once caught up, an extra
+        // empty poll would needlessly compete with a reconnect for admission.
+        if !caught_up || nonce.is_some() {
             continue;
         }
         tokio::select! {

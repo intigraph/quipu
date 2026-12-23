@@ -269,6 +269,12 @@ impl Session {
         self.poll_inner(store, max_txs, nonce, None)
     }
 
+    /// Whether this session has already signed coverage at the captured head.
+    #[must_use]
+    pub fn covered_through(&self, head: i64) -> bool {
+        self.coverage.is_some_and(|watermark| watermark >= head)
+    }
+
     /// Poll the selected owner inside its captured publication cut.
     ///
     /// # Errors
