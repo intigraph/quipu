@@ -383,7 +383,37 @@ token use, citations, latency and success. Publish only aggregates.
 | 4. Agent | Final top 5, 10, 20. Compare compact references with full proofs, and one vs two calls. | Maximize supported success, then minimize total tokens and latency. |
 
 Retain the best two configurations at each stage and recheck seed count × hops and branch depth × alpha jointly.
-Freeze one candidate and the strongest baseline on development data, then open the holdout once. Report paired
+
+### Require independent evidence before a new trial
+
+The [paired pilot](../paired-neighborhood-trials.md) used one project per split. Resampling one project always
+returns the same project. Its holdout is spent. Keep global retrieval and leave strict mode disabled.
+
+1. Use fresh, authorized projects. An independent custodian keeps the blind set, labels and key outside the
+   repository and away from tuners. Separate project, entity family and conversation across splits. Treat linked
+   projects as one cluster. Before freezing, give the reader gold evidence on separate controls for every class.
+   Require 100% supported answers with valid citations and 100% correct abstention on unanswerable controls.
+   Stop on any missing class or failed control.
+2. Compare global keyword, cosine and hybrid on development data. Strict v1 supports only hybrid. Test it with
+   inference off and on. Select one candidate and the strongest global baseline. Freeze their digests, the
+   reader, paired scoring rules, eligibility, class mix and sample size before any blind access.
+3. Plan for at least 90% joint power at prespecified meaningful effects using fresh development estimates of
+   paired disagreement and within-project variation. Simulate the full decision rule, including ties and missing
+   evidence. Require at least 149 independent evaluable projects **per endpoint** in the blind set, including
+   149 with unanswerable tasks and 149 with paired citation evidence. Projects may qualify for both. Increase
+   the sample if power requires it. The pilot task count alone cannot qualify a trial.
+4. Average repeats within task, then tasks within project. Weight independent projects equally. For precision
+   and correct abstention separately, count each project whose candidate score falls below baseline as one loss.
+   In addition to the paired interval gate below, require the one-sided 95% exact Clopper-Pearson upper limit
+   on each loss probability to be at most 0.02. For independent identically sampled projects, a bounded score
+   in [0, 1] can lose at most one unit per losing project. This conservative check also covers all ties.
+   With zero losses among n projects the limit is `1 - 0.05^(1/n)`, or 2.004% at 148 and 1.9905% at 149.
+   Predefine denominators. Missing or undefined precision cannot pass. Never discard failures to reach a floor.
+5. Require tested enforcement of these checks before running the trial. Log the single opening, retain raw
+   paired rows privately and report both development and blind intervals for the frozen pair. Missing evidence,
+   an invalid independence assumption or a failed gate keeps the baseline and blocks shadow and canary traffic.
+
+The custodian opens the holdout once for the frozen comparison. Report paired
 differences with 95% project-cluster bootstrap intervals (10,000 resamples), raw counts, per-class regressions and a
 quality/latency plot. Do not count repeated generations as independent tasks. If inconclusive, keep the baseline and
 gather a fresh holdout.
