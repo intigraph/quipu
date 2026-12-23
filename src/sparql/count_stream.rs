@@ -1,6 +1,6 @@
 //! COUNT-only grouping without retaining input solutions (aegis-skj0lv PR2).
 //! Unsupported algebra/aggregates keep the ordinary exact evaluator.
-use super::filter::{eval_expr, eval_filter};
+use super::filter::{eval_filter, evaluate as evaluate_expr};
 mod expr;
 use super::{Bindings, GraphScope, TemporalContext};
 use crate::types::Value;
@@ -260,7 +260,7 @@ pub(super) fn visit(
             visit(store, inner, ctx, seed, &mut |row| {
                 let value = match &compiled {
                     Some(program) => program.value(row),
-                    None => eval_expr(store, expression, row),
+                    None => evaluate_expr(store, expression, row, ctx)?,
                 };
                 let Some(value) = value else {
                     return emit(row);
@@ -424,7 +424,7 @@ fn evaluate(
             match agg {
                 AggregateExpression::CountSolutions { .. } => counter.count += 1,
                 AggregateExpression::FunctionCall { expr, distinct, .. } => {
-                    if let Some(value) = eval_expr(store, expr, row) {
+                    if let Some(value) = evaluate_expr(store, expr, row, ctx)? {
                         if matches!(
                             agg,
                             AggregateExpression::FunctionCall {

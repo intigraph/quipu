@@ -757,3 +757,6 @@ mod phase_tests;
 
 #[path = "graph_variable_tests.rs"]
 mod graph_variable_tests;
+
+#[path = "local_reader_tests.rs"]
+mod local_reader_tests;

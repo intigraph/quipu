@@ -11,6 +11,28 @@ admission budget. Startup shares the admitted owners and borrows the server's
 legacy writer; it never opens another writable legacy connection. Owner read
 policy files and registries still receive the existing startup validation.
 
+## Local readers on a split server
+
+Enabling `[quipu.graph_sets]` with `enabled = true` disables HTTP readers
+that cannot verify coverage across owners, even when `central_reads` is off.
+After authorization, these requests return HTTP 503 with
+`"outcome": "incomplete-read"` before returning rows or opening a stream.
+
+- `/ask` and `/projections` refuse all actions, including catalog lists and
+  requests that would only read local data.
+- `/changes`, `/changes/stream` and `/feed/ws` refuse both filtered and
+  unfiltered reads. A local cursor cannot establish another owner's progress.
+- `/events/graph` and named-graph `/events/stream` refuse reads. ROOT events
+  remain available through `/events` and unscoped `/events/stream`.
+
+Treat this response as a failed read. Keep the last known cursor and do
+not infer an empty result or refresh a cache from it. For a current query,
+enable central reads and send the equivalent SPARQL to `/query` using
+explicit `FROM` or `GRAPH` clauses. This does not resume a feed.
+Single-store servers keep their existing behavior.
+
+## Authority and dataset selection
+
 Central reads carry the request's existing full reader authority: named crew
 bearers and the legacy shared bearer. They do not require or create owner
 grants. Anonymous, scoped writer and attested identities cannot compose.

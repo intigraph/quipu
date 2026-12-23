@@ -5,17 +5,17 @@
 //! stats aggregate that allocation was most of the expression time. An
 //! [`Operand`] borrows a variable from the row and shares a memoized literal
 //! or constant cast, so the comparison sees exactly the values
-//! [`super::eval_expr`] returns, without the copies.
+//! [`super::eval_value`] returns, without the copies.
 
 use std::rc::Rc;
 
 use spargebra::algebra::{Expression, Function};
 
-use super::{Bindings, cast_eval, eval_expr, eval_memo, literal_to_value};
-use crate::store::Store;
+use super::Evaluation;
+use super::{Bindings, cast_eval, eval_memo, eval_value, literal_to_value};
 use crate::types::Value;
 
-/// A value as [`super::eval_expr`] would return it.
+/// A value as [`super::eval_value`] would return it.
 pub(super) enum Operand<'r> {
     Row(&'r Value),
     Shared(Rc<Value>),
@@ -41,9 +41,9 @@ fn from_shared<'r>(shared: eval_memo::Shared) -> Option<Operand<'r>> {
     }
 }
 
-/// [`super::eval_expr`] of `expr`, borrowed or shared where it can be.
+/// [`super::eval_value`] of `expr`, borrowed or shared where it can be.
 pub(super) fn operand<'r>(
-    store: &Store,
+    store: &Evaluation<'_>,
     expr: &Expression,
     row: &'r Bindings,
 ) -> Option<Operand<'r>> {
@@ -57,10 +57,10 @@ pub(super) fn operand<'r>(
         {
             match cast_eval::shared(store, expr, function.as_str(), args, row) {
                 Some(shared) => from_shared(shared),
-                None => eval_expr(store, expr, row).map(Operand::Owned),
+                None => eval_value(store, expr, row).map(Operand::Owned),
             }
         }
-        _ => eval_expr(store, expr, row).map(Operand::Owned),
+        _ => eval_value(store, expr, row).map(Operand::Owned),
     }
 }
 

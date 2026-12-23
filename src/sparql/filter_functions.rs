@@ -1,25 +1,25 @@
-fn eval_expression_boolean(store: &Store, expr: &Expression, row: &Bindings) -> Option<bool> {
+fn eval_expression_boolean(
+    store: &Evaluation<'_>,
+    expr: &Expression,
+    row: &Bindings,
+) -> Option<bool> {
     match expr {
         Expression::Equal(left, right) => sparql_eq(store, left, right, row),
         Expression::SameTerm(left, right) => Some(expr_eq(store, left, right, row)),
-        Expression::Greater(left, right) => {
-            compare_values(store, left, right, row, |order| {
-                order == std::cmp::Ordering::Greater
-            })
-        }
+        Expression::Greater(left, right) => compare_within(store, left, right, row, |order| {
+            order == std::cmp::Ordering::Greater
+        }),
         Expression::GreaterOrEqual(left, right) => {
-            compare_values(store, left, right, row, |order| {
+            compare_within(store, left, right, row, |order| {
                 order != std::cmp::Ordering::Less
             })
         }
-        Expression::Less(left, right) => compare_values(store, left, right, row, |order| {
+        Expression::Less(left, right) => compare_within(store, left, right, row, |order| {
             order == std::cmp::Ordering::Less
         }),
-        Expression::LessOrEqual(left, right) => {
-            compare_values(store, left, right, row, |order| {
-                order != std::cmp::Ordering::Greater
-            })
-        }
+        Expression::LessOrEqual(left, right) => compare_within(store, left, right, row, |order| {
+            order != std::cmp::Ordering::Greater
+        }),
         Expression::And(left, right) => Some(
             eval_expression_boolean(store, left, row)?
                 && eval_expression_boolean(store, right, row)?,
@@ -31,9 +31,15 @@ fn eval_expression_boolean(store: &Store, expr: &Expression, row: &Bindings) -> 
         Expression::Not(inner) => Some(!eval_expression_boolean(store, inner, row)?),
         Expression::Bound(variable) => Some(row.contains_key(variable.as_str())),
         Expression::FunctionCall(function, args) => {
-            eval_bool_function(store, function, args, row).ok()
+            match eval_bool_function(store, function, args, row) {
+                Ok(value) => Some(value),
+                Err(err) if super::pattern_util::any_exists(expr, |_| true) => {
+                    store.capture(Err(err))
+                }
+                Err(_) => None,
+            }
         }
-        _ => effective_boolean_value(&eval_expr(store, expr, row)?),
+        _ => effective_boolean_value(&eval_value(store, expr, row)?),
     }
 }
 
@@ -215,11 +221,11 @@ fn map_string_literal(value: Value, f: impl FnOnce(String) -> String) -> Option<
     Some(build_string_literal(f(lexical), lang))
 }
 
-fn concat(store: &Store, args: &[Expression], row: &Bindings) -> Option<Value> {
+fn concat(store: &Evaluation<'_>, args: &[Expression], row: &Bindings) -> Option<Value> {
     let mut result = String::new();
     let mut common_lang: Option<Option<String>> = None;
     for arg in args {
-        let (lexical, lang) = string_literal(eval_expr(store, arg, row)?)?;
+        let (lexical, lang) = string_literal(eval_value(store, arg, row)?)?;
         result.push_str(&lexical);
         common_lang = Some(match common_lang {
             None => lang,
@@ -230,11 +236,11 @@ fn concat(store: &Store, args: &[Expression], row: &Bindings) -> Option<Value> {
     Some(build_string_literal(result, common_lang.flatten()))
 }
 
-fn substring(store: &Store, args: &[Expression], row: &Bindings) -> Option<Value> {
-    let (source, lang) = string_literal(eval_expr(store, args.first()?, row)?)?;
-    let start = eval_expr(store, args.get(1)?, row)?.as_f64()?.round() as i64;
+fn substring(store: &Evaluation<'_>, args: &[Expression], row: &Bindings) -> Option<Value> {
+    let (source, lang) = string_literal(eval_value(store, args.first()?, row)?)?;
+    let start = eval_value(store, args.get(1)?, row)?.as_f64()?.round() as i64;
     let length = if let Some(arg) = args.get(2) {
-        Some(eval_expr(store, arg, row)?.as_f64()?.round() as i64)
+        Some(eval_value(store, arg, row)?.as_f64()?.round() as i64)
     } else {
         None
     };
@@ -247,13 +253,13 @@ fn substring(store: &Store, args: &[Expression], row: &Bindings) -> Option<Value
 }
 
 fn string_partition(
-    store: &Store,
+    store: &Evaluation<'_>,
     args: &[Expression],
     row: &Bindings,
     after: bool,
 ) -> Option<Value> {
-    let (source, lang) = string_literal(eval_expr(store, args.first()?, row)?)?;
-    let (needle, needle_lang) = string_literal(eval_expr(store, args.get(1)?, row)?)?;
+    let (source, lang) = string_literal(eval_value(store, args.first()?, row)?)?;
+    let (needle, needle_lang) = string_literal(eval_value(store, args.get(1)?, row)?)?;
     if needle_lang.is_some() && needle_lang != lang {
         return None;
     }
@@ -268,13 +274,13 @@ fn string_partition(
     Some(build_string_literal(lexical, lang))
 }
 
-fn replace(store: &Store, args: &[Expression], row: &Bindings) -> Option<Value> {
-    let value = eval_expr(store, args.first()?, row)?;
+fn replace(store: &Evaluation<'_>, args: &[Expression], row: &Bindings) -> Option<Value> {
+    let value = eval_value(store, args.first()?, row)?;
     let (source, lang) = string_literal(value)?;
-    let (pattern, _) = string_literal(eval_expr(store, args.get(1)?, row)?)?;
-    let (replacement, _) = string_literal(eval_expr(store, args.get(2)?, row)?)?;
+    let (pattern, _) = string_literal(eval_value(store, args.get(1)?, row)?)?;
+    let (replacement, _) = string_literal(eval_value(store, args.get(2)?, row)?)?;
     let flags = if let Some(arg) = args.get(3) {
-        string_literal(eval_expr(store, arg, row)?)?.0
+        string_literal(eval_value(store, arg, row)?)?.0
     } else {
         String::new()
     };
@@ -304,14 +310,14 @@ fn encode_for_uri(value: &str) -> String {
 }
 
 fn hash_string(
-    store: &Store,
+    store: &Evaluation<'_>,
     function: &spargebra::algebra::Function,
     args: &[Expression],
     row: &Bindings,
 ) -> Option<Value> {
     use md5::Digest as _;
 
-    let (value, _) = string_literal(eval_expr(store, args.first()?, row)?)?;
+    let (value, _) = string_literal(eval_value(store, args.first()?, row)?)?;
     let bytes = value.as_bytes();
     let digest = match function {
         Function::Md5 => hex::encode(md5::Md5::digest(bytes)),
@@ -324,13 +330,13 @@ fn hash_string(
 }
 
 fn numeric_unary(
-    store: &Store,
+    store: &Evaluation<'_>,
     args: &[Expression],
     row: &Bindings,
     function: &Function,
 ) -> Option<Value> {
     use bigdecimal::{BigDecimal, RoundingMode};
-    let value = eval_expr(store, args.first()?, row)?;
+    let value = eval_value(store, args.first()?, row)?;
     if let Some(exact) = crate::numeric_value::decimal(&value) {
         let result = match function {
             Function::Abs => exact.abs(),
@@ -368,7 +374,7 @@ fn numeric_unary(
 }
 
 fn numeric_binary(
-    store: &Store,
+    store: &Evaluation<'_>,
     left: &Expression,
     right: &Expression,
     row: &Bindings,
@@ -376,8 +382,8 @@ fn numeric_binary(
     exact: impl FnOnce(bigdecimal::BigDecimal, bigdecimal::BigDecimal) -> bigdecimal::BigDecimal,
     float: impl FnOnce(f64, f64) -> f64,
 ) -> Option<Value> {
-    let left = eval_expr(store, left, row)?;
-    let right = eval_expr(store, right, row)?;
+    let left = eval_value(store, left, row)?;
+    let right = eval_value(store, right, row)?;
     let rank = numeric_rank(&left)?.max(numeric_rank(&right)?);
     if rank <= NumericRank::Decimal {
         let result = exact(
@@ -504,8 +510,24 @@ fn temporal_equality_order(a: &Value, b: &Value) -> Option<Option<std::cmp::Orde
 /// Compare two expressions with an ordering predicate, three-valued: `None`
 /// is a SPARQL type error, which the FILTER `!` / `&&` / `||` truth tables
 /// propagate (a bare FILTER still drops the row).
+///
+/// As with [`eval_expr`], this standalone API maps read errors to `None`.
 pub fn compare_values(
     store: &Store,
+    left: &Expression,
+    right: &Expression,
+    row: &Bindings,
+    pred: impl Fn(std::cmp::Ordering) -> bool,
+) -> Option<bool> {
+    Evaluation::run(store, &TemporalContext::default(), |eval| {
+        compare_within(eval, left, right, row, pred)
+    })
+    .ok()
+    .flatten()
+}
+
+fn compare_within(
+    store: &Evaluation<'_>,
     left: &Expression,
     right: &Expression,
     row: &Bindings,

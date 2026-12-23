@@ -84,6 +84,7 @@ impl Fixture {
         crate::protected_app(
             crate::api_routes(),
             &crate::process_pool::in_process(),
+            false,
             scoped.then(|| (self.profile.clone(), self.registry.clone())),
             self.source.clone(),
             crate::auth_guard::Config {
