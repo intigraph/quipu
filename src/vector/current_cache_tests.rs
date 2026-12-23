@@ -481,3 +481,83 @@ fn a_refresh_waits_for_readers_scoring_the_copy() {
     assert_eq!(builds, 0, "the copy is refreshed in place, not rebuilt");
     assert_eq!(scores.unwrap(), sql(&store, &query));
 }
+
+#[test]
+fn copy_contention_respects_request_deadline() {
+    use std::time::{Duration, Instant};
+
+    let (store, ids) = store(64);
+    let query = vector(1);
+    let slot = store.vector_cache_slot().unwrap();
+    for cold in [true, false] {
+        if !cold {
+            store.close_embedding(ids[0], "2026-02-01").unwrap();
+        }
+        // Block the initial read on cold start, or the refresh after a write.
+        let writer = cold.then(|| slot.write());
+        let reader = (!cold).then(|| slot.read());
+        let deadline =
+            crate::time::set_request_deadline(Some(crate::time::Deadline::after_millis(25)));
+        let start = Instant::now();
+        let result = store.vector_search(&query, 9, None);
+        let elapsed = start.elapsed();
+        drop((deadline, reader, writer));
+        eprintln!(
+            "cold={cold} elapsed={elapsed:?} timeout={}",
+            matches!(result, Err(crate::Error::RequestTimeout { .. }))
+        );
+        assert!(matches!(
+            result,
+            Err(crate::Error::RequestTimeout { limit_ms: 25, .. })
+        ));
+        assert!(elapsed < Duration::from_secs(1));
+        assert!(store.conn.is_autocommit());
+        assert_eq!(cached(&store, &query).0.unwrap(), sql(&store, &query));
+    }
+}
+
+#[test]
+fn expired_sql_scan_scores_no_rows() {
+    use crate::vector::members::ROWS_SCORED;
+    let (store, _) = store(256);
+    let query = vector(1);
+    ROWS_SCORED.with(|rows| rows.set(0));
+    let _deadline = crate::time::set_request_deadline(Some(crate::time::Deadline::after_millis(0)));
+    let result = store.score_vector_rows(CURRENT, &query, None);
+    ROWS_SCORED.with(|rows| assert_eq!(rows.get(), 0));
+    assert!(matches!(result, Err(crate::Error::RequestTimeout { .. })));
+}
+
+#[test]
+fn expiry_during_scope_filter_returns_no_partial_ranking() {
+    let (store, _) = store(64);
+    let mut deadline = None;
+    let mut calls = 0;
+    let result = store.vector_search_where(&vector(1), 9, None, &mut |_| {
+        calls += 1;
+        if calls == 1 {
+            deadline = Some(crate::time::set_request_deadline(Some(
+                crate::time::Deadline::after_millis(0),
+            )));
+        }
+        Ok(calls == 1)
+    });
+    drop(deadline);
+    assert_eq!(calls, 1);
+    assert!(matches!(result, Err(crate::Error::RequestTimeout { .. })));
+}
+
+#[test]
+fn expired_copy_reads_abort_before_scoring() {
+    let (store, _) = store(64);
+    let epoch = store.vector_cache_epoch().unwrap().unwrap();
+    let _deadline = crate::time::set_request_deadline(Some(crate::time::Deadline::after_millis(0)));
+    assert!(matches!(
+        store.current_vector_identities(),
+        Err(crate::Error::RequestTimeout { .. })
+    ));
+    assert!(matches!(
+        super::Snapshot::build(&store.conn, false, epoch),
+        Err(crate::Error::RequestTimeout { .. })
+    ));
+}
