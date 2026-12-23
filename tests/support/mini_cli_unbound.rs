@@ -131,10 +131,92 @@ fn proposal(mini: &UnboundMini, value: &str) -> Datum {
 
 fn authorize(f: &Fixture, companion: &str) {
     unbind(f);
+    edit_owners(f, |owners| {
+        owners["local"]["additional_writable"] = json!([companion]);
+    });
+}
+
+fn edit_owners(f: &Fixture, edit: impl FnOnce(&mut Value)) {
     let path = f.root.path().join("owners.json");
     let mut map: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    map["owners"]["local"]["additional_writable"] = json!([companion]);
+    edit(&mut map["owners"]);
     private_json(&path, &map);
+}
+
+#[test]
+fn unbound_member_changes_keep_existing_proposals_manageable() {
+    let graph = "urn:proposals";
+    let companion = "urn:audit";
+    for added in [true, false] {
+        let f = Fixture::new(graph);
+        let recorded = if added {
+            unbind(&f);
+            vec![graph]
+        } else {
+            authorize(&f, companion);
+            vec![graph, companion]
+        };
+        let mut register = vec!["register"];
+        for member in &recorded {
+            register.extend(["--writable", member]);
+        }
+        register.extend(["--timestamp", TIME]);
+        let (exit, descriptor) = f.call(&register);
+        assert_eq!(exit, 0, "{descriptor}");
+
+        // The owner entry gains or loses the additional graph afterwards.
+        if added {
+            authorize(&f, companion);
+        } else {
+            unbind(&f);
+        }
+        let (exit, status) = f.call(&["status"]);
+        assert_eq!(exit, 0, "added={added}: {status}");
+        assert_eq!(status["descriptor"]["writable"], json!(recorded));
+
+        // New proposals still need the exact current members.
+        for verb in ["register", "materialize"] {
+            register[0] = verb;
+            let (exit, refused) = f.call_named(&register, "new");
+            assert_eq!(exit, 64, "added={added}: {refused}");
+            assert_eq!(refused["error"]["code"], "invalid-unbound-members");
+        }
+
+        // Another primary graph is refused, also when the recorded primary
+        // is one of its additional graphs.
+        let retire = ["retire", "--reason", "abandoned", "--timestamp", TIME];
+        for additional in [json!([]), json!([graph])] {
+            edit_owners(&f, |owners| {
+                owners["local"]["graph"] = json!("urn:other-primary");
+                owners["local"]["additional_writable"] = additional;
+            });
+            for args in [&["status"][..], &retire] {
+                let refused = f.refuses(args, 30);
+                assert_eq!(refused["error"]["code"], "wrong-owner");
+                assert_eq!(refused["error"]["writes"], "NONE");
+            }
+        }
+        // Another owner is refused, even with the same primary graph.
+        edit_owners(&f, |owners| {
+            owners["local"]["graph"] = json!(graph);
+            owners["local"]["additional_writable"] = json!([]);
+            owners["other"] = owners["local"].clone();
+        });
+        for args in [&["status"][..], &retire] {
+            let (exit, refused) = f.call_as("other", args, "seat");
+            assert_ne!(exit, 0, "added={added}: {refused}");
+            assert_eq!(refused["error"]["writes"], "NONE");
+        }
+
+        if added {
+            authorize(&f, companion);
+        } else {
+            unbind(&f);
+        }
+        let (exit, retired) = f.call(&retire);
+        assert_eq!(exit, 0, "added={added}: {retired}");
+        assert_eq!(retired["state"]["mini_fenced"], true);
+    }
 }
 
 #[test]

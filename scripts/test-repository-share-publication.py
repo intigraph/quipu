@@ -226,6 +226,17 @@ class Publication(unittest.TestCase):
         (self.stage / "manifest.json").write_text(json.dumps(manifest))
         publisher.check_share(self.stage)
 
+    def test_adapter_digest_is_optional_but_never_malformed(self):
+        self.prepare()
+        tag = self.proof["release_tag"]
+        verifier.verify(self.root, tag, self.revision)  # published before the field existed
+        self.proof_path.write_text(json.dumps({**self.proof, "adapter_sha256": "6" * 64}))
+        verifier.verify(self.root, tag, self.revision)
+        for bad in ("", "6" * 63, "g" * 64, "6" * 64 + "\n", None, 6):
+            self.proof_path.write_text(json.dumps({**self.proof, "adapter_sha256": bad}))
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "adapter digest"):
+                verifier.verify(self.root, tag, self.revision)
+
     def test_wait_is_bounded(self):
         calls, pauses = [], []
 
@@ -246,6 +257,129 @@ class Publication(unittest.TestCase):
             )
         self.assertEqual(len(calls), 2)
         self.assertEqual(pauses, [30])
+
+
+class IndexerPin(unittest.TestCase):
+    """Run both publishers in a tagged fixture checkout with a stub builder."""
+
+    TAG = "quipu-ai-v1.2.3"
+    PIN = "7" * 64
+    BUILDER = """\
+import json, sys
+from pathlib import Path
+
+def build(revision, source, tooling, binary, adapter, output):
+    Path(__file__).resolve().parents[2].joinpath("built").touch()
+    output = Path(output)
+    output.mkdir()
+    recipe = {"model": "model.onnx", "model_sha256": "a" * 64,
+              "tokenizer_sha256": "b" * 64, "dimension": 384}
+    (output / "manifest.json").write_text(json.dumps({"embedding": recipe}))
+    for name in ("export.nt", "manifest.ttl", "shapes.ttl", "queries.ttl"):
+        (output / name).write_text("# synthetic fixture only\\n")
+
+if __name__ == "__main__":
+    build(*sys.argv[1:])
+"""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.source = self.root / "source"
+        scripts = self.source / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("publish_repository_share.py", "publish-legacy-repository-share.sh"):
+            shutil.copyfile(ROOT / name, scripts / name)
+        (scripts / "build-repository-share.py").write_text(self.BUILDER)
+        (self.source / ".gitignore").write_text("__pycache__/\n")
+        for args in (
+            ["init", "-q"],
+            ["add", "."],
+            ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+             "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
+            ["tag", "--no-sign", self.TAG],
+        ):
+            subprocess.run(["git", "-C", str(self.source), *args], check=True)
+        self.revision = subprocess.check_output(
+            ["git", "-C", str(self.source), "rev-parse", "HEAD"], text=True
+        ).strip()
+        for name in ("quipu", "quipu-server", "adapter"):
+            (self.root / name).write_text("synthetic " + name)
+        self.adapter_sha = publisher.digest(self.root / "adapter")
+        self.output = self.root / "output"
+        self.env = {
+            **os.environ,
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "QUIPU_SHARE_HOLD_FILE": str(self.root / "no-hold"),
+            "QUIPU_SHARE_ENGINE_BIN": str(self.root / "quipu"),
+            "QUIPU_SHARE_ENGINE_BIN_SHA256": publisher.digest(self.root / "quipu"),
+            "QUIPU_SHARE_ENGINE_SERVER_SHA256": publisher.digest(self.root / "quipu-server"),
+            "QUIPU_SHARE_ENGINE_SOURCE": str(self.source),
+            "QUIPU_SHARE_ENGINE_REVISION": self.revision,
+            "QUIPU_SHARE_BOBBIN": str(self.root / "adapter"),
+            "QUIPU_SHARE_BOBBIN_SHA256": self.adapter_sha,
+            "QUIPU_SHARE_INDEXER_SHA256": self.PIN,
+        }
+
+    def trusted(self):
+        module = load("fixture_publisher", self.source / "scripts/publish_repository_share.py")
+        real, assets = module.command, self.root / "assets"
+
+        def command(args):
+            args = [str(value) for value in args]
+            if args[0] != "gh":
+                return real(args)
+            if args[2] == "view":
+                return '{"assets": []}'
+            if args[2] == "upload":
+                assets.mkdir()
+                for name in args[6:]:
+                    shutil.copy(name, assets)
+            else:
+                shutil.copytree(assets, args[args.index("--dir") + 1], dirs_exist_ok=True)
+            return ""
+
+        with (
+            patch.dict(os.environ, self.env, clear=True),
+            patch.object(module, "command", command),
+        ):
+            try:
+                module.publish(self.TAG, self.revision, self.output)
+            except ValueError as error:
+                return str(error)
+        return None
+
+    def prepared(self):
+        result = subprocess.run(
+            ["bash", str(self.source / "scripts/publish-legacy-repository-share.sh"),
+             "--prepare", self.TAG, str(self.root / "quipu"), str(self.root / "adapter"),
+             str(self.source), str(self.output)],
+            env=self.env, capture_output=True, text=True, timeout=60,
+        )
+        return result.stderr if result.returncode else None
+
+    def test_provenance_names_the_measured_adapter_and_the_indexer_pin(self):
+        for publish in (self.trusted, self.prepared):
+            with self.subTest(publish=publish.__name__):
+                self.assertIsNone(publish())
+                name = "quipu-" + self.TAG + "-repository.pendant.tar.gz.provenance.json"
+                proof = json.loads((self.output / name).read_text())
+                self.assertEqual(proof.get("adapter_sha256"), self.adapter_sha)
+                self.assertEqual(proof["bobbin_sha256"], self.PIN)
+                verifier.verify(self.output, self.TAG, self.revision)
+                shutil.rmtree(self.output)
+
+    def test_missing_or_malformed_indexer_pin_refuses_before_any_build(self):
+        for publish in (self.trusted, self.prepared):
+            for bad in (None, "", "7" * 63, "g" * 64, "7" * 64 + "\n"):
+                self.env.pop("QUIPU_SHARE_INDEXER_SHA256", None)
+                if bad is not None:
+                    self.env["QUIPU_SHARE_INDEXER_SHA256"] = bad
+                with self.subTest(publish=publish.__name__, bad=bad):
+                    self.assertIn("QUIPU_SHARE_INDEXER_SHA256", publish() or "published")
+                    self.assertFalse((self.root / "built").exists())
+                    self.assertFalse(self.output.exists())
 
 
 class ReleasePendantMembers(unittest.TestCase):

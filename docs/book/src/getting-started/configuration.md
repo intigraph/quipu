@@ -13,7 +13,8 @@ The CLI and server still read the legacy project file `.bobbin/config.toml`
 and home file `~/.config/bobbin/config.toml`. They warn on stderr when they
 use one. Within each scope a valid Quipu file wins, with a warning naming
 both files if the legacy file exists. Project settings still take precedence
-over home settings. Files are never merged.
+over home settings. Files are never merged. A legacy file without a `[quipu]`
+table belongs to another tool: Quipu skips it without a warning.
 
 From the project root, run either or both commands with Python 3.11 or newer.
 Use the script from the Quipu checkout. Run the home migration as the user
@@ -781,8 +782,9 @@ configured key, and the rest come from the built-in defaults. The two binaries
 treat a bad file differently. `quipu-server` parses strictly and refuses to
 start when the selected file is unreadable or invalid. The `quipu` CLI parses
 permissively and skips an unreadable or invalid file and tries the next
-candidate, then the defaults. A valid project file without a `[quipu]`
-section supplies built-in defaults in both cases and stops the search.
+candidate, then the defaults. A valid `.quipu/config.toml` without a `[quipu]`
+section supplies built-in defaults in both cases and stops the search. A legacy
+file without that section does not stop it.
 
 ## CLI Overrides
 

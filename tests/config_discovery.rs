@@ -108,3 +108,48 @@ fn invalid_new_project_config_does_not_silently_start_server_on_legacy() {
         Path::new("legacy")
     );
 }
+
+#[test]
+fn legacy_file_without_quipu_table_is_not_a_quipu_configuration() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let project = root.path().join("project");
+    let write = |path: std::path::PathBuf, data: &str| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    };
+    let check = |expected: &str| {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "read_settings", "--nocapture"])
+            .current_dir(&project)
+            .env("HOME", &home)
+            .env("QUIPU_TEST_EXPECTED_FILE", expected)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let other_tool = "[index]\nexclude = ['target']\n";
+
+    // Only another tool's settings: defaults, and nothing to migrate.
+    write(project.join(".bobbin/config.toml"), other_tool);
+    assert_eq!(check(""), "");
+    // They do not hide a legacy or a migrated user file.
+    write(
+        home.join(".config/bobbin/config.toml"),
+        "[quipu]\nstore_path = 'legacy-user'\n",
+    );
+    assert_eq!(check("legacy-user").matches("using deprecated").count(), 1);
+    write(home.join(".config/bobbin/config.toml"), other_tool);
+    write(
+        home.join(".config/quipu/config.toml"),
+        "[quipu]\nstore_path = 'user'\n",
+    );
+    assert_eq!(check("user"), "");
+    // After migration the other tool keeps its own file without a message.
+    write(
+        project.join(".quipu/config.toml"),
+        "[quipu]\nstore_path = 'project'\n",
+    );
+    assert_eq!(check("project"), "");
+}

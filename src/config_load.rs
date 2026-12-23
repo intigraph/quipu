@@ -61,6 +61,9 @@ impl QuipuConfig {
                         )));
                     }
                 };
+                if path == legacy && lacks_quipu_table(&content) {
+                    continue;
+                }
                 let config = if strict {
                     parse_strict(&content, path)?
                 } else if let Ok(file) = toml::from_str::<ConfigFile>(&content) {
@@ -78,7 +81,9 @@ impl QuipuConfig {
                         legacy.display(),
                         current.display()
                     ));
-                } else if legacy.exists() {
+                } else if legacy.exists()
+                    && !std::fs::read_to_string(legacy).is_ok_and(|text| lacks_quipu_table(&text))
+                {
                     warn_once(format!(
                         "warning: using {}. Ignoring deprecated configuration {}",
                         current.display(),
@@ -102,6 +107,13 @@ impl QuipuConfig {
         })?;
         parse_strict(&content, path)
     }
+}
+
+/// A legacy path is shared with another tool. Valid TOML without `[quipu]` is
+/// that tool's own file, not a Quipu configuration. Invalid TOML is undecided
+/// and stays with the caller's error handling.
+fn lacks_quipu_table(content: &str) -> bool {
+    toml::from_str::<toml::Table>(content).is_ok_and(|table| !table.contains_key("quipu"))
 }
 
 /// One command may resolve its configuration several times; each distinct

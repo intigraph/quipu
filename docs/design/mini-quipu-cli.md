@@ -494,8 +494,10 @@ To authorize more graphs, set `"additional_writable": ["urn:audit"]` in
 the protected standalone owner entry. Pass `--writable <graph> --writable urn:audit`.
 The caller supplies all names, including any provenance graph. Registration
 and materialization require this exact order with no omissions or extra names
-(exit 64, `invalid-unbound-members`, no writes). For existing multi-graph
-proposals, configure the recorded additional names before status or retirement.
+(exit 64, `invalid-unbound-members`, no writes). Status and retirement accept
+an existing proposal whose recorded primary graph is still `graph`, also after
+`additional_writable` changed. Another primary graph refuses with exit 30
+`wrong-owner`.
 References require a bound home and refuse here.
 Local writes use the ordinary store pipeline and are restricted to the
 registered members. Listing inspects local proposal identities in the private directory;

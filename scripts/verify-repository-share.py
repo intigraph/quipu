@@ -50,6 +50,12 @@ def verify(folder, tag, revision):
     for key in ("quipu_sha256", "quipu_server_sha256", "bobbin_sha256"):
         if not re.fullmatch("[0-9a-f]{64}", proof.get(key, "")):
             raise ValueError("missing engine/indexer digest")
+    # Archives published before this field existed do not carry it.
+    if "adapter_sha256" in proof and not (
+        isinstance(proof["adapter_sha256"], str)
+        and re.fullmatch("[0-9a-f]{64}", proof["adapter_sha256"])
+    ):
+        raise ValueError("malformed adapter digest")
     if not re.fullmatch("[0-9a-f]{40}", proof.get("engine_source_revision", "")):
         raise ValueError("missing engine source pin")
     with tempfile.TemporaryDirectory(prefix="verify-pendant-") as temp:

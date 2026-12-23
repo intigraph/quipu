@@ -5,6 +5,22 @@ The publisher's existing `QUIPU_SHARE_BOBBIN` and `QUIPU_SHARE_BOBBIN_SHA256`
 must select and pin the owner-supplied adapter. The legacy prepare wrapper
 takes that adapter in argument four. A raw index CLI is incompatible.
 
+Both publishers also require `QUIPU_SHARE_INDEXER_SHA256`, the SHA-256 of the
+indexer binary that the adapter runs, as 64 lowercase hex characters. They
+refuse before any build when it is missing or malformed.
+
+The published provenance keeps the two programs apart.
+
+| Field | Value | Source |
+|---|---|---|
+| `adapter_sha256` | Hash of the adapter file | Measured by the publisher |
+| `bobbin_sha256` | `QUIPU_SHARE_INDEXER_SHA256` | Pin given by the adapter owner |
+
+The publisher does not see the indexer binary, so it records the pin without
+checking it. The adapter inherits the setting. Its owner must make the adapter
+refuse an indexer binary that does not match. Archives published before
+`adapter_sha256` existed do not carry it and still verify.
+
 The adapter runs in the private build directory with isolated home and cache.
 It receives six positional arguments in order.
 

@@ -42,8 +42,10 @@ pub(super) fn execute(a: &Args, c: &UnboundConfiguration, out: &mut Value) -> Re
     } else {
         let mini =
             UnboundMini::open_read_only(&path, &a.owner, &a.name).map_err(Failure::native)?;
-        if !admitted_members(&mini.entry().writable, c) {
-            return Err(Failure::new(30, "invalid-unbound-members"));
+        // `additional_writable` may have changed since registration. Reading or
+        // abandoning a proposal only needs the owner's same primary graph.
+        if mini.entry().writable.first() != Some(&c.graph) {
+            return Err(Failure::new(30, "wrong-owner"));
         }
         mini
     };
