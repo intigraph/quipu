@@ -148,6 +148,7 @@ pub fn query_result_with_federation(
 
     // quipu #70: per-row labels are OPT-IN and only annotate under `GRAPH ?g`.
     // Off by default so no existing response shape changes.
+    crate::read_authorization::phases::enter("sparql");
     let result = if input
         .get("row_labels")
         .and_then(serde_json::Value::as_bool)
@@ -157,6 +158,7 @@ pub fn query_result_with_federation(
     } else {
         sparql::query_temporal(store, query_str, &ctx)?
     };
+    crate::read_authorization::phases::enter("results");
     Ok(match result {
         QueryResult::Select {
             variables,

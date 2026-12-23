@@ -59,13 +59,29 @@ pub fn eval_pattern_result_limited(
     let Some(cap) = ctx.result_limit else {
         return eval_pattern(store, pattern, ctx);
     };
-    if !limit_pushdown_safe(pattern) {
+    // A constant named graph preserves the leaf's prefix too. Keep the
+    // grouped prefix even without an explicit LIMIT.
+    let named = store.alias_view
+        && ctx.materialization_cap.is_none()
+        && crate::sparql::limited_scan::named_leaf(pattern);
+    if !named && !limit_pushdown_safe(pattern) {
         return eval_pattern(store, pattern, ctx);
     }
     let capped = TemporalContext {
         row_limit: Some(ctx.row_limit.map_or(cap, |existing| existing.min(cap))),
         ..ctx.clone()
     };
+    // With independent variables, all bindings for a physical subject
+    // project identically. The grouped order within that subject is invisible.
+    if named
+        && crate::sparql::limited_scan::current(ctx, &Bindings::default())
+        && let GraphPattern::Project { inner, variables } = pattern
+        && let [projected] = variables.as_slice()
+        && let Some((_, _, subject)) = super::graph_join::leaf(inner)
+        && projected.as_str() == subject
+    {
+        return crate::sparql::limited_scan::by_subject(|| eval_pattern(store, pattern, &capped));
+    }
     eval_pattern(store, pattern, &capped)
 }
 

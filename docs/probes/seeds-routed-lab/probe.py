@@ -149,12 +149,11 @@ def prepare(lab, witness):
     owners.mkdir(mode=0o700)
     for name in ("legacy", "control", "seeds"):
         db = owners / (name + ".db")
+        source = root / "unspaced.db" if name == "seeds" else db
         for graph in GRAPHS:
-            lab.qp("graph", "create", graph, "--db", db)
+            lab.qp("graph", "create", graph, "--db", source)
         if name == "seeds":
-            respaced = owners / "respaced.db"
-            lab.qp("db", "respace", "--db", db, "--into", "3", "--out", respaced)
-            respaced.replace(db)
+            lab.qp("db", "respace", "--db", source, "--into", "3", "--out", db)
         lab.qp("store", "adopt", "--db", db)
         lab.qp("search-index", "backfill", "--kind", "substring", "--batch-size", "10000", "--db", db)
     legacy, legacy_epoch = pins(owners / "legacy.db")

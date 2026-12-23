@@ -578,3 +578,37 @@ fn write_agent_requests_count_write_routes_by_agent_class_once() {
         }
     }
 }
+
+#[test]
+fn neighborhood_duration_uses_http_buckets_without_a_shard_sample() {
+    use quipu::search_outcome::Operation;
+    use quipu::search_outcome::observation::{Call, Surface, record_neighborhood};
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let call = Call::new(Surface::Http, Operation::Search);
+    call.scope(record_neighborhood);
+    let mut guard = completion(&metrics, &counters, Arc::new(Mutex::new(Vec::new())));
+    guard.endpoint = "/search".into();
+    guard.search = Some(call);
+    guard.finish(
+        200,
+        quipu::request_usage::AuthOutcome::NotRequired,
+        None,
+        false,
+    );
+    let text = metrics.render(0, 0, 0, None);
+    let buckets = |prefix: &str| {
+        text.lines()
+            .filter_map(|l| l.strip_prefix(prefix))
+            .collect::<Vec<_>>()
+    };
+    let endpoint = buckets("quipu_http_request_duration_seconds_bucket{endpoint=\"/search\",");
+    assert!(!endpoint.is_empty());
+    assert_eq!(
+        endpoint,
+        buckets("quipu_neighborhood_request_duration_seconds_bucket{scope=\"strict\",")
+    );
+    let shards = buckets("quipu_search_request_duration_seconds_count{");
+    assert_eq!(shards.len(), 4);
+    assert!(shards.iter().all(|s| s.ends_with(" 0")));
+}

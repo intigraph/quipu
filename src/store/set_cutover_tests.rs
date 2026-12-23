@@ -38,7 +38,7 @@ impl Lab {
         Self::with_empty(false, false)
     }
 
-    fn with_empty(empty: bool, arrive: bool) -> Self {
+    fn prepared(empty: bool, source: Option<&Store>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let lp = dir.path().join("legacy.db");
         let op = dir.path().join("owner.db");
@@ -49,6 +49,31 @@ impl Lab {
                 .chain([OTHER, crate::schema::ROOT_GRAPH_IRI])
             {
                 if empty && g == GRAPHS[2] {
+                    continue;
+                }
+                if let Some(source) = source {
+                    // Copy current claims, never an enrolled file's authority.
+                    let id = l.graph_create(g).unwrap();
+                    for row in source.export_routed_graph(g).unwrap() {
+                        let f = row.fact;
+                        let datum = Datum {
+                            entity: l.intern(&f.subject).unwrap(),
+                            attribute: l.intern(&f.predicate).unwrap(),
+                            value: match f.object {
+                                Ok(iri) => Value::Ref(l.intern(&iri).unwrap()),
+                                Err(value) => value,
+                            },
+                            valid_from: f.valid_from,
+                            valid_to: None,
+                            op: Op::Assert,
+                        };
+                        l.transact_to_graph(&[datum], LATER, None, row.source.as_deref(), id)
+                            .unwrap();
+                    }
+                    assert_eq!(
+                        current_digest(&l, g).unwrap(),
+                        current_digest(source, g).unwrap()
+                    );
                     continue;
                 }
                 write(
@@ -64,7 +89,7 @@ impl Lab {
         }
         Store::adopt(lp.to_str().unwrap()).unwrap();
         Store::adopt(op.to_str().unwrap()).unwrap();
-        let mut legacy = Store::open(lp.to_str().unwrap()).unwrap();
+        let legacy = Store::open(lp.to_str().unwrap()).unwrap();
         let mut owner = Store::open(op.to_str().unwrap()).unwrap();
         let pin = |s: &Store, g: &str, file: &str| {
             json!({"graph":g,"file_id":file,
@@ -82,6 +107,23 @@ impl Lab {
         let set_id = owner.store_id().unwrap();
         owner.begin_graph_set_prepare(&plan).unwrap();
         owner.recover_graph_set_prepare(&catalog, false).unwrap();
+        Self {
+            dir,
+            legacy,
+            owner,
+            catalog,
+            set_id,
+        }
+    }
+
+    fn with_empty(empty: bool, arrive: bool) -> Self {
+        let Self {
+            dir,
+            mut legacy,
+            owner,
+            catalog,
+            set_id,
+        } = Self::prepared(empty, None);
         // Catch-up must remove prepared claims deleted since the offline cut.
         let g = legacy.committed_graph_id(GRAPHS[0]).unwrap().unwrap();
         let retract = Datum {

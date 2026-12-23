@@ -382,10 +382,12 @@ fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
         }
         ("pilot set-reverse", "graph-set") => "Current graph-set catalog",
         (_, "graph-set") => "Graph-set planning catalog",
-        ("pilot set-retire", "catalog") => "Original routed graph-set plan",
+        ("pilot set-retire", "catalog") => {
+            "Live catalog with --set-journal, original routed plan with --legacy-db"
+        }
+        ("pilot set-retire", "next-catalog") => "Successor after reverse",
         ("pilot set-activate", "catalog") => "Original routed graph-set plan",
         ("pilot set-write", "catalog") => "Original routed graph-set plan",
-        ("pilot set-retire", "next-catalog") => "Published successor after reverse",
         ("pilot set-activate", "next-catalog") => "Published successor after reverse",
         ("pilot set-write", "next-catalog") => "Published successor after reverse",
         ("pilot set-retire", "journal") => "Protected owner enrollment journal",
@@ -397,6 +399,9 @@ fn pilot_option(path: &str, name: &str) -> Option<&'static str> {
         ("pilot set-write", "value") => "String literal to assert",
         (_, "catalog") => "Live graph catalog file",
         (_, "next-catalog") => "Next graph catalog file",
+        ("pilot set-recover", "resume") => {
+            "First flag, followed by set-admit, set-cutover, set-reverse or set-retire and its flags"
+        }
         (_, "set-journal") => "Graph-set journal file",
         (_, "journal") => "Journal file",
         (_, "publish-catalog") => "Catalog file published at cutover",

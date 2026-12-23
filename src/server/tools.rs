@@ -214,6 +214,8 @@ macro_rules! embed_handler {
                                 plan.execute(&s.vector_read())
                             },
                         )?;
+                        use quipu::metrics::search_phases::neighborhood::{Phase as Scoped, phase};
+                        let _timer = phase(Scoped::Serialization);
                         return Ok(axum::response::IntoResponse::into_response(axum::Json(out)));
                     }
                     let original = i.clone();

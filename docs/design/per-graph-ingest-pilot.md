@@ -539,3 +539,29 @@ validation facts are excluded.
 To stop routing episodes, disable the option and restart. Existing ownership
 fences remain in force. Returning data to legacy requires a separate reverse
 migration.
+
+### Single-owner episode rehearsal
+
+Run `cargo test --test pilot_episode --test pilot_set_reverse` on Unix with
+the default features, Python 3 and OpenSSL. The tests use disposable files,
+loopback servers and local TLS witnesses. They do not change a running service.
+
+The [operator packet](../book/src/recipes/graph-set-preparation.md) has one
+member in this rehearsal. The planning catalog assigns the explicit member
+IRI to a separate owner and leaves ROOT on legacy. The fixture reserves a
+distinct term space and loads the same named shapes into legacy, owner and
+control files. It verifies names and Turtle bytes before preparation and
+enrollment, admits the exact member list and publishes the fenced cutover.
+An authenticated unscoped registry load must return HTTP 400 without a commit
+to either enrolled file. The following episodes rely on stored shapes alone.
+The episode links a document to a collection already in the member. A
+collection present only in ROOT cannot satisfy the routed shape. The test
+retries the episode, deletes a label and joins the member with ROOT using
+explicit `FROM` and `FROM NAMED` clauses. A default query sees only ROOT.
+An unbounded `GRAPH ?g` refuses under central composition.
+
+The routed and unsplit graphs must agree on all 11 triples except for the
+server-assigned transaction time. After both servers stop, the test previews
+and executes fenced reverse. All 11 triples, including the original timestamp,
+must match exactly between the owner and legacy. Refusal audits stay at their
+source. Deployment-specific producer and consumer checks remain separate.

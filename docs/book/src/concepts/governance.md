@@ -189,11 +189,17 @@ introduce that event link. Historical verdicts may also omit `gatedTx`; absence
 means the transaction join is unavailable, not that the verdict was a refusal.
 Do not guess a backfill from timestamps or matching predicate/target pairs.
 
-This is the schema contract, not automatic producer support. Quipu's own
-write gate does not write `gatedTx`; only a reader uses it
-(`src/governance/shadow_join.rs` joins verdicts that carry it, falling back to
-the next-transaction convention), and no regression test establishes a signed
-producer binding. A producer adding
+Quipu's write gate omits `gatedTx` even on a signed, satisfied verdict.
+The [verdict tests](https://github.com/intigraph/quipu/blob/main/src/governance/verdict_facts_tests.rs)
+check that omission and show that changing the writer or principal chain
+changes the evidence hash. The [producer](https://github.com/intigraph/quipu/blob/main/src/governance/verdict_facts.rs)
+includes the policy, target, outcome and attribution in that hash. Two writes
+with identical evidence can therefore share a verdict identity.
+The [shadow reader](https://github.com/intigraph/quipu/blob/main/src/governance/shadow_join.rs)
+uses an explicit link when present and otherwise tries the next-transaction
+convention. That fallback cannot authenticate a transaction link.
+
+A producer adding
 `gatedTx` must bind it into the signed evidence and verdict identity: changing
 the judged transaction must change the seal and identity. Otherwise identical
 outcomes can collapse to one verdict with several transaction IDs, and the link

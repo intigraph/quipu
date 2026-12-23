@@ -55,6 +55,8 @@ pub(super) fn run(
     response["search_scope"] = scope.coverage(store, input);
     response["search_scope"]["execution"] = json!("parallel-graphs/v1");
     response["search_scope"]["shards"] = json!([complete]);
+    response["search_scope"]["searched"] = json!(1);
+    response["search_scope"]["skipped"] = json!(0);
     response["search_scope"]["partial"] = json!(false);
     response["search_scope"]["shard_timeout_ms"] = Value::Null;
     Ok(Some(response))

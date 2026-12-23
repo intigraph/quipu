@@ -26,7 +26,7 @@ mod parity_tests;
 #[path = "mcp_transport/route_census_tests.rs"]
 mod route_census_tests;
 #[path = "mcp_transport/search_context.rs"]
-mod search_context;
+pub(crate) mod search_context;
 
 /// MCP dispatch paired with an already guarded REST router.
 #[derive(Clone)]
@@ -458,6 +458,8 @@ pub fn http_router(app: Router, allowed_origins: Vec<String>) -> Router {
             axum::http::header::AUTHORIZATION,
             axum::http::header::CONTENT_TYPE,
             axum::http::header::ACCEPT,
+            axum::http::HeaderName::from_static("x-quipu-agent"),
+            axum::http::HeaderName::from_static("x-quipu-task"),
             axum::http::HeaderName::from_static("mcp-protocol-version"),
             axum::http::HeaderName::from_static("mcp-session-id"),
         ]);
@@ -468,7 +470,7 @@ pub fn http_router(app: Router, allowed_origins: Vec<String>) -> Router {
         ))
         .layer(cors)
         .layer(axum::middleware::from_fn(
-            move |request: axum::extract::Request, next: axum::middleware::Next| {
+            move |mut request: axum::extract::Request, next: axum::middleware::Next| {
                 let allowed = allowed_origins.clone();
                 async move {
                     if let Some(origin) = request.headers().get("origin")
@@ -479,6 +481,7 @@ pub fn http_router(app: Router, allowed_origins: Vec<String>) -> Router {
                     {
                         return axum::http::StatusCode::FORBIDDEN.into_response();
                     }
+                    observation::validate_agent(request.headers_mut());
                     next.run(request).await
                 }
             },

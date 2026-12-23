@@ -139,3 +139,48 @@ is required`. An applied but unpublished participant batch also refuses this
 contract: a current-only index cannot prove an earlier publication cut. No
 substring header is stamped on a refusal. Candidate lookups use each file's own
 FTS rowids, preserving the selected graph predicates; rowids never cross files.
+
+## Timing current composed reads
+
+Set `log_query_phases = true` in the server configuration to include
+`composed_phases_ns` and `composed_total_ns` in the worker's
+`query_observation_end` record. The intervals sum to the time from observation
+creation through response construction or failure. This excludes earlier
+routing and later HTTP delivery. Compare the total with request duration
+separately. Store wait, hold and dispatch overlap these intervals.
+
+`pre_worker` includes authentication and dispatch. `capture` includes permit
+wait and snapshot retries. Subsequent intervals cover authorization, view
+setup, query preparation, SPARQL, result processing, serialization, credential
+recheck, snapshot release and response handling. A failure charges cleanup
+to the active interval until the next boundary. Unreached phases are absent.
+`peak_alloc_bytes` measures the worker's heap high-water mark.
+
+For two constant named graphs with independent triple variables and a
+shared subject, the evaluator can use the complete right side to restrict
+the left scan. It expands subject IDs across dictionaries and retains the
+ordinary join order and multiplicities. An oversized right side falls back
+to the ordinary plan. During the grouped right scan, the evaluator remembers
+up to 16,384 physical-to-canonical ID mappings and 16,384 validated subject
+or predicate references. Further IDs use ordinary dictionary lookups.
+Both caches expire at the end of that scan.
+
+The probe records `sparql_right_scan`, `sparql_subjects`,
+`sparql_left_scan` and `sparql_join` separately from the remaining `sparql`
+interval. A standalone independent named scan can stop at the
+response ceiling plus one row to establish truncation. For a current
+`SELECT ?s WHERE { GRAPH <urn:app> { ?s ?p ?o } }` read, the evaluator
+streams facts in physical subject order. It counts successful bindings
+after canonical triple deduplication, so distinct triples with the same
+subject still produce repeated rows. Projections that expose predicate
+or object order retain the grouped scan for this response cap.
+
+For a synthetic offline profile on a host with capacity for five million
+facts and an 11 GiB service allocation, run the ignored server test with
+explicit opt-in. It uses temporary files, a 5 GiB query reservation and the
+ten-second deadline. Both controls must succeed with the expected count
+and truncation flag. The peak check runs after each request, so use a memory-limited test environment.
+
+```sh
+QUIPU_RUN_ROUTED_SCALE=1 just test --release --bin quipu-server routed_scale_profile -- --ignored --nocapture
+```

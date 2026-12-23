@@ -2514,18 +2514,55 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(set-retire)
+_arguments "${_arguments_options[@]}" : \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--legacy-db=[Legacy store file]:VALUE:_default' \
+'*--owner-file=[Owner store file]:VALUE:_default' \
+'*--graph-set=[Graph-set planning catalog]:VALUE:_default' \
+'*--catalog=[Live catalog with --set-journal, original routed plan with --legacy-db]:VALUE:_default' \
+'*--next-catalog=[Successor after reverse]:VALUE:_default' \
+'*--set-journal=[Graph-set journal file]:VALUE:_default' \
+'*--journal=[Protected owner enrollment journal]:VALUE:_default' \
+'*--witness-config=[Witness configuration file; credentials live in its 0600 file]:VALUE:_default' \
+'*--root-principal=[Root principal authorizing retirement]:VALUE:_default' \
+'*--operator=[Operator principal performing retirement]:VALUE:_default' \
+'*--identity-registry=[Credential registry that verifies the principals]:VALUE:_default' \
+'--execute[Write; without it the verb is a read-only dry run]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (set-status)
 _arguments "${_arguments_options[@]}" : \
 '*--owner-file=[Owner store file]:VALUE:_default' \
 '*--graph-set=[Optional planning catalog; refuses when the recorded set changed]:VALUE:_default' \
+'*--set-journal=[Graph-set journal file]:VALUE:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (set-recover)
 _arguments "${_arguments_options[@]}" : \
+'*--resume=[First flag, followed by set-admit, set-cutover, set-reverse or set-retire and its flags]:VALUE:_default' \
 '*--owner-file=[Owner store file]:VALUE:_default' \
 '*--graph-set=[Graph-set planning catalog]:VALUE:_default' \
+'*--db=[Legacy store file]:VALUE:_default' \
+'*--graph=[Exact routed graph IRI]:VALUE:_default' \
+'*--members=[Member list file]:VALUE:_default' \
+'*--journal=[Journal file]:VALUE:_default' \
+'*--set-journal=[Graph-set journal file]:VALUE:_default' \
+'*--catalog=[Live graph catalog file]:VALUE:_default' \
+'*--next-catalog=[Next graph catalog file]:VALUE:_default' \
+'*--publish-catalog=[Catalog file published at cutover]:VALUE:_default' \
+'*--legacy-inventory=[Legacy inventory file]:VALUE:_default' \
+'*--owner-inventory=[Owner inventory file]:VALUE:_default' \
+'*--legacy-witness-config=[Legacy witness configuration file]:VALUE:_default' \
+'*--owner-witness-config=[Owner witness configuration file]:VALUE:_default' \
+'*--witness-config=[Witness configuration file; credentials live in its 0600 file]:VALUE:_default' \
+'*--root-principal=[Root principal authorizing retirement]:VALUE:_default' \
+'*--operator=[Operator principal performing retirement]:VALUE:_default' \
+'*--identity-registry=[Credential registry that verifies the principals]:VALUE:_default' \
 '--abort[Abort the interrupted prepare instead of completing it]' \
 '--execute[Write; without it the verb is a read-only dry run]' \
 '-h[Print help]' \
@@ -2614,22 +2651,6 @@ _arguments "${_arguments_options[@]}" : \
 '*--catalog=[Live graph catalog file]:VALUE:_default' \
 '*--next-catalog=[Next graph catalog file]:VALUE:_default' \
 '*--journal=[Journal file]:VALUE:_default' \
-'--execute[Write; without it the verb is a read-only dry run]' \
-'-h[Print help]' \
-'--help[Print help]' \
-&& ret=0
-;;
-(set-retire)
-_arguments "${_arguments_options[@]}" : \
-'*--journal=[Protected owner enrollment journal]:VALUE:_default' \
-'*--legacy-db=[Legacy store file]:VALUE:_default' \
-'*--root-principal=[Root principal authorizing retirement]:VALUE:_default' \
-'*--operator=[Operator principal performing retirement]:VALUE:_default' \
-'*--owner-file=[Owner store file]:VALUE:_default' \
-'*--catalog=[Original routed graph-set plan]:VALUE:_default' \
-'*--next-catalog=[Published successor after reverse]:VALUE:_default' \
-'*--witness-config=[Witness configuration file; credentials live in its 0600 file]:VALUE:_default' \
-'*--identity-registry=[Credential registry that verifies the principals]:VALUE:_default' \
 '--execute[Write; without it the verb is a read-only dry run]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -3656,16 +3677,16 @@ _quipu__subcmd__pilot_commands() {
 'cutover:Cut a tagged routed source over to its owner at a fenced revision' \
 'catalog:Validate a graph catalog file, or write a new one from JSON input' \
 'set-prepare:Prepare one member of a graph set in an empty owner file' \
-'set-reverse:Reverse one graph-set member back to the legacy store' \
-'set-status:Read an owner file'\''s graph-set prepare state; never writes' \
-'set-recover:Recover or abort an interrupted graph-set prepare' \
+'set-reverse:Reverse the complete graph set to the legacy store' \
+'set-retire:Retire a reversed graph-set owner through its witness' \
+'set-status:Inspect preparation or the offline coordinator journal' \
+'set-recover:Recover preparation or resume an explicit offline graph-set phase' \
 'set-cutover:Cut a prepared graph set over with authenticated witness receipts' \
 'set-cutover-status:Read graph-set cutover state with the set-cutover flags; never writes' \
-'set-admit:Admit one graph into a cut-over set with witness receipts' \
+'set-admit:Admit and fence the complete graph set with witness receipts' \
 'read-policy:Build a local owner read policy from a protected grant file' \
 'enroll:Enroll a full store under a witness-backed owner principal' \
 'reverse:Reverse a cut-over graph back to the legacy store' \
-'set-retire:Retire a witnessed owner after reversing every graph-set member' \
 'set-activate:Activate a retired graph set at its witnessed destination' \
 'set-write:Assert a string under a graph-set successor authority' \
 'retire:Retire a pilot owner and publish the next catalog' \

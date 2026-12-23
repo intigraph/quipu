@@ -34,6 +34,8 @@ mod read_policy;
 #[path = "cli_pilot_slice.rs"]
 mod slice;
 
+#[path = "cli_pilot_coordinator.rs"]
+mod coordinator;
 #[path = "cli_pilot_retire.rs"]
 mod retire;
 #[path = "cli_pilot_reverse.rs"]
@@ -59,6 +61,11 @@ pub fn run(args: &[String]) {
         "cutover" => cutover(rest),
         "catalog" => catalog(rest),
         "enroll" => enroll::enroll(rest),
+        "set-retire" if !rest.iter().any(|s| s == "--legacy-db") => coordinator::retire(rest),
+        "set-status" if rest.iter().any(|s| s == "--set-journal") => coordinator::status(rest),
+        "set-recover" if rest.first().is_some_and(|s| s == "--resume") => {
+            coordinator::recover(&rest[1..])
+        }
         "set-reverse" => set_reverse::run(rest),
         "reverse" => reverse::reverse(rest),
         "retire" | "set-retire" | "set-activate" | "set-write" => retire::retire(verb, rest),
@@ -95,6 +102,9 @@ usage: quipu pilot <verb> [--execute]   (dry run unless --execute)
   pilot catalog --write FILE --from INPUT [--execute]
   pilot set-prepare --db LEGACY --owner-file EMPTY --graph-set PLAN --graph MEMBER [--execute]
   pilot set-reverse --db LEGACY --owner-file OWNER --graph MEMBER --graph-set PLAN --catalog LIVE --next-catalog NEXT --set-journal JOURNAL --witness-config CONFIG [--legacy-witness-config CONFIG] [--execute]
+  pilot set-retire --db LEGACY --owner-file OWNER --graph-set PLAN --catalog LIVE --next-catalog NEXT --set-journal J --journal OWNER_JOURNAL --witness-config CONFIG --root-principal ROOT --operator OP [--identity-registry FILE] [--execute]
+  pilot set-status --owner-file OWNER --graph-set PLAN --set-journal J
+  pilot set-recover --resume set-admit|set-cutover|set-reverse|set-retire (same flags as that verb)
   pilot set-status --owner-file OWNER [--graph-set PLAN]
   pilot set-recover --owner-file OWNER --graph-set PLAN [--abort] [--execute]
   pilot set-cutover --db LEGACY --owner-file OWNER --graph-set PLAN --journal J --publish-catalog NEW --legacy-inventory LI --owner-inventory OI --legacy-witness-config LC --owner-witness-config OC [--execute]

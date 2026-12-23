@@ -468,3 +468,45 @@ ex:CellShape a sh:NodeShape ; sh:targetClass ex:Cell ;
         "{err}"
     );
 }
+
+#[test]
+fn retract_type_leaves_a_nonlocal_class_violation_for_full_validation() {
+    const SHAPES: &str = r#"
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        @prefix ex: <urn:t:> .
+        ex:TeamShape a sh:NodeShape ;
+            sh:targetClass ex:Team ;
+            sh:property [ sh:path ex:member ; sh:class ex:Person ] .
+    "#;
+    let mut store = store_with(SHAPES, "seed");
+    let team = Value::Ref(store.intern("urn:t:Team").unwrap());
+    let carol = Value::Ref(store.intern(CAROL).unwrap());
+    let seed = [
+        datum(
+            &mut store,
+            "urn:t:team",
+            crate::namespace::RDF_TYPE,
+            team,
+            Op::Assert,
+        ),
+        datum(&mut store, "urn:t:team", "urn:t:member", carol, Op::Assert),
+    ];
+    store.transact(&seed, TS, None, None).unwrap();
+    let validator = crate::shacl::Validator::from_turtle(SHAPES).unwrap();
+    let check_root = |store: &Store| {
+        let (data, _) =
+            crate::rdf::export_rdf_subset(store, oxrdfio::RdfFormat::Turtle, None).unwrap();
+        validator.validate(&data).unwrap()
+    };
+    assert!(check_root(&store).conforms);
+
+    let mut request = json!({"entity": CAROL, "predicate": crate::namespace::RDF_TYPE});
+    let error = crate::tool_retract(&mut store, &request).unwrap_err();
+    assert!(error.to_string().contains("allow_orphan"), "{error}");
+    assert!(check_root(&store).conforms);
+
+    request["allow_orphan"] = json!(true);
+    let result = crate::tool_retract(&mut store, &request).unwrap();
+    assert_eq!(result["retracted"], 1);
+    assert_eq!(check_root(&store).violations, 1);
+}

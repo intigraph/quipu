@@ -1,4 +1,4 @@
-//! Explicit LIMIT eligibility for lazy canonical triple deduplication.
+//! Prefix eligibility for lazy canonical triple deduplication.
 use std::cell::Cell;
 
 use spargebra::{
@@ -8,8 +8,16 @@ use spargebra::{
 
 use super::{Bindings, TemporalContext};
 
+#[derive(Clone, Copy, PartialEq)]
+enum Order {
+    Grouped,
+    GroupedRight,
+    Unordered,
+    Subject,
+}
+
 thread_local! {
-    static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    static ACTIVE: Cell<Order> = const { Cell::new(Order::Grouped) };
     #[cfg(test)]
     static ENTRIES: Cell<usize> = const { Cell::new(0) };
 }
@@ -20,7 +28,7 @@ pub(super) fn take_entries() -> usize {
 }
 
 pub(super) fn active() -> bool {
-    ACTIVE.with(Cell::get)
+    matches!(ACTIVE.get(), Order::Unordered | Order::Subject)
 }
 
 fn single_independent_leaf(pattern: &GraphPattern) -> bool {
@@ -51,7 +59,11 @@ fn single_independent_leaf(pattern: &GraphPattern) -> bool {
     }
 }
 
-fn current(ctx: &TemporalContext, seed: &Bindings) -> bool {
+pub(super) fn subject_order() -> bool {
+    ACTIVE.with(Cell::get) == Order::Subject
+}
+
+pub(super) fn current(ctx: &TemporalContext, seed: &Bindings) -> bool {
     seed.is_empty()
         && ctx.valid_at.is_none()
         && ctx.as_of_tx.is_none()
@@ -116,7 +128,7 @@ pub(super) fn named_presence(
 
 /// A constant GRAPH only changes the leaf's scope. Keep the existing
 /// type-expansion path and reject graph variables and nested operators.
-fn named_leaf(pattern: &GraphPattern) -> bool {
+pub(super) fn named_leaf(pattern: &GraphPattern) -> bool {
     let GraphPattern::Project { inner, .. } = pattern else {
         return false;
     };
@@ -147,12 +159,35 @@ pub(super) fn scoped<T>(enabled: bool, evaluate: impl FnOnce() -> T) -> T {
     if enabled {
         ENTRIES.with(|entries| entries.set(entries.get() + 1));
     }
-    struct Reset(bool);
+    with_order(
+        if enabled {
+            Order::Unordered
+        } else {
+            Order::Grouped
+        },
+        evaluate,
+    )
+}
+
+pub(super) fn by_subject<T>(evaluate: impl FnOnce() -> T) -> T {
+    with_order(Order::Subject, evaluate)
+}
+
+fn with_order<T>(order: Order, evaluate: impl FnOnce() -> T) -> T {
+    struct Reset(Order);
     impl Drop for Reset {
         fn drop(&mut self) {
             ACTIVE.with(|value| value.set(self.0));
         }
     }
-    let _reset = Reset(ACTIVE.with(|value| value.replace(enabled)));
+    let _reset = Reset(ACTIVE.with(|value| value.replace(order)));
     evaluate()
+}
+
+pub(super) fn grouped_right() -> bool {
+    ACTIVE.get() == Order::GroupedRight
+}
+
+pub(super) fn with_grouped_right<T>(evaluate: impl FnOnce() -> T) -> T {
+    with_order(Order::GroupedRight, evaluate)
 }

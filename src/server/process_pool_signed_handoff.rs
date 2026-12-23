@@ -138,7 +138,11 @@ pub(super) async fn worker_guard(mut req: Request, next: Next) -> Response {
             .headers_mut()
             .insert(crate::resolve_profile::HEADER, header);
     }
-    if let Some(count) = search.and_then(|call| call.planned_shards()) {
+    if search.as_ref().is_some_and(|c| c.is_neighborhood()) {
+        response
+            .headers_mut()
+            .insert(super::SHARDS, HeaderValue::from_static("strict"));
+    } else if let Some(count) = search.and_then(|call| call.planned_shards()) {
         response
             .headers_mut()
             .insert(super::SHARDS, HeaderValue::from(count as u64));

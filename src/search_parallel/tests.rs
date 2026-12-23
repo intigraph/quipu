@@ -120,6 +120,8 @@ fn explicit_scope_exclusions_and_invalid_selectors_are_preserved() {
     )
     .unwrap();
     assert_eq!(root["count"], 1);
+    assert_eq!(root["search_scope"]["searched"], 1);
+    assert_eq!(root["search_scope"]["skipped"], 0);
     assert_eq!(root["search_scope"]["shards"].as_array().unwrap().len(), 1);
     store
         .search_config_mut()
@@ -199,7 +201,7 @@ fn attached_directive_database_is_searched_and_identified() {
         store.backfill_lexical_batch(100).unwrap();
     }
     crate::store::respace::respace_file(&raw, &attachment, 3).unwrap();
-    let store = Store::open_with_attachments(
+    let mut store = Store::open_with_attachments(
         main.to_str().unwrap(),
         &[crate::store::attach::Attachment::read_only(
             "directives",
@@ -207,6 +209,7 @@ fn attached_directive_database_is_searched_and_identified() {
         )],
     )
     .unwrap();
+    store.search_config_mut().max_search_shards = 1;
     let out = search(&store);
     assert_eq!(out["search_scope"]["partial"], false, "{out}");
     let row = out["results"]
@@ -276,18 +279,16 @@ fn a_slow_shard_returns_partial_without_waiting_for_its_worker() {
 }
 
 #[test]
-fn resource_ceiling_is_visible_and_rollback_preserves_serial_search() {
+fn reader_limit_preserves_results_and_serial_rollback() {
     let (_dir, mut store) = fixture();
+    let reference = search(&store);
     store.search_config_mut().max_search_shards = 1;
     let out = search(&store);
-    assert_eq!(out["search_scope"]["partial"], true);
-    assert!(
-        out["search_scope"]["shards"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["status"] == "capacity")
-    );
+    assert_eq!(out["results"], reference["results"]);
+    assert_eq!(out["search_scope"]["partial"], false);
+    assert_eq!(out["search_scope"]["searched"], 2);
+    assert_eq!(out["search_scope"]["skipped"], 0);
+    assert_eq!(store.search_readers.borrow().len(), 1);
     store.search_config_mut().parallel = false;
     let serial = search(&store);
     assert!(serial["search_scope"].get("execution").is_none());
@@ -422,6 +423,8 @@ fn storage_failure_still_returns_named_partial_coverage() {
     .unwrap()
     .unwrap();
     assert_eq!(out["search_scope"]["partial"], true);
+    assert_eq!(out["search_scope"]["searched"], 1);
+    assert_eq!(out["search_scope"]["skipped"], 1);
     assert_eq!(out["retrieval"]["status"], "partial");
     assert_eq!(out["complete"], false);
     assert!(out["count"].as_u64().unwrap() > 0);
@@ -581,3 +584,101 @@ fn automatic_shard_budget_tracks_request_budget() {
 
 #[path = "shared_tests.rs"]
 mod shared_tests;
+
+#[test]
+fn repeated_tail_hit_with_one_reader() {
+    let (_dir, mut store) = fixture();
+    store.search_config_mut().max_search_shards = 1;
+    let input = json!({"mode":"keyword","query":"November","verbose":true});
+    let runs = [(); 3].map(|_| crate::tool_search(&store, &input).unwrap());
+    assert_eq!(
+        runs.each_ref().map(|out| out["count"].as_u64().unwrap()),
+        [1; 3]
+    );
+    for out in runs {
+        assert_eq!(out["results"][0]["graph"], "urn:memory:directives");
+        assert_eq!(store.search_readers.borrow().len(), 1);
+    }
+}
+
+#[test]
+fn deadline_covers_running_and_waiting_shards() {
+    let (_dir, mut store) = fixture();
+    add(
+        &mut store,
+        Some("urn:tail"),
+        "urn:tail-hit",
+        "dinosaur names",
+    );
+    store.backfill_lexical_batch(100).unwrap();
+    store.search_config_mut().max_search_shards = 1;
+    store.search_config_mut().shard_timeout_ms = 200;
+    let out = run(
+        &store,
+        &json!({"query":"dinosaur names","mode":"keyword"}),
+        |reader, input| {
+            if input["graph"] == "urn:memory:directives" {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            crate::tool_search(reader, input)
+        },
+    )
+    .unwrap()
+    .unwrap();
+    let scope = &out["search_scope"];
+    assert_eq!(scope["partial"], true);
+    assert_eq!(scope["searched"], 1);
+    assert_eq!(scope["skipped"], 2);
+    assert_eq!(scope["shards"].as_array().unwrap().len(), 3);
+    for shard in scope["shards"].as_array().unwrap() {
+        assert_eq!(
+            shard["status"],
+            if shard["graph"] == ROOT {
+                "complete"
+            } else {
+                "timeout"
+            }
+        );
+    }
+    assert_eq!(out["complete"], false);
+}
+
+#[test]
+fn busy_reader_stays_reserved_while_other_slot_refills() {
+    let (_dir, mut store) = fixture();
+    store.search_config_mut().max_search_shards = 2;
+    search(&store);
+    let key = (
+        store.conn.path().unwrap().to_owned(),
+        "urn:memory:directives".to_owned(),
+    );
+    let busy = store.search_readers.borrow()[&key].clone();
+    add(
+        &mut store,
+        Some("urn:tail"),
+        "urn:tail-hit",
+        "dinosaur names",
+    );
+    store.backfill_lexical_batch(100).unwrap();
+    let out = search(&store);
+    let scope = &out["search_scope"];
+    assert_eq!(scope["searched"], 2);
+    assert_eq!(scope["skipped"], 1);
+    assert!(
+        scope["shards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["graph"] == "urn:memory:directives" && s["status"] == "busy")
+    );
+    assert_eq!(out["count"], 2);
+    assert_eq!(store.search_readers.borrow().len(), 2);
+    assert!(Arc::ptr_eq(&busy, &store.search_readers.borrow()[&key]));
+    store.search_config_mut().max_search_shards = 1;
+    assert!(matches!(
+        crate::tool_search(&store, &json!({"query":"dinosaur names","mode":"keyword"})),
+        Err(Error::RequestTimeout { .. })
+    ));
+    drop(busy);
+    assert_eq!(search(&store)["search_scope"]["searched"], 3);
+}

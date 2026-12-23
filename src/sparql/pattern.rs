@@ -19,6 +19,7 @@ use super::values::eval_values;
 use super::{Bindings, GraphScope, TemporalContext};
 
 mod entry;
+mod graph_join;
 
 pub(crate) use entry::limit_pushdown_safe;
 use entry::ordered_limit_safe;
@@ -60,6 +61,9 @@ fn eval_pattern_seeded_inner(
             }
             // aegis-roth88: a small VALUES table seeds the other side per row.
             if let Some(done) = try_values_bind_join(store, left, right, ctx, seed)? {
+                return Ok(done);
+            }
+            if let Some(done) = graph_join::try_eval(store, left, right, ctx, seed)? {
                 return Ok(done);
             }
             let (left_rows, left_vars) = eval_pattern_seeded(store, left, ctx, seed)?;
@@ -190,14 +194,22 @@ fn eval_pattern_seeded_inner(
 
         GraphPattern::Distinct { inner } => {
             let (rows, vars) = eval_pattern_seeded(store, inner, ctx, seed)?;
+            let mut references = std::collections::HashSet::new();
             let mut seen = Vec::new();
             let mut unique = Vec::new();
-            // `seen.contains` makes this loop quadratic in the row count —
-            // over a large (row-cap-sized) input it is another pure-Rust burn
-            // neither the SQLite handler nor the operator check can see.
             for (i, row) in rows.into_iter().enumerate() {
                 super::pattern_util::check_eval_budget(ctx, i, unique.len())?;
-                if !seen.contains(&row) {
+                // For a fixed single column, a lone reference is equal only to
+                // the same dictionary id. Keep unbound rows, literals and extra
+                // metadata on the full binding comparison path.
+                if let [name] = vars.as_slice()
+                    && row.len() == 1
+                    && let Some(Value::Ref(id)) = row.get(name)
+                {
+                    if references.insert(*id) {
+                        unique.push(row);
+                    }
+                } else if !seen.contains(&row) {
                     seen.push(row.clone());
                     unique.push(row);
                 }

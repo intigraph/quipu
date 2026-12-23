@@ -27,6 +27,7 @@ pub(in crate::sparql) fn eval_complete_relation(
 pub(super) enum ScanMode<'a> {
     BoundedRelation(Option<&'a [i64]>, usize),
     Retained,
+    SubjectJoin(&'a [i64]),
     Streamed,
     CompleteRelation,
 }
@@ -64,6 +65,23 @@ pub(super) fn collect_triple_pattern(
     Ok(results)
 }
 
+/// Restrict an independent named leaf without changing its grouped order.
+pub(in crate::sparql) fn joined_subjects(
+    store: &Store,
+    tp: &TriplePattern,
+    ctx: &TemporalContext,
+    ids: &[i64],
+) -> Result<Vec<Bindings>> {
+    collect_triple_pattern(
+        store,
+        tp,
+        &Bindings::default(),
+        ctx,
+        None,
+        ScanMode::SubjectJoin(ids),
+    )
+}
+
 /// Same canonical triple visitor, restricted to a complete physical subject set.
 pub(in crate::sparql) fn subject_relation(
     store: &Store,
@@ -93,7 +111,7 @@ pub(super) fn subject_condition(
 ) -> Result<Option<String>> {
     use crate::Value;
     use spargebra::term::TermPattern;
-    if let ScanMode::BoundedRelation(Some(ids), _) = mode {
+    if let ScanMode::BoundedRelation(Some(ids), _) | ScanMode::SubjectJoin(ids) = mode {
         return Ok(Some(if ids.is_empty() {
             String::new()
         } else {
