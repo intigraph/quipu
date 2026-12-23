@@ -10,6 +10,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import re
 import tempfile
 import urllib.request
 
@@ -162,6 +163,11 @@ def message_ids(value):
     return sorted(found)
 
 
+def mask_digests(path):
+    """Mask file digests in command output; they identify only scratch files."""
+    path.write_text(re.sub(r"\b[0-9a-f]{64}\b", "$SHA256", path.read_text()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, required=True)
@@ -200,6 +206,7 @@ def main():
         finally:
             lab.close()
             witness.close()
+            mask_digests(args.output)
         print(lab.result["status"], lab.result.get("reason", ""), " ".join(lab.result.get("failed", [])))
         return int(lab.result["status"] != "PASS")
 
