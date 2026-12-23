@@ -624,10 +624,8 @@ fn the_time_ceiling_interrupts_a_single_slow_step() {
         };
         let guard = crate::asof_share::ReadPhaseGuard::install(
             &source,
-            std::time::Instant::now(),
+            &crate::asof_share::PinnedSince::now(&source).unwrap(),
             &limits,
-            None,
-            0,
             Arc::clone(&flag),
         )
         .unwrap();

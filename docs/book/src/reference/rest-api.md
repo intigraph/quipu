@@ -4982,6 +4982,53 @@ then tails `/changes?since=<watermark_tx>` (design: `docs/design/as-of-share.md`
   never the last 1 GiB of free disk. These ceilings are fixed; no
   configuration key changes them.
 
+#### First copy from a graph-set owner
+
+With graph sets and central reads enabled, the same endpoint can cut one
+routed owner instead of the server's own store. Both features are off by
+default, and without them the request answers 503.
+
+```json
+{"graphs":["https://example.org/graph/hosts"],"context_graphs":[],
+ "owner_cut":true}
+```
+
+The response has the frames described above. All its facts come from one
+published cut of that owner. A change that the owner has applied but not
+published is not in the copy. The manifest names the cut, and the source always
+signs it. Build the `owner_cursor` for
+[`POST /replicate/stream`](#resuming-from-a-graph-set-owner) from it:
+
+| `owner_cursor` | Manifest field |
+|---|---|
+| `store_id` | `source.store_id` |
+| `log_epoch` | `source.log_epoch` |
+| `local_tx` | `watermark_tx` |
+
+Resume with the same `graphs` and `context_graphs`. The stream then starts at
+the first transaction after the copy.
+
+- `destination` works as above. `tx` and `expected_store_id` are refused with
+  422: the published head is the only cut, and the owner follows from the
+  graphs.
+- The access rules are those of the owner stream. Every scope and context graph
+  must belong to one routed owner and be authorized. A grant for one graph does
+  not open a sibling graph in the same file. Mixed owners, ROOT and frozen
+  graphs are refused with 400, relays with 403.
+- The source checks the grant, route, generation and log epoch again after the
+  read phase, before it sends anything. It checks the grant before each frame,
+  and all four again before the frame that completes the copy (`quipu.asof` or
+  `quipu.asof.commit`). After a restore, a changed assignment or a lost grant
+  the response is refused, or it ends without its commit frame. Discard an
+  incomplete copy and request a new one.
+- The ceilings, the spool quota and the single read phase are those of the
+  store cut. The time and WAL ceilings count from the moment the source pins
+  the owner's snapshot. The read phase also holds one of the configured concurrent central
+  reads, because it uses that read's reserved connection. With a concurrency of
+  1, other central reads wait or time out until it ends. The owner's own
+  readers and its writer stay free. 429 with `Retry-After` means that no
+  central read was free.
+
 ### `POST /replicate/stream`
 
 The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It carries, for one stream session, every change in its scope after the follower's cursor. The shared applier (`quipu::applier`) consumes it.
@@ -5025,10 +5072,10 @@ scope. Challenge the session as usual. A restore, changed assignment or lost
 grant closes the stream. Treat an unanswered challenge as unknown freshness.
 
 Use a consistent copy of this exact scope and context at one published
-owner transaction to start. This endpoint cannot create that first copy.
-Sending `"owner_cursor": null` returns 400 with that explanation. The legacy
-share and scalar cursor cannot establish an owner cut. Do not mix the two
-request forms. Stale epochs, negative or future transactions, mixed owners,
+owner transaction to start. [`POST /share/asof` with `owner_cut`](#first-copy-from-a-graph-set-owner)
+creates it. This endpoint does not: sending `"owner_cursor": null` returns 400
+with that explanation. A share of the server's own store and a scalar cursor
+cannot establish an owner cut. Do not mix the two request forms. Stale epochs, negative or future transactions, mixed owners,
 relays and shape history are refused.
 
 ### `POST /replicate/challenge`
