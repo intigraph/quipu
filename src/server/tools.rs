@@ -335,7 +335,7 @@ pub(crate) async fn ask(
     use axum::response::IntoResponse;
     #[cfg(unix)]
     if s.central_reads.get().is_some() || s.local_catalog.get().is_some() {
-        return crate::query_endpoint::composed::ask::answer(s, _headers, i).await;
+        return crate::query_endpoint::composed::ask::answer_named_query(s, _headers, i).await;
     }
     read_blocking(move || {
         Ok(axum::Json(super::input_fields::annotate(

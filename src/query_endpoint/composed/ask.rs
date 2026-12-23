@@ -7,7 +7,10 @@ enum Answer {
     Routed(NamedRead),
 }
 
-pub(crate) async fn answer(
+/// Answer one `/ask` body. It reads only the declared `quipu_ask` fields. The
+/// schema audit resolves calls by bare function name, so this must not share the
+/// name of the `/query` path's `answer`, which reads that tool's fields.
+pub(crate) async fn answer_named_query(
     state: SharedStore,
     mut headers: HeaderMap,
     input: JsonValue,
