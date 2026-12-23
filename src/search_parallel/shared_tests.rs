@@ -37,6 +37,13 @@ fn shared_rank_matches_independent_eager_hits_and_rejects_changed_snapshot() {
     let _snapshot = fresh.conn.unchecked_transaction().unwrap();
     fresh.latest_tx_id().unwrap();
     assert!(batch.attach(&fresh).is_none());
+    use crate::search_outcome::{
+        Operation,
+        observation::{Call, Surface},
+    };
+    let call = Call::new(Surface::Http, Operation::Search);
+    call.scope(|| crate::metrics::search_phases::run(true, || read(&fresh, graph, 1)));
+    assert_eq!(call.keyword_path(), "fts_independent");
 }
 
 #[test]
@@ -50,7 +57,15 @@ fn four_graph_rank_opens_one_cursor() {
     let request = json!({"graphs":[ROOT,"urn:memory:directives","urn:graph:a","urn:graph:b"],"mode":"hybrid","query":"dinosaur names","embedding":[1.0,0.0],"limit":1});
     let path = store.conn.path().unwrap();
     counts::reset(path);
-    let response = crate::tool_search(&store, &request).unwrap();
+    use crate::search_outcome::{
+        Operation,
+        observation::{Call, Surface},
+    };
+    let call = Call::new(Surface::Http, Operation::Search);
+    let response = call
+        .scope(|| crate::metrics::search_phases::run(true, || crate::tool_search(&store, &request)))
+        .unwrap();
+    assert_eq!(call.keyword_path(), "fts_shared");
     assert_eq!(response["search_scope"]["partial"], false, "{response}");
     assert_eq!(counts::finish(path), [0, 1]);
 }

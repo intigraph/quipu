@@ -186,3 +186,8 @@ async fn resolve_profile_private_header_and_timeout() {
         assert_eq!(report["handler_ns"].is_u64(), !timeout);
     }
 }
+
+#[test]
+fn private_keyword_observation_never_crosses_the_public_proxy() {
+    assert!(hop_header("x-quipu-read-worker-keyword"));
+}

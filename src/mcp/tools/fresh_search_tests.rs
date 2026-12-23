@@ -26,6 +26,22 @@ fn fixture() -> Store {
 }
 
 #[test]
+fn literal_fallback_is_observed_without_an_index() {
+    use crate::search_outcome::{
+        Operation,
+        observation::{Call, Surface},
+    };
+    let call = Call::new(Surface::Http, Operation::Search);
+    call.scope(|| {
+        crate::metrics::search_phases::run(true, || {
+            super::super::search::tool_search(&fixture(), &json!({"query":"OrchidLedger"}))
+        })
+    })
+    .unwrap();
+    assert_eq!(call.keyword_path(), "literal_scan");
+}
+
+#[test]
 fn ejzx_zero_embeddings_all_four_tools_find_a_late_label() {
     let store = fixture();
     let q = json!({"query":"OrchidLedger","limit":5,"max_results":5});

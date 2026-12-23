@@ -334,6 +334,43 @@ fn query_agent_outcome_preserves_actual_status_and_synthetic_cancellation_once()
 }
 
 #[test]
+fn keyword_path_is_logged_only_on_search_including_cancellation() {
+    use quipu::search_outcome::{
+        Operation,
+        observation::{Call, Surface},
+    };
+    let metrics = quipu::metrics::Metrics::default();
+    let counters = Cancellations::default();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    for (endpoint, path, expected) in [
+        ("/search", "fts_independent", Some("fts_independent")),
+        ("/search", "caller text", Some("unobserved")),
+        ("/query", "fts_shared", None),
+    ] {
+        let call = Call::new(Surface::Http, Operation::Search);
+        call.receive_keyword_path(path);
+        let mut guard = completion(&metrics, &counters, logs.clone());
+        guard.endpoint = endpoint.into();
+        guard.search = Some(call);
+        if path == "caller text" {
+            drop(guard);
+        } else {
+            guard.finish(
+                200,
+                quipu::request_usage::AuthOutcome::NotRequired,
+                None,
+                false,
+            );
+            drop(guard);
+        }
+        let line = logs.lock().unwrap().pop().unwrap();
+        let log: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(log["keyword_path"].as_str(), expected);
+        assert!(!line.contains("caller text"));
+    }
+}
+
+#[test]
 fn search_shard_histogram_reconciles_with_http_duration_across_outcomes() {
     use quipu::search_outcome::Operation;
     use quipu::search_outcome::observation::{Call, Surface, record_planned_shards};
