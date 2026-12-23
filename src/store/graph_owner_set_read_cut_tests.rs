@@ -37,14 +37,13 @@ fn create(root: &Path) {
     }
     drop(legacy);
     for (name, graph, space) in SETS {
-        let mut store = file(root, name, &[graph]);
+        let scratch = tempfile::tempdir().unwrap();
+        let mut store = file(scratch.path(), name, &[graph]);
         write(&mut store, graph, "<urn:item> <urn:value> \"old\" .");
         let path = root.join(format!("{name}.db"));
-        let tmp = root.join(format!("{name}.respaced.db"));
+        let source = scratch.path().join(format!("{name}.db"));
         drop(store);
-        crate::store::respace::respace_file(&path, &tmp, space).unwrap();
-        std::fs::rename(&tmp, &path).unwrap();
-        Store::adopt(path.to_str().unwrap()).unwrap();
+        crate::store::respace::respace_file(&source, &path, space).unwrap();
     }
 }
 

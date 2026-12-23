@@ -46,15 +46,12 @@ enum Spaces {
     SpaceZero,
 }
 
-/// Rewrite `name.db` in place into `space` (respace writes a fresh file).
+/// Respace directly into the final path so the ownership binding stays valid.
 fn respaced(root: &Path, name: &str, store: Store, space: i64) -> Store {
+    let source = store.conn.path().unwrap().to_owned();
     drop(store);
     let path = root.join(format!("{name}.db"));
-    let tmp = root.join(format!("{name}.respaced.db"));
-    crate::store::respace::respace_file(&path, &tmp, space).unwrap();
-    std::fs::rename(&tmp, &path).unwrap();
-    // Same ownership step as `file`: a rewritten file must be adopted again.
-    Store::adopt(path.to_str().unwrap()).unwrap();
+    crate::store::respace::respace_file(Path::new(&source), &path, space).unwrap();
     Store::open(path.to_str().unwrap()).unwrap()
 }
 
@@ -73,8 +70,14 @@ fn matrix() -> Matrix {
 fn matrix_with(spaces: Spaces) -> Matrix {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let mut legacy = file(root, "legacy", &[REFS]);
-    let mut routed = file(root, "application", &[APP, PROV, HIDDEN]);
+    let scratch = tempfile::tempdir().unwrap();
+    let (legacy_root, routed_root) = match spaces {
+        Spaces::Disjoint => (root, scratch.path()),
+        Spaces::Overlapping => (scratch.path(), scratch.path()),
+        Spaces::DeclaredOnly | Spaces::SpaceZero => (root, root),
+    };
+    let mut legacy = file(legacy_root, "legacy", &[REFS]);
+    let mut routed = file(routed_root, "application", &[APP, PROV, HIDDEN]);
     // Push the legacy allocator well past anything the routed file has used.
     for i in 0..96 {
         legacy.intern(&format!("urn:legacy-pad:{i}")).unwrap();

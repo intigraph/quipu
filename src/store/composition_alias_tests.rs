@@ -7,7 +7,7 @@ fn work(n: usize, shared: bool, suffix: &str) -> usize {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let main = file(root, "main", &[REFS]);
-    let mut member = file(root, "member", &[APP]);
+    let mut member = file(root, "member-input", &[APP]);
     write(
         &mut member,
         APP,

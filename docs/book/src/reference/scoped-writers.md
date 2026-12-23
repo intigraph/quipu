@@ -314,8 +314,8 @@ re-enroll after an intentional identity change.
 Grants and instance pins are excluded from reconstruction shares. Restored or
 respaced stores require fresh observation and enrollment; imported RDF cannot
 install authority. A raw filesystem copy retains policy records and lineage identity, but normal
-writer ownership checks refuse the copy and explicit adoption changes the local
-epoch, invalidating its old graph grants. Re-enroll explicitly after adoption.
+ownership checks and in-place adoption refuse the copy. Explicit restore to a
+new path changes the epoch and invalidates old graph grants. Re-enroll after restore.
 Do not distribute a raw database as an untrusted data share.
 
 Source rollback is an ordinary reviewed revert. Never move a restricted bearer

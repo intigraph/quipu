@@ -148,7 +148,10 @@ quipu store adopt --db /data/graph.db
 quipu store restore /backups/graph.db --db /data/restored.db
 ```
 
-`adopt` requires an existing database. It mints a fresh epoch even at the same
+`adopt` requires an existing inactive database or the current verified
+placement. A missing or mismatched binding on an enforced database refuses
+before any epoch change. An operator cannot promote a copied file with this
+command. It mints a fresh epoch even at the same
 host and path, commits it, then atomically replaces and syncs the ownership
 file. The success output reports the new epoch. A pre-existing stream ends
 with the existing signed `epoch_end`; its follower must bootstrap again and
@@ -189,3 +192,38 @@ active sessions, follower re-bootstrap and rollback before activation. Rolling
 back code does not restore an old stream epoch or authorize cursor reuse.
 Ownership files are local authority and must not be transported as a way to
 authorize a reconstruction on another host/path.
+
+## Local transfer
+
+On supported Unix hosts, the library call
+`Store::transfer_local(source, destination, expected_store_id, expected_epoch)`
+moves an unenrolled, enforced placement into a **new** path in trusted local
+storage. It has no CLI or startup caller. A stale predecessor, a replica with
+progress metadata, an existing destination or a busy writer refuses. Use
+`restore` only for independent recovery. It preserves the source and grants
+no exclusivity.
+
+The source takes SQLite's immediate writer lock, checks its current binding
+and writes a create-only, synced `.ownership.retired` record beside the DB.
+Even an incomplete record blocks future writes. The same lock covers a
+durable pending marker in SQLite. Earlier commits are included. Later writes
+on retained handles fail the existing commit fence. The source ownership
+sidecar stays unchanged.
+
+Only this call can install its fresh, sealed snapshot at the destination.
+The pending marker travels with the snapshot. The destination verifies the
+installed file, transfer record and seal, syncs its new binding and commits
+a fresh epoch before returning success. A supplied copy or replayed record
+cannot resume activation. See the [retained writer, race and interruption
+tests](../../src/store/ownership_transfer_tests.rs).
+
+After an error inspect both paths read-only. There may be zero writers or a
+committed destination with a lost reply. Preserve the DBs, journals and
+sidecars. There is no automatic resume or unretire operation. Reverting code
+cannot safely restore authority. Keep retired paths closed to older binaries.
+
+This assumes cooperating writers and stable local storage. The record
+survives DB-only rollback, but privileged file replacement or whole-host
+rollback is outside this guarantee. There is no signed receipt, remote
+witness admission, cross-host activation or terminal replication control here.
+The [physical-host qualification](ownership-handoff-plan.md) remains open.

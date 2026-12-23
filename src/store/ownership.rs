@@ -1,4 +1,8 @@
 //! Explicit disk-store ownership. A copy is inspectable, never silently adopted.
+#[cfg(unix)]
+#[path = "ownership_transfer.rs"]
+pub(super) mod transfer;
+
 use super::Store;
 use super::ownership_fence::CommitFence;
 use crate::error::{Error, Result};
@@ -31,9 +35,7 @@ struct Binding {
 }
 
 fn failure(e: impl std::fmt::Display) -> Error {
-    Error::PolicyDenied(format!(
-        "store ownership: {e}; run explicit store adopt before writes or replication"
-    ))
+    Error::PolicyDenied(format!("store ownership: {e}"))
 }
 
 /// Host identity is stable for a process; resolve it once so the per-write
@@ -144,10 +146,22 @@ pub(super) fn admitted_marker(_: &rusqlite::Connection, _: Option<&CommitFence>)
     Ok(false)
 }
 
+fn marked_on(conn: &rusqlite::Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='ownership_enforcement')",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
 pub(super) fn state_on(
     conn: &rusqlite::Connection,
     pin: Option<&CommitFence>,
 ) -> Result<OwnershipState> {
+    #[cfg(unix)]
+    if let Some(path) = conn.path().filter(|path| !path.is_empty()) {
+        transfer::require_live(Path::new(path))?;
+    }
     if pin.is_some_and(CommitFence::revoked) {
         return Err(super::ownership_startup::unavailable());
     }
@@ -160,12 +174,7 @@ pub(super) fn state_on(
         }
         return Err(super::ownership_startup::unavailable());
     }
-    let marked: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='ownership_enforcement')",
-        [],
-        |r| r.get(0),
-    )?;
-    if !marked {
+    if !marked_on(conn)? {
         // Browser VFS has no native sidecar namespace. This is explicitly
         // INACTIVE, never a successful ownership/provider check. A sticky
         // SQLite marker below still refuses there, without a cfg fallback.
@@ -370,10 +379,21 @@ impl Store {
         result
     }
 
-    /// Explicitly take ownership of an EXISTING database. Never creates one.
+    /// Adopt a legacy database or rotate a verified placement in place.
+    /// An enforced copy cannot prove retirement of its original writer.
     /// A fresh epoch invalidates every prior stream cursor, including on the
     /// same host/path. Sidecar failure is reported; no successful adoption is claimed.
     pub fn adopt(path: &str) -> Result<String> {
+        Self::establish_placement(path, false)
+    }
+
+    // Only for freshly materialized recovery/build outputs. This never
+    // retires a source and must not be exposed as a copy promotion option.
+    pub(super) fn bind_snapshot(path: &str) -> Result<String> {
+        Self::establish_placement(path, true)
+    }
+
+    fn establish_placement(path: &str, snapshot: bool) -> Result<String> {
         let path = Path::new(path).canonicalize().map_err(failure)?;
         let conn = rusqlite::Connection::open_with_flags(
             &path,
@@ -393,6 +413,14 @@ impl Store {
         }
         let store = Self::with_connection(conn);
         let tx = store.conn.unchecked_transaction()?;
+        super::ownership_startup::require_unenrolled(&tx)?;
+        #[cfg(unix)]
+        transfer::require_live(&path)?;
+        if !snapshot && marked_on(&tx)? {
+            store
+                .require_ownership()
+                .map_err(|_| failure("cannot adopt an enforced copy or unverified placement"))?;
+        }
         // Ownership establishes only lineage metadata. Do not populate other
         // excluded/local authority rows while restoring a verified full pack.
         // A subsequent owned open performs the ordinary legacy migrations.
@@ -448,7 +476,7 @@ impl Store {
         drop(reserved);
         (|| {
             conn.execute("VACUUM INTO ?1", [destination])?;
-            Self::adopt(destination)
+            Self::bind_snapshot(destination)
         })()
     }
 }

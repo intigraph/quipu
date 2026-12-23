@@ -9,7 +9,32 @@ fn snapshot(store: &Store, path: &std::path::Path) {
 }
 
 #[test]
-fn ownership_copy_refuses_sql_writes_until_explicit_adopt() {
+fn ownership_respace_requires_adoption_at_the_output_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("unspaced.db");
+    let staged = dir.path().join("new.db");
+    let owner = dir.path().join("owner.db");
+    drop(Store::open(source.to_str().unwrap()).unwrap());
+
+    super::respace::respace_file(&source, &staged, 3).unwrap();
+    std::fs::rename(&staged, &owner).unwrap();
+    let path = owner.to_str().unwrap();
+    let error = Store::adopt(path).unwrap_err();
+    assert!(
+        error.to_string().contains("unverified placement"),
+        "{error}"
+    );
+
+    std::fs::rename(&owner, &staged).unwrap();
+    super::respace::respace_file(&source, &owner, 3).unwrap();
+    let epoch = Store::adopt(path).unwrap();
+    let store = Store::open(path).unwrap();
+    store.require_ownership().unwrap();
+    assert_eq!(store.log_epoch().unwrap(), epoch);
+}
+
+#[test]
+fn ownership_copy_refuses_sql_writes_and_unproven_adoption() {
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("original.db");
     let copy = dir.path().join("copy.db");
@@ -28,16 +53,10 @@ fn ownership_copy_refuses_sql_writes_until_explicit_adopt() {
             .is_err()
     );
     assert_eq!(copied.log_epoch().unwrap(), epoch);
-    let adopted = Store::adopt(copy.to_str().unwrap()).unwrap();
-    assert_ne!(adopted, epoch);
-    let owned = Store::open(copy.to_str().unwrap()).unwrap();
-    owned.require_ownership().unwrap();
-    owned
-        .conn
-        .execute("UPDATE log_epoch SET reason='owned'", [])
-        .unwrap();
+    assert!(Store::adopt(copy.to_str().unwrap()).is_err());
+    assert_eq!(copied.log_epoch().unwrap(), epoch);
     assert_eq!(store.log_epoch().unwrap(), epoch);
-    assert_eq!(store.store_id().unwrap(), owned.store_id().unwrap());
+    assert_eq!(store.store_id().unwrap(), copied.store_id().unwrap());
 }
 
 #[test]
@@ -100,10 +119,15 @@ fn ownership_adoption_is_explicit_each_time_and_missing_record_is_not_migrated()
     Store::adopt(path.to_str().unwrap()).unwrap();
     let store = Store::open(path.to_str().unwrap()).unwrap();
     let before = store.log_epoch().unwrap();
-    std::fs::remove_file(path.with_extension("db.ownership.json")).unwrap();
+    let record = path.with_extension("db.ownership.json");
+    let saved = std::fs::read(&record).unwrap();
+    std::fs::remove_file(&record).unwrap();
     let legacy = Store::open(path.to_str().unwrap()).unwrap();
     assert!(legacy.require_ownership().is_err());
     assert!(!path.with_extension("db.ownership.json").exists());
+    assert!(Store::adopt(path.to_str().unwrap()).is_err());
+    assert_eq!(store.log_epoch().unwrap(), before);
+    std::fs::write(record, saved).unwrap();
     let first = Store::adopt(path.to_str().unwrap()).unwrap();
     let second = Store::adopt(path.to_str().unwrap()).unwrap();
     assert_ne!(first, before);
@@ -162,7 +186,7 @@ fn ownership_invalid_record_keeps_existing_database_bytes_unchanged() {
 }
 
 #[test]
-fn ownership_failed_sidecar_install_never_claims_adoption_success() {
+fn ownership_invalid_sidecar_refuses_before_epoch_rotation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.db");
     drop(Store::open(path.to_str().unwrap()).unwrap());
@@ -173,12 +197,7 @@ fn ownership_failed_sidecar_install_never_claims_adoption_success() {
     std::fs::remove_file(&record).unwrap();
     std::fs::create_dir(&record).unwrap();
     assert!(Store::adopt(path.to_str().unwrap()).is_err());
-    // The epoch commit precedes the file install. The failure is partial, not
-    // evidence of no change and never permission for an automatic retry.
-    let partial_epoch = original.log_epoch().unwrap();
-    assert_ne!(partial_epoch, old);
-    assert!(Store::adopt(path.to_str().unwrap()).is_err());
-    assert_eq!(original.log_epoch().unwrap(), partial_epoch);
+    assert_eq!(original.log_epoch().unwrap(), old);
     let inspected = Store::open(path.to_str().unwrap()).unwrap();
     assert!(inspected.require_ownership().is_err());
     assert!(
@@ -188,4 +207,30 @@ fn ownership_failed_sidecar_install_never_claims_adoption_success() {
             .is_err()
     );
     assert!(record.is_dir());
+}
+
+#[test]
+fn ownership_retained_writer_and_unproven_promotion_cannot_both_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.db");
+    let b = dir.path().join("b.db");
+    drop(Store::open(a.to_str().unwrap()).unwrap());
+    Store::adopt(a.to_str().unwrap()).unwrap();
+    let writer = Store::open(a.to_str().unwrap()).unwrap();
+    snapshot(&writer, &b);
+    let promotion = Store::adopt(b.to_str().unwrap());
+    let old_write = writer
+        .conn
+        .execute("UPDATE log_epoch SET reason='after copy'", []);
+    assert!(
+        promotion.is_err(),
+        "unproven promotion={promotion:?}, retained A commit={old_write:?}"
+    );
+    assert_eq!(old_write.unwrap(), 1);
+    assert!(
+        Store::open(b.to_str().unwrap())
+            .unwrap()
+            .require_ownership()
+            .is_err()
+    );
 }
