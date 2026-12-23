@@ -52,6 +52,9 @@
 //! plus a [`Coverage`] saying how much of the dataset declared anything. See
 //! [`Composed`].
 
+#[cfg(kani)]
+use crate::proof_set::BTreeSet;
+#[cfg(not(kani))]
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -255,7 +258,9 @@ impl fmt::Display for Trust {
 }
 
 impl Meet for Trust {
-    /// The less-trusted of the two — **within one chain**.
+    /// The less-trusted of the two — **within one chain**. Two values of equal
+    /// rank resolve to the smaller IRI, so the answer does not depend on the
+    /// order a dataset lists its graphs in.
     ///
     /// # Errors
     /// [`Error::InvalidValue`] naming **both** chains when they differ. This is
@@ -271,7 +276,7 @@ impl Meet for Trust {
                 self.iri, self.chain, other.iri, other.chain
             )));
         }
-        Ok(if self.rank <= other.rank {
+        Ok(if (self.rank, &self.iri) <= (other.rank, &other.iri) {
             self.clone()
         } else {
             other.clone()
@@ -531,3 +536,7 @@ mod tests;
 #[cfg(test)]
 #[path = "lattice_evidence_tests.rs"]
 mod evidence_tests;
+
+#[cfg(kani)]
+#[path = "lattice_proofs.rs"]
+mod proofs;

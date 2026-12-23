@@ -109,7 +109,9 @@ within a declared chain; cross-chain comparison is an error naming both
 chains. Labels live as facts in the reserved meta-graph, so relabelling
 requires authority over `urn:quipu:graph:meta`, not the graph being
 labelled (`src/store/labels.rs`). The homomorphism
-`label(A ∪ B) = label(A) ⊓ label(B)` is proptested (quipu #66).
+`label(A ∪ B) = label(A) ⊓ label(B)` is proptested (quipu #66) and
+[proved with Kani](kani-lattice-proofs.md) for datasets of up to three graphs
+(for trust, the laws it follows from).
 
 ### D4 — Governance outside → Governance inside
 

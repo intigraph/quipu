@@ -327,6 +327,12 @@ delegation only narrows and an empty intersection refuses
 inert for callers that present no principal chain. This gates **writes only** —
 it is not a read-side confidentiality boundary.
 
+`*` grants every graph only when it is a principal's sole `authorityOver` value.
+Listed beside graph IRIs it is ignored and the named graphs stand, so two such
+principals in one chain never combine into a wildcard. The narrowing law is
+proved with Kani for chains of up to three links
+([design note](https://github.com/intigraph/quipu/blob/main/docs/design/kani-lattice-proofs.md)).
+
 The authority reader accepts both legacy and Quechua vocabulary spellings for
 `Principal`, `principalId`, and `authorityOver`, including mixed spellings.
 Identical aliases collapse; conflicting identity values grant no authority.

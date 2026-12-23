@@ -88,7 +88,7 @@ class WorkflowContract(unittest.TestCase):
     def test_heavy_nightly_only_and_single_schedule(self):
         ci = workflow('ci.yml')['jobs']
         condition = "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}"
-        for job in ['bundled-runtime', 'extended-features', 'build-full', 'load-test', 'query-perf']:
+        for job in ['bundled-runtime', 'extended-features', 'build-full', 'load-test', 'query-perf', 'kani']:
             self.assertEqual(ci[job]['if'], condition)
         for file in ['python-bindings.yml', 'merge-load.yml', 'conformance.yml']:
             trigger = workflow(file).get('on', workflow(file).get(True))

@@ -83,6 +83,20 @@ shadow-census mode="test" *args="":
 test *args="":
     cargo test {{args}}
 
+# Needs `cargo install --locked kani-verifier --version 0.69.0 && cargo kani setup`.
+# Pass a harness name to run some of them: `just kani trust::`.
+# Prove the label-lattice and authority laws (docs/design/kani-lattice-proofs.md).
+kani harness="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p target
+    filter=()
+    if [ -n {{quote(harness)}} ]; then filter=(--harness {{quote(harness)}}); fi
+    cargo kani --lib --no-default-features -Z stubbing -Z unstable-options \
+        --jobs 4 --output-format terse --harness-timeout 10m "${filter[@]}" 2>&1 | tee target/kani-report.txt
+    # A run that found no harness proved nothing.
+    grep -Eq '^Complete - [1-9][0-9]* successfully verified harnesses, 0 failures' target/kani-report.txt
+
 # Focused shard diagnostics controls and an explicit offline scale probe.
 search-phases command="test":
     @case "{{command}}" in \

@@ -311,6 +311,8 @@ docgen = ["shacl", "owl", "dep:clap", "dep:clap_mangen", "dep:clap_complete"]
 unsafe_code = "deny"
 unused_must_use = "deny"
 missing_docs = "warn"
+# `cargo kani` sets this cfg for the proof harnesses.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [lints.clippy]
 # Correctness & safety

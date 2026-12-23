@@ -1158,6 +1158,54 @@ jobs:
   # FILTER((X) || false), which no pushdown touches. Rows must match, and the
   # defeated/pushed ratio must stay above the budget: an in-run positive
   # control, so runner speed cancels out. Release build, as served.
+  # Every value of every label axis and every delegation chain of up to three
+  # links, proved rather than sampled (docs/design/kani-lattice-proofs.md).
+  # Nightly: the proofs move only when src/lattice*.rs or the authority module
+  # does, and a proof job on every pull request would cost a runner slot.
+  kani:
+    name: Label lattice and authority proofs
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-2', github.event.pull_request.number) || format('quipu-kani-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
+      queue: max
+      cancel-in-progress: false
+    # The time budget. A proof that stops converging fails here, not silently.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: extractions/setup-just@v3
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-kani-sources-v1-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-kani-sources-v1-
+      - name: Install the pinned Kani release
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
+      - name: Prove the laws
+        run: just kani
+      - name: Publish the harness results
+        if: always()
+        run: |
+          {
+            echo '## Label lattice and authority: Kani'
+            echo '```'
+            grep -E 'Checking harness|VERIFICATION:-|Verification Time|Failed Checks|^Complete' target/kani-report.txt || echo 'no report'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kani-proof-report
+          path: target/kani-report.txt
+          if-no-files-found: error
+
   query-perf:
     name: String filter query performance gate
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
@@ -1449,7 +1497,7 @@ jobs:
   extended-correctness:
     name: Extended correctness
     if: ${{ (always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && (github.event_name != 'pull_request' || !cancelled()) }}
-    needs: [extended-features, build-full, wasm, source-size, load-test, query-perf, lint-markdown]
+    needs: [extended-features, build-full, wasm, source-size, load-test, query-perf, kani, lint-markdown]
     runs-on: ubuntu-latest
     concurrency:
       group: "${{ github.event_name == 'pull_request' && format('quipu-pr-{0}-runner-1', github.event.pull_request.number) || format('quipu-extended-correctness-{0}-{1}-{2}-{3}', github.workflow, github.run_id, github.run_attempt, strategy.job-index) }}"
