@@ -154,33 +154,35 @@ def registry(readers, read_only=False):
         **({"read_only": True} if read_only and not reader.get("writer") else {})} for reader in readers]}
 
 
-def prepare(lab, witness, *, owner_history=False, central=(), readers=None, settings=""):
+def prepare(lab, witness, *, owner_history=False, central=(), readers=None, settings="",
+            graphs=GRAPHS, owner_file="seeds"):
     """Start both arms. `central` graphs stay in the legacy file as set members.
 
     `readers` replaces the one lab reader with read-only credentials, each a
     dict of `id`, `token` and the owner `graphs` it is granted. An entry with
     `writer` set is an ordinary named credential instead, with no grant.
-    `settings` is appended to both server configurations."""
+    `settings` is appended to both server configurations. `graphs` are the
+    graphs routed to the owner store, which is named `owner_file`."""
     root = lab.root
     owners = root / "owners"
     owners.mkdir(mode=0o700)
-    for name in ("legacy", "control", "seeds"):
+    for name in ("legacy", "control", owner_file):
         db = owners / (name + ".db")
-        source = root / "unspaced.db" if name == "seeds" else db
-        for graph in [*GRAPHS, *(() if name == "seeds" else central)]:
+        source = root / "unspaced.db" if name == owner_file else db
+        for graph in [*graphs, *(() if name == owner_file else central)]:
             lab.qp("graph", "create", graph, "--db", source)
-        if name == "seeds":
+        if name == owner_file:
             lab.qp("db", "respace", "--db", source, "--into", "3", "--out", db)
         lab.qp("store", "adopt", "--db", db)
         lab.qp("search-index", "backfill", "--kind", "substring", "--batch-size", "10000", "--db", db)
     legacy, legacy_epoch = pins(owners / "legacy.db")
-    owner, owner_epoch = pins(owners / "seeds.db")
-    route = {"graph": GRAPH, "file_id": "seeds", "store_id": owner,
+    owner, owner_epoch = pins(owners / f"{owner_file}.db")
+    route = {"graph": GRAPH, "file_id": owner_file, "store_id": owner,
              "log_epoch": owner_epoch, "generation": 1, "policy": "lab-v1"}
     catalog = {"version": 1, "revision": 1, "legacy_store_id": legacy, "max_graphs": 16,
                "budget": {"max_owners": 1, "queued_per_owner": 32, "readers_per_owner": 4,
                           "max_queued": 32, "max_connections": 6},
-               "sets": [{"owner": route, "graphs": GRAPHS}],
+               "sets": [{"owner": route, "graphs": graphs}],
                "legacy": {"participant": {"graph": "urn:quipu:graph:root", "file_id": "legacy",
                                            "store_id": legacy, "log_epoch": legacy_epoch,
                                            "generation": 1, "policy": "lab-v1"},
@@ -190,19 +192,19 @@ def prepare(lab, witness, *, owner_history=False, central=(), readers=None, sett
         "access_key_id": "AKIAIOSFODNN7EXAMPLE",
         "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"})
     common = (f'root = "{owners}"\ninstalled_policy = "lab-v1"\nmemory_mib = 1024\n'
-              f'inventory = "{owners}/seeds.inventory"\nprofile = "lab"\n'
+              f'inventory = "{owners}/{owner_file}.inventory"\nprofile = "lab"\n'
               f'endpoint = "{witness.endpoint}"\nbucket = "witness"\nregion = "us-east-1"\n'
               f'timeout_secs = 5\nwitness_ca_file = "{witness.der}"\n'
               f'credentials_file = "{owners}/credentials.json"\ncatalog_file = "{owners}/catalog.json"\n')
-    lab.write(owners / "enroll.toml", f'enabled = true\ngraph = "{GRAPH}"\nprefix = "lineage/seeds"\n' + common)
-    lab.qp("pilot", "enroll", "--db", owners / "seeds.db", "--journal", owners / "seeds.journal",
+    lab.write(owners / "enroll.toml", f'enabled = true\ngraph = "{GRAPH}"\nprefix = "lineage/{owner_file}"\n' + common)
+    lab.qp("pilot", "enroll", "--db", owners / f"{owner_file}.db", "--journal", owners / f"{owner_file}.journal",
            "--unit", "full-store", "--principal", "urn:lab:owner", "--witness-config",
            owners / "enroll.toml", "--execute")
-    for graph in GRAPHS:
+    for graph in graphs:
         lab.qp("pilot", "fence", "--db", owners / "legacy.db", "--graph", graph,
                "--revision", "1", "--generation", "1", "--execute")
     now = int(time.time())
-    granted = readers or [{"id": "lab-reader", "token": READ_TOKEN, "graphs": GRAPHS}]
+    granted = readers or [{"id": "lab-reader", "token": READ_TOKEN, "graphs": graphs}]
     for reader in granted:
         if reader.get("writer"):
             continue
@@ -221,7 +223,7 @@ def prepare(lab, witness, *, owner_history=False, central=(), readers=None, sett
     base = (f'[quipu.server]\nauth_token = "{TOKEN}"\n'
             f'crew_credentials_file = "{owners}/crew.json"\n')
     routed = (base + '[quipu.graph_sets]\nenabled = true\ncentral_reads = true\n' + common +
-              f'[quipu.graph_sets.prefixes]\n"{GRAPH}" = "lineage/seeds"\n' +
+              f'[quipu.graph_sets.prefixes]\n"{GRAPH}" = "lineage/{owner_file}"\n' +
               f'[quipu.graph_sets.reads]\npolicy_file = "{owners}/policy.db"\nowner = "urn:lab:owner"\n'
               f'registry_file = "{owners}/registry.json"\ntimeout_secs = 10\nconcurrency = 4\n'
               'runtime_mib = 16\nview_mib = 16\nquery_mib = 64\nmax_response_mib = 1\n')
@@ -238,7 +240,7 @@ def prepare(lab, witness, *, owner_history=False, central=(), readers=None, sett
         "base": servers[1], "project": GRAPH, "store_id": owner,
         "log_epoch": owner_epoch, "principal": "urn:lab:reader",
         "credential_id": "lab-reader", "denied_control_graph": "urn:lab:denied",
-        "state_dir": str(root / "state/seeds/attempts"), "read_graphs": GRAPHS})
+        "state_dir": str(root / "state/seeds/attempts"), "read_graphs": graphs})
     return servers
 
 

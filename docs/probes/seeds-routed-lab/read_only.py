@@ -25,7 +25,7 @@ import time
 import urllib.parse
 
 import probe
-from probe import GRAPH, GRAPHS, TOKEN, Lab, prepare, registry
+from probe import GRAPH, TOKEN, Lab, prepare, registry
 from witness import Witness
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +33,10 @@ SOURCE = HERE.parents[2]
 ROOT = "urn:quipu:graph:root"
 DECISIONS, RECORDS, PRIVATE = "urn:lab:decisions", "urn:lab:records", "urn:lab:private"
 CENTRAL = [DECISIONS, RECORDS, PRIVATE]
-EPHEMERAL, ARCHIVE, OPERATIONS = (GRAPH + s for s in ("#seeds-ephemeral", "#seeds-archive", "#operations-log"))
+EPHEMERAL, ARCHIVE, OPERATIONS = (GRAPH + s for s in ("#ephemeral", "#archive", "#operations-log"))
+GRAPHS = [GRAPH, EPHEMERAL, ARCHIVE, OPERATIONS, *(
+    GRAPH + s for s in ("#provenance", "#operations-log-archive", "#operations-log-ephemeral"))]
+OWNER_FILE = "board"
 OWNER_TOKEN = "FAKE_WRITE_owner_lab_only"
 UNKNOWN_TOKEN = "FAKE_unknown_lab_only"
 SETTINGS = '[quipu]\nbase_ns = "https://example.org/lab/"\n'
@@ -400,7 +403,7 @@ def run(args, matrix, root):
                + [{"id": "named-writer", "token": writers[server], "writer": True}] for server in tokens}
     try:
         _, central = prepare(lab, witness, central=CENTRAL, readers=readers["central"],
-                             settings=SETTINGS)
+                             settings=SETTINGS, graphs=GRAPHS, owner_file=OWNER_FILE)
         owners = root / "owners"
         board = root / "board.db"
         for graph in GRAPHS:
@@ -412,7 +415,7 @@ def run(args, matrix, root):
         owner = lab.start("owner", config, board)
         seed(central, TOKEN, [*GRAPHS, *CENTRAL, ROOT])
         seed(owner, OWNER_TOKEN, GRAPHS)
-        files = {"central": Files(owners / "legacy.db", owners / "seeds.db", owners / "policy.db"),
+        files = {"central": Files(owners / "legacy.db", owners / f"{OWNER_FILE}.db", owners / "policy.db"),
                  "owner": Files(board)}
         servers = (("central", central, TOKEN), ("owner", owner, OWNER_TOKEN))
         share = bundle(lab)

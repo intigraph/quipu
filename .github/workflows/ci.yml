@@ -261,6 +261,7 @@ jobs:
           cargo test --locked --no-default-features --features shacl,onnx,server,ownership-witness-s3 --test named_reader_matrix -- --nocapture --color never | tee "$RUNNER_TEMP/named-reader-matrix.txt"
           grep -F 'no_read_only_credential_writes_on_either_server ... ' "$RUNNER_TEMP/named-reader-matrix.txt"
           grep -E '^PASS [0-9]+ readers, ' "$RUNNER_TEMP/named-reader-matrix.txt"
+          python3 -B -m unittest discover -s docs/probes/seeds-routed-lab -p test_read_only.py
       - name: Mini CLI declaration and carried-shape integrity refusals
         if: runner.os == 'Linux'
         env:
