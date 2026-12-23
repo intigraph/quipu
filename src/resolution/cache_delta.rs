@@ -87,28 +87,26 @@ pub(super) fn catch_up(
         .iter()
         .map(|e| store.canonical_id(*e))
         .collect::<Result<_>>()?;
-    Ok(Some(rebuild(store, index.clone(), &affected, &labels)?))
+    let patch = read_patch(store, affected, &labels)?;
+    let mut index = index.clone();
+    patch.apply(&mut index);
+    Ok(Some(index))
 }
 
-/// `index` with every entry of `affected` replaced by its current label rows,
-/// including rows of other aliases of the same identity.
-///
-/// Takes the snapshot by value: when the caller holds the only reference (the
-/// commit hook, which has taken it out of the shared cache) the entries are
-/// patched in place. Borrowing it forced `Arc::make_mut` to copy every label
-/// entry on every committed write, which made label-cache upkeep grow with the
-/// store instead of with the delivery.
-///
-/// # Errors
-/// Propagates store and decode failures.
-pub(super) fn rebuild(
-    store: &Store,
-    mut index: Arc<LabelIndex>,
-    affected: &HashSet<i64>,
-    labels: &[i64],
-) -> Result<Arc<LabelIndex>> {
+/// Read replacements before locking the shared cache. Applying them needs no
+/// database access and only copies the entry vector when a reader still owns it.
+pub(super) struct Patch {
+    affected: HashSet<i64>,
+    replacements: Vec<LabelEntry>,
+}
+
+pub(super) fn read_patch(store: &Store, affected: HashSet<i64>, labels: &[i64]) -> Result<Patch> {
+    let mut replacements = Vec::new();
     if affected.is_empty() {
-        return Ok(index);
+        return Ok(Patch {
+            affected,
+            replacements,
+        });
     }
     let mut ids: Vec<i64> = affected.iter().copied().collect();
     // Intentional change from the old attached-only path: aliases are read on
@@ -142,28 +140,46 @@ pub(super) fn rebuild(
     );
     let mut stmt = store.conn.prepare(&sql)?;
     let mut rows = stmt.query([])?;
-    let entries = Arc::make_mut(&mut index);
-    // New labels above the snapshot's upper bound can only append.
-    // A mixed delta must still remove every affected resident identity.
-    let (low, high) = (
-        affected.iter().copied().min().unwrap_or(i64::MAX),
-        affected.iter().copied().max().unwrap_or(i64::MIN),
-    );
-    if low <= entries.entity_ceiling {
-        entries.entries.retain(|entry| {
-            !(low..=high).contains(&entry.entity_id) || !affected.contains(&entry.entity_id)
-        });
-    }
     while let Some(row) = rows.next()? {
         let bytes: Vec<u8> = row.get(1)?;
         if let Ok(crate::types::Value::Str(label)) = crate::types::Value::from_bytes(&bytes) {
             let lower = label.to_lowercase();
-            entries.push(LabelEntry {
+            replacements.push(LabelEntry {
                 entity_id: store.canonical_id(row.get(0)?)?,
                 profile: LabelProfile::of(&lower),
                 lower,
             });
         }
     }
-    Ok(index)
+    Ok(Patch {
+        affected,
+        replacements,
+    })
+}
+
+impl Patch {
+    pub(super) fn apply(self, index: &mut Arc<LabelIndex>) {
+        let Self {
+            affected,
+            replacements,
+        } = self;
+        if affected.is_empty() {
+            return;
+        }
+        let entries = Arc::make_mut(index);
+        // New labels above the snapshot's upper bound can only append.
+        // A mixed delta must still remove every affected resident identity.
+        let (low, high) = (
+            affected.iter().copied().min().unwrap_or(i64::MAX),
+            affected.iter().copied().max().unwrap_or(i64::MIN),
+        );
+        if low <= entries.entity_ceiling {
+            entries.entries.retain(|entry| {
+                !(low..=high).contains(&entry.entity_id) || !affected.contains(&entry.entity_id)
+            });
+        }
+        for entry in replacements {
+            entries.push(entry);
+        }
+    }
 }

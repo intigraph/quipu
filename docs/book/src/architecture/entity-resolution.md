@@ -107,6 +107,12 @@ stays stable in autocommit mode. Other scans report `uncertified`,
 `disabled`, `in_transaction` or `key_error`. A missing provider still incurs
 an embedding check but skips vector search.
 
+Interleaved commits can leave the index several transactions behind.
+The next reader or warmer catches up from the transaction log when the
+store generation still matches. Retaining that snapshot does not increment
+the `not_predecessor` clear counter. A changed log epoch or an
+`owl:sameAs` change still requires a full scan.
+
 The primary includes worker counts in `quipu_resolution_label_index_total`,
 `quipu_resolution_label_warm_total` and
 `quipu_resolution_label_cache_cleared_total`. Each worker supplies cumulative

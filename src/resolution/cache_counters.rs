@@ -47,7 +47,7 @@ pub enum Cleared {
     /// resident snapshot for a later catch-up instead.
     NotCacheable,
     /// The resident snapshot was not this commit's direct predecessor
-    /// (interleaved commits, another store, epoch or attachment change).
+    /// (incompatible generation or a transaction that went backwards).
     NotPredecessor,
     /// The commit changed an `owl:sameAs` identity.
     SameAs,

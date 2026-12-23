@@ -177,7 +177,15 @@ impl Store {
             count::warm(Warm::Discarded);
             return Ok(false);
         }
-        *self.resolution_cache.lock() = Some(CachedLabels { key, index });
+        let mut cache = self.resolution_cache.lock();
+        if cache
+            .as_ref()
+            .is_some_and(|c| c.key.store == key.store && c.key.tx > key.tx)
+        {
+            count::warm(Warm::Discarded);
+            return Ok(false);
+        }
+        *cache = Some(CachedLabels { key, index });
         count::warm(Warm::Published);
         Ok(true)
     }
@@ -204,26 +212,44 @@ fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Resu
         // `/resolve` to a full label scan after every such write.
         return Ok(());
     }
-    let key = Key::of(store)?;
-    let cached = {
-        let mut cache = store.resolution_cache.lock();
-        if cache.as_ref().is_some_and(|c| c.key == key) {
-            return Ok(());
-        }
-        let Some(cached) = cache.take() else {
-            return Ok(());
-        };
-        cached
-    };
-    // From here the resident snapshot has been TAKEN: every early return
-    // leaves the shared cache empty until the warmer republishes, so each
-    // one is counted with its reason.
-    let Some(effective) = effective else {
-        count::cleared(Cleared::UnknownEffects);
+    // Capture only the key. Holding an extra Arc here would force a full
+    // copy of the entry vector even when no reader is using the snapshot.
+    let Some(cached) = store
+        .resolution_cache
+        .lock()
+        .as_ref()
+        .map(|c| c.key.clone())
+    else {
         return Ok(());
     };
+    let key = Key::of(store)?;
+    if cached == key {
+        return Ok(());
+    }
+    let clear = |reason| {
+        let mut cache = store.resolution_cache.lock();
+        if cache.as_ref().is_some_and(|c| c.key == cached) {
+            *cache = None;
+            count::cleared(reason);
+        }
+        Ok(())
+    };
+    let Some(effective) = effective else {
+        return clear(Cleared::UnknownEffects);
+    };
     if !store.resolution_config.cache_labels || !store.conn.is_autocommit() {
-        count::cleared(Cleared::NotCacheable);
+        return clear(Cleared::NotCacheable);
+    }
+    if !cached.behind(&key) {
+        return clear(Cleared::NotPredecessor);
+    }
+    let same_as = store.lookup_all(&format!("{}sameAs", namespace::OWL))?;
+    if effective.iter().any(|d| same_as.contains(&d.attribute)) {
+        return clear(Cleared::SameAs);
+    }
+    // Interleaved commits can leave a gap on either side of this hook.
+    // The reader or warmer can certify the entire interval from the log.
+    if key.tx != tx {
         return Ok(());
     }
     let before: i64 = store.conn.query_row(
@@ -231,19 +257,7 @@ fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Resu
         [tx],
         |r| r.get(0),
     )?;
-    if key.tx != tx
-        || cached.key.tx != before
-        || cached.key.store != key.store
-        || cached.key.path != key.path
-        || cached.key.attachments != key.attachments
-        || cached.key.epoch != key.epoch
-    {
-        count::cleared(Cleared::NotPredecessor);
-        return Ok(());
-    }
-    let same_as = store.lookup_all(&format!("{}sameAs", namespace::OWL))?;
-    if effective.iter().any(|d| same_as.contains(&d.attribute)) {
-        count::cleared(Cleared::SameAs);
+    if cached.tx != before {
         return Ok(());
     }
     let labels = store.lookup_all(&format!("{}label", namespace::RDFS))?;
@@ -252,15 +266,13 @@ fn maintain_checked(store: &Store, effective: Option<&[Datum]>, tx: i64) -> Resu
         .filter(|d| labels.contains(&d.attribute))
         .map(|d| store.canonical_id(d.entity))
         .collect::<Result<_>>()?;
-    let index = super::cache_delta::rebuild(store, cached.index, &affected, &labels)?;
-    // Another warmer may have published meanwhile. Never replace a newer
-    // generation with an older one; all readers also verify the database stamp.
+    let patch = super::cache_delta::read_patch(store, affected, &labels)?;
     let mut cache = store.resolution_cache.lock();
-    if cache
-        .as_ref()
-        .is_none_or(|c| c.key.store != key.store || c.key.tx <= key.tx)
+    if let Some(resident) = cache.as_mut()
+        && resident.key == cached
     {
-        *cache = Some(CachedLabels { key, index });
+        patch.apply(&mut resident.index);
+        resident.key = key;
     }
     Ok(())
 }

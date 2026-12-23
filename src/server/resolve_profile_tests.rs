@@ -320,3 +320,57 @@ async fn hybrid_search_worker_profile_distinguishes_scope_and_reconciles() {
         assert!(!text.contains("quipu_resolve_phase_seconds_sum{client=\"hybridfixture\""));
     }
 }
+
+/// Offline latency probe with two independent commits before each local write.
+#[tokio::test]
+#[ignore = "generates 300,000 labels and times 40 requests"]
+async fn interleaved_label_commits_latency() {
+    use quipu::{
+        Store,
+        store::Datum,
+        types::{Op, Value as FactValue},
+    };
+    const AT: &str = "2026-01-01";
+    fn append(store: &mut Store, ids: std::ops::Range<usize>) {
+        let attribute = store
+            .intern("http://www.w3.org/2000/01/rdf-schema#label")
+            .unwrap();
+        let batch: Vec<_> = ids
+            .map(|id| Datum {
+                entity: store.intern(&format!("urn:sample:{id}")).unwrap(),
+                attribute,
+                value: FactValue::Str(format!("Sample record {id}")),
+                valid_from: AT.into(),
+                valid_to: None,
+                op: Op::Assert,
+            })
+            .collect();
+        store.transact(&batch, AT, None, None).unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("labels.db");
+    let path = path.to_str().unwrap();
+    let mut other = Store::open(path).unwrap();
+    for start in (0..300_000).step_by(5000) {
+        append(&mut other, start..start + 5000);
+    }
+    let store = Store::open(path).unwrap();
+    let shared = Arc::new(crate::StoreHandle::writer_only(store));
+    let app = Router::new()
+        .route("/resolve", post(crate::tools::resolve_probe))
+        .with_state(shared.clone());
+    let mut samples = Vec::new();
+    for start in (300_000..300_120).step_by(3) {
+        assert!(shared.lock().prepare_resolution_index().unwrap());
+        append(&mut other, start..start + 1);
+        append(&mut other, start + 1..start + 2);
+        append(&mut shared.lock(), start + 2..start + 3);
+        let begin = std::time::Instant::now();
+        let (status, report) = probe(app.clone(), r#"{"name":"Unrelated query"}"#).await;
+        samples.push(begin.elapsed());
+        assert_eq!(status, 200);
+        eprintln!("{:?} {:?}", report.cache, samples.last().unwrap());
+    }
+    samples.sort_unstable();
+    eprintln!("p50 {:?}, p95 {:?}", samples[19], samples[37]);
+}
