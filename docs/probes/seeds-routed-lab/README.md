@@ -3,6 +3,9 @@
 See [graph variables on a split store](graph-variable.md) for paired `GRAPH ?g`
 queries and the Seeds 0.45.0 inbox, before and after the fix.
 
+See [read-only credentials](read-only.md) for the write refusal matrix on a
+central server and an owner server.
+
 See the [Seeds 0.44.10 probe](release.md) for the newer matrix,
 owner-qualified history, refusal controls and timing criteria.
 

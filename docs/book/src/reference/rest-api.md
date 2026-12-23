@@ -302,6 +302,11 @@ not limit which graphs an otherwise authorized read can see. Use a distinct
 token and keep `auth_token` configured to prevent anonymous writes.
 Use `read_auth = "bearer"` to protect ordinary reads from anonymous access.
 
+Upgrade the server before adding `read_only` entries. Release 0.19.27 rejects a
+registry that contains one. With `read_auth = "bearer"` it refuses to start.
+With `read_auth` unset it starts with a warning and activates no named
+credential from the file, including ordinary writers.
+
 To revoke a reader, atomically replace the registry without its entry.
 Central composed queries check the current registry before execution and
 again before releasing results. Restart the server to replace the startup
