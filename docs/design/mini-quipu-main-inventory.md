@@ -9,7 +9,7 @@ inventory. Tests named below were inspected, not rerun.
 
 ## Changes since this inventory
 
-Rechecked against main on 2026-12-19. The rest of this page is unchanged
+Rechecked against main on 2026-12-22. The rest of this page is unchanged
 as dated evidence for the revision above. Where it says no lifecycle adapter
 exists, read it with these later changes:
 
@@ -27,8 +27,13 @@ exists, read it with these later changes:
   See [the book's mini page](../book/src/sharing/mini.md).
 - **Served surface.** A served writer instance adds `POST /mini/list`,
   `/mini/recover` and `/mini/hold` for the authenticated owner's recovery
-  controls (`src/server/mini_recovery.rs`). No HTTP or MCP route
-  materializes, merges or retires a mini.
+  controls (`src/server/mini_recovery.rs`).
+- **Remote archive promotion.** A dedicated remote owner supports
+  [`quipu mini promote`](mini-quipu-cli.md#promote) over HTTPS.
+  `POST /mini/promote` and `quipu_mini_promote` admit a signed proposal
+  from one registered writable archive member. They do not open a caller's
+  mini file or run the local multi-member merge. Retirement after verified
+  promotion remains a separate bound local operation.
 - **M6.** The per-member decision scoping PR named below as open,
   quipu#1389, has since merged.
 - **Base row budget.** A mini's fork base row budget is now configurable,

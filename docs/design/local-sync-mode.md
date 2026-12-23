@@ -656,6 +656,11 @@ identity. The wire contract in §§7–8 uses these bindings:
   tests. Verifying that artifact is not atomic admission of a resolved merge.
   Signed resolver admission is not implemented in `client_changeset::master`.
 
+The [remote archive route](client-master-admission.md#remote-archive-promotion)
+applies these checks to a registered mini with one writable non-ROOT graph.
+The client can recover an accepted receipt by lookup. Conflict rows are for
+review only. Joining signed resolver choices to admission remains separate.
+
 ### 14.5 Offline replication and HA design gates (§9, §11, §13)
 
 These remain design gates, kept separate from the local read features that

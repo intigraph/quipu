@@ -1,9 +1,11 @@
 # Native client changeset admission
 
-The source-only `client_changeset::master` library admits conflict-free
+The native `client_changeset::master` library admits conflict-free
 proposals to ROOT or to ONE exact named graph that a grant names. It
-installs no HTTP/MCP route, profile, signing key or production
-grant. Grant issuance uses the existing governed signing registry; it creates
+has no general HTTP or MCP admission endpoint. The narrower
+[archive promotion route](#remote-archive-promotion) accepts frozen mini
+proposals. Neither interface issues a key or production grant.
+Grant issuance uses the existing governed signing registry and creates
 no new trust root. Actual issuance and runtime integration remain separate
 authorized operations.
 Multi-graph scopes and resolver-selected conflicts remain unsupported and refuse.
@@ -93,10 +95,9 @@ new active grant revisions. The owner can still withdraw a grant with a newer
 revoked revision after the key is gone. Already committed receipts remain
 reconcilable using their original accepted key, without another mutation.
 
-A future master changeset route must be separately admitted before transport
+A future general master changeset route must be separately admitted before transport
 integration. It must call this same reserved admission path and retain its
-receipt reconciliation, scope checks and refusal semantics. This slice adds
-no route and releases no runtime-enablement hold. Real grant issuance and the
+receipt reconciliation, scope checks and refusal semantics. Real grant issuance and the
 bounded end-to-end P3 acceptance remain open.
 
 ## A mini's work as a signed proposal
@@ -125,5 +126,25 @@ current rows, row starts, the write, the validator observation and the full
 post-merge SHACL check all use the one graph. While a deployment merge-risk
 policy is active, a named-graph merge refuses, because that gate measures
 ROOT only. Admission stays capped at 10,000 rows per graph. This is
-source behaviour of `client_changeset::master::admit`. No key, grant, route
-or runtime is added, so no deployment admits named-graph proposals yet.
+source behaviour of `client_changeset::master::admit`. Deployment and
+grant issuance must be verified separately.
+
+## Remote archive promotion
+
+On Unix, `POST /mini/promote` and `quipu_mini_promote` accept an `action`
+and a signed `proposal`. Both `lookup` and `apply` pass through
+[home authorization](../../src/client_changeset/master/promotion.rs).
+The authenticated principal must be the signer and map to the exact archive
+in `QUIPU_MINI_ARCHIVES`. Home checks the current key and grant even for
+lookup, so the native receipt replay rule above cannot bypass revocation.
+The signed head must match a registered mini with one writable member, its
+home lineage, base cut and pinned shapes. ROOT is excluded.
+
+Apply uses the [same reserved admission path](../../src/client_changeset/master.rs).
+A conflict returns base, ours and theirs for held slots. Even clean slots
+stay unapplied and no receipt is created. The request cannot supply signed
+resolver decisions. On acceptance, home reconstructs the archive at the
+receipt transaction and checks the state hash and changed rows. This proves
+the accepted result at that cut, with no guarantee of continued freshness.
+See [promotion and recovery](../book/src/sharing/mini.md#promote-a-frozen-head)
+for the lookup sequence and retained evidence.

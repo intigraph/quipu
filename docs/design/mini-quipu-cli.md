@@ -29,7 +29,7 @@ On Unix, every lifecycle invocation requires `--owner OWNER`. Only `list`
 omits `--name NAME` and rejects both `--name` and `--mini`. Other platforms
 return `owner-cli-unavailable` (exit 64) for lifecycle operations. OWNER is an
 opaque key in an owner-controlled local configuration, not an actor assertion
-or a path. That configuration binds the home file, catalog and owner route,
+or a path. For local lifecycle operations the configuration binds the home file, catalog and owner route,
 and a private mini directory. The process is the home owner's local process;
 it acquires the existing `GraphSetOwner`, admission and writer fence rather
 than reopening the home file as an unrestricted writer. Authentication is
@@ -46,7 +46,7 @@ The local owner configuration is not an argument supplied by a remote seat.
 No command accepts a home path, URL, bearer or credential; none emits them.
 The orchestrator (`aegis-dr3` / `aegis-4tn`) retains any remote store bearer
 and maps an admitted opaque handle to local files. Seats never see a home URL
-or choose a server filesystem path. This contract adds no remote endpoint.
+or choose a server filesystem path. Only the [promotion client](#promote) submits a frozen proposal over HTTPS.
 
 Configuration resolution, filename validation and JSON encoding are adapter
 work, not new store semantics. A legacy-file implementation must explicitly
@@ -224,6 +224,23 @@ it is not merely a successful JSON decode. An absent ID returns UNKNOWN
 
 For a lost reply before learning the merge ID, use the exact incoming variant
 below. Never guess an ID or resend a merge to discover its outcome.
+
+### promote
+
+```text
+quipu mini promote --owner OWNER --name NAME [--mini FILE]
+```
+
+Use a dedicated remote owner on Unix with the `remote` feature. The CLI
+reads `FILE.promotion.json` (default `NAME.db.promotion.json`), verifies the
+pinned signature, name and graph, and contacts the configured HTTPS origin
+without redirects. Local bound and standalone owners refuse this verb.
+
+The client looks up the frozen operation first. Only `absent` permits apply.
+A conflict exits 35. Otherwise the client confirms the result by lookup,
+including after a lost apply reply. If confirmation is unknown (75), keep
+the same signed file and retry. Save the accepted JSON as `FILE.receipt.json`
+for retirement. See [the owner configuration and signing steps](../book/src/sharing/mini.md#promote-a-frozen-head).
 
 ### retire
 
