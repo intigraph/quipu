@@ -590,3 +590,7 @@ mod limits_tests;
 #[cfg(test)]
 #[path = "replicate_source_ownership_tests.rs"]
 mod ownership_tests;
+
+#[cfg(test)]
+#[path = "replicate_page_tests.rs"]
+mod page_tests;
