@@ -143,8 +143,24 @@ def pins(database):
     return store, epoch
 
 
-def prepare(lab, witness, *, owner_history=False, central=()):
-    """Start both arms. `central` graphs stay in the legacy file as set members."""
+def principal(reader):
+    return "urn:lab:reader" if reader["id"] == "lab-reader" else "urn:lab:reader:" + reader["id"]
+
+
+def registry(readers, read_only=False):
+    return {"version": 1, "credentials": [{
+        "credential_id": reader["id"], "principal": principal(reader), "audience": "quipu",
+        "token_sha256": hashlib.sha256(reader["token"].encode()).hexdigest(),
+        **({"read_only": True} if read_only and not reader.get("writer") else {})} for reader in readers]}
+
+
+def prepare(lab, witness, *, owner_history=False, central=(), readers=None, settings=""):
+    """Start both arms. `central` graphs stay in the legacy file as set members.
+
+    `readers` replaces the one lab reader with read-only credentials, each a
+    dict of `id`, `token` and the owner `graphs` it is granted. An entry with
+    `writer` set is an ordinary named credential instead, with no grant.
+    `settings` is appended to both server configurations."""
     root = lab.root
     owners = root / "owners"
     owners.mkdir(mode=0o700)
@@ -186,17 +202,22 @@ def prepare(lab, witness, *, owner_history=False, central=()):
         lab.qp("pilot", "fence", "--db", owners / "legacy.db", "--graph", graph,
                "--revision", "1", "--generation", "1", "--execute")
     now = int(time.time())
-    lab.write(owners / "grant.json", {"version": 1, "id": "urn:lab:grant", "principal": "urn:lab:reader",
-              "graphs": GRAPHS, "operations": ["query", "metadata"], "valid_from": now - 1,
-              "valid_until": now + 7200, "max_offline_seconds": 300, "issuer": "urn:lab:owner",
-              "revision": 1, "revoked": False})
-    lab.qp("pilot", "read-policy", "--file", owners / "policy.db", "--owner", "urn:lab:owner",
-           "--grant-file", owners / "grant.json", "--source", "disposable lab", "--execute")
-    lab.write(owners / "crew.json", {"version": 1, "credentials": [{
-        "credential_id": "lab-reader", "principal": "urn:lab:reader", "audience": "quipu",
-        "token_sha256": hashlib.sha256(READ_TOKEN.encode()).hexdigest()}]})
-    lab.write(owners / "registry.json", (owners / "crew.json").read_text() if owner_history
-              else {"version": 1, "credentials": []})
+    granted = readers or [{"id": "lab-reader", "token": READ_TOKEN, "graphs": GRAPHS}]
+    for reader in granted:
+        if reader.get("writer"):
+            continue
+        name = "grant" if readers is None else "grant-" + reader["id"]
+        lab.write(owners / "grant.json", {"version": 1, "id": "urn:lab:" + name,
+                  "principal": principal(reader),
+                  "graphs": reader["graphs"], "operations": ["query", "metadata"], "valid_from": now - 1,
+                  "valid_until": now + 7200, "max_offline_seconds": 300, "issuer": "urn:lab:owner",
+                  "revision": 1, "revoked": False})
+        lab.qp("pilot", "read-policy", "--file", owners / "policy.db", "--owner", "urn:lab:owner",
+               "--grant-file", owners / "grant.json", "--source", "disposable lab", "--execute")
+    lab.write(owners / "crew.json", registry(granted, read_only=readers is not None))
+    # The graph-set read registry holds readers only and has no read_only key.
+    lab.write(owners / "registry.json", registry([r for r in granted if not r.get("writer")])
+              if owner_history or readers else registry([]))
     base = (f'[quipu.server]\nauth_token = "{TOKEN}"\n'
             f'crew_credentials_file = "{owners}/crew.json"\n')
     routed = (base + '[quipu.graph_sets]\nenabled = true\ncentral_reads = true\n' + common +
@@ -211,8 +232,8 @@ def prepare(lab, witness, *, owner_history=False, central=()):
     lab.write(config / "config.toml", f'[quipu]\ntoken_file = "{config}/token"\n'
               f'read_token_file = "{config}/read-token"\ntrusted_hosts = ["127.0.0.1"]\n'
               'allow_plain_http_hosts = ["127.0.0.1"]\n')
-    servers = (lab.start("legacy", base, owners / "control.db"),
-               lab.start("routed", routed, owners / "legacy.db"))
+    servers = (lab.start("legacy", base + settings, owners / "control.db"),
+               lab.start("routed", routed + settings, owners / "legacy.db"))
     lab.write(root / "history-profile.json", {
         "base": servers[1], "project": GRAPH, "store_id": owner,
         "log_epoch": owner_epoch, "principal": "urn:lab:reader",
