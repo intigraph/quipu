@@ -61,6 +61,8 @@ impl BTreeSet<String> {
         self.mask & bit(token) != 0
     }
 
+    /// Takes the token by value because the standard set does.
+    #[allow(clippy::needless_pass_by_value)]
     pub(crate) fn insert(&mut self, token: String) -> bool {
         let added = !self.contains(&token);
         self.mask |= bit(&token);
@@ -83,6 +85,7 @@ impl BTreeSet<String> {
 
     /// Present so diagnostics type-check. No proof renders a set, and Kani
     /// reports the panic if one ever does.
+    #[cfg(kani)]
     pub(crate) fn iter(&self) -> std::slice::Iter<'_, String> {
         unimplemented!("proofs do not iterate a set")
     }
