@@ -38,6 +38,7 @@ fn populate_root(store: &mut Store, named: usize, root: usize) -> Vec<String> {
             graphs.push(iri);
             (id, [12, 48, 120, 240][i % 4])
         };
+        let count = i64::try_from(count).expect("fixture row count fits in i64");
         let first: i64 = store
             .conn
             .query_row("SELECT max(id)+1 FROM terms", [], |r| r.get(0))
