@@ -351,8 +351,19 @@ async fn interleaved_label_commits_latency() {
     let path = dir.path().join("labels.db");
     let path = path.to_str().unwrap();
     let mut other = Store::open(path).unwrap();
+    // Preallocate fixture terms in one transaction to avoid a disk sync per IRI.
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute_batch(
+            "WITH RECURSIVE ids(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM ids WHERE n<299999)
+             INSERT INTO terms(iri) SELECT 'urn:sample:' || n FROM ids",
+        )
+        .unwrap();
     for start in (0..300_000).step_by(5000) {
         append(&mut other, start..start + 5000);
+        if start % 50_000 == 0 {
+            eprintln!("Seeded {} labels", start + 5000);
+        }
     }
     let store = Store::open(path).unwrap();
     let shared = Arc::new(crate::StoreHandle::writer_only(store));
