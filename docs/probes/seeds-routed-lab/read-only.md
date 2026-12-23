@@ -11,7 +11,10 @@ kind of caller its own `read_only` credential on each server.
 It sends every registered route with every credential and compares the store
 files around each attempt: row count and content of every table. The recorded
 run is [`read-only-results.json`](read-only-results.json), from a clean build
-of `e61c4384db97`.
+of `118542c05972`.
+
+The lab turns off two server workers that write to a store without a request:
+vector retention and webhook delivery. Any change it sees comes from a request.
 
 | Check | Result |
 | --- | --- |
