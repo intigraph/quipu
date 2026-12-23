@@ -242,8 +242,14 @@ and otherwise scans SQLite, so the copy never holds uncommitted rows.
 
 After each commit, the next reader refreshes the copy while holding it
 exclusively, then scores with a shared lock. A search or episode resolution
-that finds the copy busy waits up to two seconds for it rather than scanning
-SQLite. A fallback scan reads every vector blob through that connection's page
+that finds the copy busy waits for up to two seconds, bounded by any remaining
+request budget. If the budget expires, the request times out without starting
+a fallback scan. Vector searches also check the budget while reading row
+identities, building the copy, scoring SQLite rows and filtering the full
+ranking. Expiry discards partial results. These checks are cooperative, so
+an individual SQLite read or a sort can still run past the deadline.
+
+A fallback scan reads every vector blob through that connection's page
 cache. When concurrent readers all fell back after every write, they filled
 each pooled connection's cache with vector pages at the same time. On a lab
 copy with eight readers and a 12 GiB memory budget, one batch of 32 small

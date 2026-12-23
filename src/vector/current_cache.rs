@@ -43,6 +43,7 @@ use parking_lot::{RwLock, RwLockWriteGuard};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::squared_norm;
+use crate::time::check_request_deadline;
 use crate::{Result, Store};
 
 /// Databases with a copy at once. A server opens one; parallel tests open many.
@@ -153,6 +154,9 @@ impl Snapshot {
         let mut stmt = conn.prepare(sql)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
+            if snapshot.rows.len().is_multiple_of(256) {
+                check_request_deadline()?;
+            }
             let identity = RowIdentity {
                 rowid: row.get(0)?,
                 entity_id: row.get(1)?,
@@ -211,6 +215,7 @@ impl Snapshot {
         }
         let mut stmt = conn.prepare_cached("SELECT embedding FROM vectors WHERE rowid = ?1")?;
         for row in appended {
+            check_request_deadline()?;
             let blob: Option<Vec<u8>> = stmt
                 .query_row(params![row.rowid], |r| r.get(0))
                 .optional()?;
@@ -315,12 +320,16 @@ impl Store {
         let mut rows = stmt.query([])?;
         let mut identities = Vec::new();
         while let Some(row) = rows.next()? {
+            if identities.len().is_multiple_of(1024) {
+                check_request_deadline()?;
+            }
             identities.push(RowIdentity {
                 rowid: row.get(0)?,
                 entity_id: row.get(1)?,
                 since: since_hash(row.get_ref(2)?.as_str().map_err(rusqlite::Error::from)?),
             });
         }
+        check_request_deadline()?;
         identities.sort_unstable_by_key(|row| row.rowid);
         Ok(identities)
     }
@@ -358,8 +367,14 @@ impl Store {
             copy.as_ref()
                 .is_some_and(|s| s.epoch == epoch && s.matches(&current))
         };
-        let until = Instant::now() + COPY_WAIT;
-        let Some(guard) = slot.try_read_until(until) else {
+        // Both acquisitions share one wait cap. Only a live request can
+        // fall back to a full SQL scan when that cap is reached.
+        let wait = crate::time::request_deadline()
+            .map_or(COPY_WAIT, |d| d.remaining_duration().min(COPY_WAIT));
+        let until = Instant::now() + wait;
+        let guard = slot.try_read_until(until);
+        check_request_deadline()?;
+        let Some(guard) = guard else {
             return Ok(None);
         };
         if fresh(&guard) {
@@ -379,11 +394,14 @@ impl Store {
         {
             return Ok(None);
         }
-        let Some(mut guard) = slot.try_write_until(until) else {
+        let guard = slot.try_write_until(until);
+        check_request_deadline()?;
+        let Some(mut guard) = guard else {
             return Ok(None);
         };
         // Another connection may have brought it to this snapshot meanwhile.
         if !fresh(&guard) {
+            check_request_deadline()?;
             let mut snapshot = guard.take().unwrap_or_default();
             if snapshot.epoch != epoch || !snapshot.refresh(&self.conn, &current)? {
                 // Release the old copy before reading the new one.

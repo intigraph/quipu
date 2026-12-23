@@ -97,8 +97,7 @@ impl Deadline {
         }
     }
 
-    /// Remaining remote-call budget without rounding a sub-millisecond tail up.
-    #[cfg(feature = "remote")]
+    /// Remaining request budget without rounding a sub-millisecond tail up.
     pub(crate) fn remaining_duration(&self) -> std::time::Duration {
         #[cfg(not(target_arch = "wasm32"))]
         {

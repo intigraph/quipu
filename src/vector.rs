@@ -289,6 +289,7 @@ impl Store {
         valid_at: Option<&str>,
         keep: Option<&mut dyn FnMut(i64) -> Result<bool>>,
     ) -> Result<Vec<VectorMatch>> {
+        crate::time::check_request_deadline()?;
         self.ensure_vector_history_at(valid_at)?;
         // Score WITHOUT loading the `text` column. This is a
         // brute-force scan over EVERY vector; for a ~150k-entity store the text
@@ -321,6 +322,7 @@ impl Store {
         };
 
         drop(scan_trace);
+        crate::time::check_request_deadline()?;
         let sort_trace = crate::search_trace::phase(crate::search_trace::Phase::Sort);
         // Sort by score descending, take top N.
         if compact {
@@ -343,6 +345,7 @@ impl Store {
                     if kept.len() >= limit {
                         break;
                     }
+                    crate::time::check_request_deadline()?;
                     if keep(entity_id)? {
                         kept.push((entity_id, score));
                     }
@@ -351,6 +354,7 @@ impl Store {
             }
         };
         drop(sort_trace);
+        crate::time::check_request_deadline()?;
         let _metadata_trace = crate::search_trace::phase(crate::search_trace::Phase::Metadata);
         self.fetch_vector_matches(scored, valid_at)
     }
@@ -372,6 +376,9 @@ impl Store {
         let query_norm = squared_norm(query_embedding).sqrt();
         let mut scored: Vec<(i64, f64)> = Vec::new();
         while let Some(row) = rows.next()? {
+            if scored.len().is_multiple_of(256) {
+                crate::time::check_request_deadline()?;
+            }
             let entity_id: i64 = row.get(0)?;
             let value = row.get_ref(1)?;
             let blob = value.as_blob().map_err(|_| {
