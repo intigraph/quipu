@@ -9,6 +9,28 @@ fn snapshot(store: &Store, path: &std::path::Path) {
 }
 
 #[test]
+fn ownership_respace_requires_adoption_at_the_output_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("unspaced.db");
+    let staged = dir.path().join("new.db");
+    let owner = dir.path().join("owner.db");
+    drop(Store::open(source.to_str().unwrap()).unwrap());
+
+    super::respace::respace_file(&source, &staged, 3).unwrap();
+    std::fs::rename(&staged, &owner).unwrap();
+    let path = owner.to_str().unwrap();
+    let error = Store::adopt(path).unwrap_err();
+    assert!(error.to_string().contains("unverified placement"), "{error}");
+
+    std::fs::rename(&owner, &staged).unwrap();
+    super::respace::respace_file(&source, &owner, 3).unwrap();
+    let epoch = Store::adopt(path).unwrap();
+    let store = Store::open(path).unwrap();
+    store.require_ownership().unwrap();
+    assert_eq!(store.log_epoch().unwrap(), epoch);
+}
+
+#[test]
 fn ownership_copy_refuses_sql_writes_and_unproven_adoption() {
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("original.db");
