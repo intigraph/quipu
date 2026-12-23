@@ -7,7 +7,7 @@ fn shard(name: &str, mode: &str, rows: Vec<Value>) -> (Shard, Value) {
             source: "main".into(),
             path: "shared.db".into(),
         },
-        json!({"ranking":mode,"results":rows}),
+        json!({"ranking":mode,"results":Value::Array(rows)}),
     )
 }
 
