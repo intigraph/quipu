@@ -273,6 +273,7 @@ impl Session {
     ///
     /// # Errors
     /// Refuses a regressing head or a session requiring unbounded state.
+    #[cfg(unix)]
     pub fn poll_owner(
         &mut self,
         read: &crate::store::graph_owner::CapturedRead<'_>,

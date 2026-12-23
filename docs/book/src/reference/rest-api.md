@@ -4958,6 +4958,32 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
   - `503` with `Retry-After` for `stream_capacity_exhausted` (the 64 shared stream slots), or `stream_signing_unavailable` (the server has no signing key, so it serves no unsigned stream). `stream_session_unavailable`, `stream_aborted: <reason>` and `stream_closed` are also 503.
 - **Limits.** The source polls at most 64 transactions at a time and buffers at most 64 frames per session; a slow follower holds the producer back rather than growing the buffer.
 
+#### Resuming from a graph-set owner
+
+With graph sets and central reads enabled, the same endpoint accepts a
+separate request for one routed owner. Both features are off by default.
+
+```json
+{"graphs":["https://example.org/graph/hosts"],"context_graphs":[],
+ "owner_cursor":{"store_id":"urn:uuid:...","log_epoch":"urn:uuid:...","local_tx":42}}
+```
+
+All scope and context graphs must belong to that owner and be authorized.
+Only their records are sent. The signed session, transaction and coverage
+frames use the owner's identity, epoch and local transaction numbers.
+Coverage may advance past a sibling transaction without sending its records.
+Applied changes remain invisible until publication. Persist the signed
+watermark as `local_tx` only after applying all preceding frames for that
+scope. Challenge the session as usual. A restore, changed assignment or lost
+grant closes the stream. Treat an unanswered challenge as unknown freshness.
+
+Use a consistent copy of this exact scope and context at one published
+owner transaction to start. This endpoint cannot create that first copy.
+Sending `"owner_cursor": null` returns 400 with that explanation. The legacy
+share and scalar cursor cannot establish an owner cut. Do not mix the two
+request forms. Stale epochs, negative or future transactions, mixed owners,
+relays and shape history are refused.
+
 ### `POST /replicate/challenge`
 
 `{"session": "<id>", "nonce": "<32 hex>"}` delivers a freshness challenge to an open stream session.
@@ -4966,7 +4992,7 @@ The scoped replication stream (design: `docs/design/local-sync-mode.md` §5). It
 - Answers: `202` when the challenge is accepted into the session's queue; `404` for an unknown or ended session; `409` if the challenge detects a moved graph or changed local log epoch and closes the session; `400` for a nonce that is not 16 bytes; `429` when that queue (8 challenges) is full. A `202` is not proof of delivery: only the signed coverage frame that echoes the nonce is. On a relay, an accepted challenge is answered only after a fresh upstream proof arrives within 5 seconds; if none does, no echo is sent, so a follower must time out and treat the stream as unproven.
 - A scoped stream requires the same credential that opened it. A different credential or a revoked grant receives 403 while the session is open.
 
-File-backed sources use one additional read-only WAL connection reserved for
+Legacy file-backed sources use one additional read-only WAL connection reserved for
 replication polling. Its single async permit bounds blocking work independently
 of query admission; ordinary query readers never borrow it. A challenge can
 therefore read the committed head while query admission, ordinary readers, and
