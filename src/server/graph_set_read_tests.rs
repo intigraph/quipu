@@ -789,6 +789,7 @@ async fn w1_the_mounted_reads_sit_behind_the_real_auth_layer() {
         crate::protected_app(
             crate::graph_sets_startup::mount_reads(axum::Router::new(), reads),
             &crate::process_pool::in_process(),
+            true,
             None,
             f.legacy.clone(),
             crate::auth_guard::Config {

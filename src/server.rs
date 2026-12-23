@@ -459,6 +459,7 @@ async fn main() {
     let app = protected_app(
         app,
         &workers,
+        config.graph_sets.as_ref().is_some_and(|sets| sets.enabled),
         scoped_profile,
         scoped_source,
         auth_guard::Config {
